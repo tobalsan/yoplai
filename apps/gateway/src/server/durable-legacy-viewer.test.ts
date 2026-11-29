@@ -240,6 +240,9 @@ it.each([false, true])("continues an archived chat in an owner-only thread with 
       content: [{ type: "text", text: expect.stringContaining("#3 asst 12:00  Blue tiles are in stock.") }],
     }));
 
+    expect(await (await gateway.request(user, agent + "/threads")).json()).toMatchObject([
+      { id: thread.id, title: "Tile samples" },
+    ]);
     await gateway.setDurableMode(user, false);
     expect((await post(url)).status).toBe(404);
     expect(await fs.readFile(file)).toEqual(before);

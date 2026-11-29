@@ -22,6 +22,7 @@ import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { messageText, oneLine } from "../history/condense.js";
 import { buildHandoff } from "../history/handoff.js";
 import { legacyTranscript } from "../history/legacy-transcript.js";
+import { generateSessionTitle } from "../maintenance/session-auto-title.js";
 import { readToolLabels } from "../maintenance/tool-labels.js";
 import { historyPage } from "../history/page.js";
 import { logError, logWarn } from "../logging.js";
@@ -46,7 +47,7 @@ import { emptyMemory, MemoryDoc, putThreadDigest, renderMemory, threadDigest } f
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
 import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord } from "./state.js";
-import { describeThread, firstLine, threadRef } from "./threads.js";
+import { describeThread, firstLine, threadMessages, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
 import { RoomConversations, type RoomDelivery } from "./rooms.js";
@@ -114,6 +115,7 @@ export class DurableHost {
   private readonly settlingChildren = new Map<ConversationId, Promise<RunAgentResult>>();
   private readonly waitingDigests = new Set<string>();
   private readonly childKeys = new Map<ConversationId, string>();
+  private readonly titlingThreads = new Set<string>();
   private readonly threadIds = new Map<ConversationId, string>();
   private readonly mainIds = new Set<ConversationId>();
   private readonly deviceTurnTokens = new Map<ConversationId, string>();
@@ -1202,8 +1204,40 @@ export class DurableHost {
       // The answer is available before after-run tasks release the live turn.
       if (run?.afterRun && run.taskId === answeredBy) await this.harness.waitForTask(answeredBy, context);
     }
+    const threadId = this.threadIds.get(conversation.id);
+    if (answeredBy !== undefined && threadId !== undefined) void this.titleThread(conversation, threadId);
     if (this.listeners.has(user) && await this.mayReadFeed(user, user)) {
       this.publish(user, { type: "history_updated", agentId: this.agent.id, sessionId: this.sessionRef(conversation.id) });
+    }
+  }
+
+  private async titleThread(conversation: Conversation, id: string) {
+    if (this.titlingThreads.has(id)) return;
+    this.titlingThreads.add(id);
+    const sessionId = threadRef(id);
+    try {
+      const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[id];
+      if (!thread || thread.title !== undefined) return;
+      const messages = threadMessages(thread, feedItems((await this.feed.read(conversation)).records));
+      const userText = messages.find(({ role }) => role === "user")?.text.trim();
+      const assistantText = messages.reverse().find(({ role, text }) => role === "assistant" && text.trim())?.text.trim();
+      if (!userText || !assistantText) return;
+
+      const title = await generateSessionTitle({ agentId: this.agent.id, userId: thread.owner, sessionId, userText, assistantText });
+      if (!title) return;
+      const changed = await this.mutateConversation(conversation.id, () => conversation.commit(async (tx) => {
+        const stored = (await tx.doc(ThreadMap)).threads[id];
+        if (!stored || stored.title !== undefined) return false;
+        stored.title = title;
+        return true;
+      }, context));
+      if (changed && this.listeners.has(thread.owner) && await this.mayReadFeed(thread.owner, thread.owner)) {
+        this.publish(thread.owner, { type: "history_updated", agentId: this.agent.id, sessionId });
+      }
+    } catch (error) {
+      logWarn("Durable thread auto-title failed", { agentId: this.agent.id, sessionId, error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      this.titlingThreads.delete(id);
     }
   }
 

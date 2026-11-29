@@ -86,6 +86,78 @@ function requestText(gateway: Gateway, index = -1) {
       message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n"));
 }
 
+it("titles a fork from its own first exchange and publishes the change after persistence", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  const generated = deferred<string>();
+  const complete = vi.fn(() => generated.promise);
+  setSessionAutoTitleDepsForTests({ complete });
+  try {
+    gateway.script("The kiln is ready.", "Try a matte glaze.", "Test a second coat.");
+    await send(gateway, "Check the kiln.", undefined, "alice");
+    const fork = (await feed(gateway, undefined, "alice")).items.at(-1)!;
+    const thread = await create(gateway, { messageId: fork.id }, "alice");
+    const observer = await gateway.subscribe("alice");
+    const sessionId = "thread:" + thread.id;
+    const updates = () => observer.events.filter((event) => event.type === "history_updated" && event.sessionId === sessionId);
+    const list = async () => (await (await gateway.request("alice", threads)).json()) as Thread[];
+
+    await send(gateway, "How should I glaze the tile?", thread.id, "alice");
+    await vi.waitFor(() => expect(updates()).toHaveLength(1));
+    expect(await list()).toMatchObject([{ id: thread.id, title: "How should I glaze the tile?" }]);
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+      agentId: "pilot", userId: gateway.accountId("alice"), sessionId,
+      prompt: "User: How should I glaze the tile?\n\nAssistant: Try a matte glaze.",
+    })));
+
+    await send(gateway, "What about a second coat?", thread.id, "alice");
+    await vi.waitFor(() => expect(updates()).toHaveLength(2));
+    generated.resolve('"Matte Glaze for Tile."');
+    await vi.waitFor(() => expect(updates()).toHaveLength(3));
+    expect(await list()).toMatchObject([{ id: thread.id, title: "Matte Glaze for Tile" }]);
+    expect(complete).toHaveBeenCalledTimes(1);
+
+    await gateway.restart();
+    expect(await list()).toMatchObject([{ id: thread.id, title: "Matte Glaze for Tile" }]);
+  } finally {
+    generated.resolve("");
+    resetSessionAutoTitleDepsForTests();
+    await gateway.close();
+  }
+}, 20_000);
+
+it("keeps an explicit dashboard title and retries a failed generation without a subscriber", async () => {
+  const gateway = await startDurableTestGateway();
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  const complete = vi.fn()
+    .mockRejectedValueOnce(new Error("Title service unavailable"))
+    .mockResolvedValue("Kiln Firing Checklist");
+  setSessionAutoTitleDepsForTests({ complete });
+  try {
+    const dashboard = await create(gateway, { title: "Kiln dashboard", dashboardId: "kiln/board" });
+    const untitled = await create(gateway);
+    const list = async () => (await (await gateway.request("local", threads)).json()) as Thread[];
+    const title = async (id: string) => (await list()).find((thread) => thread.id === id)?.title;
+    gateway.script("The board is ready.", "Start with the firing temperature.", "Check the timer too.");
+
+    await send(gateway, "Any dashboard updates?", dashboard.id);
+    expect(await title(dashboard.id)).toBe("Kiln dashboard");
+    const reply = await send(gateway, "How do I fire the kiln?", untitled.id);
+    expect(await reply.json()).toMatchObject({ payloads: [{ text: "Start with the firing temperature." }] });
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+    expect(complete.mock.calls[0]?.[0]).toMatchObject({ sessionId: "thread:" + untitled.id });
+    expect(await title(untitled.id)).toBe("How do I fire the kiln?");
+
+    await send(gateway, "What else should I check?", untitled.id);
+    await vi.waitFor(async () => expect(await title(untitled.id)).toBe("Kiln Firing Checklist"));
+    expect(await title(dashboard.id)).toBe("Kiln dashboard");
+    expect(complete).toHaveBeenCalledTimes(2);
+  } finally {
+    resetSessionAutoTitleDepsForTests();
+    await gateway.close();
+  }
+}, 20_000);
+
 it("delivers a thread image to the model and persists one isolated attachment entry", async () => {
   const gateway = await startDurableTestGateway();
   try {
@@ -145,6 +217,8 @@ it("delivers a thread image to the model and persists one isolated attachment en
 it("starts an empty thread with the owner's memory and isolates its chat from Main", async () => {
   const onBatch = vi.fn();
   const gateway = await startDurableTestGateway({ keeper: { idleMs: 60_000, turns: 1, onBatch } });
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  setSessionAutoTitleDepsForTests({ complete: async () => null });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
   const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(JSON.stringify({
     topics: [{ kind: "decision", title: "Kiln", note: "Fire on Friday." }],
@@ -175,6 +249,7 @@ it("starts an empty thread with the owner's memory and isolates its chat from Ma
   } finally {
     await gateway.close();
     complete.mockRestore();
+    resetSessionAutoTitleDepsForTests();
   }
 }, 20_000);
 
@@ -190,6 +265,8 @@ it("forks the complete settled Main answer, keeps its message IDs and lists only
       })],
     }) },
   });
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  setSessionAutoTitleDepsForTests({ complete: async () => null });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
   const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(JSON.stringify({
     topics: [{ kind: "decision", title: "Inventory", note: "Count shelves monthly." }],
@@ -259,6 +336,7 @@ it("forks the complete settled Main answer, keeps its message IDs and lists only
     held.resolve("Released.");
     await gateway.close();
     complete.mockRestore();
+    resetSessionAutoTitleDepsForTests();
   }
 }, 20_000);
 
@@ -566,6 +644,8 @@ it("keeps threads private across the authenticated HTTP routes and session_histo
 it("never seeds a thread late when its first send had empty memory", async () => {
   const onBatch = vi.fn();
   const gateway = await startDurableTestGateway({ keeper: { idleMs: 60_000, turns: 1, onBatch } });
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  setSessionAutoTitleDepsForTests({ complete: async () => null });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
   const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(JSON.stringify({
     topics: [{ kind: "decision", title: "Shed", note: "Use pine." }],
@@ -586,6 +666,7 @@ it("never seeds a thread late when its first send had empty memory", async () =>
   } finally {
     await gateway.close();
     complete.mockRestore();
+    resetSessionAutoTitleDepsForTests();
   }
 }, 20_000);
 

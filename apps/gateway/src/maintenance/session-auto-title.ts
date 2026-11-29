@@ -76,6 +76,22 @@ function lastAssistantText(history: FullHistoryMessage[]): string {
   return "";
 }
 
+export async function generateSessionTitle(
+  params: { agentId: string; sessionId: string; userId?: string; userText: string; assistantText: string },
+  complete?: typeof MaintenanceCompletion.complete
+): Promise<string | null> {
+  const generated = await (complete ?? testDeps.complete ?? MaintenanceCompletion.complete)({
+    agentId: params.agentId,
+    userId: params.userId,
+    system: TITLE_PROMPT,
+    prompt: `User: ${params.userText}\n\nAssistant: ${params.assistantText}`,
+    sessionId: params.sessionId,
+    maxTokens: TITLE_MAX_TOKENS,
+    timeoutMs: TITLE_TIMEOUT_MS,
+  });
+  return (generated && normalizeGeneratedTitle(generated)) || null;
+}
+
 /** Title a core Pi session once its first assistant response is durable. */
 export async function autoTitleSession(
   params: { agentId: string; sessionId: string; userId?: string },
@@ -94,16 +110,7 @@ export async function autoTitleSession(
   const assistantText = lastAssistantText(history);
   if (!userText || !assistantText) return null;
 
-  const generated = await (activeDeps.complete ?? MaintenanceCompletion.complete)({
-    agentId: params.agentId,
-    userId: params.userId,
-    system: TITLE_PROMPT,
-    prompt: `User: ${userText}\n\nAssistant: ${assistantText}`,
-    sessionId: params.sessionId,
-    maxTokens: TITLE_MAX_TOKENS,
-    timeoutMs: TITLE_TIMEOUT_MS,
-  });
-  const title = generated ? normalizeGeneratedTitle(generated) : "";
+  const title = await generateSessionTitle({ ...params, userText, assistantText }, activeDeps.complete);
   if (!title) return null;
   const appended = await (
     activeDeps.appendMetaIfAbsent ?? appendSessionMetaIfAbsent

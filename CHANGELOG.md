@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Durable threads get a short title after their first exchange. Search and reopen closed threads from the Threads popup with previews and keyboard navigation, and close open threads from inside their tabs.
+
 - Current room members can list, download, upload, and delete shared project files through the gateway API. Room agents see the files in each round and can list, read, create, and update them.
 
 - Room members can see which message started each active agent run, inspect a published answer’s tool calls and reasoning, and stop an agent while preserving queued mentions. Each agent keeps a topic map and plan for each room.
