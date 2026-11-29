@@ -190,22 +190,25 @@ describe("routing classifier", () => {
 
   it.each([[0.5, true], [0.4999, false], [0.98, true], [0.01, false]] as const)(
     "answers the work predicate at probability %s", async (probability, expected) => {
+      const classify = vi.fn<ClassifierRuntime["classify"]>(async (_model, _context, options) => {
+        // Explicit API-key auth prevents stored subscription credentials from being selected.
+        expect(options?.apiKey).toBe("fixture-key");
+        expect(options?.maxRetries).toBe(1);
+        return response("work_request", { type: "bool", probability });
+      });
       const classifier = createRoutingClassifier(ModelRoutingConfigSchema.parse({}), {
         getApiKey: () => " fixture-key ",
-        createRuntime: async () => runtime(async (_model, context, options) => {
-          // Explicit API-key auth prevents stored subscription credentials from being selected.
-          expect(options?.apiKey).toBe("fixture-key");
-          expect(options?.maxRetries).toBe(1);
-          expect(context.questions.work_request).toMatchObject({
-            type: "bool",
-            criteria: { false: expect.stringMatching(/greeting.*what can you do.*test.*ack/i) },
-          });
-          return response("work_request", { type: "bool", probability });
-        }),
+        createRuntime: async () => runtime(classify),
       });
 
       await expect(classifier.checkWorkRequest({ agentId: "casey", text: "Please reply to this ticket" }))
         .resolves.toMatchObject({ status: "ok", isWorkRequest: expected, probability });
+      const question = classify.mock.calls[0]?.[1].questions.work_request;
+      if (question?.type !== "bool") throw new Error("Expected a work-request predicate");
+      expect(question.criteria.true).toBe("A substantive request to perform work, answer a question, or produce a deliverable.");
+      expect(question.criteria.false).toMatch(/greeting.*what can you do.*test.*ack/i);
+      expect(question.criteria.false).toMatch(/instruction[^.]*behaviou?r[^.]*preferences?[^.]*memory with no task/i);
+      expect(question.criteria.false).toMatch(/FYI or status update with no task/i);
     }
   );
 

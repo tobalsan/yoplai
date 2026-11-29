@@ -134,9 +134,12 @@ afterAll(async () => {
 });
 
 describe("session model routing through runAgent", () => {
-  it("answers a greeting normally, routes the first work request, and keeps the durable pick", async () => {
+  it.each([
+    ["a greeting", "hi"],
+    ["a behaviour instruction", "Please remember to keep your replies short."],
+  ])("answers %s normally, routes the first work request, and keeps the durable pick", async (_description, message) => {
     classifier.checkWorkRequest.mockResolvedValueOnce({ status: "ok", latencyMs: 3, isWorkRequest: false, probability: 0.01 });
-    await expect(send("hi")).resolves.toMatchObject({ payloads: [{ text: "answered by usual" }] });
+    await expect(send(message)).resolves.toMatchObject({ payloads: [{ text: "answered by usual" }] });
     expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toBeUndefined();
     await send("Build a report");
     expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toEqual({
