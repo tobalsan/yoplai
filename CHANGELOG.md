@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Score model-routing detection and category accuracy with a labels file, and optionally compare an OpenAI classifier on the same sessions after confirmation.
+
 - Continuous sessions show running activity, unread replies, response times, and Main excerpts for local and linked agents. Opening an agent marks it read for your account, and the existing sound setting controls the completion chime.
 
 - Bind Slack or Mattermost channels to a shared room through the gateway API. Bot mentions use room credentials and files, reply in the source thread, and add idle thread digests to the room.

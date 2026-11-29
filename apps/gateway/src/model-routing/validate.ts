@@ -10,17 +10,17 @@ export interface ModelRoutingCatalog {
   supportedEfforts(provider: string, model: string): readonly string[];
 }
 
-export async function createModelRoutingCatalog(): Promise<ModelRoutingCatalog> {
-  const runtime = await ModelRuntime.create({
+export async function createModelRoutingCatalog(runtime?: ModelRuntime): Promise<ModelRoutingCatalog> {
+  const models = runtime ?? await ModelRuntime.create({
     authPath: path.join(CONFIG_DIR, "auth.json"),
     modelsPath: path.join(CONFIG_DIR, "models.json"),
     allowModelNetwork: false,
   });
   return {
-    hasChatModel: (provider, model) => runtime.getModel(provider, model) !== undefined,
-    hasClassifierModel: (provider, model) => runtime.getModelOfType("classifier", provider, model) !== undefined,
+    hasChatModel: (provider, model) => models.getModel(provider, model) !== undefined,
+    hasClassifierModel: (provider, model) => models.getModelOfType("classifier", provider, model) !== undefined,
     supportedEfforts: (provider, model) => {
-      const chatModel = runtime.getModel(provider, model);
+      const chatModel = models.getModel(provider, model);
       return chatModel ? getSupportedThinkingLevels(chatModel) : [];
     },
   };

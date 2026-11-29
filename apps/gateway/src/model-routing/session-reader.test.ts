@@ -86,3 +86,25 @@ it("retains every valid lock's mode and version evidence while selecting the las
   expect(session.lock).toMatchObject({ mode: "shadow", tableVersion: "v1" });
   expect(session.lockCount).toBe(2);
 });
+
+it("retains stored string and block text only on user entries when replay opts in", async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "routing-reader-replay-"));
+  dirs.push(home);
+  await fs.mkdir(path.join(home, "history"));
+  await fs.writeFile(path.join(home, "history/agent-replay.jsonl"), [
+    { role: "user", content: "  hi  " },
+    { role: "assistant", content: "PRIVATE-ASSISTANT" },
+    { role: "user", content: [
+      { type: "text", text: "make a draft" }, { type: "image", text: "PRIVATE-IMAGE" },
+      { type: "text", text: "for the team" },
+    ] },
+    { role: "user", content: [{ type: "image" }] },
+  ].map((entry, index) => JSON.stringify({ type: "history", timestamp: index + 1, ...entry })).join("\n"));
+  const [session] = await readRoutingSessions(home, ["agent"], { includeUserText: true });
+  expect(session.entries).toEqual([
+    { role: "user", timestamp: 1, text: "  hi  " },
+    { role: "assistant", timestamp: 2 },
+    { role: "user", timestamp: 3, text: "make a draft\nfor the team" },
+    { role: "user", timestamp: 4, text: "" },
+  ]);
+});

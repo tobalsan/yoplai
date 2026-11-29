@@ -64,3 +64,9 @@ export function readRoutingAttempt(entry: unknown): RoutingAttempt | undefined {
   const parsed = RoutingAttemptSchema.safeParse(entry.value);
   return parsed.success ? parsed.data : undefined;
 }
+
+/** A unique timestamp is required; a duplicate never falls back to an ordinal guess. */
+export function matchRoutingAttempt(entries: readonly { role: string; timestamp: number }[], attempt: Pick<RoutingAttempt, "userMessageAt">): number | undefined {
+  const matching = entries.flatMap((entry, index) => entry.role === "user" && entry.timestamp === attempt.userMessageAt ? [index] : []);
+  return matching.length === 1 ? matching[0] : undefined;
+}

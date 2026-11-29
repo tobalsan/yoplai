@@ -124,16 +124,18 @@ Source: [hot reload](../apps/gateway/src/config/hot-reload.ts), [startup validat
 Optional trace metadata contains `routingMode`, `routingTableVersion`, `routingState`, `routingActual`, and, with a lock, `routingProposed`, `routingCategory`, `routingScore`, and `routingPool` for routed locks. Local history/reporting does not require Langfuse.
 
 ```bash
-yoplai model-routing report --since <ISO-date> [--until <ISO-date>] [--agent <id>] [--json] [--out <file>]
+yoplai model-routing report --since <ISO-date> [--until <ISO-date>] [--agent <id>] [--json] [--out <file>] [--labels <file> [--replay-classifier openai/<model> [--yes]]]
 ```
 
-`--since` is required; dates accept `YYYY-MM-DD` or timestamps with a timezone. Repeat `--agent` to select multiple agents; `--json` includes session rows, and `--out` writes the chosen format to a file. The command reads root and per-user canonical histories locally without vendor calls.
+`--since` is required; dates accept `YYYY-MM-DD` or timestamps with a timezone. Repeat `--agent` to select multiple agents; `--json` includes session rows, and `--out` writes the chosen format to a file. The command reads root and per-user canonical histories locally. Only optional classifier replay makes provider calls.
 
 Only fresh sessions whose first user entry falls at or after `since` and before `until` are included, and only if they contain a valid attempt or lock. Sessions with neither routing record never count. Mixed-mode and enforced sessions are counted separately from shadow metrics. The report groups table versions and flags sessions spanning versions.
 
 A shadow session with a lock but no uniquely matching lock attempt stays in population and outcome counts and contributes to `outcomes.lockAttemptMissing`. It is excluded from usable-session detection, score, quota and proposed-model split metrics. Its recorded attempts still contribute to `detection.unavailableAttempts` and latency/integrity data. Read the reported denominators; an unavailable share is not necessarily over all sessions.
 
-The seven-day warning uses the span between the earliest and latest routing records across included sessions (`window.days`), not the requested `--since`/`--until` interval. It appears when that record span is below seven days; an empty population has no span. Detection metrics are proxies (first yes, attempts until yes, possible misses, unavailable attempts), not human-label accuracy. Label scoring is [ALG-604](https://linear.app/algodyn/issue/ALG-604/model-routing-report-score-real-request-detection-against-a-labels). Execution mismatch flags compare recorded router choice with available assistant model metadata; investigate later fallback/retry and incomplete correlation rather than assuming a router switch.
+The seven-day warning uses the span between the earliest and latest routing records across included sessions (`window.days`), not the requested `--since`/`--until` interval. It appears when that record span is below seven days; an empty population has no span. Detection metrics are proxies (first yes, attempts until yes, possible misses, unavailable attempts), not human-label accuracy. Execution mismatch flags compare recorded router choice with available assistant model metadata; investigate later fallback/retry and incomplete correlation rather than assuming a router switch.
+
+Pass `--labels` a JSON object keyed by `<owner>/<agent>/<session id>` or an unambiguous `<agent>/<session id>` with values such as `2`, `null`, or `{"ordinal": 2, "category": "customer_support_reply"}` to score detection and category accuracy; optional `--replay-classifier openai/<model>` sends stored user text to the configured OpenAI endpoint after confirmation (or `--yes`).
 
 Source: [attempt records](../apps/gateway/src/model-routing/attempt.ts), [report](../apps/gateway/src/model-routing/report.ts), [history reader](../apps/gateway/src/model-routing/session-reader.ts), [CLI](../apps/gateway/src/cli/model-routing.ts).
 

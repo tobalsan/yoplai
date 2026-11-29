@@ -1154,7 +1154,7 @@ export async function readPiSessionHistory(
   return messages;
 }
 
-function extractText(content: unknown[]): string {
+export function extractText(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content
     .filter((c): c is { type: "text"; text: string } => {
