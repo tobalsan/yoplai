@@ -24,6 +24,8 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/media/download/:id`  | Managed media download                 |
 | GET/PUT | `/api/me/durable-mode`  | Read or set the caller's Durable mode   |
 | GET/PUT | `/api/me/sidebar-order` | Read or set the caller's local and linked agent order |
+| GET | `/api/me/agent-activity` | Read the caller's continuous-session sidebar activity |
+| PUT | `/api/me/agent-read` | Mark an agent's latest response as seen |
 | GET | `/api/agents/:id/memory` | Read the caller's Durable topics, plan, and gauge |
 | WS     | `/ws`                      | Send/subscribe streaming protocol      |
 
@@ -258,6 +260,22 @@ Peers use `GET /api/me/sidebar-order?local=1` to read just the caller's
 readable agents owned by that gateway and skip reconciliation. A peer
 `PUT { agentIds, updatedAt }` saves only when its timestamp is newer,
 preserves omitted slots, and does not push to other links.
+
+### Sidebar activity
+
+`GET /api/me/agent-activity` returns `{ agents: { [id]: { running, lastResponseAt, excerpt, unread } } }`
+for visible continuous-session agents. Running and the latest assistant timestamp
+cover the caller's Main and open threads. The excerpt comes from the last Main
+message. Trusted requests include linked agents with qualified IDs. Peers can
+request `?local=1` to limit the result to their own agents.
+
+`PUT /api/me/agent-read` accepts `{ agentId, seenAt }` and returns `{ ok: true }`.
+Seen timestamps are in milliseconds and only move forward. The serving gateway
+keeps marks per account and uses the first activity read or mark as a baseline
+for old replies. In multi-user mode, both routes require authentication.
+
+A `subscribeStatus` socket receives `{ type: "agent_activity", agentId }` for
+its owner's changing activity and can refetch the summary.
 
 ### Chat
 

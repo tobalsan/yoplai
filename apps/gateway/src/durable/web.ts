@@ -13,6 +13,7 @@ import type { RoomEvent, RoomStore } from "../rooms/store.js";
 
 export class DurableWeb {
   private readonly hosts = new Map<string, ReturnType<typeof import("./host.js").DurableHost.open>>();
+  private readonly activityListeners = new Set<(agentId: string, owner: string) => void>();
   private closing?: Promise<void>;
   private recovering?: Promise<void>;
   private readonly delivery?: DeliveryWorker;
@@ -123,12 +124,31 @@ export class DurableWeb {
     let host = this.hosts.get(agent.id);
     if (!host) {
       host = import("./host.js").then(({ DurableHost }) => DurableHost.open(CONFIG_DIR, agent, this.runtime, this.metrics, {
-        ...this.options, wakeDelivery: this.options.deliveryFixture?.suppressWake ? undefined : this.delivery?.wake,
+        ...this.options,
+        onActivity: (owner) => {
+          for (const listener of this.activityListeners) listener(agent.id, owner);
+        },
+        wakeDelivery: this.options.deliveryFixture?.suppressWake ? undefined : this.delivery?.wake,
       }, this.rooms));
       this.hosts.set(agent.id, host);
       void host.catch(() => this.hosts.delete(agent.id));
     }
     return host;
+  }
+
+  onActivity(listener: (agentId: string, owner: string) => void) {
+    this.activityListeners.add(listener);
+    return () => { this.activityListeners.delete(listener); };
+  }
+
+  async activity(agent: AgentConfig, owner: string) {
+    const opened = this.hosts.get(agent.id);
+    if (opened) return (await opened).activity(owner);
+    const exists = await fs.stat(durableStorePath(CONFIG_DIR, agent.id)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (exists?.isFile()) return (await this.host(agent)).activity(owner);
+    return { running: false, lastResponseAt: 0, excerpt: "" };
   }
 
   resumeExisting(agents: readonly AgentConfig[]) {

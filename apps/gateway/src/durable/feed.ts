@@ -242,6 +242,36 @@ export class DurableFeed {
     return last;
   }
 
+  async activity(conversation: Conversation | undefined, main: boolean) {
+    if (!conversation) return { running: false, lastResponseAt: 0, excerpt: "" };
+    const observation = await this.observe(conversation);
+    const running = Boolean(observation.live?.run);
+    let excerpt = "";
+    let foundMessage = !main;
+    let selector: FeedSelector | undefined;
+    for (let remaining = 200; remaining > 0;) {
+      const page = await this.itemPage(conversation, Math.min(remaining, 20), {
+        selector, observed: observation, includePlan: false, includeDeliveries: false,
+      });
+      if (!page?.items.length) break;
+      const newestFirst = page.items.slice().reverse();
+      if (!foundMessage) {
+        const latest = newestFirst.find(isFeedMessage);
+        if (latest) {
+          const line = latest.text.split(/[\r\n]/, 1)[0].replace(/\s+/g, " ").trim();
+          excerpt = ((latest.role === "user" ? "You: " : "") + line).slice(0, 120);
+          foundMessage = true;
+        }
+      }
+      const reply = newestFirst.find(({ role }) => role === "assistant");
+      if (reply) return { running, excerpt, lastResponseAt: reply.timestamp };
+      if (!page.hasBefore) break;
+      remaining -= page.items.length;
+      selector = { direction: "before", id: page.items[0].id };
+    }
+    return { running, excerpt, lastResponseAt: 0 };
+  }
+
   async window(
     conversation: Conversation,
     limit: number,
@@ -249,13 +279,26 @@ export class DurableFeed {
       selector?: FeedSelector; observation?: FeedObservation; includePlan?: boolean;
     } = {},
   ): Promise<FeedWindow | undefined> {
+    const observed = observation ?? await this.observe(conversation);
+    const page = await this.itemPage(conversation, limit, { selector, observed, includePlan, includeDeliveries: true });
+    if (!page) return;
+    const { projection, ...window } = page;
+    return { ...window, live: await this.live(conversation, observed, selector ? undefined : projection, includePlan) };
+  }
+
+  private async itemPage(
+    conversation: Conversation,
+    limit: number,
+    { selector, observed, includePlan, includeDeliveries }: {
+      selector?: FeedSelector; observed: FeedObservation; includePlan: boolean; includeDeliveries: boolean;
+    },
+  ) {
     const id = selector && entryId(selector.id);
     if (selector && id === undefined) return;
-    const observed = observation ?? await this.observe(conversation);
     const projection = await this.read(conversation, { limit, id }, observed);
     // Forked threads inherit Main entries, but their feed has no turn checklist.
     const records = includePlan ? projection.records : projection.records.filter(({ kind }) => kind !== "plan");
-    const items = feedItems(records, await this.deliveries.forFeed(conversation.id));
+    const items = feedItems(records, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined);
     let start = Math.max(0, items.length - limit);
     let end = items.length;
     if (selector) {
@@ -278,7 +321,7 @@ export class DurableFeed {
     }
     return {
       items: items.slice(start, end), hasBefore: start > 0, hasAfter: end < items.length,
-      live: await this.live(conversation, observed, selector ? undefined : projection, includePlan),
+      projection,
     };
   }
 

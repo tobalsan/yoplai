@@ -133,6 +133,13 @@ export class WsBroker {
       this.disposers.push(() => clearInterval(timer));
     }
     this.setupEventBroadcast(authAdapter);
+    const unsubscribe = this.options.durableWeb?.onActivity((agentId, owner) => {
+      for (const ws of this.statusSubscribers) {
+        const principal = this.authContexts.get(ws)?.session.userId ?? (shouldValidateWs ? undefined : "local");
+        if (principal === owner) this.send(ws, { type: "agent_activity", agentId });
+      }
+    });
+    if (unsubscribe) this.disposers.push(unsubscribe);
     server.once("close", () => this.close());
   }
 

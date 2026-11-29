@@ -18,6 +18,7 @@ export type RealtimeEvent =
       sessionStatus?: "streaming" | "idle";
       completion?: WebCompletion;
     }
+  | { type: "agent_activity"; agentId: string }
   | { type: "file_changed"; projectId: string; file: string }
   | { type: "agent_changed"; projectId: string }
   | {
@@ -69,7 +70,7 @@ function shouldDeliver(
   if (event.type === "feed_snapshot" || event.type === "feed_delta" || event.type === "feed_end") {
     return interests.some((interest) => interest.type === "feed" && interest.agentId === event.agentId);
   }
-  if (event.type === "status") return hasInterest(interests, "status");
+  if (event.type === "status" || event.type === "agent_activity") return hasInterest(interests, "status");
   if (event.type === "file_changed" || event.type === "agent_changed") {
     return matchesProject(interests, event);
   }

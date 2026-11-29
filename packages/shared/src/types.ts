@@ -2837,6 +2837,7 @@ export type WsServerMessage =
   | WsSessionResetEvent
   | WsTurnExistsEvent
   | WsStatusEvent
+  | { type: "agent_activity"; agentId: string }
   | WsFileChangedEvent
   | WsAgentChangedEvent
   | WsSubagentChangedEvent

@@ -52,6 +52,10 @@ Full tool/thinking/model view is restricted in multi-user mode. Canonical transc
 ### Durable Main
 
 Drag an agent row in the sidebar to reorder it. You can also use Option+↑/↓ or the row menu.
+Local and linked rows show when an agent is working, the time of its latest
+reply, and a one-line excerpt from Main. Open Main or a thread to clear that
+agent's unread badge for your account. The chat sound toggle also controls
+the chime when a continuous-session agent finishes working.
 
 Main opens at the latest messages. Scroll up to read earlier pages. A Cmd+K
 message result opens its surrounding messages and briefly highlights the match.
