@@ -453,16 +453,18 @@ export function createMcpAppRoutes(deps: {
     try {
       const userId = await deps.getUserId(c);
       audit.viewer = userId ?? null;
-      const durableMain = (requestedSessionId === "main" || requestedSessionId === DURABLE_MAIN_SESSION_ID) &&
+      const main = requestedSessionId === "main" || requestedSessionId === DURABLE_MAIN_SESSION_ID;
+      const thread = requestedSessionId.startsWith("thread:");
+      const durable = (main || thread) &&
         await durableModeFor(userId, deps.getConfig().agents.find((agent) => agent.id === agentId));
-      if (requestedSessionId === DURABLE_MAIN_SESSION_ID && !durableMain) return c.json({ error: "not_found" }, 404);
-      const sessionId = durableMain ? DURABLE_MAIN_SESSION_ID : requestedSessionId;
+      if ((requestedSessionId === DURABLE_MAIN_SESSION_ID || thread) && !durable) return c.json({ error: "not_found" }, 404);
+      const sessionId = durable && main ? DURABLE_MAIN_SESSION_ID : requestedSessionId;
       audit.session = sessionId;
       if (operation === "view" || operation === "open" || operation === "rpc") {
         pending = { agentId, sessionId, ownerUserId: userId, revoked: false };
         pendingViews.add(pending);
       }
-      if (!isSafeSessionId(sessionId) || (!durableMain && !await deps.resolveHistoryFile({ userId, agentId, sessionId }))) return c.json({ error: "not_found" }, 404);
+      if (!isSafeSessionId(sessionId) || (!durable && !await deps.resolveHistoryFile({ userId, agentId, sessionId }))) return c.json({ error: "not_found" }, 404);
       const record = await readMcpAppRecord({ agentId, sessionId, ownerUserId: userId }, toolCallId);
       if (!record) return c.json({ error: "not_found" }, 404);
       Object.assign(audit, { server: record.server, tool: record.tool, resource: record.resourceUri });
