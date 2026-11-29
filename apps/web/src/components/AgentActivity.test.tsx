@@ -101,7 +101,7 @@ it("shows working Main and thread rows without any unread status or time", async
   expect(within(local).getByText("Working…")).toBeTruthy();
   expect(within(local).queryByText("Local answer")).toBeNull();
   expect(within(local).queryByText("6m")).toBeNull();
-  const linked = getByRole(view, "link", { name: /Linked\s*Working in Orchard\s*, Working in Orchard$/ });
+  const linked = getByRole(view, "link", { name: /Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard$/ });
   expect(within(linked).queryByText("6m")).toBeNull();
   expect(within(view).queryByText(", New messages")).toBeNull();
   expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();

@@ -178,6 +178,38 @@ async function mountDurableOrder(put = (ids: string[]): Response | Promise<Respo
 }
 
 describe("AgentSidebar", () => {
+  it("identifies a linked agent's gateway in the durable sidebar", async () => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-gateway-dummy" } });
+    fetchAgentsMock.mockResolvedValue([
+      { id: "cedar", name: "Cedar", description: "Planning", durable: true },
+      { id: "birch@remote", name: "Birch", role: "Dock Coordinator", gateway: "remote", durable: true },
+    ]);
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/me/durable-mode")) return Response.json({ enabled: true });
+      if (String(input).endsWith("/me/sidebar-order")) return Response.json({ agentIds: ["cedar", "birch@remote"] });
+      return Response.json({ items: [] });
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    try {
+      const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
+      const remote = await sidebar.findByRole("link", { name: /Birch/ });
+      const local = sidebar.getByRole("link", { name: /^Cedar\s*Planning$/ });
+      expect(remote.querySelector(".durable-agent-remote")?.getAttribute("aria-hidden")).toBe("true");
+      const name = within(remote).getByText("Birch");
+      const avatar = within(remote).getByRole("presentation");
+      expect(name.getAttribute("title")).toBe("Runs on remote (linked gateway)");
+      expect(avatar.closest("[title]")?.getAttribute("title")).toBe("Runs on remote (linked gateway)");
+      expect(sidebar.getByRole("link", { name: /^Birch\s*, on remote\s*Dock Coordinator$/ })).toBe(remote);
+      expect(local.querySelector(".durable-agent-remote")).toBeNull();
+      expect(within(local).queryByTitle(/linked gateway/)).toBeNull();
+    } finally {
+      dispose();
+      resetCapabilitiesForTests();
+      fetch.mockRestore();
+    }
+  });
+
   it("reorders local and linked agents together and closes gaps when a link is down", async () => {
     setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-order-dummy" } });
     const localAgents = [

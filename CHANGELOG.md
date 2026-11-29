@@ -85,6 +85,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Continuous-session sidebar avatars are larger, and linked agents show a cloud badge with their gateway name available on hover and to screen readers.
+
 - Continuous-session sidebar rows show the Nova working orb, thread-aware subtitles, and unread indicators in both the list and the collapsed rail.
 
 ### Fixed
