@@ -22,6 +22,7 @@ export async function durableInstructions(
     Partial<Pick<ReturnType<typeof mainPrincipal>, "conversationFiles">> & { room?: boolean },
   runtime: ExtensionRuntime,
   deferralSummary?: string,
+  roomFiles?: string,
 ) {
   const workspaceDir = resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
   const firstRun = !principal.room && await ensureWorkspaceFiles(workspaceDir);
@@ -36,6 +37,7 @@ export async function durableInstructions(
     ...contributions,
     !principal.room && selfImprovementPrompt(agent),
     principal.conversationFiles && `Conversation files: ${principal.conversationFiles.runtimePath}. Download and edit files here; use send_file to share the result with the user.`,
+    roomFiles && `## Room files\n${roomFiles}`,
     !principal.room && agent.codemode && codemodeGuidance(),
     deferralSummary,
     principal.sessionId === DURABLE_MAIN_SESSION_ID && turnPlanInstructions,

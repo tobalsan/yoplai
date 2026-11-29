@@ -3,6 +3,9 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getUserSessionsPath } from "@yoplai/extension-multi-user/isolation";
+import { isRawTextMimeType } from "../media/text-types.js";
+
+export const MAX_PROJECT_FILE_TEXT_CHARS = 250_000;
 
 export type ChatProjectFile = { id: string; name: string; mimeType: string; size: number; createdAt: number; text?: string; extractionError?: string; extractionNote?: string; sha256?: string; sourceName?: string };
 
@@ -95,9 +98,11 @@ export class ChatProjectStore {
   }
 
   async delete(id: string): Promise<boolean> {
-    if (!await this.get(id)) return false;
-    await fs.rm(path.dirname(this.file(id)), { recursive: true });
-    return true;
+    return this.mutateFiles(id, async () => {
+      if (!await this.get(id)) return false;
+      await fs.rm(path.dirname(this.file(id)), { recursive: true });
+      return true;
+    });
   }
 
   filesDirectory(id: string): string {
@@ -113,11 +118,30 @@ export class ChatProjectStore {
     }
   }
 
+  async downloadFile(id: string, fileId: string) {
+    if (!isSafeChatProjectId(fileId)) return;
+    return this.mutateFiles(id, async () => {
+      const file = (await this.listFiles(id)).find((item) => item.id === fileId);
+      if (!file) return;
+      try {
+        const bytes = await fs.readFile(path.join(this.filesDirectory(id), file.id));
+        return { file, bytes };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    });
+  }
+
   private async writeFiles(id: string, files: ChatProjectFile[]): Promise<void> {
     const target = path.join(path.dirname(this.file(id)), "files.json");
     const tmp = target + "." + crypto.randomUUID() + ".tmp";
-    await fs.writeFile(tmp, JSON.stringify(files), "utf8");
-    await fs.rename(tmp, target);
+    try {
+      await fs.writeFile(tmp, JSON.stringify(files), "utf8");
+      await fs.rename(tmp, target);
+    } catch (error) {
+      await fs.rm(tmp, { force: true });
+      throw error;
+    }
   }
 
   private async mutateFiles<T>(id: string, mutate: () => Promise<T>): Promise<T> {
@@ -130,20 +154,23 @@ export class ChatProjectStore {
     finally { if (fileMutations.get(key) === settled) fileMutations.delete(key); }
   }
 
-  async addFile(id: string, file: ChatProjectFile, data: Buffer): Promise<void> {
+  async addFile(id: string, file: ChatProjectFile, data: Buffer, mayWrite?: () => boolean): Promise<boolean> {
     if (!isSafeChatProjectId(file.id)) throw new Error("Invalid file id");
-    await this.mutateFiles(id, async () => {
+    return this.mutateFiles(id, async () => {
+      if (!this.exists(id) || mayWrite?.() === false) return false;
       await fs.mkdir(this.filesDirectory(id), { recursive: true });
       await fs.writeFile(path.join(this.filesDirectory(id), file.id), data);
       await this.writeFiles(id, [...await this.listFiles(id), file]);
+      return true;
     });
   }
 
-  async addFileDeduped(id: string, file: ChatProjectFile, data: Buffer): Promise<{ status: "added" | "already_in_project"; file: ChatProjectFile }> {
+  async addFileDeduped(id: string, file: ChatProjectFile, data: Buffer, mayWrite?: () => boolean): Promise<{ status: "added" | "already_in_project"; file: ChatProjectFile }> {
     if (!isSafeChatProjectId(file.id)) throw new Error("Invalid file id");
     return this.mutateFiles(id, async () => {
       if (!await this.get(id)) throw new Error("Project not found");
       const files = await this.listFiles(id);
+      if (mayWrite?.() === false) throw new Error("File write access changed");
       const sha256 = crypto.createHash("sha256").update(data).digest("hex");
       const existing = files.find((item) => item.sha256 === sha256 && item.sourceName === file.name);
       if (existing) return { status: "already_in_project", file: existing };
@@ -162,17 +189,68 @@ export class ChatProjectStore {
     });
   }
 
-  async updateFile(id: string, file: ChatProjectFile): Promise<void> {
+  async updateFileExtraction(id: string, file: Pick<ChatProjectFile, "id" | "sha256" | "text" | "extractionNote" | "extractionError">): Promise<void> {
+    const { text, extractionNote, extractionError } = file;
     await this.mutateFiles(id, async () => {
-      await this.writeFiles(id, (await this.listFiles(id)).map((item) => item.id === file.id ? file : item));
+      const files = await this.listFiles(id);
+      const index = files.findIndex((item) => item.id === file.id);
+      const current = files[index];
+      if (!current || current.sha256 !== file.sha256) return;
+      files[index] = { ...current, text, extractionNote, extractionError };
+      await this.writeFiles(id, files);
     });
   }
 
-  async deleteFile(id: string, fileId: string): Promise<boolean> {
+  async replaceTextFile(id: string, fileId: string, bytes: Buffer, mayWrite?: () => boolean) {
+    if (!isSafeChatProjectId(fileId)) return { status: "missing" } as const;
+    return this.mutateFiles(id, async () => {
+      if (!this.exists(id) || mayWrite?.() === false) return { status: "missing" } as const;
+      const files = await this.listFiles(id);
+      const file = files.find((item) => item.id === fileId);
+      if (!file) return { status: "missing" } as const;
+      if (!isRawTextMimeType(file.mimeType)) return { status: "unsupported" } as const;
+
+      const updated = {
+        ...file,
+        size: bytes.length,
+        sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
+        text: bytes.toString("utf8").slice(0, MAX_PROJECT_FILE_TEXT_CHARS),
+        extractionError: undefined,
+        extractionNote: undefined,
+      };
+      const target = path.join(this.filesDirectory(id), file.id);
+      const staged = target + "." + crypto.randomUUID() + ".tmp";
+      const previous = staged + ".previous";
+      try {
+        await fs.writeFile(staged, bytes);
+        if (mayWrite?.() === false) return { status: "missing" } as const;
+        // Retain the previous inode so rollback can restore it on a full disk.
+        await fs.link(target, previous);
+        try {
+          await fs.rename(staged, target);
+        } catch (error) {
+          await fs.rm(previous);
+          throw error;
+        }
+        try {
+          await this.writeFiles(id, files.map((item) => item.id === fileId ? updated : item));
+        } catch (error) {
+          await fs.rename(previous, target);
+          throw error;
+        }
+        await fs.rm(previous);
+      } finally {
+        await fs.rm(staged, { force: true });
+      }
+      return { status: "updated", file: updated } as const;
+    });
+  }
+
+  async deleteFile(id: string, fileId: string, mayWrite?: () => boolean): Promise<boolean> {
     if (!isSafeChatProjectId(fileId)) throw new Error("Invalid file id");
     return this.mutateFiles(id, async () => {
       const files = await this.listFiles(id);
-      if (!files.some((file) => file.id === fileId)) return false;
+      if (mayWrite?.() === false || !files.some((file) => file.id === fileId)) return false;
       await fs.rm(path.join(this.filesDirectory(id), fileId), { force: true });
       await this.writeFiles(id, files.filter((file) => file.id !== fileId));
       return true;

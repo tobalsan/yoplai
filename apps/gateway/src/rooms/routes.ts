@@ -1,4 +1,6 @@
 import { Hono, type Context } from "hono";
+import { fileListItem, uploadProjectFile } from "../chat-projects/file-http.js";
+import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { parseDurableWebSend, type WebSender } from "../durable/contract.js";
 import type { DurableWeb } from "../durable/web.js";
 import { feedWindowQuery } from "../server/feed-query.js";
@@ -43,6 +45,35 @@ export function createRoomRoutes(deps: {
 
   routes.get("/rooms/:roomId", roomRoute((c, rooms, room) =>
     c.json({ ...room, ...rooms.participants(room.id) })));
+
+  routes.get("/rooms/:roomId/files", roomRoute(async (c, rooms, room, userId) => {
+    const files = await rooms.projects(room.ownerUserId).listFiles(room.id);
+    if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+    return c.json({ items: files.map(fileListItem) });
+  }));
+
+  routes.get("/rooms/:roomId/files/:fileId", roomRoute(async (c, rooms, room, userId) => {
+    const download = await rooms.projects(room.ownerUserId).downloadFile(room.id, c.req.param("fileId") ?? "");
+    if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+    if (!download) return c.json({ error: "File not found" }, 404);
+    const { file, bytes } = download;
+    const name = file.name.replace(/[^\x20-\x7e]|["\\/]/g, "_");
+    c.header("Content-Type", file.mimeType);
+    c.header("Content-Disposition", `attachment; filename="${name}"`);
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Cache-Control", "private, no-store");
+    return c.body(bytes);
+  }));
+
+  routes.post("/rooms/:roomId/files", roomRoute((c, rooms, room, userId) =>
+    uploadProjectFile(c, rooms.projects(room.ownerUserId), room.id, () => rooms.mayAccess(room.id, userId))));
+
+  routes.delete("/rooms/:roomId/files/:fileId", roomRoute(async (c, rooms, room, userId) => {
+    const fileId = c.req.param("fileId") ?? "";
+    const deleted = isSafeChatProjectId(fileId) &&
+      await rooms.projects(room.ownerUserId).deleteFile(room.id, fileId, () => rooms.mayAccess(room.id, userId));
+    return deleted ? c.json({ ok: true }) : c.json({ error: "File not found" }, 404);
+  }));
 
   routes.post("/rooms/:roomId/members", roomRoute(async (c, rooms, room, userId) => {
     const body = await c.req.json().catch(() => null);

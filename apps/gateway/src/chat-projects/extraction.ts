@@ -1,7 +1,7 @@
 import path from "node:path";
 import { ExtractionError, extractTextDetails } from "../media/extract.js";
 import { logWarn } from "../logging.js";
-import type { ChatProjectFile, ChatProjectStore } from "./store.js";
+import { MAX_PROJECT_FILE_TEXT_CHARS, type ChatProjectFile, type ChatProjectStore } from "./store.js";
 
 export async function extractProjectFile(
   store: ChatProjectStore,
@@ -11,15 +11,15 @@ export async function extractProjectFile(
   let extracted: ChatProjectFile;
   try {
     const { text, note } = await extractTextDetails(path.join(store.filesDirectory(projectId), file.id), file.mimeType);
-    extracted = { ...file, ...(text ? { text: text.slice(0, 250_000) } : {}), ...(note ? { extractionNote: note } : {}) };
-    await store.updateFile(projectId, extracted);
+    extracted = { ...file, ...(text ? { text: text.slice(0, MAX_PROJECT_FILE_TEXT_CHARS) } : {}), ...(note ? { extractionNote: note } : {}) };
+    await store.updateFileExtraction(projectId, extracted);
   } catch (error) {
     const original = error instanceof ExtractionError && error.cause !== undefined ? error.cause : error;
     logWarn("Project file text extraction failed", {
       projectId, fileId: file.id, name: file.name, message: original instanceof Error ? original.message : String(original),
     });
     extracted = { ...file, extractionError: error instanceof ExtractionError ? error.message : "Text extraction failed" };
-    await store.updateFile(projectId, extracted);
+    await store.updateFileExtraction(projectId, extracted);
   }
   return extracted;
 }

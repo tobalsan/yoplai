@@ -16,6 +16,7 @@ import {
   type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type ChannelInput, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
 } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
+import { formatProjectFiles } from "../chat-projects/file-context.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { messageText, oneLine } from "../history/condense.js";
@@ -230,7 +231,7 @@ export class DurableHost {
       () => metrics.increment("interrupted_tool_calls", agent.id), async (id, args) => {
         if (!host) throw new Error("Durable host is not open.");
         return host.sessionHistory(id, args);
-      });
+      }, rooms);
     const review = createReplyReview(agent, runtime, tools.authority, tools.invisibleNames, () => {
       if (!harness) throw new Error("Durable host is not open.");
       return harness;
@@ -957,7 +958,7 @@ export class DurableHost {
   }
 
   private async configureFor(id: ConversationId) {
-    const { agent, config, principal } = await this.tools.authority(id);
+    const { agent, config, principal, roomProject } = await this.tools.authority(id);
     if (agent.modelRouting?.enabled && !routingWarnings.has(agent.id)) {
       routingWarnings.add(agent.id);
       logWarn("modelRouting is ignored for Durable agents", { agentId: agent.id });
@@ -965,6 +966,10 @@ export class DurableHost {
     const { installed, summary } = await this.tools.extensions(id);
     const provider = agent.model.provider;
     if (!provider) throw new Error("Durable requires model.provider to be set.");
+    const roomFiles = roomProject && formatProjectFiles(
+      await roomProject.store.listFiles(roomProject.id),
+      "Additional files omitted from context. Use room_files_list to see every room file.",
+    );
     const change: AgentChange = {
       model: { provider, modelId: agent.model.model },
       thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
@@ -976,7 +981,7 @@ export class DurableHost {
         ...(!principal.room && agent.codemode ? [this.codemode] : []),
         ...(agent.toolDeferral?.enabled !== false ? [toolSearch] : []),
       ],
-      instructions: await durableInstructions(agent, config, principal, this.runtime, summary),
+      instructions: await durableInstructions(agent, config, principal, this.runtime, summary, roomFiles),
     };
     const fallback = agent.fallback_model;
     return {

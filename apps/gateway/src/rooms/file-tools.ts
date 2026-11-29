@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+import { isSafeChatProjectId, MAX_PROJECT_FILE_TEXT_CHARS, type ChatProjectStore } from "../chat-projects/store.js";
+import { isRawTextMimeType } from "../media/text-types.js";
+import { MAX_UPLOAD_SIZE_BYTES, resolveUploadMimeType, UploadTypeError } from "../media/upload.js";
+
+const fileId = { type: "string", description: "Room file ID from room_files_list or the room files section." };
+const text = { type: "string", description: "The complete text to save." };
+
+export const roomFileTools = [
+  {
+    name: "room_files_list",
+    description: "List the files shared in this room.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "room_file_read",
+    description: "Read the full stored text of a shared room file.",
+    parameters: { type: "object", properties: { fileId }, required: ["fileId"] },
+  },
+  {
+    name: "room_file_create",
+    description: "Create a shared text file. Returns its file ID and final name.",
+    parameters: {
+      type: "object", properties: { name: { type: "string", description: "Filename with a supported text extension." }, text },
+      required: ["name", "text"],
+    },
+  },
+  {
+    name: "room_file_update",
+    description: "Replace the complete text of an existing room file while keeping its name and ID.",
+    parameters: { type: "object", properties: { fileId, text }, required: ["fileId", "text"] },
+  },
+];
+
+function failure(error: string) {
+  return { isError: true, error };
+}
+
+export async function executeRoomFileTool(
+  name: string,
+  args: unknown,
+  { id, store }: { id: string; store: ChatProjectStore },
+  mayWrite: () => boolean,
+) {
+  if (!store.exists(id)) return failure("Room project not found.");
+  const input = args as { fileId?: unknown; name?: unknown; text?: unknown } | undefined;
+  switch (name) {
+    case "room_files_list":
+      return { items: (await store.listFiles(id)).map(({ id, name, mimeType, size, createdAt, text }) =>
+        ({ id, name, mimeType, size, createdAt, extracted: Boolean(text) })) };
+    case "room_file_read": {
+      const fileId = input?.fileId;
+      const file = typeof fileId === "string" && isSafeChatProjectId(fileId) &&
+        (await store.listFiles(id)).find((item) => item.id === fileId);
+      if (!file) return failure("File not found.");
+      return file.text || file.extractionError || file.extractionNote || "No text available.";
+    }
+    case "room_file_create":
+    case "room_file_update": {
+      const text = input?.text;
+      if (typeof text !== "string") return failure("File text is required.");
+      if (Buffer.byteLength(text) > MAX_UPLOAD_SIZE_BYTES) return failure("File exceeds the 25MB upload limit.");
+      const bytes = Buffer.from(text);
+      if (name === "room_file_update") {
+        if (typeof input?.fileId !== "string") return failure("File not found.");
+        const result = await store.replaceTextFile(id, input.fileId, bytes, mayWrite);
+        if (result.status === "missing") return failure("File not found.");
+        if (result.status === "unsupported") return failure("This file is not plain text. Create a new file.");
+        return { id: result.file.id, name: result.file.name };
+      }
+      const filename = typeof input?.name === "string" ? input.name.trim() : "";
+      if (!filename || filename.length > 200 || /[\\/]/.test(filename) || filename.includes("\0")) {
+        return failure("Provide a filename of up to 200 characters.");
+      }
+      let mimeType: string;
+      try { mimeType = resolveUploadMimeType(undefined, filename); }
+      catch (error) { if (error instanceof UploadTypeError) return failure(error.message); throw error; }
+      if (!isRawTextMimeType(mimeType)) return failure("Choose a text file extension.");
+      const result = await store.addFileDeduped(id, {
+        id: randomUUID(), name: filename, mimeType, size: bytes.length, createdAt: Date.now(),
+        text: bytes.toString("utf8").slice(0, MAX_PROJECT_FILE_TEXT_CHARS),
+      }, bytes, mayWrite);
+      return { id: result.file.id, name: result.file.name };
+    }
+  }
+  return failure("Tool is no longer available.");
+}
