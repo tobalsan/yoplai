@@ -263,3 +263,112 @@ it("uses every valid lock as mode and table-version evidence", () => {
   expect(report.byVersion.v1.sessionCount).toBe(0);
   expect(report.byVersion.v1.latency.predicate.count).toBe(1);
 });
+
+it("scores recorded labels through the decision prefix, with separate rates and negative counts", () => {
+  const second = start + 100;
+  const entries = [
+    { role: "user" as const, timestamp: start },
+    { role: "assistant" as const, timestamp: start + 1 },
+    { role: "user" as const, timestamp: second },
+  ];
+  const yesSecond = routed({ userMessageAt: second });
+  const report = buildRoutingReport([
+    session({ session: "exact", entries, attempts: [attempt(), yesSecond] }),
+    session({ session: "early", entries, attempts: [routed()] }),
+    session({ session: "late", entries, attempts: [attempt({
+      predicate: { result: "unavailable", reason: "timeout", latencyMs: 10 },
+    }), yesSecond] }),
+    session({ session: "never", entries, attempts: [attempt()] }),
+    session({ session: "negative" }),
+    session({ session: "alarm", attempts: [routed()] }),
+    session({ session: "gap", entries, attempts: [yesSecond] }),
+    session({ session: "duplicate-entry", entries: [...entries, entries[2]], attempts: [attempt(), yesSecond] }),
+    session({ session: "duplicate-attempt", entries, attempts: [attempt(), attempt(), yesSecond] }),
+    session({ session: "unmatched-yes", entries, attempts: [routed({ userMessageAt: 0 }), yesSecond] }),
+    session({ session: "unlabeled", attempts: [routed()] }),
+  ], {
+    since: start,
+    labels: { values: {
+      "helper/exact": 2, "helper/early": 2, "helper/late": 1, "helper/never": 1,
+      "helper/negative": null, "helper/alarm": null, "helper/gap": 2, "helper/duplicate-entry": 2,
+      "helper/duplicate-attempt": 2, "helper/unmatched-yes": 2,
+    } },
+  });
+  expect(report.labels?.counts).toEqual({ read: 10, ambiguous: 0, invalid: 0, unmatched: 0 });
+  expect(report.labels?.recorded).toMatchObject({
+    scorable: 6, notScorable: 4,
+    detection: {
+      exact: { count: 1, denominator: 4, share: 0.25 },
+      early: { count: 1, denominator: 4, share: 0.25 },
+      late: { count: 1, denominator: 4, share: 0.25 },
+      never: { count: 1, denominator: 4, share: 0.25 },
+      correctNegative: 1, falsePositive: 1,
+    },
+  });
+  expect(report.labels?.sessions.map((row) => [row.session, row.recorded.bucket])).toEqual([
+    ["exact", "exact"], ["early", "early"], ["late", "late"], ["never", "never"],
+    ["negative", "correct-negative"], ["alarm", "false-positive"], ["gap", "not-scorable"],
+    ["duplicate-entry", "not-scorable"], ["duplicate-attempt", "not-scorable"], ["unmatched-yes", "not-scorable"],
+  ]);
+});
+
+it("resolves keys across filtered owners and scores only validated category labels at exact hits", () => {
+  const users = [{ role: "user" as const, timestamp: start }, { role: "user" as const, timestamp: start + 1 }];
+  const exact = routed();
+  const unavailable = routed({ classify: { result: "unavailable", reason: "timeout", latencyMs: 20, orders: [null, null] } });
+  const report = buildRoutingReport([
+    session({ session: "match", entries: users, attempts: [exact] }),
+    session({ session: "mismatch", attempts: [exact] }),
+    session({ session: "outage", attempts: [unavailable] }),
+    session({ session: "legacy", attempts: [exact] }),
+    session({ session: "early", entries: users, attempts: [exact] }),
+    session({ session: "shared", owner: "one" }),
+    session({ session: "shared", owner: "two", attempts: [attempt({ mode: "enforce" })] }),
+    session({ session: "filtered", owner: "one" }),
+    session({ session: "filtered", owner: "two", entries: [{ role: "user", timestamp: start - 1 }] }),
+    session({ session: "lock-only", lock: lock(), attempts: [] }),
+    ...["unknown", "ineligible", "null-category", "fraction", "out-of-range", "unknown-field", "non-string"]
+      .map((id) => session({ session: id, attempts: [exact] })),
+  ], {
+    since: start,
+    agents: ["helper"],
+    labels: {
+      tableIds: ["code", "writing", "analysis"],
+      floor: ["code"],
+      agentCategories: new Map([["helper", ["writing"]]]),
+      values: {
+        "helper/match": 2, "single-user/helper/match": { ordinal: 1, category: "code" },
+        "helper/mismatch": { ordinal: 1, category: "writing" },
+        "helper/outage": { ordinal: 1, category: "writing" },
+        "helper/legacy": 1,
+        "helper/early": { ordinal: 2, category: "writing" },
+        "helper/shared": 1, "two/helper/shared": 1, "helper/filtered": { ordinal: null },
+        "helper/lock-only": 1, "helper/absent": 1,
+        "helper/unknown": { ordinal: 1, category: "PRIVATE-LABEL-CANARY" },
+        "helper/ineligible": { ordinal: 1, category: "analysis" },
+        "helper/null-category": { ordinal: null, category: "code" },
+        "helper/fraction": 1.5, "helper/out-of-range": 2,
+        "helper/unknown-field": { ordinal: 1, extra: "PRIVATE-LABEL-CANARY" },
+        "helper/non-string": { ordinal: 1, category: true },
+      },
+    },
+  });
+  expect(report.labels?.counts).toEqual({ read: 18, ambiguous: 2, invalid: 7, unmatched: 3 });
+  expect(report.labels?.recorded).toMatchObject({
+    scorable: 6, notScorable: 0,
+    categoryAccuracy: {
+      match: { count: 1, denominator: 3, share: 1 / 3 },
+      mismatch: { count: 1, denominator: 3, share: 1 / 3 },
+      classifyUnavailable: { count: 1, denominator: 3, share: 1 / 3 },
+    },
+    confusion: [
+      { label: "code", predicted: "code", count: 1 },
+      { label: "writing", predicted: "code", count: 1 },
+    ],
+  });
+  expect(report.labels?.sessions.map((row) => [row.session, row.labeledOrdinal, row.recorded.category?.result])).toEqual([
+    ["match", 1, "match"], ["mismatch", 1, "mismatch"], ["outage", 1, "classify-unavailable"],
+    ["legacy", 1, undefined], ["early", 2, undefined], ["filtered", null, undefined],
+  ]);
+  expect(JSON.stringify(report)).not.toContain("PRIVATE-LABEL-CANARY");
+});

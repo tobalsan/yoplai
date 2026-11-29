@@ -23,7 +23,7 @@ yoplai agents migrate       migrate centralized v2 agents to v3 folders
 yoplai send ...             send agent message
 yoplai notify ...           send Discord, Slack or Mattermost notification
 yoplai models refresh       refresh Pi's cached model catalogs
-yoplai model-routing report --since <ISO-date>  evaluate fresh local shadow sessions (`--until`, repeatable `--agent`, `--json`, `--out`)
+yoplai model-routing report --since <ISO-date>  evaluate fresh shadow sessions (`--until`, repeatable `--agent`, `--json`, `--out`), score `--labels <file>`, and replay stored text through the configured OpenAI endpoint with `--replay-classifier openai/<model>` and `--yes` or interactive confirmation
 yoplai auth ...             provider OAuth login/status/logout
 yoplai user token ...       multi-user bearer token management
 yoplai scheduler ...        cron job management

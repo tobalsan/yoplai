@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseSessionFileName, readPersistedOwner } from "../history/sessions.js";
+import { extractText } from "../history/store.js";
 import { readRoutingAttempt } from "./attempt.js";
 import { RouteLockSchema } from "./session-router.js";
 import type { RoutingReportSession } from "./report.js";
@@ -16,10 +17,11 @@ async function directoryEntries(dir: string) {
   }
 }
 
-/** Reads structure only; message content and non-routing metadata are discarded per line. */
+/** Reads routing records and entry structure, with opt-in user text for classifier replay. */
 export async function readRoutingSessions(
   dataDir: string,
-  configuredAgentIds: string[]
+  configuredAgentIds: string[],
+  { includeUserText = false } = {},
 ): Promise<RoutingReportSession[]> {
   const histories = [{ owner: "single-user", dir: path.join(dataDir, "history") }];
   const usersDir = path.join(dataDir, "sessions", "users");
@@ -67,6 +69,9 @@ export async function readRoutingSessions(
             continue;
           }
           const projected: RoutingReportSession["entries"][number] = { role: entry.role, timestamp: entry.timestamp };
+          if (includeUserText && entry.role === "user") {
+            projected.text = typeof entry.content === "string" ? entry.content : extractText(entry.content);
+          }
           if (entry.role === "assistant" && entry.meta && typeof entry.meta === "object") {
             const meta = entry.meta as Record<string, unknown>;
             if (typeof meta.provider === "string") projected.provider = meta.provider;

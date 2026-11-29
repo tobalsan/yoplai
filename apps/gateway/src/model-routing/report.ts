@@ -1,9 +1,13 @@
-import type { RoutingAttempt } from "./attempt.js";
+import { matchRoutingAttempt, type RoutingAttempt } from "./attempt.js";
+import { resolveReportLabels, scoreReportLabels, type DetectionOutcome, type RoutingReportLabelsInput } from "./report-labels.js";
+
+export { matchRoutingAttempt } from "./attempt.js";
 import type { RouteLock } from "./session-router.js";
 
 export type RoutingReportEntry = {
   role: "user" | "assistant";
   timestamp: number;
+  text?: string;
   provider?: string;
   model?: string;
 };
@@ -18,7 +22,11 @@ export type RoutingReportSession = {
   attempts: RoutingAttempt[];
   invalidLineCount: number;
 };
-export type RoutingReportOptions = { since: number; until?: number; agents?: readonly string[] };
+export type RoutingReportOptions = {
+  since: number; until?: number; agents?: readonly string[];
+  labels?: RoutingReportLabelsInput;
+  replayOutcomes?: ReadonlyMap<RoutingReportSession, DetectionOutcome>;
+};
 type Share = { count: number; denominator: number; share: number | null };
 const share = (count: number, denominator: number): Share => ({ count, denominator, share: denominator ? count / denominator : null });
 
@@ -68,11 +76,6 @@ function callMetrics(attempts: RoutingAttempt[]) {
   };
 }
 
-/** A unique timestamp is required; a duplicate never falls back to an ordinal guess. */
-export function matchRoutingAttempt(entries: readonly RoutingReportEntry[], attempt: Pick<RoutingAttempt, "userMessageAt">): number | undefined {
-  const matching = entries.flatMap((entry, index) => entry.role === "user" && entry.timestamp === attempt.userMessageAt ? [index] : []);
-  return matching.length === 1 ? matching[0] : undefined;
-}
 function compareExecution(session: RoutingReportSession) {
   let compared = 0;
   let mismatches = 0;
@@ -92,9 +95,13 @@ function compareExecution(session: RoutingReportSession) {
   return { attempts: session.attempts.length, compared, mismatches, notComparable: session.attempts.length - compared };
 }
 
+function hasUsableAttempts(info: SessionInfo) {
+  return !info.lockAttemptMissing && info.session.attempts.length > 0;
+}
+
 function metrics(sessions: SessionInfo[]) {
   const neverLocked = sessions.filter(({ session }) => !session.lock);
-  const usable = sessions.filter((info) => !info.lockAttemptMissing && info.session.attempts.length);
+  const usable = sessions.filter(hasUsableAttempts);
   const scored = usable.flatMap((info) => info.lockAttempt?.classify?.result === "ok"
     ? [{ attempt: info.lockAttempt, score: info.lockAttempt.classify.score }] : []);
   const scores = scored.map((item) => item.score).sort((a, b) => a - b);
@@ -160,12 +167,28 @@ function metrics(sessions: SessionInfo[]) {
   };
 }
 
-export function buildRoutingReport(sessions: RoutingReportSession[], options: RoutingReportOptions) {
-  const population = sessions.filter((session) => {
+function reportPopulation(sessions: RoutingReportSession[], options: RoutingReportOptions) {
+  return sessions.filter((session) => {
     const firstUser = session.entries.find((entry) => entry.role === "user");
     return firstUser && firstUser.timestamp >= options.since && (options.until === undefined || firstUser.timestamp < options.until)
       && (!options.agents?.length || options.agents.includes(session.agent)) && (session.lock || session.attempts.length);
   }).map(describeSession);
+}
+
+function labelsForPopulation(population: SessionInfo[], labels: RoutingReportLabelsInput) {
+  return resolveReportLabels(population.map(({ session }) => session),
+    new Set(population.filter((info) => info.state === "shadow" && hasUsableAttempts(info)).map(({ session }) => session)),
+    labels);
+}
+
+export function prepareRoutingReportLabels(
+  sessions: RoutingReportSession[], options: RoutingReportOptions, labels: RoutingReportLabelsInput,
+) {
+  return labelsForPopulation(reportPopulation(sessions, options), labels);
+}
+
+export function buildRoutingReport(sessions: RoutingReportSession[], options: RoutingReportOptions) {
+  const population = reportPopulation(sessions, options);
   const recordTimes = population.flatMap(({ session }) => [...session.attempts.map((attempt) => attempt.at), ...recordedLocks(session).map((lock) => Date.parse(lock.decidedAt))]);
   const first = recordTimes.length ? recordTimes.reduce((min, time) => Math.min(min, time), Infinity) : null;
   const last = recordTimes.length ? recordTimes.reduce((max, time) => Math.max(max, time), -Infinity) : null;
@@ -182,6 +205,7 @@ export function buildRoutingReport(sessions: RoutingReportSession[], options: Ro
       mixed: population.filter((info) => info.state === "mixed").length, underSevenDays: days !== null && days < 7 },
     percentileMethod: "nearest rank: index ceil(p * n) - 1",
     total: metrics(shadow),
+    ...(options.labels ? { labels: scoreReportLabels(labelsForPopulation(population, options.labels), options.replayOutcomes) } : {}),
     sessions: population.map(({ session, state, tableVersion, lockAttempt, spansVersions }) => {
       const last = session.attempts.at(-1);
       const classification = last?.classify;
@@ -256,6 +280,38 @@ function renderMetrics(data: ReturnType<typeof metrics>): string[] {
   return lines;
 }
 
+function renderLabelScores(labels: NonNullable<RoutingReport["labels"]>): string[] {
+  const { counts, recorded, replay } = labels;
+  const row = (label: string, first: string | number, second?: string | number) =>
+    `| ${label} | ${first} |${replay ? ` ${second} |` : ""}`;
+  const heading = (label: string) => ["", row(label, "Recorded", "Replay"), row("---", "---", "---")];
+  const countsLine = (data: typeof recorded) => `scorable: ${data.scorable} / not scorable: ${data.notScorable}`;
+  const confusion = (data: typeof recorded) => data.confusion.map(({ label, predicted, count }) =>
+    [`${label} → ${predicted}`, count] as const);
+  const recordedPairs = new Map(confusion(recorded));
+  const replayPairs = new Map(replay ? confusion(replay) : []);
+  const pairs = [...new Set([...recordedPairs.keys(), ...replayPairs.keys()])].sort();
+  return [
+    "## Label scoring", "",
+    `- Labels read: ${counts.read} / ambiguous: ${counts.ambiguous} / invalid: ${counts.invalid} / unmatched: ${counts.unmatched} / recorded ${countsLine(recorded)}`,
+    ...(replay ? [`- Replay ${countsLine(replay)}`,
+      ...Object.entries(replay.unavailableReasons ?? {}).map(([reason, count]) => `  - Predicate unavailable (${reason}: ${count})`)] : []),
+    ...heading("Detection"),
+    row("Exact", fraction(recorded.detection.exact), replay && fraction(replay.detection.exact)),
+    row("Early", fraction(recorded.detection.early), replay && fraction(replay.detection.early)),
+    row("Late", fraction(recorded.detection.late), replay && fraction(replay.detection.late)),
+    row("Never detected", fraction(recorded.detection.never), replay && fraction(replay.detection.never)),
+    row("Correct negative", recorded.detection.correctNegative, replay?.detection.correctNegative),
+    row("False positive", recorded.detection.falsePositive, replay?.detection.falsePositive),
+    ...heading("Category accuracy"),
+    row("Match", fraction(recorded.categoryAccuracy.match), replay && fraction(replay.categoryAccuracy.match)),
+    row("Mismatch", fraction(recorded.categoryAccuracy.mismatch), replay && fraction(replay.categoryAccuracy.mismatch)),
+    row("Classify unavailable", fraction(recorded.categoryAccuracy.classifyUnavailable), replay && fraction(replay.categoryAccuracy.classifyUnavailable)),
+    ...heading("Category confusion (label → predicted)"),
+    ...(pairs.length ? pairs.map((pair) => row(pair, recordedPairs.get(pair) ?? 0, replayPairs.get(pair) ?? 0)) : [row("No data", 0, 0)]),
+  ];
+}
+
 export function renderRoutingReport(report: RoutingReport): string {
   const population = report.window.shadow + report.window.enforced + report.window.mixed;
   const lines = ["# Model routing report", "", "## Window", "",
@@ -273,5 +329,6 @@ export function renderRoutingReport(report: RoutingReport): string {
       lines.push("", `# Table version: ${version}`, "", "Session metrics exclude sessions spanning versions; call metrics use each attempt's version.", "", ...renderMetrics(data));
     }
   }
+  if (report.labels) lines.push("", ...renderLabelScores(report.labels));
   return `${lines.join("\n")}\n`;
 }
