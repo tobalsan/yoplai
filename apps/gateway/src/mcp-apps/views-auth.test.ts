@@ -31,7 +31,7 @@ describe("MCP Apps authenticated ownership", () => {
     const appsPort = (probe.address() as AddressInfo).port;
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     await writeTestV3Config(home, {
-      agents: [{ id: "main" }],
+      agents: [{ id: "main" }, { id: "sandboxed", extraYaml: "sandbox:\n  enabled: true" }],
       extensions: { multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "mcp-apps-test-session-secret-32-characters" } },
       extraConfig: { apps: { port: appsPort } },
     });
@@ -78,13 +78,14 @@ describe("MCP Apps authenticated ownership", () => {
     await seed(alice.id, "wrong-owner", bob.id);
   }, 20_000);
 
-  async function seed(storageUser: string | undefined, sessionId: string, ownerUserId: string | null): Promise<void> {
+  async function seed(storageUser: string | undefined, sessionId: string, ownerUserId: string | null, options: { agentId?: string; legacyHistory?: boolean } = {}): Promise<void> {
+    const { agentId = "main", legacyHistory = true } = options;
     const history = storageUser ? path.join(home, "sessions", "users", storageUser, "history") : path.join(home, "history");
-    const records = path.join(history, "mcp-apps", "main", sessionId);
+    const records = path.join(history, "mcp-apps", agentId, sessionId);
     await fs.mkdir(records, { recursive: true });
-    await fs.writeFile(path.join(history, `2026-10-24T12-00-00-000Z_main-${sessionId}.jsonl`), "");
+    if (legacyHistory) await fs.writeFile(path.join(history, `2026-10-24T12-00-00-000Z_${agentId}-${sessionId}.jsonl`), "");
     await fs.writeFile(path.join(records, "abcdef0123456789abcdef0123456789.json"), JSON.stringify({
-      recordId: "abcdef0123456789abcdef0123456789", agentId: "main", sessionId, ownerUserId,
+      recordId: "abcdef0123456789abcdef0123456789", agentId, sessionId, ownerUserId,
       toolCallId: "call-one", server: "private-boards", tool: "create_board", resourceUri: "ui://boards/private",
       args: { board: 17 }, result: { content: [{ type: "text", text: "Private result" }], _meta: { revision: 2 } }, createdAt: 1792843200000,
     }));
@@ -351,6 +352,38 @@ describe("MCP Apps authenticated ownership", () => {
       }
       expect(calls).toHaveLength(before);
     } finally { await post(admin, "/api/admin/impersonate/end"); }
+  });
+
+  it("serves a Durable thread view and its data only to the owner with Durable enabled", async () => {
+    const thread = "thread:32f7bac4-6232-47e0-b5a9-ead281531b41";
+    await seed(alice.id, thread, alice.id, { legacyHistory: false });
+    await seed(alice.id, "durable-main", alice.id, { legacyHistory: false });
+    await seed(alice.id, thread, alice.id, { agentId: "sandboxed" });
+    const threadRoute = "/api/agents/main/sessions/thread%3A32f7bac4-6232-47e0-b5a9-ead281531b41/mcp-apps/call-one";
+
+    expect((await post(alice, threadRoute + "/data")).status).toBe(404);
+    for (const viewer of [alice, bob]) {
+      const response = await fetch(gatewayUrl + "/api/me/durable-mode", {
+        method: "PUT", headers: { Cookie: viewer.cookie, "content-type": "application/json" },
+        body: JSON.stringify({ enabled: true }),
+      });
+      expect(response.status).toBe(200);
+    }
+
+    const view = await post(alice, threadRoute + "/view");
+    expect(view.status).toBe(200);
+    expect(await view.json()).toMatchObject({ available: true });
+    const data = await post(alice, threadRoute + "/data");
+    expect(data.status).toBe(200);
+    expect(await data.json()).toMatchObject({ args: { board: 17 }, result: { content: [{ type: "text", text: "Private result" }] } });
+    for (const operation of ["view", "data"]) {
+      expect((await post(bob, threadRoute + "/" + operation)).status).toBe(404);
+      expect((await post(alice, threadRoute.replace("/main/", "/sandboxed/") + "/" + operation)).status).toBe(404);
+      for (const session of ["main", "durable-main", "owned-chat"]) {
+        const endpoint = `/api/agents/main/sessions/${session}/mcp-apps/call-one/${operation}`;
+        expect((await post(alice, endpoint)).status).toBe(200);
+      }
+    }
   });
 
 });

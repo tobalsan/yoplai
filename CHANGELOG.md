@@ -75,6 +75,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- MCP app views and files sent in Durable threads open inline and in the side panel.
 - Linked-gateway agents show the Durable Main feed, thread tabs, and Memory when Durable mode is enabled on both ends. The feed catches up after reconnecting.
 - Main and private threads show messages and working feedback immediately, and keep one activity trace across tool rounds.
 - Device commands in Durable Main use the connected chat's approval settings and workspace folder.

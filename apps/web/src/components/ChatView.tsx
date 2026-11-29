@@ -1439,7 +1439,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
           <Show when={feedChat()} keyed fallback={
             <ChatTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} session={session} viewMode={viewMode} appViews={appViews} onUserMessage={handleViewMessage} />
           }>
-            {(chat) => <FeedTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} sessionId={DURABLE_MAIN_SESSION_ID} mode={viewMode()}
+            {(chat) => <FeedTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} sessionId={threadId() ? selectedSessionId() : DURABLE_MAIN_SESSION_ID} mode={viewMode()}
               feed={chat.feed} details={chat.details} appViews={appViews} flashing={flashing()} onUserMessage={handleViewMessage}
               sending={isStreaming()}
               showUserActions={shell()} onStartThread={shell() && !threadId() && !impersonationStatus()?.active ? threads.start : undefined}

@@ -3100,6 +3100,42 @@ describe("ChatView abort handling", () => {
     }
   });
 
+  it.each([
+    { tab: "thread", thread: "glaze", sessionPath: "thread%3Aglaze" },
+    { tab: "Main", thread: undefined, sessionPath: "durable-main" },
+  ])("loads MCP app views in the $tab tab and side panel under the same session", async ({ thread, sessionPath }) => {
+    enableAppViews();
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    routeState.thread = thread;
+    const { loadMcpAppView } = await vi.importActual<typeof import("../api/mcp-apps")>("../api/mcp-apps");
+    loadMcpAppViewMock.mockImplementation(loadMcpAppView);
+    const view = { server: "fixture", tool: "draw", resourceUri: "ui://fixture/view.html", recordId: "drawing-record" };
+    const feed: FeedWindow = {
+      ...feedWindow([feedMessage(1)]),
+      live: {
+        runId: "drawing-run", text: "Drawing the orchard", reasoning: [],
+        toolCalls: [{ id: "garden-drawing", name: "fixture_draw", status: "done", isError: false, result: { text: "Drawn", view } }],
+      },
+    };
+    const endpoint = `/api/agents/agent-1/sessions/${sessionPath}/mcp-apps/garden-drawing/view`;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === endpoint) return Response.json({
+        available: true, sandboxUrl: "https://apps.test/sandbox", appsOrigin: "https://apps.test",
+        server: "fixture", toolName: "draw", args: {}, result: { content: [] }, csp: {}, prefersBorder: true,
+      });
+      if (url.includes("/mcp-apps/")) return new Response(null, { status: 404 });
+      return Response.json(url.includes("/feed?") ? feed : {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = await renderDurableView();
+    const appRequests = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("/mcp-apps/"));
+    await waitFor(() => expect(appRequests()).toEqual([endpoint]));
+    await waitFor(() => expect(queryByTitle(container, "fixture MCP App")).not.toBeNull());
+    await expandApp(container, queryByTitle(container, "fixture MCP App") as HTMLIFrameElement);
+    expect(appRequests()).toEqual([endpoint, endpoint]);
+  });
+
   it("opens Durable Main on feed rows and excludes the legacy compaction summary", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Pear agent", durable: true });
     fetchFullHistoryMock.mockResolvedValue({
