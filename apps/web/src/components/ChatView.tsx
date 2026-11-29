@@ -12,6 +12,7 @@ import { RemoteAgentMark } from "./RemoteAgentMark";
 import { ChatToolbarOverflow } from "./chat/ChatToolbarOverflow";
 import { ContextUsageRing } from "./chat/ContextUsageRing";
 import { durableModeVersion, getDurableMode, useDurableMode } from "../api/durable-mode";
+import { saveAgentFocus } from "../api/agent-focus";
 import { fetchMemory, sendThreadMessage } from "../api/durable";
 import { fetchAgentDashboards } from "../api/agents";
 import { MemoryPanel, memoryFraction } from "./chat/MemoryPanel";
@@ -282,6 +283,14 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     targetsDurableMain(agent()?.durable === true, explicitSessionId()));
   const shell = durableMain;
   const threadId = createMemo(() => shell() && typeof searchParams.thread === "string" ? searchParams.thread || undefined : undefined);
+  const [focusVisible, setFocusVisible] = createSignal(document.visibilityState === "visible");
+  const updateFocusVisibility = () => setFocusVisible(document.visibilityState === "visible");
+  document.addEventListener("visibilitychange", updateFocusVisibility);
+  onCleanup(() => document.removeEventListener("visibilitychange", updateFocusVisibility));
+  createEffect(() => {
+    if (!durableMain() || !focusVisible() || agent()?.gateway || impersonationStatus()?.active) return;
+    saveAgentFocus(params.agentId, threadId() ?? null);
+  });
   const selectedSessionId = () => {
     const thread = threadId();
     return thread ? "thread:" + thread : explicitSessionId();

@@ -1,7 +1,8 @@
-import { A } from "@solidjs/router";
+import { A, useBeforeLeave, useNavigate } from "@solidjs/router";
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { fetchAgents } from "../api";
 import { API_BASE, apiFetch } from "../api/core";
+import { fetchAgentFocus } from "../api/agent-focus";
 import { capabilities } from "../lib/capabilities";
 import { agentActivity, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
@@ -113,6 +114,26 @@ export function DurableAgentList(props: {
   dismissMenu: () => void;
   announceFinish: (text: string) => void;
 }) {
+  const navigate = useNavigate();
+  let focusLookup: AbortController | undefined;
+  useBeforeLeave(() => focusLookup?.abort());
+  onCleanup(() => focusLookup?.abort());
+
+  async function openAgent(event: MouseEvent, id: string, gateway?: string) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    focusLookup?.abort();
+    if (id === props.selectedId || gateway) return;
+
+    event.preventDefault();
+    const lookup = new AbortController();
+    focusLookup = lookup;
+    const thread = await fetchAgentFocus(id, lookup.signal).catch(() => null);
+    if (lookup.signal.aborted) return;
+    focusLookup = undefined;
+    const query = thread ? "?" + new URLSearchParams({ thread }) : "";
+    navigate(`/chat/${encodeURIComponent(id)}${query}`);
+  }
+
   const saves = saverForViewer();
   const initialSave = saves.current();
   const [error, setError] = createSignal("");
@@ -528,6 +549,7 @@ export function DurableAgentList(props: {
               }}>
               <A href={`/chat/${encodeURIComponent(id)}`} class="session-row durable-agent-link" classList={{ active: selected() }}
                 aria-current={selected() ? "page" : undefined} title={name()} draggable={false}
+                onClick={(event) => void openAgent(event, id, gateway())}
                 onKeyDown={(event) => {
                   if (!ready() || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
                   event.preventDefault();

@@ -84,6 +84,9 @@ vi.mock("@solidjs/router", async (importOriginal) => {
     search: "",
   }),
   useNavigate: () => actualRouter ? actual.useNavigate() : navigateMock,
+  useBeforeLeave: (listener: Parameters<typeof actual.useBeforeLeave>[0]) => {
+    if (actualRouter) actual.useBeforeLeave(listener);
+  },
   };
 });
 

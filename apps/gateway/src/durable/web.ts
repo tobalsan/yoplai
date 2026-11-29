@@ -214,14 +214,23 @@ export class DurableWeb {
     return () => { this.activityListeners.delete(listener); };
   }
 
-  async activity(agent: AgentConfig, owner: string) {
+  private async existingHost(agent: AgentConfig) {
     const opened = this.hosts.get(agent.id);
-    if (opened) return (await opened).activity(owner);
+    if (opened) return opened;
     const exists = await fs.stat(durableStorePath(CONFIG_DIR, agent.id)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
     });
-    if (exists?.isFile()) return (await this.host(agent)).activity(owner);
-    return { running: false, lastResponseAt: 0, excerpt: "" };
+    if (exists?.isFile()) return this.host(agent);
+  }
+
+  async activity(agent: AgentConfig, owner: string) {
+    const host = await this.existingHost(agent);
+    return host ? host.activity(owner) : { running: false, lastResponseAt: 0, excerpt: "" };
+  }
+
+  async conversationReplies(agent: AgentConfig, owner: string) {
+    const host = await this.existingHost(agent);
+    return host ? host.conversationReplies(owner) : { main: 0, threads: {} as Record<string, number> };
   }
 
   resumeExisting(agents: readonly AgentConfig[]) {

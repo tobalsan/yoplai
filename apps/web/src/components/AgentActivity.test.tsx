@@ -278,3 +278,106 @@ it("marks a thread's agent read when its tab becomes visible", async () => {
   await flush();
   expect(reads).toEqual([{ agentId: "linked@studio", seenAt: responseAt }]);
 });
+
+it("waits for focus before opening an unread agent in its thread", async () => {
+  let finishLookup!: (response: Response) => void;
+  const reply = new Promise<Response>((resolve) => { finishLookup = resolve; });
+  const originalFetch = globalThis.fetch;
+  const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+    input === "/api/me/agent-focus?agentId=local" ? reply : originalFetch(input, init));
+  vi.stubGlobal("fetch", fetch);
+  entries = { local: { ...idle, lastResponseAt: responseAt, unread: true } };
+  const view = mount();
+  await flush();
+
+  getByRole(view, "link", { name: /^Local/ }).click();
+  await flush();
+  expect(fetch).toHaveBeenCalledWith("/api/me/agent-focus?agentId=local", expect.any(Object));
+  expect(window.location.pathname).toBe("/agents");
+  expect(reads).toEqual([]);
+
+  finishLookup(Response.json({ thread: "orchard #1" }));
+  await flush();
+  expect(window.location.pathname + window.location.search).toBe("/chat/local?thread=orchard+%231");
+  expect(reads).toEqual([{ agentId: "local", seenAt: responseAt }]);
+});
+
+it.each(["error", "timeout"])("opens Main when the focus lookup hits a %s", async (failure) => {
+  const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    if (ms !== 2_000) return nativeTimeout(ms);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  const originalFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (input !== "/api/me/agent-focus?agentId=local") return originalFetch(input, init);
+    if (failure === "error") return Promise.resolve(new Response(null, { status: 503 }));
+    return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+  });
+  const view = mount();
+  await flush();
+
+  getByRole(view, "link", { name: /^Local/ }).click();
+  if (failure === "timeout") {
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(window.location.pathname).toBe("/agents");
+    await vi.advanceTimersByTimeAsync(1);
+  }
+  await flush();
+  expect(window.location.pathname + window.location.search).toBe("/chat/local");
+});
+
+it("lets modified, selected-agent and linked-gateway clicks use their original links", async () => {
+  window.history.replaceState(null, "", "/chat/local?thread=orchard");
+  const view = mount();
+  await flush();
+
+  const other = getByRole(view, "link", { name: /^New/ });
+  const modified = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+  // Stop the test DOM's default navigation only after observing the real handlers.
+  let modifiedPrevented = true;
+  window.addEventListener("click", (event) => {
+    modifiedPrevented = event.defaultPrevented;
+    event.preventDefault();
+  }, { once: true });
+  other.dispatchEvent(modified);
+  expect(modifiedPrevented).toBe(false);
+  expect(other.getAttribute("href")).toBe("/chat/new");
+
+  getByRole(view, "link", { name: /^Local/ }).click();
+  await flush();
+  expect(window.location.pathname + window.location.search).toBe("/chat/local");
+
+  getByRole(view, "link", { name: /^Linked/ }).click();
+  await flush();
+  expect(window.location.pathname).toBe("/chat/linked%40studio");
+  expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("/me/agent-focus"))).toBe(false);
+});
+
+it("waits for a pending focus save before looking up the same agent", async () => {
+  const { saveAgentFocus } = await import("../api/agent-focus");
+  let finishSave!: (response: Response) => void;
+  const saved = new Promise<Response>((resolve) => { finishSave = resolve; });
+  const originalFetch = globalThis.fetch;
+  const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === "/api/me/agent-focus" && init?.method === "PUT") return saved;
+    if (input === "/api/me/agent-focus?agentId=local") return Promise.resolve(Response.json({ thread: "orchard" }));
+    return originalFetch(input, init);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const view = mount();
+  await flush();
+
+  saveAgentFocus("local", "orchard");
+  await flush();
+  getByRole(view, "link", { name: /^Local/ }).click();
+  await flush();
+  expect(window.location.pathname).toBe("/agents");
+  expect(fetch).not.toHaveBeenCalledWith("/api/me/agent-focus?agentId=local", expect.any(Object));
+
+  finishSave(Response.json({ ok: true }));
+  await flush();
+  expect(window.location.pathname + window.location.search).toBe("/chat/local?thread=orchard");
+});

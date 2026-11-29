@@ -26,6 +26,8 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET/PUT | `/api/me/sidebar-order` | Read or set the caller's local and linked agent order |
 | GET | `/api/me/agent-activity` | Read the caller's continuous-session sidebar activity |
 | PUT | `/api/me/agent-read` | Mark an agent's latest response as seen |
+| GET | `/api/me/agent-focus?agentId=<id>` | Resolve the tab to open on an agent switch |
+| PUT | `/api/me/agent-focus` | Save the caller's last focused tab |
 | GET | `/api/agents/:id/memory` | Read the caller's Durable topics, plan, and gauge |
 | WS     | `/ws`                      | Send/subscribe streaming protocol      |
 
@@ -288,6 +290,22 @@ for old replies. In multi-user mode, both routes require authentication.
 
 A `subscribeStatus` socket receives `{ type: "agent_activity", agentId }` for
 its owner's changing activity and can refetch the summary.
+
+### Last focused tab
+
+`PUT /api/me/agent-focus` accepts `{ agentId, thread }` and returns `{ ok: true }`.
+Use a thread ID or `null` for Main. The gateway saves the value per user and agent.
+
+`GET /api/me/agent-focus?agentId=<id>` returns `{ thread }`. It picks the conversation
+with the newest assistant reply newer than both the agent's read mark and the
+caller's baseline. Candidates are Main and the caller's open threads. When
+there is no unseen reply, it returns the saved open thread or `null` for Main.
+The lookup can initialize the baseline. The read mark advances through
+`PUT /api/me/agent-read`.
+
+Both routes require Durable mode and a visible local agent. Multi-user gateways
+require authentication. The sidebar looks up focus when switching local agents.
+Explicit conversation links open their target directly.
 
 ### Chat
 
