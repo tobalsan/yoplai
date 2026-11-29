@@ -257,7 +257,8 @@ export function DurableAgentList(props: {
   const groupFor = createMemo(() => new Map(groups().flatMap((group) => group.agentIds.map((id) => [id, group] as const))));
   const shownPins = () => layout().pinned.filter((id) => agentsById().has(id));
   const ungrouped = () => displayedIds().filter((id) => !pinned().has(id) && !groupFor().has(id));
-  const shownMembers = (group: SidebarGroup) => group.agentIds.filter((id) => !pinned().has(id) && agentsById().has(id));
+  const visibleMembers = (group: SidebarGroup) => group.agentIds.filter((id) => agentsById().has(id));
+  const shownMembers = (group: SidebarGroup) => visibleMembers(group).filter((id) => !pinned().has(id));
   const section = (id: string) => {
     if (pinned().has(id)) return shownPins();
     const group = groupFor().get(id);
@@ -877,7 +878,8 @@ export function DurableAgentList(props: {
   function renderGroup(id: string) {
     const group = () => groups().find((item) => item.id === id)!;
     const index = () => groups().findIndex((item) => item.id === id);
-    const members = () => shownMembers(group());
+    const members = () => visibleMembers(group());
+    const rows = () => shownMembers(group());
     const collapsed = () => collapsedGroups().has(id);
     const dropInto = () => {
       const target = drop();
@@ -948,7 +950,7 @@ export function DurableAgentList(props: {
           </Show>
         </div>
         <div id={bodyId} class="durable-group-body">
-          <For each={collapsed() ? members().filter((member) => member === props.selectedId) : members()}>
+          <For each={collapsed() ? rows().filter((member) => member === props.selectedId) : rows()}>
             {(member) => renderAgent(member)}
           </For>
           <Show when={!collapsed() && members().length === 0}>

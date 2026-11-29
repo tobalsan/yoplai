@@ -34,6 +34,7 @@ let reads: { agentId: string; seenAt: number }[];
 let fetches: number;
 let continuous: boolean;
 let groups: { id: string; name: string; agentIds: string[] }[];
+let pinned: string[];
 const disposers: (() => void)[] = [];
 async function flush() { await vi.advanceTimersByTimeAsync(0); }
 function mount(collapsed = false) {
@@ -56,6 +57,7 @@ beforeEach(() => {
   localStorage.clear();
   continuous = true;
   groups = [];
+  pinned = [];
   entries = {};
   reads = [];
   fetches = 0;
@@ -67,7 +69,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const path = String(input).split("?")[0];
     if (path.endsWith("/me/durable-mode")) return Response.json({ enabled: continuous });
-    if (path.endsWith("/me/sidebar-order")) return Response.json({ agentIds: [], groups });
+    if (path.endsWith("/me/sidebar-order")) return Response.json({ agentIds: [], pinned, groups });
     if (path.endsWith("/top-extensions")) return Response.json({ extensions: [], mcp: [] });
     if (path.endsWith("/me/agent-activity")) {
       fetches++;
@@ -110,6 +112,27 @@ it("summarizes a collapsed group and keeps the agent being read in view", async 
   expect(group.getByRole("button", { name: /Research.*an agent is working.*1 with new messages/, expanded: false })).toBeTruthy();
   expect(group.getByRole("link", { name: /Local role/ })).toBeTruthy();
   expect(group.getAllByRole("link")).toHaveLength(1);
+});
+
+it("shows pinned members in their group's summary while keeping their links on the shelf", async () => {
+  groups = [{ id: "research", name: "Research", agentIds: ["linked@studio", "new"] }];
+  pinned = ["linked@studio", "new"];
+  localStorage.setItem("yoplai:collapsed-agent-groups", '["research"]');
+  entries = {
+    "linked@studio": { ...idle, unread: true, lastResponseAt: responseAt },
+    new: { ...idle, running: true },
+  };
+  const view = mount();
+  await flush();
+  const group = within(getByRole(view, "region", { name: "Research" }));
+  const heading = group.getByRole("button", { name: /Research.*an agent is working.*1 with new messages/, expanded: false });
+  expect(within(heading).getAllByAltText("")).toHaveLength(2);
+
+  heading.click();
+  expect(group.getByRole("button", { name: "Research", expanded: true })).toBeTruthy();
+  expect(group.queryByText(/Empty\. Drag agents here/)).toBeNull();
+  expect(group.queryByRole("link")).toBeNull();
+  expect(getByRole(view, "link", { name: /New.*Working/ })).toBeTruthy();
 });
 
 it("shows working Main and thread rows without any unread status or time", async () => {
