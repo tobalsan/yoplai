@@ -460,6 +460,7 @@ describe("multi-user integration", () => {
           authMode: undefined,
           queueMode: "queue",
           isDefaultProjectManager: true,
+          canDelete: true,
         },
       ]);
 
