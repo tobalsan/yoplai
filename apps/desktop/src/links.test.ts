@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { decideNavigation, decideWindowOpen, isPermissionAllowed, RESTART_URL } from "./links.js";
+import { chromeUserAgent, decideNavigation, decideWindowOpen, isPermissionAllowed, RESTART_URL } from "./links.js";
 
 const uiOrigin = "http://localhost:3000";
+
+describe("chromeUserAgent", () => {
+  it("keeps the Chrome version and platform while removing Electron and app tokens", () => {
+    expect(chromeUserAgent(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Example.Desktop/1.2.3 Chrome/154.0.0.0 Electron/45.0.0 Safari/537.36",
+      "Example.Desktop",
+    )).toBe("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36");
+  });
+
+  it("also removes Electron when the app has no product token", () => {
+    expect(chromeUserAgent(
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Electron/44.0.0 Safari/537.36",
+      "Electron",
+    )).toBe("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36");
+  });
+
+  it("leaves a plain Chrome user agent as is", () => {
+    const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
+    expect(chromeUserAgent(userAgent, "Example.Desktop")).toBe(userAgent);
+  });
+});
 
 describe("decideWindowOpen", () => {
   it("keeps OAuth popups as child windows", () => {

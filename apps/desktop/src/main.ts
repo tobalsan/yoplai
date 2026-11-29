@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, Menu, nativeTheme, session, shell, type MenuItem, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, Menu, nativeTheme, session, shell, type MenuItem, type MenuItemConstructorOptions, type WebContents } from "electron";
 import { createDesktopTheme } from "./desktop-theme.js";
 import { createDevHome, seedDevHome } from "./dev-home.js";
 import { errorPageUrl } from "./error-page.js";
-import { decideNavigation, decideWindowOpen, isPermissionAllowed } from "./links.js";
+import { chromeUserAgent, decideNavigation, decideWindowOpen, isOAuthFrame, isPermissionAllowed } from "./links.js";
 import { LogBuffer } from "./log-buffer.js";
 import { createDevLaunchPlan, createPackagedLaunchPlan, type LaunchPlan, type LaunchPorts } from "./launch-plan.js";
 import { resolveHome, seedHome } from "./packaged-env.js";
@@ -107,9 +107,14 @@ function createWindow(theme: ReturnType<typeof createDesktopTheme>): BrowserWind
   return win;
 }
 
+const oauthWindows = new WeakSet<WebContents>();
+
 /** Handlers for every web contents, including OAuth and MCP app child windows. */
 app.on("web-contents-created", (_event, contents) => {
   contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.on("did-create-window", (child, { frameName }) => {
+    if (isOAuthFrame(frameName)) oauthWindows.add(child.webContents);
+  });
   contents.setWindowOpenHandler(({ url, frameName }) => {
     const decision = decideWindowOpen({ url, frameName });
     if (decision === "child-window") {
@@ -119,6 +124,20 @@ app.on("web-contents-created", (_event, contents) => {
     return { action: "deny" };
   });
 });
+
+function installOAuthUserAgent(): void {
+  // Renderer-initiated window.open navigations can ignore webContents.setUserAgent.
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["*://*/*"] }, ({ webContents, requestHeaders }, callback) => {
+    if (webContents && oauthWindows.has(webContents)) {
+      const header = Object.keys(requestHeaders).find((name) => name.toLowerCase() === "user-agent");
+      if (header) {
+        callback({ requestHeaders: { ...requestHeaders, [header]: chromeUserAgent(requestHeaders[header], app.name) } });
+        return;
+      }
+    }
+    callback({});
+  });
+}
 
 function installMenu(userData: string, splash: boolean): void {
   const restartSetup: MenuItemConstructorOptions = {
@@ -234,6 +253,7 @@ void app.whenReady().then(async () => {
   if (!app.isPackaged) app.dock?.setIcon(path.join(import.meta.dirname, "../resources/icon.png"));
   console.log("[desktop] ready");
   installPermissionHandlers();
+  installOAuthUserAgent();
   const userData = app.getPath("userData");
   mainWindow = createWindow(createDesktopTheme(userData, nativeTheme));
   const splash = readSplashPreference(userData);

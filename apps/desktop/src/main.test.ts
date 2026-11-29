@@ -1,10 +1,14 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
+import type { BeforeSendResponse, BrowserWindowConstructorOptions, MenuItemConstructorOptions, WebContents, WebRequestFilter } from "electron";
 import type { Stack, StackHooks } from "./stack.js";
 import { RESTART_URL } from "./links.js";
+
+type PopupOpener = EventEmitter & Pick<WebContents, "setWindowOpenHandler">;
+type RequestListener = (details: { webContents: object; requestHeaders: Record<string, string> }, respond: (response: BeforeSendResponse) => void) => void;
 
 const storage = vi.hoisted(() => ({ root: "", packaged: true }));
 const desktop = vi.hoisted(() => ({
@@ -20,7 +24,8 @@ const desktop = vi.hoisted(() => ({
   themeMessage: vi.fn<(name: string, listener: (event: { senderFrame: unknown; returnValue?: unknown }, action: string) => void) => void>(),
   onNavigation: vi.fn<(name: string, listener: (event: { preventDefault(): void }, url: string) => void) => void>(),
   onWindowEvent: vi.fn<(name: string, listener: () => void) => void>(),
-  onAppEvent: vi.fn<(name: string, listener: (event: { preventDefault(): void }) => void) => void>(),
+  onAppEvent: vi.fn<(name: string, listener: (event: { preventDefault(): void }, contents?: PopupOpener) => void) => void>(),
+  onBeforeSendHeaders: vi.fn<(filter: WebRequestFilter, listener: RequestListener) => void>(),
   exit: vi.fn(),
   probe: vi.fn(async () => "/usr/bin"),
   start: vi.fn<(hooks: StackHooks) => { ready: Promise<Stack>; stop: Stack["stop"] }>(),
@@ -50,7 +55,11 @@ vi.mock("electron", () => ({
   },
   nativeTheme: { shouldUseDarkColors: true, on: vi.fn(), removeListener: vi.fn() },
   Menu: { buildFromTemplate: desktop.menu, setApplicationMenu: vi.fn() },
-  session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
+  session: { defaultSession: {
+    setPermissionRequestHandler: vi.fn(),
+    setPermissionCheckHandler: vi.fn(),
+    webRequest: { onBeforeSendHeaders: desktop.onBeforeSendHeaders },
+  } },
   shell: { openExternal: vi.fn() },
 }));
 vi.mock("./shell-path.js", () => ({ probeShellPath: desktop.probe }));
@@ -104,6 +113,40 @@ function appMenu(): MenuItemConstructorOptions[] {
 function setupItem(): MenuItemConstructorOptions {
   return appMenu().find((item) => item.label === "Run setup again…")!;
 }
+
+it("uses a Chrome user agent only in OAuth child windows", async () => {
+  const setWindowOpenHandler = vi.fn<WebContents["setWindowOpenHandler"]>();
+  const opener = Object.assign(new EventEmitter(), { setWindowOpenHandler });
+  await import("./main.js");
+  await vi.waitFor(() => expect(desktop.loadURL).toHaveBeenCalledWith(uiUrl));
+  const contentsCreated = desktop.onAppEvent.mock.calls.find(([name]) => name === "web-contents-created")![1];
+  contentsCreated({ preventDefault: vi.fn() }, opener);
+  const open = setWindowOpenHandler.mock.calls[0][0];
+  const desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Yoplai/1.2.3 Chrome/154.0.0.0 Electron/45.0.0 Safari/537.36";
+
+  function openChild(url: string, frameName: string): object {
+    const details = { url, frameName, features: "", disposition: "new-window" as const, referrer: { url: uiUrl, policy: "default" } };
+    expect(open(details).action).toBe("allow");
+    const webContents = {};
+    opener.emit("did-create-window", { webContents }, details);
+    return webContents;
+  }
+
+  function sendRequest(webContents: object, headerName = "User-Agent"): BeforeSendResponse["requestHeaders"] {
+    const requestHeaders = { [headerName]: desktopUA, Accept: "text/html" };
+    let sentHeaders: BeforeSendResponse["requestHeaders"];
+    desktop.onBeforeSendHeaders.mock.calls[0]?.[1]({ webContents, requestHeaders }, (response) => {
+      sentHeaders = response.requestHeaders ?? requestHeaders;
+    });
+    return sentHeaders;
+  }
+
+  const chromeUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
+  expect(sendRequest(openChild("https://idp.example/auth", "yoplai-oauth"))).toEqual({ "User-Agent": chromeUA, Accept: "text/html" });
+  expect(sendRequest(openChild("about:blank", "yoplai-oauth-1"), "user-agent")).toEqual({ "user-agent": chromeUA, Accept: "text/html" });
+  expect(sendRequest(openChild("about:blank", ""))).toEqual({ "User-Agent": desktopUA, Accept: "text/html" });
+  expect(sendRequest(opener)).toEqual({ "User-Agent": desktopUA, Accept: "text/html" });
+});
 
 it("starts the splash before the packaged plan and waits for the page, stack, and fade", async () => {
   const page = Promise.withResolvers<void>();
