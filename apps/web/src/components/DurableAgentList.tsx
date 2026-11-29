@@ -2,9 +2,8 @@ import { A } from "@solidjs/router";
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { fetchAgents } from "../api";
 import { API_BASE, apiFetch } from "../api/core";
-import { fetchFeedWindow } from "../api/feed";
 import { capabilities } from "../lib/capabilities";
-import { durableUnread, markDurableSeen } from "../lib/durable-activity";
+import { agentActivity, markAgentRead } from "../lib/agent-activity";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 import "./DurableAgentList.css";
 
@@ -129,13 +128,12 @@ export function DurableAgentList(props: {
   const [order, setOrder] = createSignal(initialSave.pending ? initialSave.order : []);
   let savedOrder: string[] = [];
   const [ready, setReady] = createSignal(initialSave.pending > 0);
-  const [activity, setActivity] = createSignal<Record<string, number>>({});
+  const [visible, setVisible] = createSignal(document.visibilityState === "visible");
   let list!: HTMLDivElement;
   let press: Press | undefined;
   let drag: Drag | undefined;
   let suppressClick = false;
   const animations = new WeakMap<HTMLElement, Animation[]>();
-  const controller = new AbortController();
   const [pendingSaves, setPendingSaves] = createSignal(initialSave.pending);
   let orderRead = 0;
   async function refreshOrder() {
@@ -169,38 +167,20 @@ export function DurableAgentList(props: {
   });
   const displayedIds = createMemo(() => displayed().map(({ id }) => id));
 
-  async function refreshActivity(onlyId?: string) {
-    if (document.visibilityState !== "visible") return;
-    await Promise.all(agents().filter((agent) => !agent.gateway && agent.durable && (!onlyId || agent.id === onlyId))
-      .map(async ({ id }) => {
-        try {
-          const { items } = await fetchFeedWindow(id, {}, 1, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
-          const timestamp = items.at(-1)?.timestamp ?? 0;
-          setActivity((previous) => ({ ...previous, [id]: Math.max(previous[id] ?? 0, timestamp) }));
-        } catch { /* Keep the last known activity on a transient read failure. */ }
-      }));
-  }
   const refreshAgents = () => { void refetch(); };
   const onFocus = () => { refreshAgents(); void refreshOrder(); };
-  const onVisibility = () => { void refreshActivity(); };
-  const settled = (event: Event) => { void refreshActivity((event as CustomEvent<string>).detail); };
-  createEffect(() => { void refreshActivity(); });
+  const onVisibility = () => setVisible(document.visibilityState === "visible");
   createEffect(() => {
     const id = props.readingId;
-    if (id) markDurableSeen(id, activity()[id] ?? 0);
+    if (id && visible()) markAgentRead(id);
   });
-  const poll = window.setInterval(onVisibility, 60_000);
   window.addEventListener("focus", onFocus);
   window.addEventListener("chat-projects-changed", refreshAgents);
-  window.addEventListener("durable-history-updated", settled);
   document.addEventListener("visibilitychange", onVisibility);
   onCleanup(() => {
     orderRead++;
-    controller.abort();
-    window.clearInterval(poll);
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("chat-projects-changed", refreshAgents);
-    window.removeEventListener("durable-history-updated", settled);
     document.removeEventListener("visibilitychange", onVisibility);
   });
 
@@ -479,7 +459,8 @@ export function DurableAgentList(props: {
       <div class="sessions-list" role="list" aria-describedby={hintId} aria-busy={pendingSaves() > 0} ref={list}>
         <For each={displayed()}>{(agent) => {
           const index = () => displayedIds().indexOf(agent.id);
-          const timestamp = () => !agent.gateway && agent.durable ? activity()[agent.id] ?? 0 : 0;
+          const entry = () => agentActivity(agent.id);
+          const timestamp = () => entry()?.lastResponseAt ?? 0;
           const selected = () => props.selectedId === agent.id;
           return (
             <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={agent.id}
@@ -495,12 +476,15 @@ export function DurableAgentList(props: {
                 }}
               >
                 <span class="session-avatar"><AgentAvatarFill avatar={agent.avatar} agentId={agent.id} draggable={false} /></span>
-                <Show when={props.readingId !== agent.id && durableUnread(agent.id, timestamp())}>
+                <Show when={entry()?.running}>
+                  <span class="durable-agent-running" role="img" aria-label="Running" />
+                </Show>
+                <Show when={props.readingId !== agent.id && entry()?.unread}>
                   <span class="session-unread-dot" role="img" aria-label="Unread messages" />
                 </Show>
                 <span class="durable-agent-copy">
                   <span class="durable-agent-name">{agent.name}</span>
-                  <Show when={agent.role?.trim() || agent.description}>
+                  <Show when={entry()?.excerpt || agent.role?.trim() || agent.description}>
                     {(subtitle) => <span class="durable-agent-description">{subtitle()}</span>}
                   </Show>
                 </span>

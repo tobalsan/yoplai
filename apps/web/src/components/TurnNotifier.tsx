@@ -1,4 +1,6 @@
 import { createEffect, onCleanup } from "solid-js";
+import { useDurableMode } from "../api/durable-mode";
+import { startAgentActivity } from "../lib/agent-activity";
 import { fetchAgentSessions, UnauthenticatedError } from "../api/chat";
 import {
   subscribeToRealtime,
@@ -15,6 +17,28 @@ import {
 } from "../lib/chat-notifications";
 
 export function TurnNotifier(props: { enabled: boolean }) {
+  const durable = useDurableMode();
+  let activity: ReturnType<typeof startAgentActivity> | undefined;
+  createEffect(() => {
+    if (!props.enabled || !durable()) return;
+    let active = true;
+    const previous = new Map<string, { running: boolean; lastResponseAt: number }>();
+    activity = startAgentActivity((entries) => {
+      for (const [agentId, entry] of Object.entries(entries)) {
+        const { running, lastResponseAt } = entry;
+        const last = previous.get(agentId);
+        previous.set(agentId, { running, lastResponseAt: Math.max(last?.lastResponseAt ?? 0, lastResponseAt) });
+        if (!running && last && (last.running || lastResponseAt > last.lastResponseAt)) {
+          playCompletionSound(`${agentId}:${lastResponseAt}`, () => active);
+        }
+      }
+    });
+    onCleanup(() => {
+      active = false;
+      activity?.stop();
+      activity = undefined;
+    });
+  });
   createEffect(() => {
     const userId = capabilities.multiUser ? capabilities.user?.id : "local";
     if (!props.enabled || !userId) return;
@@ -85,9 +109,11 @@ export function TurnNotifier(props: { enabled: boolean }) {
     const cleanup = subscribeToRealtime({
       interests: [{ type: "status" }],
       onReconnect: () => {
+        void activity?.refresh();
         void refresh();
       },
       onEvent: (event) => {
+        if (active && event.type === "agent_activity") activity?.nudge();
         if (!active || event.type !== "status" || !event.completion) return;
         bufferChatCompletion(event.completion.id);
         pending.set(event.completion.id, event);

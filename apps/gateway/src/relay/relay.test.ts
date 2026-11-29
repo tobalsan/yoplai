@@ -1700,6 +1700,75 @@ describe("desktop relay: chat relay", () => {
     }
   });
 
+  it("aggregates linked activity and delivers qualified status nudges for supported, unshadowed IDs", async () => {
+    const oldReply = { running: false, lastResponseAt: 1, excerpt: "Old linked answer", unread: true };
+    let linkedReply = oldReply;
+    let stall = false;
+    const peer = await startFakeGateway((req, res) => {
+      if (stall && req.url?.startsWith("/api/me/agent-activity")) return;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ agents: {
+        pom: oldReply, twin: linkedReply, "bad/id": oldReply,
+        invalid: { ...oldReply, lastResponseAt: 8_640_000_000_000_001 },
+      } }));
+    });
+    saveGateway({ name: "loc", url: peer.url, token: "activity-fixture-token" });
+    const route = "/api/me/agent-activity";
+    const get = async (suffix = "", headers?: HeadersInit) => {
+      const response = await fetch(localBase + route + suffix, { headers, signal: AbortSignal.timeout(6_500) });
+      expect(response.status).toBe(200);
+      return (await response.json()).agents;
+    };
+    const page = await openPage(localBase);
+    const events: WsEvent[] = [];
+    page.on("message", (raw) => events.push(JSON.parse(raw.toString()) as WsEvent));
+    try {
+      await durableSetting(localBase, { enabled: true }, "?local=1");
+      expect(await get("?local=1")).toHaveProperty("local");
+      expect(peer.requests.filter(({ url }) => url?.startsWith(route))).toEqual([]);
+      expect(await get("", { Origin: "https://untrusted.example.test" })).not.toHaveProperty("twin@loc");
+      expect(peer.requests.filter(({ url }) => url?.startsWith(route))).toEqual([]);
+      const agents = await get();
+      expect(agents["twin@loc"]).toEqual({ ...oldReply, unread: false });
+      expect(agents["pom@loc"]).toMatchObject({ excerpt: "" });
+      expect(agents).not.toHaveProperty("bad/id@loc");
+      expect(agents).not.toHaveProperty("invalid@loc");
+      expect(peer.requests).toContainEqual(expect.objectContaining({
+        url: route + "?local=1",
+        headers: expect.objectContaining({ authorization: "Bearer activity-fixture-token" }),
+      }));
+
+      page.send(JSON.stringify({ type: "subscribeStatus" }));
+      await waitFor(() => peer.socketMessages.some(({ type }) => type === "subscribeStatus"));
+      for (const agentId of ["pom", "twin"]) {
+        peer.sockets[0].send(JSON.stringify({ type: "agent_activity", agentId }));
+      }
+      await waitFor(() => events.some(({ agentId }) => agentId === "twin@loc"));
+      expect(events).toContainEqual({ type: "agent_activity", agentId: "twin@loc" });
+      expect(events).not.toContainEqual({ type: "agent_activity", agentId: "pom@loc" });
+      linkedReply = { ...oldReply, lastResponseAt: 4_102_444_800_000, unread: false };
+      expect((await get())["twin@loc"]).toEqual({ ...linkedReply, unread: true });
+      expect((await fetch(localBase + "/api/me/agent-read", {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "twin@loc", seenAt: 4_102_444_800_000 }),
+      })).status).toBe(200);
+      expect((await get())["twin@loc"]).toEqual(linkedReply);
+      expect(peer.requests.some(({ url }) => url === "/api/me/agent-read")).toBe(false);
+      stall = true;
+      expect(await get()).not.toHaveProperty("twin@loc");
+      stall = false;
+      expect((await get())["twin@loc"]).toEqual(linkedReply);
+      peer.close();
+      expect(await get()).toHaveProperty("local");
+      expect(await get()).not.toHaveProperty("twin@loc");
+    } finally {
+      page.close();
+      peer.close();
+      removeGateway("loc");
+      await durableSetting(localBase, { enabled: false }, "?local=1");
+    }
+  }, 15_000);
+
   it("delivers a live Main reply from a linked gateway to an existing feed subscriber", async () => {
     await durableSetting(remoteBase, { enabled: true }, "?local=1");
     const page = await openPage(localBase);

@@ -109,6 +109,7 @@ import { resolveSessionDataFile } from "../sessions/files.js";
 import { createOAuthRoutes } from "../oauth/routes.js";
 import { createMainAgentRoutes } from "../main-agent/routes.js";
 import { createDurableModeRoutes } from "../durable-mode/routes.js";
+import { createAgentActivityRoutes } from "../durable-mode/agent-activity.js";
 import { createSidebarOrderRoutes } from "../durable-mode/sidebar-order.js";
 import { durableModeFor } from "../durable-mode/resolve.js";
 import { feedWindowQuery } from "./feed-query.js";
@@ -603,6 +604,12 @@ function contentDispositionFilename(filename: string): string {
 api.route("/", createMainAgentRoutes({ dataDir: CONFIG_DIR, getUserId: getRequestUserId, getEligibleAgents: getEligibleMainAgents }));
 api.route("/", createDurableModeRoutes({ dataDir: CONFIG_DIR, getUserId: getRequestUserId, isMultiUser: () => isExtensionLoaded("multiUser") }));
 api.route("/", createSidebarOrderRoutes({
+  dataDir: CONFIG_DIR,
+  getUserId: getRequestUserId,
+  isMultiUser: () => isExtensionLoaded("multiUser"),
+  getVisibleAgentIds: async (c) => (await getVisibleAgents(c)).map((agent) => agent.id),
+}));
+api.route("/", createAgentActivityRoutes({
   dataDir: CONFIG_DIR,
   getUserId: getRequestUserId,
   isMultiUser: () => isExtensionLoaded("multiUser"),

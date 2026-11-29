@@ -657,8 +657,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           </section>
           }>
             <DurableAgentList selectedId={selectedChat().agentId}
-              readingId={/^\/chat\//.test(stripBase(location.pathname)) && !currentChat().sessionId &&
-                !new URLSearchParams(location.search).has("thread") ? currentChat().agentId : undefined}
+              readingId={/^\/chat\//.test(stripBase(location.pathname)) && !currentChat().sessionId ? currentChat().agentId : undefined}
               now={currentTime()} relativeTime={relativeTime} Menu={SidebarMenu} dismissMenu={closeMenu} />
           </Show>
         </div>

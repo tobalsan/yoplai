@@ -87,6 +87,7 @@ export type DurableHostOptions = {
   threadSweepIntervalMs?: number;
   fixture?: { extension: Extension; invisibleTools?: readonly string[] };
   wakeDelivery?: () => void;
+  onActivity?: (owner: string) => void;
   deliveryFixture?: DeliveryFixture;
   keeper?: KeeperOptions;
 };
@@ -720,6 +721,7 @@ export class DurableHost {
         stored.generation = generation;
         if (stored.surfaceKey) stored.lastActivityAt = lastActivityAt;
       }, context);
+      this.nudgeActivity(conversation.id, owner);
       return { ...closed, closed: false, generation, lastActivityAt };
     });
   }
@@ -734,7 +736,11 @@ export class DurableHost {
       (await tx.doc(ThreadMap)).threads[id]!.closed = true;
       return true;
     }, context);
-    if (archived) await this.options.afterThreadArchive?.();
+    if (archived) {
+      const owner = this.owners.get(conversation.id);
+      if (owner !== undefined) this.nudgeActivity(conversation.id, owner, true);
+      await this.options.afterThreadArchive?.();
+    }
     return archived;
   }
 
@@ -1132,9 +1138,17 @@ export class DurableHost {
       }
       return true;
     };
+    let running = false;
+    let through: EntryId | null = null;
     const onView = async (view: ConversationView) => {
       const observed = observeFeed(view);
       const { live } = observed;
+      const isRunning = Boolean(live?.run);
+      if (isRunning !== running || (isRunning && observed.through !== through)) {
+        running = isRunning;
+        through = observed.through;
+        this.nudgeActivity(conversation.id, user);
+      }
       const turn = await this.activeTurn(conversation, observed);
       if (!turn || !acceptingPartials) return;
       if (sessionId === DURABLE_MAIN_SESSION_ID && onEvent && !replyChanged && live?.run?.inputs.includes(submission.id)) {
@@ -1198,6 +1212,21 @@ export class DurableHost {
     };
   }
 
+  private nudgeActivity(conversationId: ConversationId, owner: string, closed = false) {
+    const notify = this.options.onActivity;
+    if (!notify || this.owners.get(conversationId) !== owner) return;
+    void (async () => {
+      const threadId = this.threadIds.get(conversationId);
+      if (threadId !== undefined) {
+        const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[threadId];
+        if (thread?.owner !== owner || (thread.closed && !closed)) return;
+      } else if (!this.mainIds.has(conversationId)) return;
+      if (await this.mayReadFeed(owner, owner)) notify(owner);
+    })().catch((error: unknown) => {
+      logError("Could not publish Durable activity", error, { agentId: this.agent.id });
+    });
+  }
+
   private async publishSettlement(conversation: Conversation, user: string, answeredBy?: TaskId) {
     if (answeredBy !== undefined) {
       const run = (await this.harness.snapshot(LiveDoc, conversation.id, context))?.run;
@@ -1206,6 +1235,7 @@ export class DurableHost {
     }
     const threadId = this.threadIds.get(conversation.id);
     if (answeredBy !== undefined && threadId !== undefined) void this.titleThread(conversation, threadId);
+    this.nudgeActivity(conversation.id, user);
     if (this.listeners.has(user) && await this.mayReadFeed(user, user)) {
       this.publish(user, { type: "history_updated", agentId: this.agent.id, sessionId: this.sessionRef(conversation.id) });
     }
@@ -1487,6 +1517,21 @@ export class DurableHost {
         inputTokens: projection?.contextUsage.inputTokens ?? 0,
         ceilingTokens: model ? compactionInputCeiling(model.contextWindow, model.maxTokens) : null,
       },
+    };
+  }
+
+  async activity(owner: string) {
+    if (!await this.mayReadFeed(owner, owner)) return;
+    const main = await this.mainFor(owner);
+    const threads = Object.values(await this.threadsFor(owner)).filter((thread) => !thread.closed);
+    const [mainActivity, ...threadActivities] = await Promise.all([
+      this.feed.activity(main, true),
+      ...threads.map(async (thread) => this.feed.activity(await this.threadConversation(thread), false)),
+    ]);
+    return {
+      running: mainActivity.running || threadActivities.some(({ running }) => running),
+      lastResponseAt: threadActivities.reduce((latest, thread) => Math.max(latest, thread.lastResponseAt), mainActivity.lastResponseAt),
+      excerpt: mainActivity.excerpt,
     };
   }
 

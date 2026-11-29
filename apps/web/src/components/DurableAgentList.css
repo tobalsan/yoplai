@@ -60,10 +60,6 @@
   white-space: nowrap;
 }
 
-.durable-agent-row:is(:hover, :focus-within) .durable-agent-time {
-  visibility: hidden;
-}
-
 :where(.durable-agent-list, .durable-agent-drag-card) {
   --dnd-accent: var(--accent, #3b82f6);
   --dnd-lift-bg: var(--bg-surface);
@@ -102,10 +98,6 @@ html.durable-agent-grabbing * {
 
 .durable-agent-list .is-dragging .durable-agent-row .session-actions {
   visibility: hidden;
-}
-
-.durable-agent-list .is-dragging .durable-agent-row .durable-agent-time {
-  visibility: visible;
 }
 
 .durable-agent-list .is-dragging .is-source > * {
@@ -176,4 +168,23 @@ html.durable-agent-grabbing * {
 @media (hover: none) {
   .durable-agent-row .session-actions { opacity: 1; pointer-events: auto; }
   .durable-agent-row .durable-agent-time { margin-inline-end: 24px; }
+}
+
+.durable-agent-running {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid var(--accent, #3b82f6);
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .durable-agent-running {
+    animation: durable-agent-spin 900ms linear infinite;
+  }
+}
+
+@keyframes durable-agent-spin {
+  to { transform: rotate(360deg); }
 }
