@@ -253,8 +253,9 @@ it("starts an empty thread, reports a busy close, and reopens the thread from th
   close();
   await vi.waitFor(() => expect(location.search).toBe(""));
   expect(queryByRole(root, "tab", { name: "Maple crate" })).toBeNull();
-  getByText(root, "Threads", { selector: "summary" }).click();
-  getByRole(root, "button", { name: "Maple crate" }).click();
+  getByRole(root, "button", { name: "Threads 1" }).click();
+  const menu = getByRole(root, "menu", { name: "Closed threads" });
+  getByRole(menu, "menuitem", { name: /^Maple crate/ }).click();
   await vi.waitFor(() => expect(location.search).toBe("?thread=crate"));
   expect(closes).toEqual(['{"generation":3}', '{"generation":3}']);
 });
