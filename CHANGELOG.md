@@ -93,6 +93,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Keep model-routing sessions unlocked for task-free behaviour, preference, or memory instructions and FYIs so the next work request can choose a model.
+
 - Keep continuous-session replies out of unread counts while a turn is still running.
 
 - Attach files in continuous-session threads using the picker, drag-and-drop, or paste. Failed sends restore attachments for retry, and upload errors clear when switching conversations.
