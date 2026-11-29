@@ -51,6 +51,8 @@ Full tool/thinking/model view is restricted in multi-user mode. Canonical transc
 
 ### Durable Main
 
+Drag an agent row in the sidebar to reorder it. You can also use Option+↑/↓ or the row menu.
+
 Main opens at the latest messages. Scroll up to read earlier pages. A Cmd+K
 message result opens its surrounding messages and briefly highlights the match.
 Share or bookmark the same position with `/chat/<agent>#m=<id>`. A missing
