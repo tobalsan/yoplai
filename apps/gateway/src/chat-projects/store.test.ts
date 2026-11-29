@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { extractProjectFile } from "./extraction.js";
 import { ChatProjectStore, isSafeChatProjectId } from "./store.js";
 
 describe("ChatProjectStore", () => {
@@ -121,6 +122,36 @@ describe("ChatProjectStore", () => {
     expect(results[0]!.file).toMatchObject({ name: "report (2).txt", sourceName: "report.txt", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" });
     expect(await store.listFiles(project.id)).toHaveLength(2);
     expect(results[1]!.file).toEqual(results[0]!.file);
+  });
+
+  it("keeps replacement bytes and metadata when extraction finishes against the old upload", async () => {
+    const uploadStore = new ChatProjectStore(dir);
+    const agentStore = new ChatProjectStore(dir);
+    const { id } = await uploadStore.create("Orchard");
+    const original = { id: "upload", name: "brief.txt", mimeType: "text/plain", size: 3, createdAt: 1 };
+    await uploadStore.addFile(id, original, Buffer.from("abc"));
+    const pendingExtraction = { ...original, text: "abc", extractionNote: "Stale extraction note." };
+
+    const replacing = agentStore.replaceTextFile(id, original.id, Buffer.from("hello"));
+    const downloading = uploadStore.downloadFile(id, original.id);
+    expect(await replacing).toMatchObject({ status: "updated" });
+    await uploadStore.updateFileExtraction(id, pendingExtraction);
+
+    const expected = {
+      ...original, size: 5, text: "hello",
+      sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    };
+    expect(await downloading).toEqual({ bytes: Buffer.from("hello"), file: expected });
+    expect(await uploadStore.downloadFile(id, original.id)).toEqual({ bytes: Buffer.from("hello"), file: expected });
+    expect(await agentStore.listFiles(id)).toEqual([expected]);
+
+    const sent = await agentStore.addFileDeduped(id, {
+      id: "sent", name: "sent.txt", mimeType: "text/plain", size: 3, createdAt: 2,
+    }, Buffer.from("abc"));
+    await extractProjectFile(uploadStore, id, sent.file);
+    expect((await uploadStore.listFiles(id))[1]).toMatchObject({
+      id: "sent", text: "abc", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    });
   });
 
   it("persists project references and notes with isolated, serialized mutations", async () => {

@@ -3,9 +3,8 @@ import type { AgentContext } from "@yoplai/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { resolveSessionProject } from "../history/store.js";
 import { ChatProjectStore, isSafeChatProjectId } from "./store.js";
+import { formatProjectFiles } from "./file-context.js";
 
-export const PROJECT_FILES_CONTEXT_BUDGET = 12_000;
-export const PROJECT_FILE_INLINE_LIMIT = 4_000;
 export const PROJECT_NOTES_CONTEXT_LIMIT = 4_000;
 export const PROJECT_REFERENCES_CONTEXT_LIMIT = 4_000;
 
@@ -35,30 +34,7 @@ export class ProjectContextResolver {
     const filesPath = store.filesDirectory(id);
     await fs.mkdir(filesPath, { recursive: true });
     const projectFiles = await store.listFiles(id);
-    const entries = projectFiles.map((file) => file.name + " (" + file.id + ", " + file.size + " bytes)");
-    let files = entries.join("\n");
-    const note = "\nAdditional files omitted from context; inspect the project files directory.";
-    let remaining = PROJECT_FILES_CONTEXT_BUDGET - Buffer.byteLength(files, "utf8");
-    if (remaining < 0) {
-      files = "";
-      for (const entry of entries) {
-        const next = files + (files ? "\n" : "") + entry;
-        if (Buffer.byteLength(next + note, "utf8") > PROJECT_FILES_CONTEXT_BUDGET) break;
-        files = next;
-      }
-      files += note;
-    } else {
-      projectFiles.forEach((file, index) => {
-        const details = [file.text && file.text.length <= PROJECT_FILE_INLINE_LIMIT ? file.text : "",
-          file.extractionError ?? "", file.extractionNote ?? ""].filter(Boolean).join("\n");
-        const size = Buffer.byteLength("\n" + details, "utf8");
-        if (details && size <= remaining) {
-          entries[index] += "\n" + details;
-          remaining -= size;
-        }
-      });
-      files = entries.join("\n");
-    }
+    const files = formatProjectFiles(projectFiles);
     let references = "";
     for (const reference of await store.listReferences(id)) {
       const entry = "- " + reference.title + ": " + reference.description + " (path: " + reference.path + ")";

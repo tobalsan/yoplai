@@ -137,7 +137,7 @@ export class RoomStore {
     return this.open().prepare("SELECT id, ownerUserId FROM rooms WHERE id = ?").get(id) as Room | undefined;
   }
 
-  private projects(ownerUserId: string) {
+  projects(ownerUserId: string) {
     return new ChatProjectStore(this.dataDir, ownerUserId === "local" ? undefined : ownerUserId);
   }
 

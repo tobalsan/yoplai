@@ -5,14 +5,7 @@ import { fileURLToPath } from "node:url";
 import mammoth from "mammoth";
 import { PDFParse, PasswordException } from "pdf-parse";
 import XLSX from "xlsx";
-
-const RAW_TEXT_MIME_TYPES = new Set([
-  "application/json",
-  "text/csv",
-  "text/html",
-  "text/markdown",
-  "text/plain",
-]);
+import { isRawTextMimeType } from "./text-types.js";
 
 const SPREADSHEET_MIME_TYPES = new Set([
   "application/vnd.ms-excel",
@@ -55,7 +48,7 @@ export async function extractTextDetails(
   signal?: AbortSignal
 ): Promise<{ text: string | null; note?: string }> {
   signal?.throwIfAborted();
-  if (RAW_TEXT_MIME_TYPES.has(mimeType)) {
+  if (isRawTextMimeType(mimeType)) {
     return { text: await fs.readFile(filePath, { encoding: "utf8", signal }) };
   }
 

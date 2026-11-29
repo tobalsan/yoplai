@@ -1,0 +1,301 @@
+import { expect, it, vi } from "vitest";
+import type { FeedWindow } from "@yoplai/shared";
+import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
+
+type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
+type User = Parameters<Gateway["request"]>[0];
+
+function jsonPost(body: object) {
+  return { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+}
+
+function upload(name: string, text: string, type = "text/plain") {
+  const body = new FormData();
+  body.set("file", new File([text], name, { type }));
+  return { method: "POST", body };
+}
+
+async function createRoom(gateway: Gateway, owner: User, name: string) {
+  const response = await gateway.request(owner, "/api/chat-projects", jsonPost({ name }));
+  expect(response.status).toBe(201);
+  const { id } = await response.json() as { id: string };
+  return { room: `/api/rooms/${id}`, project: `/api/chat-projects/${id}` };
+}
+
+it("shares file uploads, lists, downloads and deletions only with current room members", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { room, project } = await createRoom(gateway, "alice", "Orchard");
+    const member = `${room}/members/${gateway.accountId("bob")}`;
+    const files = room + "/files";
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob") }))).status).toBe(200);
+
+    const response = await gateway.request("bob", files, upload("brief.txt", "Pear forecast."));
+    expect(response.status).toBe(201);
+    const file = await response.json() as { id: string };
+    const path = files + "/" + file.id;
+    const expected = { items: [{ ...file, name: "brief.txt", mimeType: "text/plain", size: 14, extracted: true }] };
+    expect(await (await gateway.request("bob", files)).json()).toEqual(expected);
+    expect(await (await gateway.request("alice", project + "/files")).json()).toEqual(expected);
+    expect((await gateway.request("bob", project + "/files")).status).toBe(404);
+
+    const download = await gateway.request("bob", path);
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-type")).toBe("text/plain");
+    expect(download.headers.get("content-disposition")).toBe('attachment; filename="brief.txt"');
+    expect(download.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await download.text()).toBe("Pear forecast.");
+    expect((await gateway.request("bob", files + "/%2Fbrief")).status).toBe(404);
+
+    for (const [url, init] of [
+      [files, undefined], [path, undefined], [files, upload("other.txt", "Quince forecast.")],
+      [path, { method: "DELETE" }],
+    ] as const) {
+      const denied = await gateway.request("carol", url, init);
+      const missing = await gateway.request("carol", url.replace(room, "/api/rooms/missing"), init);
+      expect(denied.status).toBe(404);
+      expect(await denied.text()).toBe(await missing.text());
+    }
+
+    expect((await gateway.request("bob", path, { method: "DELETE" })).status).toBe(200);
+    expect((await gateway.request("alice", path)).status).toBe(404);
+    expect(await (await gateway.request("alice", project + "/files")).json()).toEqual({ items: [] });
+    const retained = await uploadText(gateway, "alice", files, "retained.txt", "Plum forecast.");
+    expect((await gateway.request("alice", member, { method: "DELETE" })).status).toBe(200);
+    expect((await gateway.request("bob", files)).status).toBe(404);
+    expect((await gateway.request("bob", files, upload("late.txt", "Late forecast."))).status).toBe(404);
+    const retainedPath = files + "/" + retained.id;
+    expect((await gateway.request("bob", retainedPath)).status).toBe(404);
+    expect((await gateway.request("bob", retainedPath, { method: "DELETE" })).status).toBe(404);
+    expect(await (await gateway.request("alice", retainedPath)).text()).toBe("Plum forecast.");
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+async function uploadText(gateway: Gateway, user: User, files: string, name: string, text: string) {
+  const response = await gateway.request(user, files, upload(name, text));
+  expect(response.status).toBe(201);
+  return await response.json() as { id: string; name: string };
+}
+
+async function addPilot(gateway: Gateway, owner: User, room: string) {
+  expect((await gateway.request(owner, room + "/agents", jsonPost({ agentId: "pilot" }))).status).toBe(200);
+}
+
+async function roomRound(gateway: Gateway, sender: User, room: string, clientSendId: string, answer: string) {
+  const response = await gateway.request(sender, room + "/messages", jsonPost({
+    clientSendId, message: "@pilot Check the orchard files.",
+  }));
+  expect(response.status).toBe(200);
+  await vi.waitFor(async () => {
+    const feed = await gateway.request(sender, room + "/feed");
+    expect(feed.status).toBe(200);
+    const { items } = await feed.json() as FeedWindow;
+    expect(items.at(-1)).toMatchObject({ role: "assistant", text: answer, sender: "pilot" });
+  });
+}
+
+it("includes shared files in the prompt for each new room round", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { room, project } = await createRoom(gateway, "alice", "Orchard");
+    const files = room + "/files";
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob") }))).status).toBe(200);
+    await addPilot(gateway, "alice", room);
+    const brief = await uploadText(gateway, "bob", files, "brief.txt", "Pear forecast.");
+    const ledger = await uploadText(gateway, "bob", files, "ledger.txt", "x".repeat(4001));
+    expect((await gateway.request("alice", project, { ...jsonPost({ instructions: "Private pruning instructions." }), method: "PATCH" })).status).toBe(200);
+
+    gateway.script("Orchard checked.");
+    await roomRound(gateway, "bob", room, "first", "Orchard checked.");
+    expect(gateway.prompt(0)).toContain(`## Room files\n${brief.name} (${brief.id}, 14 bytes)\nPear forecast.`);
+    expect(gateway.prompt(0)).toContain(`ledger.txt (${ledger.id}, 4001 bytes)`);
+    expect(gateway.prompt(0)).not.toContain("x".repeat(4001));
+    expect(gateway.prompt(0)).not.toMatch(/Project files \(read-only\)|Private pruning instructions\./);
+
+    const forecast = await uploadText(gateway, "alice", files, "forecast.txt", "Quince forecast.");
+    const next = gateway.callCount();
+    gateway.script("Orchard rechecked.");
+    await roomRound(gateway, "alice", room, "second", "Orchard rechecked.");
+    expect(gateway.prompt(next)).toContain(`forecast.txt (${forecast.id}, 16 bytes)\nQuince forecast.`);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+function toolResults(gateway: Gateway) {
+  return gateway.requests.at(-1)?.messages.flatMap((result) => {
+    if (result.role !== "toolResult") return [];
+    return [{
+      name: result.toolName,
+      isError: result.isError,
+      text: result.content.map((block) => block.type === "text" ? block.text : "").join(""),
+    }];
+  });
+}
+
+it("lists and reads the current room files while keeping Main and other rooms private", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true, extraYaml: "codemode: true" });
+  try {
+    const { room } = await createRoom(gateway, "alice", "Orchard");
+    const { room: other } = await createRoom(gateway, "alice", "Workshop");
+    const files = room + "/files";
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob") }))).status).toBe(200);
+    await addPilot(gateway, "alice", room);
+    const foreign = await uploadText(gateway, "alice", other + "/files", "workshop.txt", "Citrine gauge.");
+    const ledgerText = "x".repeat(4001) + "Ledger ends with seven pears.";
+    const ledger = await uploadText(gateway, "bob", files, "ledger.txt", ledgerText);
+    const empty = await uploadText(gateway, "bob", files, "empty.txt", "");
+    const privateIds: string[] = [];
+    for (const [user, word] of [["alice", "PERSIMMON"], ["bob", "KUMQUAT"]] as const) {
+      const media = upload("private-" + user + ".txt", word);
+      media.body.set("agentId", "pilot");
+      media.body.set("sessionId", "durable-main");
+      const response = await gateway.request(user, "/api/media/upload", media);
+      expect(response.status).toBe(200);
+      const { path, mimeType, filename } = await response.json() as { path: string; mimeType: string; filename: string };
+      const basename = path.split("/").at(-1)!;
+      privateIds.push(basename.replace(/\.txt$/, ""));
+      const main = gateway.callCount();
+      gateway.script("Private file checked.");
+      expect((await gateway.send(user, "Check my attachment.", {
+        clientSendId: user + "-main", attachments: [{ path, mimeType, filename }],
+      })).status).toBe(200);
+      expect(JSON.stringify(gateway.requests[main])).toContain(word);
+      for (const tool of gateway.offeredTools(main)) expect(tool).not.toMatch(/^room_files?_+/);
+    }
+
+    const first = gateway.callCount();
+    const forbidden = [...privateIds, foreign.id, "../ledger"];
+    const roomList = await gateway.request("bob", files);
+    const listed = await roomList.text();
+    expect(listed).not.toMatch(/PERSIMMON|KUMQUAT|Citrine gauge|private-alice|private-bob|workshop\.txt/);
+    for (const fileId of forbidden) {
+      expect((await gateway.request("bob", files + "/" + encodeURIComponent(fileId))).status).toBe(404);
+    }
+    gateway.script([
+      { tool: "room_files_list" },
+      { tool: "room_file_read", args: { fileId: ledger.id } },
+      { tool: "room_file_read", args: { fileId: empty.id } },
+      ...forbidden.map((fileId) => ({ tool: "room_file_read", args: { fileId } })),
+    ], "Room files checked.");
+    await roomRound(gateway, "bob", room, "reads", "Room files checked.");
+
+    const offered = gateway.offeredTools(first);
+    expect(offered).toEqual(expect.arrayContaining(["room_files_list", "room_file_read"]));
+    for (const tool of ["read", "write", "edit", "bash", "codemode", "send_file"]) expect(offered).not.toContain(tool);
+    expect(JSON.stringify(gateway.requests.slice(first))).not.toMatch(/PERSIMMON|KUMQUAT|Citrine gauge|private-alice|private-bob|workshop\.txt/);
+
+    const results = toolResults(gateway);
+    expect(results).toHaveLength(7);
+    expect(results?.[0]).toMatchObject({ name: "room_files_list", isError: false });
+    expect(JSON.parse(results?.[0]?.text ?? "")).toEqual({ items: [
+      { id: ledger.id, name: "ledger.txt", size: 4030, mimeType: "text/plain", createdAt: expect.any(Number), extracted: true },
+      { id: empty.id, name: "empty.txt", size: 0, mimeType: "text/plain", createdAt: expect.any(Number), extracted: false },
+    ] });
+    expect(results?.slice(1, 3)).toEqual([
+      { name: "room_file_read", isError: false, text: ledgerText },
+      { name: "room_file_read", isError: false, text: "No text available." },
+    ]);
+    expect(results?.slice(3)).toEqual(forbidden.map(() => ({
+      name: "room_file_read", isError: true, text: expect.stringContaining("File not found"),
+    })));
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("creates text files in the owner's project and returns the final name after a clash", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { room, project } = await createRoom(gateway, "alice", "Orchard");
+    const files = room + "/files";
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob") }))).status).toBe(200);
+    await addPilot(gateway, "alice", room);
+    const original = await uploadText(gateway, "bob", files, "brief.txt", "Pear forecast.");
+
+    gateway.script(
+      { tool: "room_file_create", args: { name: "brief.txt", text: "A ripe quince." } },
+      { tool: "room_file_create", args: { name: "brief.txt", text: "A ripe quince." } },
+      { tool: "room_file_create", args: { name: "unsupported.zip", text: "No archive." } },
+      { tool: "room_file_create", args: { name: "unsupported.pdf", text: "No PDF." } },
+      "Orchard brief drafted.",
+    );
+    await roomRound(gateway, "bob", room, "create", "Orchard brief drafted.");
+    const results = toolResults(gateway);
+    expect(results).toHaveLength(4);
+    expect(results?.map(({ isError }) => isError)).toEqual([false, false, true, true]);
+    const added = JSON.parse(results?.[0]?.text ?? "") as { id: string; name: string };
+    expect(added).toMatchObject({ id: expect.any(String), name: "brief (2).txt" });
+    expect(JSON.parse(results?.[1]?.text ?? "")).toMatchObject({ id: added.id, name: added.name });
+    expect(await (await gateway.request("alice", project + "/files")).json()).toMatchObject({ items: [
+      { id: original.id, name: "brief.txt", extracted: true },
+      { id: added.id, name: "brief (2).txt", mimeType: "text/plain", size: 14, extracted: true },
+    ] });
+    expect(await (await gateway.request("bob", files + "/" + added.id)).text()).toBe("A ripe quince.");
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it.each([
+  { mode: "multi-user", owner: "alice", member: "bob" },
+  { mode: "single-user", owner: "local", member: "local" },
+] as const)("updates a shared text file in place in $mode mode", async ({ mode, owner, member }) => {
+  const multiUser = mode === "multi-user";
+  const gateway = await startDurableTestGateway({ multiUser });
+  try {
+    const { room, project } = await createRoom(gateway, owner, "Orchard");
+    const files = room + "/files";
+    if (multiUser) {
+      expect((await gateway.request(owner, room + "/members", jsonPost({ userId: gateway.accountId(member) }))).status).toBe(200);
+    }
+    await addPilot(gateway, owner, room);
+    const briefing = await uploadText(gateway, member, files, "brief.txt", "Pears for Friday.");
+    const image = await gateway.request(member, files, upload("plot.png", "Plot bytes.", "image/png"));
+    expect(image.status).toBe(201);
+    const plot = await image.json() as { id: string };
+    gateway.script(
+      { tool: "room_file_read", args: { fileId: briefing.id } },
+      { tool: "room_file_create", args: { name: "yield.txt", text: "Yield: 7 pears." } },
+      "Recorded first yield.",
+    );
+    await roomRound(gateway, member, room, "seed", "Recorded first yield.");
+    expect(gateway.prompt(0)).toContain(`brief.txt (${briefing.id}, 17 bytes)\nPears for Friday.`);
+    const initial = toolResults(gateway);
+    expect(initial?.[0]).toEqual({ name: "room_file_read", isError: false, text: "Pears for Friday." });
+    const draft = JSON.parse(initial?.[1]?.text ?? "") as { id: string };
+    const before = await gateway.request(member, files + "/" + draft.id);
+    expect(await before.text()).toBe("Yield: 7 pears.");
+
+    const updated = "Yield: 12 pears. 🍐";
+    gateway.script(
+      { tool: "room_file_update", args: { fileId: draft.id, text: updated } },
+      { tool: "room_file_update", args: { fileId: plot.id, text: "Replace the plot." } },
+      { tool: "room_file_read", args: { fileId: draft.id } },
+      "Revised the yield.",
+    );
+    await roomRound(gateway, owner, room, "update", "Revised the yield.");
+    const results = toolResults(gateway)?.slice(-3);
+    expect(results?.[0]).toMatchObject({ name: "room_file_update", isError: false });
+    expect(JSON.parse(results?.[0]?.text ?? "")).toMatchObject({ id: draft.id, name: "yield.txt" });
+    expect(results?.[1]).toEqual({ name: "room_file_update", isError: true, text: expect.stringMatching(/create a new file/i) });
+    expect(results?.[2]).toEqual({ name: "room_file_read", isError: false, text: updated });
+    const download = await gateway.request(member, files + "/" + draft.id);
+    expect(download.headers.get("content-disposition")).toBe('attachment; filename="yield.txt"');
+    expect(await download.text()).toBe(updated);
+    expect(await (await gateway.request(member, files + "/" + plot.id)).text()).toBe("Plot bytes.");
+    expect(await (await gateway.request(owner, project + "/files")).json()).toMatchObject({ items: [
+      { id: briefing.id }, { id: plot.id }, { id: draft.id, name: "yield.txt", size: 21, extracted: true },
+    ] });
+
+    const next = gateway.callCount();
+    gateway.script("Read the revised yield.");
+    await roomRound(gateway, member, room, "verify", "Read the revised yield.");
+    expect(gateway.prompt(next)).toContain(`yield.txt (${draft.id}, 21 bytes)\n${updated}`);
+    expect(gateway.prompt(next)).not.toContain("Yield: 7 pears.");
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);

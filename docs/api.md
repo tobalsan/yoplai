@@ -492,7 +492,8 @@ unavailable in Durable mode return 404. Agent access denial returns 403.
 
 A room uses an existing chat project ID. The owner's first request for that
 room creates its record. The owner and current members can read the full message
-history. Chat project files, notes, and instructions retain owner-only access.
+history and share the owner's project files through the room. Project notes,
+instructions, and the `/api/chat-projects` routes remain owner-only.
 Single-user mode uses `local` as the owner. Rooms are available independently of
 the Durable mode preference.
 
@@ -500,6 +501,10 @@ the Durable mode preference.
 | --- | --- | --- |
 | `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId }] }` |
 | `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, members, agents }` |
+| `GET /api/rooms/:roomId/files` | | `{ items: [...] }` with file metadata and an `extracted` boolean |
+| `GET /api/rooms/:roomId/files/:fileId` | | Original file bytes as an attachment |
+| `POST /api/rooms/:roomId/files` | Multipart `file` | File metadata (201) |
+| `DELETE /api/rooms/:roomId/files/:fileId` | | `{ ok: true }` |
 | `POST /api/rooms/:roomId/members` | `{ userId }` | `{ ok: true }` |
 | `DELETE /api/rooms/:roomId/members/:userId` | | `{ ok: true }` |
 | `POST /api/rooms/:roomId/agents` | `{ agentId }` | `{ ok: true }` |
@@ -515,6 +520,13 @@ IDs. Missing and inaccessible rooms return 404. Management is owner-only and
 returns 403 for members. Adding an ineligible user, adding a member in
 single-user mode, removing the owner, and adding an unavailable agent return
 400. An owner can remove a registered agent after losing access to it.
+
+File routes check current room membership on each request. Missing rooms,
+inaccessible rooms, and missing or invalid file IDs return 404. Uploads share
+the project MIME allow-list, text extraction, and 25 MB limit (413 above the
+limit). Downloads use the stored MIME type, an attachment filename, and
+`X-Content-Type-Options: nosniff`. Changes appear in the owner's project file
+list and in the next room round's file context.
 
 Sends accept a string message and a client ID of 1–128 letters, digits, dashes
 or underscores. Attachments and stop commands are unsupported. Reusing a

@@ -4,11 +4,14 @@ import { AgentDoc, defineExtension, hook, ToolTask, type ConversationId, type Ho
 import { renderToolSignature } from "@earendil-works/pi-codemode";
 import { createToolDeferralCatalog } from "@yoplai/shared/tool-deferral";
 import type { ExtensionAgentTool, McpAppViewReference } from "@yoplai/shared";
+import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent, loadConfig } from "../config/index.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
+import { executeRoomFileTool, roomFileTools } from "../rooms/file-tools.js";
+import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
 import { mainIdentity, mainPrincipal } from "./principal.js";
@@ -31,6 +34,7 @@ export function createDurableTools(
   roomMembership: (id: ConversationId) => boolean | undefined,
   onInterrupted: () => void,
   sessionHistory: (id: ConversationId, args: unknown) => Promise<unknown>,
+  rooms?: RoomStore,
 ) {
   async function authority(id: ConversationId) {
     const owner = ownerOf(id);
@@ -42,22 +46,26 @@ export function createDurableTools(
       throw new DurableAccessDenied();
     }
     const config = loadConfig();
+    const sessionId = sessionRef(id);
     const principal = room
-      ? { ...mainIdentity("local", config), sessionId: sessionRef(id), room: true as const }
-      : { ...mainPrincipal(agentId, owner, config, isBackground(id)), sessionId: sessionRef(id), room: false as const };
+      ? { ...mainIdentity("local", config), sessionId, room: true as const }
+      : { ...mainPrincipal(agentId, owner, config, isBackground(id)), sessionId, room: false as const };
     if (principal.background) {
       await requireActorExecution(agentId, config, principal.userId, principal).catch(() => { throw new DurableAccessDenied(); });
     }
     const legacyHistoryEnabled = isPersonal(id) && config.sessionHistory?.enabled !== false &&
       runtime.isEnabled("sessionHistory", config) && agent.extensions?.sessionHistory?.enabled !== false;
-    return { agent, config, principal, legacyHistoryEnabled };
+    const roomId = room && sessionId.startsWith("room:") ? sessionId.slice("room:".length) : "";
+    const roomProject = rooms && isSafeChatProjectId(roomId) ? { id: roomId, store: rooms.projects(owner) } : undefined;
+    return { agent, config, principal, legacyHistoryEnabled, roomProject };
   }
 
   async function describe(id: ConversationId) {
-    const { agent, config, principal, legacyHistoryEnabled } = await authority(id);
+    const { agent, config, principal, legacyHistoryEnabled, roomProject } = await authority(id);
     const descriptors = await getExtensionAgentTools(agent, config, runtime, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) });
     const names = new Set(["read", "write", "edit", "bash", "tool_search", "codemode", "topics_get", "plan_get", "plan_update", TURN_PLAN]);
-    const all: Array<Omit<ExtensionAgentTool, "execute"> & { extensionId: string; extensionDescription?: string; kind: "extension" | "core" }> = [
+    const all: Array<Omit<ExtensionAgentTool, "execute"> & { extensionId: string; extensionDescription?: string; kind: "extension" | "core" | "room" }> = [
+      ...(roomProject ? roomFileTools : []).map((tool) => ({ ...tool, kind: "room" as const, extensionId: "roomFiles" })),
       ...descriptors.filter(({ extensionId }) =>
         runtime.isEnabled(extensionId, config) && agent.extensions?.[extensionId]?.enabled !== false)
         .map((tool) => {
@@ -96,7 +104,7 @@ export function createDurableTools(
   async function extensions(id: ConversationId) {
     const { agent, principal } = await authority(id);
     const descriptors = await describe(id);
-    const catalog = createToolDeferralCatalog(descriptors, agent.toolDeferral, { codemode: !principal.room && agent.codemode });
+    const catalog = createToolDeferralCatalog(descriptors.filter(({ kind }) => kind !== "room"), agent.toolDeferral, { codemode: !principal.room && agent.codemode });
     const groups = new Map<string, { namespace: ToolNamespace; tools: Registered[] }>();
     for (const tool of descriptors) {
       const meta = catalog.tools.get(tool.name);
@@ -117,8 +125,14 @@ export function createDurableTools(
         name,
         namespace,
         tools: descriptors.map((tool) => defineGatewayTool(tool, async (args, api, context) => {
-          const { agent, config, principal, legacyHistoryEnabled } = await authority(api.conversationId);
+          const { agent, config, principal, legacyHistoryEnabled, roomProject } = await authority(api.conversationId);
           const { kind, canonicalName, extensionId } = tool;
+          if (kind === "room") {
+            if (!roomProject) return { isError: true, error: "Tool is no longer available." };
+            context.abortSignal?.throwIfAborted();
+            return executeRoomFileTool(canonicalName, args, roomProject, () =>
+              roomMembership(api.conversationId) === true && !context.abortSignal?.aborted);
+          }
           if (kind === "core") {
             if (principal.room || (canonicalName === "legacy_history" && !legacyHistoryEnabled)) {
               return { isError: true, error: "Tool is no longer available." };
