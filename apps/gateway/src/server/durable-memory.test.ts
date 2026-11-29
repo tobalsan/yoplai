@@ -1,11 +1,60 @@
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
+import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
+import { claudeModel, piClaudeKey, seedPiClaudeLogin, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
 
 type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
 const feed = "/api/agents/pilot/feed";
+
+it("commits and serves keeper topics for an agent signed in through Pi", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "durable-keeper-pi-"));
+  stubDesktopTestEnv(root, path.join(root, ".yoplai"));
+  const onBatch = vi.fn();
+  const observeTurnKey = vi.fn();
+  let gateway: Gateway | undefined;
+  let provider: Awaited<ReturnType<typeof stubMaintenanceProvider>> | undefined;
+  try {
+    gateway = await startDurableTestGateway({
+      keeper: { idleMs: 60_000, turns: 1, onBatch },
+      modelFixture: { ...claudeModel, observeKey: observeTurnKey },
+    });
+    const { configureRelay } = await import("../relay/state.js");
+    configureRelay("127.0.0.1", false);
+    await seedPiClaudeLogin(root, gateway.home);
+    await gateway.configure(claudeModel.model, "auth:\n  mode: oauth", "pi");
+    provider = await stubMaintenanceProvider('{"topics":[{"kind":"open","title":"Lantern inspection","note":"The inspection is pending."}]}');
+
+    gateway.script("I will check the lantern.");
+    const turn = await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "lantern-pi" });
+    expect(turn.status).toBe(200);
+    expect(observeTurnKey).toHaveBeenCalledWith(piClaudeKey);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+    expect(onBatch).toHaveBeenCalledWith("committed");
+    expect(provider.streamSimple).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "anthropic", id: "claude-haiku-5-5" }),
+      expect.anything(),
+      expect.objectContaining({ apiKey: piClaudeKey }),
+    );
+
+    await gateway.restart();
+    const memory = await gateway.request("local", "/api/agents/pilot/memory");
+    expect(memory.status).toBe(200);
+    expect(await memory.json()).toMatchObject({
+      topics: [{ kind: "open", title: "Lantern inspection", note: "The inspection is pending." }],
+    });
+  } finally {
+    provider?.restore();
+    await gateway?.close();
+    vi.unstubAllEnvs();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 20_000);
 
 function toolValue(gateway: Gateway, callId: string): unknown {
   const result = gateway.requests.at(-1)?.messages.find((message) => message.role === "toolResult" && message.toolCallId === callId);
