@@ -1,10 +1,11 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type {
   ActiveWorkItem,
   Extension,
   ExtensionContext,
   OrchestratorSource,
+  SubagentReportInput,
   SubagentRuntimeCli,
 } from "@yoplai/shared";
 import { SubagentsExtensionConfigSchema } from "@yoplai/shared";
@@ -32,6 +33,7 @@ import {
   setSubagentArchived,
   startSubagentRun,
   interruptSubagentRun,
+  SubagentReportOwnerError,
 } from "./runtime.js";
 
 let extensionContext: ExtensionContext | null = null;
@@ -46,6 +48,13 @@ function runtimeOptions() {
   const ctx = getContext();
   return {
     dataDir: ctx.getDataDir(),
+    report: ctx.submitSubagentReport && (async (input: SubagentReportInput) => {
+      const result = await ctx.submitSubagentReport?.(input);
+      if (result?.status === "not_durable") {
+        ctx.logger.warn(`[subagents] no Durable destination for report ${input.requestId}`);
+      }
+    }),
+    logger: ctx.logger,
     setActiveWork: (items: ActiveWorkItem[]) =>
       ctx.setActiveWork?.("subagents", items),
     emit: (event: Parameters<ExtensionContext["emit"]>[1]) => {
@@ -69,6 +78,18 @@ function profileNames(): string[] {
 
 function readOptionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+const reportBackSchema = z.object({
+  agentId: z.string().trim().min(1),
+  owner: z.string().trim().min(1),
+  target: z.string().regex(/^(?:main|thread:\S+)$/),
+  instruction: z.string().optional(),
+});
+
+function authenticatedOwner(c: Context): string {
+  const auth = c.get("multiUserAuthContext") as { session: { userId: string } } | undefined;
+  return auth?.session.userId ?? "local";
 }
 
 function readParent(value: unknown): ReturnType<typeof parseSubagentParent> {
@@ -202,6 +223,21 @@ function registerSubagentRoutes(app: Hono): void {
       return c.json({ error: "cwd, prompt, and label are required" }, 400);
     }
 
+    let reportBack;
+    if (body.reportBack !== undefined) {
+      const parsed = reportBackSchema.safeParse(body.reportBack);
+      if (!parsed.success) {
+        return c.json({
+          error: 'reportBack requires a Durable Main or private thread origin with agentId, owner, and target ("main" or "thread:<id>"), and an optional text instruction.',
+        }, 400);
+      }
+      const { agentId, owner, target, instruction } = parsed.data;
+      if (owner !== authenticatedOwner(c)) {
+        return c.json({ error: "Report owner must match the authenticated user." }, 403);
+      }
+      reportBack = { agentId, owner, target: target === "main" ? "main" as const : { threadId: target.slice(7) }, instruction };
+    }
+
     try {
       const run = await startSubagentRun(runtimeOptions(), {
         cli: cli as SubagentRuntimeCli,
@@ -213,6 +249,7 @@ function registerSubagentRoutes(app: Hono): void {
         sliceId,
         model,
         reasoningEffort,
+        reportBack,
       });
       return c.json(run, 201);
     } catch (error) {
@@ -263,12 +300,13 @@ function registerSubagentRoutes(app: Hono): void {
         c.req.param("runId"),
         {
           prompt,
+          owner: authenticatedOwner(c),
         }
       );
       return c.json(run);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const status = message.startsWith("Subagent not found") ? 404 : 400;
+      const status = error instanceof SubagentReportOwnerError ? 403 : message.startsWith("Subagent not found") ? 404 : 400;
       return c.json({ error: message }, status);
     }
   });
@@ -409,6 +447,7 @@ const subagentsExtension: Extension = {
     return [
       "Subagent runtime commands:",
       "- Use `yoplai subagents start --cwd <repo> --label <name> --prompt <task>` with either `--cli codex|claude|pi` or `--profile <name>` to delegate scoped work.",
+      "- Use `--report-back` by default in Durable Main and private threads, add `--report-instruction` when the human wants the result delivered elsewhere, and skip report-back outside those conversations or when no follow-up is needed.",
       "- Use `yoplai subagents list --status running` and `yoplai subagents status <runId>` to monitor runs.",
       "- Use `yoplai subagents logs <runId> --since 0` to inspect run output.",
       "- Use `yoplai subagents resume <runId> --prompt <follow-up>` for follow-up work.",

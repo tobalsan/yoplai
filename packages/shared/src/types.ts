@@ -1602,6 +1602,19 @@ export type WebhookInput = {
   text: string;
 };
 
+export type SubagentReportInput = {
+  agentId: string;
+  owner: string;
+  label: string;
+  target: "main" | { threadId: string };
+  requestId: string;
+  text: string;
+};
+
+export type SubagentReportResult =
+  | { status: "admitted"; duplicate: boolean }
+  | { status: "not_durable" };
+
 export type JobTickInput = {
   agentId: string;
   owner: string;
@@ -1870,6 +1883,8 @@ export interface ExtensionContext {
   submitChannelCommand?(input: ChannelCommand): Promise<ChannelCommandResult>;
   /** Admit a webhook into its owner's Durable child when eligible. */
   submitWebhookInput?(input: WebhookInput): Promise<WebhookAdmission>;
+  /** Admit a finished subagent's result into its owner's Durable conversation. */
+  submitSubagentReport?(input: SubagentReportInput): Promise<SubagentReportResult>;
   /** Run one scheduled tick in its owner's Durable child when eligible. */
   runJobTick?(input: JobTickInput): Promise<JobTickResult>;
   registerUserNotifier(id: string, notifier: UserNotifier): () => void;

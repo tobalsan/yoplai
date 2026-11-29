@@ -7,7 +7,9 @@ import {
   buildArgs,
   getSubagentLogs,
   getSubagentRun,
+  interruptSubagentRun,
   listSubagentRuns,
+  resumeSubagentRun,
   startSubagentRun,
 } from "./runtime.js";
 
@@ -79,6 +81,197 @@ describe("subagent runtime logs", () => {
       timeout: 5_000,
     });
     await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("reports the end of a completed Codex answer to its original target", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    const answer = JSON.stringify({
+      type: "item.completed",
+      item: { type: "agent_message", text: "Discard this opening. " + "z".repeat(1996) + " END" },
+    });
+    await fs.writeFile(
+      path.join(binDir, "codex"),
+      `#!/bin/sh\necho '${answer}'\necho '{"type":"turn.completed"}'\n`,
+      { mode: 0o755 }
+    );
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${binDir}${path.delimiter}${originalPath ?? ""}`;
+    try {
+      const report = vi.fn();
+      const run = await startSubagentRun({ ...runtimeOptions(), report }, {
+        cli: "codex",
+        cwd: tempDir,
+        prompt: "Private setup prompt.",
+        label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: { threadId: "draft" }, instruction: "Summarize the findings." },
+      });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      expect(report).toHaveBeenCalledWith({
+        agentId: "scout",
+        owner: "local",
+        target: { threadId: "draft" },
+        label: "Survey",
+        requestId: `subagent:${run.id}:${run.startedAt}`,
+        text: `Subagent Survey (${run.id}) finished with status done.\nInstruction: Summarize the findings.\n\n${"z".repeat(1996)} END\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+      });
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+
+  it("reports interrupted even after the signaled child exits", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(
+      path.join(binDir, "codex"),
+      '#!/bin/sh\necho \'{"type":"item.completed","item":{"type":"agent_message","text":"Partial survey."}}\'\nexec sleep 30\n',
+      { mode: 0o755 }
+    );
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    const report = vi.fn();
+    const options = { ...runtimeOptions(), report };
+    const run = await startSubagentRun(options, {
+      cli: "codex",
+      cwd: tempDir,
+      prompt: "Survey the sample.",
+      label: "Survey",
+      reportBack: { agentId: "scout", owner: "local", target: "main", instruction: "Review the partial survey." },
+    });
+    try {
+      await vi.waitFor(async () => {
+        expect((await getSubagentLogs(options, run.id, 0)).events).toContainEqual(
+          expect.objectContaining({ text: "Partial survey." })
+        );
+      });
+      await interruptSubagentRun(options, run.id);
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        target: "main",
+        label: "Survey",
+        text: expect.stringContaining("finished with status interrupted.\nInstruction: Review the partial survey.\n\nPartial survey."),
+      }));
+      await vi.waitFor(() => expect(() => process.kill(run.pid!, 0)).toThrow());
+      await interruptSubagentRun(options, run.id);
+      expect(report).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reports a resumed failure without repeating the preceding attempt's answer or either prompt", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    const codex = path.join(binDir, "codex");
+    await fs.writeFile(codex,
+      '#!/bin/sh\necho \'{"type":"item.completed","item":{"type":"agent_message","text":"First answer."}}\'\n',
+      { mode: 0o755 }
+    );
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "First prompt.", label: "Index",
+        reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      await fs.writeFile(codex, "#!/bin/sh\nexit 17\n", { mode: 0o755 });
+      const resumed = await resumeSubagentRun(options, run.id, { prompt: "Second prompt." });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+      expect(report).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        requestId: `subagent:${run.id}:${run.startedAt}`,
+        text: `Subagent Index (${run.id}) finished with status done.\n\nFirst answer.\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+      }));
+      expect(resumed.startedAt).not.toBe(run.startedAt);
+      expect(report).toHaveBeenNthCalledWith(2, expect.objectContaining({
+        requestId: `subagent:${run.id}:${resumed.startedAt}`,
+        text: `Subagent Index (${run.id}) finished with status error.\nError: process exited (code 17)\n\n(no output)\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reports the resumed attempt after the preceding interrupted child exits late", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    const oldRelease = path.join(tempDir, "old-release");
+    const newRelease = path.join(tempDir, "new-release");
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      'case "$*" in',
+      '  *first-attempt*)',
+      "    trap 'while [ ! -f old-release ]; do sleep 0.02; done; exit 13' TERM",
+      '    echo \'{"type":"item.completed","item":{"type":"agent_message","text":"First child ready."}}\'',
+      "    while [ ! -f old-release ]; do sleep 0.02; done",
+      "    exit 13 ;;",
+      "  *)",
+      "    while [ ! -f new-release ]; do sleep 0.02; done",
+      '    echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Second answer."}}\' ;;',
+      "esac",
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "first-attempt", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      await vi.waitFor(async () => {
+        expect((await getSubagentLogs(options, run.id, 0)).events).toContainEqual(
+          expect.objectContaining({ text: "First child ready." })
+        );
+      });
+      expect((await interruptSubagentRun(options, run.id)).status).toBe("interrupted");
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      const resumed = await resumeSubagentRun(options, run.id, { prompt: "second-attempt" });
+      await fs.writeFile(oldRelease, "");
+      await vi.waitFor(() => expect(() => process.kill(run.pid!, 0)).toThrow());
+      await fs.writeFile(newRelease, "");
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+      expect(report).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        requestId: `subagent:${run.id}:${run.startedAt}`,
+        text: expect.stringContaining("finished with status interrupted."),
+      }));
+      expect(report).toHaveBeenNthCalledWith(2, expect.objectContaining({
+        requestId: `subagent:${run.id}:${resumed.startedAt}`,
+        text: expect.stringContaining("finished with status done.\n\nSecond answer."),
+      }));
+    } finally {
+      await fs.writeFile(oldRelease, "");
+      await fs.writeFile(newRelease, "");
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves opted-out runs silent and settles even if an opted-in delivery throws", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const report = vi.fn(() => { throw new Error("Delivery unavailable"); });
+      const options = { ...runtimeOptions(), report };
+      const input = { cli: "codex" as const, cwd: tempDir, prompt: "Survey." };
+      const silent = await startSubagentRun(options, { ...input, label: "Silent" });
+      await vi.waitFor(async () => expect(await getSubagentRun(options, silent.id)).toMatchObject({ status: "done", exitCode: 0 }));
+      expect(report).not.toHaveBeenCalled();
+      const optedIn = await startSubagentRun(options, {
+        ...input, label: "With report", reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("failed to deliver report"),
+        new Error("Delivery unavailable")
+      ));
+      expect(await getSubagentRun(options, optedIn.id)).toMatchObject({ status: "done", exitCode: 0 });
+      await interruptSubagentRun(options, optedIn.id);
+      expect(report).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("hides Codex runtime lifecycle and internal stderr noise", async () => {

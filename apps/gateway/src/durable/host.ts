@@ -14,6 +14,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, runFailureMessage, type AgentConfig, type AgentMemory, type FeedWindow, type FileAttachment, type FullHistoryMessage,
   type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
+  type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import { formatProjectFiles } from "../chat-projects/file-context.js";
@@ -298,7 +299,9 @@ export class DurableHost {
         registry,
         async env({ conversationId }) {
           const { agent, config } = await tools.authority(conversationId);
-          return durableExecutionEnv(agent, config);
+          const owner = owners.get(conversationId);
+          const ref = await host?.reportConversationRef(conversationId);
+          return durableExecutionEnv(agent, config, owner && ref ? { owner, ref } : undefined);
         },
         settings() {
           const current = getAgent(agent.id) ?? agent;
@@ -385,13 +388,37 @@ export class DurableHost {
   }
 
   async admitWeb(sender: WebSender, input: DurableWebInput & { threadId?: string }) {
+    const { submission } = await this.acceptWebInput(sender, input);
+    return { status: "accepted" as const, submissionId: submission.id };
+  }
+
+  async submitSubagentReport({ owner, label, target, text, requestId }: SubagentReportInput): Promise<SubagentReportResult> {
+    const sender = { id: owner, name: "Subagent " + label };
+    let message = text;
+    let clientSendId = requestId;
+    if (target !== "main") {
+      const { threadId } = target;
+      try {
+        const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, threadId });
+        return { status: "admitted", duplicate };
+      } catch (error) {
+        if (!(error instanceof ThreadError) || (error.status !== 404 && error.status !== 409)) throw error;
+      }
+      message = `Thread ${threadId}:\n${text}`;
+      clientSendId += ":main";
+    }
+    const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId });
+    return { status: "admitted", duplicate };
+  }
+
+  private async acceptWebInput(sender: WebSender, input: DurableWebInput & { threadId?: string }) {
     const { conversation, submission, duplicate } = await this.admitWebInput(sender, input);
     void this.attachSubmission(conversation, submission, sender.id, !duplicate)
       .then((wait) => wait())
       .catch((error: unknown) => {
         logError("Could not complete Durable web submission", error, { agentId: this.agent.id, submissionId: submission.id });
       });
-    return { status: "accepted" as const, submissionId: submission.id };
+    return { submission, duplicate };
   }
 
   private async admitWebInput(
@@ -403,8 +430,16 @@ export class DurableHost {
     if (thread?.closed) throw new ThreadError(409, "Thread is closed");
     const conversation = thread ? await this.threadConversation(thread) : await this.openMain(sender.id);
     if (thread) await this.registerProviderSession(conversation.id);
+    const checkThread = threadId === undefined ? undefined : () => {
+      if (this.threadIds.get(conversation.id) !== threadId) throw new ThreadError(404, "Thread not found");
+      return true;
+    };
     const admitted = await this.admit(conversation, {
       surface: "web", sender, text: message, requestId: "web:" + clientSendId, attachments, deviceTurnToken,
+    }, checkThread).catch((error: unknown) => {
+      // Thread deletion can also revoke access while idle model configuration is in flight.
+      checkThread?.();
+      throw error;
     });
     return { conversation, ...admitted };
   }
@@ -681,6 +716,14 @@ export class DurableHost {
       throw new ThreadError(404, "Thread not found");
     }
     return thread;
+  }
+
+  private async reportConversationRef(conversationId: ConversationId) {
+    if (this.mainIds.has(conversationId)) return "main";
+    const threadId = this.threadIds.get(conversationId);
+    if (threadId === undefined) return;
+    const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[threadId];
+    if (thread && !thread.roomId) return threadRef(threadId);
   }
 
   private async openSurfaceThread(owner: string, ingress: ChannelIngress, room?: RoomMembership) {

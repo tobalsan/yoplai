@@ -11,10 +11,13 @@ export function durableExtensionEnv(agent: AgentConfig, config: GatewayConfig) {
   return env;
 }
 
-export function durableExecutionEnv(agent: AgentConfig, config: GatewayConfig) {
+export function durableExecutionEnv(agent: AgentConfig, config: GatewayConfig, origin?: { owner: string; ref: string }) {
   const proxy = buildOnecliEnv(config, agent.id);
   const shellEnv: NodeJS.ProcessEnv = durableExtensionEnv(agent, config);
   for (const key of proxyKeys) shellEnv[key] = proxy?.[key];
+  shellEnv.YOPLAI_CONVERSATION_AGENT_ID = origin ? agent.id : undefined;
+  shellEnv.YOPLAI_CONVERSATION_OWNER_ID = origin?.owner;
+  shellEnv.YOPLAI_CONVERSATION_REF = origin?.ref;
   return new NodeExecutionEnv({
     cwd: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace),
     shellEnv,

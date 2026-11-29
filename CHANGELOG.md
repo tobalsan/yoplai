@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Wake Durable Main or a private thread when a subagent started with `--report-back` finishes. Each attempt reports its status and a short output tail.
+
 - Delete closed Durable threads from the Threads popup with inline confirmation. Their Memory digests are retained.
 
 - Open interview forms from linked gateways inline or in the chat side panel, with draft saving, question assistance, and submission (ALG-844).

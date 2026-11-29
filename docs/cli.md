@@ -88,6 +88,14 @@ pnpm yoplai agents migrate --help
 
 This converts v2 centralized `agents[]` to v3 per-agent `agent.yaml`. It differs from legacy projects extension config migration.
 
+## Runtime subagent report-back
+
+From Durable Main or a private thread, add `--report-back` to
+`yoplai subagents start` to wake that conversation when the run ends.
+`--report-to <main|thread:id>` enables reporting and selects a destination
+for the same owner and agent. `--report-instruction <text>` adds an instruction
+for the receiving agent. See the [Subagents README](../packages/extensions/subagents/README.md#cli-examples).
+
 ## Project subagent flags
 
 `yoplai projects start` can select config-defined `--subagent <name>` or explicit harness. Profile-owned CLI/model/reasoning/run mode/type values are locked unless `--allow-overrides` is set. Prefer configured profiles over manually repeating flags.

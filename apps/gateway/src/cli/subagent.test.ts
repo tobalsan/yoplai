@@ -118,6 +118,40 @@ describe("subagent CLI handlers", () => {
 });
 
 describe("runtime subagents CLI handlers", () => {
+  it("passes the Durable origin and only overrides the destination with --report-to", async () => {
+    vi.stubEnv("YOPLAI_API_URL", "http://localhost:4000");
+    vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", "scout");
+    vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", "reader");
+    vi.stubEnv("YOPLAI_CONVERSATION_REF", "thread:draft");
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ id: "run-1" }, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    stubConsoleLog();
+    const start = async (...flags: string[]) => {
+      const program = new Command().exitOverride();
+      registerSubagentCommands(program);
+      await program.parseAsync(["subagents", "start", "--cli", "codex", "--cwd", ".", "--label", "Survey", "--prompt", "Inspect.", ...flags], { from: "user" });
+    };
+    try {
+      await start("--report-back");
+      await start("--report-to", "main", "--report-instruction", "Summarize the survey.");
+      const requests = fetch.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body)).reportBack]);
+      expect(requests).toEqual([
+        ["http://localhost:4000/api/subagents", { agentId: "scout", owner: "reader", target: "thread:draft" }],
+        ["http://localhost:4000/api/subagents", { agentId: "scout", owner: "reader", target: "main", instruction: "Summarize the survey." }],
+      ]);
+      await expect(start("--report-instruction", "Summarize.")).rejects.toMatchObject({
+        exitCode: 1, message: expect.stringContaining("requires --report-back"),
+      });
+      vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", undefined);
+      await expect(start("--report-to", "thread:draft")).rejects.toMatchObject({
+        exitCode: 1, message: expect.stringContaining("Durable Main or a private thread"),
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("start posts to runtime endpoint", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchImpl = async (url: string, init?: RequestInit) => {

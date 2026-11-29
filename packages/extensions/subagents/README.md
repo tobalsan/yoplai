@@ -153,6 +153,32 @@ yoplai subagents start \
   --prompt "Draft API docs for the new endpoints"
 ```
 
+Wake the agent that delegated a run from Durable Main or a private thread:
+
+```sh
+yoplai subagents start \
+  --cli codex \
+  --cwd /work/sample \
+  --label inventory \
+  --report-back \
+  --report-instruction "Summarize the inventory" \
+  --prompt "Count the items"
+```
+
+`--report-to main` or `--report-to thread:<id>` implies `--report-back` and
+changes the destination within the same agent and owner. The CLI requires a
+Durable Main or private thread origin, including when you specify a destination.
+In multi-user mode, the bearer token must belong to the conversation owner.
+
+Each completed, failed, or interrupted attempt sends its status, error when
+available, instruction when supplied, and up to 2,000 characters from the end of
+its last visible output. A resume reports again using the stored destination.
+The result starts a turn in an idle conversation or steers a busy one at its
+next model boundary. Admission waits for idle while reply review or after-run
+work is pending. A missing, closed, or room-backed target thread falls back to
+the owner's Main. The receiving agent uses its tools to follow the instruction.
+Omit these flags when you do not need a follow-up.
+
 List active runs:
 
 ```sh
@@ -240,6 +266,21 @@ GET /api/subagents?includeArchived=true
 
 List and detail responses include `latestOutput` and `lastActiveAt`, so UIs can
 render a compact overview without fetching logs for every run.
+
+`POST /api/subagents` accepts an optional `reportBack` object:
+
+```json
+{
+  "agentId": "scout",
+  "owner": "local",
+  "target": "thread:example",
+  "instruction": "Summarize the inventory"
+}
+```
+
+`target` accepts `main` or `thread:<id>`. Only `instruction` is optional.
+The gateway returns `403` if the authenticated user differs from `owner` at
+start or from the stored report owner on resume. Single-user mode uses `local`.
 
 ## Realtime Events
 

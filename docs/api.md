@@ -198,7 +198,7 @@ write with a body (`400`). The linked gateway checks the linked user's role.
 
 - scheduler: `/api/schedules/*`
 - projects and nested slices: `/api/projects/*`
-- project-agnostic subagents: `/api/subagents/*`
+- project-agnostic subagents: `/api/subagents/*`, including [Durable report-back on start](../packages/extensions/subagents/README.md#http-api)
 - board: `/api/board/*`
 - tracker orchestrator: `/api/orchestrator/*`
 - host OAuth: `/api/oauth/:provider/*`

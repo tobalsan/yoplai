@@ -61,6 +61,10 @@ export class DurableWeb {
       const agent = await this.backgroundAgent(input.agentId, input.owner);
       return agent ? (await this.host(agent)).submitWebhook(input) : { status: "not_durable" };
     });
+    channels.connectSubagentReport(async (input) => {
+      const agent = await this.backgroundAgent(input.agentId, input.owner);
+      return agent ? (await this.host(agent)).submitSubagentReport(input) : { status: "not_durable" };
+    });
     channels.connectJobTick(async (input) => {
       const agent = await this.backgroundAgent(input.agentId, input.owner);
       return agent ? (await this.host(agent)).runJobTick(input) : { status: "not_durable" };
