@@ -31,6 +31,13 @@ export const closeThread = (agentId: string, { id, generation }: DurableThread) 
   request<DurableThread>(agentId, `/threads/${encodeURIComponent(id)}/close`, { generation });
 export const reopenThread = (agentId: string, id: string) =>
   request<DurableThread>(agentId, `/threads/${encodeURIComponent(id)}/reopen`, {});
+export async function deleteThread(agentId: string, id: string) {
+  const response = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(agentId)}/threads/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok && response.status !== 404) throw new Error("Could not delete this thread.");
+}
 export const sendThreadMessage = (
   agentId: string, threadId: string, message: string, clientSendId: string, attachments?: FileAttachment[],
 ) => request<unknown>(agentId, "/messages", {

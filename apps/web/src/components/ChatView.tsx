@@ -293,17 +293,24 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     else query.delete("thread");
     navigate(location.pathname + (query.size ? `?${query}` : ""), { scroll: false });
   };
-  const threads = createDurableThreads(() => shell() ? params.agentId : undefined, threadId, switchThread);
   const dashboardFromUrl = () => typeof searchParams.dashboard === "string" ? searchParams.dashboard : undefined;
   if (dashboardFromUrl() && searchParams.new === "1" && !explicitSessionId()) startNewChat(params.agentId);
   const [memoryOpen, setMemoryOpen] = createSignal(false);
   const [memoryActive, setMemoryActive] = createSignal(false);
-  const [memoryRead, { refetch: refreshMemory }] = createResource(() => shell() ? params.agentId : undefined, async (id) => {
+  const [memoryRead, { refetch: refreshMemory, mutate: mutateMemory }] = createResource(() => shell() ? params.agentId : undefined, async (id) => {
     try { return { id, data: await fetchMemory(id), fetchedAt: Date.now(), error: false }; }
     catch { return { id, data: undefined, fetchedAt: undefined, error: true }; }
   });
   const memory = () => memoryRead.latest?.id === params.agentId ? memoryRead.latest : undefined;
   const memoryShown = () => shell() && memoryOpen();
+  const threads = createDurableThreads(() => shell() ? params.agentId : undefined, threadId, switchThread, (removedId) => {
+    mutateMemory((current) => {
+      if (current?.id !== params.agentId || !current.data) return current;
+      const topics = current.data.topics.map((topic) => topic.threadId === removedId ? { ...topic, threadId: undefined } : topic);
+      return { ...current, data: { ...current.data, topics } };
+    });
+    if (memoryShown()) void refreshMemory();
+  });
   createEffect(on(() => params.agentId, () => { setMemoryOpen(false); setMemoryActive(false); }, { defer: true }));
   const [suggestions] = createResource(
     () => [params.agentId, explicitSessionId()] as const,
