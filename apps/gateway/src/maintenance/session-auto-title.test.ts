@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FullHistoryMessage } from "@yoplai/shared";
 import {
   autoTitleSession,
+  generateSessionTitle,
   normalizeGeneratedTitle,
   resetSessionAutoTitleDepsForTests,
 } from "./session-auto-title.js";
@@ -20,6 +21,16 @@ const firstExchange: FullHistoryMessage[] = [
 ];
 
 afterEach(() => resetSessionAutoTitleDepsForTests());
+
+it("generates a normalized title and returns null for empty output", async () => {
+  const input = {
+    agentId: "agent", sessionId: "thread:1", userId: "owner",
+    userText: "Help me plan a product launch", assistantText: "Start with the milestones.",
+  };
+  await expect(generateSessionTitle(input, async () => ' " Product  launch planning! " ')).resolves.toBe("Product launch planning");
+  await expect(generateSessionTitle(input, async () => ' "" ')).resolves.toBeNull();
+  await expect(generateSessionTitle(input, async () => null)).resolves.toBeNull();
+});
 
 describe("core session auto-title", () => {
   it("writes a normalized title after the first assistant reply", async () => {
