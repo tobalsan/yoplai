@@ -1,9 +1,10 @@
 import { A } from "@solidjs/router";
-import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { fetchAgents } from "../api";
 import { API_BASE, apiFetch } from "../api/core";
 import { capabilities } from "../lib/capabilities";
-import { agentActivity, markAgentRead } from "../lib/agent-activity";
+import { agentActivity, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
+import { registerNova } from "../lib/nova";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 import "./DurableAgentList.css";
 
@@ -110,6 +111,7 @@ export function DurableAgentList(props: {
   relativeTime: (timestamp: number, now: number) => string;
   Menu: (props: { label: string; children: JSX.Element }) => JSX.Element;
   dismissMenu: () => void;
+  announceFinish: (text: string) => void;
 }) {
   const saves = saverForViewer();
   const initialSave = saves.current();
@@ -125,6 +127,13 @@ export function DurableAgentList(props: {
     setError("Agents could not be loaded.");
     return [];
   }, { initialValue: [] });
+  createEffect(on(finishedAgentTurns, (finished) => {
+    if (!finished.length) return;
+    const names = new Map(agents.latest.map(({ id, name }) => [id, name]));
+    props.announceFinish(finished.map(({ id, unread }) =>
+      (names.get(id) ?? id) + " finished." + (unread && props.readingId !== id ? " New message." : "")
+    ).join(" "));
+  }, { defer: true }));
   const [order, setOrder] = createSignal(initialSave.pending ? initialSave.order : []);
   let savedOrder: string[] = [];
   const [ready, setReady] = createSignal(initialSave.pending > 0);
@@ -166,6 +175,7 @@ export function DurableAgentList(props: {
     equals: (before, after) => before.length === after.length && before.every((agent, index) => agent === after[index]),
   });
   const displayedIds = createMemo(() => displayed().map(({ id }) => id));
+  const agentsById = createMemo(() => new Map(agents().map((agent) => [agent.id, agent])));
 
   const refreshAgents = () => { void refetch(); };
   const onFocus = () => { refreshAgents(); void refreshOrder(); };
@@ -457,46 +467,96 @@ export function DurableAgentList(props: {
       <span class="durable-agent-sr-only" id={hintId}>Drag an agent, or press Option and the up or down arrow, to reorder.</span>
       <span class="durable-agent-sr-only" role="status" aria-live="polite">{announcement()}</span>
       <div class="sessions-list" role="list" aria-describedby={hintId} aria-busy={pendingSaves() > 0} ref={list}>
-        <For each={displayed()}>{(agent) => {
-          const index = () => displayedIds().indexOf(agent.id);
-          const entry = () => agentActivity(agent.id);
-          const timestamp = () => entry()?.lastResponseAt ?? 0;
-          const selected = () => props.selectedId === agent.id;
+        <For each={displayedIds()}>{(id) => {
+          const agent = () => agentsById().get(id);
+          const name = () => agent()?.name ?? id;
+          const index = () => displayedIds().indexOf(id);
+          const entry = () => agentActivity(id);
+          const timestamp = () => entry()?.lastMessageAt ?? entry()?.lastResponseAt ?? 0;
+          const [phase, setPhase] = createSignal<"idle" | "working" | "closing" | "released">("idle");
+          const [thread, setThread] = createSignal<string>();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const working = () => phase() === "working" || phase() === "closing";
+          const canShowUnread = () => !!entry()?.unread && !entry()?.running && props.readingId !== id;
+          const unread = () => !working() && canShowUnread();
+          createEffect(on(entry, (activity) => {
+            if (activity?.running) {
+              clearTimeout(timer);
+              setThread(activity.workingThread);
+              setPhase("working");
+            } else if (activity && phase() === "working") {
+              const styles = window.getComputedStyle(list);
+              const close = parseFloat(styles.getPropertyValue("--t-close"));
+              const fade = parseFloat(styles.getPropertyValue("--t-fade")) || 280;
+              if (close === 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+                setPhase("idle");
+              } else {
+                setPhase("closing");
+                timer = setTimeout(() => {
+                  setPhase("released");
+                  timer = setTimeout(() => setPhase("idle"), fade);
+                }, Number.isNaN(close) ? 240 : close);
+              }
+            } else if (!activity) {
+              clearTimeout(timer);
+              setPhase("idle");
+            }
+          }));
+          onCleanup(() => clearTimeout(timer));
+          const status = () => working() ? (thread() ? `, Working in ${thread()}` : ", Working")
+            : unread() ? ", New messages" : "";
+          const subtitle = createMemo(() => {
+            if (working()) return thread() ? { text: "Working in ", where: thread() } : { text: "Working…" };
+            const activity = entry();
+            if (activity?.threadReply) return { where: activity.threadReply.thread + ":", tail: " " + activity.threadReply.text };
+            if (activity?.excerpt) return activity.ownExcerpt ? { who: "You:", tail: " " + activity.excerpt } : { text: activity.excerpt };
+            return { text: agent()?.role?.trim() || agent()?.description || "" };
+          });
+          const selected = () => props.selectedId === id;
           return (
-            <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={agent.id}
+            <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={id} classList={{
+                unread: unread(), closing: phase() === "closing", released: phase() === "released",
+                "to-unread": phase() === "closing" && canShowUnread(),
+              }}
               onPointerDown={(event) => {
-                if (!(event.target as Element).closest(".session-actions")) pointerDown(event, agent.id, event.currentTarget);
+                if (!(event.target as Element).closest(".session-actions")) pointerDown(event, id, event.currentTarget);
               }}>
-              <A href={`/chat/${encodeURIComponent(agent.id)}`} class="session-row durable-agent-link" classList={{ active: selected() }}
-                aria-current={selected() ? "page" : undefined} title={agent.name} draggable={false}
+              <A href={`/chat/${encodeURIComponent(id)}`} class="session-row durable-agent-link" classList={{ active: selected() }}
+                aria-current={selected() ? "page" : undefined} title={name()} draggable={false}
                 onKeyDown={(event) => {
                   if (!ready() || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
                   event.preventDefault();
-                  move(agent.id, index() + (event.key === "ArrowUp" ? -1 : 1));
+                  move(id, index() + (event.key === "ArrowUp" ? -1 : 1));
                 }}
               >
-                <span class="session-avatar"><AgentAvatarFill avatar={agent.avatar} agentId={agent.id} draggable={false} /></span>
-                <Show when={entry()?.running}>
-                  <span class="durable-agent-running" role="img" aria-label="Running" />
-                </Show>
-                <Show when={props.readingId !== agent.id && entry()?.unread}>
-                  <span class="session-unread-dot" role="img" aria-label="Unread messages" />
-                </Show>
+                <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
                 <span class="durable-agent-copy">
-                  <span class="durable-agent-name">{agent.name}</span>
-                  <Show when={entry()?.excerpt || agent.role?.trim() || agent.description}>
-                    {(subtitle) => <span class="durable-agent-description">{subtitle()}</span>}
+                  <span class="durable-agent-name">{name()}</span>
+                  <span class="durable-agent-description">
+                    {subtitle().text}
+                    <Show when={subtitle().where}>{(where) => <span class="durable-agent-where">{where()}</span>}</Show>
+                    <Show when={subtitle().who}>{(who) => <span class="durable-agent-who">{who()}</span>}</Show>
+                    {subtitle().tail}
+                  </span>
+                </span>
+                <span class="durable-agent-sr-only">{status()}</span>
+                <span class="durable-agent-meta">
+                  <Show when={!working() && timestamp() > 0}>
+                    <time class="durable-agent-time" dateTime={new Date(timestamp()).toISOString()}>{props.relativeTime(timestamp(), props.now)}</time>
+                  </Show>
+                  <Show when={unread()}><span class="durable-agent-dot" aria-hidden="true" /></Show>
+                  <Show when={working()}>
+                    <span class="durable-agent-energy" aria-hidden="true">
+                      <canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} />
+                    </span>
                   </Show>
                 </span>
-                <Show when={timestamp() > 0}>
-                  <time class="durable-agent-time" dateTime={new Date(timestamp()).toISOString()}>{props.relativeTime(timestamp(), props.now)}</time>
-                </Show>
               </A>
-              <props.Menu label={`${agent.name} menu`}>
+              <props.Menu label={`${name()} menu`}>
                 <button class="session-action" type="button" disabled={!ready() || index() === 0}
-                  onClick={() => void move(agent.id, index() - 1)}>Move up</button>
+                  onClick={() => void move(id, index() - 1)}>Move up</button>
                 <button class="session-action" type="button" disabled={!ready() || index() === displayedIds().length - 1}
-                  onClick={() => void move(agent.id, index() + 1)}>Move down</button>
+                  onClick={() => void move(id, index() + 1)}>Move down</button>
               </props.Menu>
             </div>
           );

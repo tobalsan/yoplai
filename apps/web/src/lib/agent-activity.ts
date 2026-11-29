@@ -1,10 +1,23 @@
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { API_BASE, apiFetch } from "../api/core";
 
-type Activity = { running: boolean; lastResponseAt: number; excerpt: string; unread: boolean };
+type Activity = {
+  running: boolean;
+  lastResponseAt: number;
+  excerpt: string;
+  unread: boolean;
+  workingThread?: string;
+  threadReply?: { thread: string; text: string; at: number };
+  lastMessageAt?: number;
+  ownExcerpt?: true;
+};
 type Activities = Record<string, Activity>;
 
 const [snapshot, setSnapshot] = createSignal<Activities>({});
+const [finishedAgentTurns, setFinishedAgentTurns] = createSignal<{ id: string; unread: boolean }[]>([]);
+export { finishedAgentTurns };
+export const hasUnreadAgent = (readingId?: string) => Object.entries(snapshot()).some(([id, entry]) =>
+  id !== readingId && !entry.running && entry.unread);
 export const agentActivity = (id: string) => Object.hasOwn(snapshot(), id) ? snapshot()[id] : undefined;
 let saveRead: ((id: string, entry: Activity) => void) | undefined;
 
@@ -17,6 +30,7 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
   const controller = new AbortController();
   const marks = new Map<string, number>();
   const pending = new Map<string, number>();
+  let previous: Activities | undefined;
   let fetching = false;
   let queued = false;
   let burst: ReturnType<typeof setTimeout> | undefined;
@@ -35,9 +49,17 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
       const { agents }: { agents: Activities } = await result.json();
       if (controller.signal.aborted) return;
       onSnapshot(agents);
-      setSnapshot(Object.fromEntries(Object.entries(agents).map(([id, entry]) => [
+      const next = Object.fromEntries(Object.entries(agents).map(([id, entry]) => [
         id, entry.lastResponseAt <= (marks.get(id) ?? 0) ? { ...entry, unread: false } : entry,
-      ])));
+      ]));
+      const finished = Object.entries(next)
+        .filter(([id, entry]) => previous?.[id]?.running && !entry.running)
+        .map(([id, { unread }]) => ({ id, unread }));
+      previous = next;
+      batch(() => {
+        setSnapshot(next);
+        if (finished.length) setFinishedAgentTurns(finished);
+      });
     } catch {
       // Keep the last snapshot until a refresh succeeds.
     } finally {
@@ -109,6 +131,7 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
       if (saveRead === mark) {
         saveRead = undefined;
         setSnapshot({});
+        setFinishedAgentTurns([]);
       }
     },
   };

@@ -265,9 +265,21 @@ preserves omitted slots, and does not push to other links.
 
 `GET /api/me/agent-activity` returns `{ agents: { [id]: { running, lastResponseAt, excerpt, unread } } }`
 for visible continuous-session agents. Running and the latest assistant timestamp
-cover the caller's Main and open threads. The excerpt comes from the last Main
-message. Trusted requests include linked agents with qualified IDs. Peers can
-request `?local=1` to limit the result to their own agents.
+cover the caller's Main and open threads. A reply is unread only while the agent
+is idle and its `lastResponseAt` is newer than both the read mark and the baseline.
+
+The last Main message supplies `excerpt`, a plain-text snippet of up to 120
+characters with whitespace collapsed. A file-only message appears as `Sent <file>`.
+Entries also include these optional fields when applicable:
+
+- `workingThread` names the most recently active running thread when Main is idle.
+- `threadReply` is `{ thread, text, at }` for the newest reply in an open thread
+  when it is newer than the last Main message. Inherited fork history is excluded.
+- `lastMessageAt` is the timestamp of the latest Main message or displayed thread reply.
+- `ownExcerpt: true` marks a user-authored Main excerpt. The excerpt omits `You: `.
+
+Trusted requests include linked agents with qualified IDs. Older peers may omit
+the optional fields. Peers can request `?local=1` to limit the result to their own agents.
 
 `PUT /api/me/agent-read` accepts `{ agentId, seenAt }` and returns `{ ok: true }`.
 Seen timestamps are in milliseconds and only move forward. The serving gateway

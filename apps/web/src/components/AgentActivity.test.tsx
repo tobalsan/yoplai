@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, getByRole, within } from "@testing-library/dom";
+import { getByRole, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { Route, Router } from "@solidjs/router";
 
-window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+Object.assign(window, { matchMedia: () => ({ matches: false }) });
 const { AgentSidebar } = await import("./AgentSidebar");
 const { TurnNotifier } = await import("./TurnNotifier");
 const { resetCapabilitiesForTests, setCapabilitiesForTests } = await import("../lib/capabilities");
@@ -25,16 +25,19 @@ class Socket {
 const play = vi.fn(() => Promise.resolve());
 const responseAt = Date.UTC(2026, 10, 29, 10);
 const idle = { running: false, lastResponseAt: 0, excerpt: "", unread: false };
-let entries: Record<string, typeof idle>;
+let entries: Record<string, typeof idle & {
+  workingThread?: string; threadReply?: { thread: string; text: string; at: number };
+  lastMessageAt?: number; ownExcerpt?: true;
+}>;
 let reads: { agentId: string; seenAt: number }[];
 let fetches: number;
 let continuous: boolean;
 const disposers: (() => void)[] = [];
 async function flush() { await vi.advanceTimersByTimeAsync(0); }
-function mount() {
+function mount(collapsed = false) {
   const host = document.body.appendChild(document.createElement("div"));
   disposers.push(render(() => <Router><Route path="*" component={() => <>
-    <AgentSidebar collapsed={() => false} />
+    <AgentSidebar collapsed={() => collapsed} />
     <TurnNotifier enabled={true} />
   </>} /></Router>, host));
   return host;
@@ -43,6 +46,7 @@ function mount() {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(responseAt + 6 * 60_000);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   window.history.replaceState(null, "", "/agents");
@@ -86,25 +90,85 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("shows activity for local and linked rows and marks a linked reply read when opened", async () => {
+it("shows working Main and thread rows without any unread status or time", async () => {
   entries = {
     local: { running: true, lastResponseAt: responseAt, excerpt: "Local answer", unread: true },
-    "linked@studio": { running: true, lastResponseAt: responseAt, excerpt: "Linked answer", unread: true },
+    "linked@studio": { running: true, workingThread: "Orchard", lastResponseAt: responseAt, excerpt: "Linked answer", unread: true },
   };
   const view = mount();
   await flush();
-  for (const name of ["Local", "Linked"]) {
-    const row = within(getByRole(view, "link", { name: new RegExp(name + ".*" + name + " answer") }));
-    expect(row.getByRole("img", { name: "Running" })).toBeTruthy();
-    expect(row.getByRole("img", { name: "Unread messages" })).toBeTruthy();
-    expect(row.getByText("6m")).toBeTruthy();
-  }
+  const local = getByRole(view, "link", { name: /Local\s*Working…\s*, Working$/ });
+  expect(within(local).getByText("Working…")).toBeTruthy();
+  expect(within(local).queryByText("Local answer")).toBeNull();
+  expect(within(local).queryByText("6m")).toBeNull();
+  const linked = getByRole(view, "link", { name: /Linked\s*Working in Orchard\s*, Working in Orchard$/ });
+  expect(within(linked).queryByText("6m")).toBeNull();
+  expect(within(view).queryByText(", New messages")).toBeNull();
+  expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();
   expect(getByRole(view, "link", { name: /Description fallback/ })).toBeTruthy();
-  fireEvent.click(getByRole(view, "link", { name: /Linked answer/ }));
+});
+
+it("holds the working subtitle until the finale releases unread and read rows", async () => {
+  window.history.replaceState(null, "", "/chat/linked%40studio");
+  entries = {
+    local: { ...idle, running: true, workingThread: "Orchard" },
+    "linked@studio": { ...idle, running: true },
+  };
+  const view = mount();
   await flush();
+  const local = () => within(getByRole(view, "link", { name: /^Local/ }));
+  const linked = () => within(getByRole(view, "link", { name: /^Linked/ }));
+  entries = {
+    local: { ...idle, lastResponseAt: responseAt, unread: true,
+      threadReply: { thread: "Orchard", text: "Six apples.", at: responseAt } },
+    "linked@studio": { ...idle, excerpt: "Ready.", lastResponseAt: responseAt, unread: true },
+  };
+  Socket.instances[0].nudge("local");
+  await flush();
+  await vi.advanceTimersByTimeAsync(25);
+  window.dispatchEvent(new Event("focus"));
+  await flush();
+  await vi.advanceTimersByTimeAsync(205);
+  expect(local().getByText("Working in")).toBeTruthy();
+  expect(linked().getByText("Working…")).toBeTruthy();
+  expect(local().queryByText(", New messages")).toBeNull();
+  expect(local().queryByText("6m")).toBeNull();
+  await vi.advanceTimersByTimeAsync(20);
+  expect(local().getByText("Orchard:")).toBeTruthy();
+  expect(local().getByText("Six apples.")).toBeTruthy();
+  expect(local().getByText(", New messages")).toBeTruthy();
+  expect(local().getByText("6m")).toBeTruthy();
+  expect(linked().getByText("Ready.")).toBeTruthy();
+  expect(linked().queryByText(", New messages")).toBeNull();
   expect(reads).toEqual([{ agentId: "linked@studio", seenAt: responseAt }]);
-  const linked = within(getByRole(view, "link", { name: /Linked answer/ }));
-  expect(linked.queryByRole("img", { name: "Unread messages" })).toBeNull();
+});
+
+it("announces each observed finish with the rail collapsed and flags unseen replies", async () => {
+  window.history.replaceState(null, "", "/chat/linked%40studio");
+  entries = { local: { ...idle, running: true }, "linked@studio": { ...idle, running: true }, new: { ...idle, running: true } };
+  const view = mount(true);
+  await flush();
+  const nav = within(getByRole(view, "navigation", { name: "Primary" }));
+  expect(nav.queryByRole("img", { name: "New messages" })).toBeNull();
+  expect(within(view).queryByText(/finished\./)).toBeNull();
+
+  entries = {
+    local: { ...idle, lastResponseAt: responseAt, excerpt: "New reply.", unread: true },
+    "linked@studio": { ...idle, lastResponseAt: responseAt, excerpt: "Visible reply.", unread: true },
+    new: idle,
+  };
+  Socket.instances[0].nudge("local");
+  await flush();
+  const announcement = within(view).getAllByRole("status").find((node) => node.textContent?.includes("Local finished"));
+  expect(announcement?.getAttribute("aria-live")).toBe("polite");
+  expect(announcement?.textContent).toBe("Local finished. New message. Linked finished. New finished.");
+  expect(nav.getByRole("img", { name: "New messages" })).toBeTruthy();
+
+  entries.local = { ...entries.local, unread: false };
+  await vi.advanceTimersByTimeAsync(250);
+  Socket.instances[0].nudge("local");
+  await flush();
+  expect(nav.queryByRole("img", { name: "New messages" })).toBeNull();
 });
 
 it("refreshes immediately on a nudge and plays once after the whole agent stops in a hidden tab", async () => {
@@ -119,7 +183,7 @@ it("refreshes immediately on a nudge and plays once after the whole agent stops 
   socket.nudge("local");
   expect(fetches).toBe(initialFetches + 1);
   await flush();
-  expect(getByRole(view, "img", { name: "Running" })).toBeTruthy();
+  expect(within(view).getByText("Working…")).toBeTruthy();
 
   vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
@@ -135,7 +199,8 @@ it("refreshes immediately on a nudge and plays once after the whole agent stops 
   await flush();
   await vi.advanceTimersByTimeAsync(150);
   expect(play).toHaveBeenCalledTimes(1);
-  expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();
+  await vi.advanceTimersByTimeAsync(110);
+  expect(within(view).queryByText("Working…")).toBeNull();
   socket.nudge("local");
   await vi.advanceTimersByTimeAsync(250);
   await vi.advanceTimersByTimeAsync(150);

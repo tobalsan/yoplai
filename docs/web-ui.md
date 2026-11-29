@@ -52,10 +52,13 @@ Full tool/thinking/model view is restricted in multi-user mode. Canonical transc
 ### Durable Main
 
 Drag an agent row in the sidebar to reorder it. You can also use Option+↑/↓ or the row menu.
-Local and linked rows show when an agent is working, the time of its latest
-reply, and a one-line excerpt from Main. Open Main or a thread to clear that
-agent's unread badge for your account. The chat sound toggle also controls
-the chime when a continuous-session agent finishes working.
+Local and linked agent rows show a Nova orb and the name of the active thread
+while an agent works. When the turn ends, the row shows the latest message time
+and a plain-text excerpt from Main or the newest thread reply. Unread replies
+get a dot and full-contrast text, and the collapsed Agents icon shows a dot
+when any agent has new messages. Open Main or a thread to mark that agent read.
+With reduced motion, the orb is still and the row updates immediately. The chat
+sound toggle also controls the continuous-session finish chime.
 
 Main opens at the latest messages. Scroll up to read earlier pages. A Cmd+K
 message result opens its surrounding messages and briefly highlights the match.

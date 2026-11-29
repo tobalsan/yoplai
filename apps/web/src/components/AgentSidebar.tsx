@@ -43,6 +43,7 @@ import { hasStaffRole as hasAdminRole } from "../lib/roles";
 import { showToast } from "../lib/toast";
 import { openSessionSearch } from "./SessionSearch";
 import { captureChatReads, isChatUnread, observeChatSessions } from "../lib/chat-notifications";
+import { hasUnreadAgent } from "../lib/agent-activity";
 import { ScheduleAlertDot } from "./ScheduleAlertDot";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 
@@ -154,6 +155,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
   const [renameProjectError, setRenameProjectError] = createSignal("");
   const [deleteProjectError, setDeleteProjectError] = createSignal("");
   const [moveChatError, setMoveChatError] = createSignal("");
+  const [finishedAnnouncement, setFinishedAnnouncement] = createSignal<{ text: string }>();
+  createEffect(() => { if (!shell()) setFinishedAnnouncement(undefined); });
   const [currentTime, setCurrentTime] = createSignal(Date.now());
   const [listScrolling, setListScrolling] = createSignal(false);
   const [sidebarHovered, setSidebarHovered] = createSignal(false);
@@ -311,6 +314,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
     sessionsInSection(pinned).filter((session) => groupLabel(session.lastActivity, currentTime()) === label);
 
   const currentChat = () => chatRouteSession(location.pathname, location.search);
+  const readingId = () => currentChat().sessionId ? undefined : currentChat().agentId;
+  const railUnread = () => shell() && props.collapsed() && !sidebarHovered() && !openMenu() && hasUnreadAgent(readingId());
   const selectSession = (session: SessionSummary) => {
     navigate(`/chat/${encodeURIComponent(session.agentId)}?session=${encodeURIComponent(session.sessionId)}`);
   };
@@ -455,6 +460,11 @@ export function AgentSidebar(props: AgentSidebarProps) {
           {sessionDetails(details().session)}
         </div>
       )}</Show>
+      <Show when={shell()}>
+        <div class="durable-agent-sr-only" role="status" aria-live="polite" aria-atomic="true">
+          <Show when={finishedAnnouncement()} keyed>{({ text }) => <span>{text}</span>}</Show>
+        </div>
+      </Show>
       <div class="agent-sidebar-shell">
         <Show when={!desktopWindow || capabilities.branding?.logo}>
         <div class="sidebar-header">
@@ -515,7 +525,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
             </Show>
             <A
               href="/agents"
-              class="nav-link"
+              class="nav-link agents-nav-link"
+              aria-label={railUnread() ? "Agents, New messages" : undefined}
               classList={{
                 active:
                   selectedPath().startsWith("/agents") ||
@@ -526,6 +537,9 @@ export function AgentSidebar(props: AgentSidebarProps) {
               <i class="fa-solid fa-comments nav-icon" aria-hidden="true" />
               <span class="nav-full">Agents</span>
               <ScheduleAlertDot />
+              <Show when={railUnread()}>
+                <span class="agents-nav-unread" role="img" aria-label="New messages" />
+              </Show>
             </A>
             <A href="/skills" class="nav-link" classList={{ active: selectedPath().startsWith("/skills") }} title="Skills">
               <i class="fa-solid fa-book-open nav-icon" aria-hidden="true" />
@@ -657,8 +671,9 @@ export function AgentSidebar(props: AgentSidebarProps) {
           </section>
           }>
             <DurableAgentList selectedId={selectedChat().agentId}
-              readingId={/^\/chat\//.test(stripBase(location.pathname)) && !currentChat().sessionId ? currentChat().agentId : undefined}
-              now={currentTime()} relativeTime={relativeTime} Menu={SidebarMenu} dismissMenu={closeMenu} />
+              readingId={readingId()}
+              now={currentTime()} relativeTime={relativeTime} Menu={SidebarMenu} dismissMenu={closeMenu}
+              announceFinish={(text) => setFinishedAnnouncement({ text })} />
           </Show>
         </div>
         <Show when={showCreateProject()}>
@@ -1452,6 +1467,30 @@ export function AgentSidebar(props: AgentSidebarProps) {
           line-height: 1.2;
           transition: background 0.2s ease, color 0.2s ease;
           white-space: nowrap;
+        }
+
+        .agents-nav-link {
+          position: relative;
+        }
+
+        .agents-nav-unread {
+          display: none;
+          position: absolute;
+          top: 6px;
+          left: calc(50% + 4px);
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: var(--accent, #3b82f6);
+          box-shadow: 0 0 0 2px var(--bg-surface);
+        }
+
+        .agent-sidebar.collapsed:not(:hover):not(.menu-open) .agents-nav-unread {
+          display: block;
+        }
+
+        .agents-nav-link.active .agents-nav-unread {
+          box-shadow: 0 0 0 2px var(--bg-raised);
         }
 
         .nav-link:hover {
