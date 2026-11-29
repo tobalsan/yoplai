@@ -89,6 +89,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden (ALG-850).
+
 - Switching local agents in continuous sessions opens the newest unread reply or restores your last focused tab across devices (ALG-849).
 
 - **⚠ BREAKING**: Durable sends over `POST /api/agents/:id/messages` (a thread send, or a Main send with `clientSendId`) now return `202` with `{ "status": "accepted", "submissionId" }` as soon as the message is admitted, instead of waiting for the turn and returning `payloads` and `meta`. Read the reply and any failure from the feed. Relayed agent routes on a linked gateway now return `504 remote_timeout` (with `Retry-After: 5`) when the remote sends no response headers within 30 seconds; `502 gateway_offline` now means only a connection failure. Non-Durable sends are unchanged (ALG-847).

@@ -3,6 +3,7 @@ import { useLocation } from "@solidjs/router";
 import type { Accessor, JSX } from "solid-js";
 import { PageToolbarSlot } from "./PageToolbar";
 import { AgentSidebar } from "./AgentSidebar";
+import { NavRail } from "./NavRail";
 import {
   sidebarCollapsed,
   setSidebarCollapsedPersistent,
@@ -13,6 +14,7 @@ import {
 export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: Accessor<Pick<Location, "pathname" | "search"> | undefined> }) {
   const location = useLocation();
   const [isMobile, setIsMobile] = createSignal(false);
+  const [retainDrawer, setRetainDrawer] = createSignal(false);
   let main!: HTMLDivElement;
 
   onMount(() => {
@@ -32,12 +34,25 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     }
   });
 
-  createEffect(on(() => location.pathname, () => {
+  const closeDrawer = () => {
     if (isMobile()) setSidebarCollapsedPersistent(true);
-    main.scrollTop = 0;
-  }, { defer: true }));
+  };
+  createEffect(on([() => location.pathname, () => location.search], closeDrawer, { defer: true }));
+  createEffect(on(() => location.pathname, () => { main.scrollTop = 0; }, { defer: true }));
 
-  const sidebarVisible = () => !zenMode() && (!isMobile() || !sidebarCollapsed());
+  const drawerClosed = () => isMobile() && sidebarCollapsed();
+  createEffect(on(drawerClosed, (closed) => {
+    if (!closed) {
+      setRetainDrawer(isMobile());
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setRetainDrawer(false);
+      return;
+    }
+    const timer = setTimeout(() => setRetainDrawer(false), 200);
+    onCleanup(() => clearTimeout(timer));
+  }));
 
   return <PageToolbarSlot>{(toolbar) => (
     <div class="left-nav-shell">
@@ -63,11 +78,34 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         </Show>
       </header>
       <div class="left-nav-content">
-        <Show when={sidebarVisible()}>
-          <AgentSidebar collapsed={sidebarCollapsed} pendingLocation={props.pendingLocation} />
+        <Show when={!zenMode()}>
+          <div
+            class="left-nav-drawer"
+            classList={{ "drawer-closed": drawerClosed() }}
+            inert={drawerClosed()}
+            aria-hidden={drawerClosed() || undefined}
+            onClick={(event) => {
+              if (
+                !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
+                event.target instanceof Element && event.target.closest('a[href], [role="menuitem"]')
+              ) closeDrawer();
+            }}
+          >
+            <Show when={!drawerClosed() || retainDrawer()}>
+              <NavRail pendingLocation={props.pendingLocation} showUnread={!isMobile() && sidebarCollapsed()} />
+              <div
+                class="agent-sidebar-slot"
+                classList={{ "agent-sidebar-hidden": !isMobile() && sidebarCollapsed() }}
+                inert={sidebarCollapsed()}
+                aria-hidden={sidebarCollapsed() || undefined}
+              >
+                <AgentSidebar collapsed={sidebarCollapsed} pendingLocation={props.pendingLocation} onSelect={closeDrawer} />
+              </div>
+            </Show>
+          </div>
         </Show>
-        <Show when={isMobile() && sidebarVisible()}>
-          <div class="sidebar-scrim" onClick={toggleSidebarCollapsed} />
+        <Show when={isMobile() && !sidebarCollapsed() && !zenMode()}>
+          <div class="sidebar-scrim" aria-hidden="true" onClick={closeDrawer} />
         </Show>
         <div class="left-nav-main" ref={main}>{props.children}</div>
       </div>
@@ -132,11 +170,25 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           font-weight: 700;
         }
         .left-nav-content {
+          --agent-sidebar-width: 280px;
           display: flex;
           position: relative;
           flex: 1;
           min-height: 0;
         }
+        .left-nav-drawer {
+          display: flex;
+          flex: none;
+        }
+        .agent-sidebar-slot {
+          position: relative;
+          z-index: 40;
+          flex: none;
+          width: var(--agent-sidebar-width);
+          overflow: clip;
+          transition: width 200ms ease-out;
+        }
+        .agent-sidebar-slot.agent-sidebar-hidden { width: 0; }
         .left-nav-main {
           flex: 1;
           min-width: 0;
@@ -178,10 +230,26 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           position: absolute;
           inset: 0;
           z-index: 39;
-          background: var(--shadow-md);
+          background: rgb(0 0 0 / 45%);
         }
         @media (max-width: 768px) {
           .shell-toolbar { gap: 4px; }
+          .left-nav-content { --agent-sidebar-width: min(280px, calc(100vw - 56px - 40px)); }
+          .left-nav-drawer {
+            position: absolute;
+            inset: 0 auto 0 0;
+            z-index: 40;
+            width: calc(56px + var(--agent-sidebar-width));
+            box-shadow: 12px 0 24px var(--shadow-md);
+            transition: transform 200ms ease-out, visibility 200ms;
+          }
+          .left-nav-drawer.drawer-closed {
+            transform: translateX(-100%);
+            visibility: hidden;
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .left-nav-drawer, .agent-sidebar-slot { transition: none; }
         }
         @media (max-width: 480px) {
           .shell-dev-badge { display: none; }

@@ -45,7 +45,7 @@ describe("SidebarAccountPanel", () => {
 
   it("shows the current photo, falls back on failure, and retries a changed photo", () => {
     sessionDataSignal[1]({ data: { user: { name: "Test User", image: "https://lh3.googleusercontent.com/old-photo" } } });
-    const dispose = render(() => <SidebarAccountPanel collapsed={() => false} />, document.body);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
     const avatar = document.querySelector(".sidebar-account-avatar")!;
     expect(avatar.querySelector("img")?.getAttribute("src")).toBe("https://lh3.googleusercontent.com/old-photo");
     avatar.querySelector("img")!.dispatchEvent(new Event("error"));
@@ -58,11 +58,9 @@ describe("SidebarAccountPanel", () => {
 
   it("renders menu toggle in multi-user mode", () => {
     setCapabilitiesForTests({ multiUser: true });
-    const [collapsed] = createSignal(false);
-    const dispose = render(() => <SidebarAccountPanel collapsed={collapsed} />, document.body);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
     
-    expect(document.body.textContent).toContain("Test User");
-    expect(document.body.textContent).toContain("test@example.com");
+    expect(document.body.textContent).toContain("TU");
     
     // Should have menu button
     const toggle = document.querySelector(".sidebar-account-toggle");
@@ -72,15 +70,14 @@ describe("SidebarAccountPanel", () => {
     
     // Should NOT have inline links/buttons
     expect(document.body.textContent).not.toContain("Pairings");
-    expect(document.body.textContent).not.toContain("Logout");
+    expect(document.body.textContent).not.toContain("Sign out");
     
     dispose();
   });
 
   it("opens menu on toggle click in multi-user mode", () => {
     setCapabilitiesForTests({ multiUser: true });
-    const [collapsed] = createSignal(false);
-    const dispose = render(() => <SidebarAccountPanel collapsed={collapsed} />, document.body);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
     
     const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;
     expect(toggle).not.toBeNull();
@@ -99,7 +96,7 @@ describe("SidebarAccountPanel", () => {
     // Check menu items
     expect(document.body.textContent).toContain("Pairings");
     expect(document.body.textContent).toContain("Archive");
-    expect(document.body.textContent).toContain("Logout");
+    expect(document.body.textContent).toContain("Sign out");
     
     // Check icons
     expect(menu?.querySelector(".fa-box-archive")).not.toBeNull();
@@ -113,8 +110,7 @@ describe("SidebarAccountPanel", () => {
 
   it("navigates to /account/connections when menu item clicked", () => {
     setCapabilitiesForTests({ multiUser: true });
-    const [collapsed] = createSignal(false);
-    const dispose = render(() => <SidebarAccountPanel collapsed={collapsed} />, document.body);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
     
     // Open menu
     const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;
@@ -136,9 +132,8 @@ describe("SidebarAccountPanel", () => {
 
   it("opens the list of linked devices from the account menu", () => {
     setCapabilitiesForTests({ multiUser: true });
-    const [collapsed] = createSignal(false);
-    const dispose = render(() => <SidebarAccountPanel collapsed={collapsed} />, document.body);
-    getByRole(document.body, "button", { name: "Account menu" }).click();
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
+    getByRole(document.body, "button", { name: "Account and settings" }).click();
     getByRole(document.body, "menuitem", { name: "Linked devices" }).click();
     expect(navigateMock).toHaveBeenCalledWith("/account/gateway-links");
     dispose();
@@ -146,8 +141,7 @@ describe("SidebarAccountPanel", () => {
 
   it("navigates to /archive when Archive menu item clicked", () => {
     setCapabilitiesForTests({ multiUser: true });
-    const [collapsed] = createSignal(false);
-    const dispose = render(() => <SidebarAccountPanel collapsed={collapsed} />, document.body);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
     
     // Open menu
     const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;
@@ -169,8 +163,7 @@ describe("SidebarAccountPanel", () => {
 
   it("closes menu on Escape key", async () => {
     setCapabilitiesForTests({ multiUser: true });
-    const [collapsed] = createSignal(false);
-    const dispose = render(() => <SidebarAccountPanel collapsed={collapsed} />, document.body);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
     
     // Open menu
     const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;
@@ -194,8 +187,7 @@ describe("SidebarAccountPanel", () => {
 
   it("closes menu on route change", async () => {
     setCapabilitiesForTests({ multiUser: true });
-    const [collapsed] = createSignal(false);
-    const dispose = render(() => <SidebarAccountPanel collapsed={collapsed} />, document.body);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
     
     // Open menu
     const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;

@@ -1,6 +1,8 @@
-import { useLocation } from "@solidjs/router";
+import { A, useLocation } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
+import { capabilities } from "../lib/capabilities";
+import { hasStaffRole } from "../lib/roles";
 import "./SidebarAccountMenu.css";
 
 const themes = [
@@ -29,6 +31,7 @@ function ThemeIcon(props: { choice: ThemeChoice }) {
 
 export function SidebarAccountMenu(props: {
   avatar: JSX.Element;
+  settings?: boolean;
   name: string;
   detail?: string | null;
   children: JSX.Element;
@@ -36,6 +39,8 @@ export function SidebarAccountMenu(props: {
 }) {
   const location = useLocation();
   const [open, setOpen] = createSignal(false);
+  const label = () => props.settings ? "Settings" : "Account and settings";
+  const radios: HTMLButtonElement[] = [];
   let menu: HTMLDivElement | undefined;
   let trigger: HTMLButtonElement | undefined;
 
@@ -60,7 +65,7 @@ export function SidebarAccountMenu(props: {
   });
 
   const items = () => Array.from(
-    menu?.querySelectorAll<HTMLElement>(':is([role="menuitem"], [role="menuitemradio"]):not(:disabled)') ?? [],
+    menu?.querySelectorAll<HTMLElement>(':is([role="menuitem"], [role="radio"][aria-checked="true"]):not(:disabled)') ?? [],
   );
 
   function moveFocus(event: KeyboardEvent) {
@@ -79,13 +84,23 @@ export function SidebarAccountMenu(props: {
     choices[next]?.focus();
   }
 
+  function moveTheme(event: KeyboardEvent, from: number) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = event.key === "ArrowLeft" ? -1 : 1;
+    const next = (from + step + themes.length) % themes.length;
+    setThemeChoice(themes[next].choice);
+    radios[next]?.focus();
+  }
+
   return (
     <div class="sidebar-account-menu">
       <button
         ref={trigger}
-        class="sidebar-account-toggle"
+        class="nav-rail-button sidebar-account-toggle"
         type="button"
-        aria-label="Account menu"
+        aria-label={label()}
+        data-rail-tip={label()}
         aria-haspopup="menu"
         aria-expanded={open()}
         onClick={() => setOpen(!open())}
@@ -97,42 +112,52 @@ export function SidebarAccountMenu(props: {
           (event.key === "ArrowDown" ? choices[0] : choices.at(-1))?.focus();
         }}
       >
-        {props.avatar}
-        <div class="sidebar-account-body">
-          <div class="sidebar-account-name">{props.name}</div>
-          <div class="sidebar-account-detail">{props.detail}</div>
-        </div>
-        <i class="fa-solid fa-chevron-up sidebar-account-chevron" aria-hidden="true" />
+        <Show when={props.settings} fallback={props.avatar}>
+          <i class="fa-solid fa-gear" aria-hidden="true" />
+        </Show>
       </button>
       <Show when={open()}>
-        <div ref={menu} class="account-menu" role="menu" onKeyDown={moveFocus} onClick={() => setOpen(false)}>
+        <div ref={menu} class="account-menu" role="menu" onKeyDown={moveFocus} onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) setOpen(false);
+        }}>
+          <Show when={!capabilities.multiUser || hasStaffRole(capabilities.user?.role)}>
+            <A href={capabilities.multiUser ? "/admin/users" : "/admin/extensions"} class="account-menu-item" role="menuitem">
+              <i class="fa-solid fa-shield-halved" aria-hidden="true" />
+              Admin
+            </A>
+            <hr class="account-menu-separator" />
+          </Show>
           {props.children}
           <hr class="account-menu-separator" />
-          <div role="group" aria-label="Theme">
-            <div class="account-menu-heading" aria-hidden="true">Theme</div>
-            <For each={themes}>{({ choice, label }) => (
-              <button
-                type="button"
-                class="account-menu-item"
-                role="menuitemradio"
-                aria-checked={themeChoice() === choice}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setThemeChoice(choice);
-                }}
-              >
-                <ThemeIcon choice={choice} />
-                {label}
-                <Show when={themeChoice() === choice}>
-                  <i class="fa-solid fa-check account-menu-check" aria-hidden="true" />
-                </Show>
-              </button>
-            )}</For>
+          <div class="account-theme-row">
+            <span><i class="fa-solid fa-circle-half-stroke" aria-hidden="true" />Theme</span>
+            <div class="account-theme-switch" role="radiogroup" aria-label="Theme">
+              <For each={themes}>{({ choice, label: themeLabel }, index) => (
+                <button
+                  ref={(button) => { radios[index()] = button; }}
+                  type="button"
+                  role="radio"
+                  aria-label={themeLabel}
+                  title={themeLabel}
+                  aria-checked={themeChoice() === choice}
+                  tabIndex={themeChoice() === choice ? 0 : -1}
+                  onClick={() => setThemeChoice(choice)}
+                  onKeyDown={(event) => moveTheme(event, index())}
+                >
+                  <ThemeIcon choice={choice} />
+                </button>
+              )}</For>
+            </div>
           </div>
-          <Show when={props.logout}>
-            <hr class="account-menu-separator" />
-            {props.logout}
-          </Show>
+          <hr class="account-menu-separator" />
+          {props.logout}
+          <div class="account-menu-identity">
+            {props.avatar}
+            <div class="sidebar-account-body">
+              <div class="sidebar-account-name">{props.name}</div>
+              <div class="sidebar-account-detail">{props.detail}</div>
+            </div>
+          </div>
         </div>
       </Show>
     </div>

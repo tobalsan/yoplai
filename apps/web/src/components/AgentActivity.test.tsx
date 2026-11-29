@@ -5,7 +5,8 @@ import { render } from "solid-js/web";
 import { Route, Router } from "@solidjs/router";
 
 Object.assign(window, { matchMedia: () => ({ matches: false }) });
-const { AgentSidebar } = await import("./AgentSidebar");
+const { LeftNavShell } = await import("./LeftNavShell");
+const { setSidebarCollapsedPersistent } = await import("../lib/layout");
 const { TurnNotifier } = await import("./TurnNotifier");
 const { resetCapabilitiesForTests, setCapabilitiesForTests } = await import("../lib/capabilities");
 
@@ -35,9 +36,10 @@ let continuous: boolean;
 const disposers: (() => void)[] = [];
 async function flush() { await vi.advanceTimersByTimeAsync(0); }
 function mount(collapsed = false) {
+  setSidebarCollapsedPersistent(collapsed);
   const host = document.body.appendChild(document.createElement("div"));
   disposers.push(render(() => <Router><Route path="*" component={() => <>
-    <AgentSidebar collapsed={() => collapsed} />
+    <LeftNavShell />
     <TurnNotifier enabled={true} />
   </>} /></Router>, host));
   return host;
@@ -84,6 +86,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
   document.body.innerHTML = "";
+  setSidebarCollapsedPersistent(false);
   resetCapabilitiesForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -159,7 +162,7 @@ it("announces each observed finish with the rail collapsed and flags unseen repl
   };
   Socket.instances[0].nudge("local");
   await flush();
-  const announcement = within(view).getAllByRole("status").find((node) => node.textContent?.includes("Local finished"));
+  const announcement = within(document.body).getAllByRole("status").find((node) => node.textContent?.includes("Local finished"));
   expect(announcement?.getAttribute("aria-live")).toBe("polite");
   expect(announcement?.textContent).toBe("Local finished. New message. Linked finished. New finished.");
   expect(nav.getByRole("img", { name: "New messages" })).toBeTruthy();

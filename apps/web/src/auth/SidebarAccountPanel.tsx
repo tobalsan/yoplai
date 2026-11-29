@@ -1,4 +1,3 @@
-import type { Accessor } from "solid-js";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { signOut, useSession } from "./client";
@@ -6,7 +5,6 @@ import { UserAvatar } from "../components/UserAvatar";
 import { SidebarAccountMenu } from "../components/SidebarAccountMenu";
 
 type SidebarAccountPanelProps = {
-  collapsed: Accessor<boolean>;
   hideArchive?: boolean;
 };
 
@@ -48,7 +46,7 @@ export default function SidebarAccountPanel(props: SidebarAccountPanelProps) {
           logout={
             <button type="button" class="account-menu-item" role="menuitem" onClick={() => void handleSignOut()} disabled={isSigningOut()}>
               <i class="fa-solid fa-right-from-bracket" aria-hidden="true" />
-              {isSigningOut() ? "Logging out..." : "Logout"}
+              {isSigningOut() ? "Signing out…" : "Sign out"}
             </button>
           }
         >
