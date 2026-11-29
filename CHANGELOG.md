@@ -75,6 +75,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Attach files in continuous-session threads using the picker, drag-and-drop, or paste. Failed sends restore attachments for retry, and upload errors clear when switching conversations.
+
 - Desktop agents signed in through Pi, Codex, Claude Code, or OpenCode use that login to save memory topics, generate chat titles, and draft project instructions when no maintenance model is configured.
 - MCP app views and files sent in Durable threads open inline and in the side panel.
 - Linked-gateway agents show the Durable Main feed, thread tabs, and Memory when Durable mode is enabled on both ends. The feed catches up after reconnecting.

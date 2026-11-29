@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { FeedWindow } from "@yoplai/shared";
@@ -83,6 +85,62 @@ function requestText(gateway: Gateway, index = -1) {
     typeof message.content === "string" ? message.content :
       message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n"));
 }
+
+it("delivers a thread image to the model and persists one isolated attachment entry", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script("The kiln is ready.", "The tile is glazed.", "The kiln is still ready.");
+    await send(gateway, "Set up the kiln.");
+    const thread = await create(gateway);
+    const inbound = path.join(gateway.home, "media", "inbound");
+    await fs.mkdir(inbound, { recursive: true });
+    const image = path.join(inbound, "upload.png");
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
+    await fs.writeFile(image, Buffer.from(pixel, "base64"));
+    const options = {
+      sessionId: "thread:" + thread.id,
+      clientSendId: "glaze-image",
+      attachments: [{ path: image, mimeType: "image/png", filename: "tile.png" }],
+    };
+    const sent = await gateway.send("local", "Check this tile.", options);
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    expect(await sent.json()).toMatchObject({ meta: { sessionId: "thread:" + thread.id } });
+    const prompt = gateway.requests[1]?.messages.filter(({ role }) => role === "user").at(-1)?.content;
+    expect(prompt).toEqual(expect.arrayContaining([
+      { type: "text", text: expect.stringContaining("Check this tile.") },
+      { type: "image", mimeType: "image/png", data: pixel },
+    ]));
+
+    await fs.unlink(image);
+    const retry = await gateway.send("local", "Check this tile.", options);
+    expect(retry.status, await retry.text()).toBe(200);
+    const outside = path.join(gateway.home, "outside.txt");
+    await fs.writeFile(outside, "Fixture outside the inbound directory.");
+    const rejected = await gateway.send("local", "Do not save this.", {
+      ...options,
+      clientSendId: "outside-file",
+      attachments: [{ path: outside, mimeType: "text/plain" }],
+    });
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toEqual({ error: "Attachment is missing or outside the inbound media directory." });
+    expect(gateway.callCount()).toBe(2);
+    expect((await feed(gateway, thread.id)).items).toMatchObject([
+      { role: "user", text: "Check this tile.\n\nAttachments: tile.png" },
+      { role: "assistant", text: "The tile is glazed." },
+    ]);
+
+    await send(gateway, "Check the kiln again.");
+    expect((await feed(gateway)).items.map(({ text }) => text)).toEqual([
+      "Set up the kiln.", "The kiln is ready.", "Check the kiln again.", "The kiln is still ready.",
+    ]);
+    const mainPrompts = JSON.stringify([gateway.requests[0]?.messages, gateway.requests[2]?.messages]);
+    expect(mainPrompts).not.toContain("Check this tile.");
+    expect(mainPrompts).not.toContain("tile.png");
+    expect(mainPrompts).not.toContain('"type":"image"');
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
 
 it("starts an empty thread with the owner's memory and isolates its chat from Main", async () => {
   const onBatch = vi.fn();

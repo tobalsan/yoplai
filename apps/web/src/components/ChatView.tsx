@@ -5,7 +5,7 @@ import { stripBase } from "../lib/path";
 import { createFirstChat } from "../desktop-setup/first-chat";
 import { setupRepairHref } from "../desktop-setup/repair";
 import { useOptionalSetup } from "../desktop-setup/SetupGate";
-import type { McpAppViewReference } from "@yoplai/shared/types";
+import type { FileAttachment, McpAppViewReference } from "@yoplai/shared/types";
 import { decodeRouteParam } from "../lib/path";
 import { createChatSession } from "./chat/createChatSession";
 import { RemoteAgentMark } from "./RemoteAgentMark";
@@ -78,7 +78,7 @@ import {
   classifyFile,
   FILE_INPUT_ACCEPT,
 } from "../lib/attachments";
-import { createChatAttachmentRuntime } from "../lib/chat-runtime";
+import { createChatAttachmentRuntime, type PendingFile } from "../lib/chat-runtime";
 import { impersonationStatus } from "./ImpersonationBanner";
 import { SuggestionCards } from "./SuggestionCards";
 import { showToast } from "../lib/toast";
@@ -358,7 +358,10 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
   );
 
   const currentSession = () => `${params.agentId}:${sessionKey()}:${selectedSessionId() ?? ""}`;
-  createEffect(on(currentSession, () => setDurableSendError(""), { defer: true }));
+  createEffect(on(currentSession, () => {
+    setDurableSendError("");
+    setUploadError("");
+  }, { defer: true }));
   // Live views to open, in arrival order and one per view. They wait for the agent (it fixes the tab key)
   // and the history (it restores saved tabs first). Each stays queued until the conversation holds its result.
   // `after` is the number of history requests started when the view arrived.
@@ -423,24 +426,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     isImpersonating: () => !!impersonationStatus()?.active,
     isUploading: uploadingFiles,
     onLiveView: requestOpen,
-    uploadPending: async (currentPendingFiles) => {
-      if (currentPendingFiles.length === 0) return { inboundFiles: [] };
-      setUploadingFiles(true);
-      setUploadError("");
-      try {
-        const attachments = await uploadFiles(currentPendingFiles.map((item) => item.file), params.agentId);
-        const inboundFiles = attachments.map((attachment, index) =>
-          attachmentToFileBlock(attachment, currentPendingFiles[index])
-        );
-        clearPendingFiles();
-        setUploadingFiles(false);
-        return { attachments, inboundFiles };
-      } catch (error) {
-        setUploadError(error instanceof Error ? error.message : "File upload failed");
-        setUploadingFiles(false);
-        return "failed";
-      }
-    },
+    uploadPending,
     onArchiveRestored: () => {
       showToast("Chat restored", "success");
       void refetchSessions();
@@ -448,6 +434,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     },
     onRemoteReset: async () => {
       clearPendingFiles();
+      setUploadError("");
       const query = new URLSearchParams(location.search);
       query.delete("session");
       const search = query.toString();
@@ -584,6 +571,8 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     const trimmed = text.trim();
     if (!trimmed) throw new Error("Message is empty");
     if (trimmed.length > 4000) throw new Error("Message exceeds 4000 characters");
+    const thread = threadId();
+    if (thread && uploadingFiles()) throw new Error("An upload is in progress");
     const now = Date.now();
     const times = (viewMessageTimes.get(viewKey) ?? []).filter((time) => now - time < 10 * 60 * 1000);
     if (times.length && now - times[times.length - 1] < 2000) throw new Error("Wait 2 seconds between messages");
@@ -594,7 +583,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
       setDurableSendError("");
       jumpToLatest();
     }
-    if (threadId()) await postThread(trimmed);
+    if (thread) await postThread({ agentId: params.agentId, thread, scope: currentSession() }, trimmed);
     else await session.sendFromView(trimmed);
   };
   let focusedHomeSession: string | null = null;
@@ -788,14 +777,12 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
   });
 
   const canAttachFiles = () =>
-    !threadId() &&
     !loading() &&
     !uploadingFiles() &&
     !isStreaming() &&
     !impersonationStatus()?.active;
 
   const getFileDropError = () => {
-    if (threadId()) return "Open Main to attach files.";
     if (isStreaming()) {
       return "Wait for the current response before attaching files.";
     }
@@ -956,19 +943,27 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     }
   };
 
-  const threadSendRetries = new Map<string, { text: string; id: string }>();
-  async function postThread(text: string) {
-    const thread = threadId();
-    const scope = currentSession();
-    if (!thread || threadPosting().has(scope)) return;
+  const threadSendRetries = new Map<string, { text: string; fileKey?: string; id: string }>();
+  async function postThread(
+    { agentId, thread, scope }: { agentId: string; thread: string; scope: string },
+    text: string,
+    files?: { attachments: FileAttachment[]; key: string },
+  ) {
+    if (threadPosting().has(scope)) return;
     const retry = threadSendRetries.get(scope);
-    const request = retry?.text === text ? retry : { text, id: crypto.randomUUID() };
+    const retrying = retry?.text === text && retry.fileKey === files?.key;
+    const request = retrying ? retry : { text, fileKey: files?.key, id: crypto.randomUUID() };
     setThreadPosting((pending) => new Set([...pending, scope]));
-    setDurableSendError("");
-    jumpToLatest();
-    const clearPending = feed()?.addPendingSend(text);
+    const selected = currentSession() === scope;
+    if (selected) {
+      setDurableSendError("");
+      jumpToLatest();
+    }
+    const clearPending = selected ? feed()?.addPendingSend(text) : undefined;
     try {
-      await sendThreadMessage(params.agentId, thread, text, request.id);
+      await sendThreadMessage(agentId, thread, text, request.id, files?.attachments);
+      // The original submission may have reached the feed before its HTTP response was lost.
+      if (files && retrying) clearPending?.();
       threadSendRetries.delete(scope);
     } catch (error) {
       clearPending?.();
@@ -978,6 +973,29 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     } finally {
       setThreadPosting((pending) => new Set([...pending].filter((item) => item !== scope)));
       if (currentSession() === scope) feedChat()?.watch?.refresh(true);
+    }
+  }
+
+  async function uploadPending(
+    currentPendingFiles: readonly PendingFile[],
+    { agentId, scope } = { agentId: params.agentId, scope: currentSession() },
+  ) {
+    setUploadingFiles(true);
+    setUploadError("");
+    try {
+      const attachments = await uploadFiles(currentPendingFiles.map((item) => item.file), agentId);
+      const inboundFiles = attachments.map((attachment, index) =>
+        attachmentToFileBlock(attachment, currentPendingFiles[index])
+      );
+      clearPendingFiles();
+      return { attachments, inboundFiles };
+    } catch (error) {
+      if (currentSession() === scope) {
+        setUploadError(error instanceof Error ? error.message : "File upload failed");
+      }
+      return "failed" as const;
+    } finally {
+      setUploadingFiles(false);
     }
   }
 
@@ -1016,16 +1034,35 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     }
 
     const message = annotations.compose(text);
-    if (threadId()) {
-      const scope = currentSession();
+    const thread = threadId();
+    if (thread) {
+      const target = { agentId: params.agentId, thread, scope: currentSession() };
+      const { scope } = target;
       if (threadPosting().has(scope)) return;
-      setInput("");
-      if (textareaRef) textareaRef.style.height = "auto";
+      const uploaded = hasFiles ? await uploadPending(currentPendingFiles, target) : undefined;
+      if (uploaded === "failed") {
+        if (scope !== currentSession()) currentPendingFiles.forEach(({ id }) => removePendingFile(id));
+        return;
+      }
+      const files = uploaded && {
+        attachments: uploaded.attachments,
+        key: JSON.stringify(currentPendingFiles.map(({ file }) => [file.name, file.size, file.lastModified])),
+      };
+      if (input() === draftText) {
+        setInput("");
+        if (textareaRef) textareaRef.style.height = "auto";
+      }
       try {
-        await postThread(message.text);
+        await postThread(target, message.text || "Attached file(s).", files);
         if (scope === currentSession()) message.sent();
       } catch {
-        if (scope === currentSession() && !input()) setInput(text);
+        if (scope === currentSession()) {
+          if (!input()) {
+            setInput(draftText);
+            resizeTextarea();
+          }
+          if (hasFiles) addPendingFiles(currentPendingFiles.map(({ file }) => file));
+        }
       }
       return;
     }
@@ -1114,6 +1151,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     annotations.reset();
     session.startNewChat(agentId);
     clearPendingFiles();
+    setUploadError("");
     setInput("");
     navigate(`/chat/${encodeURIComponent(agentId)}`);
     requestAnimationFrame(() => textareaRef?.focus());
@@ -1549,7 +1587,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
           <Show when={isFileDragActive() && activeDropZone() === "composer"}>
             <div class="input-drop-hint">Drop files to attach</div>
           </Show>
-        <Show when={!threadId()}>
         <button
           type="button"
           class="pill-btn attach-btn"
@@ -1572,7 +1609,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
             />
           </svg>
         </button>
-        </Show>
           <textarea
             ref={textareaRef}
             class="input"
