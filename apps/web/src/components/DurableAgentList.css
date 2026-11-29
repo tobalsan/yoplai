@@ -1,5 +1,12 @@
 .durable-agent-list {
   min-height: 0;
+  --live: var(--accent, #3b82f6);
+  --e1: var(--live);
+  --e2: oklch(from var(--live) calc(l + .1) c calc(h + 155));
+  --e3: oklch(from var(--live) calc(l + .04) c calc(h - 60));
+  --t-close: 240ms;
+  --t-fade: 280ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
 }
 
 .durable-agent-list .sessions-list {
@@ -14,6 +21,7 @@
 
 .durable-agent-row > .durable-agent-link {
   min-height: 48px;
+  padding-left: 8px;
   text-decoration: none;
 }
 
@@ -33,6 +41,8 @@
 
 .durable-agent-name {
   font-weight: 600;
+  font-size: 13px;
+  line-height: 16px;
 }
 
 .durable-agent-description,
@@ -44,7 +54,8 @@
 
 .durable-agent-time {
   font-variant-numeric: tabular-nums;
-  margin-inline-end: 4px;
+  grid-area: time;
+  white-space: nowrap;
 }
 
 .durable-agent-error {
@@ -101,10 +112,6 @@ html.durable-agent-grabbing * {
 }
 
 .durable-agent-list .is-dragging .is-source > * {
-  visibility: hidden;
-}
-
-.durable-agent-list .is-dragging .is-source .durable-agent-time {
   visibility: hidden;
 }
 
@@ -165,26 +172,116 @@ html.durable-agent-grabbing * {
   }
 }
 
-@media (hover: none) {
-  .durable-agent-row .session-actions { opacity: 1; pointer-events: auto; }
-  .durable-agent-row .durable-agent-time { margin-inline-end: 24px; }
+.durable-agent-description {
+  line-height: 14px;
+  transition: color var(--t-fade);
 }
 
-.durable-agent-running {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border: 2px solid var(--accent, #3b82f6);
-  border-inline-end-color: transparent;
+.durable-agent-where {
+  font-weight: 500;
+}
+
+.durable-agent-who {
+  color: var(--text-tertiary);
+}
+
+.durable-agent-row.unread .durable-agent-description {
+  color: var(--text-primary);
+}
+
+.durable-agent-row.unread .durable-agent-who {
+  color: var(--text-secondary);
+}
+
+.durable-agent-meta {
+  position: relative;
+  display: grid;
+  grid-template: "time" 16px "dot" 14px / auto;
+  justify-items: end;
+  align-items: center;
+  gap: 2px;
+  min-width: 22px;
+  margin-inline-end: 2px;
+}
+
+.durable-agent-dot {
+  grid-area: dot;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
+  background: var(--live, var(--accent, #3b82f6));
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .durable-agent-running {
-    animation: durable-agent-spin 900ms linear infinite;
+.durable-agent-list .durable-agent-row > .session-actions {
+  padding-left: 0;
+  background: none;
+}
+
+.durable-agent-list .durable-agent-row:is(:hover, :focus-within, :has(> .session-actions[open])) > .durable-agent-link {
+  padding-right: 6px;
+}
+
+@media (hover: hover) {
+  .durable-agent-row:is(:hover, :focus-within, :has(> .session-actions[open])) .durable-agent-meta {
+    visibility: hidden;
   }
 }
 
-@keyframes durable-agent-spin {
-  to { transform: rotate(360deg); }
+@media (hover: none) {
+  .durable-agent-row .session-actions { opacity: 1; pointer-events: auto; }
+  .durable-agent-row .durable-agent-meta { margin-inline-end: 36px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .durable-agent-list {
+    --t-close: 0ms;
+    --t-fade: 0ms;
+  }
+}
+
+.durable-agent-energy {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  right: -3px;
+  top: 50%;
+  margin-top: -12px;
+  pointer-events: none;
+}
+
+.durable-agent-energy canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.durable-agent-drag-card .durable-agent-energy {
+  display: none;
+}
+
+.durable-agent-row.closing .durable-agent-energy {
+  transition: transform var(--t-close) cubic-bezier(.5, 0, .2, 1), opacity var(--t-fade) var(--ease-out);
+  transform: scale(.5);
+  opacity: 0;
+}
+
+.durable-agent-row.closing.to-unread .durable-agent-energy {
+  transform: translate(5px, 9px) scale(.34);
+  opacity: 1;
+}
+
+.durable-agent-row.released .durable-agent-description {
+  animation: durable-agent-subtitle-in var(--t-fade) var(--ease-out);
+}
+
+.durable-agent-row.released .durable-agent-dot {
+  animation: durable-agent-dot-pop var(--t-fade) cubic-bezier(.3, 1.4, .5, 1);
+}
+
+@keyframes durable-agent-subtitle-in {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
+@keyframes durable-agent-dot-pop {
+  from { transform: scale(.3); }
 }

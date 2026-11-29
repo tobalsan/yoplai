@@ -8,10 +8,16 @@ import type { DurableWeb } from "../durable/web.js";
 import { agentReadSchema, agentReadState } from "./agent-read-store.js";
 import { durableAgentEligible, durableModeEnabledFor } from "./resolve.js";
 
+const timestamp = z.number().int().min(0).max(8_640_000_000_000_000);
+
 const activitySchema = z.object({
   running: z.boolean(),
-  lastResponseAt: z.number().int().min(0).max(8_640_000_000_000_000),
+  lastResponseAt: timestamp,
   excerpt: z.string(),
+  workingThread: z.string().optional(),
+  threadReply: z.object({ thread: z.string(), text: z.string(), at: timestamp }).optional(),
+  lastMessageAt: timestamp.optional(),
+  ownExcerpt: z.literal(true).optional(),
 });
 
 async function remoteActivity() {
@@ -53,7 +59,7 @@ export function createAgentActivityRoutes(deps: {
     ]);
     const agents = Object.fromEntries([...entries, ...remote].flatMap(([id, activity]) => activity ? [[id, {
       ...activity,
-      unread: activity.lastResponseAt > Math.max(Object.hasOwn(read.seenAt, id) ? read.seenAt[id] : 0, read.baselineAt),
+      unread: !activity.running && activity.lastResponseAt > Math.max(Object.hasOwn(read.seenAt, id) ? read.seenAt[id] : 0, read.baselineAt),
     }]] : []));
     return c.json({ agents });
   });

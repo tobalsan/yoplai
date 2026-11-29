@@ -1611,14 +1611,38 @@ export class DurableHost {
     if (!await this.mayReadFeed(owner, owner)) return;
     const main = await this.mainFor(owner);
     const threads = Object.values(await this.threadsFor(owner)).filter((thread) => !thread.closed);
-    const [mainActivity, ...threadActivities] = await Promise.all([
-      this.feed.activity(main, true),
-      ...threads.map(async (thread) => this.feed.activity(await this.threadConversation(thread), false)),
+    const [mainActivity, threadActivities] = await Promise.all([
+      this.feed.activity(main),
+      Promise.all(threads.map(async (thread) => ({
+        thread, activity: await this.feed.activity(await this.threadConversation(thread), thread.forkedAt),
+      }))),
     ]);
+    let workingThread: string | undefined;
+    let workingAt = -Infinity;
+    let lastResponseAt = mainActivity.lastResponseAt;
+    let threadReply: { thread: string; text: string; at: number } | undefined;
+    for (const { thread, activity } of threadActivities) {
+      const name = thread.title ?? "New thread";
+      const activityAt = thread.lastActivityAt ?? activity.lastMessageAt ?? thread.createdAt;
+      if (!mainActivity.running && activity.running && activityAt > workingAt) {
+        workingThread = name;
+        workingAt = activityAt;
+      }
+      lastResponseAt = Math.max(lastResponseAt, activity.lastResponseAt);
+      if (activity.replyExcerpt !== undefined &&
+          activity.lastResponseAt > (threadReply?.at ?? mainActivity.lastMessageAt ?? 0)) {
+        threadReply = { thread: name, text: activity.replyExcerpt, at: activity.lastResponseAt };
+      }
+    }
+    const lastMessageAt = threadReply?.at ?? mainActivity.lastMessageAt;
     return {
-      running: mainActivity.running || threadActivities.some(({ running }) => running),
-      lastResponseAt: threadActivities.reduce((latest, thread) => Math.max(latest, thread.lastResponseAt), mainActivity.lastResponseAt),
+      running: mainActivity.running || workingThread !== undefined,
+      lastResponseAt,
       excerpt: mainActivity.excerpt,
+      ...(mainActivity.ownExcerpt && { ownExcerpt: true as const }),
+      ...(workingThread !== undefined && { workingThread }),
+      ...(threadReply && { threadReply }),
+      ...(lastMessageAt !== undefined && { lastMessageAt }),
     };
   }
 

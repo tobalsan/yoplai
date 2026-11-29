@@ -1,12 +1,24 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
-import type { AgentConfig, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
+import type { AgentConfig, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
 import { activeDurableContextUsage, feedBoundary, feedDetail, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
 import { AbortedRuns, ReviewDoc } from "./state.js";
 import type { DeliveryQueue } from "./outbox.js";
 
 export const emptyFeedWindow: FeedWindow = { items: [], hasBefore: false, hasAfter: false, live: null };
+
+function activityExcerpt(text: string) {
+  // The web composer supplies this placeholder when it sends only attachments.
+  const attachment = /^(?:Attached file\(s\)\.\r?\n\r?\n)?Attachments: ([^\r\n]+)$/.exec(text.trim());
+  if (attachment) return ("Sent " + attachment[1]).replace(/\s+/g, " ").slice(0, 120);
+  return text.replace(/`([^`]*)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/\[([^[\]\r\n]+)\]\([^()\r\n]*\)/g, "$1")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\s+/g, " ").trim().slice(0, 120);
+}
 
 type MemoryTranscript = {
   messages: { id: string; role: "user" | "assistant"; text: string }[];
@@ -242,34 +254,36 @@ export class DurableFeed {
     return last;
   }
 
-  async activity(conversation: Conversation | undefined, main: boolean) {
+  async activity(conversation: Conversation | undefined, forkedAt?: EntryId) {
     if (!conversation) return { running: false, lastResponseAt: 0, excerpt: "" };
     const observation = await this.observe(conversation);
     const running = Boolean(observation.live?.run);
-    let excerpt = "";
-    let foundMessage = !main;
+    let latest: Extract<FeedItem, { role: "user" | "assistant" }> | undefined;
+    let reply: Extract<FeedItem, { role: "assistant" }> | undefined;
     let selector: FeedSelector | undefined;
     for (let remaining = 200; remaining > 0;) {
       const page = await this.itemPage(conversation, Math.min(remaining, 20), {
         selector, observed: observation, includePlan: false, includeDeliveries: false,
       });
       if (!page?.items.length) break;
-      const newestFirst = page.items.slice().reverse();
-      if (!foundMessage) {
-        const latest = newestFirst.find(isFeedMessage);
-        if (latest) {
-          const line = latest.text.split(/[\r\n]/, 1)[0].replace(/\s+/g, " ").trim();
-          excerpt = ((latest.role === "user" ? "You: " : "") + line).slice(0, 120);
-          foundMessage = true;
-        }
-      }
-      const reply = newestFirst.find(({ role }) => role === "assistant");
-      if (reply) return { running, excerpt, lastResponseAt: reply.timestamp };
-      if (!page.hasBefore) break;
+      const newestFirst = page.items.slice().reverse().filter(isFeedMessage);
+      const own = forkedAt === undefined ? newestFirst : newestFirst.filter((item) => (entryId(item.id) ?? 0) > forkedAt);
+      latest ??= own[0];
+      reply = own.find((item) => item.role === "assistant");
+      // Once the page reaches inherited history, older pages cannot have an own reply.
+      if (reply || !page.hasBefore || own.length < newestFirst.length) break;
       remaining -= page.items.length;
       selector = { direction: "before", id: page.items[0].id };
     }
-    return { running, excerpt, lastResponseAt: 0 };
+    const excerpt = latest ? activityExcerpt(latest.text) : "";
+    return {
+      running,
+      lastResponseAt: reply?.timestamp ?? 0,
+      excerpt,
+      ownExcerpt: latest?.role === "user",
+      lastMessageAt: latest?.timestamp,
+      replyExcerpt: reply && (reply === latest ? excerpt : activityExcerpt(reply.text)),
+    };
   }
 
   async window(

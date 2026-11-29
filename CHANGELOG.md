@@ -83,7 +83,13 @@ Breaking changes are marked **⚠ BREAKING**.
 - `YOPLAI_GATEWAY_PORT`, `YOPLAI_UI_PORT`, and the new `YOPLAI_APPS_PORT` now set the ports of the gateway, the UI, and the MCP Apps listener, in the config too. `YOPLAI_WEB_DIST` makes the gateway serve a built web UI on the UI port. That port answers only a loopback Host name of the port, as Vite does. `YOPLAI_TEMPLATES_DIR` sets the folder of the agent template files. The port variables take 1 to 65535. With `YOPLAI_WEB_DIST` set, the gateway exits when the MCP Apps port cannot bind, and the app shows its error page with Restart. `YOPLAI_HOME=~/x` expands `~` in the app. A new app home also gets a random `OAUTH_ENCRYPTION_KEY` in its `.env` (mode 0600), so Connect works for local agents.
 - An agent with no avatar now shows one of ten default images on the Agents page, the sidebar, the chat header, and the other agent lists. The same agent always gets the same image.
 
+### Changed
+
+- Continuous-session sidebar rows show the Nova working orb, thread-aware subtitles, and unread indicators in both the list and the collapsed rail.
+
 ### Fixed
+
+- Keep continuous-session replies out of unread counts while a turn is still running.
 
 - Attach files in continuous-session threads using the picker, drag-and-drop, or paste. Failed sends restore attachments for retry, and upload errors clear when switching conversations.
 
