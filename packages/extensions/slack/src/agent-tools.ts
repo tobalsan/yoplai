@@ -514,9 +514,9 @@ export function createSlackDeliverySink(ctx: ExtensionContext): DeliverySink {
     if (durable) {
       const { ingress, feedUrl } = durable;
       const bot = getSlackIngressBot(agent.id, ingress);
-      if (!bot || ingress.channel !== destination.channel) throw new Error("Slack DM bot unavailable.");
+      if (!bot || ingress.channel !== destination.channel) throw new Error("Slack delivery bot unavailable.");
       const rendered = limitChannelReply(markdownToMrkdwn(text), SLACK_MAX, feedUrl ? `<${feedUrl}|Read in web chat>` : undefined);
-      return { receipt: await bot.postDmReply(ingress.channel, rendered, ingress.thread) };
+      return { receipt: await bot.postDmReply(ingress.channel, rendered, ingress.replyUnder ?? ingress.thread) };
     }
     const [channel, threadTs] = destination.channel
       ? destination.channel.split(":", 2)

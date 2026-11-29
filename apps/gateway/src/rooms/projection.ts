@@ -1,4 +1,4 @@
-import type { FeedItem } from "@yoplai/shared";
+import type { ChannelSurface, FeedItem } from "@yoplai/shared";
 
 export type RoomMessage = {
   roomId: string;
@@ -10,6 +10,7 @@ export type RoomMessage = {
   audience: string;
   text: string;
   timestamp: number;
+  surface?: ChannelSurface | null;
   authorKind?: "user" | "agent" | "digest";
   agentId?: string | null;
   ref?: { conversationId: number; answerId: number } | null;
@@ -24,5 +25,5 @@ export function projectRoomMessage(row: RoomMessage): FeedItem {
   if (row.authorKind === "digest") {
     return { id, role: "user", text, timestamp, sender: "Thread digest" };
   }
-  return { id, role: "user", text, timestamp, sender: row.authorName, surface: "web" };
+  return { id, role: "user", text, timestamp, sender: row.authorName, surface: row.surface ?? "web" };
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getCurrentTools } from "@earendil-works/pi-ai-durable";
-import type { Extension, FeedWindow } from "@yoplai/shared";
+import type { ChannelMessageInput, Extension, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { sessionHistoryExtension } from "../session-history/index.js";
@@ -306,6 +306,76 @@ it("keeps single-user Main files and legacy history out of room tools", async ()
           new RegExp(`^room:${room.id} · .* · 1 msgs · @pilot Check this room and its report\\. ★ CURRENT CONVERSATION$`),
         ) }],
       },
+    ]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("uses shared room files, team credentials, and room-only history from a channel thread", async () => {
+  const fixture = resourceFixture();
+  let ctx!: ExtensionContext;
+  const posted = vi.fn();
+  const gateway = await startDurableTestGateway({
+    multiUser: true, extraYaml: resourceYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    startChannels(context) {
+      ctx = context;
+      ctx.registerChannelVerifier?.("slack", () => true);
+      ctx.registerDeliverySink("slack", ({ text }) => {
+        posted(text);
+        return Promise.resolve({ receipt: "channel-reply" });
+      });
+    },
+  });
+  try {
+    const privatePaths: string[] = [];
+    for (const user of ["alice", "bob"] as const) {
+      await gateway.seedPersonalToken(user, "orchard", "fixture-token-" + user);
+      privatePaths.push(path.dirname(await gateway.seedConversationFile(user, "report.txt", user + "'s private report.")));
+    }
+    const room = await createRoom(gateway, "alice", "Orchard");
+    const { id: fileId } = await (async () => {
+      const body = new FormData();
+      body.append("file", new File(["Shared orchard report."], "orchard.txt", { type: "text/plain" }));
+      const response = await gateway.request("alice", room.path + "/files", { method: "POST", body });
+      expect(response.status).toBe(201);
+      return response.json() as Promise<{ id: string }>;
+    })();
+    await say(gateway, "alice", room.path, "context", "The Lapis marker is in the shared shed.");
+    const surface = "slack";
+    const team = "T-orchard";
+    const channel = "C-planning";
+    const binding = await gateway.request("alice", room.path + "/channels", {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ surface, workspace: team, channelId: channel }),
+    });
+    expect(binding.status).toBe(200);
+
+    const { createdAt } = await binding.json() as { createdAt: number };
+    const input: ChannelMessageInput = {
+      agentId: "pilot", surface, requestId: "orchard-mention", text: "Check the shared files and history.",
+      message: { id: "orchard-mention", timestamp: createdAt + 1000 }, mentioned: true,
+      actor: { surface, team, id: "U-unlinked", name: "Morgan" },
+      route: { sink: surface, destination: { channel }, ingress: { surface, team, channel, thread: "orchard-topic", botKey: "pilot" } },
+    };
+    gateway.script(
+      { tool: resourceTool },
+      { tool: "room_file_read", args: { fileId } },
+      { tool: "session_history", args: { action: "search", query: "Lapis" } },
+      "Checked the shared room.",
+    );
+    expect(await ctx.submitChannelInput!(input)).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(posted.mock.calls).toEqual([["Checked the shared room."]]));
+    expect(fixture.executions).toEqual([{
+      userId: undefined, actorKind: "service", token: teamToken, report: undefined,
+      sessionId: `room:${room.id}`, folder: expect.any(String),
+    }]);
+    expect(privatePaths).not.toContain(fixture.executions[0].folder);
+    const results = gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult");
+    expect(results).toMatchObject([
+      { toolName: resourceTool, isError: false, content: [{ text: noReport }] },
+      { toolName: "room_file_read", isError: false, content: [{ text: expect.stringContaining("Shared orchard report.") }] },
+      { toolName: "session_history", isError: false, content: [{ text: expect.stringContaining("The Lapis marker is in the shared shed.") }] },
     ]);
   } finally {
     await gateway.close();

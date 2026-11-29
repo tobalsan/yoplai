@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { AgentConfig, ChannelCommand } from "@yoplai/shared";
+import type { AgentConfig, ChannelAddress, ChannelAdmission, ChannelCommand, ChannelMessageInput } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
@@ -8,12 +8,14 @@ import { logError } from "../logging.js";
 import type { OpsMetrics } from "../server/ops-metrics.js";
 import type { DurableHostOptions } from "./host.js";
 import { durableStorePath } from "./store-path.js";
-import { DeliveryWorker, mayUseChannel } from "./delivery.js";
+import { channelAddress, DeliveryWorker, matchesChannel, mayDeliverToRoom, mayUseChannel, type RoomDeliveryRoute } from "./delivery.js";
+import { channelHistoryContext, readChannelHistory } from "./channel-history.js";
 import type { RoomEvent, RoomStore } from "../rooms/store.js";
 
 export class DurableWeb {
   private readonly hosts = new Map<string, ReturnType<typeof import("./host.js").DurableHost.open>>();
   private readonly activityListeners = new Set<(agentId: string, owner: string) => void>();
+  private readonly channelAdmissions = new Map<string, Promise<ChannelAdmission>>();
   private closing?: Promise<void>;
   private recovering?: Promise<void>;
   private readonly delivery?: DeliveryWorker;
@@ -23,7 +25,7 @@ export class DurableWeb {
     private readonly runtime: ExtensionRuntime,
     private readonly metrics: OpsMetrics,
     private readonly options: DurableHostOptions = {},
-    channels?: GatewayExtensionContext,
+    private readonly channels?: GatewayExtensionContext,
     private readonly rooms?: RoomStore,
   ) {
     this.unsubscribeRooms = rooms?.onEvent((event) => this.onRoomEvent(event));
@@ -42,6 +44,7 @@ export class DurableWeb {
       return allowed;
     };
     channels.connectChannelInput(async (input) => {
+      if (input.owner === undefined) return this.submitRoomChannel(input);
       const agent = getAgent(input.agentId);
       const eligible = checkChannel(input);
       if (!agent || input.surface !== input.actor.surface || !await eligible()) return { status: "not_durable" };
@@ -62,6 +65,76 @@ export class DurableWeb {
       const agent = await this.backgroundAgent(input.agentId, input.owner);
       return agent ? (await this.host(agent)).runJobTick(input) : { status: "not_durable" };
     });
+  }
+
+  private async submitRoomChannel(input: ChannelMessageInput): Promise<ChannelAdmission> {
+    const { agentId, actor, route, message, surface } = input;
+    const { ingress } = route;
+    const { rooms, channels } = this;
+    const binding = rooms?.channelBinding(channelAddress(ingress));
+    if (!binding || !rooms || !channels) return { status: "not_durable" };
+    const membership = rooms.membership(binding.roomId, agentId);
+    if (this.closing || !input.mentioned || input.externallyShared || !membership ||
+        !durableAgentEligible(getAgent(agentId)) || surface !== ingress.surface || !matchesChannel(actor, route) ||
+        !message?.id || !Number.isFinite(message.timestamp) || message.timestamp < binding.createdAt ||
+        !input.text.trim()) return { status: "ignored" };
+    const key = ingress.surface === "slack" ? `slack:${ingress.team}:${ingress.channel}` : `mm:${ingress.server}`;
+    const delivery: RoomDeliveryRoute = {
+      actor, route: { ...route, ingress: { ...ingress, replyUnder: ingress.thread ?? message.id } },
+      room: { id: binding.roomId, bindingId: binding.id, generation: membership.generation },
+    };
+    const eligible = () => !this.closing && mayDeliverToRoom(agentId, delivery.room, ingress, rooms);
+    if (ingress.thread) {
+      const agent = getAgent(agentId);
+      if (!durableAgentEligible(agent)) return { status: "ignored" };
+      const host = await this.host(agent);
+      if (!eligible()) return { status: "ignored" };
+      return host.submitRoomThread({
+        ...input, route: delivery.route, requestId: `${key}:${message.id}`, delivery, notBefore: binding.createdAt,
+        readHistory: (after) => readChannelHistory(channels, input, binding.createdAt, after),
+      }, membership, eligible);
+    }
+    const producerId = `${key}:${message.id}:${agentId}`;
+    if (rooms.hasProducer(binding.roomId, producerId)) return { status: "admitted", duplicate: true };
+    const admissionKey = JSON.stringify([binding.id, producerId]);
+    const pending = this.channelAdmissions.get(admissionKey);
+    if (pending) {
+      const result = await pending;
+      return result.status === "admitted" ? { status: "admitted", duplicate: true } : result;
+    }
+    const admission = (async (): Promise<ChannelAdmission> => {
+      const notBefore = binding.createdAt;
+      const history = await readChannelHistory(channels, input, notBefore, rooms.channelCursor(binding.id, agentId));
+      if (!eligible()) return { status: "ignored" };
+      const context = channelHistoryContext(history, { notBefore, before: message, after: rooms.channelCursor(binding.id, agentId) });
+      const { duplicate } = rooms.append(binding.roomId, producerId,
+        { id: `${surface === "slack" ? "slack" : "mm"}:${binding.workspace}:${actor.id}`, name: actor.name },
+        input.text, { kind: "user", surface, mentions: [agentId], channel: { delivery, agentId, message, history: context } });
+      return { status: "admitted", duplicate };
+    })();
+    this.channelAdmissions.set(admissionKey, admission);
+    try {
+      return await admission;
+    } finally {
+      this.channelAdmissions.delete(admissionKey);
+    }
+  }
+
+  async verifyRoomChannel(roomId: string, owner: string | undefined, address: ChannelAddress) {
+    const { rooms, channels } = this;
+    if (!rooms || !channels) return false;
+    const results = await Promise.all(rooms.agentsForRoom(roomId).map(async (agentId) => {
+      const membership = rooms.membership(roomId, agentId);
+      if (membership && durableAgentEligible(getAgent(agentId)) &&
+          await channels.verifyChannel({ ...address, agentId, owner })) return membership;
+    }));
+    return results.some((membership) => membership &&
+      rooms.membership(roomId, membership.agentId)?.generation === membership.generation &&
+      durableAgentEligible(getAgent(membership.agentId)));
+  }
+
+  now() {
+    return this.options.now?.() ?? Date.now();
   }
 
   private onRoomEvent(event: RoomEvent) {

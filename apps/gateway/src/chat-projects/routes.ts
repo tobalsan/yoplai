@@ -12,7 +12,7 @@ import { fileListItem, uploadProjectFile } from "./file-http.js";
 export function createChatProjectRoutes(deps: {
   getUserId: (c: Context) => Promise<string | undefined>;
   getAgentIds: () => string[];
-  deleteRoom?: (c: Context, id: string, ownerUserId: string) => void;
+  deleteRoom?: (c: Context, id: string, ownerUserId: string) => void | Promise<void>;
 }) {
   const routes = new Hono();
   routes.get("/chat-projects", async (c) => {
@@ -116,7 +116,7 @@ export function createChatProjectRoutes(deps: {
     const userId = await deps.getUserId(c);
     const store = new ChatProjectStore(CONFIG_DIR, userId);
     if (!await store.get(id)) {
-      deps.deleteRoom?.(c, id, userId ?? "local");
+      await deps.deleteRoom?.(c, id, userId ?? "local");
       return c.json({ error: "Project not found" }, 404);
     }
     const dir = getUserHistoryDir(userId, CONFIG_DIR);
@@ -147,7 +147,7 @@ export function createChatProjectRoutes(deps: {
       }
     }
     await store.delete(id);
-    deps.deleteRoom?.(c, id, userId ?? "local");
+    await deps.deleteRoom?.(c, id, userId ?? "local");
     return c.json({ ok: true });
   });
   return routes;

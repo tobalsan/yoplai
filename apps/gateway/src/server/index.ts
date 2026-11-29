@@ -420,7 +420,7 @@ export function startServer(
   if (resolvedPort !== 0) process.env.YOPLAI_GATEWAY_PORT = String(resolvedPort);
 
   const opsMetrics = new OpsMetrics();
-  const rooms = new RoomStore(CONFIG_DIR);
+  const rooms = durableOptions?.channelContext?.roomStore ?? new RoomStore(CONFIG_DIR);
   const durableWeb = new DurableWeb(runtime, opsMetrics, durableOptions, durableOptions?.channelContext, rooms);
   const server = serve({
     fetch: (request, env) => app.fetch(request, { ...env, durableWeb, opsMetrics, rooms }),

@@ -13,7 +13,7 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, runFailureMessage, type AgentConfig, type AgentMemory, type FeedWindow, type FileAttachment, type FullHistoryMessage,
-  type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type ChannelInput, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
+  type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
 } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import { formatProjectFiles } from "../chat-projects/file-context.js";
@@ -51,7 +51,9 @@ import { describeThread, firstLine, threadMessages, threadRef } from "./threads.
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
 import { RoomConversations, type RoomDelivery } from "./rooms.js";
-import type { RoomStore } from "../rooms/store.js";
+import { channelHistoryContext } from "./channel-history.js";
+import { mayDeliverToRoom, type RoomDeliveryRoute } from "./delivery.js";
+import type { RoomMembership, RoomStore } from "../rooms/store.js";
 
 import { handoffTranscript } from "./background.js";
 
@@ -66,8 +68,9 @@ function surfaceThreadKey(ingress: ChannelIngress) {
   return `sthread:${ingress.surface}:${workspace}:${ingress.channel}:${ingress.thread}`;
 }
 
-function findSurfaceThread(threads: Record<string, ThreadRecord>, owner: string, key: string) {
-  return Object.entries(threads).find(([, thread]) => thread.owner === owner && thread.surfaceKey === key);
+function findSurfaceThread(threads: Record<string, ThreadRecord>, owner: string, key: string, room?: RoomMembership) {
+  return Object.entries(threads).find(([, thread]) => thread.owner === owner && thread.surfaceKey === key &&
+    thread.roomId === room?.roomId && thread.membershipGeneration === room?.generation);
 }
 
 function surfaceThreadDue(thread: ThreadRecord, now: number) {
@@ -79,6 +82,7 @@ function surfaceThreadDue(thread: ThreadRecord, now: number) {
 export type DurableHostOptions = {
   createModels?: DurableModelsFactory;
   afterMainCommit?: () => void | Promise<void>;
+  beforeRoomCommit?: (delivery: RoomDelivery, signal: AbortSignal) => void | Promise<void>;
   afterRoomCommit?: (delivery: RoomDelivery, signal: AbortSignal) => void | Promise<void>;
   afterChildSettlement?: () => void | Promise<void>;
   afterThreadArchive?: () => void | Promise<void>;
@@ -99,7 +103,15 @@ type Admission = {
   requestId: string;
   attachments?: FileAttachment[];
   deviceTurnToken?: string;
-} | ChannelInput;
+} | DmChannelInput | RoomThreadAdmission;
+type RoomThreadAdmission = ChannelMessageInput & {
+  delivery: RoomDeliveryRoute;
+  notBefore: number;
+  readHistory(after?: ChannelMessage): Promise<ChannelHistoryResult | undefined>;
+  attachments?: never;
+  attachmentPreview?: never;
+  threadRoot?: never;
+};
 const CHANNEL_NO_LONGER_ELIGIBLE = Symbol("channel-no-longer-eligible");
 type ChildAdmission = Omit<BackgroundChild, "id"> & {
   key: string;
@@ -142,7 +154,7 @@ export class DurableHost {
     private readonly review: ReturnType<typeof createReplyReview>,
     private readonly memoryTools: Extension,
     private readonly options: DurableHostOptions,
-    roomStore?: RoomStore,
+    private readonly roomStore?: RoomStore,
   ) {
     this.deliveries = new DeliveryQueue(harness, agent.id, async (conversation, submission) => {
       const status = await submission.status(context);
@@ -161,7 +173,7 @@ export class DurableHost {
       if (answer?.text) return { text: answer.text, plan: await this.feed.answerPlan(conversation, id) };
     }, (id) => {
       for (const changed of this.feedListeners.get(id) ?? []) changed();
-    }, options.deliveryFixture);
+    }, options.deliveryFixture, roomStore);
     this.feed = new DurableFeed(harness, agent, (selected) => {
       const names = tools.invisibleNames(selected);
       for (const name of options.fixture?.invisibleTools ?? []) names.add(name);
@@ -200,6 +212,8 @@ export class DurableHost {
       },
       answer: (conversation, id) => this.publicAnswer(conversation, id),
       failure: (conversation, id, result) => this.recordFailure(conversation, id, result),
+      enqueue: (tx, conversationId, id, routes) => this.deliveries.enqueue(tx, conversationId, id, routes, this.now()),
+      beforeCommit: options.beforeRoomCommit,
       afterCommit: options.afterRoomCommit,
     });
   }
@@ -376,7 +390,7 @@ export class DurableHost {
     }
   }
 
-  async submitChannel(input: ChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {
+  async submitChannel(input: DmChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {
     const { ingress } = input.route;
     const conversation = ingress.thread
       ? await this.openSurfaceThread(input.owner, ingress)
@@ -391,6 +405,32 @@ export class DurableHost {
         .then((wait) => wait()).catch(() => { /* The public feed records settlement failures. */ });
     }
     return { status: "admitted", duplicate };
+  }
+
+  async submitRoomThread(input: RoomThreadAdmission, room: RoomMembership, eligible: () => boolean): Promise<ChannelAdmission> {
+    const key = surfaceThreadKey(input.route.ingress);
+    const { threads } = await this.harness.snapshot(ThreadMap, context) ?? { threads: {} };
+    const earlier = Object.values(threads).filter((thread) =>
+      thread.roomId === room.roomId && thread.surfaceKey === key && thread.membershipGeneration !== room.generation);
+    if (earlier.length && await this.harness.commit(async (tx) => {
+      for (const thread of earlier) {
+        if (await tx.submissionByRequest(thread.conversationId, input.requestId)) return true;
+      }
+      return false;
+    }, context)) {
+      return eligible() ? { status: "admitted", duplicate: true } : { status: "ignored" };
+    }
+    if (!eligible()) return { status: "ignored" };
+    const conversation = await this.openSurfaceThread(room.ownerUserId, input.route.ingress, room);
+    const admitted = await this.admit(conversation, input, eligible).catch((error: unknown) => {
+      if (error !== CHANNEL_NO_LONGER_ELIGIBLE && !(error instanceof DurableAccessDenied)) throw error;
+    });
+    if (!admitted) return { status: "ignored" };
+    if (!admitted.duplicate) {
+      void this.attachSubmission(conversation, admitted.submission, room.ownerUserId, false)
+        .then((wait) => wait()).catch(() => { /* The delivery worker records settlement failures. */ });
+    }
+    return { status: "admitted", duplicate: admitted.duplicate };
   }
 
   async submitWebhook(input: WebhookInput): Promise<WebhookAdmission> {
@@ -618,30 +658,34 @@ export class DurableHost {
   private async requireThread(owner: string, id: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
     const thread = map?.threads[id];
-    if (thread?.owner !== owner || !await this.mayReadFeed(owner, owner)) {
+    if (thread?.owner !== owner || thread.roomId || !await this.mayReadFeed(owner, owner)) {
       throw new ThreadError(404, "Thread not found");
     }
     return thread;
   }
 
-  private async openSurfaceThread(owner: string, ingress: ChannelIngress) {
+  private async openSurfaceThread(owner: string, ingress: ChannelIngress, room?: RoomMembership) {
     const key = surfaceThreadKey(ingress);
     const [id, conversationId] = await this.harness.commit(async (tx) => {
       const { threads } = await tx.doc(ThreadMap);
-      const existing = findSurfaceThread(threads, owner, key);
+      const existing = findSurfaceThread(threads, owner, key, room);
       if (existing) return [existing[0], existing[1].conversationId] as const;
       const id = randomUUID();
       const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
       const thread: ThreadRecord = {
         owner, conversationId: conversation.id, surfaceKey: key, createdAt: this.now(), generation: 1, closed: false,
+        ...(room && { roomId: room.roomId, membershipGeneration: room.generation }),
       };
       threads[id] = thread;
       return [id, conversation.id] as const;
     }, context);
     const conversation = await this.threadConversation({ conversationId });
     this.threadIds.set(conversation.id, id);
-    this.owners.set(conversation.id, owner);
-    await this.registerProviderSession(conversation.id);
+    if (room) await this.rooms?.registerThread(room.roomId, conversation.id, owner, room.generation);
+    else {
+      this.owners.set(conversation.id, owner);
+      await this.registerProviderSession(conversation.id);
+    }
     return conversation;
   }
 
@@ -656,12 +700,13 @@ export class DurableHost {
       const thread = (await tx.doc(ThreadMap)).threads[id]!;
       if (thread.closed && !allowClosed) throw new ThreadError(409, "Thread is closed");
       if (thread.seeded) return;
-      const memory = await tx.doc(MemoryDoc, "user:" + thread.owner, null);
-      const seed = renderMemory(memory, COMPACTION_MEMORY_CHARS);
+      const seed = thread.roomId
+        ? this.rooms?.handoff(thread.roomId)
+        : renderMemory(await tx.doc(MemoryDoc, "user:" + thread.owner, null), COMPACTION_MEMORY_CHARS);
       if (seed) await conversation.submit(tx, {
         type: "write",
         requestId: "thread-seed:" + id,
-        entry: { kind: ThreadSeedEntry.kind, model: [{ role: "user", content: "Agent memory\n" + seed, timestamp: Date.now() }] },
+        entry: { kind: ThreadSeedEntry.kind, model: [{ role: "user", content: thread.roomId ? seed : "Agent memory\n" + seed, timestamp: Date.now() }] },
       });
       thread.seeded = true;
     }, context);
@@ -678,7 +723,7 @@ export class DurableHost {
 
   private async threadsFor(owner: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
-    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => thread.owner === owner));
+    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => thread.owner === owner && !thread.roomId));
   }
 
   private async describeThread(id: string, thread: ThreadRecord) {
@@ -777,6 +822,17 @@ export class DurableHost {
     const description = describeThread(id, thread, items);
     const answer = items.filter(({ role }) => role === "assistant").at(-1);
     const digest = threadDigest(id, description.title, firstLine(answer?.text ?? "") || "no conclusion");
+    if (thread.roomId) {
+      if (this.roomStore?.room(thread.roomId)) {
+        this.roomStore.append(thread.roomId, `thread-note:${id}:${thread.generation}`,
+          { id, name: "Thread digest" }, `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`, { kind: "digest" });
+        await this.options.afterThreadNote?.();
+      }
+      await this.harness.commit(async (tx) => {
+        (await tx.doc(ThreadMap)).threads[id]!.digestedGeneration = thread.generation;
+      }, context);
+      return description;
+    }
     const main = await this.openMain(thread.owner);
     await main.commit((tx) => main.submit(tx, {
       type: "write",
@@ -820,7 +876,7 @@ export class DurableHost {
     return conversation;
   }
 
-  private async admit(conversation: Conversation, source: Admission, eligible?: () => Promise<boolean>) {
+  private async admit(conversation: Conversation, source: Admission, eligible?: () => boolean | Promise<boolean>) {
     const { requestId, surface, text } = source;
     const name = source.surface === "web" ? source.sender.name : source.actor.name;
     const id = conversation.id;
@@ -839,6 +895,16 @@ export class DurableHost {
     // replies their rewrite before admitting a distinct input into that Main.
     const previous = this.admissions.get(id) ?? Promise.resolve();
     const admission = previous.then(async () => {
+      const roomInput = "delivery" in source ? source : undefined;
+      let missed: string | undefined;
+      const cursorKey = roomInput && JSON.stringify([roomInput.delivery.room.bindingId, roomInput.route.ingress.thread]);
+      if (roomInput && cursorKey) {
+        const existing = await findDuplicate();
+        if (existing) return existing;
+        const after = (await this.harness.snapshot(ThreadMap, context))?.channelCursors?.[cursorKey];
+        const history = await roomInput.readHistory(after);
+        missed = channelHistoryContext(history, { notBefore: roomInput.notBefore, before: roomInput.message, after });
+      }
       let attachments = source.attachments;
       if (source.surface === "web" && attachments?.length) {
         // A concurrent admission may already have saved this send while this one was waiting.
@@ -864,6 +930,7 @@ export class DurableHost {
       const hold = this.review.holdsReplies();
       if (hold) await conversation.waitForIdle(context);
       const admit = (seenFailure: LiveState["runFailure"], configuration?: Awaited<ReturnType<DurableHost["configureFor"]>>) => this.mutateConversation(id, async () => {
+        if (roomInput && eligible && !await eligible()) throw CHANNEL_NO_LONGER_ELIGIBLE;
         const threadId = this.threadIds.get(id);
         if (threadId !== undefined) {
           if (source.surface !== "web") {
@@ -876,6 +943,7 @@ export class DurableHost {
         }
         // Reviewed replies, fallback and close recovery can delay admission while the actor unlinks.
         if (eligible && !await eligible()) throw CHANNEL_NO_LONGER_ELIGIBLE;
+        let releaseCommit: (() => void) | undefined;
         return conversation.commit(async (tx) => {
           const existing = await tx.submissionByRequest(conversation.id, requestId);
           if (existing) return { submissionId: existing.id, duplicate: true };
@@ -887,17 +955,27 @@ export class DurableHost {
             await setModelPolicy(tx, id, configuration.primary, configuration.fallback);
           }
           const timestamp = Date.now();
-          const thread = threadId === undefined ? undefined : (await tx.doc(ThreadMap)).threads[threadId];
+          const threadMap = threadId === undefined ? undefined : await tx.doc(ThreadMap);
+          const thread = threadId === undefined ? undefined : threadMap?.threads[threadId];
           if (thread?.closed) {
             if (source.surface === "web") throw new ThreadError(409, "Thread is closed");
             thread.closed = false;
             thread.generation++;
           }
+          if (roomInput && cursorKey && threadMap) {
+            if (this.rooms?.mayRun(id) !== true || (eligible && !await eligible())) throw CHANNEL_NO_LONGER_ELIGIBLE;
+            threadMap.channelCursors ??= {};
+            const cursors = threadMap.channelCursors;
+            if (!cursors[cursorKey] || cursors[cursorKey].timestamp < roomInput.message.timestamp) {
+              cursors[cursorKey] = roomInput.message;
+            }
+          }
           const root = source.surface !== "web" && thread?.surfaceKey && thread.lastActivityAt === undefined
             ? oneLine(source.threadRoot ?? "").slice(0, 500)
             : "";
           if (thread?.surfaceKey) thread.lastActivityAt = this.now();
-          const inputText = root ? `Thread started from: ${root}\n\n${modelText}` : modelText;
+          const inputText = missed ? `${modelText}\n\n${missed}`
+            : root ? `Thread started from: ${root}\n\n${modelText}` : modelText;
           const content = images.length ? [{ type: "text" as const, text: inputText }, ...images.map(({ block }) => block)] : inputText;
           const submissionId = await conversation.submit(tx, {
             type: "input",
@@ -909,12 +987,19 @@ export class DurableHost {
               kind: InputEntry.kind,
               data: source.surface === "web"
                 ? { timestamp, text, surface, sender: source.sender, route: { surface: "web", user: source.sender.id }, ...(files?.length && { attachments: files }) }
-                : { timestamp, text, surface, owner: source.owner, actor: source.actor, route: source.route, ...(files?.length && { attachments: files }) },
+                : { timestamp, text, surface, ...(source.owner !== undefined && { owner: source.owner }), actor: source.actor, route: source.route, ...(files?.length && { attachments: files }) },
             },
           });
-          if (source.surface !== "web") await this.deliveries.enqueue(tx, id, submissionId, source, timestamp);
+          if (roomInput) {
+            await this.deliveries.enqueue(tx, id, submissionId, roomInput.delivery, timestamp);
+            const { room, route: { ingress } } = roomInput.delivery;
+            if ((eligible && !await eligible()) || !mayDeliverToRoom(this.agent.id, room, ingress, this.roomStore)) {
+              throw CHANNEL_NO_LONGER_ELIGIBLE;
+            }
+            releaseCommit = this.roomStore?.holdChannelCommit(room.id);
+          } else if (source.surface !== "web" && source.owner !== undefined) await this.deliveries.enqueue(tx, id, submissionId, source, timestamp);
           return { submissionId, duplicate: false };
-        }, context);
+        }, context).finally(() => releaseCommit?.());
       });
       let admission;
       while (!admission) {
@@ -1018,7 +1103,7 @@ export class DurableHost {
     if (!next) return;
     const live = await this.harness.snapshot(LiveDoc, id, context);
     const failed = live?.runFailure;
-    if (live?.run || (failed && failed.reason !== "aborted") || !await this.mayReadFeed(user, user)) return;
+    if (live?.run || (failed && failed.reason !== "aborted") || !(this.rooms?.mayRun(id) ?? await this.mayReadFeed(user, user))) return;
     await this.configureQueuedRun(id);
     const threadId = this.threadIds.get(id);
     await conversation.commit(async (tx) => {
@@ -1044,19 +1129,21 @@ export class DurableHost {
       this.childKeys.set(id, key);
     }
     const threads = await this.harness.snapshot(ThreadMap, context);
-    for (const [threadId, { conversationId, owner }] of Object.entries(threads?.threads ?? {})) {
+    for (const [threadId, { conversationId, owner, roomId, membershipGeneration }] of Object.entries(threads?.threads ?? {})) {
       this.owners.set(conversationId, owner);
       this.threadIds.set(conversationId, threadId);
+      if (roomId && membershipGeneration !== undefined) await this.rooms?.registerThread(roomId, conversationId, owner, membershipGeneration);
     }
     await this.rooms?.prepareRecovery(inspection);
     const routes = [];
     const stopping: { conversation: Conversation; user: string }[] = [];
     const configured = new Set<ConversationId>();
     for (const record of inspection.submissions) {
-      if (this.rooms?.sessionRef(record.conversationId)) continue;
+      const threadId = this.threadIds.get(record.conversationId);
+      const room = this.rooms?.mayRun(record.conversationId);
+      if (room === false || (room && threadId === undefined)) continue;
       const user = this.owners.get(record.conversationId);
       const child = this.childKeys.has(record.conversationId);
-      const threadId = this.threadIds.get(record.conversationId);
       if (!user || (threadId !== undefined && threads?.threads[threadId]?.closed)) continue;
       const conversation = await this.harness.conversation(record.conversationId, context);
       if (!conversation || record.type === "write") continue;
@@ -1083,7 +1170,7 @@ export class DurableHost {
         }
         configured.add(conversation.id);
       }
-      if (!child) routes.push(await this.attachSubmission(conversation, submission, user, true));
+      if (!child) routes.push(await this.attachSubmission(conversation, submission, user, !room));
     }
     this.harness.resume();
     this.rooms?.resume();
@@ -1219,7 +1306,7 @@ export class DurableHost {
       const threadId = this.threadIds.get(conversationId);
       if (threadId !== undefined) {
         const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[threadId];
-        if (thread?.owner !== owner || (thread.closed && !closed)) return;
+        if (thread?.owner !== owner || thread.roomId || (thread.closed && !closed)) return;
       } else if (!this.mainIds.has(conversationId)) return;
       if (await this.mayReadFeed(owner, owner)) notify(owner);
     })().catch((error: unknown) => {

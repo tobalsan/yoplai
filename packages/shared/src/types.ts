@@ -1526,12 +1526,22 @@ export type RunOrigin = { sink: string; destination: DeliveryDestination };
 
 export type ChannelSurface = "slack" | "mattermost";
 
+export type ChannelAddress = { surface: ChannelSurface; workspace: string; channelId: string };
+
+export type ChannelVerification = ChannelAddress & {
+  agentId: string;
+  owner?: string;
+  botKey?: string;
+  verifyDestination?: boolean;
+};
+export type ChannelVerifier = (input: ChannelVerification) => boolean | Promise<boolean>;
+
 export type ChannelActor = { id: string; name: string } & (
   | { surface: "slack"; team: string }
   | { surface: "mattermost"; server: string }
 );
 
-export type ChannelIngress = { botKey: string; channel: string; thread?: string } & (
+export type ChannelIngress = { botKey: string; channel: string; thread?: string; replyUnder?: string } & (
   | { surface: "slack"; team: string }
   | { surface: "mattermost"; server: string }
 );
@@ -1547,7 +1557,7 @@ export type ChannelOwnerRequest = {
 };
 export type ChannelOwnerResolver = (input: ChannelOwnerRequest) => string | undefined | Promise<string | undefined>;
 
-export type ChannelInput = Pick<ChannelOwnerRequest, "agentId" | "actor"> & {
+export type DmChannelInput = Pick<ChannelOwnerRequest, "agentId" | "actor"> & {
   owner: string;
   surface: ChannelSurface;
   requestId: string;
@@ -1557,6 +1567,31 @@ export type ChannelInput = Pick<ChannelOwnerRequest, "agentId" | "actor"> & {
   threadRoot?: string;
   route: ChannelRoute;
 };
+
+export type ChannelMessage = { id: string; timestamp: number };
+
+export type ChannelHistoryRequest = {
+  agentId: string;
+  ingress: ChannelIngress;
+  after?: ChannelMessage;
+  notBefore: number;
+  before: ChannelMessage;
+  limit: number;
+};
+export type ChannelHistoryResult = {
+  messages: (ChannelMessage & { author: string; text: string })[];
+  more: boolean;
+};
+export type ChannelHistoryReader = (request: ChannelHistoryRequest) => ChannelHistoryResult | Promise<ChannelHistoryResult>;
+
+export type ChannelMessageInput = Omit<DmChannelInput, "owner" | "attachments" | "attachmentPreview" | "threadRoot"> & {
+  owner?: never;
+  message: ChannelMessage;
+  mentioned: boolean;
+  externallyShared?: boolean;
+};
+
+export type ChannelInput = DmChannelInput | ChannelMessageInput;
 
 export type WebhookInput = {
   agentId: string;
@@ -1581,8 +1616,8 @@ export type JobTickInput = {
 export type JobTickResult = { status: "done"; result: RunAgentResult } | { status: "not_durable" };
 
 export type WebhookAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" };
-export type ChannelAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" };
-export type ChannelCommand = Pick<ChannelInput, "agentId" | "owner" | "actor" | "route"> & {
+export type ChannelAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" | "ignored" };
+export type ChannelCommand = Pick<DmChannelInput, "agentId" | "owner" | "actor" | "route"> & {
   command: "stop" | "ignored";
 };
 export type ChannelCommandResult = DurableStopResult | { status: "ignored" | "not_durable" };
@@ -1828,6 +1863,9 @@ export interface ExtensionContext {
   registerDeliverySink(id: string, sink: DeliverySink, offer?: DeliveryOfferProvider): () => void;
   getDeliverySink(id: string): DeliverySink | undefined;
   registerChannelOwnerResolver?(surface: ChannelSurface, resolver: ChannelOwnerResolver): () => void;
+  registerChannelVerifier?(surface: ChannelSurface, verifier: ChannelVerifier): () => void;
+  registerChannelHistoryReader?(surface: ChannelSurface, reader: ChannelHistoryReader): () => void;
+  isChannelBound?(address: ChannelAddress): boolean;
   submitChannelInput?(input: ChannelInput): Promise<ChannelAdmission>;
   submitChannelCommand?(input: ChannelCommand): Promise<ChannelCommandResult>;
   /** Admit a webhook into its owner's Durable child when eligible. */

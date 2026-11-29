@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { ChannelInput, ChannelOwnerResolver, Extension, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { DmChannelInput, ChannelOwnerResolver, Extension, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -25,7 +25,7 @@ function latch() {
   const promise = new Promise<void>((release) => { resolve = release; });
   return { promise, resolve };
 }
-const slackDm: ChannelInput = {
+const slackDm: DmChannelInput = {
   agentId: "pilot", owner: "local", surface: "slack", requestId: "slack:T-garden:D-orchard:Ev-1",
   actor: { surface: "slack", team: "T-garden", id: "U-gardener", name: "Morgan" },
   route: { sink: "slack", destination: { channel: "D-orchard" }, ingress: {
@@ -54,8 +54,8 @@ async function startDeliveryFixture(
   });
   return {
     ...gateway,
-    submit: (input: ChannelInput = slackDm) => ctx.submitChannelInput!(input),
-    stop: ({ agentId, owner, actor, route }: ChannelInput = slackDm) => ctx.submitChannelCommand!({ agentId, owner, actor, route, command: "stop" }),
+    submit: (input: DmChannelInput = slackDm) => ctx.submitChannelInput!(input),
+    stop: ({ agentId, owner, actor, route }: DmChannelInput = slackDm) => ctx.submitChannelCommand!({ agentId, owner, actor, route, command: "stop" }),
     async posts() {
       const text = await fs.readFile(postFile, "utf8").catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return "";

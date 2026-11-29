@@ -16,6 +16,7 @@ export type MattermostPost = {
   user_id: string;
   channel_id: string;
   root_id?: string;
+  remote_id?: string;
   message: string;
   /** Empty for user posts; system posts carry a type such as `system_join_channel`. */
   type?: string;
@@ -51,6 +52,8 @@ export type MattermostChannel = {
   header?: string;
   purpose?: string;
   team_id?: string;
+  shared?: boolean;
+  delete_at?: number;
 };
 
 export type CreatePostInput = {
@@ -317,14 +320,34 @@ export class MattermostRestClient {
 
   getChannel(
     channelId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    { singleAttempt = false } = {},
   ): Promise<MattermostChannel> {
     return this.json(
       "GET",
       `/channels/${encodeURIComponent(channelId)}`,
       undefined,
-      signal
+      signal,
+      undefined,
+      singleAttempt ? 1 : MAX_ATTEMPTS,
     );
+  }
+
+  getChannelMember(channelId: string, userId: string, signal: AbortSignal) {
+    return this.json<{ channel_id: string; user_id: string }>(
+      "GET", `/channels/${encodeURIComponent(channelId)}/members/${encodeURIComponent(userId)}`,
+      undefined, signal, undefined, 1,
+    );
+  }
+
+  async getPostThread(root: string, before: { id: string; timestamp: number }, limit: number, signal: AbortSignal) {
+    const query = new URLSearchParams({
+      fromPost: before.id, fromCreateAt: String(before.timestamp), perPage: String(limit), direction: "up",
+    });
+    const list = await this.json<{ posts: Record<string, MattermostPost> }>(
+      "GET", `/posts/${encodeURIComponent(root)}/thread?${query}`, undefined, signal, undefined, 1,
+    );
+    return Object.values(list.posts ?? {}).sort((a, b) => a.create_at - b.create_at);
   }
 
   getPost(postId: string, signal?: AbortSignal): Promise<MattermostPost> {
@@ -348,7 +371,8 @@ export class MattermostRestClient {
   async getChannelPostsSince(
     channelId: string,
     since: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    { singleAttempt = false } = {},
   ): Promise<MattermostPost[]> {
     const list = await this.json<{
       order: string[];
@@ -357,7 +381,9 @@ export class MattermostRestClient {
       "GET",
       `/channels/${encodeURIComponent(channelId)}/posts?since=${Math.floor(since)}`,
       undefined,
-      signal
+      signal,
+      undefined,
+      singleAttempt ? 1 : MAX_ATTEMPTS,
     );
     return Object.values(list.posts ?? {}).sort(
       (a, b) => a.create_at - b.create_at

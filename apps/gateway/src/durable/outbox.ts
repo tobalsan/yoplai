@@ -1,13 +1,19 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineDoc, type Conversation, type ConversationId, type EntryId, type Harness, type Submission, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
-import type { ChannelInput, DeliverySink, FeedDelivery, TurnPlan } from "@yoplai/shared";
+import type { DeliverySink, FeedDelivery, TurnPlan } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { logWarn } from "../logging.js";
-import { mayUseChannel } from "./delivery.js";
+import type { RoomStore } from "../rooms/store.js";
+import { channelAddress, mayDeliverToRoom, mayUseChannel, type DeliveryRoute, type RoomDeliveryRoute } from "./delivery.js";
 import { formatTurnPlan } from "./turn-plan.js";
 
-type PendingRoute = Pick<ChannelInput, "actor" | "owner" | "route"> & { conversationId: ConversationId; queuedAt: number };
+type PendingRoute = Pick<DeliveryRoute, "actor" | "route"> & {
+  conversationId: ConversationId;
+  queuedAt: number;
+  owner?: string;
+  room?: RoomDeliveryRoute["room"];
+};
 type Effect = PendingRoute & {
   answerId: EntryId;
   submissions: SubmissionId[];
@@ -22,7 +28,7 @@ export type DeliveryFixture = {
   afterSend?: (signal: AbortSignal) => Promise<void>;
 };
 
-const DeliveryDoc = defineDoc<{ routes: Record<string, PendingRoute>; effects: Record<string, Effect> }>({
+const DeliveryDoc = defineDoc<{ routes: Record<string, PendingRoute | PendingRoute[]>; effects: Record<string, Effect> }>({
   kind: "yoplai.channel-delivery",
   scope: "session",
   version: 1,
@@ -31,7 +37,7 @@ const DeliveryDoc = defineDoc<{ routes: Record<string, PendingRoute>; effects: R
 });
 
 function effectKey(answerId: EntryId, { conversationId, route: { ingress } }: PendingRoute) {
-  return JSON.stringify([conversationId, answerId, ingress.surface, ingress.surface === "slack" ? ingress.team : ingress.server, ingress.botKey, ingress.channel, ingress.thread]);
+  return JSON.stringify([conversationId, answerId, ingress.surface, ingress.surface === "slack" ? ingress.team : ingress.server, ingress.botKey, ingress.channel, ingress.replyUnder ?? ingress.thread]);
 }
 
 async function sendOnce(sink: DeliverySink, input: Parameters<DeliverySink>[0]) {
@@ -56,6 +62,7 @@ export class DeliveryQueue {
     private readonly publicAnswer: (conversation: Conversation, id: EntryId) => Promise<{ text: string; plan?: TurnPlan } | undefined>,
     private readonly changed: (conversationId: ConversationId) => void,
     private readonly fixture?: DeliveryFixture,
+    private readonly rooms?: RoomStore,
   ) {}
 
   async forFeed(conversationId: ConversationId) {
@@ -76,9 +83,11 @@ export class DeliveryQueue {
     let pending = 0;
     let uncertain = 0;
     let oldest = Infinity;
-    for (const route of Object.values(queue?.routes ?? {})) {
-      pending++;
-      oldest = Math.min(oldest, route.queuedAt);
+    for (const routes of Object.values(queue?.routes ?? {})) {
+      for (const route of Array.isArray(routes) ? routes : [routes]) {
+        pending++;
+        oldest = Math.min(oldest, route.queuedAt);
+      }
     }
     for (const effect of Object.values(queue?.effects ?? {})) {
       if (effect.state === "pending") {
@@ -89,39 +98,51 @@ export class DeliveryQueue {
     return { pending, uncertain, oldest };
   }
 
-  async enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, { owner, actor, route }: ChannelInput, queuedAt: number) {
+  async enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, routes: DeliveryRoute | DeliveryRoute[], queuedAt: number) {
     const queue = await tx.doc(DeliveryDoc);
-    queue.routes[id] = { conversationId, owner, actor, route, queuedAt };
+    queue.routes[id] = (Array.isArray(routes) ? routes : [routes]).map(({ actor, route, owner, room }) => ({
+      actor, route, conversationId, queuedAt, ...(room ? { room } : { owner }),
+    }));
   }
 
   async scan(channels: GatewayExtensionContext, signal: AbortSignal) {
     const queue = await this.harness.snapshot(DeliveryDoc, context);
     if (!queue) return;
-    for (const [id, item] of Object.entries(queue.routes)) {
+    for (const [id, queued] of Object.entries(queue.routes)) {
       if (signal.aborted) return;
+      const items = Array.isArray(queued) ? queued : [queued];
+      const [first] = items;
+      if (!first) continue;
       const submission = await this.harness.submission(Number(id) as SubmissionId, context);
-      const conversation = await this.harness.conversation(item.conversationId, context);
+      const conversation = await this.harness.conversation(first.conversationId, context);
       if (!submission || !conversation) throw new Error("Could not read queued Durable submission.");
       const answerId = await this.settledAnswer(conversation, submission);
       if (answerId === "waiting") continue;
       await this.harness.commit(async (tx) => {
         const current = await tx.doc(DeliveryDoc);
         if (!current.routes[id]) return;
-        if (answerId !== undefined) {
+        if (answerId !== undefined) for (const item of items) {
           const key = effectKey(answerId, item);
           const { ingress } = item.route;
           // A pending steer from before the key change may already have a reply effect.
           const oldKey = JSON.stringify([answerId, ingress.surface, ingress.surface === "slack" ? ingress.team : ingress.server, ingress.botKey, ingress.channel]);
-          const oldEffect = ingress.thread === undefined ? current.effects[oldKey] : undefined;
+          const oldEffect = !item.room && ingress.thread === undefined ? current.effects[oldKey] : undefined;
           const effect = current.effects[key] ?? (oldEffect?.conversationId === item.conversationId ? oldEffect : undefined);
-          if (effect) effect.submissions.push(submission.id);
-          else current.effects[key] = {
-            ...item, answerId, submissions: [submission.id], state: "pending", updatedAt: Date.now(),
-          };
+          if (effect) {
+            if (!effect.submissions.includes(submission.id)) effect.submissions.push(submission.id);
+            // A fresh mention can join a running thread after the channel was rebound.
+            if (item.room && (effect.state === "pending" || effect.state === "dropped") &&
+                (effect.room?.bindingId !== item.room.bindingId || effect.room?.generation !== item.room.generation) &&
+                mayDeliverToRoom(this.agentId, item.room, ingress, this.rooms)) {
+              current.effects[key] = { ...effect, ...item, state: "pending", updatedAt: Date.now() };
+            }
+          } else {
+            current.effects[key] = { ...item, answerId, submissions: [submission.id], state: "pending", updatedAt: Date.now() };
+          }
         }
         delete current.routes[id];
       }, context);
-      if (answerId !== undefined) this.changed(item.conversationId);
+      if (answerId !== undefined) this.changed(first.conversationId);
     }
     const effects = (await this.harness.snapshot(DeliveryDoc, context))?.effects ?? {};
     for (const [key, effect] of Object.entries(effects)) {
@@ -137,7 +158,12 @@ export class DeliveryQueue {
     const { route, owner, actor, answerId, conversationId } = effect;
     const conversation = await this.harness.conversation(conversationId, context);
     const answer = conversation && await this.publicAnswer(conversation, answerId);
-    const allowed = answer?.text && await mayUseChannel(this.agentId, owner, actor, route, channels, true).catch(() => false);
+    const { ingress } = route;
+    const allowed = answer?.text && (effect.room
+      ? mayDeliverToRoom(this.agentId, effect.room, ingress, this.rooms) && await channels.verifyChannel({
+        ...channelAddress(ingress), agentId: this.agentId, botKey: ingress.botKey, verifyDestination: true,
+      })
+      : owner && await mayUseChannel(this.agentId, owner, actor, route, channels, true).catch(() => false));
     const agent = getAgent(this.agentId);
     const sink = channels.getDeliverySink(route.sink);
     if (!answer?.text || !allowed || !agent || !sink) {
@@ -148,9 +174,13 @@ export class DeliveryQueue {
     const config = loadConfig();
     const base = config.server?.baseUrl ?? config.web?.baseUrl;
     const feedPath = "/chat/" + encodeURIComponent(agent.id);
-    const url = !route.ingress.thread && base && URL.canParse(feedPath, base) ? new URL(feedPath, base) : undefined;
+    const url = !effect.room && !ingress.thread && base && URL.canParse(feedPath, base) ? new URL(feedPath, base) : undefined;
     const feedUrl = url && (url.protocol === "http:" || url.protocol === "https:") ? url.href : undefined;
     if (!await this.transition(key, "pending", "sending")) return;
+    if (effect.room && !mayDeliverToRoom(this.agentId, effect.room, ingress, this.rooms)) {
+      await this.transition(key, "sending", "dropped");
+      return;
+    }
     const result = await sendOnce(sink, {
       agent, text: answer.plan ? answer.text + "\n\n" + formatTurnPlan(answer.plan) : answer.text,
       destination: route.destination, durable: { ingress: route.ingress, feedUrl },

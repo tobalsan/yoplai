@@ -19,6 +19,11 @@ import type {
   ChannelOwnerRequest,
   ChannelOwnerResolver,
   ChannelSurface,
+  ChannelVerifier,
+  ChannelHistoryReader,
+  ChannelHistoryRequest,
+  ChannelHistoryResult,
+  ChannelVerification,
   UserNotifier,
   AgentConfig,
   ExtensionAgentTool,
@@ -75,6 +80,7 @@ import { resolveContainerGatewayUrl } from "../sdk/container/input-builder.js";
 import { registerContainerToken, removeContainerToken } from "../sdk/container/tokens.js";
 import { runScript, ScriptExecutionError } from "@yoplai/shared/node/script";
 import { runSandboxedScript } from "./sandbox-script.js";
+import { RoomStore } from "../rooms/store.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object") return false;
@@ -106,19 +112,26 @@ export function bindExtensionContext(context: ExtensionContext, extension: Pick<
 }
 
 export type GatewayExtensionContext = ExtensionContext & {
+  roomStore: RoomStore;
   connectChannelInput: (submit: (input: ChannelInput) => Promise<ChannelAdmission>) => void;
   connectChannelCommand: (submit: (input: ChannelCommand) => Promise<ChannelCommandResult>) => void;
   connectWebhookInput: (submit: (input: WebhookInput) => Promise<WebhookAdmission>) => void;
   connectJobTick: (run: (input: JobTickInput) => Promise<JobTickResult>) => void;
+  readChannelHistory: (input: ChannelHistoryRequest) => Promise<ChannelHistoryResult | undefined>;
+  verifyChannel: (input: ChannelVerification) => Promise<boolean>;
   resolveChannelOwner: (surface: ChannelSurface, input: ChannelOwnerRequest) => ReturnType<ChannelOwnerResolver>;
 };
 
 export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayExtensionContext {
+  // Load bindings even when a channel event arrives before the Durable host starts.
+  const roomStore = new RoomStore(CONFIG_DIR);
   // Host-owned delivery sink registry. Extensions register in `start` and drop
   // their entry in `stop` via the returned unregister, so a restart re-registers
   // cleanly instead of leaving a stale sink behind.
   const deliverySinks = new Map<string, { sink: DeliverySink }>();
   const ownerResolvers = new Map<ChannelSurface, ChannelOwnerResolver>();
+  const historyReaders = new Map<ChannelSurface, ChannelHistoryReader>();
+  const channelVerifiers = new Map<ChannelSurface, ChannelVerifier>();
   let submitChannelInput: ((input: ChannelInput) => Promise<ChannelAdmission>) | undefined;
   let submitChannelCommand: ((input: ChannelCommand) => Promise<ChannelCommandResult>) | undefined;
   let submitWebhookInput: ((input: WebhookInput) => Promise<WebhookAdmission>) | undefined;
@@ -129,9 +142,16 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
   const getCredentialStore = () => credentialStore ??= new CredentialStore();
 
   return {
+    roomStore,
+    isChannelBound: (address) => !!roomStore.channelBinding(address),
     connectChannelInput(submit) { submitChannelInput = submit; },
     async submitChannelInput(input) {
-      return submitChannelInput ? submitChannelInput(input) : { status: "not_durable" };
+      if (submitChannelInput) return submitChannelInput(input);
+      const { ingress } = input.route;
+      const bound = input.owner === undefined && roomStore.channelBinding({
+        surface: ingress.surface, workspace: ingress.surface === "slack" ? ingress.team : ingress.server, channelId: ingress.channel,
+      });
+      return { status: bound ? "ignored" : "not_durable" };
     },
     connectChannelCommand(submit) { submitChannelCommand = submit; },
     async submitChannelCommand(input) {
@@ -150,6 +170,40 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       return () => {
         if (ownerResolvers.get(surface) === resolver) ownerResolvers.delete(surface);
       };
+    },
+    registerChannelVerifier(surface, verifier) {
+      channelVerifiers.set(surface, verifier);
+      return () => {
+        if (channelVerifiers.get(surface) === verifier) channelVerifiers.delete(surface);
+      };
+    },
+    registerChannelHistoryReader(surface, reader) {
+      historyReaders.set(surface, reader);
+      return () => {
+        if (historyReaders.get(surface) === reader) historyReaders.delete(surface);
+      };
+    },
+    async readChannelHistory(input) {
+      const reader = historyReaders.get(input.ingress.surface);
+      if (!reader) return;
+      let timer: ReturnType<typeof setTimeout> | number | undefined;
+      try {
+        return await Promise.race([
+          reader(input),
+          new Promise<undefined>((resolve) => { timer = setTimeout(resolve, 10_000); }),
+        ]);
+      } catch {
+        return undefined;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async verifyChannel(input) {
+      try {
+        return await channelVerifiers.get(input.surface)?.(input) === true;
+      } catch {
+        return false;
+      }
     },
     resolveChannelOwner: (surface, input) => ownerResolvers.get(surface)?.(input),
     supportsFrameViews: true,

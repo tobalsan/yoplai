@@ -50,6 +50,7 @@ export type InboundPost = {
   /** O, P, D or G. */
   channelType: string;
   channelDisplayName?: string;
+  externallyShared?: boolean;
   /** `sender_name` from the event, e.g. "@alice". */
   senderName?: string;
   /** User IDs Mattermost resolved as mentioned in the post. */

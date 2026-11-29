@@ -28,3 +28,13 @@ it("builds ordered attributed input from a delivery window and a public handoff 
     { id: "r_4", role: "user", timestamp: 104, author: { name: "Thread digest" }, text: "Order new stakes" },
   ]);
 });
+
+it("attributes each channel mention to its platform", () => {
+  const rows = [
+    event(1, "Morgan", "Use the north bed", { surface: "slack", mentions: ["pilot"] }),
+    event(2, "Jules", "Water the pears", { surface: "mattermost", mentions: ["pilot"] }),
+  ];
+  expect(roomInput(rows, "pilot")?.content).toBe(
+    "[from Morgan via slack]\nUse the north bed\n\n[from Jules via mattermost]\nWater the pears",
+  );
+});

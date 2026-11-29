@@ -209,10 +209,11 @@ export function createMattermostDeliverySink(
     if (durable) {
       const { ingress, feedUrl } = durable;
       const bot = getMattermostIngressBot(agent.id, ingress);
-      if (!bot || ingress.channel !== destination.channel) throw new Error("Mattermost DM bot unavailable.");
+      if (!bot || ingress.channel !== destination.channel) throw new Error("Mattermost delivery bot unavailable.");
+      const root = ingress.replyUnder ?? ingress.thread;
       const post = await bot.rest.createPost({
         channel_id: ingress.channel,
-        ...(ingress.thread && { root_id: ingress.thread }),
+        ...(root && { root_id: root }),
         message: limitChannelReply(text, MATTERMOST_MAX, feedUrl ? `[Read in web chat](${feedUrl})` : undefined),
       }, AbortSignal.timeout(10_000), { singleAttempt: true });
       return { receipt: post.id };

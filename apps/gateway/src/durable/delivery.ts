@@ -1,19 +1,41 @@
-import type { ChannelActor, ChannelRoute } from "@yoplai/shared";
+import type { ChannelActor, ChannelIngress, ChannelRoute, ChannelAddress } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
-import { durableModeFor } from "../durable-mode/resolve.js";
+import type { RoomStore } from "../rooms/store.js";
+import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";
+
+export type DeliveryRoute = { actor: ChannelActor; route: ChannelRoute } & (
+  | { owner: string; room?: never }
+  | { owner?: never; room: { id: string; bindingId: string; generation: number } }
+);
+export type RoomDeliveryRoute = Extract<DeliveryRoute, { room: object }>;
+
+export function channelAddress(ingress: ChannelIngress): ChannelAddress {
+  return { surface: ingress.surface, workspace: ingress.surface === "slack" ? ingress.team : ingress.server, channelId: ingress.channel };
+}
+
+export function matchesChannel(actor: ChannelActor, route: ChannelRoute) {
+  const { ingress, destination } = route;
+  return route.sink === ingress.surface && destination.channel === ingress.channel && !!ingress.channel &&
+    destination.user === undefined &&
+    (ingress.surface === "slack" ? actor.surface === "slack" && ingress.team === actor.team
+      : actor.surface === "mattermost" && ingress.server === actor.server);
+}
+
+export function mayDeliverToRoom(agentId: string, room: RoomDeliveryRoute["room"], ingress: ChannelIngress, rooms?: RoomStore) {
+  const binding = rooms?.channelBinding(channelAddress(ingress));
+  return binding?.id === room.bindingId && binding.roomId === room.id &&
+    rooms?.membership(room.id, agentId)?.generation === room.generation && durableAgentEligible(getAgent(agentId));
+}
 
 export async function mayUseChannel(
   agentId: string, owner: string, actor: ChannelActor, route: ChannelRoute, channels: GatewayExtensionContext,
   verifyDestination = false,
 ) {
-  const { ingress, destination } = route;
-  if (route.sink !== ingress.surface || destination.channel !== ingress.channel || !ingress.channel ||
-      actor.surface !== ingress.surface || destination.user !== undefined) return false;
-  if (ingress.surface === "slack" ? actor.surface !== "slack" || ingress.team !== actor.team
-    : actor.surface !== "mattermost" || ingress.server !== actor.server) return false;
+  const { ingress } = route;
+  if (!matchesChannel(actor, route)) return false;
   if (await channels.resolveChannelOwner(ingress.surface, { agentId, ingress, actor, verifyDestination }) !== owner) return false;
   if (!await durableModeFor(owner === "local" ? undefined : owner, getAgent(agentId))) return false;
   try {

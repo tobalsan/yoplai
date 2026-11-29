@@ -1,5 +1,5 @@
 import { defineDoc, defineEntry, type ConversationId, type EntryId, type SubmissionId } from "@earendil-works/pi-durable";
-import type { ChannelActor, ChannelRoute, FileAttachment, RunFailureKind } from "@yoplai/shared";
+import type { ChannelActor, ChannelMessage, ChannelRoute, FileAttachment, RunFailureKind } from "@yoplai/shared";
 import type { WebSender } from "./contract.js";
 
 type WebInput = {
@@ -13,7 +13,7 @@ type WebInput = {
 type ChannelEntry = Pick<WebInput, "timestamp" | "text" | "attachments"> & {
   surface: ChannelActor["surface"];
   actor: ChannelActor;
-  owner: string;
+  owner?: string;
   route: ChannelRoute;
 };
 
@@ -35,7 +35,7 @@ export const MainMap = defineDoc<MainIdentityMap>({
 });
 
 export const InputEntry = defineEntry<WebInput | ChannelEntry>("yoplai.web-input");
-export const RoomInput = defineEntry<{ roomId: string; firstSeq: number; lastSeq: number; eventIds: string[]; mentioned?: boolean; anchor?: string }>("yoplai.room-input");
+export const RoomInput = defineEntry<{ roomId: string; firstSeq: number; lastSeq: number; eventIds: string[]; publicText?: string; mentioned?: boolean; anchor?: string }>("yoplai.room-input");
 export const ChildSeedEntry = defineEntry("yoplai.child-seed");
 export const ChildInputEntry = defineEntry<{
   timestamp: number;
@@ -85,6 +85,8 @@ export type ThreadRecord = {
   owner: string;
   createdAt: number;
   surfaceKey?: string;
+  roomId?: string;
+  membershipGeneration?: number;
   lastActivityAt?: number;
   title?: string;
   dashboardId?: string;
@@ -96,7 +98,7 @@ export type ThreadRecord = {
   digestedGeneration?: number;
 };
 
-export const ThreadMap = defineDoc<{ threads: Record<string, ThreadRecord> }>({
+export const ThreadMap = defineDoc<{ threads: Record<string, ThreadRecord>; channelCursors?: Record<string, ChannelMessage> }>({
   kind: "yoplai.threads",
   version: 1,
   scope: "session",
