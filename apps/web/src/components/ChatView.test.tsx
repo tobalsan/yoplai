@@ -3162,6 +3162,51 @@ describe("ChatView abort handling", () => {
     return { container, post, composer: getByRole(container, "textbox") as HTMLTextAreaElement };
   }
 
+  it("saves the visible local thread and Main as the user switches tabs", async () => {
+    await seedDurableMode(true);
+    fetchAgentMock.mockImplementation(async (id: string) => ({ id, name: "Orchard", durable: true }));
+    routeState.thread = "glaze";
+    navigateMock.mockImplementation((path: string) => {
+      routeState.thread = new URL(path, "http://localhost").searchParams.get("thread") ?? undefined;
+      setRouteVersion((version) => version + 1);
+    });
+    const focus: unknown[] = [];
+    let finishFirstSave!: () => void;
+    const firstSave = new Promise<void>((resolve) => { finishFirstSave = resolve; });
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/threads")) return Response.json([
+        { id: "glaze", title: "Glaze", closed: false, generation: 1, lastActivityAt: 2 },
+      ]);
+      if (url === "/api/me/agent-focus" && init?.method === "PUT") {
+        focus.push(JSON.parse(String(init.body)));
+        if (focus.length === 1) await firstSave;
+        return Response.json({ ok: true });
+      }
+      return Response.json(feedWindow([]));
+    });
+    const { container } = renderView();
+    await waitFor(() => expect(getByRole(container, "tab", { name: "Glaze" }).getAttribute("aria-selected")).toBe("true"));
+    expect(focus).toEqual([]);
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(focus).toEqual([{ agentId: "agent-1", thread: "glaze" }]));
+
+    getByRole(container, "tab", { name: "Main" }).click();
+    await waitFor(() => expect(getByRole(container, "tab", { name: "Main" }).getAttribute("aria-selected")).toBe("true"));
+    expect(focus).toEqual([{ agentId: "agent-1", thread: "glaze" }]);
+    finishFirstSave();
+    await waitFor(() => expect(focus).toEqual([{ agentId: "agent-1", thread: "glaze" }, { agentId: "agent-1", thread: null }]));
+
+    setImpersonationStatus({ active: true, admin: { id: "admin" }, target: { id: "viewer", name: "Viewer", email: null } });
+    getByRole(container, "tab", { name: "Glaze" }).click();
+    await waitFor(() => expect(getByRole(container, "tab", { name: "Glaze" }).getAttribute("aria-selected")).toBe("true"));
+    expect(focus).toHaveLength(2);
+    visibility.mockRestore();
+  });
+
   it("clears an offline notice only when the reopened thread can read its feed", async () => {
     const recovered = { id: "m_2", role: "assistant" as const, text: "The firing is complete.", timestamp: 2, toolCallCount: 0 };
     const read = vi.fn<() => Response | Promise<Response>>(() => Response.json(feedWindow([])));

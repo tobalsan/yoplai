@@ -1647,16 +1647,32 @@ export class DurableHost {
     };
   }
 
-  async activity(owner: string) {
+  private async conversationActivity(owner: string) {
     if (!await this.mayReadFeed(owner, owner)) return;
     const main = await this.mainFor(owner);
-    const threads = Object.values(await this.threadsFor(owner)).filter((thread) => !thread.closed);
+    const threads = Object.entries(await this.threadsFor(owner)).filter(([, thread]) => !thread.closed);
     const [mainActivity, threadActivities] = await Promise.all([
       this.feed.activity(main),
-      Promise.all(threads.map(async (thread) => ({
-        thread, activity: await this.feed.activity(await this.threadConversation(thread), thread.forkedAt),
+      Promise.all(threads.map(async ([id, thread]) => ({
+        id, thread, activity: await this.feed.activity(await this.threadConversation(thread), thread.forkedAt),
       }))),
     ]);
+    return { mainActivity, threadActivities };
+  }
+
+  async conversationReplies(owner: string) {
+    const activity = await this.conversationActivity(owner);
+    if (!activity) return;
+    return {
+      main: activity.mainActivity.lastResponseAt,
+      threads: Object.fromEntries(activity.threadActivities.map(({ id, activity }) => [id, activity.lastResponseAt])),
+    };
+  }
+
+  async activity(owner: string) {
+    const conversations = await this.conversationActivity(owner);
+    if (!conversations) return;
+    const { mainActivity, threadActivities } = conversations;
     let workingThread: string | undefined;
     let workingAt = -Infinity;
     let lastResponseAt = mainActivity.lastResponseAt;

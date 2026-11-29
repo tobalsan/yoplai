@@ -89,6 +89,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Switching local agents in continuous sessions opens the newest unread reply or restores your last focused tab across devices (ALG-849).
+
 - **⚠ BREAKING**: Durable sends over `POST /api/agents/:id/messages` (a thread send, or a Main send with `clientSendId`) now return `202` with `{ "status": "accepted", "submissionId" }` as soon as the message is admitted, instead of waiting for the turn and returning `payloads` and `meta`. Read the reply and any failure from the feed. Relayed agent routes on a linked gateway now return `504 remote_timeout` (with `Retry-After: 5`) when the remote sends no response headers within 30 seconds; `502 gateway_offline` now means only a connection failure. Non-Durable sends are unchanged (ALG-847).
 
 - Continuous-session sidebar avatars are larger, and linked agents show a cloud badge with their gateway name available on hover and to screen readers.

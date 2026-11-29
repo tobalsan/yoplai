@@ -29,3 +29,7 @@ export function agentReadState(dataDir: string, userId?: string, mark?: z.infer<
     return state;
   });
 }
+
+export function agentSeenAt(read: z.infer<typeof stateSchema>, agentId: string) {
+  return Math.max(Object.hasOwn(read.seenAt, agentId) ? read.seenAt[agentId] : 0, read.baselineAt);
+}
