@@ -4,9 +4,16 @@ import { completeSimple as defaultCompleteSimple } from "@earendil-works/pi-ai/c
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { AgentConfig, GatewayConfig, RequiredModelConfig } from "@yoplai/shared";
 import { getAgent, loadConfig, CONFIG_DIR } from "../config/index.js";
+import { isExternalSource, type ExternalSource } from "../desktop/external-sources.js";
+import { createModelAuth } from "../desktop/model-auth.js";
+import { durableExtensionEnv } from "../durable/env.js";
 import { logWarn } from "../logging.js";
 
 type CompletionModel = Model<Api>;
+type MaintenanceModel = RequiredModelConfig & {
+  source?: ExternalSource;
+  mode?: "oauth" | "api_key";
+};
 
 export type MaintenanceCompletionParams = {
   agentId: string;
@@ -34,7 +41,7 @@ export type MaintenanceOutcome = {
 type MaintenanceCompletionDeps = {
   getConfig?: () => GatewayConfig;
   getAgent?: (agentId: string) => AgentConfig | undefined;
-  createRuntime?: (signal?: AbortSignal) => Promise<ModelRuntime>;
+  createRuntime?: (signal: AbortSignal, selected: MaintenanceModel) => Promise<ModelRuntime>;
   completeSimple?: typeof defaultCompleteSimple;
   warn?: (message: string, fields?: Record<string, unknown>) => void;
   onUsage?: (usage: Awaited<ReturnType<typeof defaultCompleteSimple>>["usage"]) => void;
@@ -66,7 +73,18 @@ function warnOnce(
   (deps.warn ?? testDeps.warn ?? logWarn)(message, fields);
 }
 
-function createModelRuntime(signal?: AbortSignal): Promise<ModelRuntime> {
+async function createModelRuntime(signal: AbortSignal, selected: MaintenanceModel): Promise<ModelRuntime> {
+  if (selected.source) {
+    const { runtime } = await createModelAuth({
+      primaryProvider: selected.provider,
+      primaryModel: selected.model,
+      primarySource: selected.source,
+      mode: selected.mode,
+      allowExternal: true,
+      refreshOnCreate: false,
+    });
+    return runtime;
+  }
   return ModelRuntime.create({
     authPath: path.join(CONFIG_DIR, "auth.json"),
     modelsPath: path.join(CONFIG_DIR, "models.json"),
@@ -77,10 +95,15 @@ function createModelRuntime(signal?: AbortSignal): Promise<ModelRuntime> {
 function modelFor(
   config: GatewayConfig,
   agent: AgentConfig | undefined
-): RequiredModelConfig | null {
+): MaintenanceModel | null {
   if (config.maintenance) return config.maintenance;
   if (!agent?.model.provider) return null;
-  return { provider: agent.model.provider, model: agent.model.model };
+  const { provider, model, source } = agent.model;
+  const mode = agent.auth?.mode;
+  return {
+    provider, model,
+    ...(source && isExternalSource(source) && { source, mode: mode === "proxy" ? undefined : mode }),
+  };
 }
 
 /** Opencode rejects requests that carry no session id (400 MissingSessionID). */
@@ -109,9 +132,7 @@ function responseText(response: Awaited<ReturnType<typeof defaultCompleteSimple>
 }
 
 /**
- * Run one small gateway-owned completion. Authentication deliberately stays in
- * ModelRuntime so stored OAuth, stored keys, and host environment keys follow
- * the same provider-owned resolution path as normal Pi runtime use.
+ * Run one small completion with gateway auth or the agent's pinned external login.
  */
 export async function completeMaintenance(
   params: MaintenanceCompletionParams,
@@ -147,7 +168,8 @@ export async function completeMaintenance(
       }
       phase = "create-runtime";
       const runtime = await (activeDeps.createRuntime ?? createModelRuntime)(
-        controller.signal
+        controller.signal,
+        selected,
       );
       phase = "complete";
       const model = runtime.getModel(selected.provider, selected.model) as
@@ -174,6 +196,7 @@ export async function completeMaintenance(
           timeoutMs: params.timeoutMs,
           signal: controller.signal,
           headers: sessionHeaders(model, params.sessionId),
+          ...(selected.source && agent && { env: durableExtensionEnv(agent, config) }),
         }
       );
       activeDeps.onUsage?.(response.usage);
