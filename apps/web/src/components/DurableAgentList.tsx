@@ -470,6 +470,11 @@ export function DurableAgentList(props: {
         <For each={displayedIds()}>{(id) => {
           const agent = () => agentsById().get(id);
           const name = () => agent()?.name ?? id;
+          const gateway = () => agent()?.gateway;
+          const gatewayTitle = () => {
+            const host = gateway();
+            return host ? `Runs on ${host} (linked gateway)` : undefined;
+          };
           const index = () => displayedIds().indexOf(id);
           const entry = () => agentActivity(id);
           const timestamp = () => entry()?.lastMessageAt ?? entry()?.lastResponseAt ?? 0;
@@ -529,9 +534,15 @@ export function DurableAgentList(props: {
                   move(id, index() + (event.key === "ArrowUp" ? -1 : 1));
                 }}
               >
-                <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
+                <span class="durable-agent-avatar" title={gatewayTitle()}>
+                  <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
+                  <Show when={gateway()}>
+                    <span class="durable-agent-remote" aria-hidden="true"><i class="fa-solid fa-cloud" /></span>
+                  </Show>
+                </span>
                 <span class="durable-agent-copy">
-                  <span class="durable-agent-name">{name()}</span>
+                  <span class="durable-agent-name" title={gatewayTitle()}>{name()}</span>
+                  <Show when={gateway()}>{(host) => <span class="durable-agent-sr-only">, on {host()}</span>}</Show>
                   <span class="durable-agent-description">
                     {subtitle().text}
                     <Show when={subtitle().where}>{(where) => <span class="durable-agent-where">{where()}</span>}</Show>
