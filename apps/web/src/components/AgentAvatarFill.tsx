@@ -6,12 +6,12 @@ import { defaultAvatarUrl } from "../lib/default-avatar";
  * and the default image of the agent when the avatar is empty.
  * `agentId` is the full wire agent ID, also for a remote agent.
  */
-export function AgentAvatarFill(props: { avatar?: string | null; agentId: string }) {
+export function AgentAvatarFill(props: { avatar?: string | null; agentId: string; draggable?: boolean }) {
   return (
-    <Show when={props.avatar} fallback={<img src={defaultAvatarUrl(props.agentId)} alt="" />}>
+    <Show when={props.avatar} fallback={<img src={defaultAvatarUrl(props.agentId)} alt="" draggable={props.draggable} />}>
       {(avatar) => (
         <Show when={avatar().startsWith("/") || /^https?:\/\//i.test(avatar())} fallback={avatar()}>
-          <img src={avatar()} alt="" />
+          <img src={avatar()} alt="" draggable={props.draggable} />
         </Show>
       )}
     </Show>

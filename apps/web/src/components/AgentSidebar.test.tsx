@@ -103,6 +103,80 @@ async function openSidebarMenu(container: HTMLElement, label = "Session menu") {
   await vi.advanceTimersByTimeAsync(1);
 }
 
+function layOutAgentRows(links: HTMLElement[]) {
+  const rows = links.map((link) => link.parentElement!);
+  const list = rows[0].parentElement!;
+  list.getBoundingClientRect = () => new DOMRect(0, 0, 240, 240);
+  Object.defineProperty(list, "clientHeight", { value: 240 });
+  for (const row of rows) {
+    Object.defineProperties(row, {
+      offsetTop: { get: () => Array.from(list.children).indexOf(row) * 58 },
+      offsetHeight: { value: 48 },
+    });
+    row.getBoundingClientRect = () => new DOMRect(0, row.offsetTop - list.scrollTop, 240, 48);
+    row.setPointerCapture = () => {};
+    row.releasePointerCapture = () => {};
+  }
+}
+
+function agentPointer(target: HTMLElement, type: string, clientY: number) {
+  fireEvent(target, Object.assign(new MouseEvent(type, { bubbles: true, button: 0, clientY }), {
+    pointerId: 1,
+    pointerType: "mouse",
+    isPrimary: true,
+  }));
+}
+
+async function mountDurableOrder(put = (ids: string[]): Response | Promise<Response> => Response.json({ agentIds: ids })) {
+  const returnTo = window.location.href;
+  window.history.replaceState(null, "", "/agents");
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  actualRouter = true;
+  setCapabilitiesForTests({ multiUser: true, user: { id: crypto.randomUUID() } });
+  fetchAgentsMock.mockResolvedValue([
+    { id: "cedar", name: "Cedar" },
+    { id: "alpha", name: "Alpha" },
+    { id: "birch", name: "Birch" },
+  ]);
+  const writes: string[][] = [];
+  let storedOrder = ["alpha", "birch", "cedar"];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
+    if (url.endsWith("/me/sidebar-order")) {
+      if (init?.method === "PUT") {
+        const { agentIds } = JSON.parse(String(init.body));
+        writes.push(agentIds);
+        const response = await put(agentIds);
+        if (response.ok) storedOrder = agentIds;
+        return response;
+      }
+      return Response.json({ agentIds: storedOrder });
+    }
+    return Response.json({ items: [] });
+  });
+  const container = document.body.appendChild(document.createElement("div"));
+  const mount = () => render(() => <Router><Route path="*" component={() => <AgentSidebar collapsed={() => false} />} /></Router>, container);
+  let dispose = mount();
+  const reload = () => { dispose(); dispose = mount(); };
+  const sidebar = () => within(getByRole(container, "region", { name: "Your agents" }));
+  const link = (name: string) => sidebar().getByRole("link", { name });
+  const order = () => sidebar().getAllByRole("link").map((row) => row.getAttribute("href"));
+  const close = () => {
+    dispose();
+    container.remove();
+    window.history.replaceState(null, "", returnTo);
+  };
+  try {
+    await vi.waitFor(() => expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]));
+    layOutAgentRows(sidebar().getAllByRole("link"));
+    return { close, link, order, reload, sidebar, writes };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
 describe("AgentSidebar", () => {
   it("reorders local and linked agents together and closes gaps when a link is down", async () => {
     setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-order-dummy" } });
@@ -125,7 +199,9 @@ describe("AgentSidebar", () => {
         if (init?.method === "PUT") {
           const { agentIds } = JSON.parse(String(init.body));
           writes.push(agentIds);
-          storedOrder = agentIds;
+          storedOrder = agentIds.includes("birch@remote")
+            ? agentIds
+            : ["cedar@local", "birch@remote", "pine", "maple"];
         }
         return Response.json({ agentIds: storedOrder });
       }
@@ -140,13 +216,11 @@ describe("AgentSidebar", () => {
       expect(queryByRole(container, "region", { name: "Recent" })).toBeNull();
       expect(list().getByRole("link", { name: /cedar/i }).textContent).toContain("Planning");
 
-      const birchGrip = list().getByRole("button", { name: "Drag Birch to reorder" });
-      const cedar = list().getByRole("link", { name: /cedar/i });
-      await vi.waitFor(() => expect(birchGrip.getAttribute("draggable")).toBe("true"));
-      const transfer = { setData() {}, effectAllowed: "", dropEffect: "" };
-      fireEvent.dragStart(birchGrip, { dataTransfer: transfer });
-      fireEvent.dragOver(cedar, { dataTransfer: transfer, clientY: -1 });
-      fireEvent.drop(cedar, { dataTransfer: transfer, clientY: -1 });
+      const birch = list().getByRole("link", { name: /birch/i });
+      layOutAgentRows(list().getAllByRole("link"));
+      agentPointer(birch, "pointerdown", 198);
+      agentPointer(birch, "pointermove", 74);
+      agentPointer(birch, "pointerup", 74);
       await vi.waitFor(() => expect(writes[0]).toEqual(["pine", "birch@remote", "cedar@local", "maple"]));
       expect(order()).toEqual(["/chat/pine", "/chat/birch%40remote", "/chat/cedar%40local", "/chat/maple"]);
 
@@ -155,20 +229,28 @@ describe("AgentSidebar", () => {
       await vi.waitFor(() => expect(getByRole(document.body, "button", { name: "Move down" })).toBeTruthy());
       getByRole(document.body, "button", { name: "Move down" }).click();
       await vi.waitFor(() => expect(writes[1]).toEqual(["pine", "cedar@local", "birch@remote", "maple"]));
+      await vi.waitFor(() => list().getByRole("list", { busy: false }));
 
-      const birch = list().getByRole("link", { name: /birch/i });
       expect(birch.textContent).toContain("Dock Coordinator");
       expect(birch.textContent).not.toContain("Plans dock arrivals.");
-      await vi.waitFor(() => expect(birchGrip.getAttribute("draggable")).toBe("true"));
       fireEvent.keyDown(birch, { key: "ArrowUp", altKey: true });
       await vi.waitFor(() => expect(writes[2]).toEqual(["pine", "birch@remote", "cedar@local", "maple"]));
+      expect(list().getByRole("status").textContent).toBe("Birch moved to position 2 of 4.");
+      expect(document.activeElement).toBe(birch);
+      await vi.waitFor(() => list().getByRole("list", { busy: false }));
 
       fetchAgentsMock.mockResolvedValue(localAgents);
       fireEvent.focus(window);
       await vi.waitFor(() => expect(order()).toEqual(["/chat/pine", "/chat/cedar%40local", "/chat/maple"]));
 
-      storedOrder = ["pine", "cedar@local", "maple", "birch@remote"];
+      fireEvent.keyDown(list().getByRole("link", { name: /pine/i }), { key: "ArrowDown", altKey: true });
+      await vi.waitFor(() => expect(writes[3]).toEqual(["cedar@local", "pine", "maple"]));
+      await vi.waitFor(() => list().getByRole("list", { busy: false }));
       fetchAgentsMock.mockResolvedValue(allAgents);
+      window.dispatchEvent(new Event("chat-projects-changed"));
+      await vi.waitFor(() => expect(order()).toEqual(["/chat/cedar%40local", "/chat/birch%40remote", "/chat/pine", "/chat/maple"]));
+
+      storedOrder = ["pine", "cedar@local", "maple", "birch@remote"];
       fireEvent.focus(window);
       await vi.waitFor(() => expect(order()).toEqual(["/chat/pine", "/chat/cedar%40local", "/chat/maple", "/chat/birch%40remote"]));
     } finally {
@@ -176,6 +258,146 @@ describe("AgentSidebar", () => {
       container.remove();
       resetCapabilitiesForTests();
       fetch.mockRestore();
+    }
+  });
+
+  it("opens the chat on a click and stays in it when another row is dragged", async () => {
+    const { close, link, sidebar, writes } = await mountDurableOrder();
+    try {
+      const cedar = link("Cedar");
+      agentPointer(cedar, "pointerdown", 140);
+      agentPointer(cedar, "pointerup", 140);
+      fireEvent.click(cedar, { detail: 1 });
+      await vi.waitFor(() => expect(window.location.pathname).toBe("/chat/cedar"));
+      expect(writes).toEqual([]);
+
+      const birch = link("Birch");
+      agentPointer(birch, "pointerdown", 82);
+      agentPointer(birch, "pointermove", 16);
+      agentPointer(birch, "pointerup", 16);
+      fireEvent.click(birch, { detail: 1 });
+      await vi.waitFor(() => sidebar().getByRole("list", { busy: false }));
+      expect(window.location.pathname).toBe("/chat/cedar");
+      expect(writes).toEqual([["birch", "alpha", "cedar"]]);
+    } finally {
+      close();
+    }
+  });
+
+  it("cancels a held reorder on Escape without saving or opening a chat", async () => {
+    const { close, link, order, writes } = await mountDurableOrder();
+    try {
+      const birch = link("Birch");
+      agentPointer(birch, "pointerdown", 82);
+      agentPointer(birch, "pointermove", 16);
+      fireEvent.keyDown(birch, { key: "Escape" });
+      agentPointer(birch, "pointerup", 16);
+      fireEvent.click(birch, { detail: 1 });
+      expect(writes).toEqual([]);
+      expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]);
+      expect(window.location.pathname).toBe("/agents");
+    } finally {
+      close();
+    }
+  });
+
+  it("shows a second move immediately and saves it after the first one finishes", async () => {
+    const first = Promise.withResolvers<Response>();
+    const second = Promise.withResolvers<Response>();
+    const { close, link, order, reload, sidebar, writes } = await mountDurableOrder((ids) =>
+      ids[1] === "alpha" ? first.promise : second.promise);
+    try {
+      fireEvent.keyDown(link("Birch"), { key: "ArrowUp", altKey: true });
+      expect(order()).toEqual(["/chat/birch", "/chat/alpha", "/chat/cedar"]);
+      fireEvent.keyDown(link("Cedar"), { key: "ArrowUp", altKey: true });
+      expect(order()).toEqual(["/chat/birch", "/chat/cedar", "/chat/alpha"]);
+      expect(writes).toEqual([["birch", "alpha", "cedar"]]);
+      expect(sidebar().getByRole("list", { busy: true })).toBeTruthy();
+
+      first.resolve(Response.json({ agentIds: ["birch", "alpha", "cedar"] }));
+      await vi.waitFor(() => expect(writes[1]).toEqual(["birch", "cedar", "alpha"]));
+      expect(order()).toEqual(["/chat/birch", "/chat/cedar", "/chat/alpha"]);
+      second.resolve(Response.json({ agentIds: ["birch", "cedar", "alpha"] }));
+      await vi.waitFor(() => sidebar().getByRole("list", { busy: false }));
+
+      reload();
+      await vi.waitFor(() => expect(order()).toEqual(["/chat/birch", "/chat/cedar", "/chat/alpha"]));
+    } finally {
+      close();
+    }
+  });
+
+  it("keeps the latest queued order when the sidebar closes and reopens during a save", async () => {
+    const first = Promise.withResolvers<Response>();
+    const { close, link, order, reload, sidebar, writes } = await mountDurableOrder((ids) =>
+      ids[0] === "birch" ? first.promise : Response.json({ agentIds: ids }));
+    try {
+      fireEvent.keyDown(link("Birch"), { key: "ArrowUp", altKey: true });
+      fireEvent.keyDown(link("Cedar"), { key: "ArrowUp", altKey: true });
+      fireEvent.keyDown(link("Birch"), { key: "ArrowDown", altKey: true });
+      expect(order()).toEqual(["/chat/cedar", "/chat/birch", "/chat/alpha"]);
+      expect(writes).toEqual([["birch", "alpha", "cedar"]]);
+
+      reload();
+      await vi.waitFor(() => expect(order()).toEqual(["/chat/cedar", "/chat/birch", "/chat/alpha"]));
+      expect(sidebar().getByRole("list", { busy: true })).toBeTruthy();
+      first.resolve(Response.json({ agentIds: ["birch", "alpha", "cedar"] }));
+      await vi.waitFor(() => sidebar().getByRole("list", { busy: false }));
+      expect(writes).toEqual([["birch", "alpha", "cedar"], ["cedar", "birch", "alpha"]]);
+    } finally {
+      close();
+    }
+  });
+
+  it("rolls back a failed second save to the first confirmed order and clears the alert after a successful retry", async () => {
+    const second = Promise.withResolvers<Response>();
+    const retry = Promise.withResolvers<Response>();
+    const { close, link, order, sidebar, writes } = await mountDurableOrder((ids) => {
+      if (ids[0] === "alpha") return retry.promise;
+      if (ids[1] === "cedar") return second.promise;
+      return Response.json({ agentIds: ids });
+    });
+    try {
+      fireEvent.keyDown(link("Birch"), { key: "ArrowUp", altKey: true });
+      fireEvent.keyDown(link("Cedar"), { key: "ArrowUp", altKey: true });
+      await vi.waitFor(() => expect(writes[1]).toEqual(["birch", "cedar", "alpha"]));
+      second.resolve(new Response(null, { status: 500 }));
+      const message = "Couldn't save the new order. Cedar went back to its place.";
+      await vi.waitFor(() => expect(sidebar().getByRole("alert").textContent).toBe(message));
+      expect(order()).toEqual(["/chat/birch", "/chat/alpha", "/chat/cedar"]);
+      expect(document.activeElement).toBe(link("Cedar"));
+
+      fireEvent.keyDown(link("Birch"), { key: "ArrowDown", altKey: true });
+      expect(sidebar().getByRole("alert").textContent).toBe(message);
+      retry.resolve(Response.json({ agentIds: ["alpha", "birch", "cedar"] }));
+      await vi.waitFor(() => expect(sidebar().queryByRole("alert")).toBeNull());
+      expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]);
+    } finally {
+      close();
+    }
+  });
+
+  it("cancels a held drag and discards a queued move when the in-flight save fails", async () => {
+    const first = Promise.withResolvers<Response>();
+    const { close, link, order, sidebar, writes } = await mountDurableOrder(() => first.promise);
+    try {
+      fireEvent.keyDown(link("Birch"), { key: "ArrowUp", altKey: true });
+      fireEvent.keyDown(link("Cedar"), { key: "ArrowUp", altKey: true });
+      const alpha = link("Alpha");
+      agentPointer(alpha, "pointerdown", 140);
+      agentPointer(alpha, "pointermove", 60);
+
+      first.resolve(new Response(null, { status: 500 }));
+      await vi.waitFor(() => expect(sidebar().getByRole("alert").textContent)
+        .toBe("Couldn't save the new order. Birch went back to its place."));
+      agentPointer(alpha, "pointerup", 60);
+      fireEvent.click(alpha, { detail: 1 });
+
+      expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]);
+      expect(writes).toEqual([["birch", "alpha", "cedar"]]);
+      expect(window.location.pathname).toBe("/agents");
+    } finally {
+      close();
     }
   });
 

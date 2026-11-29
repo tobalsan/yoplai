@@ -167,6 +167,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Drag an entire agent row in the Durable sidebar to see the order change before you drop. Keyboard and menu moves animate into place too.
+
 - Choose Light, Dark, or System from the account menu at the bottom of the sidebar. Single-user mode shows a Local account row with a laptop icon.
 
 - Drag local and linked agents into one sidebar order in Durable mode. Hidden agents return to their saved slots, and each linked gateway shows its agents in the same relative order.
