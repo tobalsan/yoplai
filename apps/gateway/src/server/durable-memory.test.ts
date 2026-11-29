@@ -32,7 +32,7 @@ it("commits and serves keeper topics for an agent signed in through Pi", async (
 
     gateway.script("I will check the lantern.");
     const turn = await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "lantern-pi" });
-    expect(turn.status).toBe(200);
+    expect(turn.status).toBe(202);
     expect(observeTurnKey).toHaveBeenCalledWith(piClaudeKey);
     await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
     expect(onBatch).toHaveBeenCalledWith("committed");
@@ -69,19 +69,19 @@ it("remembers public messages on the first keeper tick and returns topics to the
   const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
   try {
     gateway.script("I will wait for Casey.", "The packing list is ready.");
-    expect((await gateway.send("local", "Wait for Casey's report.", { clientSendId: "report" })).status).toBe(200);
+    expect((await gateway.send("local", "Wait for Casey's report.", { clientSendId: "report" })).status).toBe(202);
     const first: FeedWindow = await (await gateway.request("local", feed)).json();
     const ref = first.items[0]?.id;
     expect(ref).toMatch(/^m_\d+$/);
     complete.mockResolvedValueOnce(JSON.stringify({ topics: [
       { kind: "open", title: "Orchard report", note: "Waiting for Casey.", refs: [ref, "m_900001"] },
     ] }));
-    expect((await gateway.send("local", "Print the packing list.", { clientSendId: "packing" })).status).toBe(200);
+    expect((await gateway.send("local", "Print the packing list.", { clientSendId: "packing" })).status).toBe(202);
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
     expect(complete.mock.calls[0]?.[0].prompt).toContain("The packing list is ready.");
 
     gateway.script({ tool: "topics_get", id: "read-topics" }, "I remember the report.");
-    expect((await gateway.send("local", "What do you remember?", { clientSendId: "memory" })).status).toBe(200);
+    expect((await gateway.send("local", "What do you remember?", { clientSendId: "memory" })).status).toBe(202);
     expect(toolValue(gateway, "read-topics")).toMatchObject({
       topics: [{ kind: "open", title: "Orchard report", note: "Waiting for Casey.", refs: [ref] }],
     });
@@ -94,10 +94,10 @@ it("remembers public messages on the first keeper tick and returns topics to the
         { kind: "digest", title: "Gate", note: "Use the south gate." },
       ] });
     });
-    expect((await gateway.send("local", "Casey picked a date.", { clientSendId: "date" })).status).toBe(200);
+    expect((await gateway.send("local", "Casey picked a date.", { clientSendId: "date" })).status).toBe(202);
     const updated: FeedWindow = await (await gateway.request("local", feed)).json();
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
-    expect((await gateway.send("local", "What changed?", { clientSendId: "changed" })).status).toBe(200);
+    expect((await gateway.send("local", "What changed?", { clientSendId: "changed" })).status).toBe(202);
     expect(toolValue(gateway, "new-topics")).toMatchObject({
       topics: [
         { kind: "decision", title: "Orchard report", note: "Casey confirmed Friday.", refs: [ref, updated.items.at(-1)?.id] },
@@ -120,7 +120,7 @@ it.each([
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
   const complete = vi.spyOn(MaintenanceCompletion, "complete");
   const send = async (text: string, clientSendId: string) => {
-    expect((await gateway.send("local", text, { clientSendId })).status).toBe(200);
+    expect((await gateway.send("local", text, { clientSendId })).status).toBe(202);
   };
   try {
     gateway.script("Shelf noted.", "Clipping noted.");
@@ -205,10 +205,10 @@ it("commits topics from a fenced keeper reply", async () => {
   const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(reply);
   try {
     gateway.script("Seal noted.", "Inspection noted.", { tool: "topics_get", id: "fenced-topics" }, "These are the topics.");
-    expect((await gateway.send("local", "Note the kite seal.", { clientSendId: "kite" })).status).toBe(200);
-    expect((await gateway.send("local", "Note the lantern inspection.", { clientSendId: "lantern" })).status).toBe(200);
+    expect((await gateway.send("local", "Note the kite seal.", { clientSendId: "kite" })).status).toBe(202);
+    expect((await gateway.send("local", "Note the lantern inspection.", { clientSendId: "lantern" })).status).toBe(202);
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
-    expect((await gateway.send("local", "What do you remember?", { clientSendId: "remember" })).status).toBe(200);
+    expect((await gateway.send("local", "What do you remember?", { clientSendId: "remember" })).status).toBe(202);
     expect(toolValue(gateway, "fenced-topics")).toMatchObject({ topics: [
       { title: "Lantern inspection" }, { title: "Mosaic inventory" },
       { title: "Kite seal reference", note: expect.stringContaining("Quillfeather-41") }, { title: "Filing and checks" },
@@ -265,7 +265,7 @@ it("commits a keeper update from one fenced JSON block inside prose", async () =
   try {
     for (let index = 0; index < 5; index++) {
       gateway.script("Noted.");
-      expect((await gateway.send("local", "File clipping " + index, { clientSendId: "clipping-" + index })).status).toBe(200);
+      expect((await gateway.send("local", "File clipping " + index, { clientSendId: "clipping-" + index })).status).toBe(202);
       await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(index + 1));
     }
     expect(onBatch.mock.calls).toEqual([["committed"], ["committed"], ["failed"], ["committed"], ["committed"]]);
@@ -304,9 +304,9 @@ it.each([
   const warn = vi.spyOn(await import("../logging.js"), "logWarn");
   try {
     gateway.script("Noted.", "Filed.");
-    expect((await gateway.send("local", "Note the clipping.", { clientSendId: "note" })).status).toBe(200);
+    expect((await gateway.send("local", "Note the clipping.", { clientSendId: "note" })).status).toBe(202);
     await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
-    expect((await gateway.send("local", "File the clipping.", { clientSendId: "file" })).status).toBe(200);
+    expect((await gateway.send("local", "File the clipping.", { clientSendId: "file" })).status).toBe(202);
     await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
 
     const { messages }: { messages: { role: string; text: string }[] } = JSON.parse(complete.mock.calls[1]![0].prompt);
@@ -343,7 +343,7 @@ it("asks for JSON only and retries a keeper reply that holds no JSON", async () 
   try {
     for (let index = 0; index < 2; index++) {
       gateway.script("Noted.");
-      expect((await gateway.send("local", "File clipping " + index, { clientSendId: "clipping-" + index })).status).toBe(200);
+      expect((await gateway.send("local", "File clipping " + index, { clientSendId: "clipping-" + index })).status).toBe(202);
       await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(index + 1));
     }
     expect(onBatch.mock.calls).toEqual([["failed"], ["committed"]]);
@@ -374,12 +374,12 @@ it("replaces the agent plan during a pending keeper tick and keeps the keeper's 
       { tool: "plan_update", id: "new-plan", args: { goals: ["Ship apples"], nextSteps: ["Book a truck"] } },
       "The shipping plan is set.",
     );
-    expect((await gateway.send("local", "Plan the pear packing.", { clientSendId: "plan-pears" })).status).toBe(200);
+    expect((await gateway.send("local", "Plan the pear packing.", { clientSendId: "plan-pears" })).status).toBe(202);
     expect(toolValue(gateway, "old-plan")).toMatchObject({ plan: { goals: ["Pack pears"], nextSteps: ["Find boxes", "Call Casey"] } });
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
     expect(JSON.parse(complete.mock.calls[0]![0].prompt).plan).toMatchObject({ goals: ["Pack pears"] });
 
-    expect((await gateway.send("local", "Switch to shipping apples.", { clientSendId: "plan-apples" })).status).toBe(200);
+    expect((await gateway.send("local", "Switch to shipping apples.", { clientSendId: "plan-apples" })).status).toBe(202);
     expect(toolValue(gateway, "new-plan")).toMatchObject({ plan: { goals: ["Ship apples"], nextSteps: ["Book a truck"] } });
     expect(complete).toHaveBeenCalledTimes(1);
     release(JSON.stringify({ topics: [], drift: [{ note: "The packing work switched to shipping." }], plan: { goals: ["Overwrite this"] } }));
@@ -394,7 +394,7 @@ it("replaces the agent plan during a pending keeper tick and keeps the keeper's 
     });
 
     gateway.script({ tool: "plan_get", id: "read-plan" }, "I remember the shipping plan.");
-    expect((await gateway.send("local", "What is the plan?", { clientSendId: "read-plan" })).status).toBe(200);
+    expect((await gateway.send("local", "What is the plan?", { clientSendId: "read-plan" })).status).toBe(202);
     expect(toolValue(gateway, "read-plan")).toEqual({
       plan: { goals: ["Ship apples"], nextSteps: ["Book a truck"], updatedAt: expect.any(Number) },
       drift: [{ note: "The packing work switched to shipping.", at: expect.any(Number), refs: [] }],
@@ -418,7 +418,7 @@ it("warns on null, invalid and thrown responses and retries the same public mess
     const prompts = ["Read the orchard list.", "Check the packing list.", "Verify the count.", "Publish the report."];
     for (const [index, message] of prompts.entries()) {
       gateway.script("Report checked.");
-      expect((await gateway.send("local", message, { clientSendId: "failure-" + index })).status).toBe(200);
+      expect((await gateway.send("local", message, { clientSendId: "failure-" + index })).status).toBe(202);
       await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(index + 1));
       if (index < 3) {
         await vi.waitFor(() => expect(warn.mock.calls.filter(([message]) => message === "Durable memory keeper failed")).toHaveLength(index + 1));
@@ -464,7 +464,7 @@ it("logs keeper failure kinds without exposing rejected reply values in console 
   try {
     for (let index = 0; index < 6; index++) {
       gateway.script("Report checked.");
-      expect((await gateway.send("local", "Unlogged orchard transcript " + index, { clientSendId: "reason-" + index })).status).toBe(200);
+      expect((await gateway.send("local", "Unlogged orchard transcript " + index, { clientSendId: "reason-" + index })).status).toBe(202);
       await vi.waitFor(() => expect(failures()).toHaveLength(index + 1));
     }
     const lines = failures();
@@ -508,7 +508,7 @@ it("omits provider error text from both serialized keeper batch warnings", async
   const linesFor = (msg: string) => warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes(JSON.stringify(msg)));
   try {
     gateway.script("Report checked.");
-    expect((await gateway.send("local", "Check the orchard report.", { clientSendId: "provider-error" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the orchard report.", { clientSendId: "provider-error" })).status).toBe(202);
     await vi.waitFor(() => expect(linesFor("Durable memory keeper failed")).toHaveLength(1));
     expect(completeSimple).toHaveBeenCalledTimes(1);
     for (const msg of ["[maintenance] completion failed", "Durable memory keeper failed"]) {
@@ -556,18 +556,18 @@ it("skips a refused keeper batch and commits the next one", async () => {
   const skipped = () => lines().filter((line) => line.includes('"msg":"Durable memory keeper skipped a refused batch"'));
   try {
     gateway.script("Noted.", "Inspection noted.", { tool: "topics_get", id: "after-refusal" }, "These are the topics.");
-    expect((await gateway.send("local", padding, { clientSendId: "padding" })).status).toBe(200);
+    expect((await gateway.send("local", padding, { clientSendId: "padding" })).status).toBe(202);
     await vi.waitFor(() => expect(skipped()).toHaveLength(1));
     expect(JSON.parse(skipped()[0]!)).toMatchObject({
       agentId: "pilot", failureKind: "refusal", skippedMessages: 2, stopReason: "error", elapsedMs: expect.any(Number),
     });
-    expect((await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "lantern" })).status).toBe(200);
+    expect((await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "lantern" })).status).toBe(202);
     await vi.waitFor(() => expect(completeSimple).toHaveBeenCalledTimes(2));
     // The refused batch is not sent again.
     expect(JSON.parse(prompts[1]!).messages).toMatchObject([
       { role: "user", text: "The lantern inspection is pending." }, { role: "assistant", text: "Inspection noted." },
     ]);
-    expect((await gateway.send("local", "What do you remember?", { clientSendId: "remember" })).status).toBe(200);
+    expect((await gateway.send("local", "What do you remember?", { clientSendId: "remember" })).status).toBe(202);
     expect(toolValue(gateway, "after-refusal")).toMatchObject({ topics: [{ kind: "open", title: "Lantern inspection" }] });
     expect(lines().filter((line) => line.includes('"msg":"Durable memory keeper failed"'))).toEqual([]);
     expect(lines().some((line) => line.includes("API integrators") || line.includes("rust petal"))).toBe(false);
@@ -602,7 +602,7 @@ it("catches up in order when maintenance recovers with a limited input budget", 
   try {
     const send = async (id: string, text: string) => {
       gateway.script("Orchard response. " + "Packing crate. ".repeat(260));
-      expect((await gateway.send("local", text, { clientSendId: id })).status).toBe(200);
+      expect((await gateway.send("local", text, { clientSendId: id })).status).toBe(202);
     };
     await send("seed", "Start the orchard log.");
     await vi.waitFor(() => expect(processed).toEqual(["Start the orchard log."]));
@@ -625,7 +625,7 @@ it("catches up in order when maintenance recovers with a limited input budget", 
     const ref = history.items.find(({ text }) => text.startsWith("The pears ship Friday."))?.id;
     expect(ref).toMatch(/^m_\d+$/);
     gateway.script({ tool: "topics_get", id: "after-outage" }, "The pears ship Friday.");
-    expect((await gateway.send("local", "When do the pears ship?", { clientSendId: "remember-shipment" })).status).toBe(200);
+    expect((await gateway.send("local", "When do the pears ship?", { clientSendId: "remember-shipment" })).status).toBe(202);
     expect(toolValue(gateway, "after-outage")).toMatchObject({
       topics: expect.arrayContaining([
         expect.objectContaining({ kind: "decision", title: "Pear delivery", note: "The pears ship Friday.", refs: [ref] }),
@@ -655,13 +655,13 @@ it("keeps Alice's plan and topics out of Bob's tools and post-cut summary", asyn
       "Bob's report is ready.",
     );
 
-    expect((await gateway.send("alice", "Set my plan.", { clientSendId: "alice-plan" })).status).toBe(200);
-    expect((await gateway.send("alice", "Wait for my handoff.", { clientSendId: "alice-handoff" })).status).toBe(200);
+    expect((await gateway.send("alice", "Set my plan.", { clientSendId: "alice-plan" })).status).toBe(202);
+    expect((await gateway.send("alice", "Wait for my handoff.", { clientSendId: "alice-handoff" })).status).toBe(202);
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
-    expect((await gateway.send("bob", "What are my topics and plan?", { clientSendId: "bob-memory" })).status).toBe(200);
+    expect((await gateway.send("bob", "What are my topics and plan?", { clientSendId: "bob-memory" })).status).toBe(202);
     expect(toolValue(gateway, "bob-topics")).toEqual({ topics: [] });
     expect(toolValue(gateway, "bob-plan")).toEqual({ plan: { goals: [], nextSteps: [], updatedAt: null }, drift: [] });
-    expect((await gateway.send("bob", "Now finish my report.", { clientSendId: "bob-cut" })).status).toBe(200);
+    expect((await gateway.send("bob", "Now finish my report.", { clientSendId: "bob-cut" })).status).toBe(202);
     const after = JSON.stringify(gateway.requests.at(-1)?.messages);
     expect(after).toContain("Older requests");
     expect(after).not.toMatch(/Alice orchard handoff|Alice's private courier|Alice private packing plan/);
@@ -670,7 +670,7 @@ it("keeps Alice's plan and topics out of Bob's tools and post-cut summary", asyn
 
     await gateway.restart();
     gateway.script({ tool: "topics_get", id: "alice-topics" }, "Alice's topics were restored.");
-    expect((await gateway.send("alice", "Read my handoff after restart.", { clientSendId: "alice-restore" })).status).toBe(200);
+    expect((await gateway.send("alice", "Read my handoff after restart.", { clientSendId: "alice-restore" })).status).toBe(202);
     expect(toolValue(gateway, "alice-topics")).toMatchObject({
       topics: [{ kind: "open", title: "Alice orchard handoff", note: "Hold for Alice's private courier." }],
     });
@@ -696,7 +696,7 @@ it("waits for five turns at a busy audience and counts grouped public messages",
   try {
     for (let turn = 1; turn <= 4; turn++) {
       gateway.script("Orchard checked.");
-      expect((await gateway.send("local", "Check the orchard " + turn, { clientSendId: "turn-" + turn })).status).toBe(200);
+      expect((await gateway.send("local", "Check the orchard " + turn, { clientSendId: "turn-" + turn })).status).toBe(202);
     }
     expect(complete).not.toHaveBeenCalled();
     gateway.script(
@@ -704,7 +704,7 @@ it("waits for five turns at a busy audience and counts grouped public messages",
       ["One more check.", { tool: "count_crates", id: "count-two" }],
       "The count is confirmed.",
     );
-    expect((await gateway.send("local", "Count the crates.", { clientSendId: "count" })).status).toBe(200);
+    expect((await gateway.send("local", "Count the crates.", { clientSendId: "count" })).status).toBe(202);
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
     expect(JSON.parse(complete.mock.calls[0]![0].prompt)).toMatchObject({
       messages: [
@@ -748,12 +748,12 @@ it("skips a user message followed by private rounds, then catches it on an idle 
       "Private unapproved draft.",
       "Public orchard count.",
     );
-    expect((await gateway.send("local", "Run the private checks.", { clientSendId: "private" })).status).toBe(200);
+    expect((await gateway.send("local", "Run the private checks.", { clientSendId: "private" })).status).toBe(202);
     const before: FeedWindow = await (await gateway.request("local", feed)).json();
     expect(before.items).toMatchObject([{ role: "user", text: "Run the private checks." }]);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(complete).not.toHaveBeenCalled();
-    expect((await gateway.send("local", "Publish the orchard count.", { clientSendId: "public" })).status).toBe(200);
+    expect((await gateway.send("local", "Publish the orchard count.", { clientSendId: "public" })).status).toBe(202);
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
     const { prompt } = complete.mock.calls[0]![0];
     expect(JSON.parse(prompt)).toMatchObject({
@@ -802,8 +802,8 @@ it("serves each account's own memory with public references, plan, and context g
       { tool: "plan_update", args: { goals: ["Store the maple"], nextSteps: [] } }, "The maple is ready.",
       "The rack has two shelves.",
     );
-    expect((await gateway.send("alice", "Reserve the cedar rack.", { clientSendId: "cedar" })).status).toBe(200);
-    expect((await gateway.send("bob", "Check the maple.", { clientSendId: "maple" })).status).toBe(200);
+    expect((await gateway.send("alice", "Reserve the cedar rack.", { clientSendId: "cedar" })).status).toBe(202);
+    expect((await gateway.send("bob", "Check the maple.", { clientSendId: "maple" })).status).toBe(202);
     const source: FeedWindow = await (await gateway.request("alice", feed)).json();
     const ref = source.items[0]!;
     await vi.waitFor(async () => expect(await get("alice")).toMatchObject({
@@ -823,7 +823,7 @@ it("serves each account's own memory with public references, plan, and context g
     const thread = await created.json();
     expect((await gateway.send("alice", "Measure the rack.", {
       clientSendId: "dimensions", sessionId: "thread:" + thread.id,
-    })).status).toBe(200);
+    })).status).toBe(202);
     expect((await post("/api/agents/pilot/threads/" + thread.id + "/close", { generation: thread.generation })).status).toBe(200);
     expect((await get("alice")).topics).toContainEqual(expect.objectContaining({
       id: "th_" + thread.id, kind: "digest", threadId: thread.id, refs: [], updatedAt: null,

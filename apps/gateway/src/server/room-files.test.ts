@@ -161,7 +161,7 @@ it("lists and reads the current room files while keeping Main and other rooms pr
       gateway.script("Private file checked.");
       expect((await gateway.send(user, "Check my attachment.", {
         clientSendId: user + "-main", attachments: [{ path, mimeType, filename }],
-      })).status).toBe(200);
+      })).status).toBe(202);
       expect(JSON.stringify(gateway.requests[main])).toContain(word);
       for (const tool of gateway.offeredTools(main)) expect(tool).not.toMatch(/^room_files?_+/);
     }

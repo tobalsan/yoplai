@@ -89,8 +89,7 @@ function enableDurable(gateway: Gateway, cookie = "") {
 }
 
 function send(gateway: Gateway, message: string, clientSendId: string, cookie = "") {
-  return gateway.request("/api/agents/pilot/messages", post("POST", { message, clientSendId }, cookie))
-    .catch((error: unknown) => error);
+  return gateway.request("/api/agents/pilot/messages", post("POST", { message, clientSendId }, cookie));
 }
 
 it("starts the kept input after restarting during a marked abort", async () => {
@@ -117,7 +116,9 @@ it("starts the kept input after restarting during a marked abort", async () => {
       .catch((error: unknown) => error);
     await vi.waitFor(async () => expect(await fixture.read("abort-ready.txt")).toBe("ready"));
     expect(await original.kill()).toEqual([null, "SIGKILL"]);
-    expect(await Promise.all([sending, kept, stopping])).toEqual([expect.any(Error), expect.any(Error), expect.any(Error)]);
+    expect((await sending).status).toBe(202);
+    expect((await kept).status).toBe(202);
+    expect(await stopping).toBeInstanceOf(Error);
 
     const recovered = await fixture.start("resume");
     await vi.waitFor(async () => {
@@ -149,7 +150,7 @@ it.each([false, true])("resumes a killed model stream before receiving a request
       });
     }, { timeout: 5000 });
     expect(await original.kill()).toEqual([null, "SIGKILL"]);
-    expect(await sending).toBeInstanceOf(Error);
+    expect((await sending).status).toBe(202);
 
     if (!multiUser) {
       const inactive = await fixture.start("settled", "spare");
@@ -191,7 +192,7 @@ it.each([false, true])("recovers a killed tool exactly once and scopes the notic
       expect(await fixture.read("tool-ready.txt")).toBe("ready");
     }, { timeout: 5000 });
     expect(await original.kill()).toEqual([null, "SIGKILL"]);
-    expect(await sending).toBeInstanceOf(Error);
+    expect((await sending).status).toBe(202);
     expect(await fixture.read("tool-executions.txt")).toBe("Recorded seedlings.\n");
 
     const recovered = await fixture.start("resume");
@@ -277,14 +278,14 @@ it("resumes an interrupted thread and retains its dashboard and feed after a kil
     expect(created.status).toBe(201);
     const thread = await created.json() as { id: string };
     const threadFeed = feed + "?thread=" + thread.id;
-    const pending = original.request("/api/agents/pilot/messages", post("POST", {
+    const accepted = await original.request("/api/agents/pilot/messages", post("POST", {
       message: "Account for the orchard.", clientSendId: "thread-crash", sessionId: "thread:" + thread.id,
-    })).catch((error: unknown) => error);
+    }));
+    expect(accepted.status).toBe(202);
     await vi.waitFor(async () => {
       expect((await json<FeedWindow>(await original.request(threadFeed))).live?.text).toContain("An unfinished");
     }, { timeout: 5000 });
     expect(await original.kill()).toEqual([null, "SIGKILL"]);
-    expect(await pending).toBeInstanceOf(Error);
 
     const recovered = await fixture.start("resume");
     await vi.waitFor(async () => {
@@ -318,7 +319,7 @@ it("forks an interrupted round with results for both sibling calls", async () =>
       expect(await fixture.read("tool-ready.txt")).toBe("ready");
     }, { timeout: 5000 });
     await original.kill();
-    expect(await sending).toBeInstanceOf(Error);
+    expect((await sending).status).toBe(202);
 
     const recovered = await fixture.start("resume");
     const answer = await vi.waitFor(async () => {
@@ -335,9 +336,15 @@ it("forks an interrupted round with results for both sibling calls", async () =>
     expect(detail).toMatchObject({
       toolCalls: [{ id: "basil-record", status: "error" }, { id: "mint-record", status: "error" }],
     });
-    await json(await recovered.request("/api/agents/pilot/messages", post("POST", {
+    const accepted = await recovered.request("/api/agents/pilot/messages", post("POST", {
       sessionId: "thread:" + id, message: "Review receipts in the fork.", clientSendId: "review-fork",
-    })));
+    }));
+    expect(accepted.status).toBe(202);
+    await vi.waitFor(async () => {
+      const page = await json<FeedWindow>(await recovered.request(feed + "?thread=" + id));
+      expect(page.live).toBeNull();
+      expect(page.items.at(-1)?.role).toBe("assistant");
+    });
     const capture = (await fixture.read("model-resume.jsonl")).trim().split("\n").at(-1)!;
     const request = JSON.parse(capture) as { role: string; toolCallId?: string }[];
     const results = request.filter(({ role }) => role === "toolResult");

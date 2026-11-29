@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import type { Extension, ExtensionContext, ExtensionReplyReviewer, ModelSource, WsClientMessage, WsSendMessage, WsServerMessage } from "@yoplai/shared";
+import type { Extension, ExtensionContext, ExtensionReplyReviewer, FeedWindow, ModelSource, WsClientMessage, WsSendMessage, WsServerMessage } from "@yoplai/shared";
 import { vi } from "vitest";
 import { z } from "zod";
 import { WebSocket } from "ws";
@@ -239,6 +239,25 @@ export async function startDurableTestGateway({
     return ws;
   }
 
+  function postMessage(user: TestUser, message: string, options: SendOptions = {}) {
+    return fetch(base + "/api/agents/pilot/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie(user) },
+      body: JSON.stringify({ message, ...options }),
+    });
+  }
+
+  async function waitForIdle(user: TestUser, sessionId?: string) {
+    const query = sessionId?.startsWith("thread:") ? "?thread=" + encodeURIComponent(sessionId.slice(7)) : "";
+    return vi.waitFor(async () => {
+      const response = await fetch(base + "/api/agents/pilot/feed" + query, { headers: { Cookie: cookie(user) } });
+      if (!response.ok) throw new Error("Durable feed returned " + response.status);
+      const feed = await response.json() as FeedWindow;
+      if (feed.live) throw new Error("Durable turn is still running");
+      return feed;
+    }, { timeout: 20_000, interval: 20 });
+  }
+
   function send(user: TestUser, message: string, options?: SendOptions, transport?: "http"): Promise<Response>;
   function send(user: TestUser, message: string, options: SendOptions, transport: "ws"): ReturnType<typeof socket>;
   async function send(user: TestUser, message: string, options: SendOptions = {}, transport: "http" | "ws" = "http") {
@@ -247,11 +266,9 @@ export async function startDurableTestGateway({
       sender.send({ type: "send", agentId: "pilot", message, ...options });
       return sender;
     }
-    return fetch(base + "/api/agents/pilot/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie(user) },
-      body: JSON.stringify({ message, ...options }),
-    });
+    const response = await postMessage(user, message, options);
+    if (response.status === 202) await waitForIdle(user, options.sessionId);
+    return response;
   }
 
   return {
@@ -317,7 +334,9 @@ export async function startDurableTestGateway({
       observer.send({ type: "subscribe", agentId: "pilot", sessionKey: "main", ...selector });
       return observer;
     },
+    postMessage,
     send,
+    waitForIdle,
     async history(user: TestUser, query = "") {
       const response = await fetch(base + "/api/agents/pilot/history" + query, { headers: { Cookie: cookie(user) } });
       if (!response.ok) throw new Error("History returned " + response.status);

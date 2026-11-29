@@ -17,7 +17,7 @@ it("pages whole Durable messages around stable ids across a restart", async () =
     expect(await (await gateway.request("local", feed)).json()).toEqual({
       items: [], hasBefore: false, hasAfter: false, live: null,
     });
-    expect((await gateway.send("local", "Check the greenhouse", { clientSendId: "greenhouse" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the greenhouse", { clientSendId: "greenhouse" })).status).toBe(202);
     const response = await gateway.request("local", feed + "?limit=1");
     expect(response.status).toBe(200);
     const tail = await response.json();
@@ -46,7 +46,7 @@ it("finds public messages and opens the agent trace without searching it", async
   try {
     const path = await gateway.seedConversationFile("local", "orchard.txt", "private-to-search payload");
     gateway.script({ tool: "read", id: "orchard-read", args: { path } }, "The orchard is ready.");
-    expect((await gateway.send("local", "Inspect the orchard", { clientSendId: "orchard" })).status).toBe(200);
+    expect((await gateway.send("local", "Inspect the orchard", { clientSendId: "orchard" })).status).toBe(202);
     const search = await gateway.request("local", feed + "/search?q=ORCHARD");
     expect(search.status).toBe(200);
     const { hits } = await search.json();
@@ -85,7 +85,7 @@ it("attaches before the first send and keeps a one-item subscription equal to th
     await vi.waitFor(() => expect(socket.events).toContainEqual(expect.objectContaining({
       live: expect.objectContaining({ toolCalls: [expect.objectContaining({ id: "basil-count", status: "running" })] }),
     })));
-    expect((await response).status).toBe(200);
+    expect((await response).status).toBe(202);
     const tail = await (await gateway.request("local", feed + "?limit=1")).json();
     expect(tail).toMatchObject({ items: [{ role: "assistant", text: "There are two basil plants.", toolCallCount: 1 }], hasBefore: true, live: null });
     await vi.waitFor(() => {
@@ -152,7 +152,7 @@ it("keeps an owner-scoped Code Mode file view live and after restart", async () 
         type: "active_turn", toolCalls: expect.arrayContaining([expect.objectContaining(nested)]),
       }));
     }, { timeout: 5000 });
-    expect((await running).status).toBe(200);
+    expect((await running).status).toBe(202);
 
     for (const restart of [false, true]) {
       if (restart) await gateway.restart();
@@ -191,11 +191,11 @@ it("scopes message ids to the caller's Main and terminates an open cookie stream
   const gateway = await startDurableTestGateway({ multiUser: true, recheckMs: 50, extraYaml: "toolDeferral: { enabled: false }" });
   try {
     gateway.script("The pear trees are ready.");
-    expect((await gateway.send("alice", "Check my pears", { clientSendId: "pear-check" })).status).toBe(200);
+    expect((await gateway.send("alice", "Check my pears", { clientSendId: "pear-check" })).status).toBe(202);
     const aliceTail = await (await gateway.request("alice", feed + "?limit=1")).json();
     const aliceId = aliceTail.items[0].id;
     gateway.script("The plums are ready.");
-    expect((await gateway.send("bob", "Check my plums", { clientSendId: "plum-check" })).status).toBe(200);
+    expect((await gateway.send("bob", "Check my plums", { clientSendId: "plum-check" })).status).toBe(202);
     const bobTail = await (await gateway.request("bob", feed + "?limit=1")).json();
     expect(bobTail.items).toMatchObject([{ text: "The plums are ready." }]);
     expect(bobTail.items[0].id).not.toBe(aliceId);
@@ -212,7 +212,7 @@ it("scopes message ids to the caller's Main and terminates an open cookie stream
     socket.send({ type: "subscribeFeed", agentId: "pilot", limit: 1 });
     await vi.waitFor(() => expect(socket.events[0]).toMatchObject({ type: "feed_snapshot", items: bobTail.items }));
     gateway.script({ tool: "bash", args: { command: "sleep 0.6; echo checked" }, id: "plum-hold" }, "The plum check finished.");
-    const running = gateway.send("bob", "Wait for the plum check", { clientSendId: "plum-hold" });
+    const running = gateway.postMessage("bob", "Wait for the plum check", { clientSendId: "plum-hold" });
     await vi.waitFor(() => expect(socket.events.some((event) =>
       event.type === "feed_delta" && event.live?.toolCalls.some((call) => call.id === "plum-hold"))).toBe(true));
     const admin = await gateway.request("alice", "/api/admin/users/" + gateway.accountId("bob"), {
@@ -221,7 +221,7 @@ it("scopes message ids to the caller's Main and terminates an open cookie stream
     expect(admin.status).toBe(200);
     const ended = { type: "feed_end", agentId: "pilot", reason: "forbidden" };
     await vi.waitFor(() => expect(socket.events.at(-1)).toEqual(ended), { timeout: 6000 });
-    await running;
+    expect((await running).status).toBe(202);
     for (const route of [feed, feed + "?before=" + bobTail.items[0].id, feed + "/search?q=plums", feed + "/messages/" + bobTail.items[0].id]) {
       expect((await gateway.request("bob", route)).status).toBe(403);
     }
@@ -244,7 +244,7 @@ it("coalesces changes behind a pending send into a new snapshot", async () => {
     const socket = await gateway.socket();
     socket.send({ type: "subscribeFeed", agentId: "pilot" });
     await vi.waitFor(() => expect(socket.events[0]).toMatchObject({ type: "feed_snapshot", seq: 1, items: [] }));
-    expect((await gateway.send("local", "Check the blueberries", { clientSendId: "blueberries" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the blueberries", { clientSendId: "blueberries" })).status).toBe(202);
     expect(socket.events).toHaveLength(1);
     const tail = await (await gateway.request("local", feed)).json();
     release();
@@ -392,7 +392,7 @@ it("keeps excluded records and fields out of every feed and compatibility respon
     expect(runningTail.live).toMatchObject({ text: "", reasoning: [] });
     expect(JSON.stringify(runningTail)).not.toContain(draft);
     release();
-    expect((await sent).status).toBe(200);
+    expect((await sent).status).toBe(202);
     const settled = await (await gateway.request("local", feed)).json();
     const id = settled.items.at(-1).id;
 
@@ -404,7 +404,7 @@ it("keeps excluded records and fields out of every feed and compatibility respon
       });
     }
     gateway.script({ errorMessage: "run-failure-detail-priv" });
-    expect((await gateway.send("local", "Check the peach trees", { clientSendId: "exclusion-peaches" })).status).toBe(500);
+    expect((await gateway.send("local", "Check the peach trees", { clientSendId: "exclusion-peaches" })).status).toBe(202);
     const tail = await (await gateway.request("local", feed)).json();
     expect(tail.items.at(-1)).toMatchObject({
       role: "failure", kind: "generic", text: "Something went wrong, please try again.",
@@ -466,7 +466,7 @@ it("keeps a whole answer when it spans more entries than the Durable watch windo
         ({ tool: "count_tree", id: "tree-" + index, args: { tree: index } }))],
       "The whole orchard has been counted.",
     );
-    expect((await gateway.send("local", "Count the whole orchard", { clientSendId: "whole-orchard" })).status).toBe(200);
+    expect((await gateway.send("local", "Count the whole orchard", { clientSendId: "whole-orchard" })).status).toBe(202);
     const tail = await (await gateway.request("local", feed + "?limit=1")).json();
     expect(tail).toMatchObject({
       items: [{ text: "Counting all of the trees.\nThe whole orchard has been counted.", toolCallCount: 120 }],
@@ -506,7 +506,7 @@ it("closes a feed socket when its cookie session signs out", async () => {
 it("ends the target feed when the signed-in admin exits impersonation", async () => {
   const gateway = await startDurableTestGateway({ multiUser: true, recheckMs: 40 });
   try {
-    expect((await gateway.send("bob", "Check my orchard", { clientSendId: "bob-orchard" })).status).toBe(200);
+    expect((await gateway.send("bob", "Check my orchard", { clientSendId: "bob-orchard" })).status).toBe(202);
     const admin = (path: string, body: object) => gateway.request("alice", "/api/admin/impersonate/" + path, {
       method: "POST", headers: { "content-type": "application/json", Origin: "http://localhost:3000" }, body: JSON.stringify(body),
     });
@@ -538,7 +538,7 @@ it("keeps only the latest turn plan on the grouped answer across a restart", asy
       } },
       "There are four boxes.",
     );
-    expect((await gateway.send("local", "Check and report the stock", { clientSendId: "check-stock" })).status).toBe(200);
+    expect((await gateway.send("local", "Check and report the stock", { clientSendId: "check-stock" })).status).toBe(202);
     const tail = await (await gateway.request("local", feed)).json();
     expect(tail).toMatchObject({
       items: [
@@ -617,7 +617,7 @@ it("streams plan-only changes and keeps the revised plan during the final answer
         live.plan?.steps[0]?.status === "completed" && live.toolCalls.length === 0)).toBe(true);
     }, { timeout: 4000 });
 
-    expect((await sending).status).toBe(200);
+    expect((await sending).status).toBe(202);
     expect(JSON.stringify(frames())).not.toMatch(/turn_plan|plan-start|plan-done/);
     expect(frames().flatMap((frame) => frame.type === "feed_snapshot" ? frame.items : frame.upsert)
       .filter((item) => item.role === "assistant").every((item) => item.toolCallCount === 1)).toBe(true);
@@ -632,7 +632,7 @@ it("offers the turn plan with a direct-call reflex without inventing one for pla
   const gateway = await startDurableTestGateway({ extraYaml: "codemode: true" });
   try {
     gateway.script("Yes, the supply room is open.");
-    expect((await gateway.send("local", "Is the supply room open?", { clientSendId: "supply-hours" })).status).toBe(200);
+    expect((await gateway.send("local", "Is the supply room open?", { clientSendId: "supply-hours" })).status).toBe(202);
     expect(gateway.offeredTools(0)).toEqual(expect.arrayContaining(["turn_plan", "plan_update", "codemode"]));
     expect(gateway.prompt(0)).toContain("Call `turn_plan` directly before the first action");
     expect(gateway.prompt(0)).toContain("Single-command answers and plain conversation need no plan.");
@@ -660,7 +660,7 @@ it("gives the model a tool error for invalid turn plans and leaves the feed clea
       { tool: "turn_plan", id: "multiline-note", args: { steps: [{ id: "tray", text: "Check the tray", status: "attention", note: "Inspect again.\n" }] } },
       "The tray is ready.",
     );
-    expect((await gateway.send("local", "Check the tray", { clientSendId: "check-tray" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the tray", { clientSendId: "check-tray" })).status).toBe(202);
     const errors = gateway.requests.at(-1)?.messages.flatMap((message) =>
       message.role === "toolResult" && message.toolName === "turn_plan" && message.isError ? [message.toolCallId] : []);
     expect(errors).toEqual(["too-many", "bad-status", "empty-text", "empty-note", "long-note", "multiline-note"]);
@@ -683,7 +683,7 @@ it("keeps Alice's and Bob's Main plans private and leaves long-lived goals intac
       { tool: "plan_get", id: "long-term-goals" },
       "Your mint harvest is ready.",
     );
-    expect((await gateway.send("alice", "Harvest my herbs", { clientSendId: "alice-mint" })).status).toBe(200);
+    expect((await gateway.send("alice", "Harvest my herbs", { clientSendId: "alice-mint" })).status).toBe(202);
     expect(gateway.requests.at(-1)?.messages).toContainEqual(expect.objectContaining({
       role: "toolResult", toolCallId: "long-term-goals", isError: false,
       content: [expect.objectContaining({ text: expect.stringContaining('"goals":["Stock the pantry"],"nextSteps":["Buy grains"]') })],
@@ -697,7 +697,7 @@ it("keeps Alice's and Bob's Main plans private and leaves long-lived goals intac
 
     const bobPlan = { steps: [{ id: "basil", text: "Harvest the basil", status: "completed" }] };
     gateway.script({ tool: "turn_plan", args: bobPlan }, "Your basil harvest is ready.");
-    expect((await gateway.send("bob", "Harvest my herbs", { clientSendId: "bob-basil" })).status).toBe(200);
+    expect((await gateway.send("bob", "Harvest my herbs", { clientSendId: "bob-basil" })).status).toBe(202);
     await vi.waitFor(() => expect(JSON.stringify(socket.events)).toContain("Harvest the basil"));
     expect(JSON.stringify(socket.events)).not.toContain("Harvest the mint");
     expect((await (await gateway.request("bob", feed + "?limit=1")).json()).items).toMatchObject([
@@ -714,7 +714,7 @@ it("offers and displays turn plans only in Main, even after forking its answer",
   try {
     const plan = { steps: [{ id: "count", text: "Count the boxes", status: "completed" }] };
     gateway.script({ tool: "turn_plan", args: plan }, "There are four boxes.", "Packing can begin.");
-    expect((await gateway.send("local", "Count and report the boxes", { clientSendId: "count-boxes" })).status).toBe(200);
+    expect((await gateway.send("local", "Count and report the boxes", { clientSendId: "count-boxes" })).status).toBe(202);
     const main = await (await gateway.request("local", feed + "?limit=1")).json();
     expect(main.items).toMatchObject([{ role: "assistant", plan }]);
     const response = await gateway.request("local", "/api/agents/pilot/threads", {
@@ -730,7 +730,7 @@ it("offers and displays turn plans only in Main, even after forking its answer",
     });
     expect((await gateway.send("local", "Can we start packing?", {
       clientSendId: "pack-boxes", sessionId: "thread:" + thread.id,
-    })).status).toBe(200);
+    })).status).toBe(202);
     expect(gateway.offeredTools(-1)).toContain("plan_update");
     expect(gateway.offeredTools(-1)).not.toContain("turn_plan");
     expect(gateway.prompt(-1)).not.toContain("## Turn plan");

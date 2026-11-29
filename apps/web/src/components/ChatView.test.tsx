@@ -3101,7 +3101,42 @@ describe("ChatView abort handling", () => {
     }
   });
 
-  async function renderAttachmentThread(readItems: () => FeedItem[] = () => []) {
+  it("keeps Stop visible from admission until the thread feed reports settlement", async () => {
+    const read = vi.fn<() => Response | Promise<Response>>(() => Response.json(feedWindow([])));
+    const { container, post, composer } = await renderAttachmentThread(read);
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    let releaseRead!: (response: Response) => void;
+    const delayed = new Promise<Response>((resolve) => { releaseRead = resolve; });
+    read.mockReturnValueOnce(delayed);
+    const calls = read.mock.calls.length;
+    post.mockReturnValueOnce(Response.json({ status: "accepted", submissionId: 1 }, { status: 202 }));
+
+    const text = "Check the kiln.";
+    fireEvent.input(composer, { target: { value: text } });
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    expect(getByRole(container, "button", { name: "Stop agent" })).toBeDefined();
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(calls));
+    expect(queryByRole(container, "button", { name: "Stop agent" })).not.toBeNull();
+
+    const sent = { ...feedMessage(1), text };
+    const live = { runId: "firing", text: "Checking the kiln.", reasoning: [], toolCalls: [] };
+    read.mockImplementation(() => Response.json({ ...feedWindow([sent]), live }));
+    releaseRead(Response.json({ ...feedWindow([sent]), live }));
+    await waitFor(() => expect(queryByText(container, live.text)).not.toBeNull());
+    expect(queryByRole(container, "button", { name: "Stop agent" })).not.toBeNull();
+
+    const reply = { id: "m_2", role: "assistant" as const, text: "The kiln is cool.", timestamp: 2, toolCallCount: 0 };
+    read.mockReturnValueOnce(Response.json(feedWindow([sent, reply])));
+    const callbacks = subscribeToSessionMock.mock.calls.at(-1)![2] as SubscriptionCallbacks;
+    callbacks.onHistoryUpdated?.("thread:glaze");
+    await waitFor(() => expect(queryByText(container, reply.text)).not.toBeNull());
+    expect(queryByRole(container, "button", { name: "Stop agent" })).toBeNull();
+  });
+
+  async function renderAttachmentThread(
+    readFeed: () => Response | Promise<Response> = () => Response.json(feedWindow([])),
+    threadListError?: () => boolean,
+  ) {
     await seedDurableMode(true);
     fetchAgentMock.mockImplementation(async (id: string) => ({ id, name: "Orchard", durable: true }));
     routeState.thread = "glaze";
@@ -3113,18 +3148,74 @@ describe("ChatView abort handling", () => {
       { id: "glaze", title: "Glaze", closed: false, generation: 1, lastActivityAt: 2 },
       { id: "kiln", title: "Kiln", closed: false, generation: 1, lastActivityAt: 1 },
     ];
-    const post = vi.fn((_url: string, _body: Record<string, unknown>) => Response.json({}));
+    const post = vi.fn((_url: string, _body: Record<string, unknown>) =>
+      Response.json({ status: "accepted", submissionId: 1 }, { status: 202 }));
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
-      if (url.endsWith("/threads")) return Response.json(threads);
+      if (url.endsWith("/threads")) return threadListError?.() ? new Response(null, { status: 502 }) : Response.json(threads);
       if (url.endsWith("/messages") && init?.method === "POST") return post(url, JSON.parse(String(init.body)));
-      return Response.json(feedWindow(readItems()));
+      return readFeed();
     });
     const { container } = renderView();
     await waitFor(() => expect(getByRole(container, "tab", { name: "Glaze" }).getAttribute("aria-selected")).toBe("true"));
     return { container, post, composer: getByRole(container, "textbox") as HTMLTextAreaElement };
   }
+
+  it("clears an offline notice only when the reopened thread can read its feed", async () => {
+    const recovered = { id: "m_2", role: "assistant" as const, text: "The firing is complete.", timestamp: 2, toolCallCount: 0 };
+    const read = vi.fn<() => Response | Promise<Response>>(() => Response.json(feedWindow([])));
+    let offline = false;
+    const { container, post, composer } = await renderAttachmentThread(read, () => offline);
+    await waitFor(() => expect(read).toHaveBeenCalled());
+
+    const callbacks = subscribeToSessionMock.mock.calls.at(-1)![2] as SubscriptionCallbacks;
+    let finishOldRead!: (response: Response) => void;
+    const oldRead = new Promise<Response>((resolve) => { finishOldRead = resolve; });
+    read.mockImplementation(() => Response.json({ error: "gateway_offline" }, { status: 502 }));
+    read.mockReturnValueOnce(oldRead);
+    const callsBeforeOutage = read.mock.calls.length;
+    callbacks.onHistoryUpdated?.();
+    await vi.waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(callsBeforeOutage));
+
+    post.mockReturnValueOnce(Response.json({ error: "gateway_offline" }, { status: 502 }));
+    fireEvent.input(composer, { target: { value: "Finish the firing." } });
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(queryByText(container, "gateway_offline")).not.toBeNull());
+
+    const callsBeforeReconnect = read.mock.calls.length;
+    offline = true;
+    callbacks.onDisconnected?.();
+    callbacks.onConnected?.();
+    callbacks.onHistoryUpdated?.();
+    const oldItem = { ...feedMessage(1), text: "Saved before the outage." };
+    finishOldRead(Response.json(feedWindow([oldItem])));
+    await waitFor(() => expect(queryByText(container, oldItem.text)).not.toBeNull());
+    expect(queryByText(container, "gateway_offline")).not.toBeNull();
+    await vi.waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(callsBeforeReconnect));
+    expect(queryByText(container, "gateway_offline")).not.toBeNull();
+    await waitFor(() => expect(queryByText(container, "Could not load threads.")).not.toBeNull());
+
+    offline = false;
+    read.mockImplementation(() => Response.json(feedWindow([recovered])));
+    callbacks.onHistoryUpdated?.();
+    await vi.waitFor(() => expect(queryByText(container, recovered.text)).not.toBeNull());
+    expect(queryByText(container, "gateway_offline")).toBeNull();
+    expect(queryByText(container, "Could not load threads.")).toBeNull();
+  });
+
+  it("keeps a timeout after a successful feed read and clears it on a thread switch", async () => {
+    const { container, post, composer } = await renderAttachmentThread();
+    post.mockReturnValueOnce(Response.json({ error: "remote_timeout" }, { status: 504 }));
+    fireEvent.input(composer, { target: { value: "Check the kiln." } });
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(queryByText(container, "remote_timeout")).not.toBeNull());
+    expect(composer.value).toBe("Check the kiln.");
+    fireEvent.click(getByRole(container, "tab", { name: "Kiln" }));
+    expect(queryByText(container, "remote_timeout")).toBeNull();
+    fireEvent.click(getByRole(container, "tab", { name: "Glaze" }));
+    expect(queryByText(container, "remote_timeout")).toBeNull();
+  });
 
   it("attaches files by picker, drop and paste and sends a file-only thread message", async () => {
     const { container, post, composer } = await renderAttachmentThread();
@@ -3195,22 +3286,22 @@ describe("ChatView abort handling", () => {
     expect(streamMessageMock).not.toHaveBeenCalled();
   });
 
-  it("keeps one visible thread message when an attachment retry follows a lost response", async () => {
+  it.each([false, true])("keeps one visible thread message on retry after a lost response (attachment: %s)", async (withFile) => {
     const items: FeedItem[] = [];
-    const { container, post, composer } = await renderAttachmentThread(() => items);
+    const { container, post, composer } = await renderAttachmentThread(() => Response.json(feedWindow(items)));
     const text = "Check this tile.";
-    const savedMessage = "Check this tile.\n\nAttachments: tile.png";
+    const savedMessage = withFile ? text + "\n\nAttachments: tile.png" : text;
     uploadFilesMock.mockResolvedValue([{ path: "/media/inbound/tile.png", filename: "tile.png", mimeType: "image/png" }]);
     post.mockImplementationOnce(() => {
       items.push({ id: "m_1", timestamp: 1, role: "user", sender: "Member", text: savedMessage });
       return Response.json({ error: "Response lost." }, { status: 503 });
     });
-    pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
+    if (withFile) pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
     fireEvent.input(composer, { target: { value: text } });
     fireEvent.click(getByRole(container, "button", { name: "Send message" }));
-    await waitFor(() => expect(queryByText(container, /Attachments: tile\.png/)).not.toBeNull());
-    expect(queryByText(container, "Response lost.")).not.toBeNull();
-    expect(getByRole(container, "button", { name: "Remove tile.png" })).toBeDefined();
+    await waitFor(() => expect(queryByText(container, "Response lost.")).not.toBeNull());
+    await waitFor(() => expect(queryByText(container, /Check this tile\./)).not.toBeNull());
+    if (withFile) expect(getByRole(container, "button", { name: "Remove tile.png" })).toBeDefined();
 
     fireEvent.click(getByRole(container, "button", { name: "Send message" }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));

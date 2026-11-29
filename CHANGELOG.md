@@ -89,11 +89,15 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- **⚠ BREAKING**: Durable sends over `POST /api/agents/:id/messages` (a thread send, or a Main send with `clientSendId`) now return `202` with `{ "status": "accepted", "submissionId" }` as soon as the message is admitted, instead of waiting for the turn and returning `payloads` and `meta`. Read the reply and any failure from the feed. Relayed agent routes on a linked gateway now return `504 remote_timeout` (with `Retry-After: 5`) when the remote sends no response headers within 30 seconds; `502 gateway_offline` now means only a connection failure. Non-Durable sends are unchanged (ALG-847).
+
 - Continuous-session sidebar avatars are larger, and linked agents show a cloud badge with their gateway name available on hover and to screen readers.
 
 - Continuous-session sidebar rows show the Nova working orb, thread-aware subtitles, and unread indicators in both the list and the collapsed rail.
 
 ### Fixed
+
+- Durable HTTP sends acknowledge admission immediately. Linked threads keep Stop visible during long turns, distinguish timeouts from offline gateways, and recover the current feed when the link returns (ALG-847).
 
 - Keep model-routing sessions unlocked for task-free behaviour, preference, or memory instructions and FYIs so the next work request can choose a model.
 

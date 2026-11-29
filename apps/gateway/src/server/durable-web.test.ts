@@ -26,7 +26,7 @@ describe("Durable web Main", () => {
         expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" }));
       } else {
         const response = await gateway.send("local", "Identify this leaf.", options);
-        expect(response.status, await response.text()).toBe(200);
+        expect(response.status, await response.text()).toBe(202);
       }
       const prompt = gateway.requests[0]?.messages.filter(({ role }) => role === "user").at(-1);
       expect(prompt?.content).toEqual(expect.arrayContaining([
@@ -65,7 +65,7 @@ describe("Durable web Main", () => {
           { path: broken, mimeType: "application/pdf" },
         ],
       });
-      expect(response.status, await response.text()).toBe(200);
+      expect(response.status, await response.text()).toBe(202);
       const prompt = gateway.requests[0]?.messages.filter(({ role }) => role === "user").at(-1)?.content;
       expect(JSON.stringify(prompt)).toContain("The east row has seventeen saplings.");
       expect(JSON.stringify(prompt)).toContain("Path: " + await fs.realpath(broken));
@@ -163,18 +163,10 @@ describe("Durable web Main", () => {
       });
       try {
         const response = await gateway.send("local", "Check the greenhouse", { clientSendId: "custom-provider" });
-        const result = await response.json();
-        expect(response.status, JSON.stringify(result)).toBe(200);
-        expect(result).toMatchObject({
-          payloads: [{ text: "Custom provider reply." }], meta: { sessionId: "durable-main" },
-        });
+        expect(response.status).toBe(202);
         await gateway.configureCustomModel({ ...model, baseUrl: base + "/replacement/v1" });
         const followUp = await gateway.send("local", "Check the new endpoint", { clientSendId: "custom-provider-follow-up" });
-        const followUpResult = await followUp.json();
-        expect(followUp.status, JSON.stringify(followUpResult)).toBe(200);
-        expect(followUpResult).toMatchObject({
-          payloads: [{ text: "Replacement endpoint reply." }], meta: { sessionId: "durable-main" },
-        });
+        expect(followUp.status).toBe(202);
         expect(await gateway.history("local", "?sessionId=durable-main")).toMatchObject({
           sessionId: "durable-main", messages: [
             { role: "user", content: "Check the greenhouse" },
@@ -196,11 +188,8 @@ describe("Durable web Main", () => {
     try {
       const response = await gateway.send("local", "Check the greenhouse", { clientSendId: "greenhouse-1" });
       const result = await response.json();
-      expect(response.status, JSON.stringify(result)).toBe(200);
-      expect(result).toMatchObject({
-        payloads: [{ text: "The seedlings are ready." }],
-        meta: { sessionId: "durable-main", durationMs: expect.any(Number) },
-      });
+      expect(response.status, JSON.stringify(result)).toBe(202);
+      expect(result).toEqual({ status: "accepted", submissionId: expect.any(Number) });
       const history = await gateway.history("local", "?sessionKey=main");
       expect(history).toMatchObject({
         sessionId: "durable-main",
@@ -263,7 +252,7 @@ describe("Durable web Main", () => {
 
       await gateway.restart();
       const retry = await gateway.send(user, "Check the greenhouse", options);
-      expect(retry.status).toBe(200);
+      expect(retry.status).toBe(202);
       expect(await gateway.mainConversationId(user)).toBe(main);
       const history = await gateway.history(user);
       expect(history.messages.map((row: { role: string; content: string }) => [row.role, row.content])).toEqual([
@@ -279,7 +268,7 @@ describe("Durable web Main", () => {
     try {
       const send = async (clientSendId: string) => {
         const response = await gateway.send(user, "Check the greenhouse", { clientSendId });
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(202);
         return response.json();
       };
       expect(await gateway.mainConversationId(user)).toBeUndefined();
@@ -320,7 +309,7 @@ describe("Durable web Main", () => {
 
       gateway.script("Water the basil.");
       const bob = await gateway.send("bob", "Bob's basil", { sessionId: "durable-main", sessionKey: "web-alice", clientSendId: "shared-key" });
-      expect(bob.status).toBe(200);
+      expect(bob.status).toBe(202);
       await vi.waitFor(() => expect(bobObserver.events).toContainEqual(expect.objectContaining({ type: "history_updated" })));
       expect(bobObserver.events).not.toContainEqual(expect.objectContaining({ text: "The seedlings are ready." }));
       expect((await gateway.history("alice")).messages).toMatchObject([
@@ -364,8 +353,8 @@ describe("Durable web Main", () => {
 
       if (user === "alice") {
         const unrelated = await gateway.send("bob", "Check the basil", { clientSendId: "while-reviewing" });
-        expect(unrelated.status).toBe(200);
-        expect(await unrelated.json()).toMatchObject({ payloads: [{ text: "Water the basil." }] });
+        expect(unrelated.status).toBe(202);
+        expect((await gateway.waitForIdle("bob")).items.at(-1)).toMatchObject({ role: "assistant", text: "Water the basil." });
         expect(sender.events).toEqual([]);
       }
       release();
@@ -403,8 +392,8 @@ describe("Durable web Main", () => {
       expect((await gateway.history(user)).messages).toMatchObject(expected);
 
       const retry = await gateway.send(user, "Check the greenhouse", { clientSendId: "withheld" });
-      expect(retry.status).toBe(500);
-      expect(await retry.json()).toEqual({ error: "The reply was withheld by review." });
+      expect(retry.status).toBe(202);
+      expect((await gateway.history(user)).messages).toMatchObject(expected);
       expect(review.mock.calls).toEqual([["First rejected answer."], ["Second rejected answer."]]);
       expect(gateway.callCount()).toBe(2);
     } finally {
@@ -412,7 +401,7 @@ describe("Durable web Main", () => {
     }
   });
 
-  it("reports a missing model provider over WebSocket and HTTP", async () => {
+  it("reports a missing model provider over WebSocket and in the HTTP feed", async () => {
     const gateway = await startDurableTestGateway();
     try {
       gateway.script({ errorMessage: "Provider is not configured: anthropic (Authorization: Bearer sk-faux-private)" });
@@ -423,8 +412,8 @@ describe("Durable web Main", () => {
       expect(sender.events).toEqual([{ type: "error", message }]);
 
       const retry = await gateway.send("local", "Check the greenhouse", options);
-      expect(retry.status).toBe(500);
-      expect(await retry.json()).toEqual({ error: message });
+      expect(retry.status).toBe(202);
+      expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "failure", kind: "provider_not_configured", text: message });
       await sender.flush();
       expect(sender.events).toEqual([{ type: "error", message }]);
       expect(gateway.callCount()).toBe(1);
@@ -438,14 +427,17 @@ describe("Durable web Main", () => {
     try {
       gateway.script({ errorMessage: "Provider is not configured: anthropic (Authorization: Bearer sk-faux-private)" });
       const response = await gateway.send("local", "Check the greenhouse", { clientSendId: "failed-history" });
-      expect(response.status).toBe(500);
+      expect(response.status).toBe(202);
       const text = "The model provider is not configured for this agent.";
       const meta = { stopReason: "error", failure: { kind: "provider_not_configured" } };
-      const fullHistory = await gateway.history("local", "?view=full");
-      expect(fullHistory.messages).toMatchObject([
-        { role: "user", content: [{ type: "text", text: "Check the greenhouse" }] },
-        { role: "assistant", content: [{ type: "text", text }], meta },
-      ]);
+      const fullHistory = await vi.waitFor(async () => {
+        const history = await gateway.history("local", "?view=full");
+        expect(history.messages).toMatchObject([
+          { role: "user", content: [{ type: "text", text: "Check the greenhouse" }] },
+          { role: "assistant", content: [{ type: "text", text }], meta },
+        ]);
+        return history;
+      });
 
       await gateway.restart();
       expect(await gateway.history("local", "?view=full")).toEqual(fullHistory);
@@ -467,11 +459,11 @@ describe("Durable web Main", () => {
         "The seedlings are ready.",
       );
       const sendA = () => gateway.send("local", "Check the greenhouse", { clientSendId: "failed-note" });
-      const expectedError = { error: "The model provider is not configured for this agent." };
+      const expectedError = { role: "failure", text: "The model provider is not configured for this agent." };
       const expectFailedSend = async () => {
         const response = await sendA();
-        expect(response.status).toBe(500);
-        expect(await response.json()).toEqual(expectedError);
+        expect(response.status).toBe(202);
+        await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject(expectedError));
       };
       const warnings = () => warn.mock.calls.flatMap(([line]) =>
         typeof line === "string" && line.startsWith("{") ? [JSON.parse(line)] : [])
@@ -492,8 +484,8 @@ describe("Durable web Main", () => {
       expect(gateway.callCount()).toBe(1);
 
       const response = await gateway.send("local", "Try the greenhouse again", { clientSendId: "next-send" });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ payloads: [{ text: "The seedlings are ready." }] });
+      expect(response.status).toBe(202);
+      expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "The seedlings are ready." });
       expect(gateway.callCount()).toBe(2);
       expect(gateway.requests[1]?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
         "[from Local user via web]\nCheck the greenhouse",
@@ -516,7 +508,7 @@ describe("Durable web Main", () => {
         gateway.send(user, "Check the basil", { clientSendId: "check-basil" }),
         gateway.send(user, "Check the mint", { clientSendId: "check-mint" }),
       ]);
-      expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+      expect(responses.map(({ status }) => status)).toEqual([202, 202]);
       for (const response of responses) await response.json();
       expect(await gateway.mainConversationId(user)).toEqual(expect.any(String));
       const { messages } = await gateway.history(user);
@@ -597,14 +589,13 @@ describe("Durable web Main", () => {
     const gateway = await startDurableTestGateway();
     try {
       const initial = await gateway.send("local", "Check the greenhouse", { clientSendId: "first" });
-      expect(initial.status).toBe(200);
+      expect(initial.status).toBe(202);
       await initial.json();
 
       await gateway.restart("fixture-alternate");
       gateway.script((model) => model === "fixture-alternate" ? "The mint is ready." : "The old model answered.");
       const next = await gateway.send("local", "Check the mint", { clientSendId: "second" });
-      expect(next.status).toBe(200);
-      expect(await next.json()).toMatchObject({ payloads: [{ text: "The mint is ready." }] });
+      expect(next.status).toBe(202);
       expect((await gateway.history("local")).messages).toMatchObject([
         { role: "user", content: "Check the greenhouse" },
         { role: "assistant", content: "The seedlings are ready." },
@@ -636,8 +627,7 @@ describe("Durable web Main", () => {
         await restart;
       }
       const retried = await gateway.send("local", "Check the greenhouse", { clientSendId: "restart-review" });
-      expect(retried.status).toBe(200);
-      expect(await retried.json()).toMatchObject({ payloads: [{ text: "The greenhouse is ready." }] });
+      expect(retried.status).toBe(202);
       expect((await gateway.history("local")).messages).toMatchObject([
         { role: "user", content: "Check the greenhouse" },
         { role: "assistant", content: "The greenhouse is ready." },
