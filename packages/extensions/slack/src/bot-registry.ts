@@ -1,4 +1,4 @@
-import { createChannelBotRegistry, type ChannelIngress, type ChannelOwnerResolver } from "@yoplai/shared";
+import { createChannelBotRegistry, type ChannelHistoryReader, type ChannelIngress, type ChannelVerifier, type ChannelOwnerResolver } from "@yoplai/shared";
 import type { SlackBot } from "./bot.js";
 
 export const {
@@ -19,3 +19,16 @@ export function getSlackIngressBot(agentId: string, ingress: ChannelIngress) {
 
 export const resolveSlackDmOwner: ChannelOwnerResolver = (input) =>
   getSlackIngressBot(input.agentId, input.ingress)?.resolveDmOwner(input);
+
+export const verifySlackChannel: ChannelVerifier = async (input) => {
+  const bots = input.botKey
+    ? [input.botKey === "component" ? getComponentBot() : getActiveBot(input.agentId)]
+    : [getActiveBot(input.agentId), getComponentBot()];
+  for (const bot of bots) {
+    if (await Promise.resolve(bot?.verifyChannel(input)).catch(() => false)) return true;
+  }
+  return false;
+};
+
+export const readSlackChannelHistory: ChannelHistoryReader = (input) =>
+  getSlackIngressBot(input.agentId, input.ingress)?.readChannelHistory(input) ?? { messages: [], more: false };

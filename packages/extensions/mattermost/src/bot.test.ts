@@ -1,13 +1,14 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { GatewayConfigSchema, type RunAgentResult } from "@yoplai/shared";
+import { GatewayConfigSchema, registerSurfaceLinkService, type RunAgentResult } from "@yoplai/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createMattermostAgentBot,
   createMattermostBot,
   type MattermostBot,
 } from "./bot.js";
+import { clearActiveBots, registerComponentBot, verifyMattermostChannel, readMattermostChannelHistory } from "./bot-registry.js";
 import { clearMattermostContext, setMattermostContext } from "./context.js";
 import { withThreadBindings } from "./thread-session-bindings.js";
 import {
@@ -81,6 +82,7 @@ describe("Mattermost bot", () => {
   afterEach(async () => {
     await bot?.stop();
     clearMattermostContext();
+    clearActiveBots();
     vi.restoreAllMocks();
     await fs.rm(dataDir, { recursive: true, force: true });
   });
@@ -127,6 +129,103 @@ describe("Mattermost bot", () => {
     sockets.last().hello(connectionId);
     await vi.advanceTimersByTimeAsync(0);
   }
+
+  it("requires a real mention in a bound channel and suppresses bound commands", async () => {
+    const ctx = await startComponent({ [CHANNEL]: { agent: "support", requireMention: false, threadUnlock: true } }, { allowBots: true });
+    const submit = vi.fn().mockResolvedValue({ status: "ignored" });
+    ctx.submitChannelInput = submit;
+    ctx.isChannelBound = ({ channelId }) => channelId === CHANNEL;
+    const root = userPost("Check the orchard", { create_at: 1795910401000 });
+    const text = userPost("@yoplai Water the pears", { root_id: root.id, create_at: 1795910402000 });
+    sockets.last().posted(root, 1);
+    await flush();
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      mentioned: false, message: { id: root.id, timestamp: 1795910401000 },
+    }));
+    sockets.last().posted(text, 2);
+    await flush();
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      agentId: "support", text: "Water the pears", mentioned: true,
+      route: expect.objectContaining({ ingress: expect.objectContaining({ thread: root.id }) }),
+    }));
+    sockets.last().posted(userPost("@yoplai !new"), 3);
+    await flush();
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ mentioned: false, text: "!new" }));
+    sockets.last().posted(userPost("Unknown event type"), 4, { channel_type: "" });
+    sockets.last().posted(userPost("@yoplai !pair", { user_id: "other-bot", props: { from_bot: "true" } }), 5);
+    await flush();
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ mentioned: false, text: "!pair" }));
+    expect(ctx.runs).toHaveLength(0);
+    expect(server.created()).toEqual([]);
+  });
+
+  it("verifies private channel membership and imports only one bounded history page", async () => {
+    await startComponent({ [CHANNEL]: { agent: "support", users: [ALICE.id] }, [OTHER_CHANNEL]: { agent: "sales" } });
+    registerComponentBot(bot!);
+    const channel = server.channels.get(CHANNEL)!;
+    channel.type = "P";
+    const members = new Set([ALICE.id, BOT.id]);
+    server.channelMembers.set(CHANNEL, members);
+    const unregister = registerSurfaceLinkService({
+      baseUrl: "https://gateway.example.test",
+      issue: vi.fn(), inspect: vi.fn(), redeem: vi.fn(), resolve: vi.fn(), unlink: vi.fn(),
+      list: (owner) => owner === "local-alice"
+        ? [{ id: "pair", linkedAt: 1, surface: "mattermost", scope: URL_, externalId: ALICE.id, username: ALICE.username }] : [],
+    });
+    try {
+      const request = { surface: "mattermost", workspace: URL_, channelId: CHANNEL, agentId: "support", owner: "local-alice" } as const;
+      expect(await verifyMattermostChannel(request)).toBe(true);
+      members.delete(ALICE.id);
+      expect(await verifyMattermostChannel(request)).toBe(false);
+      expect(await verifyMattermostChannel({ ...request, owner: undefined })).toBe(true);
+      members.add(ALICE.id);
+      members.delete(BOT.id);
+      expect(await verifyMattermostChannel(request)).toBe(false);
+      members.add(BOT.id);
+      const beforeRouting = server.requests.length;
+      expect(await verifyMattermostChannel({ ...request, channelId: OTHER_CHANNEL })).toBe(false);
+      expect(await verifyMattermostChannel({ ...request, channelId: "unconfigured" })).toBe(false);
+      expect(server.requests).toHaveLength(beforeRouting);
+      for (const type of ["D", "G"]) {
+        channel.type = type;
+        expect(await verifyMattermostChannel(request)).toBe(false);
+      }
+      channel.type = "P";
+      channel.shared = true;
+      expect(await verifyMattermostChannel(request)).toBe(false);
+      expect(await verifyMattermostChannel({ ...request, owner: undefined, botKey: "component", verifyDestination: true })).toBe(false);
+      channel.shared = false;
+
+      const notBefore = 1795910400000;
+      const root = userPost("Check the pears", { create_at: notBefore + 1 });
+      const thread = userPost("The hose is ready", { create_at: notBefore + 2, root_id: root.id });
+      userPost("Before binding", { create_at: notBefore - 1, update_at: notBefore + 2 });
+      userPost("The bot's post", { create_at: notBefore + 2, user_id: BOT.id });
+      userPost("Excluded sender", { create_at: notBefore + 2, user_id: "stranger" });
+      const trigger = userPost("@yoplai Get the plan", { create_at: notBefore + 9 });
+      const read = {
+        agentId: "support", ingress: { surface: "mattermost", server: URL_, channel: CHANNEL, botKey: "component" } as const,
+        notBefore, before: { id: trigger.id, timestamp: trigger.create_at }, limit: 2,
+      };
+      const before = server.requests.length;
+      expect(await readMattermostChannelHistory(read)).toEqual({ more: true, messages: [
+        { author: ALICE.id, text: "Check the pears", id: root.id, timestamp: root.create_at },
+      ] });
+      expect(server.requests.slice(before).map(({ path }) => path)).toEqual([`/channels/${CHANNEL}/posts?since=${notBefore}`]);
+      expect(await readMattermostChannelHistory({ ...read, limit: 50, ingress: { ...read.ingress, thread: root.id } })).toEqual({
+        more: false, messages: [
+          { author: ALICE.id, text: "Check the pears", id: root.id, timestamp: root.create_at },
+          { author: ALICE.id, text: "The hose is ready", id: thread.id, timestamp: thread.create_at },
+        ],
+      });
+      const beforeFailure = server.requests.length;
+      server.overrides.push({ match: (_method, path) => path.startsWith(`/channels/${CHANNEL}/posts`), reply: { status: 429 } });
+      await expect(readMattermostChannelHistory(read)).rejects.toThrow("429");
+      expect(server.requests).toHaveLength(beforeFailure + 1);
+    } finally {
+      unregister();
+    }
+  });
 
   it("answers a mention in a configured channel, in a thread under the post", async () => {
     const ctx = await startComponent();

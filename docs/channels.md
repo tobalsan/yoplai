@@ -21,6 +21,45 @@ Existing top-level `mattermost`, `slack`, `telegram`, `discord`, and `irc` block
 
 Never commit bot/app tokens. Put them in `$YOPLAI_HOME/.env` or agent-local `.env` and reference with `$env:`.
 
+## Channels bound to rooms
+
+Room owners can attach a Slack or Mattermost channel through the [Rooms API](api.md#rooms).
+The channel must be public or private, without external sharing, and have
+a participating room bot that can run there under its current routing and
+allowlist settings. In multi-user mode, link the owner's platform account
+with `!pair` and make sure that account belongs to the channel too. A channel
+can belong to one room at a time.
+
+Mention the bot to run the room's agent with the team's credentials and room
+files. A top-level mention and its answer appear in the room feed. A mention
+in a thread continues that thread's own room conversation. After 24 hours
+without an admitted mention, the thread leaves a digest in the room. A new
+mention reopens it. Replies are single posts under the original mention or
+in the existing thread. The gateway rechecks the binding, agent registration,
+bot membership, and external sharing before posting. Channel participation
+grants no access to the web room feed.
+
+The bot reads one page of missed messages between mentions, up to 50, starting
+at or after the binding date. The first top-level mention starts without
+channel history. The first thread mention can read back to the thread root
+within the binding window. The answering conversation keeps the imported
+text as model context. It stays out of the room log, web feed, search,
+`session_history`, and the memory keeper. Platform edits and deletions do
+not revise already imported context. Unmentioned messages, attachments,
+reactions, and agent commands do not trigger room runs. `!pair` still links
+accounts.
+
+- Slack verification uses `channels:read` for public channels and
+  `groups:read` for private channels. History uses `channels:history` and
+  `groups:history`. Internal customer-built apps have Tier 3 limits
+  (50+ requests per minute). New installations of commercially distributed
+  apps outside the Marketplace can be limited to 15 messages and one request
+  per minute. [Slack API rate changes](https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps/)
+- Mattermost reads posts since the previous mention or a page from the thread.
+  The gateway keeps at most the latest 50 eligible posts from a channel read.
+- If a history read times out, is rate limited, or lacks permission, the
+  mention still runs. History reads use a single attempt.
+
 ## Discord
 
 Supports guild channels, DMs, forum threads, reactions, slash commands, proactive tools, and delivery.

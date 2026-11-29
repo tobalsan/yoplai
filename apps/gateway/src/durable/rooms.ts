@@ -10,6 +10,7 @@ import { logError } from "../logging.js";
 import { roomHandoffTranscript, roomInput } from "../rooms/context.js";
 import type { RoomMembership, RoomStore } from "../rooms/store.js";
 import { continueStoppedRun, observeFeed, runIdFor } from "./feed.js";
+import type { RoomDeliveryRoute } from "./delivery.js";
 import { RoomInput } from "./state.js";
 import { roomHistoryIds, type ReadableConversation } from "./session-history.js";
 
@@ -39,6 +40,8 @@ const RoomProgress = defineDoc<{
   checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 });
 
+const ROOM_BATCH_CHANGED = Symbol("room-batch-changed");
+
 const RoomSeed = defineEntry("yoplai.room-seed");
 
 export type RoomDelivery = { roomId: string; agentId: string; lastSeq: number };
@@ -56,6 +59,8 @@ type RoomHost = {
   restore(conversation: Conversation): Promise<void>;
   answer(conversation: Conversation, id: EntryId): Promise<{ text: string } | undefined>;
   failure(conversation: Conversation, id: SubmissionId, result: Extract<SettledSubmissionRecord, { status: "unanswered" }>): Promise<unknown>;
+  enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, routes: RoomDeliveryRoute[]): Promise<void>;
+  beforeCommit?(delivery: RoomDelivery, signal: AbortSignal): void | Promise<void>;
   afterCommit?(delivery: RoomDelivery, signal: AbortSignal): void | Promise<void>;
 };
 
@@ -88,6 +93,16 @@ export class RoomConversations {
   sessionRef(id: ConversationId) {
     const room = this.byConversation.get(id);
     return room && "room:" + room.roomId;
+  }
+
+  registerThread(roomId: string, id: ConversationId, owner: string, generation: number) {
+    this.byConversation.set(id, { id, roomId, owner, generation });
+    return this.host.register(id, owner);
+  }
+
+  handoff(roomId: string, through = this.store.lastSeq(roomId)) {
+    const transcript = roomHandoffTranscript(this.store.events(roomId, 0, through), this.agentId);
+    return transcript.length ? buildHandoff({ transcript, maxChars: this.host.handoffMaxChars() }).text : "";
   }
 
   async conversationFor(roomId: string) {
@@ -162,7 +177,7 @@ export class RoomConversations {
       const progress = await this.harness.snapshot(RoomProgress, id, context);
       await this.register({ id, roomId, owner, generation: progress?.generation ?? null });
     }
-    for (const room of this.byRoom.values()) {
+    for (const room of this.byConversation.values()) {
       const conversation = await this.conversation(room.id);
       if (this.current(room) && this.host.active() &&
           inspection.submissions.some((item) => item.conversationId === room.id && item.type !== "write")) {
@@ -179,7 +194,7 @@ export class RoomConversations {
         for (const { record: task } of inspection.tasks) {
           if (task.conversationId === room.id) await this.harness.abortTask(task.id, context);
         }
-        if (!this.current(room)) await this.clearProgress(room, conversation);
+        if (!this.current(room) && this.byRoom.get(room.roomId) === room) await this.clearProgress(room, conversation);
       }
     }
   }
@@ -207,6 +222,16 @@ export class RoomConversations {
       do {
         work.again = false;
         try {
+          for (const thread of this.byConversation.values()) {
+            if (thread.roomId !== roomId || thread === this.byRoom.get(roomId) ||
+                thread.generation === null || this.current(thread)) continue;
+            await this.host.mutate(thread.id, async () => {
+              const conversation = await this.conversation(thread.id);
+              await conversation.abort(context);
+              await this.withdraw(conversation);
+              thread.generation = null;
+            });
+          }
           let room = this.byRoom.get(roomId);
           if (!room) {
             const membership = this.store.membership(roomId, this.agentId);
@@ -372,8 +397,7 @@ export class RoomConversations {
 
   private async seed(room: RoomIdentity, conversation: Conversation, membership: RoomMembership) {
     const { generation, joinSeq } = membership;
-    const transcript = roomHandoffTranscript(this.store.events(room.roomId, 0, joinSeq), this.agentId);
-    const seed = transcript.length ? buildHandoff({ transcript, maxChars: this.host.handoffMaxChars() }).text : "";
+    const seed = this.handoff(room.roomId, joinSeq);
     await conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
       if (seed) await conversation.submit(tx, {
@@ -388,11 +412,17 @@ export class RoomConversations {
 
   private async deliver(room: RoomIdentity, conversation: Conversation) {
     let configure: ((tx: Tx) => Promise<void>) | undefined;
+    let releaseCommit: (() => void) | undefined;
     const admit = () => conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
       const lastSeq = this.store.lastSeq(room.roomId);
-      if (!this.current(room) || lastSeq <= progress.delivered) return;
-      const batch = roomInput(this.store.events(room.roomId, progress.delivered, lastSeq), this.agentId);
+      const membership = this.store.membership(room.roomId, this.agentId);
+      if (!membership || membership.generation !== room.generation) return;
+      this.store.consumeChannelInputs(membership, progress.delivered);
+      if (lastSeq <= progress.delivered) return;
+      const after = progress.delivered;
+      const rows = this.store.events(room.roomId, after, lastSeq);
+      const batch = roomInput(rows, this.agentId);
       if (!batch) {
         progress.delivered = lastSeq;
         return;
@@ -407,16 +437,35 @@ export class RoomConversations {
         if (!configure) return { configure: true } as const;
         await configure(tx);
       }
-      const data = { roomId: room.roomId, firstSeq: progress.delivered + 1, lastSeq, eventIds, mentioned, ...(anchor ? { anchor } : {}) };
+      if (!this.current(room)) return;
+      const channelInputs = this.store.channelInputs(membership, after, lastSeq);
+      const history = new Map(channelInputs.flatMap(({ seq, history }) => history === null ? [] : [[seq, history]]));
+      const modelContent = history.size ? roomInput(rows, this.agentId, history)!.content : content;
+      const data = { roomId: room.roomId, firstSeq: after + 1, lastSeq, eventIds, mentioned, ...(history.size ? { publicText: content } : {}), ...(anchor ? { anchor } : {}) };
       const requestId = `room:${room.roomId}:${this.agentId}:${lastSeq}`;
       const entry = { kind: RoomInput.kind, data };
       const id = await conversation.submit(tx, mentioned || run
-        ? { type: "input", requestId, content, whenBusy: "steer", onAbort: "keep", entry }
+        ? { type: "input", requestId, content: modelContent, whenBusy: "steer", onAbort: "keep", entry }
         : { type: "write", requestId, entry: { ...entry, model: [{ role: "user", content, timestamp: Date.now() }] } });
+      if (channelInputs.length) await this.host.enqueue(tx, room.id, id, channelInputs.map(({ route }) => route));
+      await this.host.beforeCommit?.({ roomId: room.roomId, agentId: this.agentId, lastSeq }, this.shutdown.signal);
+      // SQLite cascades may remove staging while the Durable transaction is open.
+      if (this.shutdown.signal.aborted || !this.current(room) || !this.host.active() ||
+          (channelInputs.length && channelInputs.length !== this.store.channelInputs(membership, after, lastSeq).length)) {
+        throw ROOM_BATCH_CHANGED;
+      }
+      if (channelInputs.length) releaseCommit = this.store.holdChannelCommit(room.roomId);
       if (mentioned || run) progress.pending.push({ id, mentioned });
       progress.delivered = lastSeq;
-      return { id, lastSeq, input: Boolean(mentioned || run), idle: Boolean(run?.afterRun) };
-    }, context);
+      return { id, lastSeq, membership, input: Boolean(mentioned || run), idle: Boolean(run?.afterRun) };
+    }, context).finally(() => {
+      releaseCommit?.();
+      releaseCommit = undefined;
+    }).catch((error: unknown) => {
+      if (error !== ROOM_BATCH_CHANGED) throw error;
+      this.wake(room.roomId);
+      return undefined;
+    });
 
     let admitted = await admit();
     if (admitted?.configure) {
@@ -424,6 +473,7 @@ export class RoomConversations {
       admitted = await admit();
     }
     if (admitted?.id !== undefined) {
+      this.store.consumeChannelInputs(admitted.membership, admitted.lastSeq);
       await this.host.afterCommit?.({ roomId: room.roomId, agentId: this.agentId, lastSeq: admitted.lastSeq }, this.shutdown.signal);
       if (admitted.input) this.waitForSettlement(room, admitted.id);
     }
@@ -432,7 +482,7 @@ export class RoomConversations {
 
   async finishTurn(id: ConversationId) {
     const room = this.byConversation.get(id);
-    if (!room || !this.current(room)) return;
+    if (!room || this.byRoom.get(room.roomId) !== room || !this.current(room)) return;
     const conversation = await this.conversation(id);
     await conversation.commit(async (tx) => {
       const inbox = await tx.doc(InboxDoc, id);

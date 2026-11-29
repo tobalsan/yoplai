@@ -231,9 +231,10 @@ export function projectRecords(
       anchor = undefined;
       const message = entry.model?.[0];
       if (message?.role === "user") {
-        const content = typeof message.content === "string"
-          ? [{ type: "text" as const, text: message.content }]
-          : message.content.filter((block) => block.type === "text");
+        const text = entry.data.publicText ?? message.content;
+        const content = typeof text === "string"
+          ? [{ type: "text" as const, text }]
+          : text.filter((block) => block.type === "text");
         records.push({ kind: "user", id: "m_" + entry.id, sender: "Room", surface: "web", message: { ...message, content } });
       }
     } else if (FailureNoteEntry.is(entry)) {

@@ -23,7 +23,7 @@
 | `oauth/`                     | Encrypted per-agent extension OAuth connections |
 | `webhook-secrets.json`       | Webhook URL secrets                             |
 | `auth.db`                    | Multi-user Better Auth SQLite database          |
-| `rooms.sqlite`               | Gateway-wide chat room membership, agent registrations, and message log (SQLite WAL) |
+| `rooms.sqlite`               | Gateway-wide chat room membership, agent registrations, channel bindings, and message log (SQLite WAL) |
 | `audit.db`                   | Gateway settings audit, created on first change; secret values redacted |
 | `projects.json`              | Project numeric ID counter                      |
 | `threadit/<agentId>/delivering/` | Threadit reply-in-flight markers, one file per board message |
@@ -55,6 +55,14 @@ with an empty mention list. Active agent registrations record the room's
 sequence at join and a generation that advances when the agent rejoins.
 Existing registrations migrate at generation 1 with the room's current sequence.
 Treat the database and its SQLite WAL sidecars as private conversation data.
+
+`room_channels` binds a provider channel address to one room and cascades on
+room deletion. `channel_cursors` records the last admitted root mention per
+binding and agent. `room_channel_inputs` stages the delivery route and private
+model context in the same transaction as its room log row. Staging is removed
+after Durable admission or when the binding or agent registration ends.
+Thread cursors and room ownership live in each agent's Durable store. Room
+child identity includes the room and agent membership generation.
 
 Each agent's Durable store maps `room:<roomId>` to a room conversation. Its
 conversation document stores the membership generation, delivered room sequence

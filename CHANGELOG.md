@@ -13,6 +13,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Continuous sessions show running activity, unread replies, response times, and Main excerpts for local and linked agents. Opening an agent marks it read for your account, and the existing sound setting controls the completion chime.
 
+- Bind Slack or Mattermost channels to a shared room through the gateway API. Bot mentions use room credentials and files, reply in the source thread, and add idle thread digests to the room.
+
 - Durable threads get a short title after their first exchange. Search and reopen closed threads from the Threads popup with previews and keyboard navigation, and close open threads from inside their tabs.
 
 - Current room members can list, download, upload, and delete shared project files through the gateway API. Room agents see the files in each round and can list, read, create, and update them.

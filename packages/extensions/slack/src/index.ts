@@ -21,6 +21,8 @@ import {
   getComponentBot,
   registerComponentBot,
   resolveSlackDmOwner,
+  verifySlackChannel,
+  readSlackChannelHistory,
 } from "./bot-registry.js";
 import {
   clearSlackClientCache,
@@ -107,6 +109,8 @@ export {
 let unregisterConnectLinks: (() => void) | undefined;
 let unregisterPairingLinks: (() => void) | undefined;
 let unregisterDeliverySink: (() => void) | undefined;
+let unregisterVerifier: (() => void) | undefined;
+let unregisterHistory: (() => void) | undefined;
 let unregisterOwnerResolver: (() => void) | undefined;
 let unregisterUserNotifier: (() => void) | undefined;
 
@@ -142,6 +146,8 @@ const slackExtension: Extension = {
     return slackAgentTools();
   },
   async start(ctx) {
+    unregisterVerifier = ctx.registerChannelVerifier?.("slack", verifySlackChannel);
+    unregisterHistory = ctx.registerChannelHistoryReader?.("slack", readSlackChannelHistory);
     unregisterOwnerResolver = ctx.registerChannelOwnerResolver?.("slack", resolveSlackDmOwner);
     unregisterConnectLinks = registerCredentialConnectLinkProvider(createCredentialConnectLink);
     unregisterPairingLinks = registerSlackPairingLinkProvider(async (context) => {
@@ -176,6 +182,10 @@ const slackExtension: Extension = {
   },
   onConfigReload: () => reconcileBots(getSlackContext()),
   async stop() {
+    unregisterVerifier?.();
+    unregisterVerifier = undefined;
+    unregisterHistory?.();
+    unregisterHistory = undefined;
     unregisterOwnerResolver?.();
     unregisterOwnerResolver = undefined;
     unregisterPairingLinks?.();

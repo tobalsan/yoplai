@@ -1,8 +1,10 @@
 import { readAgentChannelConfig } from "./config.js";
-import { getSurfaceLinkService, registerSurfaceIdentityProvider } from "@yoplai/shared";
+import { getSurfaceLinkService, parseDurableChannelCommand, registerSurfaceIdentityProvider } from "@yoplai/shared";
 import type {
   AgentConfig,
   ChannelOwnerResolver,
+  ChannelHistoryReader,
+  ChannelVerifier,
   MattermostComponentConfig,
 } from "@yoplai/shared";
 import {
@@ -10,10 +12,12 @@ import {
   type FetchLike,
   type MattermostPost,
 } from "./client.js";
+import { readChannelHistory, verifyChannel } from "./channel-access.js";
 import { getMattermostContext } from "./context.js";
 import {
   handleMattermostPost,
   isBotPost,
+  mentionsBot,
   processPost,
   type BotIdentity,
   type InboundPost,
@@ -36,6 +40,8 @@ export type MattermostBot = {
   /** Known once started. */
   identity: () => BotIdentity | undefined;
   resolveDmOwner: ChannelOwnerResolver;
+  verifyChannel: ChannelVerifier;
+  readChannelHistory: ChannelHistoryReader;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   /** Feed one WebSocket event (exposed for tests). */
@@ -103,6 +109,7 @@ export function toInboundPost(
         ? event.data.sender_name
         : undefined,
     mentions: parseJson<string[]>(event.data.mentions) ?? [],
+    externallyShared: event.data.channel_shared === true || !!post.remote_id,
   };
 }
 
@@ -164,6 +171,10 @@ function createBot(params: {
     const { post } = inbound;
     if (post.user_id === identity.id) return;
 
+    const ctx = getMattermostContext();
+    const address = { surface: "mattermost", workspace: rest.baseUrl, channelId: post.channel_id } as const;
+    const isChannel = inbound.channelType === "O" || inbound.channelType === "P";
+    if (!isChannel && ctx.isChannelBound?.(address)) return;
     const route = params.resolveRoute(post, inbound.channelType);
     if (!route) return;
     if (route.isDm) dmChannels.add(post.channel_id);
@@ -182,6 +193,27 @@ function createBot(params: {
         } catch {
           console.debug(`${route.logPrefix} Could not resolve sender username`);
         }
+      }
+    }
+
+    if (inbound.senderName) userNames.set(post.user_id, inbound.senderName);
+    if (isChannel) {
+      const { surface, workspace: server, channelId: channel } = address;
+      const gate = processPost(inbound, route, identity);
+      if (gate.text !== "!pair" || isBotPost(post)) {
+        if (ctx.submitChannelInput && (gate.shouldReply || gate.reason === "mention_required" || gate.reason === "empty_message")) {
+          const ingress = { surface, server, botKey: params.botKey, channel, ...(post.root_id && { thread: post.root_id }) } as const;
+          const result = await ctx.submitChannelInput({
+            agentId: route.agent.id, surface, text: gate.text,
+            mentioned: mentionsBot(post, inbound.mentions, identity) && !/^![a-z]/i.test(gate.text) && !parseDurableChannelCommand(gate.text),
+            message: { id: post.id, timestamp: post.create_at }, requestId: `mm:${server}:${post.id}`,
+            externallyShared: inbound.externallyShared,
+            actor: { surface, server, id: post.user_id, name: inbound.senderName?.replace(/^@/, "") || post.user_id },
+            route: { sink: surface, destination: { channel }, ingress },
+          });
+          if (result.status !== "not_durable") return;
+        }
+        if (ctx.isChannelBound?.(address)) return;
       }
     }
 
@@ -251,10 +283,27 @@ function createBot(params: {
     }
   };
 
+  const channelRoute = (channel_id: string, agentId: string) => {
+    const route = params.resolveRoute({ channel_id, id: "", user_id: "", create_at: 0, message: "" }, "O");
+    return route?.agent.id === agentId ? route : undefined;
+  };
+
   return {
     agentId: params.id,
     rest,
     identity: () => identity,
+    async verifyChannel({ workspace, channelId, agentId, owner, botKey }) {
+      if (stopped || !identity || (botKey && botKey !== params.botKey) ||
+          workspace !== rest.baseUrl || !channelRoute(channelId, agentId)) return false;
+      return verifyChannel(rest, channelId, identity.id, owner);
+    },
+    async readChannelHistory(request) {
+      const { ingress, agentId } = request;
+      const route = channelRoute(ingress.channel, agentId);
+      if (stopped || !identity || !route || ingress.surface !== "mattermost" ||
+          ingress.server !== rest.baseUrl || ingress.botKey !== params.botKey) return { messages: [], more: false };
+      return readChannelHistory(rest, request, identity.id, route.users, userNames);
+    },
     async resolveDmOwner({ agentId, ingress, actor, verifyDestination }) {
       const dm = params.dmFor(agentId);
       if (stopped || !identity || !dm || dm.enabled === false || actor.surface !== "mattermost" ||

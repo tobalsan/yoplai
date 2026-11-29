@@ -46,6 +46,34 @@ export function createRoomRoutes(deps: {
   routes.get("/rooms/:roomId", roomRoute((c, rooms, room) =>
     c.json({ ...room, ...rooms.participants(room.id) })));
 
+  routes.get("/rooms/:roomId/channels", roomRoute((c, rooms, room) =>
+    c.json({ items: rooms.channelBindings(room.id) })));
+
+  routes.put("/rooms/:roomId/channels", roomRoute(async (c, rooms, room, userId) => {
+    const body = await c.req.json().catch(() => null);
+    const { surface, workspace, channelId } = body ?? {};
+    if ((surface !== "slack" && surface !== "mattermost") ||
+        typeof workspace !== "string" || !workspace.trim() ||
+        typeof channelId !== "string" || !channelId.trim()) {
+      return c.json({ error: "Valid surface, workspace and channelId required" }, 400);
+    }
+    const address = { surface, workspace, channelId } as const;
+    const conflict = () => c.json({ error: "Channel is already bound to another room" }, 409);
+    const existing = rooms.channelBinding(address);
+    if (existing) return existing.roomId === room.id ? c.json(existing) : conflict();
+    const durable = deps.getDurableWeb(c);
+    if (!await durable.verifyRoomChannel(room.id, deps.isMultiUser() ? userId : undefined, address)) {
+      return c.json({ error: "Channel could not be verified" }, 400);
+    }
+    if (rooms.roleOf(room.id, userId) !== "owner") return notFound(c);
+    const binding = rooms.bindChannel(room.id, userId, address, durable.now());
+    return binding.roomId === room.id ? c.json(binding) : conflict();
+  }, true));
+
+  routes.delete("/rooms/:roomId/channels/:bindingId", roomRoute(async (c, rooms, room) =>
+    await rooms.unbindChannel(room.id, c.req.param("bindingId") ?? "")
+      ? c.json({ ok: true }) : c.json({ error: "Binding not found" }, 404), true));
+
   routes.get("/rooms/:roomId/files", roomRoute(async (c, rooms, room, userId) => {
     const files = await rooms.projects(room.ownerUserId).listFiles(room.id);
     if (!rooms.mayAccess(room.id, userId)) return notFound(c);
@@ -98,7 +126,7 @@ export function createRoomRoutes(deps: {
     }
     if (rooms.roleOf(room.id, room.ownerUserId) !== "owner") return notFound(c);
     if (add) rooms.addAgent(room.id, agentId);
-    else rooms.removeAgent(room.id, agentId);
+    else await rooms.removeAgent(room.id, agentId);
     return c.json({ ok: true });
   }
 

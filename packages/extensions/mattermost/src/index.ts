@@ -20,6 +20,8 @@ import {
   getComponentBot,
   registerComponentBot,
   resolveMattermostDmOwner,
+  verifyMattermostChannel,
+  readMattermostChannelHistory,
 } from "./bot-registry.js";
 import {
   createMattermostDeliverySink,
@@ -35,6 +37,8 @@ async function reconcileBots(ctx?: ExtensionContext): Promise<void> {
 }
 
 let unregisterDeliverySink: (() => void) | undefined;
+let unregisterVerifier: (() => void) | undefined;
+let unregisterHistory: (() => void) | undefined;
 let unregisterOwnerResolver: (() => void) | undefined;
 
 type StartMattermostBotsOptions = {
@@ -119,6 +123,8 @@ const mattermostExtension: Extension = {
     return mattermostAgentTools();
   },
   async start(ctx) {
+    unregisterVerifier = ctx.registerChannelVerifier?.("mattermost", verifyMattermostChannel);
+    unregisterHistory = ctx.registerChannelHistoryReader?.("mattermost", readMattermostChannelHistory);
     unregisterOwnerResolver = ctx.registerChannelOwnerResolver?.("mattermost", resolveMattermostDmOwner);
     unregisterDeliverySink = ctx.registerDeliverySink(
       "mattermost",
@@ -149,6 +155,10 @@ const mattermostExtension: Extension = {
   },
   onConfigReload: () => reconcileBots(getMattermostContext()),
   async stop() {
+    unregisterVerifier?.();
+    unregisterVerifier = undefined;
+    unregisterHistory?.();
+    unregisterHistory = undefined;
     unregisterOwnerResolver?.();
     unregisterOwnerResolver = undefined;
     unregisterDeliverySink?.();

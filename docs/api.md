@@ -528,6 +528,9 @@ the Durable mode preference.
 | `POST /api/rooms/:roomId/agents` | `{ agentId }` | `{ ok: true }` |
 | `DELETE /api/rooms/:roomId/agents/:agentId` | | `{ ok: true }` |
 | `POST /api/rooms/:roomId/agents/:agentId/stop` | Optional `{ runId }` | `{ status: "stopped" \| "already_finished" }` |
+| `GET /api/rooms/:roomId/channels` | | `{ items: ChannelBinding[] }` |
+| `PUT /api/rooms/:roomId/channels` | `{ surface, workspace, channelId }` | `ChannelBinding` |
+| `DELETE /api/rooms/:roomId/channels/:bindingId` | | `{ ok: true }` |
 | `POST /api/rooms/:roomId/messages` | `{ clientSendId, message }` | `{ id, seq, duplicate }` |
 | `GET /api/rooms/:roomId/feed` | | `FeedWindow` |
 | `GET /api/rooms/:roomId/feed/messages/:messageId` | | `FeedDetail` |
@@ -538,6 +541,14 @@ IDs. Missing and inaccessible rooms return 404. Management is owner-only and
 returns 403 for members. Adding an ineligible user, adding a member in
 single-user mode, removing the owner, and adding an unavailable agent return
 400. An owner can remove a registered agent after losing access to it.
+
+A channel binding includes `id`, `roomId`, `surface` (`slack` or `mattermost`),
+`workspace` (Slack team ID or Mattermost server URL), `channelId`, `boundBy`,
+and `createdAt` (epoch milliseconds). Members can list bindings. Only the
+owner can create or delete them. Binding the same channel again returns
+the existing binding. A channel in another room returns 409. An invalid
+or unverified channel returns 400. Removing a missing binding returns 404.
+Removing a room deletes its bindings.
 
 File routes check current room membership on each request. Missing rooms,
 inaccessible rooms, and missing or invalid file IDs return 404. Uploads share
@@ -555,7 +566,7 @@ Mention a registered agent with `@<agentId>`. A word character immediately
 before the `@` prevents a match. Letters, digits, underscores and hyphens
 belong to the ID, so `@scout.notes` mentions `scout`. Matching ignores case
 unless registered IDs differ only by case, in which case the spelling must
-match exactly. Only members' messages can start a run by mentioning an agent.
+match exactly. Only members can start runs from the web room feed. [Bound channels](channels.md#channels-bound-to-rooms) accept platform bot mentions.
 Untagged messages contribute context in room order, including during a turn.
 Added agents receive a handoff of earlier room history and begin to see new
 messages. Removing an agent withdraws its queued room inputs and aborts its run.

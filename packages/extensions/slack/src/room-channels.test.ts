@@ -1,0 +1,188 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { clearActiveBots, registerComponentBot, verifySlackChannel, readSlackChannelHistory } from "./bot-registry.js";
+import { SlackPairingService, setSlackPairingService } from "./pairing.js";
+import { afterEach, expect, it, vi } from "vitest";
+import type { AgentConfig, ExtensionContext } from "@yoplai/shared";
+import { getMessageHandler, type MockSlackApp } from "./test-fakes.js";
+import { createSlackBot } from "./bot.js";
+import { clearSlackContext, setSlackContext } from "./context.js";
+
+const { apps } = vi.hoisted(() => ({ apps: [] as MockSlackApp[] }));
+vi.mock("@slack/bolt", async () => (await import("./test-fakes.js")).fakeSlackBolt(apps));
+
+const orchard: AgentConfig = {
+  id: "orchard", name: "Orchard", workspace: "/tmp/orchard", workspaceDir: "/tmp/orchard",
+  model: { provider: "faux", model: "fixture" }, queueMode: "queue",
+};
+const channelId = "C-planning";
+const team = "T-orchard";
+
+afterEach(() => {
+  apps.length = 0;
+  clearActiveBots();
+  setSlackPairingService(undefined);
+  clearSlackContext();
+});
+
+it("submits both channel event types with real mention gating and suppresses bound commands and reactions", async () => {
+  const submit = vi.fn().mockResolvedValue({ status: "ignored" });
+  const run = vi.fn();
+  setSlackContext({
+    getConfig: () => ({ agents: [orchard] }), runAgent: run, subscribe: () => () => {}, logger: { error: vi.fn() },
+    submitChannelInput: submit, isChannelBound: ({ channelId: id }: { channelId: string }) => id === channelId,
+  } as unknown as ExtensionContext);
+  const bot = createSlackBot([orchard], { token: "test-bot", appToken: "test-app", channels: {
+    [channelId]: { agent: orchard.id, requireMention: false, threadUnlock: true, users: ["U-morgan"] },
+  } })!;
+  const app = apps[0];
+  app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
+  await bot.start();
+  try {
+    const body = { team_id: team, event_id: "Ev-message" };
+    const base = { ts: "1795910401.000000", channel: channelId, channel_type: "channel", user: "U-morgan", username: "Morgan" };
+    await getMessageHandler(app)({ message: { ...base, text: "Check the pears" }, client: app.client, body });
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ mentioned: false, text: "Check the pears" }));
+    const event = app.event.mock.calls.find(([name]) => name === "app_mention")?.[1];
+    await event({ event: { ...base, thread_ts: "1795910400.100000", text: "<@Ubot> Water the pears" }, client: app.client, body: { ...body, event_id: "Ev-mention" } });
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      mentioned: true, text: "Water the pears", message: { id: "1795910401.000000", timestamp: 1795910401000 },
+      route: expect.objectContaining({ ingress: expect.objectContaining({ thread: "1795910400.100000" }) }),
+    }));
+    await getMessageHandler(app)({ message: { ...base, user: "U-stranger", text: "<@Ubot> Check" }, client: app.client, body });
+    expect(submit).toHaveBeenCalledTimes(2);
+    await getMessageHandler(app)({ message: { ...base, text: "<@Ubot> !stop" }, client: app.client, body });
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ mentioned: false }));
+    await getMessageHandler(app)({
+      message: {
+        ...base, ts: "1795910402.000000", text: "<@Ubot> !pair",
+        files: [{ id: "F-ignored", name: "orchard.txt", mimetype: "text/plain", url_private: "https://example.test/fixture" }],
+      }, client: app.client,
+      body: { ...body, event_id: "Ev-pair" },
+    });
+    expect(app.client.chat.postEphemeral).toHaveBeenCalledWith(expect.objectContaining({
+      channel: channelId, user: "U-morgan", text: expect.stringContaining("Account pairing requires"),
+    }));
+    expect(submit).toHaveBeenCalledTimes(3);
+    const reaction = app.event.mock.calls.find(([name]) => name === "reaction_added")?.[1];
+    await reaction({ event: { user: "U-morgan", reaction: "thumbsup", item: { type: "message", channel: channelId, ts: base.ts } }, client: app.client });
+    expect(run).not.toHaveBeenCalled();
+    expect(app.client.chat.postMessage).not.toHaveBeenCalled();
+  } finally {
+    await bot.stop();
+  }
+});
+
+it("verifies the linked owner, channel and bot with Slack and filters one history page", async () => {
+  let channel: Record<string, unknown> = { id: channelId, is_channel: true, is_private: true, is_member: true };
+  let members = ["Ubot", "U-morgan"];
+  const history = [
+    { ts: "1795910405.000000", user: "U-morgan", text: "Trigger" },
+    { ts: "1795910404.000000", user: "U-morgan", text: "Thread reply", thread_ts: "1795910403.000000" },
+    { ts: "1795910403.000000", user: "U-morgan", text: "Pears are ripe", thread_ts: "1795910403.000000" },
+    { ts: "1795910402.900000", user: "Ubot", bot_id: "Bbot", text: "Own answer" },
+    { ts: "1795910402.800000", user: "U-stranger", text: "Excluded sender" },
+    { ts: "1795910402.000000", user: "U-morgan", text: "Pick pears" },
+    { ts: "1795910399.000000", user: "U-morgan", text: "Before binding" },
+  ];
+  const calls: string[] = [];
+  const server = createServer((request, response) => {
+    const method = request.url ?? "";
+    calls.push(method);
+    const body = method.startsWith("/conversations.info") ? { channel }
+      : method.startsWith("/conversations.members") ? { members }
+        : method.startsWith("/conversations.history") ? { messages: history, has_more: true }
+          : method.startsWith("/conversations.replies") ? { messages: [...history].reverse() } : {};
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ ok: true, ...body }));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "slack-room-channel-"));
+  const pairing = new SlackPairingService(directory, "https://gateway.example.test");
+  setSlackPairingService(pairing);
+  const pairingClient = { users: { info: async ({ user }: { user: string }) =>
+    ({ ok: true, user: { id: user, profile: { email: "morgan@example.test" } } }) } };
+  const link = await pairing.issue(team, "U-morgan", pairingClient);
+  await pairing.redeem(new URL(link).pathname.split("/").at(-1)!, { id: "local-morgan", email: "morgan@example.test" });
+
+  setSlackContext({ getConfig: () => ({ agents: [orchard] }), subscribe: () => () => {} } as unknown as ExtensionContext);
+  const other = { ...orchard, id: "other" };
+  const bot = createSlackBot([orchard, other], { token: "test-bot", appToken: "test-app", channels: {
+    [channelId]: { agent: orchard.id, users: ["U-morgan"] },
+    "C-other": { agent: other.id },
+  } })!;
+  const app = apps[0];
+  app.client.slackApiUrl = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/";
+  app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
+  await bot.start();
+  registerComponentBot(bot);
+  try {
+    const request = { surface: "slack", workspace: team, channelId, agentId: orchard.id, owner: "local-morgan" } as const;
+    expect(await verifySlackChannel(request)).toBe(true);
+    members = ["Ubot"];
+    expect(await verifySlackChannel(request)).toBe(false);
+    expect(await verifySlackChannel({ ...request, owner: undefined })).toBe(true);
+    members.push("U-morgan");
+    channel.is_member = false;
+    expect(await verifySlackChannel(request)).toBe(false);
+    channel.is_member = true;
+    const beforeRouting = calls.length;
+    expect(await verifySlackChannel({ ...request, channelId: "C-not-configured" })).toBe(false);
+    expect(await verifySlackChannel({ ...request, channelId: "C-other" })).toBe(false);
+    expect(calls).toHaveLength(beforeRouting);
+    for (const flag of ["is_im", "is_mpim", "is_ext_shared", "is_ext_ws_shared"]) {
+      channel = { ...channel, [flag]: true };
+      expect(await verifySlackChannel(request)).toBe(false);
+      expect(await verifySlackChannel({ ...request, owner: undefined, botKey: "component", verifyDestination: true })).toBe(false);
+      delete channel[flag];
+    }
+
+    const read = {
+      agentId: orchard.id,
+      ingress: { surface: "slack", team, channel: channelId, botKey: "component" } as const,
+      notBefore: 1795910400000, before: { id: "1795910405.000000", timestamp: 1795910405000 }, limit: 50,
+    };
+    const callCount = calls.length;
+    expect(await readSlackChannelHistory(read)).toEqual({ more: true, messages: [
+      { author: "U-morgan", text: "Pick pears", id: "1795910402.000000", timestamp: 1795910402000 },
+      { author: "U-morgan", text: "Pears are ripe", id: "1795910403.000000", timestamp: 1795910403000 },
+    ] });
+    expect(calls.slice(callCount)).toEqual(["/conversations.history"]);
+    expect(await readSlackChannelHistory({ ...read, ingress: { ...read.ingress, thread: "1795910403.000000" } }))
+      .toMatchObject({ more: false, messages: [{ text: "Pears are ripe" }, { text: "Thread reply" }] });
+  } finally {
+    await bot.stop();
+    server.close();
+    pairing.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("uses the Slack event workspace for bound admission when startup identity lookup fails", async () => {
+  const submit = vi.fn().mockResolvedValue({ status: "ignored" });
+  const run = vi.fn();
+  setSlackContext({
+    getConfig: () => ({ agents: [orchard] }), runAgent: run, subscribe: () => () => {}, logger: { error: vi.fn() },
+    submitChannelInput: submit, isChannelBound: ({ workspace }: { workspace: string }) => workspace === team,
+  } as unknown as ExtensionContext);
+  const bot = createSlackBot([orchard], { token: "test-bot", appToken: "test-app", channels: {
+    [channelId]: { agent: orchard.id, requireMention: false },
+  } })!;
+  const app = apps[0];
+  app.client.auth.test.mockRejectedValue(new Error("Slack unavailable"));
+  await bot.start();
+  try {
+    const message = { ts: "1795910401.000000", channel: channelId, channel_type: "channel", user: "U-morgan", text: "Wait for me." };
+    await getMessageHandler(app)({ message, body: { team_id: team }, client: app.client });
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      mentioned: false, actor: expect.objectContaining({ team }),
+    }));
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    await bot.stop();
+  }
+});

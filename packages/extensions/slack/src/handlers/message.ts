@@ -10,10 +10,12 @@ export type MessageData = {
   text: string;
   channel: string;
   user?: string;
+  userName?: string;
   bot_id?: string;
   channel_type?: string;
   thread_ts?: string;
   isAppMention?: boolean;
+  externallyShared?: boolean;
   files?: SlackFile[];
 };
 
