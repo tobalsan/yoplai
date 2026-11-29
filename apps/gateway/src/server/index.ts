@@ -35,6 +35,7 @@ import { relayConfigurationHttp, relayHttp } from "../relay/http.js";
 import { GATEWAY_LIST_PATH } from "../relay/configuration.js";
 import { relayDeviceApi } from "../relay/device-routes.js";
 import { dashboardViewHttp, ownsDashboardViewPath } from "../relay/dashboard-views.js";
+import { extensionViewHttp, ownsExtensionViewRequest } from "../relay/extension-views.js";
 import { relayLinkApi } from "../relay/link-routes.js";
 import { ownsLinkPath } from "@yoplai/shared/secret-paths";
 import { startDeviceLinks } from "../relay/device-links.js";
@@ -91,13 +92,16 @@ const globalCors = cors({
   origin: (origin) => (allowedCorsOrigins().includes(origin) ? origin : null),
   credentials: true,
 });
-// The dashboard viewer and the browser link routes answer CORS themselves: a narrower grant than the global list.
+// The viewer and browser link routes answer CORS themselves.
 app.use("*", (c, next) => {
   const pathname = new URL(c.req.url).pathname;
   if (pathname === "/api/agents" && c.req.method === "POST") return next();
-  return ownsDashboardViewPath(pathname) || ownsLinkPath(pathname) || pathname === "/api/desktop-setup" || pathname === "/api/model-access" || pathname.startsWith("/api/model-access/") ? next() : globalCors(c, next);
+  return ownsDashboardViewPath(pathname) || ownsExtensionViewRequest(c, pathname) || ownsLinkPath(pathname) || pathname === "/api/desktop-setup" || pathname === "/api/model-access" || pathname.startsWith("/api/model-access/") ? next() : globalCors(c, next);
 });
 app.use("*", accessLogger());
+// The mounts match every path so encoded and mixed-case viewer targets get local refusals.
+app.use("*", dashboardViewHttp());
+app.use("*", extensionViewHttp());
 app.route("/internal", internalTools);
 app.route("/x", createExtensionPageRoutes({
   getRuntime: currentExtensionRuntime,
@@ -131,9 +135,6 @@ app.route(
     },
   })
 );
-// The viewer namespace answers before the extension gate and the generic relay.
-// The mount matches every path, because the ownership test also claims mixed-case and encoded spellings.
-app.use("*", dashboardViewHttp());
 // The link namespace answers before the extension gate. It owns every spelling of its path and refuses what no route owns.
 app.use("*", relayLinkApi());
 const setupGuard = desktopSetupGuard(

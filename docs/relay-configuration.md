@@ -674,3 +674,22 @@ The web app builds the host contract above in `apps/web`. Remote HTML never ente
 
 The relay forwards none of these: user and quota administration, agent creation, `POST /api/skills/import`, Slack token redemption and credential connection, and OAuth callbacks.
 Node tests use synthetic agents, fake bearers, disposable `YOPLAI_HOME` directories, and ephemeral loopback ports. They do not prove browser behavior: that the shell policy confines the renderer, opaque-origin loading, `Sec-Fetch-*` values, Vite proxy headers, history and cached restoration, CSV download, popups, and annotation need a real browser.
+
+## Extension view proxy
+
+Chat can display a linked gateway's captured extension page inline or in the side panel. The locally resolved chat agent supplies the gateway and the captured frame supplies the extension ID and page path. The path must be within `/x/<extensionId>` and contain neither a query string nor a fragment.
+
+| Route | Contract |
+| --- | --- |
+| `POST /api/relay/extension-views` | Same-origin JSON `{ gateway, extensionId, url }` from an allowed UI origin. Returns `201` with `{ handle, pageUrl, expiresAt, gateway }`. Preparation makes no remote request. |
+| `POST /api/relay/extension-views/release` | Same-origin JSON `{ handle }` from the issuer. Ends the view and returns `200`, including for an unknown handle. |
+| `GET <pageUrl>` | Iframe or top-level navigation to the exact prepared path. Each navigation fetches fresh `text/html` with the linked bearer. |
+| `POST <pageUrl>/<operation>` | `Origin: null` and `Content-Type: text/plain`. The operation is one segment of 1–64 ASCII letters, digits, underscores or hyphens. The remote validates the extension's form token and access. |
+
+These routes require an enabled relay and loopback forwarding. Each `pageUrl` uses `/api/relay/extension-views/<handle>` followed by the prepared path. Handles contain 256 random bits and expire after eight hours, on release, or when the link changes. The gateway keeps up to 128 views in memory without storing page bytes. Access and dev proxy logs redact the entire target.
+
+The local gateway sends the linked bearer on page GETs. Operation POSTs carry the page's body with no gateway credentials. The remote gateway still owns the page and its access checks. The proxy discards remote headers and refuses redirects. A redirect to `/login` becomes `401 remote_unauthorized`.
+
+The sandbox allows scripts, forms, downloads, modals and popups with an opaque origin. The CSP allows inline scripts and styles, assets from the issuer's `/d-assets/`, data fonts, data or blob images, and connections only under the handle's prefix. It blocks nested frames, workers, form navigation, objects and base URLs. Framing is same-origin. Operation responses are JSON with `Access-Control-Allow-Origin: null`, `Vary: Origin` and no credentials. Page and operation responses use `no-store`, `nosniff` and `no-referrer`.
+
+GETs have a 30-second deadline and a 5 MiB HTML limit. POSTs have a 100-second deadline, a 512 KiB request limit and a 1 MiB JSON response limit. At most eight viewer requests per gateway can run at once. The frame shows a local status page for expired views, unavailable gateways and remote refusals. Reload prepares a fresh handle.

@@ -76,13 +76,13 @@ function parseRoute(pathname: string): Route | undefined {
   return undefined;
 }
 
-const LOCAL_HEADERS = {
+export const LOCAL_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
 };
 
-function localJson(status: number, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
+export function localJson(status: number, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -94,12 +94,12 @@ function localJson(status: number, body: Record<string, unknown>, headers: Recor
   });
 }
 
-type Fail = (status: number, error: string, extra?: Record<string, unknown>, headers?: Record<string, string>) => Response;
+export type Fail = (status: number, error: string, extra?: Record<string, unknown>, headers?: Record<string, string>) => Response;
 
-class BodyTooLargeError extends Error {}
+export class BodyTooLargeError extends Error {}
 
 /** Counts decoded bytes while it reads. Cancels the stream when the limit, the deadline, or a client abort stops the read. */
-async function readBounded(body: ReadableStream<Uint8Array> | null, limit: number, signal: AbortSignal): Promise<Buffer> {
+export async function readBounded(body: ReadableStream<Uint8Array> | null, limit: number, signal: AbortSignal): Promise<Buffer> {
   if (!body) return Buffer.alloc(0);
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -126,19 +126,19 @@ async function readBounded(body: ReadableStream<Uint8Array> | null, limit: numbe
   return Buffer.concat(chunks);
 }
 
-function discard(body: ReadableStream<Uint8Array> | null | undefined): void {
+export function discard(body: ReadableStream<Uint8Array> | null | undefined): void {
   void body?.cancel().catch(() => undefined);
 }
 
-function declaredLength(headers: Headers): number | undefined {
+export function declaredLength(headers: Headers): number | undefined {
   const value = headers.get("content-length");
   return value && /^\d+$/.test(value) ? Number(value) : undefined;
 }
 
-const mediaType = (headers: Headers) => headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+export const mediaType = (headers: Headers) => headers.get("content-type")?.split(";")[0].trim().toLowerCase();
 
 const active = new Map<string, number>();
-function acquire(gateway: string): (() => void) | undefined {
+export function acquire(gateway: string): (() => void) | undefined {
   const count = active.get(gateway) ?? 0;
   if (count >= dashboardViewLimits.concurrencyPerGateway) return undefined;
   active.set(gateway, count + 1);
@@ -156,14 +156,15 @@ function acquire(gateway: string): (() => void) | undefined {
  * Runs one remote exchange under a deadline that covers the headers and the
  * body, and under the abort signal of the caller. Both abort reasons end here.
  */
-async function withDeadline<T>(
+export async function withDeadline<T>(
   request: Request,
   gateway: RemoteGateway,
   fail: Fail,
-  run: (signal: AbortSignal) => Promise<T>
+  run: (signal: AbortSignal) => Promise<T>,
+  deadlineMs = dashboardViewLimits.deadlineMs
 ): Promise<T | Response> {
   const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), dashboardViewLimits.deadlineMs);
+  const timer = setTimeout(() => deadline.abort(), deadlineMs);
   const signal = AbortSignal.any([request.signal, deadline.signal]);
   try {
     return await run(signal);
@@ -396,7 +397,7 @@ const ReadSchema = z.object({ handle: z.string() }).strict();
 let pendingBodies = 0;
 
 /** Reads the small JSON body of a prepare or read request under a size limit, a deadline, and a cap on parallel reads. */
-async function readSmallBody(request: Request): Promise<Buffer | Response> {
+export async function readSmallBody(request: Request, busyError = "too_many_dashboard_view_requests"): Promise<Buffer | Response> {
   const declared = declaredLength(request.headers);
   if (declared !== undefined && declared > dashboardViewLimits.createBytes) {
     discard(request.body);
@@ -404,7 +405,7 @@ async function readSmallBody(request: Request): Promise<Buffer | Response> {
   }
   if (pendingBodies >= dashboardViewLimits.createPending) {
     discard(request.body);
-    return localJson(429, { error: "too_many_dashboard_view_requests" }, { "Retry-After": "1" });
+    return localJson(429, { error: busyError }, { "Retry-After": "1" });
   }
   pendingBodies += 1;
   const deadline = new AbortController();
@@ -422,7 +423,7 @@ async function readSmallBody(request: Request): Promise<Buffer | Response> {
 }
 
 /** The checks that every strict same-origin JSON request from the trusted UI must pass. Returns the issuer origin or the refusal. */
-function trustedUiRequest(request: Request): string | Response {
+export function trustedUiRequest(request: Request): string | Response {
   const origin = request.headers.get("origin");
   if (!origin || !allowedCorsOrigins().includes(origin)) return localJson(403, { error: "untrusted_origin" });
   if (request.headers.get("sec-fetch-site") !== "same-origin") return localJson(403, { error: "same_origin_required" });

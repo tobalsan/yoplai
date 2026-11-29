@@ -142,7 +142,7 @@ const gatewayPort = readEnv("GATEWAY_PORT")
   : (gatewayConfig.port ?? 4000);
 const gatewayTarget = `http://${gatewayHost}:${gatewayPort}`;
 
-// A viewer path of a remote dashboard holds a secret snapshot handle. The status path of a browser link holds an
+// Remote dashboard and extension view paths hold secret handles. The status path of a browser link holds an
 // attempt ID, and the remote link paths hold request IDs that a stray request can pair with a verifier or a code.
 // Vite's default proxy error log prints the request URL, so the handler below replaces it first. The path tests
 // are the ones that the gateway uses for its own log.

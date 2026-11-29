@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Open interview forms from linked gateways inline or in the chat side panel, with draft saving, question assistance, and submission (ALG-844).
+
 - Score model-routing detection and category accuracy with a labels file, and optionally compare an OpenAI classifier on the same sessions after confirmation.
 
 - Continuous sessions show running activity, unread replies, response times, and Main excerpts for local and linked agents. Opening an agent marks it read for your account, and the existing sound setting controls the completion chime.

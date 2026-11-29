@@ -273,6 +273,24 @@ describe("accessLogger", () => {
   });
 
   it.each([
+    "/api/relay/extension-views",
+    "/API/Relay/Extension-Views",
+    "/api%2Frelay%2Fextension%252Dviews",
+    "/api//relay//extension-views",
+    "/api/relay/extension-views%zz",
+  ])("redacts extension handles and page paths under %s", async (namespace) => {
+    const app = new Hono();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(Date, "now").mockReturnValue(0);
+    app.use("*", accessLogger());
+    app.all("*", (c) => c.text("ok"));
+
+    await app.request(`${namespace}/synthetic-handle/x/interview/private-form/submit?query=synthetic`, { method: "POST" });
+
+    expect(log.mock.calls).toEqual([["--> POST /api/relay/extension-views/[redacted] 200 0ms"]]);
+  });
+
+  it.each([
     "/api/agents/sessions/search?q=hello",
     "/api/skills/import-token?v=1",
     "/api/skills/recipients",

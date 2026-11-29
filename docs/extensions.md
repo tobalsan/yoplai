@@ -102,6 +102,8 @@ Declare cookie-free POST patterns in `tokenAuthenticatedRoutes: [{ method: "POST
 
 The context bound to an extension exposes `pageRoutePrefix` only when its page hook is supported, and `supportsFrameViews` advertises tool-frame support. A tool can return a top-level `frameView: { url, title, key }`: `url` must be a same-origin path within that extension's `/x/<extensionId>` prefix. Absolute URLs, foreign extension paths and escaping traversal are refused. The host captures the frame in the existing owner-scoped view records; it never uses an extension's MCP Apps provider. Keys are namespaced by extension, and repeated keys reuse the same panel tab. Live results open the existing opaque sandbox on wide screens; history replay stays inline. Older hosts lack these optional context fields, so extensions can return a link or a clear unsupported-host error.
 
+A page that calls back must derive its base path from `location.pathname`, trimming a trailing slash. Linked gateways proxy token-authenticated POST operations one segment below that path. [Extension view proxy](relay-configuration.md#extension-view-proxy)
+
 Secrets resolve before extension validation. Missing IDs and invalid config fail or warn at startup according to extension contract. Missing tool-extension tokens remain configurable at runtime: affected calls return a configuration link while unrelated tools keep working. Agent-local `.env` lets two agents reuse names such as `SLACK_TOKEN` without sharing values.
 
 ### Run origins and delivery

@@ -67,7 +67,7 @@ function scheduleCleanup(): void {
   cleanupTimer.unref();
 }
 
-function linkFingerprint(gateway: RemoteGateway): string {
+export function linkFingerprint(gateway: RemoteGateway): string {
   return createHash("sha256").update(JSON.stringify([gateway.name, gateway.url, gateway.token ?? null, gateway.generation ?? null])).digest("hex");
 }
 
