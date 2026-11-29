@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getByRole, getByTitle, queryAllByRole, queryByRole, queryByTitle } from "@testing-library/dom";
+import { findByTitle, getByRole, getByTitle, queryAllByRole, queryByRole, queryByTitle } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { createSignal } from "solid-js";
-import { FrameView } from "./FrameView";
+import { CapturedFrameView, FrameView } from "./FrameView";
 import { createDashboardAnnotations, DashboardAnnotationsContext } from "./dashboardAnnotations";
 
 let container: HTMLDivElement;
@@ -16,6 +16,8 @@ beforeEach(() => {
 afterEach(() => {
   dispose?.();
   container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("dashboard frame", () => {
@@ -127,19 +129,43 @@ describe("dashboard annotation toggle", () => {
 
 
 describe("captured extension frame of a linked gateway", () => {
-  it("shows a status and opens no local extension page", async () => {
+  it("prepares the captured extension page through the locally resolved gateway", async () => {
     const mcpApps = await import("../../api/mcp-apps");
     const load = vi.spyOn(mcpApps, "loadMcpAppData").mockResolvedValue({
-      result: { structuredContent: { url: "/x/example/view", extensionId: "example", title: "Example" } },
+      result: { structuredContent: { url: "/x/example/view", extensionId: "example", title: "Example", key: "one", gateway: "ignore-me" } },
     } as never);
-    const { CapturedFrameView } = await import("./FrameView");
+    const handle = "a".repeat(43);
+    const pageUrl = `/api/relay/extension-views/${handle}/x/example/view`;
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ handle, pageUrl, expiresAt: "2030-01-01T00:00:00.000Z", gateway: "ams" }), { status: 201 }))
+      .mockResolvedValue(new Response('{"ok":true}'));
+    vi.stubGlobal("fetch", fetchMock);
+    dispose = render(() => (
+      <CapturedFrameView kind="extension" agentId="pom@ams" gateway="ams" sessionId="s1" callId={() => "c1"} mode="inline" onExpand={() => {}} />
+    ), container);
+    const frame = await findByTitle(container, "Example view");
+    expect(frame.getAttribute("src")).toBe(pageUrl);
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox");
+    expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(getByRole(container, "button", { name: "Expand" })).toBeTruthy();
+    expect(queryByRole(container, "link", { name: "Open in browser" })).toBeNull();
+    expect(load).toHaveBeenCalledWith("pom@ams", "s1", "c1", expect.any(AbortSignal));
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/relay/extension-views");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ gateway: "ams", extensionId: "example", url: "/x/example/view" });
+  });
+
+  it.each(["?mode=full", "#part", "?", "#"])("keeps a query or fragment frame text-only (%s)", async (suffix) => {
+    const mcpApps = await import("../../api/mcp-apps");
+    vi.spyOn(mcpApps, "loadMcpAppData").mockResolvedValue({
+      result: { structuredContent: { url: `/x/example/view${suffix}`, extensionId: "example", title: "Example", key: "one" } },
+    } as never);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     dispose = render(() => (
       <CapturedFrameView kind="extension" agentId="pom@ams" gateway="ams" sessionId="s1" callId={() => "c1"} mode="inline" />
     ), container);
-    expect(getByRole(container, "status").textContent).toBe("This view is not available for an agent of a linked gateway.");
+    await vi.waitFor(() => expect(getByRole(container, "status").textContent).toBe("This view is not available for an agent of a linked gateway."));
     expect(queryByRole(container, "link", { name: "Open in browser" })).toBeNull();
     expect(queryByTitle(container, "Example view")).toBeNull();
-    expect(load).not.toHaveBeenCalled();
-    load.mockRestore();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

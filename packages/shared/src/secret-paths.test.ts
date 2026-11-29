@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   LINK_NAMESPACE,
   ownsDashboardViewPath,
+  ownsExtensionViewPath,
   ownsLinkPath,
   ownsRedactedPath,
   ownsRemoteLinkPath,
@@ -53,6 +54,23 @@ describe("ownsDashboardViewPath", () => {
 
   it.each(["/", "/api/relay/gateways", "/api/relay/link/start", "/api/dashboards"])("does not own %s", (path) => {
     expect(ownsDashboardViewPath(path)).toBe(false);
+  });
+});
+
+describe("ownsExtensionViewPath", () => {
+  it.each([
+    "/api/relay/extension-views",
+    "/api/relay/extension-views/abc/x/interview/form",
+    "/API/Relay/Extension-Views/abc",
+    "/api%2Frelay%2Fextension%252Dviews%2Fabc",
+    "/api//relay/./extension-views/abc",
+    "/api/relay/extension-views%zz/abc",
+  ])("owns %s", (path) => {
+    expect(ownsExtensionViewPath(path)).toBe(true);
+  });
+
+  it.each(["/api/relay/gateways", "/api/relay/dashboard-views", "/api/relay/link/start", "/x/interview/form"])("leaves %s alone", (path) => {
+    expect(ownsExtensionViewPath(path)).toBe(false);
   });
 });
 

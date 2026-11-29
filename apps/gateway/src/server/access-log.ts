@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import { logger } from "hono/logger";
-import { redactedTarget } from "@yoplai/shared/secret-paths";
+import { EXTENSION_VIEW_NAMESPACE, ownsExtensionViewPath, redactedTarget } from "@yoplai/shared/secret-paths";
+import { originalRequestPath } from "./request-target.js";
 
 const SLOW_REQUEST_MS = 500;
 const SECRET_QUERY_NAMES = new Set([
@@ -91,6 +92,12 @@ export function accessLogger(): MiddlewareHandler {
   });
 
   return async (c, next) => {
+    if (ownsExtensionViewPath(originalRequestPath(c) ?? "") && !ownsExtensionViewPath(c.req.path)) {
+      const startedAt = Date.now();
+      await next();
+      console.log(`--> ${c.req.method} ${EXTENSION_VIEW_NAMESPACE}/[redacted] ${c.res.status} ${Date.now() - startedAt}ms`);
+      return;
+    }
     if (c.req.method !== "GET" || !isPollingOrHealthPath(c.req.path)) {
       return normalLogger(c, next);
     }

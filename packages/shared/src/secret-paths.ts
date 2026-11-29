@@ -14,6 +14,9 @@ export const REMOTE_LINK_NAMESPACE = "/api/auth/gateway-link";
 /** The viewer namespace of a remote dashboard. A viewer path holds a secret snapshot handle. */
 export const DASHBOARD_VIEW_NAMESPACE = "/api/relay/dashboard-views";
 
+/** The viewer namespace of a remote extension. A viewer path holds a secret handle. */
+export const EXTENSION_VIEW_NAMESPACE = "/api/relay/extension-views";
+
 /** Decodes each valid percent sequence and keeps a broken one. It never throws. */
 function decodeLenient(value: string): string {
   return value.replace(/%([0-9a-f]{2})/gi, (_match, hex: string) => String.fromCharCode(parseInt(hex, 16)));
@@ -68,8 +71,10 @@ export function ownsRedactedPath(pathname: string, namespace: string): boolean {
 /** Replaces the whole secret-bearing request target, including its query. */
 export function redactedTarget(target: string | undefined): string | undefined {
   const pathname = target?.split(/[?#]/, 1)[0] ?? "/";
-  for (const namespace of ["/api/model-access", DASHBOARD_VIEW_NAMESPACE, LINK_NAMESPACE, REMOTE_LINK_NAMESPACE]) {
-    if (ownsRedactedPath(pathname, namespace) || (namespace === DASHBOARD_VIEW_NAMESPACE && ownsDashboardViewPath(pathname))) {
+  for (const namespace of ["/api/model-access", DASHBOARD_VIEW_NAMESPACE, EXTENSION_VIEW_NAMESPACE, LINK_NAMESPACE, REMOTE_LINK_NAMESPACE]) {
+    if (ownsRedactedPath(pathname, namespace) ||
+        (namespace === DASHBOARD_VIEW_NAMESPACE && ownsDashboardViewPath(pathname)) ||
+        (namespace === EXTENSION_VIEW_NAMESPACE && ownsExtensionViewPath(pathname))) {
       return `${namespace}/[redacted]`;
     }
   }
@@ -83,9 +88,17 @@ export function ownsRemoteLinkPath(pathname: string): boolean {
 
 /** True for every spelling of the viewer namespace: encoded, double encoded, mixed case, or with a broken sequence after it. */
 export function ownsDashboardViewPath(pathname: string): boolean {
+  return ownsViewPrefix(pathname, DASHBOARD_VIEW_NAMESPACE);
+}
+
+export function ownsExtensionViewPath(pathname: string): boolean {
+  return ownsViewPrefix(pathname, EXTENSION_VIEW_NAMESPACE) || ownsRedactedPath(pathname, EXTENSION_VIEW_NAMESPACE);
+}
+
+function ownsViewPrefix(pathname: string, namespace: string): boolean {
   let value = pathname;
   for (let i = 0; i < 4; i++) {
-    if (value.toLowerCase().startsWith(DASHBOARD_VIEW_NAMESPACE)) return true;
+    if (value.toLowerCase().startsWith(namespace)) return true;
     const decoded = decodeLenient(value);
     if (decoded === value) break;
     value = decoded;

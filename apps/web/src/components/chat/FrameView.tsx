@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, Show, useContext } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, useContext } from "solid-js";
 import { Button } from "../ui/Button";
 import { loadMcpAppData } from "../../api/mcp-apps";
 import type { DashboardFrame } from "./appViews";
@@ -6,8 +6,9 @@ import { DashboardAnnotationsContext } from "./dashboardAnnotations";
 import { ExtensionFrameViewSchema, isExtensionPageUrl, type ExtensionFrameView } from "@yoplai/shared/types";
 import frameViewStyles from "./FrameView.css?inline";
 import { RemoteFrameView } from "./RemoteFrameView";
+import { RemoteExtensionFrameView } from "./RemoteExtensionFrameView";
 
-type FrameTarget = DashboardFrame | (ExtensionFrameView & { kind: "extension"; extensionId: string });
+type FrameTarget = DashboardFrame | (ExtensionFrameView & { kind: "extension"; extensionId: string; gateway?: string });
 
 export type FrameViewProps = {
   target: FrameTarget;
@@ -20,16 +21,25 @@ export type FrameViewProps = {
   onNavigate?: (next: { id: string; query: string }) => void;
 };
 
-/** A dashboard with a `gateway` comes from a linked remote gateway and goes through the trusted host. */
+/** A frame with a `gateway` uses the linked gateway’s viewer transport. */
 export function FrameView(props: FrameViewProps) {
-  const remote = () => {
+  const remoteDashboard = () => {
     const target = props.target;
     return target.kind === "dashboard" && target.gateway ? target : undefined;
   };
+  const remoteExtension = () => {
+    const target = props.target;
+    return target.kind === "extension" && target.gateway ? { ...target, gateway: target.gateway } : undefined;
+  };
   return (
-    <Show when={remote()} fallback={<LocalFrameView {...props} />}>
-      {(target) => <RemoteFrameView {...props} target={target()} />}
-    </Show>
+    <Switch fallback={<LocalFrameView {...props} />}>
+      <Match when={remoteDashboard()}>
+        {(target) => <RemoteFrameView {...props} target={target()} />}
+      </Match>
+      <Match when={remoteExtension()}>
+        {(target) => <RemoteExtensionFrameView target={target()} mode={props.mode} onExpand={props.onExpand} onCollapse={props.onCollapse} />}
+      </Match>
+    </Switch>
   );
 }
 
@@ -132,13 +142,16 @@ export function CapturedFrameView(props: {
   const [primed, setPrimed] = createSignal(!props.startCallId || props.startCallId === props.callId());
   const callId = createMemo(() => (primed() ? props.callId() : props.startCallId!));
   const [failed, setFailed] = createSignal(false);
-  // An extension page of a linked gateway has no route through the local gateway. A local /x URL would open the wrong page.
-  const remoteExtension = createMemo(() => props.kind === "extension" && !!props.gateway);
+  const extensionGateway = createMemo(() => props.kind === "extension" ? props.gateway : undefined);
+  const unsupportedRemotePage = createMemo(() => {
+    const current = target();
+    return !!props.gateway && current?.kind === "extension" && /[?#]/.test(current.url);
+  });
   let identity = "";
   createEffect(() => {
-    if (remoteExtension()) return;
     const controller = new AbortController();
-    const nextIdentity = `${props.agentId}\n${props.sessionId}`;
+    const gateway = extensionGateway();
+    const nextIdentity = JSON.stringify([props.agentId, props.sessionId, gateway]);
     if (identity !== nextIdentity) setTarget(undefined);
     identity = nextIdentity;
     setFailed(false);
@@ -159,7 +172,8 @@ export function CapturedFrameView(props: {
         if (props.kind === "extension") {
           const frame = ExtensionFrameViewSchema.parse(data.result.structuredContent);
           const extensionId = (data.result.structuredContent as { extensionId?: unknown }).extensionId;
-          if (typeof extensionId !== "string" || !isExtensionPageUrl(frame.url, extensionId)) throw new Error("Invalid extension frame");
+          const pagePath = gateway ? frame.url.split(/[?#]/, 1)[0] : frame.url;
+          if (typeof extensionId !== "string" || !isExtensionPageUrl(pagePath, extensionId)) throw new Error("Invalid extension frame");
           setTarget({ ...frame, kind: "extension", extensionId });
         } else {
           // Only the dashboard ID and title come from the result. Other fields, such as a gateway or query, never reach the target.
@@ -184,15 +198,18 @@ export function CapturedFrameView(props: {
   });
   const frame = createMemo<FrameTarget | undefined>(() => {
     const current = target();
-    if (!current || props.gatewayPending) return undefined;
-    return props.gateway && current.kind === "dashboard" ? { ...current, gateway: props.gateway, ...(props.query !== undefined ? { query: props.query } : {}) } : current;
+    if (!current || props.gatewayPending || unsupportedRemotePage()) return undefined;
+    if (!props.gateway) return current;
+    return current.kind === "dashboard"
+      ? { ...current, gateway: props.gateway, ...(props.query !== undefined ? { query: props.query } : {}) }
+      : { ...current, gateway: props.gateway };
   });
   return (
     <Show
       when={frame()}
       fallback={
         <p role="status">
-          {remoteExtension() ? "This view is not available for an agent of a linked gateway." : failed() ? `${props.kind === "dashboard" ? "Dashboard" : "View"} unavailable` : `Loading ${props.kind === "dashboard" ? "dashboard" : "view"}…`}
+          {unsupportedRemotePage() ? "This view is not available for an agent of a linked gateway." : failed() ? `${props.kind === "dashboard" ? "Dashboard" : "View"} unavailable` : `Loading ${props.kind === "dashboard" ? "dashboard" : "view"}…`}
         </p>
       }
     >
