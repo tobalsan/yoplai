@@ -131,7 +131,12 @@ function agentPointer(target: HTMLElement, type: string, clientY: number) {
   }));
 }
 
-async function mountDurableOrder(put = (ids: string[]): Response | Promise<Response> => Response.json({ agentIds: ids })) {
+type TestLayout = { agentIds: string[]; pinned?: string[]; groups?: { id: string; name: string; agentIds: string[] }[] };
+
+async function mountDurableOrder(
+  put = (_ids: string[], layout: TestLayout): Response | Promise<Response> => Response.json(layout),
+  initial: TestLayout = { agentIds: ["alpha", "birch", "cedar"] },
+) {
   const returnTo = window.location.href;
   window.history.replaceState(null, "", "/agents");
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -143,19 +148,22 @@ async function mountDurableOrder(put = (ids: string[]): Response | Promise<Respo
     { id: "birch", name: "Birch" },
   ]);
   const writes: string[][] = [];
-  let storedOrder = ["alpha", "birch", "cedar"];
+  const layoutWrites: TestLayout[] = [];
+  let storedLayout = initial;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
     if (url.endsWith("/me/sidebar-order")) {
       if (init?.method === "PUT") {
-        const { agentIds } = JSON.parse(String(init.body));
+        const layout: TestLayout = JSON.parse(String(init.body));
+        const { agentIds } = layout;
         writes.push(agentIds);
-        const response = await put(agentIds);
-        if (response.ok) storedOrder = agentIds;
+        layoutWrites.push(layout);
+        const response = await put(agentIds, layout);
+        if (response.ok) storedLayout = layout;
         return response;
       }
-      return Response.json({ agentIds: storedOrder });
+      return Response.json(storedLayout);
     }
     return Response.json({ items: [] });
   });
@@ -174,7 +182,7 @@ async function mountDurableOrder(put = (ids: string[]): Response | Promise<Respo
   try {
     await vi.waitFor(() => expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]));
     layOutAgentRows(sidebar().getAllByRole("link"));
-    return { close, link, order, reload, sidebar, writes };
+    return { close, link, order, reload, sidebar, writes, layoutWrites };
   } catch (error) {
     close();
     throw error;
@@ -182,6 +190,107 @@ async function mountDurableOrder(put = (ids: string[]): Response | Promise<Respo
 }
 
 describe("AgentSidebar", () => {
+  it("pins a grouped agent and returns it to that group when unpinned", async () => {
+    const groups = [{ id: "research", name: "Research", agentIds: ["cedar"] }];
+    const { close, link, sidebar, layoutWrites } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"], pinned: [], groups,
+    });
+    try {
+      expect(sidebar().queryByRole("region", { name: "Pinned agents" })).toBeNull();
+      const research = within(sidebar().getByRole("region", { name: "Research" }));
+      expect(research.getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
+      research.getByLabelText("Cedar menu").click();
+      (await within(document.body).findByRole("button", { name: "Pin to top" })).click();
+
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned agents" }));
+      const tile = shelf.getByRole("link", { name: "Cedar" });
+      expect(research.queryByRole("link", { name: "Cedar" })).toBeNull();
+      expect(layoutWrites.at(-1)).toEqual({ agentIds: ["alpha", "birch", "cedar"], pinned: ["cedar"], groups });
+
+      fireEvent.contextMenu(tile);
+      (await within(document.body).findByRole("button", { name: "Unpin" })).click();
+      expect(research.getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
+      expect(sidebar().queryByRole("region", { name: "Pinned agents" })).toBeNull();
+      await vi.waitFor(() => expect(layoutWrites.at(-1)).toEqual({
+        agentIds: ["alpha", "birch", "cedar"], pinned: [], groups,
+      }));
+    } finally {
+      close();
+    }
+  });
+
+  it("creates, renames, reorders, and ungroups sidebar groups through their menus", async () => {
+    const { close, link, sidebar, layoutWrites } = await mountDurableOrder();
+    const cryptoUuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      throw new TypeError("randomUUID is unavailable over HTTP");
+    });
+    const menuAction = async (trigger: string, action: string) => {
+      sidebar().getByLabelText(trigger).click();
+      const open = await within(document.body).findByRole("group", { name: `${trigger} actions` });
+      within(open).getByRole("button", { name: action }).click();
+    };
+    try {
+      await menuAction("New agent or group", "New group");
+      const draft = sidebar().getByRole("textbox", { name: "Group name" });
+      expect(document.activeElement).toBe(draft);
+      fireEvent.keyDown(draft, { key: "Escape" });
+      expect(sidebar().queryByRole("region", { name: "New group" })).toBeNull();
+      expect(layoutWrites).toHaveLength(0);
+
+      await menuAction("New agent or group", "New group");
+      const research = sidebar().getByRole("textbox", { name: "Group name" });
+      fireEvent.input(research, { target: { value: "Research" } });
+      fireEvent.keyDown(research, { key: "Enter" });
+      expect(sidebar().getByRole("button", { name: "Research", expanded: true })).toBeTruthy();
+
+      await menuAction("Cedar menu", "Research");
+      expect(within(sidebar().getByRole("region", { name: "Research" })).getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
+      await menuAction("New agent or group", "New group");
+      const planning = sidebar().getByRole("textbox", { name: "Group name" });
+      fireEvent.input(planning, { target: { value: "Planning" } });
+      fireEvent.blur(planning);
+      await menuAction("Planning group menu", "Move group up");
+      await vi.waitFor(() => expect(layoutWrites.at(-1)?.groups?.map((group) => group.name)).toEqual(["Planning", "Research"]));
+
+      await menuAction("Research group menu", "Rename");
+      const rename = sidebar().getByRole("textbox", { name: "Group name" });
+      fireEvent.input(rename, { target: { value: "Engineering" } });
+      fireEvent.keyDown(rename, { key: "Enter" });
+      await menuAction("Engineering group menu", "Ungroup");
+      expect(sidebar().queryByRole("region", { name: "Engineering" })).toBeNull();
+      expect(link("Cedar")).toBeTruthy();
+      expect(sidebar().getByRole("status").textContent).toBe("Engineering ungrouped. Its agents moved back to the list.");
+    } finally {
+      cryptoUuid.mockRestore();
+      close();
+    }
+  });
+
+  it("offers a pin target during desktop drag and drops a row onto a group", async () => {
+    const { close, link, sidebar, layoutWrites } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"],
+      groups: [{ id: "research", name: "Research", agentIds: [] }],
+    });
+    try {
+      const header = sidebar().getByRole("button", { name: "Research" });
+      header.getBoundingClientRect = () => new DOMRect(0, 190, 240, 30);
+      const alpha = link("Alpha");
+      expect(sidebar().queryByText("Drop here to pin")).toBeNull();
+      agentPointer(alpha, "pointerdown", 24);
+      agentPointer(alpha, "pointermove", 206);
+      expect(sidebar().getByText("Drop here to pin")).toBeTruthy();
+      agentPointer(alpha, "pointerup", 206);
+      expect(sidebar().queryByText("Drop here to pin")).toBeNull();
+      await vi.waitFor(() => expect(layoutWrites.at(-1)?.groups).toEqual([
+        { id: "research", name: "Research", agentIds: ["alpha"] },
+      ]));
+      expect(within(sidebar().getByRole("region", { name: "Research" })).getByRole("link", { name: "Alpha" })).toBeTruthy();
+      expect(sidebar().getByRole("status").textContent).toBe("Alpha moved to Research.");
+    } finally {
+      close();
+    }
+  });
+
   it("identifies a linked agent's gateway in the durable sidebar", async () => {
     setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-gateway-dummy" } });
     fetchAgentsMock.mockResolvedValue([

@@ -11,7 +11,189 @@
 
 .durable-agent-list .sessions-list {
   position: relative;
+  gap: 0;
 }
+
+.durable-agent-heading,
+.durable-group-header {
+  position: relative;
+  flex: none;
+}
+
+.durable-agent-heading {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 32px 0 6px;
+}
+
+.durable-agent-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.durable-agent-list .durable-agent-heading .session-actions,
+.durable-group-header:is(:hover, :focus-within) .session-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+:is(.durable-agent-heading, .durable-group-header) .session-actions {
+  padding-left: 0;
+  background: none;
+}
+
+.durable-agent-heading .session-actions i { font-size: 12px; }
+.durable-agent-list.sidebar-sessions { gap: 4px; }
+
+.durable-group-header {
+  margin-top: 4px;
+}
+
+.durable-group-heading {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  gap: 6px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+button.durable-group-heading { cursor: pointer; }
+button.durable-group-heading:is(:hover, :focus-visible) {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
+.durable-group-header:is(:hover, :focus-within) .durable-group-heading { padding-right: 33px; }
+
+.durable-group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.durable-group-chevron { font-size: 9px; }
+.durable-agent-group.collapsed .durable-group-chevron { transform: rotate(-90deg); }
+
+.durable-group-status,
+.durable-group-faces {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.durable-group-status { gap: 6px; }
+.durable-group-faces .session-avatar {
+  --av: 18px;
+  box-shadow: 0 0 0 2px var(--bg-surface);
+  font-size: 10px;
+}
+.durable-group-faces .session-avatar + .session-avatar { margin-left: -5px; }
+.durable-group-more { margin-left: 4px; font-size: 11px; color: var(--text-tertiary); }
+
+.durable-group-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 5px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: inherit;
+}
+.durable-group-rename:focus { outline: 1px solid var(--live); }
+
+.durable-group-empty,
+.durable-group-menu-label {
+  padding: 6px 8px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.durable-group-check { margin-left: auto; }
+
+.durable-pin-zone {
+  display: flex;
+  flex: 0 0 64px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--border-default);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.durable-drop-into {
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--live) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 45%, transparent);
+}
+
+.durable-group-header.durable-drop-into > .durable-group-heading { background: transparent; }
+
+.durable-agent-drop-line {
+  position: absolute;
+  z-index: 2;
+  background: var(--live);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.durable-pinned-shelf {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-default);
+}
+
+:is(.durable-agent-list .durable-agent-row.durable-pinned-tile > .durable-agent-link, .session-row.durable-pinned-card) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 64px;
+  padding: 8px 3px 5px;
+}
+
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-avatar { --av: 36px; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-copy { display: block; max-width: 100%; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-name {
+  display: block;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.durable-pinned-tile:is(.unread, :has(.active)) .durable-agent-name { color: var(--text-primary); }
+
+:is(.durable-pinned-tile, .durable-pinned-card) :is(.durable-agent-description, .durable-agent-time) { display: none; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-meta {
+  position: absolute;
+  display: flex;
+  top: 6px;
+  left: calc(50% + 12px);
+  min-width: 0;
+  margin: 0;
+}
+
+.durable-pinned-tile > .session-actions { display: none; }
 
 .durable-agent-row {
   touch-action: pan-y;
@@ -264,19 +446,20 @@ html.durable-agent-grabbing * {
   background: none;
 }
 
-.durable-agent-list .durable-agent-row:is(:hover, :focus-within, :has(> .session-actions[open])) > .durable-agent-link {
+.durable-agent-list .durable-agent-row:not(.durable-pinned-tile):is(:hover, :focus-within, :has(> .session-actions[open])) > .durable-agent-link {
   padding-right: 6px;
 }
 
 @media (hover: hover) {
-  .durable-agent-row:is(:hover, :focus-within, :has(> .session-actions[open])) .durable-agent-meta {
+  .durable-agent-row:not(.durable-pinned-tile):is(:hover, :focus-within, :has(> .session-actions[open])) .durable-agent-meta {
     visibility: hidden;
   }
 }
 
 @media (hover: none) {
-  .durable-agent-row .session-actions { opacity: 1; pointer-events: auto; }
-  .durable-agent-row .durable-agent-meta { margin-inline-end: 36px; }
+  :is(.durable-agent-row, .durable-group-header) .session-actions { opacity: 1; pointer-events: auto; }
+  .durable-agent-row:not(.durable-pinned-tile) .durable-agent-meta { margin-inline-end: 36px; }
+  .durable-group-heading { padding-right: 33px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -300,6 +483,14 @@ html.durable-agent-grabbing * {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+:is(.durable-group-status, .durable-pinned-tile .durable-agent-meta) .durable-agent-energy {
+  position: relative;
+  inset: auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
 }
 
 .durable-agent-drag-card .durable-agent-energy {

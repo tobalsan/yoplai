@@ -645,7 +645,7 @@ describe("browser link between two real gateways", () => {
       const peer = await json(await fetch(plainBase + route + "?local=1"));
       return peer.updatedAt === saved.updatedAt && peer;
     }, 10_000);
-    expect(synced).toEqual({ agentIds: ["pom"], updatedAt: saved.updatedAt });
+    expect(synced).toEqual({ agentIds: ["pom"], pinned: [], groups: [], updatedAt: saved.updatedAt });
     expect(await json(await fetch(localBase + route))).toEqual(saved);
   }, 45_000);
 });

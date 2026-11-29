@@ -239,29 +239,34 @@ gateway names in `unsynced` until a successful sync. Link attempts have a
 three-second deadline. `GET /api/me/durable-mode?local=1` returns only the
 stored setting.
 
-The gateway stores the caller's full sidebar order, including agents from
-linked gateways and agents that are temporarily unavailable. `GET /api/me/sidebar-order`
-returns `{ agentIds: string[], updatedAt?: string }`, initially `{ agentIds: [] }`.
-Each read filters out unreadable local IDs and IDs for links that were removed.
-The sidebar shows only currently visible agents and appends unlisted agents
-in agent-list order.
+The caller's sidebar layout includes the full agent order, ordered pins, and
+ordered groups. `GET /api/me/sidebar-order` returns
+`{ agentIds, pinned, groups, updatedAt? }`, with empty arrays on a fresh gateway.
+Each group is `{ id, name, agentIds }`. Group IDs have 1–64 ASCII letters,
+digits, underscores or hyphens. Names are trimmed to 1–40 characters.
+Reads filter IDs the caller cannot see from all three agent arrays.
 
-`PUT { agentIds }` saves the displayed order with the current ISO timestamp.
-It ignores duplicates and unknown IDs and keeps the slots of omitted agents.
-Invalid arrays, empty IDs, and invalid timestamps return 400. Multi-user
-gateways return 401 without an authenticated account.
+A user PUT saves the layout at the current ISO timestamp. An omitted
+`pinned` or `groups` field keeps its saved value. A supplied field replaces
+its visible entries while retaining hidden slots in surviving groups and pins.
+A group omitted from a supplied `groups` array is removed. The gateway drops
+duplicates, keeps each agent in its first group, and adds every pinned or
+grouped ID to `agentIds`. Invalid data returns 400. Multi-user gateways return
+401 without an authenticated account.
 
-Trusted device saves push each linked gateway only its own raw IDs in their
-relative order. Trusted reads reconcile at most once per minute per link,
-and reconnects trigger reconciliation immediately. Each attempt has a
-three-second deadline. A newer peer order refills only its own slots and
-leaves the device timestamp unchanged. A missing timestamp is older than
-any valid timestamp.
+Trusted device saves project each linked gateway's own raw IDs into the
+order, pins, and group members. The projection carries all group definitions,
+including empty groups. Trusted reads reconcile at most once per minute per
+link, and reconnects trigger reconciliation immediately. Each attempt has a
+three-second deadline. A newer or equally recent peer can replace its own
+pins and memberships and the group definitions. The device keeps its local
+timestamp. Fields omitted by older peers leave local pins or groups intact.
 
 Peers use `GET /api/me/sidebar-order?local=1` to read just the caller's
 readable agents owned by that gateway and skip reconciliation. A peer
-`PUT { agentIds, updatedAt }` saves only when its timestamp is newer,
-preserves omitted slots, and does not push to other links.
+`PUT` with `updatedAt` saves only when its timestamp is newer and does not
+push to other links. It preserves memberships for agents from other gateways
+in surviving groups and preserves those agents' pin slots.
 
 ### Sidebar activity
 

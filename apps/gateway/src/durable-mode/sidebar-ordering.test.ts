@@ -1,5 +1,22 @@
 import { expect, it } from "vitest";
-import { applyVisibleOrder, mergeGatewayOrder, projectForGateway } from "./sidebar-ordering.js";
+import { applyVisibleOrder, mergeGatewayOrder, mergeSidebarLayout, projectForGateway } from "./sidebar-ordering.js";
+
+it("keeps populated pins and group membership when an older peer only sends order", () => {
+  const current = {
+    agentIds: ["pilot@work", "local", "scout@work"],
+    pinned: ["pilot@work"],
+    groups: [{ id: "research", name: "Research", agentIds: ["local", "scout@work"] }],
+    updatedAt: "2026-08-01T12:00:00.000Z",
+  };
+  expect(mergeSidebarLayout(current, "work", {
+    agentIds: ["scout", "pilot"], updatedAt: "2026-08-01T13:00:00.000Z",
+  }, (id) => id === "local")).toEqual({
+    agentIds: ["scout@work", "local", "pilot@work"],
+    pinned: ["pilot@work"],
+    groups: [{ id: "research", name: "Research", agentIds: ["local", "scout@work"] }],
+    updatedAt: "2026-08-01T12:00:00.000Z",
+  });
+});
 
 it("preserves hidden slots and inserts a new visible agent where it was dropped", () => {
   const stored = ["A", "B", "C", "D", "E", "F"];

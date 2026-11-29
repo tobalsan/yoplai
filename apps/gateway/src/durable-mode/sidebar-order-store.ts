@@ -5,11 +5,21 @@ import { z } from "zod";
 import { writeJsonAtomic } from "../util/atomic-write.js";
 import { serializeByKey } from "../util/serialize.js";
 
+const agentIdsSchema = z.array(z.string().min(1));
+const sidebarGroupSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  name: z.string().trim().min(1).max(40),
+  agentIds: agentIdsSchema,
+});
+
 export const sidebarOrderSchema = z.object({
-  agentIds: z.array(z.string().min(1)),
+  agentIds: agentIdsSchema,
+  pinned: agentIdsSchema.optional(),
+  groups: z.array(sidebarGroupSchema).optional(),
   updatedAt: z.string().datetime({ offset: true }).refine((value) => Number.isFinite(Date.parse(value))).optional(),
 });
 export type SidebarOrder = z.infer<typeof sidebarOrderSchema>;
+export type SidebarGroup = z.infer<typeof sidebarGroupSchema>;
 const writes = new Map<string, Promise<void>>();
 
 export class SidebarOrderStore {

@@ -1,6 +1,5 @@
 import {
   Accessor,
-  type JSX,
   For,
   Show,
   createEffect,
@@ -14,7 +13,7 @@ import {
 import { Portal } from "solid-js/web";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 import { useDurableMode } from "../api/durable-mode";
-import { DurableAgentList } from "./DurableAgentList";
+import { DurableAgentList, type SidebarMenuProps } from "./DurableAgentList";
 import { capabilities } from "../lib/capabilities";
 import { openConnectPrompt } from "./connect-prompt-state";
 import { EMPTY_TOP_EXTENSIONS, fetchTopExtensions } from "../api/top-extensions";
@@ -135,10 +134,12 @@ export function AgentSidebar(props: AgentSidebarProps) {
   const [tooltip, setTooltip] = createSignal<{ session: SessionSummary; row: HTMLElement } | null>(null);
   const [openMenu, setOpenMenu] = createSignal<HTMLDetailsElement | null>(null);
   let menuPanel: HTMLDivElement | undefined;
+  let menuAnchor: HTMLElement | undefined;
   const closeMenu = () => {
     openMenu()?.removeAttribute("open");
     setOpenMenu(null);
     menuPanel = undefined;
+    menuAnchor = undefined;
   };
   createEffect(on(props.collapsed, (collapsed) => {
     if (collapsed) {
@@ -146,29 +147,38 @@ export function AgentSidebar(props: AgentSidebarProps) {
       hideTooltip();
     }
   }));
-  const SidebarMenu = (menuProps: { label: string; children: JSX.Element }) => {
+  const SidebarMenu = (menuProps: SidebarMenuProps) => {
     let owner!: HTMLDetailsElement;
+    const showMenu = () => {
+      if (openMenu() === owner) return;
+      closeMenu();
+      hideTooltip();
+      owner.open = true;
+      menuAnchor = menuProps.anchor?.() ?? owner.querySelector("summary") ?? undefined;
+      setOpenMenu(owner);
+    };
+    menuProps.openWith?.(showMenu);
     onCleanup(() => { if (openMenu() === owner) closeMenu(); });
     return (
       <details class="session-actions" ref={owner} onToggle={(event) => {
         if (event.currentTarget.open) {
-          if (openMenu() !== owner) closeMenu();
-          hideTooltip();
-          setOpenMenu(owner);
+          showMenu();
         } else if (openMenu() === owner) closeMenu();
       }}>
-        <summary aria-label={menuProps.label}>⋯</summary>
+        <summary aria-label={menuProps.label} hidden={!!menuProps.openWith} tabIndex={menuProps.openWith ? -1 : undefined}>
+          {menuProps.trigger ?? "⋯"}
+        </summary>
         <Show when={openMenu() === owner}>
           <Portal>
             <div class="session-menu" role="group" aria-label={`${menuProps.label} actions`} onClick={closeMenu} ref={(element) => {
               menuPanel = element;
               queueMicrotask(() => {
-                if (!element.isConnected) return;
-                const trigger = owner.querySelector("summary")!.getBoundingClientRect();
+                if (!element.isConnected || !menuAnchor) return;
+                const trigger = menuAnchor.getBoundingClientRect();
                 const position = positionSidebarMenu(trigger, element.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
                 element.style.left = `${position.left}px`;
                 element.style.top = `${position.top}px`;
-                element.querySelector<HTMLElement>("a, button")?.focus({ preventScroll: true });
+                element.querySelector<HTMLElement>("a, button:not(:disabled)")?.focus({ preventScroll: true });
               });
             }}>
               {menuProps.children}
@@ -257,7 +267,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         hideTooltip();
-        const trigger = openMenu()?.querySelector("summary");
+        const trigger = menuAnchor;
         closeMenu();
         trigger?.focus();
       }
@@ -1130,6 +1140,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
         .session-actions summary::-webkit-details-marker {
           display: none;
         }
+
+        .session-actions summary[hidden] { display: none; }
 
         .chat-project-sessions {
           padding-left: 14px;

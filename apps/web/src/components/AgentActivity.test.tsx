@@ -33,6 +33,7 @@ let entries: Record<string, typeof idle & {
 let reads: { agentId: string; seenAt: number }[];
 let fetches: number;
 let continuous: boolean;
+let groups: { id: string; name: string; agentIds: string[] }[];
 const disposers: (() => void)[] = [];
 async function flush() { await vi.advanceTimersByTimeAsync(0); }
 function mount(collapsed = false) {
@@ -54,6 +55,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/agents");
   localStorage.clear();
   continuous = true;
+  groups = [];
   entries = {};
   reads = [];
   fetches = 0;
@@ -65,7 +67,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const path = String(input).split("?")[0];
     if (path.endsWith("/me/durable-mode")) return Response.json({ enabled: continuous });
-    if (path.endsWith("/me/sidebar-order")) return Response.json({ agentIds: [] });
+    if (path.endsWith("/me/sidebar-order")) return Response.json({ agentIds: [], groups });
     if (path.endsWith("/top-extensions")) return Response.json({ extensions: [], mcp: [] });
     if (path.endsWith("/me/agent-activity")) {
       fetches++;
@@ -91,6 +93,23 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("summarizes a collapsed group and keeps the agent being read in view", async () => {
+  window.history.replaceState(null, "", "/chat/local");
+  groups = [{ id: "research", name: "Research", agentIds: ["local", "linked@studio", "new"] }];
+  localStorage.setItem("yoplai:collapsed-agent-groups", '["research"]');
+  entries = {
+    local: idle,
+    "linked@studio": { ...idle, unread: true, lastResponseAt: responseAt },
+    new: { ...idle, running: true },
+  };
+  const view = mount();
+  await flush();
+  const group = within(getByRole(view, "region", { name: "Research" }));
+  expect(group.getByRole("button", { name: /Research.*an agent is working.*1 with new messages/, expanded: false })).toBeTruthy();
+  expect(group.getByRole("link", { name: /Local role/ })).toBeTruthy();
+  expect(group.getAllByRole("link")).toHaveLength(1);
 });
 
 it("shows working Main and thread rows without any unread status or time", async () => {
