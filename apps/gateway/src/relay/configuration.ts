@@ -360,6 +360,8 @@ export async function relayConfiguration(request: Request, gateways: RemoteGatew
   const prefix = /^\/api\/relay\/gateways\/([^/]+)(\/.*)?$/.exec(url.pathname);
   const isStart = url.pathname === "/api/relay/oauth/start";
   const path = prefix ? prefix[2] ?? "" : url.pathname;
+  // The agent relay owns deletion, including cleanup of the device's sidebar layout.
+  if (!prefix && request.method === "DELETE" && /^\/api\/agents\/[^/]+$/.test(path)) return null;
   const rule = rules.find((item) => item.path.test(path) && item.methods.includes(request.method)) ?? rules.find((item) => item.path.test(path));
   const authorize = /^\/api\/(?:oauth\/[^/]+|mcp\/oauth)\/authorize$/.test(path);
   if (!prefix && !isStart && !rule && !authorize) return null;

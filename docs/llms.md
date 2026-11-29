@@ -43,6 +43,7 @@ Core TypeScript/Node.js process. Main ownership:
 
 - `src/cli/`: `yoplai` command tree and gateway service management
 - `src/config/`: v3 config loading, agent discovery, env-reference resolution, validation, reload
+- `src/agent-management/`: creation, settings, and deletion. `DELETE /api/agents/:id` applies the owner's gateway policy, protects the requester's main agent and the last active agent, and closes the runtime before moving the workspace and Durable store into `$YOPLAI_HOME/trash/agents/`. The trash manifest records discovery and cleared references. Restore from the CLI restores files and discovery. IDs in trash are reserved during creation.
 - `src/agents/`: run orchestration, session lifecycle, workspace bootstrap, sandbox helpers
 - `src/rooms/` owns the gateway-wide SQLite room log and live watch source. A room is resolved lazily from an owner's chat project. HTTP routes and WebSocket feeds check current membership, so new members can read history and removed members lose their watches. Sends dedupe by room, author, and client ID before allocating a sequence. Feed projection exposes only public message fields. Deleting the project cascades through its room. See [Rooms API](api.md#rooms).
   - A member can trigger a room turn with `@<agentId>`. Punctuation ends the ID, so `@scout.notes` mentions `scout`. A word character before `@` prevents a match. IDs match case-insensitively, with exact spelling required for case collisions. The room log stores parsed mentions. A public answer is an assistant feed item with the agent's display name in `sender`.
@@ -900,7 +901,7 @@ The host advertises `inline`/`fullscreen` and intersects any declared app modes;
 Primary commands include:
 
 - `yoplai gateway ...` — run/install/manage gateway
-- `yoplai agent list`, `yoplai agents migrate`
+- `yoplai agent list`, `yoplai agents migrate`, `yoplai agents trash`, `yoplai agents restore <entry>`
 - `yoplai send`, `yoplai notify`
 - `yoplai models refresh` — refresh Pi provider catalogs in `$YOPLAI_HOME/models-store.json`
 - `yoplai scheduler ...`

@@ -12,6 +12,7 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/capabilities`        | Enabled UI/runtime capabilities        |
 | GET    | `/api/agents`              | List available agents                  |
 | GET    | `/api/agents/:id`          | Agent detail for the caller            |
+| DELETE | `/api/agents/:id`          | Move an agent to its gateway's trash   |
 | GET    | `/api/agents/:id/status`   | Agent run status                       |
 | POST   | `/api/agents/:id/messages` | Send a message and receive a Durable admission acknowledgement or a legacy run result |
 | GET    | `/api/agents/:id/history`  | Session history (`sessionKey`, `view`) |
@@ -32,6 +33,21 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | WS     | `/ws`                      | Send/subscribe streaming protocol      |
 
 Exact request/response schemas in `packages/shared` and route source are authoritative.
+
+### Agent deletion
+
+`GET /api/agents` includes `canDelete` for the caller. Single-user gateways
+always allow deletion. In multi-user mode, `agentManagement: "superadmin"`
+allows superadmins, `"admin"` or `true` allows admins and superadmins, and
+`"anyone"` allows each creator to delete their own agents. Off disables deletion.
+Linked agents use the peer's permissions and trash.
+
+`DELETE /api/agents/:id` returns `{ ok: true, entry }` after moving the agent's
+workspace and Durable store, reloading discovery, and removing layout and
+main-agent references. It returns 403 if denied, 404 for a missing agent,
+and 409 with `main_agent`, `last_agent`, or `contains_agent` for protected
+agents. The last-active-agent rule includes gateways launched with
+`--agent-id`. To recover an entry, see [the CLI guide](cli.md#agent-trash).
 
 Session search returns `{ items: [...] }`: sidebar summaries (including avatar)
 plus `match: "title" | "content"` and an optional `snippet` for content matches.

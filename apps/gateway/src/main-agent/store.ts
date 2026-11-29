@@ -1,8 +1,11 @@
-import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getUserSessionsPath } from "@yoplai/extension-multi-user/isolation";
 import type { MainAgentPreference } from "@yoplai/shared/main-agent";
+import { writeJsonAtomic } from "../util/atomic-write.js";
+import { serializeByKey } from "../util/serialize.js";
+
+const writes = new Map<string, Promise<void>>();
 
 export class MainAgentPreferenceStore {
   private readonly file: string;
@@ -20,14 +23,25 @@ export class MainAgentPreferenceStore {
     }
   }
 
-  async clear(): Promise<void> {
-    await fs.rm(this.file, { force: true });
+  clear(): Promise<void> {
+    return serializeByKey(writes, this.file, () => fs.rm(this.file, { force: true }));
   }
 
-  async set(value: Omit<MainAgentPreference, "updatedAt">): Promise<void> {
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
-    const temporary = `${this.file}.${crypto.randomUUID()}.tmp`;
-    await fs.writeFile(temporary, JSON.stringify({ ...value, updatedAt: new Date().toISOString() }, null, 2), "utf8");
-    await fs.rename(temporary, this.file);
+  set(value: Omit<MainAgentPreference, "updatedAt">): Promise<void> {
+    return serializeByKey(writes, this.file, () =>
+      writeJsonAtomic(this.file, { ...value, updatedAt: new Date().toISOString() }));
+  }
+
+  async removeAgent(id: string): Promise<(() => Promise<void>) | undefined> {
+    const previous = await serializeByKey(writes, this.file, async () => {
+      const preference = await this.get();
+      if (preference?.mainAgentId !== id) return;
+      await fs.rm(this.file, { force: true });
+      return preference;
+    });
+    if (!previous) return;
+    return () => serializeByKey(writes, this.file, async () => {
+      if (!await this.get()) await writeJsonAtomic(this.file, previous);
+    });
   }
 }

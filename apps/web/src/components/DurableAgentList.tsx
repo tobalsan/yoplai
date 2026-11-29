@@ -3,6 +3,8 @@ import { createEffect, createMemo, createResource, createSignal, createUniqueId,
 import { fetchAgents } from "../api";
 import { API_BASE, apiFetch } from "../api/core";
 import { fetchAgentFocus } from "../api/agent-focus";
+import { deleteAgent } from "../api/agents";
+import { fetchMainAgentPreference } from "../api/main-agent";
 import { capabilities } from "../lib/capabilities";
 import { agentActivity, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
@@ -22,6 +24,7 @@ export type SidebarMenuProps = {
 
 type SidebarGroup = { id: string; name: string; agentIds: string[] };
 type SidebarLayout = { agentIds: string[]; pinned: string[]; groups: SidebarGroup[] };
+type AgentDeletion = { id: string; phase: "confirm" | "deleting" | "leaving" | "failed"; message?: string };
 const emptyLayout: SidebarLayout = { agentIds: [], pinned: [], groups: [] };
 const collapsedGroupsKey = "yoplai:collapsed-agent-groups";
 
@@ -183,7 +186,7 @@ export function DurableAgentList(props: {
   const [saveError, setSaveError] = createSignal(initialSave.failed?.error ?? "");
   const [announcement, setAnnouncement] = createSignal(initialSave.message);
   const hintId = createUniqueId();
-  const [agents, { refetch }] = createResource(async () => {
+  const [agents, { refetch, mutate }] = createResource(async () => {
     try {
       const items = await fetchAgents();
       if (Array.isArray(items)) return items;
@@ -199,6 +202,13 @@ export function DurableAgentList(props: {
     ).join(" "));
   }, { defer: true }));
   const [layout, setLayout] = createSignal(initialSave.pending ? initialSave.layout : emptyLayout);
+  const [mainAgent, { refetch: refreshMainAgent }] = createResource(
+    () => agents().some((agent) => agent.canDelete && !agent.gateway),
+    () => fetchMainAgentPreference().catch(() => null),
+  );
+  const [deletion, setDeletion] = createSignal<AgentDeletion>();
+  const deletionBusy = () => deletion()?.phase === "deleting" || deletion()?.phase === "leaving";
+  const confirming = (id: string) => deletion()?.id === id && deletion()?.phase !== "failed";
   const [collapsedGroups, setCollapsedGroups] = createSignal(readCollapsedGroups());
   const [editing, setEditing] = createSignal<{ id: string; fresh?: SidebarGroup }>();
   let savedLayout = emptyLayout;
@@ -217,7 +227,7 @@ export function DurableAgentList(props: {
   const [pendingSaves, setPendingSaves] = createSignal(initialSave.pending);
   let orderRead = 0;
   async function refreshOrder() {
-    if (pendingSaves() || drag) return;
+    if (pendingSaves() || drag || deletionBusy()) return;
     const request = ++orderRead;
     try {
       const next = await readOrder();
@@ -265,8 +275,9 @@ export function DurableAgentList(props: {
     return group ? shownMembers(group) : ungrouped();
   };
 
-  const refreshAgents = () => { void refetch(); };
-  const onFocus = () => { refreshAgents(); void refreshOrder(); };
+  const refreshAgents = () => { if (!deletionBusy()) void refetch(); };
+  const onMainAgentChanged = () => { void refreshMainAgent(); };
+  const onFocus = () => { refreshAgents(); void refreshOrder(); onMainAgentChanged(); };
   const onVisibility = () => setVisible(document.visibilityState === "visible");
   createEffect(() => {
     const id = props.readingId;
@@ -274,11 +285,13 @@ export function DurableAgentList(props: {
   });
   window.addEventListener("focus", onFocus);
   window.addEventListener("chat-projects-changed", refreshAgents);
+  window.addEventListener("main-agent-changed", onMainAgentChanged);
   document.addEventListener("visibilitychange", onVisibility);
   onCleanup(() => {
     orderRead++;
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("chat-projects-changed", refreshAgents);
+    window.removeEventListener("main-agent-changed", onMainAgentChanged);
     document.removeEventListener("visibilitychange", onVisibility);
   });
 
@@ -291,6 +304,108 @@ export function DurableAgentList(props: {
     return positions;
   };
   const rowFor = (id: string) => rows().find((row) => row.dataset.agentId === id);
+
+  function cancelDelete(id: string) {
+    if (deletionBusy()) return;
+    setDeletion(undefined);
+    queueMicrotask(() => rowFor(id)?.querySelector("a")?.focus());
+  }
+
+  function startDelete(id: string) {
+    if (deletionBusy()) return;
+    props.dismissMenu();
+    setDeletion({ id, phase: "confirm" });
+  }
+
+  async function confirmDelete(id: string) {
+    if (!confirming(id) || deletionBusy() || pendingSaves()) return;
+    const name = agentsById().get(id)?.name ?? id;
+    setDeletion({ id, phase: "deleting" });
+    try {
+      await deleteAgent(id);
+    } catch (error) {
+      setDeletion({ id, phase: "failed", message: error instanceof Error && error.name !== "TimeoutError" ? error.message : undefined });
+      return;
+    }
+    setDeletion({ id, phase: "leaving" });
+    const row = rowFor(id);
+    const order = rows();
+    const index = row ? order.indexOf(row) : -1;
+    const neighbour = index >= 0 ? (order[index + 1] ?? order[index - 1])?.dataset.agentId : undefined;
+    if (row?.animate && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const feedback = list.querySelector<HTMLElement>(".durable-pinned-shelf > .durable-agent-confirm");
+      const animations = (feedback ? [row, feedback] : [row]).map((element) => {
+        element.classList.add("durable-agent-leaving");
+        return element.animate(
+          [{ height: element.getBoundingClientRect().height + "px", opacity: 1 }, { height: "0px", opacity: 0 }],
+          { duration: 200, easing: "ease-out", fill: "forwards" },
+        ).finished;
+      });
+      await Promise.allSettled(animations);
+    }
+    ++orderRead;
+    const remaining = (ids: string[]) => ids.filter((item) => item !== id);
+    const current = layout();
+    savedLayout = {
+      agentIds: remaining(current.agentIds),
+      pinned: remaining(current.pinned),
+      groups: current.groups.map((group) => ({ ...group, agentIds: remaining(group.agentIds) })),
+    };
+    mutate((items) => items.filter((agent) => agent.id !== id));
+    setLayout(savedLayout);
+    setDeletion(undefined);
+    setAnnouncement(`${name} deleted.`);
+    if (props.selectedId === id) navigate(neighbour ? `/chat/${encodeURIComponent(neighbour)}` : "/agents");
+    if (neighbour) queueMicrotask(() => rowFor(neighbour)?.querySelector("a")?.focus());
+    void refreshOrder();
+  }
+
+  function renderConfirmation(id: string) {
+    const agent = () => agentsById().get(id);
+    const question = () => `Delete ${agent()?.name ?? id}?`;
+    return (
+      <div class="durable-agent-confirm" role="group" aria-label={question()} onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          cancelDelete(id);
+        }
+      }}>
+        <div class="durable-agent-confirm-copy">
+          <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
+          <div>
+            <strong>{question()}</strong>
+            <p><Show when={agent()?.gateway} fallback={agentActivity(id)?.running
+              ? "It stops working, then moves to the agent trash with its chats and memory."
+              : "It moves to the agent trash, with its chats, threads and memory."}>
+              {(host) => <>It moves to <span>{host()}'s</span> agent trash, with its chats and memory.</>}
+            </Show></p>
+          </div>
+        </div>
+        <div class="durable-agent-confirm-actions">
+          <button type="button" disabled={deletionBusy()} onClick={() => cancelDelete(id)}>Cancel</button>
+          <button type="button" class="durable-agent-confirm-delete" aria-label="Delete"
+            aria-busy={deletionBusy()} disabled={deletionBusy() || pendingSaves() > 0}
+            onClick={() => void confirmDelete(id)}
+            ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })}>
+            <Show when={deletionBusy()} fallback="Delete">
+              <span class="durable-agent-delete-spinner" role="img" aria-label="Deleting" />
+            </Show>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  function renderDeleteError(id: string) {
+    return (
+      <div class="durable-agent-delete-error" role="alert">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
+        <span>Couldn't delete.{deletion()?.message ? ` ${deletion()?.message}` : ""}</span>
+        <button type="button" onClick={() => startDelete(id)}
+          ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })}>Try again</button>
+      </div>
+    );
+  }
 
   function reveal(row: HTMLElement) {
     const top = row.offsetTop;
@@ -367,6 +482,7 @@ export function DurableAgentList(props: {
   }
 
   function save(next: SidebarLayout, message: string, id?: string, first = snapshot(), error = "Couldn't save the sidebar layout.") {
+    if (deletionBusy()) return;
     orderRead++;
     setLayout(next);
     const row = id ? rowFor(id) : undefined;
@@ -695,6 +811,7 @@ export function DurableAgentList(props: {
     const agent = () => agentsById().get(id);
     const name = () => agent()?.name ?? id;
     const gateway = () => agent()?.gateway;
+    const protectedMain = () => !gateway() && mainAgent()?.mainAgentId === id;
     const gatewayTitle = () => {
       const host = gateway();
       return host ? `Runs on ${host} (linked gateway)` : undefined;
@@ -754,10 +871,10 @@ export function DurableAgentList(props: {
     return (
       <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={id} classList={{
           "durable-pinned-tile": tile, unread: unread(), closing: phase() === "closing", released: phase() === "released",
-          "to-unread": phase() === "closing" && canShowUnread(),
+          "to-unread": phase() === "closing" && canShowUnread(), "confirming-delete": confirming(id),
         }}
         onPointerDown={(event) => {
-          if ((event.target as Element).closest(".session-actions")) return;
+          if (confirming(id) || deletionBusy() || (event.target as Element).closest(".session-actions")) return;
           if (event.pointerType === "touch") {
             if (!tile || !event.isPrimary) return;
             cancelHold();
@@ -774,12 +891,13 @@ export function DurableAgentList(props: {
         }}
         onPointerUp={cancelHold} onPointerCancel={cancelHold}
       >
+        <Show when={tile || !confirming(id)} fallback={renderConfirmation(id)}>
         <A ref={link} href={`/chat/${encodeURIComponent(id)}`} class="session-row durable-agent-link" classList={{ active: selected() }}
           aria-current={selected() ? "page" : undefined}
           title={tile ? [name(), [subtitle().text, subtitle().where, subtitle().tail].filter(Boolean).join(" "), timestamp() ? props.relativeTime(timestamp(), props.now) : ""].filter(Boolean).join(" · ") : name()}
           draggable={false}
           onClick={(event) => {
-            if (heldMenu) {
+            if (heldMenu || confirming(id)) {
               heldMenu = false;
               event.preventDefault();
               event.stopPropagation();
@@ -788,12 +906,13 @@ export function DurableAgentList(props: {
             void openAgent(event, id, gateway());
           }}
           onContextMenu={(event) => {
-            if (!tile) return;
+            if (!tile || confirming(id)) return;
             event.preventDefault();
             cancelHold();
             openTileMenu?.();
           }}
           onKeyDown={(event) => {
+            if (confirming(id)) return;
             if (tile && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
               event.preventDefault();
               openTileMenu?.();
@@ -870,7 +989,19 @@ export function DurableAgentList(props: {
             onClick={() => void move(id, index() - 1)}>Move up</button>
           <button class="session-action" type="button" disabled={!ready() || index() === section(id).length - 1}
             onClick={() => void move(id, index() + 1)}>Move down</button>
+          <Show when={agent()?.canDelete}>
+            <hr class="session-menu-separator" />
+            <button class="session-action durable-agent-delete-action" type="button"
+              disabled={protectedMain() || deletionBusy() || pendingSaves() > 0} onClick={() => startDelete(id)}>
+              <i class="fa-solid fa-trash-can" aria-hidden="true" />Delete agent…
+            </button>
+            <Show when={protectedMain()}>
+              <p class="durable-agent-delete-note">{name()} is your main agent. Choose another main agent first.</p>
+            </Show>
+          </Show>
         </props.Menu>
+        </Show>
+        <Show when={!tile && deletion()?.id === id && deletion()?.phase === "failed"}>{renderDeleteError(id)}</Show>
       </div>
     );
   }
@@ -986,7 +1117,19 @@ export function DurableAgentList(props: {
         role="list" aria-describedby={hintId} aria-busy={pendingSaves() > 0} ref={list}>
         <Show when={shownPins().length > 0}>
           <section class="durable-pinned-shelf" aria-label="Pinned agents" ref={pinShelf}>
-            <For each={shownPins()}>{(id) => renderAgent(id, true)}</For>
+            <For each={shownPins()}>{(id, index) => <>
+              {renderAgent(id, true)}
+              <Show when={(() => {
+                const item = deletion();
+                const pins = shownPins();
+                const target = item ? pins.indexOf(item.id) : -1;
+                return target >= 0 && index() === Math.min(Math.floor(target / 4) * 4 + 3, pins.length - 1) ? item?.id : undefined;
+              })()} keyed>{(feedbackId) => (
+                <Show when={deletion()?.phase === "failed"} fallback={renderConfirmation(feedbackId)}>
+                  {renderDeleteError(feedbackId)}
+                </Show>
+              )}</Show>
+            </>}</For>
           </section>
         </Show>
         <For each={ungrouped()}>{(id) => renderAgent(id)}</For>

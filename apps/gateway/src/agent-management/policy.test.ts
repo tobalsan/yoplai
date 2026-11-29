@@ -16,6 +16,7 @@ describe("agent management policy", () => {
     const policy = agentManagementPolicy({ value, listenerAddress, multiUser: false, desktop: false });
     expect(policy.canCreate).toBe(allowed);
     expect(policy.canEditAgent()).toBe(allowed);
+    expect(policy.canDeleteAgent()).toBe(true);
   });
 
   it.each([
@@ -25,13 +26,16 @@ describe("agent management policy", () => {
     ["admin", [false, true, true]],
     ["superadmin", [false, false, true]],
     ["anyone", [true, true, true]],
-  ] satisfies [AgentManagementValue, boolean[]][])("restricts multi-user creation and editing in %s", (value, allowed) => {
+  ] satisfies [AgentManagementValue, boolean[]][])("restricts multi-user creation, editing, and deletion in %s", (value, allowed) => {
     for (const [index, role] of ["user", "admin", "superadmin"].entries()) {
       const policy = agentManagementPolicy({ value, multiUser: true, desktop: false, listenerAddress: "127.0.0.1", actor: { userId: "mira", role } });
       expect(policy.canCreate).toBe(allowed[index]);
       expect(policy.canEditAgent("mira")).toBe(allowed[index]);
       expect(policy.canEditAgent("noel")).toBe(allowed[index] && role !== "user");
       expect(policy.canEditAgent()).toBe(allowed[index] && role !== "user");
+      expect(policy.canDeleteAgent("mira")).toBe(allowed[index]);
+      expect(policy.canDeleteAgent("noel")).toBe(allowed[index] && value !== "anyone");
+      expect(policy.canDeleteAgent()).toBe(allowed[index] && value !== "anyone");
     }
   });
 
@@ -39,6 +43,7 @@ describe("agent management policy", () => {
     const policy = agentManagementPolicy({ value: "anyone", multiUser: true, desktop: false });
     expect(policy.canCreate).toBe(false);
     expect(policy.canEditAgent()).toBe(false);
+    expect(policy.canDeleteAgent()).toBe(false);
   });
 
   it.each([undefined, false, true, "admin", "superadmin", "anyone"] satisfies AgentManagementValue[])("keeps desktop management on with %s and a non-loopback listener", (value) => {

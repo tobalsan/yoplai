@@ -223,8 +223,6 @@
 }
 
 .durable-thread-pop {
-  --danger: #c81e1e;
-  --danger-solid: #dc2626;
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
@@ -242,7 +240,6 @@
   animation: durable-thread-pop-in 140ms var(--ease-out);
 }
 :root:not([data-theme="light"]) .durable-thread-pop {
-  --danger: #f87171;
   border-color: #303030;
 }
 @keyframes durable-thread-pop-in {

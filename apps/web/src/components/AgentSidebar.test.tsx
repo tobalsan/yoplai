@@ -136,16 +136,17 @@ type TestLayout = { agentIds: string[]; pinned?: string[]; groups?: { id: string
 async function mountDurableOrder(
   put = (_ids: string[], layout: TestLayout): Response | Promise<Response> => Response.json(layout),
   initial: TestLayout = { agentIds: ["alpha", "birch", "cedar"] },
+  deletion?: { mainAgentId?: string; remove: (id: string) => Response | Promise<Response>; openAgent?: string },
 ) {
   const returnTo = window.location.href;
-  window.history.replaceState(null, "", "/agents");
+  window.history.replaceState(null, "", deletion?.openAgent ? "/chat/" + deletion.openAgent : "/agents");
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   actualRouter = true;
   setCapabilitiesForTests({ multiUser: true, user: { id: crypto.randomUUID() } });
   fetchAgentsMock.mockResolvedValue([
     { id: "cedar", name: "Cedar" },
-    { id: "alpha", name: "Alpha" },
-    { id: "birch", name: "Birch" },
+    { id: "alpha", name: "Alpha", canDelete: !!deletion },
+    { id: "birch", name: "Birch", canDelete: !!deletion },
   ]);
   const writes: string[][] = [];
   const layoutWrites: TestLayout[] = [];
@@ -153,6 +154,10 @@ async function mountDurableOrder(
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
+    if (url.endsWith("/me/main-agent")) return Response.json({ mainAgentId: deletion?.mainAgentId ?? null });
+    if (deletion && init?.method === "DELETE" && /\/agents\/[^/]+$/.test(url)) {
+      return deletion.remove(decodeURIComponent(url.split("/").at(-1)!));
+    }
     if (url.endsWith("/me/sidebar-order")) {
       if (init?.method === "PUT") {
         const layout: TestLayout = JSON.parse(String(init.body));
@@ -190,6 +195,77 @@ async function mountDurableOrder(
 }
 
 describe("AgentSidebar", () => {
+  it("offers deletion only with permission, protects the main agent, and restores focus on cancel", async () => {
+    const remove = vi.fn(() => new Response(null, { status: 204 }));
+    const { close, link, sidebar } = await mountDurableOrder(undefined, undefined, { mainAgentId: "alpha", remove });
+    const body = within(document.body);
+    async function menu(name: string) {
+      sidebar().getByLabelText(name + " menu").click();
+      return within(await body.findByRole("group", { name: name + " menu actions" }));
+    }
+    try {
+      const cedarMenu = await menu("Cedar");
+      expect(cedarMenu.queryByRole("button", { name: "Delete agent…" })).toBeNull();
+      const alphaMenu = await menu("Alpha");
+      expect(alphaMenu.getByRole<HTMLButtonElement>("button", { name: "Delete agent…" }).disabled).toBe(true);
+      expect(alphaMenu.getByText("Alpha is your main agent. Choose another main agent first.")).toBeTruthy();
+
+      (await menu("Birch")).getByRole("button", { name: "Delete agent…" }).click();
+      const confirm = within(sidebar().getByRole("group", { name: "Delete Birch?" }));
+      expect(sidebar().queryByRole("link", { name: "Birch" })).toBeNull();
+      expect(confirm.getByText("It moves to the agent trash, with its chats, threads and memory.")).toBeTruthy();
+      const deleteButton = confirm.getByRole("button", { name: "Delete" });
+      await vi.waitFor(() => expect(document.activeElement).toBe(deleteButton));
+      fireEvent.keyDown(deleteButton, { key: "Escape" });
+      await vi.waitFor(() => expect(document.activeElement).toBe(link("Birch")));
+
+      (await menu("Birch")).getByRole("button", { name: "Delete agent…" }).click();
+      sidebar().getByRole("button", { name: "Cancel" }).click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(link("Birch")));
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      close();
+    }
+  });
+
+  it("confirms from the pinned shelf, retries a failure, and moves to the next agent after deletion", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const remove = vi.fn((id: string) => id === "alpha" ? pending.promise : new Response(null, { status: 404 }));
+    const { close, link, sidebar } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"], pinned: ["alpha"],
+    }, { remove, openAgent: "birch" });
+    try {
+      fireEvent.keyDown(link("Alpha"), { key: "F10", shiftKey: true });
+      (await within(document.body).findByRole("button", { name: "Delete agent…" })).click();
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned agents" }));
+      expect(shelf.getByRole("link", { name: "Alpha" })).toBe(link("Alpha"));
+      const confirmation = within(shelf.getByRole("group", { name: "Delete Alpha?" }));
+      confirmation.getByRole("button", { name: "Delete" }).click();
+      expect(confirmation.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+      expect(confirmation.getByRole("img", { name: "Deleting" })).toBeTruthy();
+      pending.resolve(Response.json({ message: "The other gateway refused deletion." }, { status: 409 }));
+      const retry = await shelf.findByRole("button", { name: "Try again" });
+      expect(shelf.getByRole("alert").textContent).toContain("The other gateway refused deletion.");
+      await vi.waitFor(() => expect(document.activeElement).toBe(retry));
+      retry.click();
+      expect(shelf.getByRole("group", { name: "Delete Alpha?" })).toBeTruthy();
+      shelf.getByRole("button", { name: "Cancel" }).click();
+
+      sidebar().getByLabelText("Birch menu").click();
+      (await within(document.body).findByRole("button", { name: "Delete agent…" })).click();
+      sidebar().getByRole("button", { name: "Delete" }).click();
+      await vi.waitFor(() => {
+        expect(sidebar().queryByRole("link", { name: "Birch" })).toBeNull();
+        expect(window.location.pathname).toBe("/chat/cedar");
+        expect(document.activeElement).toBe(link("Cedar"));
+      });
+      expect(sidebar().getByRole("status").textContent).toBe("Birch deleted.");
+      expect(remove.mock.calls).toEqual([["alpha"], ["birch"]]);
+    } finally {
+      close();
+    }
+  });
+
   it("pins a grouped agent and returns it to that group when unpinned", async () => {
     const groups = [{ id: "research", name: "Research", agentIds: ["cedar"] }];
     const { close, link, sidebar, layoutWrites } = await mountDurableOrder(undefined, {

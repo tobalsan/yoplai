@@ -14,6 +14,7 @@ import type { RoomEvent, RoomStore } from "../rooms/store.js";
 
 export class DurableWeb {
   private readonly hosts = new Map<string, ReturnType<typeof import("./host.js").DurableHost.open>>();
+  private readonly suspendedAgents = new Set<string>();
   private readonly activityListeners = new Set<(agentId: string, owner: string) => void>();
   private readonly channelAdmissions = new Map<string, Promise<ChannelAdmission>>();
   private closing?: Promise<void>;
@@ -198,6 +199,7 @@ export class DurableWeb {
 
   host(agent: AgentConfig) {
     if (this.closing) throw new Error("Gateway is shutting down.");
+    if (this.suspendedAgents.has(agent.id) || !getAgent(agent.id)) throw new Error("The agent is unavailable.");
     let host = this.hosts.get(agent.id);
     if (!host) {
       host = import("./host.js").then(({ DurableHost }) => DurableHost.open(CONFIG_DIR, agent, this.runtime, this.metrics, {
@@ -219,12 +221,13 @@ export class DurableWeb {
   }
 
   private async existingHost(agent: AgentConfig) {
+    if (this.suspendedAgents.has(agent.id)) return;
     const opened = this.hosts.get(agent.id);
     if (opened) return opened;
     const exists = await fs.stat(durableStorePath(CONFIG_DIR, agent.id)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
     });
-    if (exists?.isFile()) return this.host(agent);
+    if (exists?.isFile() && !this.suspendedAgents.has(agent.id) && getAgent(agent.id)) return this.host(agent);
   }
 
   async activity(agent: AgentConfig, owner: string) {
@@ -274,6 +277,21 @@ export class DurableWeb {
 
   close() {
     return this.closing ??= this.closeHosts();
+  }
+
+  async closeAgent(id: string): Promise<() => void> {
+    this.suspendedAgents.add(id);
+    const release = () => { this.suspendedAgents.delete(id); };
+    const opening = this.hosts.get(id);
+    this.hosts.delete(id);
+    try {
+      const host = await opening?.catch(() => undefined);
+      await host?.close();
+      return release;
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
 
   private async closeHosts() {

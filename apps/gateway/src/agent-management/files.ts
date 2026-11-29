@@ -42,6 +42,18 @@ export function readAgentOwner(directory: string): string | undefined {
   }
 }
 
+export async function withAgentsLock<T>(parent: string, task: () => Promise<T>): Promise<T> {
+  await fs.mkdir(parent, { recursive: true });
+  // Load the lock after the gateway installs its shutdown handler.
+  const { default: lockfile } = await import("proper-lockfile");
+  const release = await lockfile.lock(parent, { realpath: false, retries: { retries: 50, minTimeout: 20, maxTimeout: 200 } });
+  try {
+    return await task();
+  } finally {
+    await release();
+  }
+}
+
 export function readAvatarState(directory: string, avatar: string | undefined): {
   custom: boolean;
   face?: number;

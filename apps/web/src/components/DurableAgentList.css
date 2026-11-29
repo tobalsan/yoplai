@@ -195,6 +195,158 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 .durable-pinned-tile > .session-actions { display: none; }
 
+.session-action.durable-agent-delete-action,
+.session-action.durable-agent-delete-action i { color: var(--danger); }
+.session-action.durable-agent-delete-action:enabled:is(:hover, :focus-visible) {
+  background: color-mix(in oklch, var(--danger-solid) 12%, transparent);
+}
+
+.durable-agent-delete-note {
+  max-width: 220px;
+  margin: -4px 0 0;
+  padding: 0 10px 6px 34px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: normal;
+}
+
+.durable-agent-confirm {
+  padding: 8px 6px 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--danger-solid) 7%, var(--bg-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger-solid) 24%, transparent);
+}
+
+.durable-agent-confirm-copy {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  --av: 28px;
+}
+
+.durable-agent-confirm-copy strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.durable-agent-confirm-copy p {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+.durable-agent-confirm-copy p span { white-space: nowrap; }
+.durable-agent-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.durable-agent-confirm-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 25px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.durable-agent-confirm-actions button:enabled:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.durable-agent-confirm-actions .durable-agent-confirm-delete {
+  min-width: 58px;
+  background: var(--danger-solid);
+  color: #fff;
+}
+
+.durable-agent-confirm-actions .durable-agent-confirm-delete:enabled:hover {
+  background: color-mix(in oklch, var(--danger-solid) 88%, black);
+  color: #fff;
+}
+
+.durable-agent-confirm-actions button:focus-visible,
+.durable-agent-confirm-delete:focus,
+.durable-agent-delete-error button:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+
+.durable-agent-confirm-actions button:disabled:not([aria-busy="true"]) { opacity: .6; }
+.durable-agent-delete-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid rgb(255 255 255 / 40%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: durable-agent-delete-spin 700ms linear infinite;
+}
+
+@keyframes durable-agent-delete-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .durable-agent-delete-spinner { animation: none; }
+}
+
+.durable-pinned-shelf > :is(.durable-agent-confirm, .durable-agent-delete-error) {
+  grid-column: 1 / -1;
+  margin: 2px 0 4px;
+}
+
+.durable-pinned-tile.confirming-delete .session-avatar {
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--danger-solid);
+}
+
+.durable-agent-leaving { overflow: hidden; }
+.durable-agent-delete-error {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 8px 6px 46px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.durable-pinned-shelf > .durable-agent-delete-error { padding-left: 8px; }
+.durable-agent-delete-error button {
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.durable-agent-delete-error button:hover { color: var(--text-primary); }
+
+@media (max-width: 768px) {
+  .durable-agent-confirm-copy strong { font-size: 15px; line-height: 19px; }
+  .durable-agent-confirm-copy p { font-size: 13px; line-height: 17px; }
+  .durable-agent-confirm-actions button { height: 40px; padding: 0 14px; font-size: 14px; }
+  .durable-agent-confirm-actions .durable-agent-confirm-delete { min-width: 72px; }
+  .durable-agent-delete-error { font-size: 13px; }
+}
+
 .durable-agent-row {
   touch-action: pan-y;
   user-select: none;

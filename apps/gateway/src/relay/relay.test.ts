@@ -226,6 +226,51 @@ describe("desktop relay: chat relay", () => {
     }
   });
 
+  it("keeps remote agent layout references on rejection and removes them after a forwarded delete", async () => {
+    let status = 403;
+    const peer = await startFakeGateway((request, response) => {
+      response.setHeader("content-type", "application/json");
+      if (request.method === "DELETE") {
+        response.writeHead(status).end(JSON.stringify({ message: status === 409 ? "Choose a different main agent." : "Forbidden" }));
+      } else if (request.url === "/api/agents") response.end(JSON.stringify([{ id: "scout", canDelete: true }]));
+      else response.end("{}");
+    });
+    saveGateway({ name: "trashlink", url: peer.url });
+    try {
+      const agents = await (await fetch(localBase + "/api/agents")).json();
+      expect(agents).toContainEqual(expect.objectContaining({ id: "scout@trashlink", canDelete: true }));
+      const layout = {
+        agentIds: ["local", "scout@trashlink"], pinned: ["scout@trashlink"],
+        groups: [{ id: "work", name: "Work", agentIds: ["local", "scout@trashlink"] }],
+      };
+      const url = localBase + "/api/agents/scout%40trashlink";
+      const denied = await fetch(url, { method: "DELETE", headers: { Origin: "http://localhost:1" } });
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ error: "untrusted_origin" });
+      for (const rejected of [403, 409, 200, 404]) {
+        status = rejected;
+        await sidebarOrder(localBase, layout);
+        const response = await fetch(url, { method: "DELETE" });
+        expect(response.status).toBe(rejected);
+        if (rejected === 409) expect(await response.json()).toMatchObject({ message: "Choose a different main agent." });
+        const saved = await sidebarOrder(localBase);
+        expect(saved.agentIds).toContain("local");
+        if (rejected === 403 || rejected === 409) {
+          expect(saved.agentIds).toContain("scout@trashlink");
+          expect(saved).toMatchObject({ pinned: layout.pinned, groups: layout.groups });
+        } else {
+          expect(saved.agentIds).not.toContain("scout@trashlink");
+          expect(saved).toMatchObject({ pinned: [], groups: [{ id: "work", name: "Work", agentIds: ["local"] }] });
+        }
+      }
+      expect(peer.requests.filter(({ method }) => method === "DELETE").map(({ url }) => url))
+        .toEqual(Array(4).fill("/api/agents/scout"));
+    } finally {
+      removeGateway("trashlink");
+      peer.close();
+    }
+  }, 15_000);
+
   it("reconciles a reciprocal peer's unpin and group changes after its push at the same timestamp", async () => {
     const { getLinkedGateways } = await import("./state.js");
     const { SidebarOrderStore } = await import("../durable-mode/sidebar-order-store.js");

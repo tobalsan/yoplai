@@ -47,4 +47,29 @@ export class SidebarOrderStore {
       return next;
     });
   }
+
+  async removeAgent(id: string): Promise<(() => Promise<void>) | undefined> {
+    let previous: SidebarOrder | undefined;
+    const removed = await this.update((current) => {
+      if (!sidebarReferencesAgent(current, id)) return current;
+      previous = current;
+      const without = (ids: string[]) => ids.filter((agent) => agent !== id);
+      return {
+        agentIds: without(current.agentIds),
+        pinned: current.pinned && without(current.pinned),
+        groups: current.groups?.map((group) => ({ ...group, agentIds: without(group.agentIds) })),
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    const restore = previous;
+    if (!restore) return;
+    return async () => {
+      await this.update((current) => JSON.stringify(current) === JSON.stringify(removed) ? restore : current);
+    };
+  }
+}
+
+export function sidebarReferencesAgent(layout: SidebarOrder, id: string): boolean {
+  return layout.agentIds.includes(id) || !!layout.pinned?.includes(id) ||
+    !!layout.groups?.some((group) => group.agentIds.includes(id));
 }

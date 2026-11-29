@@ -34,7 +34,7 @@ export function getConfigPath(): string {
   return resolveConfigPath();
 }
 
-function resolvePathFromConfig(input: string, configDir: string): string {
+export function resolvePathFromConfig(input: string, configDir: string): string {
   const expanded = input.startsWith("~")
     ? path.join(os.homedir(), input.slice(1))
     : expandHomePlaceholder(input, CONFIG_DIR);
@@ -43,7 +43,7 @@ function resolvePathFromConfig(input: string, configDir: string): string {
     : path.resolve(configDir, expanded);
 }
 
-function hasGlobMagic(input: string): boolean {
+export function hasGlobMagic(input: string): boolean {
   return /[*?[\]{}]/.test(input);
 }
 

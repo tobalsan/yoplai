@@ -15,6 +15,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Pin agents as tiles and organize them into groups in the Durable sidebar. Pins, groups, and order sync across linked gateways (ALG-850).
 
+- Delete agents from the Durable sidebar and restore their workspaces and Durable conversations with `yoplai agents restore` (ALG-850).
+
 - Delete closed Durable threads from the Threads popup with inline confirmation. Their Memory digests are retained.
 
 - Open interview forms from linked gateways inline or in the chat side panel, with draft saving, question assistance, and submission (ALG-844).

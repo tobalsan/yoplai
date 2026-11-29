@@ -355,6 +355,27 @@ export async function migrateAgentsConfig(configPath = resolveConfigPath()): Pro
 
 export function registerAgentsMigrateCommands(program: Command): void {
   const agents = program.command("agents").description("Manage agent folders");
+  agents.command("trash").description("List deleted agents that can be restored").action(async () => {
+    try {
+      const { listAgentTrash } = await import("../agent-management/trash.js");
+      const entries = await listAgentTrash(resolveHomeDir());
+      if (!entries.length) console.log("No agents in trash.");
+      for (const { entry, name, deletedAt } of entries) console.log(`${entry}  ${name} (${deletedAt})`);
+    } catch (error) {
+      logError("Could not list agent trash", error);
+      process.exitCode = 1;
+    }
+  });
+  agents.command("restore <entry>").description("Restore an agent from trash").action(async (entry: string) => {
+    try {
+      const { restoreTrashedAgent } = await import("../agent-management/trash.js");
+      const agent = await restoreTrashedAgent(resolveHomeDir(), entry);
+      console.log(`Restored ${agent.name} to ${agent.originalWorkspace}. The running gateway picks it up on its next config reload or restart.`);
+    } catch (error) {
+      logError("Could not restore agent", error);
+      process.exitCode = 1;
+    }
+  });
   agents
     .command("migrate")
     .description("Migrate v2 centralized agent config to v3 agent.yaml folders")
