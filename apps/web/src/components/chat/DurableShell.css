@@ -223,6 +223,8 @@
 }
 
 .durable-thread-pop {
+  --danger: #c81e1e;
+  --danger-solid: #dc2626;
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
@@ -240,6 +242,7 @@
   animation: durable-thread-pop-in 140ms var(--ease-out);
 }
 :root:not([data-theme="light"]) .durable-thread-pop {
+  --danger: #f87171;
   border-color: #303030;
 }
 @keyframes durable-thread-pop-in {
@@ -267,6 +270,7 @@
   color: var(--text-primary);
 }
 .durable-thread-pop-title span {
+  display: inline-block;
   margin-left: 4px;
   color: var(--text-tertiary);
   font-weight: 400;
@@ -333,6 +337,10 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border-default) transparent;
 }
+.durable-thread-pop-item {
+  position: relative;
+  border-radius: 7px;
+}
 .durable-thread-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -379,27 +387,23 @@
   color: var(--text-secondary);
   font-weight: 500;
 }
-.durable-thread-row:enabled:hover,
-.durable-thread-row:focus-visible {
+.durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled {
   background: var(--bg-raised);
-  outline: none;
 }
-.durable-thread-row:enabled:hover .durable-thread-preview,
-.durable-thread-row:focus-visible .durable-thread-preview {
+.durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled .durable-thread-preview {
   color: var(--text-secondary);
 }
-
-.durable-thread-row:is(:enabled:hover, :focus-visible)
-  .durable-thread-age
-  .durable-thread-when {
+.durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled .durable-thread-when {
   display: none;
 }
-.durable-thread-row:is(:enabled:hover, :focus-visible)
-  .durable-thread-age
-  .durable-thread-go {
+.durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled .durable-thread-age .durable-thread-go {
   display: inline;
 }
+.durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-row:enabled .durable-thread-age {
+  padding-right: 28px;
+}
 .durable-thread-row:focus-visible {
+  outline: none;
   box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
 }
 .durable-thread-row:disabled {
@@ -408,6 +412,155 @@
 }
 .durable-thread-row.opening {
   opacity: 1;
+}
+.durable-thread-delete {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms, background-color 120ms, color 120ms;
+}
+.durable-thread-delete::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.durable-thread-pop-item:is(:hover, :focus-within) .durable-thread-delete {
+  opacity: 1;
+  pointer-events: auto;
+}
+.durable-thread-delete:hover {
+  color: var(--danger);
+  background: color-mix(in oklch, var(--danger-solid) 12%, transparent);
+}
+.durable-thread-delete:active {
+  background: color-mix(in oklch, var(--danger-solid) 18%, transparent);
+}
+.durable-thread-delete:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: -2px;
+}
+
+.durable-thread-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: max(34px, var(--durable-thread-confirm-height));
+  padding: 4px 4px 4px 10px;
+  border-radius: 7px;
+  background: color-mix(in oklch, var(--danger-solid) 7%, var(--bg-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger-solid) 24%, transparent);
+  animation: durable-thread-confirm-in 160ms var(--ease-out);
+}
+@keyframes durable-thread-confirm-in {
+  from {
+    background: var(--bg-raised);
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+.durable-thread-confirm-q {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.durable-thread-confirm-btn {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 0;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.durable-thread-confirm-btn.cancel {
+  background: transparent;
+  color: var(--text-secondary);
+}
+.durable-thread-confirm-btn.cancel:enabled:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+.durable-thread-confirm-btn.delete {
+  background: var(--danger-solid);
+  color: #fff;
+  min-width: 58px;
+  justify-content: center;
+}
+.durable-thread-confirm-btn.delete:enabled:hover {
+  background: color-mix(in oklch, var(--danger-solid) 88%, black);
+}
+.durable-thread-confirm-btn.delete:enabled:active {
+  background: color-mix(in oklch, var(--danger-solid) 80%, black);
+}
+.durable-thread-confirm-btn:focus-visible,
+.durable-thread-confirm-btn.delete:focus {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+.durable-thread-confirm-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.durable-thread-confirm-btn.delete[aria-busy="true"] {
+  opacity: 1;
+}
+.durable-thread-confirm-btn.delete .durable-thread-spin {
+  border-color: rgb(255 255 255 / 40%);
+  border-top-color: currentColor;
+}
+.durable-thread-item-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 6px;
+  font-size: 12px;
+  color: var(--danger);
+  line-height: 16px;
+}
+.durable-thread-item-error button {
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-default);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.durable-thread-item-error button:enabled:hover {
+  color: var(--text-primary);
+}
+.durable-thread-item-error button:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+.durable-thread-item-error button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .durable-thread-spin {
   width: 12px;
@@ -524,6 +677,12 @@
   .durable-thread-spin {
     animation-duration: 2s;
   }
+  .durable-thread-delete,
+  .durable-thread-confirm,
+  .durable-thread-confirm .durable-thread-spin {
+    animation: none;
+    transition: none;
+  }
 }
 @media (max-width: 640px) {
   .durable-thread-row {
@@ -555,6 +714,23 @@
   .durable-thread-icon-btn {
     width: 40px;
     height: 40px;
+  }
+}
+@media (hover: none) {
+  .durable-thread-pop-item .durable-thread-row {
+    min-height: 44px;
+    padding-block: 12px 13px;
+  }
+  .durable-thread-pop-item .durable-thread-delete {
+    top: 9px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .durable-thread-delete::after {
+    inset: -9px -4px -9px -14px;
+  }
+  .durable-thread-row:enabled .durable-thread-age {
+    padding-right: 28px;
   }
 }
 

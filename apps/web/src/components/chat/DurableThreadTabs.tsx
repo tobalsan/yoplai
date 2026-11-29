@@ -1,9 +1,11 @@
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, Show, type Accessor } from "solid-js";
-import { closeThread, fetchThreads, reopenThread, startThread, type DurableThread } from "../../api/durable";
+import { closeThread, deleteThread, fetchThreads, reopenThread, startThread, type DurableThread } from "../../api/durable";
 import { durableUnread, markDurableSeen } from "../../lib/durable-activity";
 import { impersonationStatus } from "../ImpersonationBanner";
 
-export function createDurableThreads(agentId: Accessor<string | undefined>, active: Accessor<string | undefined>, select: (id?: string) => void) {
+export function createDurableThreads(
+  agentId: Accessor<string | undefined>, active: Accessor<string | undefined>, select: (id?: string) => void, onRemoved?: (id: string) => void,
+) {
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [threads, { refetch, mutate }] = createResource<{ agentId: string; items: DurableThread[] }, string>(
@@ -57,6 +59,22 @@ export function createDurableThreads(agentId: Accessor<string | undefined>, acti
     refresh: () => { if (agentId()) void refetch(); },
     start: (messageId?: string) => change((id) => startThread(id, messageId), (thread) => select(thread.id)),
     close: (thread: DurableThread) => change((id) => closeThread(id, thread), () => { if (active() === thread.id) select(); }),
+    async remove(thread: DurableThread, beforeRemove?: () => Promise<void>) {
+      const id = agentId();
+      if (!id || busy() || impersonationStatus()?.active) return false;
+      setBusy(true);
+      try {
+        await deleteThread(id, thread.id);
+        if (agentId() === id) await beforeRemove?.();
+        if (agentId() !== id) return false;
+        mutate({ agentId: id, items: items().filter((item) => item.id !== thread.id) });
+        void refetch();
+        onRemoved?.(thread.id);
+        return true;
+      } finally {
+        setBusy(false);
+      }
+    },
     open(id: string) {
       const thread = items().find((item) => item.id === id);
       if (thread && !thread.closed) select(id);
@@ -84,14 +102,17 @@ export function formatThreadAge(timestamp: number, now: number) {
 function ClosedThreadMenu(props: {
   items: Accessor<DurableThread[]>;
   canChange: Accessor<boolean>;
-  threads: Pick<ReturnType<typeof createDurableThreads>, "open" | "start">;
+  threads: Pick<ReturnType<typeof createDurableThreads>, "open" | "remove" | "start">;
 }) {
   const menuId = createUniqueId();
   const [open, setOpen] = createSignal(false);
   const [searching, setSearching] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [opening, setOpening] = createSignal<string>();
-  const disabled = () => !props.canChange() || opening() !== undefined;
+  const [confirming, setConfirming] = createSignal<{ id: string; height: number }>();
+  const [deleting, setDeleting] = createSignal<string>();
+  const [failed, setFailed] = createSignal<string>();
+  const disabled = () => !props.canChange() || opening() !== undefined || deleting() !== undefined;
   const matches = createMemo(() => new Map(
     filterThreads(props.items(), query()).map((thread) => [thread.id, thread]),
   ));
@@ -100,8 +121,12 @@ function ClosedThreadMenu(props: {
   let popup!: HTMLDivElement;
   let searchButton!: HTMLButtonElement;
   let input!: HTMLInputElement;
+  let footer!: HTMLButtonElement;
+  let headerCount: HTMLSpanElement | undefined;
 
   function closePopup(refocus = true) {
+    setConfirming(undefined);
+    setFailed(undefined);
     setOpen(false);
     setSearching(false);
     setQuery("");
@@ -109,6 +134,7 @@ function ClosedThreadMenu(props: {
   }
 
   function startSearch(initial = "") {
+    setConfirming(undefined);
     setQuery(initial);
     setSearching(true);
     input.focus();
@@ -116,12 +142,67 @@ function ClosedThreadMenu(props: {
   }
 
   function stopSearch() {
+    setConfirming(undefined);
     setSearching(false);
     setQuery("");
     searchButton?.focus();
   }
 
   const rows = () => Array.from(popup.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'));
+  const row = (id: string) => document.getElementById(menuId + "-" + id);
+
+  function confirm(id: string) {
+    if (disabled()) return;
+    setFailed(undefined);
+    setConfirming({ id, height: row(id)?.offsetHeight ?? 0 });
+    document.getElementById(menuId + "-delete-" + id)?.focus();
+  }
+
+  function cancel(refocus = false) {
+    const id = confirming()?.id;
+    setConfirming(undefined);
+    if (refocus && id !== undefined) row(id)?.focus();
+  }
+
+  async function remove(thread: DurableThread, button: HTMLButtonElement) {
+    if (disabled()) return;
+    const { id } = thread;
+    const visiblePopup = popup;
+    const item = button.closest<HTMLElement>(".durable-thread-pop-item")!;
+    const visibleIds = [...matches().keys()];
+    const index = visibleIds.indexOf(id);
+    setDeleting(id);
+    let removed = false;
+    try {
+      removed = await props.threads.remove(thread, async () => {
+        if (!item.isConnected || !item.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const height = item.offsetHeight + "px";
+        await item.animate([{ height, opacity: 1, overflow: "hidden" }, { height: "0px", opacity: 0, overflow: "hidden" }],
+          { duration: 200, easing: "ease-out", fill: "forwards" }).finished.catch(() => {});
+      });
+    } catch {
+      setFailed(id);
+    } finally {
+      setDeleting(undefined);
+    }
+    if (!open() || popup !== visiblePopup) return;
+    if (confirming()?.id === id) setConfirming(undefined);
+    if (!removed) {
+      if (document.activeElement === document.body || item.contains(document.activeElement)) {
+        (document.getElementById(menuId + "-retry-" + id) ?? row(id))?.focus();
+      }
+      return;
+    }
+    if (headerCount?.isConnected && headerCount.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      headerCount.animate([{ transform: "translateY(-3px)", opacity: 0.3 }, { transform: "none", opacity: 1 }],
+        { duration: 220, easing: "ease-out" });
+    }
+    if (document.activeElement === document.body || item.contains(document.activeElement)) {
+      const next = visibleIds.slice(index + 1).map(row).find(Boolean);
+      const previous = visibleIds.slice(0, index).reverse().map(row).find(Boolean);
+      (next ?? previous ?? footer).focus({ preventScroll: true });
+    }
+  }
 
   function typeToSearch(event: KeyboardEvent, prefix: string) {
     const { key, ctrlKey, metaKey, altKey, isComposing } = event;
@@ -138,6 +219,7 @@ function ClosedThreadMenu(props: {
       stopSearch();
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
+      cancel();
       rows()[0]?.focus();
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -149,11 +231,15 @@ function ClosedThreadMenu(props: {
   function triggerKey(event: KeyboardEvent) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      if (!deleting()) cancel();
       setOpen(true);
       (rows()[0] ?? searchButton)?.focus();
     } else if (open() && event.key === "Escape") {
       event.preventDefault();
-      closePopup();
+      if (confirming()) {
+        event.stopPropagation();
+        if (!deleting()) cancel(true);
+      } else closePopup();
     } else if (open() && event.key === "Tab") {
       closePopup(false);
     } else if (open()) {
@@ -169,9 +255,14 @@ function ClosedThreadMenu(props: {
     if (event.target === input) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      closePopup();
+      if (confirming()) {
+        event.stopPropagation();
+        if (!deleting()) cancel(true);
+      } else closePopup();
       return;
     }
+    if (deleting()) return;
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && confirming()) cancel(true);
     const entries = rows();
     const index = entries.findIndex((entry) => entry === document.activeElement);
     let next: number;
@@ -195,6 +286,7 @@ function ClosedThreadMenu(props: {
 
   async function reopen(id: string) {
     if (disabled()) return;
+    cancel();
     setOpening(id);
     try {
       await props.threads.open(id);
@@ -225,7 +317,7 @@ function ClosedThreadMenu(props: {
         <div class="durable-thread-pop-head" classList={{ searching: searching() }}>
           <Show when={searching()} fallback={<>
             <span class="durable-thread-pop-title">{"Closed threads "}
-              <Show when={props.items().length}><span>{props.items().length}</span></Show>
+              <Show when={props.items().length}><span ref={headerCount}>{props.items().length}</span></Show>
             </span>
             <Show when={props.items().length}>
               <button type="button" class="durable-thread-icon-btn" ref={searchButton} aria-label="Search closed threads"
@@ -237,7 +329,7 @@ function ClosedThreadMenu(props: {
             <i class="fa-solid fa-magnifying-glass durable-thread-lens" aria-hidden="true" />
             <input ref={input} type="search" aria-label="Search closed threads" placeholder="Search closed threads"
               autocomplete="off" spellcheck={false} aria-controls={menuId} value={query()}
-              onInput={(event) => setQuery(event.currentTarget.value)} onKeyDown={inputKey} />
+              onInput={(event) => { cancel(); setQuery(event.currentTarget.value); }} onKeyDown={inputKey} />
             <button type="button" class="durable-thread-icon-btn" aria-label="Close search"
               title="Close search (Esc)" onClick={stopSearch}>
               <i class="fa-solid fa-xmark" aria-hidden="true" />
@@ -270,24 +362,65 @@ function ClosedThreadMenu(props: {
                   const end = index + needle.length;
                   return <>{thread().title.slice(0, index)}<mark>{thread().title.slice(index, end)}</mark>{thread().title.slice(end)}</>;
                 };
-                return <button type="button" role="menuitem" tabIndex={-1} class="durable-thread-row" title={thread().title}
-                  classList={{ opening: opening() === id }} disabled={disabled()} onClick={() => void reopen(id)}>
-                  <span class="durable-thread-row-title">{highlight()}</span>
-                  <span class="durable-thread-age">
-                    <Show when={opening() === id} fallback={<>
-                      <span class="durable-thread-when">{formatThreadAge(thread().lastActivityAt, Date.now())}</span>
-                      <span class="durable-thread-go">Reopen</span>
+                return <>
+                  <div class="durable-thread-pop-item">
+                    <Show when={confirming()?.id === id} fallback={<>
+                      <button id={menuId + "-" + id} type="button" role="menuitem" tabIndex={-1}
+                        class="durable-thread-row" title={thread().title} classList={{ opening: opening() === id }}
+                        disabled={disabled()} onClick={() => void reopen(id)}
+                        onKeyDown={(event) => {
+                          if (!event.isComposing && (event.key === "Backspace" || event.key === "Delete")) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            confirm(id);
+                          }
+                        }}>
+                        <span class="durable-thread-row-title">{highlight()}</span>
+                        <span class="durable-thread-age">
+                          <Show when={opening() === id} fallback={<>
+                            <span class="durable-thread-when">{formatThreadAge(thread().lastActivityAt, Date.now())}</span>
+                            <span class="durable-thread-go">Reopen</span>
+                          </>}>
+                            <span class="durable-thread-spin" role="img" aria-label="Reopening" />
+                          </Show>
+                        </span>
+                        <Show when={thread().preview}><span class="durable-thread-preview">{thread().preview}</span></Show>
+                      </button>
+                      <Show when={!disabled()}>
+                        <button type="button" class="durable-thread-delete" tabIndex={-1}
+                          aria-label={`Delete ${thread().title}`} title="Delete thread (⌫)" onClick={() => confirm(id)}>
+                          <i class="fa-solid fa-trash-can" aria-hidden="true" />
+                        </button>
+                      </Show>
                     </>}>
-                      <span class="durable-thread-spin" role="img" aria-label="Reopening" />
+                      <div class="durable-thread-confirm" role="group" aria-label={`Delete ${thread().title}`}
+                        style={{ "--durable-thread-confirm-height": confirming()!.height + "px" }}>
+                        <span class="durable-thread-confirm-q">Delete for good?</span>
+                        <button type="button" class="durable-thread-confirm-btn cancel" disabled={deleting() === id}
+                          onClick={() => cancel(true)}>Cancel</button>
+                        <button id={menuId + "-delete-" + id} type="button" class="durable-thread-confirm-btn delete"
+                          disabled={disabled()} aria-busy={deleting() === id}
+                          onClick={(event) => void remove(thread(), event.currentTarget)}>
+                          <Show when={deleting() === id} fallback="Delete">
+                            <span class="durable-thread-spin" role="img" aria-label="Deleting" />
+                          </Show>
+                        </button>
+                      </div>
                     </Show>
-                  </span>
-                  <Show when={thread().preview}><span class="durable-thread-preview">{thread().preview}</span></Show>
-                </button>;
+                  </div>
+                  <Show when={failed() === id}>
+                    <div class="durable-thread-item-error" role="alert">
+                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
+                      <span>Couldn’t delete this thread.</span>
+                      <button id={menuId + "-retry-" + id} type="button" disabled={disabled()} onClick={() => confirm(id)}>Try again</button>
+                    </div>
+                  </Show>
+                </>;
               }}</For>
             </Show>
           </div>
           <div class="durable-thread-pop-foot">
-            <button type="button" role="menuitem" tabIndex={-1} class="durable-thread-new-row" disabled={disabled()}
+            <button type="button" role="menuitem" tabIndex={-1} class="durable-thread-new-row" ref={footer} disabled={disabled()}
               onClick={() => { void props.threads.start(); closePopup(); }}>
               <i class="fa-solid fa-plus" aria-hidden="true" /> New thread
             </button>

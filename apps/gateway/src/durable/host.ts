@@ -69,12 +69,12 @@ function surfaceThreadKey(ingress: ChannelIngress) {
 }
 
 function findSurfaceThread(threads: Record<string, ThreadRecord>, owner: string, key: string, room?: RoomMembership) {
-  return Object.entries(threads).find(([, thread]) => thread.owner === owner && thread.surfaceKey === key &&
+  return Object.entries(threads).find(([, thread]) => thread.deletedAt === undefined && thread.owner === owner && thread.surfaceKey === key &&
     thread.roomId === room?.roomId && thread.membershipGeneration === room?.generation);
 }
 
 function surfaceThreadDue(thread: ThreadRecord, now: number) {
-  if (!thread.surfaceKey) return false;
+  if (!thread.surfaceKey || thread.deletedAt !== undefined) return false;
   return thread.closed
     ? thread.digestedGeneration !== thread.generation
     : thread.lastActivityAt !== undefined && now - thread.lastActivityAt >= SURFACE_THREAD_IDLE_MS;
@@ -658,7 +658,7 @@ export class DurableHost {
   private async requireThread(owner: string, id: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
     const thread = map?.threads[id];
-    if (thread?.owner !== owner || thread.roomId || !await this.mayReadFeed(owner, owner)) {
+    if (thread?.owner !== owner || thread.roomId || thread.deletedAt !== undefined || !await this.mayReadFeed(owner, owner)) {
       throw new ThreadError(404, "Thread not found");
     }
     return thread;
@@ -723,7 +723,7 @@ export class DurableHost {
 
   private async threadsFor(owner: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
-    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => thread.owner === owner && !thread.roomId));
+    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => thread.owner === owner && !thread.roomId && thread.deletedAt === undefined));
   }
 
   private async describeThread(id: string, thread: ThreadRecord) {
@@ -768,6 +768,22 @@ export class DurableHost {
       }, context);
       this.nudgeActivity(conversation.id, owner);
       return { ...closed, closed: false, generation, lastActivityAt };
+    });
+  }
+
+  async deleteThread(owner: string, id: string) {
+    if (id === DURABLE_MAIN_SESSION_ID || id === "main") throw new ThreadError(400, "Main cannot be deleted");
+    const conversation = await this.threadConversation(await this.requireThread(owner, id));
+    await this.mutateConversation(conversation.id, async () => {
+      const thread = await this.requireThread(owner, id);
+      if (!thread.closed) throw new ThreadError(409, "Close the thread before deleting it");
+      const provider = await this.harness.snapshot(ProviderDoc, conversation.id, context);
+      await conversation.commit(async (tx) => {
+        (await tx.doc(ThreadMap)).threads[id]!.deletedAt = this.now();
+      }, context);
+      this.threadIds.delete(conversation.id);
+      this.owners.delete(conversation.id);
+      if (provider) this.providerConversations.delete(provider.sessionId);
     });
   }
 
@@ -1129,7 +1145,8 @@ export class DurableHost {
       this.childKeys.set(id, key);
     }
     const threads = await this.harness.snapshot(ThreadMap, context);
-    for (const [threadId, { conversationId, owner, roomId, membershipGeneration }] of Object.entries(threads?.threads ?? {})) {
+    for (const [threadId, { conversationId, owner, roomId, membershipGeneration, deletedAt }] of Object.entries(threads?.threads ?? {})) {
+      if (deletedAt !== undefined) continue;
       this.owners.set(conversationId, owner);
       this.threadIds.set(conversationId, threadId);
       if (roomId && membershipGeneration !== undefined) await this.rooms?.registerThread(roomId, conversationId, owner, membershipGeneration);
@@ -1334,7 +1351,7 @@ export class DurableHost {
     const sessionId = threadRef(id);
     try {
       const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[id];
-      if (!thread || thread.title !== undefined) return;
+      if (!thread || thread.deletedAt !== undefined || thread.title !== undefined) return;
       const messages = threadMessages(thread, feedItems((await this.feed.read(conversation)).records));
       const userText = messages.find(({ role }) => role === "user")?.text.trim();
       const assistantText = messages.reverse().find(({ role, text }) => role === "assistant" && text.trim())?.text.trim();
@@ -1342,15 +1359,17 @@ export class DurableHost {
 
       const title = await generateSessionTitle({ agentId: this.agent.id, userId: thread.owner, sessionId, userText, assistantText });
       if (!title) return;
-      const changed = await this.mutateConversation(conversation.id, () => conversation.commit(async (tx) => {
-        const stored = (await tx.doc(ThreadMap)).threads[id];
-        if (!stored || stored.title !== undefined) return false;
-        stored.title = title;
-        return true;
-      }, context));
-      if (changed && this.listeners.has(thread.owner) && await this.mayReadFeed(thread.owner, thread.owner)) {
-        this.publish(thread.owner, { type: "history_updated", agentId: this.agent.id, sessionId });
-      }
+      await this.mutateConversation(conversation.id, async () => {
+        const changed = await conversation.commit(async (tx) => {
+          const stored = (await tx.doc(ThreadMap)).threads[id];
+          if (!stored || stored.deletedAt !== undefined || stored.title !== undefined) return false;
+          stored.title = title;
+          return true;
+        }, context);
+        if (changed && this.listeners.has(thread.owner) && await this.mayReadFeed(thread.owner, thread.owner)) {
+          this.publish(thread.owner, { type: "history_updated", agentId: this.agent.id, sessionId });
+        }
+      });
     } catch (error) {
       logWarn("Durable thread auto-title failed", { agentId: this.agent.id, sessionId, error: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -1573,9 +1592,10 @@ export class DurableHost {
 
   async readMemory(owner: string): Promise<AgentMemory | { forbidden: true }> {
     if (!await this.mayReadFeed(owner, owner)) return { forbidden: true };
-    const [stored, main] = await Promise.all([
+    const [stored, main, threads] = await Promise.all([
       this.harness.snapshot(MemoryDoc, "user:" + owner, context),
       this.mainFor(owner),
+      this.threadsFor(owner),
     ]);
     const projection = main && await this.feed.read(main);
     const messages = new Map(feedItems(projection?.records ?? []).filter(isFeedMessage).map((row) => [row.id, row]));
@@ -1593,10 +1613,11 @@ export class DurableHost {
             ...(message.role === "user" ? { sender: message.sender } : {}),
           }];
         });
+        const threadId = topic.kind === "digest" && topic.id.startsWith("th_") ? topic.id.slice(3) : undefined;
         return {
           ...topic, refs,
           updatedAt: refs.length ? Math.max(...refs.map(({ timestamp }) => timestamp)) : null,
-          ...(topic.kind === "digest" && topic.id.startsWith("th_") ? { threadId: topic.id.slice(3) } : {}),
+          ...(threadId !== undefined && Object.hasOwn(threads, threadId) ? { threadId } : {}),
         };
       }),
       plan,

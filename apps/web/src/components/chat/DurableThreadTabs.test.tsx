@@ -4,7 +4,8 @@ import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DurableThread } from "../../api/durable";
-import { DurableThreadTabs, filterThreads, formatThreadAge } from "./DurableThreadTabs";
+import { setImpersonationStatus } from "../ImpersonationBanner";
+import { createDurableThreads, DurableThreadTabs, filterThreads, formatThreadAge } from "./DurableThreadTabs";
 
 const first = { id: "glaze", title: "Matte glaze", preview: "Try a thin coat.", createdAt: 1, lastActivityAt: 1, closed: true, generation: 1 };
 const second = { ...first, id: "kiln", title: "Kiln schedule", preview: "Glaze is ready." };
@@ -13,6 +14,8 @@ let dispose: (() => void) | undefined;
 beforeEach(() => delegateEvents(["click", "input", "keydown"]));
 afterEach(() => {
   dispose?.();
+  setImpersonationStatus(null);
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
@@ -23,11 +26,138 @@ function mount(items: DurableThread[] = [first, second]) {
     items: currentItems, active, select,
     busy: () => false, error: () => "", refresh: vi.fn(),
     open: vi.fn(async (_id: string) => {}), start: vi.fn(async () => {}), close: vi.fn(async (_thread: DurableThread) => {}),
+    remove: vi.fn(async (_thread: DurableThread) => true),
   };
   dispose = render(() => <DurableThreadTabs agentId="studio" threads={threads} />, document.body);
   const trigger = getByRole(document.body, "button", { name: /^Threads/ });
   return { threads, trigger, setItems, menu: () => getByRole(document.body, "menu", { name: "Closed threads" }) };
 }
+
+it("confirms deletion in the row and restores focus on Cancel or Escape", () => {
+  const { trigger, menu } = mount();
+  trigger.click();
+  const row = () => getByRole(menu(), "menuitem", { name: /Matte glaze/ });
+  const trash = () => getByRole(menu(), "button", { name: "Delete Matte glaze" });
+  expect(trash().parentElement).toBe(row().parentElement);
+  expect(trash().tabIndex).toBe(-1);
+  expect(getByRole(menu(), "button", { name: "Delete Kiln schedule" })).toBeTruthy();
+
+  trash().click();
+  const confirmation = () => getByRole(menu(), "group", { name: "Delete Matte glaze" });
+  expect(getByText(confirmation(), "Delete for good?")).toBeTruthy();
+  expect(queryByRole(menu(), "menuitem", { name: /Matte glaze/ })).toBeNull();
+  expect(document.activeElement).toBe(getByRole(confirmation(), "button", { name: "Delete" }));
+  getByRole(confirmation(), "button", { name: "Cancel" }).click();
+  expect(document.activeElement).toBe(row());
+
+  trash().click();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.activeElement).toBe(row());
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("updates the count and focus after deleting threads, including a 404 on retry", async () => {
+  let saved = [first, second];
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/agents/studio/threads" && !init?.method) return Response.json(saved);
+    if (init?.method === "DELETE") {
+      requests.push(path);
+      const id = path.split("/").at(-1);
+      saved = saved.filter((thread) => thread.id !== id);
+      return new Response(null, { status: id === "glaze" ? 204 : 404 });
+    }
+    return new Response(null, { status: 500 });
+  }));
+  dispose = render(() => {
+    const [active, select] = createSignal<string>();
+    const threads = createDurableThreads(() => "studio", active, select);
+    return <DurableThreadTabs agentId="studio" threads={threads} />;
+  }, document.body);
+
+  const trigger = getByRole(document.body, "button", { name: /^Threads/ });
+  trigger.click();
+  const menu = getByRole(document.body, "menu", { name: "Closed threads" });
+  await vi.waitFor(() => getByRole(menu, "button", { name: "Delete Matte glaze" })).then((trash) => trash.click());
+  getByRole(menu, "button", { name: "Delete" }).click();
+  await vi.waitFor(() => expect(document.activeElement).toBe(getByRole(menu, "menuitem", { name: /Kiln schedule/ })));
+  expect(queryByRole(menu, "menuitem", { name: /Matte glaze/ })).toBeNull();
+  expect(getByText(document.body, "Closed threads").textContent).toBe("Closed threads 1");
+
+  getByRole(menu, "button", { name: "Delete Kiln schedule" }).click();
+  getByRole(menu, "button", { name: "Delete" }).click();
+  await vi.waitFor(() => expect(getByText(menu, "No closed threads")).toBeTruthy());
+  expect(document.activeElement).toBe(getByRole(menu, "menuitem", { name: "New thread" }));
+  expect(getByText(document.body, "Closed threads").textContent?.trim()).toBe("Closed threads");
+  expect(requests).toEqual(["/api/agents/studio/threads/glaze", "/api/agents/studio/threads/kiln"]);
+});
+
+it("shows a pending delete and lets the user retry an inline failure", async () => {
+  const { trigger, menu, threads, setItems } = mount();
+  let reject!: (error: Error) => void;
+  threads.remove.mockImplementationOnce(() => new Promise<boolean>((_, fail) => { reject = fail; }));
+  threads.remove.mockImplementationOnce(async () => {
+    setItems([second]);
+    return true;
+  });
+  trigger.click();
+  getByRole(menu(), "button", { name: "Delete Matte glaze" }).click();
+  getByRole(menu(), "button", { name: "Delete" }).click();
+  expect(getByRole(menu(), "img", { name: "Deleting" })).toBeTruthy();
+  expect(getByRole(menu(), "button", { name: "Cancel" }).hasAttribute("disabled")).toBe(true);
+
+  reject(new DOMException("Request timed out", "TimeoutError"));
+  const alert = await vi.waitFor(() => getByRole(menu(), "alert"));
+  expect(getByText(alert, "Couldn’t delete this thread.")).toBeTruthy();
+  expect(getByRole(menu(), "menuitem", { name: /Matte glaze/ })).toBeTruthy();
+  expect(queryByRole(document.body, "alert")).toBe(alert);
+  getByRole(alert, "button", { name: "Try again" }).click();
+  expect(queryByRole(menu(), "alert")).toBeNull();
+  expect(document.activeElement).toBe(getByRole(menu(), "button", { name: "Delete" }));
+  getByRole(menu(), "button", { name: "Delete" }).click();
+  await vi.waitFor(() => expect(queryByRole(menu(), "menuitem", { name: /Matte glaze/ })).toBeNull());
+  expect(threads.remove).toHaveBeenCalledTimes(2);
+});
+
+it("opens one confirmation at a time and moves past it with the arrow keys", () => {
+  const { trigger, menu, threads } = mount();
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const glaze = () => getByRole(menu(), "menuitem", { name: /Matte glaze/ });
+  const kiln = () => getByRole(menu(), "menuitem", { name: /Kiln schedule/ });
+
+  fireEvent.keyDown(glaze(), { key: "Backspace" });
+  expect(queryByRole(document.body, "searchbox")).toBeNull();
+  const deleteButton = () => getByRole(menu(), "button", { name: "Delete" });
+  expect(document.activeElement).toBe(deleteButton());
+  fireEvent.keyDown(deleteButton(), { key: "ArrowDown" });
+  expect(document.activeElement).toBe(kiln());
+  expect(queryByRole(menu(), "group")).toBeNull();
+
+  fireEvent.keyDown(kiln(), { key: "Delete" });
+  getByRole(menu(), "button", { name: "Delete Matte glaze" }).click();
+  expect(queryByRole(menu(), "group", { name: "Delete Kiln schedule" })).toBeNull();
+  expect(getByRole(menu(), "group", { name: "Delete Matte glaze" })).toBeTruthy();
+  getByRole(document.body, "button", { name: "Search closed threads" }).click();
+  expect(queryByRole(menu(), "group")).toBeNull();
+  expect(threads.remove).not.toHaveBeenCalled();
+});
+
+it("hides delete actions during impersonation and a pending reopen", async () => {
+  const { trigger, menu, threads } = mount();
+  setImpersonationStatus({ active: true, admin: { id: "admin" }, target: { id: "member", email: null, name: null } });
+  trigger.click();
+  expect(queryByRole(menu(), "button", { name: /^Delete / })).toBeNull();
+  setImpersonationStatus({ active: false });
+  expect(getByRole(menu(), "button", { name: "Delete Matte glaze" })).toBeTruthy();
+
+  let finish!: () => void;
+  threads.open.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  getByRole(menu(), "menuitem", { name: /Kiln schedule/ }).click();
+  expect(getByRole(menu(), "img", { name: "Reopening" })).toBeTruthy();
+  expect(queryByRole(menu(), "button", { name: /^Delete / })).toBeNull();
+  finish();
+  await vi.waitFor(() => expect(queryByRole(document.body, "menu")).toBeNull());
+});
 
 it("toggles title search, filters and highlights matches, and restores rows on Escape", () => {
   const { trigger, menu } = mount();

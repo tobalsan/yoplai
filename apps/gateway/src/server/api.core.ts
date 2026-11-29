@@ -1705,6 +1705,11 @@ api.post("/agents/:id/threads/:threadId/close", (c) => durableRoute(c, async (op
 api.post("/agents/:id/threads/:threadId/reopen", (c) => durableRoute(c, async (open, principal) =>
   c.json(await (await open()).reopenThread(principal, c.req.param("threadId")))));
 
+api.delete("/agents/:id/threads/:threadId", (c) => durableRoute(c, async (open, principal) => {
+  await (await open()).deleteThread(principal, c.req.param("threadId"));
+  return c.body(null, 204);
+}));
+
 async function legacySessionRoute(c: Context, createThread: boolean) {
   const agentId = c.req.param("id") ?? "";
   // Aggregate names such as "sessions" can also be real agents and skip the outer guard.

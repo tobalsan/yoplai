@@ -459,6 +459,7 @@ An unavailable agent or disabled Durable mode returns 404.
 | `GET /api/agents/:id/threads` | | 200 with open and closed threads, newest activity first |
 | `POST /api/agents/:id/threads/:threadId/close` | `{ generation }` | 200 with the archived thread |
 | `POST /api/agents/:id/threads/:threadId/reopen` | | 200 with the open thread |
+| `DELETE /api/agents/:id/threads/:threadId` | | 204 with an empty body |
 
 Each response row has `id`, `title`, `preview`, `createdAt`, `lastActivityAt`,
 `closed`, `generation`, and optional `dashboardId` and `forkedFrom`. Dates are
@@ -486,6 +487,12 @@ returns 409 `Stale generation`. A live turn returns 409
 and adds one model-visible note to Main. Reopening finishes pending close
 effects and preserves the digest. Reopening an already open thread returns
 its current generation.
+
+Delete requires a closed thread and returns 409 `Close the thread before deleting it`
+for an open thread. Deleting `main` or `durable-main` returns 400
+`Main cannot be deleted`. Deleted threads are excluded from results and return
+404 `Thread not found` on later requests by ID, including a repeated delete.
+The gateway retains the stored conversation and Memory digest.
 
 Send with `POST /api/agents/:id/messages` and
 `{ "sessionId": "thread:<threadId>", "clientSendId": "<client id>", "message": "<text>" }`.

@@ -2,9 +2,13 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { FeedWindow } from "@yoplai/shared";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createSession, defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { DmChannelInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
+import { ThreadMap } from "../durable/state.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -364,6 +368,146 @@ function toolText(gateway: Gateway, id: string) {
   if (block?.type !== "text") throw new Error("Missing text result for " + id);
   return block.text;
 }
+
+it("deletes a closed thread from the owner’s list", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const thread = await create(gateway, { title: "Remove this" });
+    await close(gateway, thread);
+    const kept = await create(gateway, { title: "Keep this" });
+    const before = await gateway.request("local", threads);
+    expect(await before.json()).toEqual(expect.arrayContaining([kept, expect.objectContaining({ id: thread.id, closed: true })]));
+
+    const response = await gateway.request("local", threads + "/" + thread.id, { method: "DELETE" });
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    const after = await gateway.request("local", threads);
+    expect(await after.json()).toEqual([kept]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("keeps deleted thread digests in Memory without an open-thread link", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const removed = await close(gateway, await create(gateway, { title: "Old glaze" }));
+    const kept = await close(gateway, await create(gateway, { title: "Fresh glaze" }));
+    const path = threads + "/" + removed.id;
+    expect((await gateway.request("local", path, { method: "DELETE" })).status).toBe(204);
+
+    const response = await gateway.request("local", agent + "/memory");
+    expect(response.status).toBe(200);
+    const { topics } = await response.json();
+    expect(topics).toContainEqual(expect.objectContaining({ kind: "digest", title: "Fresh glaze", threadId: kept.id }));
+    const oldDigest = topics.find((topic: { title: string }) => topic.title === "Old glaze");
+    expect(oldDigest).toMatchObject({ kind: "digest", note: "no conclusion" });
+    expect(oldDigest).not.toHaveProperty("threadId");
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("preserves a tombstone and rejects operations on a deleted thread after restart", async () => {
+  const deletedAt = 1_790_000_000_000;
+  const gateway = await startDurableTestGateway({ now: () => deletedAt });
+  try {
+    const thread = await close(gateway, await create(gateway, { title: "Archive in place" }));
+    const path = threads + "/" + thread.id;
+    expect((await gateway.request("local", path, { method: "DELETE" })).status).toBe(204);
+    await gateway.restart();
+
+    expect(await (await gateway.request("local", threads)).json()).toEqual([]);
+    for (const response of [
+      await gateway.request("local", path, { method: "DELETE" }),
+      await post(gateway, path + "/reopen", {}),
+      await post(gateway, path + "/close", { generation: thread.generation }),
+      await gateway.send("local", "Can I send here?", { sessionId: "thread:" + thread.id, clientSendId: "deleted" }),
+      await gateway.request("local", agent + "/feed?thread=" + thread.id),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "Thread not found" });
+    }
+
+    const storage = await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot"));
+    const persisted = createSession(storage);
+    try {
+      const map = await persisted.snapshot(ThreadMap, BACKGROUND_CONTEXT);
+      expect(map?.threads[thread.id]).toMatchObject({ owner: "local", title: "Archive in place", closed: true, deletedAt });
+    } finally {
+      await persisted.close(BACKGROUND_CONTEXT);
+    }
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("rejects deleting Main, open threads, and another owner's thread", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const remove = (user: User, id: string) => gateway.request(user, threads + "/" + id, { method: "DELETE" });
+    for (const id of ["main", "durable-main"]) {
+      const response = await remove("alice", id);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "Main cannot be deleted" });
+    }
+    const thread = await create(gateway, { title: "Keep my draft" }, "alice");
+    const open = await remove("alice", thread.id);
+    expect(open.status).toBe(409);
+    expect(await open.json()).toEqual({ error: "Close the thread before deleting it" });
+
+    const closed = await close(gateway, thread, "alice");
+    const foreign = await remove("bob", thread.id);
+    expect(foreign.status).toBe(404);
+    expect(await foreign.json()).toEqual({ error: "Thread not found" });
+    expect(await (await gateway.request("alice", threads)).json()).toEqual([closed]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("starts a fresh surface thread after deleting the previous one", async () => {
+  let channels!: ExtensionContext;
+  const gateway = await startDurableTestGateway({
+    startChannels(ctx) {
+      channels = ctx;
+      ctx.registerChannelOwnerResolver!("slack", () => "local");
+      ctx.registerDeliverySink("slack", async () => ({ receipt: "123.456" }));
+    },
+  });
+  try {
+    const input: DmChannelInput = {
+      agentId: "pilot", owner: "local", surface: "slack", requestId: "slack:first-reply",
+      actor: { surface: "slack", team: "T-garden", id: "U-gardener", name: "Morgan" },
+      route: { sink: "slack", destination: { channel: "D-orchard" }, ingress: {
+        surface: "slack", team: "T-garden", botKey: "pilot", channel: "D-orchard", thread: "287.123",
+      } },
+      text: "Plan the planting beds.",
+    };
+    gateway.script("Start with two beds.", "Use the west plot.");
+    expect(await channels.submitChannelInput!(input)).toMatchObject({ status: "admitted", duplicate: false });
+    const [first] = await (await gateway.request("local", threads)).json() as Thread[];
+    await vi.waitFor(async () => expect((await feed(gateway, first.id)).items).toContainEqual(
+      expect.objectContaining({ role: "assistant", text: "Start with two beds." }),
+    ));
+    await idle(gateway, first.id);
+    await close(gateway, first);
+    expect((await gateway.request("local", threads + "/" + first.id, { method: "DELETE" })).status).toBe(204);
+
+    expect(await channels.submitChannelInput!({ ...input, requestId: "slack:next-reply", text: "Use a different plot." }))
+      .toMatchObject({ status: "admitted", duplicate: false });
+    await vi.waitFor(async () => {
+      const list = await (await gateway.request("local", threads)).json() as Thread[];
+      expect(list).toHaveLength(1);
+      expect(list[0].id).not.toBe(first.id);
+      expect((await feed(gateway, list[0].id)).items.map(({ text }) => text)).toEqual([
+        "Use a different plot.", "Use the west plot.",
+      ]);
+    });
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
 
 it("archives once per generation, restores the dashboard on reopen and rejects stale closes", async () => {
   const gateway = await startDurableTestGateway();

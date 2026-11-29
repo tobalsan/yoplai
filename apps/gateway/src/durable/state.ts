@@ -94,6 +94,7 @@ export type ThreadRecord = {
   forkedFrom?: string;
   generation: number;
   closed: boolean;
+  deletedAt?: number;
   seeded?: boolean;
   digestedGeneration?: number;
 };
