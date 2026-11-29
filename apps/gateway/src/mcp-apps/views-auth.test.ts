@@ -9,6 +9,14 @@ import { z } from "zod";
 import type { Extension, McpAppsContext } from "@yoplai/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
+// Keep the sandboxed agent ineligible for Durable without provisioning Docker.
+vi.mock(import("../agents/container.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  cleanupOrphanContainers: vi.fn(),
+  ensureAgentImage: vi.fn(),
+  ensureNetwork: vi.fn(),
+}));
+
 type Viewer = { id: string; cookie: string };
 const route = "/api/agents/main/sessions/owned-chat/mcp-apps/call-one";
 
