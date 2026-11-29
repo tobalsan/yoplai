@@ -59,6 +59,10 @@ export function remoteWsHeaders(gateway: RemoteGateway): Record<string, string> 
 
 export const FIRST_RESPONSE_TIMEOUT_MS = 30_000;
 
+export class RemoteFirstResponseTimeout extends Error {
+  constructor() { super("Remote gateway did not send response headers in time"); }
+}
+
 /** The deadline covers the wait for the response headers only. A streamed body can run longer. */
 export async function fetchRemote(
   gateway: RemoteGateway,
@@ -67,16 +71,18 @@ export async function fetchRemote(
   firstResponseTimeoutMs = FIRST_RESPONSE_TIMEOUT_MS,
 ): Promise<Response> {
   const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), firstResponseTimeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
+  const timer = setTimeout(() => deadline.abort(new RemoteFirstResponseTimeout()), firstResponseTimeoutMs);
   try {
     return await fetch(remoteHttpUrl(gateway, pathAndQuery), {
       ...init,
       redirect: "manual",
       headers: withBearer(gateway, init.headers),
-      signal: init.signal
-        ? AbortSignal.any([init.signal, deadline.signal])
-        : deadline.signal,
+      signal,
     });
+  } catch (error) {
+    if (signal.reason instanceof RemoteFirstResponseTimeout) throw signal.reason;
+    throw error;
   } finally {
     clearTimeout(timer);
   }

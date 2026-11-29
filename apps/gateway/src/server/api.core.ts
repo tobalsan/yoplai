@@ -1580,7 +1580,7 @@ api.post("/agents/:id/messages", async (c) => {
         if (!parsed.ok) return c.json({ error: parsed.error }, 400);
         const host = await (c.env as { durableWeb: DurableWeb }).durableWeb.host(agent);
         if ("stop" in parsed) return await stopDurable(c, host, authContext?.session.userId ?? "local", undefined, threadId);
-        return c.json(await host.submitWeb(durableWebSender(authContext), { ...parsed.input, threadId }));
+        return c.json(await host.admitWeb(durableWebSender(authContext), { ...parsed.input, threadId }), 202);
       }
     }
     const normalized = await normalizeRunRequest({

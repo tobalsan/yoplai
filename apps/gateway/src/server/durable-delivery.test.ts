@@ -1076,14 +1076,14 @@ it("digests an idle DM thread after 24 hours and again when the same child retur
     await vi.waitFor(async () => expect(await gateway.posts()).toHaveLength(1));
     const [child] = await list();
     now += 24 * hour - 60_000;
-    expect((await gateway.send("local", "Check for an early note.", { clientSendId: "early" })).status).toBe(200);
+    expect((await gateway.send("local", "Check for an early note.", { clientSendId: "early" })).status).toBe(202);
     expect(notes()).toEqual([]);
     expect((await list())[0]).toMatchObject({ id: child.id, closed: false, generation: 1 });
 
     now += 60_000;
     await vi.waitFor(async () => expect((await list())[0]).toMatchObject({ id: child.id, closed: true, generation: 1 }));
     await vi.waitFor(() => expect(notesWritten).toBe(1));
-    expect((await gateway.send("local", "Check the first conclusion.", { clientSendId: "first" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the first conclusion.", { clientSendId: "first" })).status).toBe(202);
     expect(notes()).toEqual(['[thread "Choose a trellis." closed] Build a cedar trellis.']);
 
     await gateway.submit({ ...reply, requestId: "slack:reopened-thread", text: "Can we use a different wood?" });
@@ -1094,9 +1094,9 @@ it("digests an idle DM thread after 24 hours and again when the same child retur
     await vi.waitFor(async () => expect((await list())[0]).toMatchObject({ id: child.id, closed: true, generation: 2 }));
     await vi.waitFor(() => expect(notesWritten).toBe(2));
     const expected = ['[thread "Choose a trellis." closed] Build a cedar trellis.', '[thread "Choose a trellis." closed] Use willow instead.'];
-    expect((await gateway.send("local", "Check the second conclusion.", { clientSendId: "second" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the second conclusion.", { clientSendId: "second" })).status).toBe(202);
     expect(notes()).toEqual(expected);
-    expect((await gateway.send("local", "Check for duplicate notes.", { clientSendId: "duplicates" })).status).toBe(200);
+    expect((await gateway.send("local", "Check for duplicate notes.", { clientSendId: "duplicates" })).status).toBe(202);
     expect(notes()).toEqual(expected);
   } finally {
     await gateway.close();
@@ -1121,7 +1121,7 @@ it.each(["archive", "Main note"] as const)("recovers a DM thread digest interrup
     const note = '[thread "Pick an orchard site." closed] Plant on the south slope.';
     const readMemory = async (id: string) => {
       gateway.script({ tool: "topics_get" }, "Audit complete.");
-      expect((await gateway.send("local", "Audit orchard decisions.", { clientSendId: id })).status).toBe(200);
+      expect((await gateway.send("local", "Audit orchard decisions.", { clientSendId: id })).status).toBe(202);
       const messages = gateway.requests.at(-1)?.messages ?? [];
       return {
         memory: JSON.stringify(messages.filter((message) => message.role === "toolResult").at(-1)),

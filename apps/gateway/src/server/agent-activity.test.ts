@@ -68,10 +68,13 @@ it("counts a stored Main reply as unread only once its turn settles", async () =
   try {
     expect(await activity()).toMatchObject({ lastResponseAt: 0, unread: false });
     gateway.script("The nursery has three beds.");
-    expect((await gateway.send("local", "Inspect the nursery", { clientSendId: "nursery" })).ok).toBe(true);
-    const working = await activity();
-    expect(working.lastResponseAt).toBeGreaterThan(0);
-    expect(working).toMatchObject({ running: true, unread: false });
+    expect((await gateway.postMessage("local", "Inspect the nursery", { clientSendId: "nursery" })).status).toBe(202);
+    const working = await vi.waitFor(async () => {
+      const current = await activity();
+      expect(current.lastResponseAt).toBeGreaterThan(0);
+      expect(current).toMatchObject({ running: true, unread: false });
+      return current;
+    });
     release();
     await vi.waitFor(async () => expect(await activity()).toMatchObject({
       running: false, lastResponseAt: working.lastResponseAt, unread: true,
@@ -100,7 +103,7 @@ it("shows live Main and its reply to the owner, and keeps the read mark across r
     gateway.script({ tool: "bash", id: "count", args: { command: "sleep 0.8; echo 2" } }, "Two   basil plants.\nWater daily.");
     const send = gateway.send("alice", "Count the basil plants", { clientSendId: "count-basil" });
     await vi.waitFor(async () => expect(await activity()).toMatchObject({ running: true }));
-    expect((await send).status).toBe(200);
+    expect((await send).status).toBe(202);
     const result = await activity();
     expect(result).toEqual({ running: false, lastResponseAt: expect.any(Number), lastMessageAt: expect.any(Number), excerpt: "Two basil plants. Water daily.", unread: true });
     expect(result.lastResponseAt).toBeGreaterThan(0);
@@ -134,7 +137,7 @@ it("pushes Main activity to the owner's status socket without an open conversati
       expect(agents.pilot.running).toBe(true);
     });
     const whileRunning = nudges().length;
-    expect((await send).status).toBe(200);
+    expect((await send).status).toBe(202);
     await vi.waitFor(async () => {
       expect(nudges().length).toBeGreaterThan(whileRunning);
       const { agents } = await (await gateway.request("alice", route)).json();
@@ -206,7 +209,7 @@ it("observes channel and private-thread turns, then removes a closed thread from
     });
     const inFlight = nudges().length;
     releaseThread("Six apples.");
-    expect((await turn).status).toBe(200);
+    expect((await turn).status).toBe(202);
     await vi.waitFor(async () => {
       expect(nudges().length).toBeGreaterThan(inFlight);
       const summary = await activity();
@@ -263,7 +266,7 @@ it("finds the last reply behind unanswered inputs and leaves pre-upgrade replies
   const gateway = await startDurableTestGateway();
   try {
     gateway.script("Only the first request has an answer.");
-    expect((await gateway.send("local", "First request", { clientSendId: "answered" })).status).toBe(200);
+    expect((await gateway.send("local", "First request", { clientSendId: "answered" })).status).toBe(202);
     const response = await gateway.request("local", route);
     const initial = (await response.json()).agents.pilot;
     expect(initial).toMatchObject({ excerpt: "Only the first request has an answer.", unread: false });
@@ -273,7 +276,7 @@ it("finds the last reply behind unanswered inputs and leaves pre-upgrade replies
     for (let i = 0; i < 22; i++) {
       gateway.script({ errorMessage: "Provider is not configured: faux" });
       const failed = await gateway.send("local", i === 21 ? longText + "\nSecond line." : "Unanswered request " + i, { clientSendId: "unanswered-" + i });
-      expect(failed.ok).toBe(false);
+      expect(failed.status).toBe(202);
     }
     const after = (await (await gateway.request("local", route)).json()).agents.pilot;
     expect(after).toEqual({
@@ -301,7 +304,7 @@ it.each(["", "Attached file(s)."])("shows a file-only Main input (%j) as a sent 
       clientSendId: "orchard-file",
       attachments: [{ path: file, mimeType: "text/csv", filename: "orchard.csv" }],
     });
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(202);
     const { agents } = await (await gateway.request("local", route)).json();
     expect(agents.pilot).toMatchObject({ ownExcerpt: true, excerpt: "Sent orchard.csv" });
   } finally {
@@ -361,7 +364,7 @@ it("persists read marks even for an agent ID that is also a JavaScript property 
     expect((await gateway.request("local", "/api/agents/__proto__/messages", request({
       message: "Confirm this reply.", clientSendId: "special-id",
     }))).ok).toBe(true);
-    expect(await get()).toMatchObject({ unread: false, excerpt: "The special-ID agent answered." });
+    await vi.waitFor(async () => expect(await get()).toMatchObject({ unread: false, excerpt: "The special-ID agent answered." }));
   } finally {
     await gateway.close();
   }

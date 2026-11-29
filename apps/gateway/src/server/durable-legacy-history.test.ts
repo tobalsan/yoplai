@@ -44,8 +44,8 @@ async function call(gateway: Gateway, user: User, args: Record<string, JsonValue
   const start = gateway.requests.length;
   gateway.script({ tool: "legacy_history", args }, "Lookup complete.");
   const response = await gateway.send(user, "Look up the old chat.", { clientSendId: "lookup-" + start, sessionId });
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ payloads: [{ text: "Lookup complete." }] });
+  expect(response.status).toBe(202);
+  expect((await gateway.waitForIdle(user, sessionId)).items.at(-1)).toMatchObject({ role: "assistant", text: "Lookup complete." });
   return gateway.requests.at(-1)?.messages.filter((message) => message.role === "toolResult").at(-1);
 }
 

@@ -10,6 +10,7 @@ import {
   fetchRemoteWithRedirects,
   isSafeRemotePath,
   LIST_TIMEOUT_MS,
+  RemoteFirstResponseTimeout,
   UnsafeRemoteRedirectError,
   suffixAgentIds,
   suffixAvatarUrl,
@@ -130,7 +131,8 @@ async function forward(
   request: Request,
   gateway: RemoteGateway,
   pathAndQuery: string,
-  agentDetail = false
+  agentDetail = false,
+  reportTimeout = false,
 ): Promise<Response> {
   const headers = new Headers(request.headers);
   for (const name of DROPPED_REQUEST_HEADERS) headers.delete(name);
@@ -144,7 +146,10 @@ async function forward(
       signal: request.signal,
       duplex: "half",
     });
-  } catch {
+  } catch (error) {
+    if (reportTimeout && error instanceof RemoteFirstResponseTimeout) {
+      return Response.json({ error: "remote_timeout", gateway: gateway.name }, { status: 504, headers: { "Retry-After": "5" } });
+    }
     return Response.json({ error: "gateway_offline", gateway: gateway.name }, { status: 502 });
   }
   const responseHeaders = new Headers(response.headers);
@@ -350,7 +355,7 @@ export function relayHttp(): MiddlewareHandler {
             }
           }
         }
-        const response = await forward(c.req.raw, gateway, `${remoteSegments.join("/")}${url.search}`, segments.length === 4);
+        const response = await forward(c.req.raw, gateway, `${remoteSegments.join("/")}${url.search}`, segments.length === 4, true);
         if (response.ok && method === "DELETE" && segments.length === 6 && segments[4] === "sessions") {
           revokeMcpAppSession({ agentId: first, sessionId: decodeURIComponent(segments[5]) });
         }

@@ -141,7 +141,7 @@ it.each([false, true])("searches canonical private chats and links only real mes
       "Found the purple ceramic.",
     );
     const sent = await gateway.send(user, "Find the latest ceramic sample.", { clientSendId: "ceramic-main" });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(202);
     expect(gateway.requests.at(-1)?.messages).toContainEqual(expect.objectContaining({
       role: "toolResult", toolName: "legacy_history",
       content: [{ type: "text", text: expect.stringContaining("#3 asst 12:00  See the cobalt tile.") }],
@@ -183,8 +183,8 @@ it.each([false, true])("continues an archived chat in an owner-only thread with 
       "Plan saved.",
     );
     const plan = await gateway.send(user, "Remember what we are working on.", { clientSendId: "tile-plan" });
-    expect(plan.status).toBe(200);
-    expect(await plan.json()).toMatchObject({ payloads: [{ text: "Plan saved." }] });
+    expect(plan.status).toBe(202);
+    expect((await gateway.waitForIdle(user)).items.at(-1)).toMatchObject({ role: "assistant", text: "Plan saved." });
     const firstThreadRequest = gateway.requests.length;
 
     const post = (target: string, caller: User = user) => gateway.request(caller, target, { method: "POST" });
@@ -214,8 +214,8 @@ it.each([false, true])("continues an archived chat in an owner-only thread with 
 
     gateway.script("Ready to discuss the tiles.");
     const first = await gateway.send(user, "Continue with blue tiles.", { sessionId, clientSendId: "tile-first" });
-    expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ payloads: [{ text: "Ready to discuss the tiles." }] });
+    expect(first.status).toBe(202);
+    expect((await gateway.waitForIdle(user, sessionId)).items.at(-1)).toMatchObject({ role: "assistant", text: "Ready to discuss the tiles." });
     const firstMessage = gateway.requests[firstThreadRequest]?.messages.find(({ role }) => role === "user");
     const handoff = typeof firstMessage?.content === "string" ? firstMessage.content : "";
     expect(handoff).toMatch(/^## Memory\n- Goal: Finish the backsplash\./);
@@ -230,8 +230,8 @@ it.each([false, true])("continues an archived chat in an owner-only thread with 
     );
     const nextRequest = gateway.requests.length;
     const followup = await gateway.send(user, "Read the old reply.", { sessionId, clientSendId: "tile-follow-up" });
-    expect(followup.status).toBe(200);
-    expect(await followup.json()).toMatchObject({ payloads: [{ text: "Recovered the old reply." }] });
+    expect(followup.status).toBe(202);
+    expect((await gateway.waitForIdle(user, sessionId)).items.at(-1)).toMatchObject({ role: "assistant", text: "Recovered the old reply." });
     const prompts = gateway.requests[nextRequest]?.messages.flatMap((message) =>
       message.role === "user" && typeof message.content === "string" ? [message.content] : []);
     expect(prompts?.filter((prompt) => prompt.includes("Finish the backsplash."))).toHaveLength(1);

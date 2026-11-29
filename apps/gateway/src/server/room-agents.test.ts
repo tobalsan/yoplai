@@ -739,7 +739,7 @@ it("keeps a plan and keeper topics in the agent's room across restart", async ()
       { tool: "plan_update", args: { goals: ["Order a private parcel."], nextSteps: [] } },
       "Private plan saved.",
     );
-    expect((await gateway.send("alice", "Save my private plan.", { clientSendId: "private-plan" })).status).toBe(200);
+    expect((await gateway.send("alice", "Save my private plan.", { clientSendId: "private-plan" })).status).toBe(202);
     await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
     const alicesMain = await readMain("alice");
     const bobsMain = await readMain("bob");

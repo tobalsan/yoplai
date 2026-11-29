@@ -24,7 +24,7 @@ it("seeds a tick from Main and publishes one digest after retries and restart", 
   const gateway = await startDurableTestGateway({ startChannels(context) { ctx = context; } });
   try {
     const main = await gateway.send("local", "The green crates belong to the north orchard.", { clientSendId: "orchard-main" });
-    expect(main.status).toBe(200);
+    expect(main.status).toBe(202);
     gateway.script("Three pear crates.");
     const result = await ctx.runJobTick?.(tick);
     expect(result).toMatchObject({
@@ -153,7 +153,7 @@ webhooks:
   try {
     await gateway.connectDevice("local");
     gateway.script("Main reply.", "First event handled.", "Second event handled.", "Third event handled.", "Fourth event handled.");
-    expect((await gateway.send("local", "The dispatch belongs to the orchard.", { clientSendId: "dispatch-main" })).status).toBe(200);
+    expect((await gateway.send("local", "The dispatch belongs to the orchard.", { clientSendId: "dispatch-main" })).status).toBe(202);
     const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items
       .filter((item) => item.role === "user" && item.surface === "webhook");
     const headers = { "x-github-delivery": "delivery:one", authorization: "Bearer fixture-canary", "x-hub-signature-256": "fixture-signature" };
@@ -209,7 +209,7 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
   });
   try {
     gateway.script("Main reply.", "Private pear inventory.");
-    expect((await gateway.send("local", "The orchard inventory is private.", { clientSendId: "scheduler-main" })).status).toBe(200);
+    expect((await gateway.send("local", "The orchard inventory is private.", { clientSendId: "scheduler-main" })).status).toBe(202);
     const created = await gateway.request("local", "/api/schedules", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -302,7 +302,7 @@ it("keeps a webhook digest out of a human turn that is still running", async () 
     const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items;
     expect((await read()).some((item) => item.role === "user" && item.surface === "webhook")).toBe(false);
     finishMain.release();
-    expect((await running).status).toBe(200);
+    expect((await running).status).toBe(202);
     await vi.waitFor(async () => expect(await read()).toMatchObject([
       { text: "Check whether the shed is locked." },
       { text: "The human request is done." },
@@ -453,13 +453,13 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
       ],
       "No private runs in Bob's history.",
     );
-    expect((await gateway.send("alice", "Plan the pear packing.", { clientSendId: "alice-plan" })).status).toBe(200);
+    expect((await gateway.send("alice", "Plan the pear packing.", { clientSendId: "alice-plan" })).status).toBe(202);
     const created = await gateway.request("alice", "/api/agents/pilot/threads", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Apple notes" }),
     });
     expect(created.status).toBe(201);
     const { id: thread } = await created.json();
-    expect((await gateway.send("alice", "A private thread note.", { sessionId: "thread:" + thread, clientSendId: "apple-note" })).status).toBe(200);
+    expect((await gateway.send("alice", "A private thread note.", { sessionId: "thread:" + thread, clientSendId: "apple-note" })).status).toBe(202);
     const observer = await gateway.socket("alice");
     observer.send({ type: "subscribeFeed", agentId: "pilot" });
     observer.send({ type: "subscribe", agentId: "pilot", sessionKey: "main" });
@@ -492,10 +492,10 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
     expect(await get("alice", feed + "?thread=" + thread)).toMatchObject({ items: [{ text: "A private thread note." }, { text: "Private thread reply." }] });
     expect((await gateway.request("bob", feed + "?thread=" + thread)).status).toBe(404);
 
-    expect((await gateway.send("alice", "Is the plan still in place?", { clientSendId: "read-plan" })).status).toBe(200);
+    expect((await gateway.send("alice", "Is the plan still in place?", { clientSendId: "read-plan" })).status).toBe(202);
     const plan = gateway.requests.at(-1)?.messages.find((message) => message.role === "toolResult" && message.toolCallId === "read-plan");
     expect(JSON.stringify(plan)).toContain("Find boxes");
-    expect((await gateway.send("bob", "Read my session history.", { clientSendId: "read-background" })).status).toBe(200);
+    expect((await gateway.send("bob", "Read my session history.", { clientSendId: "read-background" })).status).toBe(202);
     const results = gateway.requests.at(-1)?.messages.filter((message) => message.role === "toolResult");
     expect(JSON.stringify(results)).toContain("no such session: job:orchard:1790000000000");
     expect(JSON.stringify(results)).toContain("no matches");
@@ -519,13 +519,13 @@ it("builds a Faux compaction request that indexes and clips both kinds of digest
       { content: "Packed the crates. " + "orchard ".repeat(690), usage: { input: 5_250 } },
       { content: "The orchard summary is ready.", usage: { input: 300 } },
     );
-    expect((await gateway.send("local", question, { clientSendId: "cut-first" })).status).toBe(200);
+    expect((await gateway.send("local", question, { clientSendId: "cut-first" })).status).toBe(202);
     await ctx.runJobTick!(tick);
     expect((await gateway.hook("dispatch", { "webhook-id": "cut-hook" })).status).toBe(200);
     await vi.waitFor(async () => expect(await read()).toHaveLength(4));
     const [user, , job, webhook] = await read();
-    expect((await gateway.send("local", "Pack the crates.", { clientSendId: "cut-pack" })).status).toBe(200);
-    expect((await gateway.send("local", "Summarize the orchard.", { clientSendId: "cut-summary" })).status).toBe(200);
+    expect((await gateway.send("local", "Pack the crates.", { clientSendId: "cut-pack" })).status).toBe(202);
+    expect((await gateway.send("local", "Summarize the orchard.", { clientSendId: "cut-summary" })).status).toBe(202);
     expect((await read()).some(({ role }) => role === "seam")).toBe(true);
     const message = gateway.requests[4]?.messages[1];
     const text = message?.role === "user" && Array.isArray(message.content) && message.content[0]?.type === "text"
@@ -560,14 +560,14 @@ it("keeps a short older request ahead of a digest when a newer request cannot fi
       { content: "Packed the crates. " + "orchard ".repeat(690), usage: { input: 5_250 } },
       { content: "Summary ready.", usage: { input: 300 } },
     );
-    expect((await gateway.send("local", shortRequest, { clientSendId: "short-inventory" })).status).toBe(200);
+    expect((await gateway.send("local", shortRequest, { clientSendId: "short-inventory" })).status).toBe(202);
     expect(await ctx.runJobTick!(tick)).toMatchObject({ status: "done" });
     for (const [index, message] of longRequests.entries()) {
-      expect((await gateway.send("local", message, { clientSendId: "revision-" + index })).status).toBe(200);
+      expect((await gateway.send("local", message, { clientSendId: "revision-" + index })).status).toBe(202);
     }
-    expect((await gateway.send("local", lastRevision, { clientSendId: "last-revision" })).status).toBe(200);
-    expect((await gateway.send("local", "Pack the crates.", { clientSendId: "pack" })).status).toBe(200);
-    expect((await gateway.send("local", "Summarize the orchard.", { clientSendId: "summarize" })).status).toBe(200);
+    expect((await gateway.send("local", lastRevision, { clientSendId: "last-revision" })).status).toBe(202);
+    expect((await gateway.send("local", "Pack the crates.", { clientSendId: "pack" })).status).toBe(202);
+    expect((await gateway.send("local", "Summarize the orchard.", { clientSendId: "summarize" })).status).toBe(202);
 
     const modelInput = JSON.stringify(gateway.requests.at(-1)?.messages);
     expect(modelInput).toContain("Older requests");
@@ -684,7 +684,7 @@ it("fits the handoff to a small model while preserving the latest Main request",
         return seed.length < 1_800 && seed.includes("SUNRISE-ORCHARD") ? "Recent Main context received." : "Handoff exceeded provider budget.";
       },
     );
-    expect((await gateway.send("local", "Keep SUNRISE-ORCHARD for the next inventory.", { clientSendId: "small-model-seed" })).status).toBe(200);
+    expect((await gateway.send("local", "Keep SUNRISE-ORCHARD for the next inventory.", { clientSendId: "small-model-seed" })).status).toBe(202);
     expect(await ctx.runJobTick!(tick)).toMatchObject({ status: "done", result: { payloads: [{ text: "Recent Main context received." }] } });
     expect(seed).toContain("SUNRISE-ORCHARD");
     expect(seed.length).toBeLessThan(1_800);
@@ -703,9 +703,9 @@ it("keeps the keeper's turn count and watermark on Main when a tick settles", as
   const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
   try {
     gateway.script("Main opened the pear records.", "Three crates.", "Main marked the transfer.");
-    expect((await gateway.send("local", "Open the pear records.", { clientSendId: "keeper-first" })).status).toBe(200);
+    expect((await gateway.send("local", "Open the pear records.", { clientSendId: "keeper-first" })).status).toBe(202);
     await ctx.runJobTick!(tick);
-    expect((await gateway.send("local", "Mark the transfer.", { clientSendId: "keeper-second" })).status).toBe(200);
+    expect((await gateway.send("local", "Mark the transfer.", { clientSendId: "keeper-second" })).status).toBe(202);
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
     const batch = JSON.parse(complete.mock.calls[0]![0].prompt);
     expect(batch.messages.map(({ text }: { text: string }) => text)).toEqual([

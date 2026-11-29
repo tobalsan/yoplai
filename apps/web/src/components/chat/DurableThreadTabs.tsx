@@ -6,21 +6,24 @@ import { impersonationStatus } from "../ImpersonationBanner";
 export function createDurableThreads(
   agentId: Accessor<string | undefined>, active: Accessor<string | undefined>, select: (id?: string) => void, onRemoved?: (id: string) => void,
 ) {
-  const [error, setError] = createSignal("");
+  const [actionError, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
-  const [threads, { refetch, mutate }] = createResource<{ agentId: string; items: DurableThread[] }, string>(
+  const [threads, { refetch, mutate }] = createResource<{ agentId: string; items: DurableThread[]; loadFailed?: boolean }, string>(
     agentId,
     async (id, { value }) => {
       try { return { agentId: id, items: await fetchThreads(id) }; }
       catch {
-        if (agentId() === id) setError("Could not load threads.");
-        return { agentId: id, items: value?.agentId === id ? value.items : [] };
+        return { agentId: id, items: value?.agentId === id ? value.items : [], loadFailed: true };
       }
     },
   );
   const items = () => {
     const result = threads.latest;
     return result?.agentId === agentId() ? result?.items ?? [] : [];
+  };
+  const error = () => {
+    const result = threads.latest;
+    return actionError() || (result?.agentId === agentId() && result?.loadFailed ? "Could not load threads." : "");
   };
   createEffect(() => {
     agentId();

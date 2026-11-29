@@ -40,8 +40,8 @@ it("runs extension tools and shows their results in Durable Main history", async
   try {
     gateway.script({ tool: "count_seedlings" }, "Seven seedlings.");
     const response = await gateway.send("local", "Count the seedlings.", { clientSendId: "seedlings" });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ payloads: [{ text: "Seven seedlings." }] });
+    expect(response.status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "Seven seedlings." });
     expect((await gateway.history("local", "?view=full")).messages).toEqual(expect.arrayContaining([
       expect.objectContaining({ role: "assistant", content: [expect.objectContaining({ type: "toolCall", name: "count_seedlings" })] }),
       expect.objectContaining({ role: "toolResult", toolName: "count_seedlings", isError: false, content: [{ type: "text", text: '{"count":7}' }] }),
@@ -67,7 +67,7 @@ it("runs workspace tools without inheriting a legacy run's proxy settings", asyn
       "Workspace checked.",
     );
     const response = await gateway.send("local", "Edit the greenhouse inventory.", { clientSendId: "workspace" });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(202);
     const { messages } = await gateway.history("local", "?view=full");
     const results = messages.filter((message: { role: string }) => message.role === "toolResult");
     expect(results).toMatchObject([
@@ -113,14 +113,16 @@ it("keeps the model and tool catalog for a running turn while blocking revoked c
     const steer = await gateway.send("local", "Include the nursery.", { clientSendId: "steer-change" }, "ws");
     await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({ type: "active_turn" })));
     release.resolve();
-    expect(await (await first).json()).toMatchObject({ payloads: [{ text: "fixture" }] });
+    expect((await first).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "fixture" });
     await vi.waitFor(() => expect(steer.events).toContainEqual(expect.objectContaining({ type: "done" })));
     expect(calls).toBe(0);
     const { messages } = await gateway.history("local", "?view=full");
     expect(messages).toContainEqual(expect.objectContaining({ toolName: "record_seedlings", isError: true }));
     expect(gateway.offeredTools(1)).toContain("record_seedlings");
     const next = await gateway.send("local", "Check again.", { clientSendId: "after-change" });
-    expect(await next.json()).toMatchObject({ payloads: [{ text: "fixture-alternate" }] });
+    expect(next.status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "fixture-alternate" });
     expect(gateway.offeredTools(-1)).not.toContain("record_seedlings");
   } finally {
     release.resolve();
@@ -180,10 +182,10 @@ it("isolates concurrent direct and Code Mode calls to each Main owner's credenti
     expect(arrived[0].folder).not.toBe(arrived[1].folder);
     release.resolve();
     const responses = await Promise.all([alice, bob]);
-    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    expect(responses.map((response) => response.status)).toEqual([202, 202]);
     gateway.script(direct, "Report checked.", nested, "Report checked.");
-    expect((await gateway.send("alice", "Read my report directly.", { clientSendId: "alice-direct" })).status).toBe(200);
-    expect((await gateway.send("bob", "Read my report from a script.", { clientSendId: "bob-nested" })).status).toBe(200);
+    expect((await gateway.send("alice", "Read my report directly.", { clientSendId: "alice-direct" })).status).toBe(202);
+    expect((await gateway.send("bob", "Read my report from a script.", { clientSendId: "bob-nested" })).status).toBe(202);
     expect(arrived.slice(2)).toEqual(arrived.slice(0, 2));
     for (const [user, report, otherReport] of [
       ["alice", "Alice's basil", "Bob's mint"],
@@ -217,8 +219,8 @@ it("assembles the host prompt with owner-specific contributions", async () => {
     prompts.set(gateway.accountId("alice"), "Alice collects basil.");
     prompts.set(gateway.accountId("bob"), "Bob collects mint.");
     gateway.script("Hello Alice.", "Hello Bob.");
-    expect((await gateway.send("alice", "Hello.", { clientSendId: "alice-prompt" })).status).toBe(200);
-    expect((await gateway.send("bob", "Hello.", { clientSendId: "bob-prompt" })).status).toBe(200);
+    expect((await gateway.send("alice", "Hello.", { clientSendId: "alice-prompt" })).status).toBe(202);
+    expect((await gateway.send("bob", "Hello.", { clientSendId: "bob-prompt" })).status).toBe(202);
     expect(gateway.prompt(0)).toContain("You are an AI agent running inside Yoplai");
     expect(gateway.prompt(0)).toContain("Read `USER.md`");
     expect(gateway.prompt(0)).toContain("This appears to be your first launch in this workspace.");
@@ -256,7 +258,7 @@ it("finds deferred tools by namespace and keeps a loaded tool across turns", asy
       { tool: "list_basil" }, "Inventory ready.",
       "Still ready.",
     );
-    expect((await gateway.send("local", "Find our basil.", { clientSendId: "search-tools" })).status).toBe(200);
+    expect((await gateway.send("local", "Find our basil.", { clientSendId: "search-tools" })).status).toBe(202);
     expect(gateway.offeredTools(0)).toContain("tool_search");
     expect(gateway.offeredTools(0)).not.toContain("list_basil");
     expect(gateway.offeredTools(2)).toContain("list_basil");
@@ -267,7 +269,7 @@ it("finds deferred tools by namespace and keeps a loaded tool across turns", asy
       expect.objectContaining({ toolName: "list_basil", isError: true, content: [expect.objectContaining({ text: expect.stringContaining("is not loaded. Call tool_search") })] }),
       expect.objectContaining({ toolName: "list_basil", isError: false, content: [{ type: "text", text: "Basil listed." }] }),
     ]));
-    expect((await gateway.send("local", "What can you check now?", { clientSendId: "loaded-tools" })).status).toBe(200);
+    expect((await gateway.send("local", "What can you check now?", { clientSendId: "loaded-tools" })).status).toBe(202);
     expect(gateway.offeredTools(-1)).toContain("list_basil");
   } finally {
     await gateway.close();
@@ -279,7 +281,7 @@ it("shows a sent file after restart and serves the view record only to its owner
   try {
     const filename = await gateway.seedConversationFile("alice", "seedlings.txt", "Seven seedlings are ready.\n");
     gateway.script({ tool: "send_file", args: { path: filename, title: "Seedling report" }, id: "send-seedlings" }, "Report sent.");
-    expect((await gateway.send("alice", "Send the report.", { clientSendId: "send-report" })).status).toBe(200);
+    expect((await gateway.send("alice", "Send the report.", { clientSendId: "send-report" })).status).toBe(202);
     await gateway.restart();
     const history = await gateway.history("alice", "?view=full");
     const view = {
@@ -311,17 +313,16 @@ it("retries a transient model error but never retries or falls back on a refusal
   });
   try {
     gateway.script({ errorMessage: "429 Provider rate limit." }, "Recovered.");
-    expect(await (await gateway.send("local", "Check the inventory.", { clientSendId: "retry" })).json()).toMatchObject({
-      payloads: [{ text: "Recovered." }],
-    });
+    expect((await gateway.send("local", "Check the inventory.", { clientSendId: "retry" })).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "Recovered." });
     expect(gateway.callCount()).toBe(2);
     gateway.script({ errorMessage: "503: The model refused to complete the request." }, "Must not be requested.");
     const response = await gateway.send("local", "Check again.", { clientSendId: "refusal" });
-    expect(response.status).toBe(500);
-    const { error } = await response.json();
-    expect(error).not.toContain("503");
+    expect(response.status).toBe(202);
     expect(gateway.callCount()).toBe(3);
-    expect((await gateway.history("local")).messages).toContainEqual(expect.objectContaining({ role: "assistant", content: error, meta: { stopReason: "error", failure: { kind: "generic" } } }));
+    await vi.waitFor(async () => expect((await gateway.history("local")).messages).toContainEqual(expect.objectContaining({
+      role: "assistant", content: "Something went wrong, please try again.", meta: { stopReason: "error", failure: { kind: "generic" } },
+    })));
   } finally {
     await gateway.close();
   }
@@ -338,23 +339,25 @@ it("uses the fallback once after primary retries and returns to the primary on t
     );
     const options = { clientSendId: "primary-fails" };
     const first = await gateway.send("local", "Check the seedlings.", options);
-    expect(await first.json()).toMatchObject({ payloads: [{ text: "Answered by fixture-alternate" }] });
+    expect(first.status).toBe(202);
+    await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({
+      role: "assistant", text: "Answered by fixture-alternate",
+    }));
     expect(gateway.callCount()).toBe(3);
     await gateway.restart();
-    expect(await (await gateway.send("local", "Check the seedlings.", options)).json()).toMatchObject({
-      payloads: [{ text: "Answered by fixture-alternate" }],
-    });
+    expect(await (await gateway.send("local", "Check the seedlings.", options)).json()).toEqual(await first.json());
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "Answered by fixture-alternate" });
     expect(gateway.callCount()).toBe(3);
-    expect(await (await gateway.send("local", "Check again.", { clientSendId: "primary-restored" })).json()).toMatchObject({
-      payloads: [{ text: "Answered by fixture" }],
-    });
+    expect((await gateway.send("local", "Check again.", { clientSendId: "primary-restored" })).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "Answered by fixture" });
     gateway.script(
       { errorMessage: "503 Model unavailable." },
       { errorMessage: "503 Model unavailable.", partial: "The first row" },
       "Must not reach fallback.",
     );
     const partial = await gateway.send("local", "Check the rows.", { clientSendId: "partial-failure" });
-    expect(partial.status).toBe(500);
+    expect(partial.status).toBe(202);
+    await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "failure" }));
     expect(gateway.callCount()).toBe(6);
   } finally {
     await gateway.close();
@@ -376,9 +379,9 @@ it("resolves the owned or environment model credential at each provider request"
     await gateway.seedModelKeys({ openai: "fixture-owned-key" });
     await gateway.configure("gpt-4o-mini", "", "owned");
     gateway.script("Used the configured model.", "Used the updated source.");
-    expect((await gateway.send("local", "Verify model access.", { clientSendId: "owned-source" })).status).toBe(200);
+    expect((await gateway.send("local", "Verify model access.", { clientSendId: "owned-source" })).status).toBe(202);
     await gateway.configure("gpt-4o-mini", "", "environment");
-    expect((await gateway.send("local", "Verify again.", { clientSendId: "environment-source" })).status).toBe(200);
+    expect((await gateway.send("local", "Verify again.", { clientSendId: "environment-source" })).status).toBe(202);
     expect(seen).toEqual(["owned", "environment"]);
   } finally {
     await gateway.close();
@@ -405,7 +408,7 @@ it("applies OneCLI settings to a bash child without mutating the gateway environ
       { tool: "bash", args: { command: 'case "$HTTP_PROXY" in http://onecli:*@proxy.example.test:8080) test "$HTTP_PROXY" = "$HTTPS_PROXY" && echo "Child configured.";; esac' } },
       "Proxy checked.",
     );
-    expect((await gateway.send("local", "Check the inspection proxy.", { clientSendId: "proxy" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the inspection proxy.", { clientSendId: "proxy" })).status).toBe(202);
     const history = JSON.stringify(await gateway.history("local", "?view=full"));
     expect(history).toContain("Process isolated.");
     expect(history).toContain("Child configured.");
@@ -443,7 +446,7 @@ it("shows an MCP App view and hides task bookkeeping in Main history", async () 
   });
   try {
     gateway.script({ tool: "note_seedlings" }, { tool: "mcp__greenhouse__open_inventory", id: "open-inventory" }, "Open the inventory.");
-    expect((await gateway.send("alice", "Show the inventory.", { clientSendId: "show-inventory" })).status).toBe(200);
+    expect((await gateway.send("alice", "Show the inventory.", { clientSendId: "show-inventory" })).status).toBe(202);
     const history = await gateway.history("alice", "?view=full");
     const view = expect.objectContaining({ server: "greenhouse", tool: "open_inventory", resourceUri: uri });
     expect(history.messages).toContainEqual(expect.objectContaining({ toolCallId: "open-inventory", view }));
@@ -487,7 +490,7 @@ it("honors an explicit Code Mode script timeout and lets a script without option
       { tool: "codemode", args: { code } },
       "The second check finished.",
     );
-    expect((await gateway.send("local", "Check the timeout and retry.", { clientSendId: "script-timeout" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the timeout and retry.", { clientSendId: "script-timeout" })).status).toBe(202);
     const { messages } = await gateway.history("local", "?view=full");
     const results = messages.filter((message: { toolName?: string }) => message.toolName === "codemode");
     expect(results).toMatchObject([{ isError: true }, { isError: false }]);
@@ -520,16 +523,18 @@ it("blocks nested, built-in, and core tool calls when the owner loses access mid
       { tool: "write", args: { path: "revoked.txt", content: "Unexpected write." } },
       "Inspection finished.",
     );
-    const response = gateway.send("bob", "Run the inspection.", { clientSendId: "revoked" });
+    const response = gateway.postMessage("bob", "Run the inspection.", { clientSendId: "revoked" });
     const admin = (approved: boolean) => gateway.request("alice", "/api/admin/users/" + gateway.accountId("bob"), {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }),
     });
     await entered.promise;
     expect((await admin(false)).status).toBe(200);
     release.resolve();
-    expect((await response).status).toBe(200);
+    expect((await response).status).toBe(202);
+    await vi.waitFor(() => expect(gateway.callCount()).toBe(4));
     expect(calls).toBe(0);
     expect((await admin(true)).status).toBe(200);
+    await gateway.waitForIdle("bob");
     const { messages } = await gateway.history("bob", "?view=full");
     for (const toolName of ["codemode", "send_file", "write"]) {
       expect(messages).toContainEqual(expect.objectContaining({ toolName, isError: true }));
@@ -548,7 +553,8 @@ it("runs the default model and logs ignored session routing once", async () => {
     gateway.script((model) => model, (model) => model);
     for (const clientSendId of ["routing-1", "routing-2"]) {
       const response = await gateway.send("local", "Which model is answering?", { clientSendId });
-      expect(await response.json()).toMatchObject({ payloads: [{ text: "fixture" }] });
+      expect(response.status).toBe(202);
+      expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "fixture" });
     }
     expect(warnings.mock.calls.filter(([line]) => String(line).includes("modelRouting is ignored for Durable agents"))).toHaveLength(1);
   } finally {
@@ -585,7 +591,7 @@ it("does not fall back again when a concurrent steer joins a failing fallback", 
     const steer = await gateway.send("local", "Include the nursery.", { clientSendId: "fallback-correction" }, "ws");
     await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({ type: "active_turn" })));
     release.resolve();
-    expect((await first).status).toBe(500);
+    expect((await first).status).toBe(202);
     await vi.waitFor(() => expect(steer.events).toContainEqual(expect.objectContaining({ type: "error" })));
     expect(gateway.callCount()).toBe(4);
   } finally {
@@ -614,7 +620,8 @@ it("refreshes the model when a final-response steer starts a separate run", asyn
     const steer = await gateway.send("local", "Check another bed.", { clientSendId: "another-bed" }, "ws");
     await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({ type: "active_turn" })));
     release.resolve();
-    expect(await (await first).json()).toMatchObject({ payloads: [{ text: "fixture" }] });
+    expect((await first).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items).toContainEqual(expect.objectContaining({ role: "assistant", text: "fixture" }));
     await vi.waitFor(() => expect(steer.events).toContainEqual(expect.objectContaining({ type: "text", data: "fixture-alternate" })));
   } finally {
     release.resolve();
@@ -651,7 +658,8 @@ it("keeps active bookkeeping hidden and projects completed file calls behind a r
     await entered.promise;
     expect(JSON.stringify(await gateway.history("local", "?view=full"))).not.toContain("hold_bookkeeping");
     release.resolve();
-    expect(await (await response).json()).toMatchObject({ payloads: [{ text: reply }] });
+    expect((await response).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: reply });
     expect(gateway.callCount()).toBe(4);
     const { messages } = await gateway.history("local", "?view=full");
     expect(messages).toContainEqual(expect.objectContaining({
@@ -680,7 +688,7 @@ it("projects only original text from a gateway MCP result envelope", async () =>
   });
   try {
     gateway.script({ tool: "mcp__orchard__inventory", id: "orchard-mcp" }, "Inventory is ready.");
-    expect((await gateway.send("local", "Check ripe fruit", { clientSendId: "orchard-mcp" })).status).toBe(200);
+    expect((await gateway.send("local", "Check ripe fruit", { clientSendId: "orchard-mcp" })).status).toBe(202);
     const tail = await (await gateway.request("local", "/api/agents/pilot/feed?limit=1")).json();
     const detail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + tail.items[0].id)).json();
     expect(detail.toolCalls).toMatchObject([{ id: "orchard-mcp", result: { text: "Three ripe pears.", diff: "+pears" } }]);
@@ -706,7 +714,7 @@ it("preserves Code Mode's explicit text while omitting its automatic failure dia
     gateway.script({ tool: "codemode", id: "orchard-failure", args: {
       code: "text('Public orchard output.'); await tools['internal_orchard_' + 'accounting']({}); throw new Error('raw-orchard-' + 'script-failure');",
     } }, "The orchard script finished.");
-    expect((await gateway.send("local", "Check the orchard", { clientSendId: "orchard-script-error" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the orchard", { clientSendId: "orchard-script-error" })).status).toBe(202);
     const tail = await (await gateway.request("local", "/api/agents/pilot/feed?limit=1")).json();
     const detail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + tail.items[0].id)).json();
     expect(detail.toolCalls).toMatchObject([{

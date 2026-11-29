@@ -39,7 +39,7 @@ it("continues a tool-heavy run after a native cut with complete retained tool pa
     const previous = "Check the greenhouse. " + "seedling ".repeat(130);
     const opening = "Inspect the apple orchard. " + "apple ".repeat(100);
     gateway.script({ content: "The seedlings are ready. " + "sprout ".repeat(130), usage: { input: 200 } });
-    expect((await gateway.send("local", previous, { clientSendId: "greenhouse" })).status).toBe(200);
+    expect((await gateway.send("local", previous, { clientSendId: "greenhouse" })).status).toBe(202);
     await vi.waitFor(() => expect(keeper).toHaveBeenCalledTimes(1));
     const before: FeedWindow = await (await gateway.request("local", feed)).json();
     const socket = await gateway.socket();
@@ -72,7 +72,7 @@ it("continues a tool-heavy run after a native cut with complete retained tool pa
     })));
     expect((await gateway.history("local", "?view=full")).activeContextUsage).toEqual({ inputTokens: 0 });
     finish();
-    expect((await running).status).toBe(200);
+    expect((await running).status).toBe(202);
     expect(steps).toEqual([1, 2]);
     expect(gateway.requests).toHaveLength(4);
 
@@ -124,8 +124,8 @@ it("continues a tool-heavy run after a native cut with complete retained tool pa
       { content: "The report is saved.", usage: { input: 240 } },
     );
     await vi.waitFor(() => expect(keeper).toHaveBeenCalledTimes(2));
-    expect((await gateway.send("local", "Give me the orchard report", { clientSendId: "orchard-report" })).status).toBe(200);
-    expect((await gateway.send("local", "Confirm the report", { clientSendId: "orchard-confirm" })).status).toBe(200);
+    expect((await gateway.send("local", "Give me the orchard report", { clientSendId: "orchard-report" })).status).toBe(202);
+    expect((await gateway.send("local", "Confirm the report", { clientSendId: "orchard-confirm" })).status).toBe(202);
     expect(gateway.requests).toHaveLength(6);
     expect(JSON.stringify(gateway.requests.slice(3))).not.toContain("Inventory moved to Monday.");
     const prefixBreaks = gateway.requests.slice(1).flatMap((request, index) => {
@@ -159,14 +159,14 @@ it("retries a provider overflow once after a smaller request and does not repeat
   try {
     const oldRequest = "Read the packing list. " + "crate ".repeat(200);
     gateway.script({ content: "List reviewed. " + "box ".repeat(230), usage: { input: 200 } });
-    expect((await gateway.send("local", oldRequest, { clientSendId: "packing" })).status).toBe(200);
+    expect((await gateway.send("local", oldRequest, { clientSendId: "packing" })).status).toBe(202);
     gateway.script(
       { content: { tool: "record_shipment", id: "shipment" }, usage: { input: 260 } },
       { content: { errorMessage: "Your input exceeds the context window of this model" }, usage: { input: 8000 } },
       { content: "The shipment was recorded.", usage: { input: 330 } },
     );
     const response = await gateway.send("local", "Record the shipment of green apples.", { clientSendId: "shipping" });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(202);
     expect((await gateway.history("local")).messages.at(-1)).toMatchObject({ content: "The shipment was recorded." });
     expect(gateway.callCount()).toBe(4);
     expect(effects).toBe(1);
@@ -193,12 +193,12 @@ it("cuts above 5,250 with cache-write tokens and keeps the same cuttable history
       { content: tail, usage: { input: 1, cacheWrite: 5242 } },
       { content: "Watered today.", usage: { input: 310 } },
     );
-    expect((await gateway.send("local", "Open the greenhouse.", { clientSendId: "greenhouse" })).status).toBe(200);
-    expect((await gateway.send("local", seed, { clientSendId: "schedule" })).status).toBe(200);
+    expect((await gateway.send("local", "Open the greenhouse.", { clientSendId: "greenhouse" })).status).toBe(202);
+    expect((await gateway.send("local", seed, { clientSendId: "schedule" })).status).toBe(202);
     const before = await (await gateway.request("local", feed)).json();
     // Durable 1.6.0 estimates eight tokens for the 27-character input including its sender header.
-    expect((await gateway.send("local", "A", { clientSendId: "at-ceiling" })).status).toBe(200);
-    expect((await gateway.send("local", "B", { clientSendId: "above-ceiling" })).status).toBe(200);
+    expect((await gateway.send("local", "A", { clientSendId: "at-ceiling" })).status).toBe(202);
+    expect((await gateway.send("local", "B", { clientSendId: "above-ceiling" })).status).toBe(202);
     expect(gateway.callCount()).toBe(4);
     expect(JSON.stringify(gateway.requests[2]?.messages)).toContain(seed);
     expect(JSON.stringify(gateway.requests[3]?.messages)).toContain("[" + before.items[0].id + "]");
@@ -220,9 +220,9 @@ it("budgets the active fallback model's smaller window", async () => {
       { content: { errorMessage: "429 Too Many Requests" }, usage: { input: 0 } },
       { content: (model) => `The ${model} model answered.`, usage: { input: 300 } },
     );
-    expect((await gateway.send("local", "Open the orchard plans.", { clientSendId: "open" })).status).toBe(200);
-    expect((await gateway.send("local", request, { clientSendId: "plan" })).status).toBe(200);
-    expect((await gateway.send("local", "Confirm the plan.", { clientSendId: "confirm" })).status).toBe(200);
+    expect((await gateway.send("local", "Open the orchard plans.", { clientSendId: "open" })).status).toBe(202);
+    expect((await gateway.send("local", request, { clientSendId: "plan" })).status).toBe(202);
+    expect((await gateway.send("local", "Confirm the plan.", { clientSendId: "confirm" })).status).toBe(202);
 
     expect((await gateway.history("local")).messages.at(-1)).toMatchObject({ content: "The fixture-alternate model answered." });
     expect(gateway.requests).toHaveLength(4);
@@ -247,14 +247,14 @@ it("keeps the owner's history through tool changes, a smaller model, a restart a
       { content: longReply, usage: { input: 4200 } },
       { content: (model) => `Reviewed on ${model}.`, usage: { input: 340 } },
     );
-    expect((await gateway.send("alice", first, { clientSendId: "pears" })).status).toBe(200);
-    expect((await gateway.send("bob", "Check the plum records.", { clientSendId: "plums" })).status).toBe(200);
+    expect((await gateway.send("alice", first, { clientSendId: "pears" })).status).toBe(202);
+    expect((await gateway.send("bob", "Check the plum records.", { clientSendId: "plums" })).status).toBe(202);
     const aliceFeed = async (): Promise<FeedWindow> => (await gateway.request("alice", feed)).json();
     const bobBefore = await (await gateway.request("bob", feed)).json();
     const aliceBefore = await aliceFeed();
 
     await gateway.configure("fixture", deferral);
-    expect((await gateway.send("alice", "Read the pear rows.", { clientSendId: "rows" })).status).toBe(200);
+    expect((await gateway.send("alice", "Read the pear rows.", { clientSendId: "rows" })).status).toBe(202);
     expect(gateway.offeredTools(0)).not.toContain("tool_search");
     expect(gateway.offeredTools(2)).toContain("tool_search");
     const afterTools = await aliceFeed();
@@ -266,7 +266,7 @@ it("keeps the owner's history through tool changes, a smaller model, a restart a
     socket.send({ type: "subscribeFeed", agentId: "pilot" });
     await vi.waitFor(() => expect(socket.events[0]).toMatchObject({ type: "feed_snapshot", items: afterTools.items }));
     await gateway.configure("fixture-alternate", deferral);
-    expect((await gateway.send("alice", "Review the pear record.", { clientSendId: "review" })).status).toBe(200);
+    expect((await gateway.send("alice", "Review the pear record.", { clientSendId: "review" })).status).toBe(202);
     const afterCut = await aliceFeed();
     expect(afterCut.items.slice(0, 4)).toEqual(afterTools.items);
     expect(afterCut.items.slice(4)).toMatchObject([
@@ -288,8 +288,8 @@ it("keeps the owner's history through tool changes, a smaller model, a restart a
       { content: longReply, usage: { input: 3900 } },
       { content: "The pear report is complete.", usage: { input: 400 } },
     );
-    expect((await gateway.send("alice", "Prepare the report.", { clientSendId: "prep" })).status).toBe(200);
-    expect((await gateway.send("alice", "Finish the report.", { clientSendId: "finish" })).status).toBe(200);
+    expect((await gateway.send("alice", "Prepare the report.", { clientSendId: "prep" })).status).toBe(202);
+    expect((await gateway.send("alice", "Finish the report.", { clientSendId: "finish" })).status).toBe(202);
     expect((await aliceFeed()).items.filter(({ role }) => role === "seam")).toHaveLength(2);
     const secondSummary = gateway.requests[5]?.messages[1];
     expect(secondSummary).toMatchObject({ role: "user", content: [{ text: expect.stringContaining(
@@ -306,11 +306,11 @@ it("passes the configured long prompt-cache retention to Durable provider reques
   const gateway = await startDurableTestGateway();
   try {
     gateway.script("Short cache request.", "Long cache request.", "Default cache request.");
-    expect((await gateway.send("local", "Check the cache default.", { clientSendId: "cache-default" })).status).toBe(200);
+    expect((await gateway.send("local", "Check the cache default.", { clientSendId: "cache-default" })).status).toBe(202);
     await gateway.configure("fixture", "sandbox:\n  env: { PI_CACHE_RETENTION: long }");
-    expect((await gateway.send("local", "Check long cache.", { clientSendId: "cache-long" })).status).toBe(200);
+    expect((await gateway.send("local", "Check long cache.", { clientSendId: "cache-long" })).status).toBe(202);
     await gateway.configure("fixture", "sandbox:\n  env: { PI_CACHE_RETENTION: short }");
-    expect((await gateway.send("local", "Check default cache again.", { clientSendId: "cache-short" })).status).toBe(200);
+    expect((await gateway.send("local", "Check default cache again.", { clientSendId: "cache-short" })).status).toBe(202);
     expect(gateway.cacheRetentions).toEqual([undefined, "long", undefined]);
   } finally {
     await gateway.close();
@@ -336,14 +336,14 @@ it("reports usage from a private assistant tool round after a cut without exposi
       { content: { tool: "private_probe", id: "hidden-usage" }, usage: { input: 101, cacheRead: 200, cacheWrite: 32, output: 17 } },
       { content: async () => { await held; return "Archive verified."; }, usage: { input: 344 } },
     );
-    expect((await gateway.send("local", "Open the crate archive.", { clientSendId: "archive" })).status).toBe(200);
+    expect((await gateway.send("local", "Open the crate archive.", { clientSendId: "archive" })).status).toBe(202);
     const running = gateway.send("local", "Verify the archive.", { clientSendId: "verify" });
     await vi.waitFor(() => expect(gateway.requests).toHaveLength(3));
     const history = await gateway.history("local", "?view=full");
     expect(history.activeContextUsage).toEqual({ inputTokens: 333, model: "fixture" });
     expect(JSON.stringify(history.messages)).not.toMatch(/private_probe|private fixture result/);
     finish();
-    expect((await running).status).toBe(200);
+    expect((await running).status).toBe(202);
   } finally {
     finish();
     await gateway.close();

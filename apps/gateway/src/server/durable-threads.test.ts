@@ -78,9 +78,75 @@ async function feed(gateway: Gateway, id?: string, user: User = "local") {
   return await response.json() as FeedWindow;
 }
 
+it("accepts a thread send and its retry while the original turn is still running", async () => {
+  const gateway = await startDurableTestGateway();
+  const started = deferred<void>();
+  const reply = deferred<string>();
+  const answer = "The kiln has cooled.";
+  try {
+    gateway.script(() => {
+      started.resolve();
+      return reply.promise;
+    });
+    const thread = await create(gateway);
+    const options = { sessionId: "thread:" + thread.id, clientSendId: "kiln-check" };
+    const sendMessage = () => gateway.postMessage("local", "Check the kiln.", options);
+    const acknowledge = async (response: Promise<Response>) => {
+      const accepted = await Promise.race([response, setTimeout(1_000).then(() => {
+        throw new Error("No acknowledgement within one second");
+      })]);
+      expect(accepted.status).toBe(202);
+      const body = await accepted.json();
+      expect(body).toEqual({ status: "accepted", submissionId: expect.any(Number) });
+      return body;
+    };
+
+    const sending = sendMessage();
+    const accepted = await acknowledge(sending);
+    await started.promise;
+    expect((await feed(gateway, thread.id)).live).toBeTruthy();
+    expect(await acknowledge(sendMessage())).toEqual(accepted);
+
+    reply.resolve(answer);
+    await vi.waitFor(async () => {
+      const page = await feed(gateway, thread.id);
+      expect(page.live).toBeNull();
+      expect(page.items.map(({ role, text }) => ({ role, text }))).toEqual([
+        { role: "user", text: "Check the kiln." },
+        { role: "assistant", text: answer },
+      ]);
+    });
+    expect(gateway.callCount()).toBe(1);
+  } finally {
+    reply.resolve(answer);
+    await gateway.close();
+  }
+}, 20_000);
+
+it("shows a failed model turn in the thread feed after admission", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script({ errorMessage: "Provider is not configured: faux" });
+    const thread = await create(gateway);
+    const response = await gateway.postMessage("local", "Check the stock.", {
+      sessionId: "thread:" + thread.id, clientSendId: "stock-failure",
+    });
+    expect(response.status).toBe(202);
+    await vi.waitFor(async () => expect(await feed(gateway, thread.id)).toMatchObject({
+      live: null,
+      items: [
+        { role: "user", text: "Check the stock." },
+        { role: "failure", kind: "provider_not_configured", text: "The model provider is not configured for this agent." },
+      ],
+    }));
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
 async function send(gateway: Gateway, text: string, id?: string, user: User = "local") {
   const response = await gateway.send(user, text, { clientSendId: randomUUID(), ...(id && { sessionId: "thread:" + id }) });
-  expect(response.status, await response.clone().text()).toBe(200);
+  expect(response.status, await response.clone().text()).toBe(202);
   return response;
 }
 
@@ -146,8 +212,8 @@ it("keeps an explicit dashboard title and retries a failed generation without a 
 
     await send(gateway, "Any dashboard updates?", dashboard.id);
     expect(await title(dashboard.id)).toBe("Kiln dashboard");
-    const reply = await send(gateway, "How do I fire the kiln?", untitled.id);
-    expect(await reply.json()).toMatchObject({ payloads: [{ text: "Start with the firing temperature." }] });
+    await send(gateway, "How do I fire the kiln?", untitled.id);
+    expect((await feed(gateway, untitled.id)).items.at(-1)).toMatchObject({ role: "assistant", text: "Start with the firing temperature." });
     await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
     expect(complete.mock.calls[0]?.[0]).toMatchObject({ sessionId: "thread:" + untitled.id });
     expect(await title(untitled.id)).toBe("How do I fire the kiln?");
@@ -179,8 +245,8 @@ it("delivers a thread image to the model and persists one isolated attachment en
       attachments: [{ path: image, mimeType: "image/png", filename: "tile.png" }],
     };
     const sent = await gateway.send("local", "Check this tile.", options);
-    expect(sent.status, await sent.clone().text()).toBe(200);
-    expect(await sent.json()).toMatchObject({ meta: { sessionId: "thread:" + thread.id } });
+    expect(sent.status, await sent.clone().text()).toBe(202);
+    expect(await sent.json()).toMatchObject({ status: "accepted", submissionId: expect.any(Number) });
     const prompt = gateway.requests[1]?.messages.filter(({ role }) => role === "user").at(-1)?.content;
     expect(prompt).toEqual(expect.arrayContaining([
       { type: "text", text: expect.stringContaining("Check this tile.") },
@@ -189,7 +255,7 @@ it("delivers a thread image to the model and persists one isolated attachment en
 
     await fs.unlink(image);
     const retry = await gateway.send("local", "Check this tile.", options);
-    expect(retry.status, await retry.text()).toBe(200);
+    expect(retry.status, await retry.text()).toBe(202);
     const outside = path.join(gateway.home, "outside.txt");
     await fs.writeFile(outside, "Fixture outside the inbound directory.");
     const rejected = await gateway.send("local", "Do not save this.", {
@@ -233,7 +299,7 @@ it("starts an empty thread with the owner's memory and isolates its chat from Ma
     await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
     const thread = await create(gateway);
     const sent = await send(gateway, "Explore a glaze.", thread.id);
-    expect(await sent.json()).toMatchObject({ meta: { sessionId: "thread:" + thread.id } });
+    expect(await sent.json()).toMatchObject({ status: "accepted", submissionId: expect.any(Number) });
     expect(requestText(gateway)).toEqual([
       expect.stringContaining("- Decision: Kiln: Fire on Friday."),
       expect.stringContaining("\nExplore a glaze."),
@@ -636,8 +702,9 @@ it.each(["endpoint", "/stop", "/abort"])("stops a live thread via %s and leaves 
       : await gateway.send("local", stop, { sessionId: "thread:" + thread.id });
     expect(stopping.status).toBe(200);
     expect(await stopping.json()).toEqual({ status: "stopped" });
-    expect(await (await sending).json()).toMatchObject({ meta: { aborted: true, sessionId: "thread:" + thread.id } });
+    expect((await sending).status).toBe(202);
     await idle(gateway, thread.id);
+    expect((await feed(gateway, thread.id)).items.map(({ text }) => text)).not.toContain("Finished stock count.");
     await observer.flush();
     const updates = observer.events.filter((event) => event.type === "active_turn" || event.type === "history_updated");
     expect(updates).toContainEqual({ type: "history_updated", agentId: "pilot", sessionId: "thread:" + thread.id });
@@ -890,7 +957,6 @@ it("keeps a reused tool call ID from attaching Main's file view to a thread", as
 it("leaves kept inputs archived at startup and runs them when reopened", async () => {
   const aborting = deferred<void>();
   const release = deferred<void>();
-  const queuedClient = new AbortController();
   const gateway = await startDurableTestGateway({
     extraYaml: "toolDeferral: { enabled: false }",
     fixture: { extension: defineExtension({
@@ -909,43 +975,32 @@ it("leaves kept inputs archived at startup and runs them when reopened", async (
     const thread = await create(gateway);
     const sessionId = "thread:" + thread.id;
     gateway.script({ tool: "hold_inventory", id: "inventory" }, "Main continued.", "The mint shelf is accounted for.");
-    const running = gateway.send("local", "Hold the inventory.", { sessionId, clientSendId: "running" });
+    const running = await gateway.postMessage("local", "Hold the inventory.", { sessionId, clientSendId: "running" });
+    expect(running.status).toBe(202);
     await vi.waitFor(async () => expect((await feed(gateway, thread.id)).live?.toolCalls).toContainEqual(
       expect.objectContaining({ id: "inventory", status: "running" }),
     ));
-    const queued = gateway.request("local", agent + "/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, clientSendId: "kept", message: "Remember to check the mint shelf." }),
-      signal: queuedClient.signal,
-    }).catch((error: unknown) => error);
-    // HTTP waits for settlement. Give the second request time to enter the live run's inbox.
-    await setTimeout(100);
+    const queued = await gateway.postMessage("local", "Remember to check the mint shelf.", { sessionId, clientSendId: "kept" });
+    expect(queued.status).toBe(202);
     const stopping = post(gateway, agent + "/stop", { threadId: thread.id });
     await Promise.race([aborting.promise, stopping.then(() => { throw new Error("Stop completed before entering the tool."); })]);
     await gateway.setDurableMode("local", false);
     release.resolve();
     expect(await (await stopping).json()).toEqual({ status: "stopped" });
-    expect(await (await running).json()).toMatchObject({ meta: { aborted: true } });
-    queuedClient.abort();
-    expect(await queued).toBeInstanceOf(Error);
     await gateway.setDurableMode("local", true);
     const archived = await close(gateway, thread);
     expect(archived.closed).toBe(true);
     await gateway.restart();
 
-    expect(await (await send(gateway, "Use Main while the thread is archived.")).json()).toMatchObject({
-      payloads: [{ text: "Main continued." }],
-    });
+    await send(gateway, "Use Main while the thread is archived.");
+    expect((await feed(gateway)).items.at(-1)).toMatchObject({ role: "assistant", text: "Main continued." });
     expect((await feed(gateway, thread.id)).items.map(({ text }) => text)).not.toContain("Remember to check the mint shelf.");
     await reopen(gateway, thread.id);
-    expect(await (await send(gateway, "Continue the inventory.", thread.id)).json()).toMatchObject({
-      payloads: [{ text: "The mint shelf is accounted for." }],
-    });
+    await send(gateway, "Continue the inventory.", thread.id);
+    expect((await feed(gateway, thread.id)).items.at(-1)).toMatchObject({ role: "assistant", text: "The mint shelf is accounted for." });
     expect(requestText(gateway)).toContainEqual(expect.stringContaining("\nRemember to check the mint shelf."));
   } finally {
     release.resolve();
-    queuedClient.abort();
     await gateway.close();
   }
 }, 20_000);
@@ -990,13 +1045,16 @@ it("stops publishing a running thread to an owner who loses agent access", async
       })],
     }) },
   });
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  const complete = vi.fn(async () => null);
+  setSessionAutoTitleDepsForTests({ complete });
   try {
     const thread = await create(gateway, {}, "bob");
     const observer = await gateway.subscribe("bob");
     await observer.flush();
     gateway.script({ tool: "hold_report", id: "report" }, "The inventory report is ready.");
     const sessionId = "thread:" + thread.id;
-    const sending = gateway.send("bob", "Read the inventory report.", { sessionId, clientSendId: "report" });
+    const sending = gateway.postMessage("bob", "Read the inventory report.", { sessionId, clientSendId: "report" });
     await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
       type: "active_turn", sessionId, toolCalls: [expect.objectContaining({ id: "report", status: "running" })],
     })));
@@ -1007,12 +1065,17 @@ it("stops publishing a running thread to an owner who loses agent access", async
     await observer.flush();
     const before = observer.events.length;
     release.resolve();
-    await sending;
+    expect((await sending).status).toBe(202);
+    // Title generation reads the persisted exchange after the thread settles.
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId, prompt: "User: Read the inventory report.\n\nAssistant: The inventory report is ready.",
+    })));
     await observer.flush();
     expect(observer.events.slice(before).filter((event) => event.type === "active_turn" || event.type === "history_updated")).toEqual([]);
     expect((await gateway.request("bob", agent + "/feed?thread=" + thread.id)).status).toBe(403);
   } finally {
     release.resolve();
     await gateway.close();
+    resetSessionAutoTitleDepsForTests();
   }
 }, 20_000);

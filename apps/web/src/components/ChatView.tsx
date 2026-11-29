@@ -271,7 +271,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
   const uploadError = attachmentRuntime.uploadError;
   const setUploadingFiles = attachmentRuntime.setUploadingFiles;
   const setUploadError = attachmentRuntime.setUploadError;
-  const [durableSendError, setDurableSendError] = createSignal("");
+  const [durableSendNotice, setDurableSendNotice] = createSignal<{ scope: string; message: string }>();
   const [isFileDragActive, setIsFileDragActive] = createSignal(false);
   const [activeDropZone, setActiveDropZone] = createSignal<DropZone | null>(
     null
@@ -365,6 +365,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
   );
 
   const currentSession = () => `${params.agentId}:${sessionKey()}:${selectedSessionId() ?? ""}`;
+  const durableSendError = () => {
+    const notice = durableSendNotice();
+    return notice?.scope === currentSession() ? notice.message : undefined;
+  };
+  const setDurableSendError = (message: string) => setDurableSendNotice(message ? { scope: currentSession(), message } : undefined);
   createEffect(on(currentSession, () => {
     setDurableSendError("");
     setUploadError("");
@@ -393,7 +398,16 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
       AbortSignal.any([requests.signal, AbortSignal.timeout(15_000)]), thread);
     const feed = createFeedWindow(read, preserveFeedScroll);
     const details = createFeedDetails(agentId, preserveFeedScroll, thread);
-    const watch = thread ? watchThreadFeed(agentId, () => read(), feed.onFrame) : undefined;
+    const scope = currentSession();
+    let offlineNotice: ReturnType<typeof durableSendNotice>;
+    const watch = thread ? watchThreadFeed(agentId, () => {
+      const notice = untrack(durableSendNotice);
+      offlineNotice = notice?.scope === scope && notice.message === "gateway_offline" ? notice : undefined;
+      return read();
+    }, (frame) => {
+      feed.onFrame(frame);
+      if (offlineNotice) setDurableSendNotice((notice) => notice === offlineNotice ? undefined : notice);
+    }) : undefined;
     const stop = thread ? undefined : subscribeToFeed(agentId, FEED_PAGE_SIZE, feed.onFrame, feed.disconnected);
     onCleanup(() => {
       feed.dispose();
@@ -967,19 +981,24 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
       jumpToLatest();
     }
     const clearPending = selected ? feed()?.addPendingSend(text) : undefined;
+    const clearPosting = () => setThreadPosting((pending) => new Set([...pending].filter((item) => item !== scope)));
     try {
       await sendThreadMessage(agentId, thread, text, request.id, files?.attachments);
       // The original submission may have reached the feed before its HTTP response was lost.
-      if (files && retrying) clearPending?.();
+      if (retrying) clearPending?.();
       threadSendRetries.delete(scope);
+      const watch = currentSession() === scope ? feedChat()?.watch : undefined;
+      if (watch) watch.refresh(true, clearPosting);
+      else clearPosting();
     } catch (error) {
+      clearPosting();
       clearPending?.();
       threadSendRetries.set(scope, request);
-      if (currentSession() === scope) setDurableSendError(error instanceof Error ? error.message : "Could not send the message.");
+      if (currentSession() === scope) {
+        setDurableSendError(error instanceof Error ? error.message : "Could not send the message.");
+        feedChat()?.watch?.refresh(true);
+      }
       throw error;
-    } finally {
-      setThreadPosting((pending) => new Set([...pending].filter((item) => item !== scope)));
-      if (currentSession() === scope) feedChat()?.watch?.refresh(true);
     }
   }
 

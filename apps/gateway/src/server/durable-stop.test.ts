@@ -281,7 +281,7 @@ it.each([false, true])("steers ordered, attributed inputs into one answer (multi
       ];
       const reply = expected.join(" / ");
       for (const send of [original, second]) {
-        expect(await (await send).json()).toMatchObject({ payloads: [{ text: reply }] });
+        expect((await send).status).toBe(202);
       }
       await vi.waitFor(() => expect(third.events).toContainEqual(expect.objectContaining({ type: "done" })));
       expect(third.events.flatMap((event) => event.type === "text" ? [event.data] : []).join("")).toBe(reply);
@@ -342,14 +342,15 @@ it("keeps the run ID during a real after-run task and puts a later send in a new
       await finishNext.promise;
       return "The second answer.";
     });
-    const first = gateway.send("local", "Inspect the bed", { clientSendId: "first-bed" });
+    const first = gateway.postMessage("local", "Inspect the bed", { clientSendId: "first-bed" });
     await answering.promise;
     const getLive = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).live;
     const firstId = (await getLive())?.runId;
     expect(firstId).toEqual(expect.any(String));
     answer.resolve();
     await afterRun.promise;
-    expect(await (await first).json()).toMatchObject({ payloads: [{ text: "The first answer." }] });
+    expect((await first).status).toBe(202);
+    expect((await (await gateway.request("local", feed)).json() as FeedWindow).items.at(-1)).toMatchObject({ text: "The first answer." });
     expect((await getLive())?.runId).toBe(firstId);
     expect((await gateway.history("local")).activeTurn).toMatchObject({ runId: firstId });
 
@@ -413,7 +414,8 @@ it("isolates Main stops by account and refuses an unapproved caller", async () =
       type: "error", code: "send_rejected", message: "Forbidden", userMessage: "Forbidden",
     }));
     release.resolve();
-    expect(await (await running).json()).toMatchObject({ payloads: [{ text: "Alice's run was left alone." }] });
+    expect((await running).status).toBe(202);
+    expect((await gateway.waitForIdle("alice")).items.at(-1)).toMatchObject({ role: "assistant", text: "Alice's run was left alone." });
   } finally {
     release.resolve();
     await gateway.close();
@@ -442,7 +444,8 @@ it("defers a reviewed follow-up until the first reply can be rewritten", async (
     await later.flush();
     expect(gateway.callCount()).toBe(1);
     release.resolve();
-    expect(await (await original).json()).toMatchObject({ payloads: [{ text: "The basil is ready." }] });
+    expect((await original).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items).toContainEqual(expect.objectContaining({ role: "assistant", text: "The basil is ready." }));
     await vi.waitFor(() => expect(later.events).toContainEqual({ type: "text", data: "The mint is ready." }));
     expect(gateway.callCount()).toBe(3);
     expect(gateway.requests[1]?.messages.filter(({ role }) => role === "user").map(({ content }) => content)).toEqual([

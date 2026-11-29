@@ -18,7 +18,7 @@ it.each([false, true])("lists the caller's Main (multi-user: %s)", async (multiU
   const user = multiUser ? "alice" : "local";
   try {
     gateway.script({ tool: "session_history", args: { action: "list" } }, "Main listed.");
-    expect((await gateway.send(user, "Check the orchard", { clientSendId: "list" })).status).toBe(200);
+    expect((await gateway.send(user, "Check the orchard", { clientSendId: "list" })).status).toBe(202);
     const results = gateway.requests.at(-1)?.messages.filter((message) => message.role === "toolResult");
     expect(results).toMatchObject([{
       toolName: "session_history",
@@ -40,9 +40,9 @@ async function cutMain(gateway: Awaited<ReturnType<typeof startGateway>>, user: 
     { content: "Archive ready. " + "crate ".repeat(1000), usage: { input: 5300 } },
     { content: "Archive verified.", usage: { input: 344 } },
   );
-  expect((await gateway.send(user, "Open the crate archive.", { clientSendId: "open" })).status).toBe(200);
-  expect((await gateway.send(user, "Prepare the archive.", { clientSendId: "prepare" })).status).toBe(200);
-  expect((await gateway.send(user, "Verify the archive.", { clientSendId: "verify" })).status).toBe(200);
+  expect((await gateway.send(user, "Open the crate archive.", { clientSendId: "open" })).status).toBe(202);
+  expect((await gateway.send(user, "Prepare the archive.", { clientSendId: "prepare" })).status).toBe(202);
+  expect((await gateway.send(user, "Verify the archive.", { clientSendId: "verify" })).status).toBe(202);
 
   const afterCut = gateway.requests.at(-1)?.messages;
   expect(afterCut).toBeDefined();
@@ -69,7 +69,7 @@ it.each([false, true])("searches before a context cut with feed IDs (multi-user:
       { tool: "session_history", args: { action: "search", query: "PERIWINKLE", role: "assistant", limit: 1 } },
       "Inventory code recovered.",
     );
-    expect((await gateway.send(user, "Recover the inventory code.", { clientSendId: "search" })).status).toBe(200);
+    expect((await gateway.send(user, "Recover the inventory code.", { clientSendId: "search" })).status).toBe(202);
     const result = lastToolResult(gateway);
     expect(result).toMatchObject({ toolName: "session_history", isError: false });
     const text = result?.content[0];
@@ -96,7 +96,7 @@ it.each([false, true])("opens the summary's older request across a seam (multi-u
     const id = text.match(/^\[(m_\d+)\].*Open the crate archive\.$/m)?.[1];
     expect(id).toBe(items[0]?.id);
     gateway.script({ tool: "session_history", args: { action: "read", around: id! } }, "Archive discussion recovered.");
-    expect((await gateway.send(user, "Recover the archive discussion.", { clientSendId: "around" })).status).toBe(200);
+    expect((await gateway.send(user, "Recover the archive discussion.", { clientSendId: "around" })).status).toBe(202);
     const result = lastToolResult(gateway);
     expect(result).toMatchObject({ toolName: "session_history", isError: false });
     const block = result?.content[0];
@@ -116,7 +116,7 @@ it.each([false, true])("opens the summary's older request across a seam (multi-u
       { tool: "session_history", args: { action: "read", around: id!, role: "user" } },
       "Archive requests recovered.",
     );
-    expect((await gateway.send(user, "Recover only archive requests.", { clientSendId: "user-window" })).status).toBe(200);
+    expect((await gateway.send(user, "Recover only archive requests.", { clientSendId: "user-window" })).status).toBe(202);
     const userWindow = lastToolResult(gateway)?.content[0];
     expect(userWindow).toMatchObject({ text: expect.stringMatching(/Verify the archive\.\n— context was cut here —$/) });
   } finally {
@@ -146,7 +146,7 @@ it.each([false, true])("restricts tool results to the caller's Main (multi-user:
     let foreignId: string | undefined;
     if (multiUser) {
       gateway.script("Bob's inventory code is Quartz.");
-      expect((await gateway.send("bob", "Record Bob's inventory code.", { clientSendId: "bob" })).status).toBe(200);
+      expect((await gateway.send("bob", "Record Bob's inventory code.", { clientSendId: "bob" })).status).toBe(202);
       const bob: FeedWindow = await (await gateway.request("bob", feed)).json();
       expect(bob.items[1]).toMatchObject({ id: expect.stringMatching(/^m_\d+$/), text: "Bob's inventory code is Quartz." });
       foreignId = bob.items[1]!.id;
@@ -163,7 +163,7 @@ it.each([false, true])("restricts tool results to the caller's Main (multi-user:
     );
     for (const [index, { args, expected }] of lookups.entries()) {
       gateway.script({ tool: "session_history", args }, "Lookup complete.");
-      expect((await gateway.send(user, "Look up an archive reference.", { clientSendId: `lookup-${index}` })).status).toBe(200);
+      expect((await gateway.send(user, "Look up an archive reference.", { clientSendId: `lookup-${index}` })).status).toBe(202);
       expect(lastToolResult(gateway)).toMatchObject({
         toolName: "session_history", isError: false,
         content: [{ text: expected instanceof RegExp ? expect.stringMatching(expected) : expected }],
@@ -185,8 +185,8 @@ it("reports invalid filters and anchors and continues the turn", async () => {
       "Valid lookup complete.",
     );
     const response = await gateway.send("local", "Check the archive.", { clientSendId: "invalid" });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ payloads: [{ text: "Valid lookup complete." }] });
+    expect(response.status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "Valid lookup complete." });
     const results = gateway.requests.at(-1)?.messages.filter((message) => message.role === "toolResult");
     expect(results).toMatchObject([
       { isError: true, content: [{ text: expect.stringMatching(/invalid_input.*tool filter/) }] },
@@ -204,13 +204,13 @@ it("paginates newest-first reads and keeps the around anchor within the budget",
   try {
     gateway.script(...Array.from({ length: 26 }, (_, i) => `Crate ${i}: ${"checked ".repeat(45)}`));
     for (let i = 0; i < 26; i++) {
-      expect((await gateway.send("local", `Inspect crate ${i}.`, { clientSendId: `crate-${i}` })).status).toBe(200);
+      expect((await gateway.send("local", `Inspect crate ${i}.`, { clientSendId: `crate-${i}` })).status).toBe(202);
     }
     const snapshot: FeedWindow = await (await gateway.request("local", feed + "?limit=100")).json();
     const archive = snapshot.items.filter(({ role }) => role === "assistant");
     expect(archive).toHaveLength(26);
     gateway.script({ tool: "session_history", args: { action: "read", role: "assistant" } }, "Recent crates listed.");
-    expect((await gateway.send("local", "List recent inspections.", { clientSendId: "newest" })).status).toBe(200);
+    expect((await gateway.send("local", "List recent inspections.", { clientSendId: "newest" })).status).toBe(202);
     const block = lastToolResult(gateway)?.content[0];
     const result = block?.type === "text" ? block.text : "";
     const firstShown = result.match(/^\[(m_\d+)\] asst .*Crate/m)?.[1];
@@ -224,7 +224,7 @@ it("paginates newest-first reads and keeps the around anchor within the budget",
     expect(result.length).toBeLessThan(4300);
 
     gateway.script({ tool: "session_history", args: { action: "read", to: to!, role: "assistant" } }, "Earlier crates listed.");
-    expect((await gateway.send("local", "Continue the inspection list.", { clientSendId: "older" })).status).toBe(200);
+    expect((await gateway.send("local", "Continue the inspection list.", { clientSendId: "older" })).status).toBe(202);
     const next = lastToolResult(gateway)?.content[0];
     const rows = next?.type === "text" ? next.text.split("\n").filter((line) => line.startsWith("[m_")) : [];
     expect(rows.at(-1)).toContain(`[${to}] asst`);
@@ -236,7 +236,7 @@ it("paginates newest-first reads and keeps the around anchor within the budget",
       { tool: "session_history", args: { action: "read", around: center, n: 50, role: "assistant" } },
       "Archive opened.",
     );
-    expect((await gateway.send("local", "Open the center of the archive.", { clientSendId: "center" })).status).toBe(200);
+    expect((await gateway.send("local", "Open the center of the archive.", { clientSendId: "center" })).status).toBe(202);
     const centered = lastToolResult(gateway)?.content[0];
     const centeredText = centered?.type === "text" ? centered.text : "";
     expect(centeredText).toContain(`[${center}] asst`);
@@ -269,7 +269,7 @@ it("reads inclusive ranges and expands only public text and tool names", async (
       { tool: "private_probe" },
       "Crate report. " + "x".repeat(8200) + " Beyond the cap.",
     );
-    expect((await gateway.send("local", "Inspect the crate.", { clientSendId: "inspect" })).status).toBe(200);
+    expect((await gateway.send("local", "Inspect the crate.", { clientSendId: "inspect" })).status).toBe(202);
     const snapshot: FeedWindow = await (await gateway.request("local", feed)).json();
     const [request, answer] = snapshot.items;
     expect(answer).toMatchObject({ role: "assistant", toolCallCount: 1 });
@@ -279,7 +279,7 @@ it("reads inclusive ranges and expands only public text and tool names", async (
     ];
     for (const { args, mode } of cases) {
       gateway.script({ tool: "session_history", args: { action: "read", ...args } }, "Report inspected.");
-      expect((await gateway.send("local", "Recall the crate report.", { clientSendId: mode })).status).toBe(200);
+      expect((await gateway.send("local", "Recall the crate report.", { clientSendId: mode })).status).toBe(202);
       const result = lastToolResult(gateway);
       expect(result).toMatchObject({ isError: false });
       const block = result?.content[0];

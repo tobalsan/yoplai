@@ -48,10 +48,8 @@ it("routes new sends with the current setting and keeps the earlier Durable Main
 
     expect((await gateway.request("local", route, put({ enabled: true }))).status).toBe(200);
     expect(await detail()).toHaveProperty("durable", true);
-    expect(await send("with-mode", "Check the seedlings")).toMatchObject({
-      payloads: [{ text: "The seedlings are ready." }],
-      meta: { sessionId: "durable-main" },
-    });
+    const accepted = await gateway.send("local", "Check the seedlings", { clientSendId: "with-mode" });
+    expect(accepted.status).toBe(202);
 
     expect((await gateway.request("local", route, put({ enabled: false }))).status).toBe(200);
     expect(await detail()).not.toHaveProperty("durable");
@@ -92,8 +90,8 @@ it("keeps each account's setting, HTTP and WebSocket replies, and feed separate 
 
     gateway.script("The basil is ready.", "The mint is ready.");
     const alice = await gateway.send("alice", "Check the basil", { clientSendId: "basil-http" });
-    expect(alice.status).toBe(200);
-    expect(await alice.json()).toMatchObject({ payloads: [{ text: "The basil is ready." }], meta: { sessionId: "durable-main" } });
+    expect(alice.status).toBe(202);
+    expect((await gateway.waitForIdle("alice")).items.at(-1)).toMatchObject({ role: "assistant", text: "The basil is ready." });
     const bob = await gateway.send("bob", "Water the basil", { clientSendId: "basil-http" });
     expect(bob.status).toBe(200);
     const legacy = await bob.json();
@@ -187,12 +185,8 @@ it("reopens Main for an opted-in account with an opted-out account's turn pendin
     await gateway.restart();
 
     const response = await gateway.send("alice", "Check the basil", { clientSendId: "alice-after-restart" });
-    const result = await response.json();
-    expect(response.status, JSON.stringify(result)).toBe(200);
-    expect(result).toMatchObject({
-      payloads: [{ text: "The basil is ready." }],
-      meta: { sessionId: "durable-main" },
-    });
+    expect(response.status).toBe(202);
+    expect((await gateway.waitForIdle("alice")).items.at(-1)).toMatchObject({ role: "assistant", text: "The basil is ready." });
   } finally {
     await gateway.close();
   }

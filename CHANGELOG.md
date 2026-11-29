@@ -95,6 +95,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable HTTP sends acknowledge admission immediately. Linked threads keep Stop visible during long turns, distinguish timeouts from offline gateways, and recover the current feed when the link returns (ALG-847).
+
 - Keep model-routing sessions unlocked for task-free behaviour, preference, or memory instructions and FYIs so the next work request can choose a model.
 
 - Keep continuous-session replies out of unread counts while a turn is still running.

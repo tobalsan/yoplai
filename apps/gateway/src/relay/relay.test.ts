@@ -20,14 +20,14 @@ type WsEvent = { type: string; agentId?: string; data?: string; message?: string
 const fixture = fileURLToPath(new URL("./remote-gateway.fixture.ts", import.meta.url));
 const gatewayDir = fileURLToPath(new URL("../..", import.meta.url));
 
-async function startRemoteGateway(home: string): Promise<{ child: ChildProcess; port: number }> {
+async function startRemoteGateway(home: string, turnGate?: string): Promise<{ child: ChildProcess; port: number }> {
   const child = spawn(
     process.execPath,
     ["--conditions=development", "--import", "tsx", fixture],
     {
       cwd: gatewayDir,
       detached: true,
-      env: { ...process.env, FIXTURE_HOME: home, FIXTURE_AGENTS: "pom,twin", FIXTURE_LABEL: "remote" },
+      env: { ...process.env, FIXTURE_HOME: home, FIXTURE_AGENTS: "pom,twin", FIXTURE_LABEL: "remote", FIXTURE_TURN_GATE: turnGate },
     }
   );
   const port = await new Promise<number>((resolve, reject) => {
@@ -1294,6 +1294,94 @@ describe("desktop relay: chat relay", () => {
       expect(JSON.parse(fake.requests[0]?.body ?? "{}")).toMatchObject({ message: "/abort" });
     });
   });
+
+  it("distinguishes a linked agent's first-response timeout from an offline gateway", async () => {
+    let arrived!: () => void;
+    await withFakeGateway("silent", () => arrived(), async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        async function afterDeadline(route: string, init?: RequestInit) {
+          const received = new Promise<void>((resolve) => { arrived = resolve; });
+          const response = fetch(localBase + route, init);
+          await received;
+          await vi.advanceTimersByTimeAsync(FIRST_RESPONSE_TIMEOUT_MS);
+          return response;
+        }
+
+        const send = await afterDeadline("/api/agents/pom%40silent/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: "Check the stock." }),
+        });
+        expect(send.status).toBe(504);
+        expect(send.headers.get("retry-after")).toBe("5");
+        expect(await send.json()).toEqual({ error: "remote_timeout", gateway: "silent" });
+
+        const settings = await afterDeadline("/api/agents/pom%40silent/settings");
+        expect(settings.status).toBe(502);
+        expect(await settings.json()).toEqual({ error: "gateway_offline", gateway: "silent" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    saveGateway({ name: "offline", url: "http://127.0.0.1:1" });
+    try {
+      const feed = await fetch(localBase + "/api/agents/pom%40offline/feed");
+      expect(feed.status).toBe(502);
+      expect(await feed.json()).toEqual({ error: "gateway_offline", gateway: "offline" });
+    } finally {
+      removeGateway("offline");
+    }
+  });
+
+  it("delivers a durable thread reply after the relay's first-response deadline", async () => {
+    const gate = path.join(tmpDir, "release-thread-reply");
+    const slow = await startRemoteGateway(path.join(tmpDir, "slow-remote"), gate);
+    const upstream = `http://127.0.0.1:${slow.port}`;
+    const linkedAgent = localBase + "/api/agents/pom%40slow-thread";
+    const jsonPost = (body: object): RequestInit => ({
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    saveGateway({ name: "slow-thread", url: upstream });
+    try {
+      await durableSetting(upstream, { enabled: true }, "?local=1");
+      const created = await fetch(linkedAgent + "/threads", jsonPost({ title: "Orchard inventory" }));
+      expect(created.status).toBe(201);
+      const { id } = await created.json();
+      const feedPath = "/feed?thread=" + id;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const send = fetch(linkedAgent + "/messages", jsonPost({
+        sessionId: "thread:" + id, clientSendId: "orchard-inventory", message: "Count the crates.",
+      }));
+      try {
+        await vi.waitFor(async () => {
+          const response = await fetch(upstream + "/api/agents/pom" + feedPath);
+          expect((await response.json()).live).toBeTruthy();
+        });
+        await vi.advanceTimersByTimeAsync(FIRST_RESPONSE_TIMEOUT_MS);
+        expect((await send).status).toBe(202);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      await fs.writeFile(gate, "release");
+      await vi.waitFor(async () => {
+        const response = await fetch(linkedAgent + feedPath);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          live: null,
+          items: [
+            { role: "user", text: "Count the crates." },
+            { role: "assistant", text: "The linked orchard has three crates." },
+          ],
+        });
+      });
+    } finally {
+      removeGateway("slow-thread");
+      if (slow.child.pid) process.kill(-slow.child.pid, "SIGTERM");
+    }
+  }, 20_000);
 
   it("renames a session of a remote agent", async () => {
     await chat(localBase, "pom@ams", "rename me", "rename-key");

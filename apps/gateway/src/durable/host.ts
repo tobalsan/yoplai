@@ -369,17 +369,11 @@ export class DurableHost {
 
   async submitWeb(
     sender: WebSender,
-    { message, clientSendId, attachments, threadId }: DurableWebInput & { threadId?: string },
+    input: DurableWebInput & { threadId?: string },
     onEvent?: (event: StreamEvent) => void,
     deviceTurnToken?: string,
   ): Promise<RunAgentResult> {
-    const thread = threadId === undefined ? undefined : await this.requireThread(sender.id, threadId);
-    if (thread?.closed) throw new ThreadError(409, "Thread is closed");
-    const conversation = thread ? await this.threadConversation(thread) : await this.openMain(sender.id);
-    if (thread) await this.registerProviderSession(conversation.id);
-    const { submission, duplicate } = await this.admit(conversation, {
-      surface: "web", sender, text: message, requestId: "web:" + clientSendId, attachments, deviceTurnToken,
-    });
+    const { conversation, submission, duplicate } = await this.admitWebInput(sender, input, deviceTurnToken);
     try {
       const wait = await this.attachSubmission(conversation, submission, sender.id, !duplicate, onEvent);
       return await wait();
@@ -388,6 +382,31 @@ export class DurableHost {
         this.deviceTurnTokens.delete(conversation.id);
       }
     }
+  }
+
+  async admitWeb(sender: WebSender, input: DurableWebInput & { threadId?: string }) {
+    const { conversation, submission, duplicate } = await this.admitWebInput(sender, input);
+    void this.attachSubmission(conversation, submission, sender.id, !duplicate)
+      .then((wait) => wait())
+      .catch((error: unknown) => {
+        logError("Could not complete Durable web submission", error, { agentId: this.agent.id, submissionId: submission.id });
+      });
+    return { status: "accepted" as const, submissionId: submission.id };
+  }
+
+  private async admitWebInput(
+    sender: WebSender,
+    { message, clientSendId, attachments, threadId }: DurableWebInput & { threadId?: string },
+    deviceTurnToken?: string,
+  ) {
+    const thread = threadId === undefined ? undefined : await this.requireThread(sender.id, threadId);
+    if (thread?.closed) throw new ThreadError(409, "Thread is closed");
+    const conversation = thread ? await this.threadConversation(thread) : await this.openMain(sender.id);
+    if (thread) await this.registerProviderSession(conversation.id);
+    const admitted = await this.admit(conversation, {
+      surface: "web", sender, text: message, requestId: "web:" + clientSendId, attachments, deviceTurnToken,
+    });
+    return { conversation, ...admitted };
   }
 
   async submitChannel(input: DmChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {

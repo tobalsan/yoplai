@@ -13,7 +13,7 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/agents`              | List available agents                  |
 | GET    | `/api/agents/:id`          | Agent detail for the caller            |
 | GET    | `/api/agents/:id/status`   | Agent run status                       |
-| POST   | `/api/agents/:id/messages` | Send message and await result          |
+| POST   | `/api/agents/:id/messages` | Send a message and receive a Durable admission acknowledgement or a legacy run result |
 | GET    | `/api/agents/:id/history`  | Session history (`sessionKey`, `view`) |
 | GET    | `/api/agents/sessions` | Sidebar session summaries (`includeArchived=1` optional) |
 | GET    | `/api/agents/sessions/search?q=words` | Full-text search of the caller's interactive chats |
@@ -310,9 +310,13 @@ paths. Uploads have a 25 MB limit.
 
 Both the agent list and agent detail include `durable: true` when Durable mode applies
 to that agent for the caller. Otherwise it omits the field.
-The send endpoint still waits for settlement and returns `payloads` and `meta`
-with `sessionId` and `durationMs`. A failed or withheld reply returns an error
-status with `{ error }`. The socket receives ordered public `text` across tool
+Durable HTTP sends return `202` with `{ "status": "accepted", "submissionId": 123 }`
+after admission. A retry with the same `clientSendId` returns the same ID.
+Admission errors return an error status with `{ error }`. Read replies and
+model failure notices in the feed. A linked agent route whose gateway sends no
+response headers within 30 seconds returns `504 remote_timeout` with
+`Retry-After: 5`. Connection failures return `502 gateway_offline`.
+The socket receives ordered public `text` across tool
 rounds, then `done` or `error`. Main send refusals carry `code: "send_rejected"`
 and a readable `userMessage`. If a provider retry replaces text the socket
 already sent, the send ends with `error` and history shows the stored reply.
@@ -322,7 +326,7 @@ and `history_updated` events for Main and their threads. Main events carry
 The initial active snapshot covers Main. Clients get a thread's initial live
 state from its HTTP feed and refresh it on matching events. `subscribeFeed`
 still streams Main's feed.
-An interrupted send settles with `meta.aborted: true`.
+An interrupted WebSocket send settles with `meta.aborted: true`.
 
 The history route serves the existing simple or full view, paging, and active
 turn fields. The synthetic id is identical across accounts and resolves using
@@ -496,8 +500,8 @@ The gateway retains the stored conversation and Memory digest.
 
 Send with `POST /api/agents/:id/messages` and
 `{ "sessionId": "thread:<threadId>", "clientSendId": "<client id>", "message": "<text>" }`.
-The response's `meta.sessionId` uses the same thread reference. Sending to an
-archived thread returns 409 `Thread is closed`. Read both open and archived
+The response is the same `202` admission acknowledgement as Durable Main.
+Sending to an archived thread returns 409 `Thread is closed`. Read both open and archived
 threads by adding `?thread=<threadId>` to the feed, feed search, or message detail
 route. Forked messages keep their original IDs. Stop a running thread with
 `POST /api/agents/:id/stop` and `{ threadId, runId? }`, or send `/stop` or

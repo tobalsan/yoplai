@@ -47,7 +47,7 @@ it("lists only the current room and counts messages from its public feed", async
     const room = await createRoom(gateway, "alice", "Orchard");
     await createRoom(gateway, "alice", "Workshop");
     gateway.script("Private note recorded.");
-    expect((await gateway.send("alice", "My inventory is private.", { clientSendId: "main" })).status).toBe(200);
+    expect((await gateway.send("alice", "My inventory is private.", { clientSendId: "main" })).status).toBe(202);
     const request = gateway.callCount();
     gateway.script({ tool: "session_history", args: { action: "list" } }, "Room history listed.");
     await say(gateway, "alice", room.path, "list", "@pilot List this room's history.");
@@ -72,11 +72,11 @@ it("searches and reads room log messages by their public IDs", async () => {
     const other = await createRoom(gateway, "alice", "Workshop");
     await say(gateway, "alice", other.path, "other", "The workshop has an Obsidian compass.");
     gateway.script("Inventory filed.", "Thread inventory filed.");
-    expect((await gateway.send("alice", "The private inventory contains a Citrine vase.", { clientSendId: "main" })).status).toBe(200);
+    expect((await gateway.send("alice", "The private inventory contains a Citrine vase.", { clientSendId: "main" })).status).toBe(202);
     const thread = await post(gateway, "alice", "/api/agents/pilot/threads", {}) as { id: string };
     expect((await gateway.send("alice", "The thread inventory contains a Citrine clock.", {
       clientSendId: "thread", sessionId: `thread:${thread.id}`,
-    })).status).toBe(200);
+    })).status).toBe(202);
     expect(await say(gateway, "alice", room.path, "room-note", "The orchard keeps a Lapis marker.")).toMatchObject({ id: "r_1" });
     const firstRequest = gateway.callCount();
     const roomRef = `room:${room.id}`;
@@ -193,8 +193,8 @@ it("keeps room tool scope fixed through both members' steers and refuses private
       { tool: resourceTool },
       "Bob's resources checked.",
     );
-    expect((await gateway.send("alice", "Remember the graft delivery.", { clientSendId: "alice-main" })).status).toBe(200);
-    expect((await gateway.send("bob", "Check my report.", { clientSendId: "bob-main" })).status).toBe(200);
+    expect((await gateway.send("alice", "Remember the graft delivery.", { clientSendId: "alice-main" })).status).toBe(202);
+    expect((await gateway.send("bob", "Check my report.", { clientSendId: "bob-main" })).status).toBe(202);
     expect(fixture.executions).toEqual(privateResources.map(({ user, token, report }, index) => ({
       userId: gateway.accountId(user), actorKind: "user", token, report,
       sessionId: "durable-main", folder: mainFolders[index],

@@ -43,7 +43,7 @@ it("carries the WebSocket token only to device calls in the live Main turn", asy
     await vi.waitFor(() => expect(calls[1]?.tool).toBe("device_bash"));
     expect(calls[1]?.turnToken === undefined, "the device call has no turn token after Main settles").toBe(true);
     reply(1);
-    expect((await next).status).toBe(200);
+    expect((await next).status).toBe(202);
 
     const checkFeed = async () => {
       const feed = await gateway.request("local", "/api/agents/pilot/feed");
