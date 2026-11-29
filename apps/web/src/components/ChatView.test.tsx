@@ -361,6 +361,7 @@ describe("ChatView abort handling", () => {
     routeState.state = null;
     routeState.agentId = "agent-1";
     routeState.session = undefined;
+    routeState.thread = undefined;
     routeState.project = undefined;
     routeState.dashboard = undefined;
     routeState.new = undefined;
@@ -3098,6 +3099,197 @@ describe("ChatView abort handling", () => {
       dispose();
       routeState.thread = undefined;
     }
+  });
+
+  async function renderAttachmentThread(readItems: () => FeedItem[] = () => []) {
+    await seedDurableMode(true);
+    fetchAgentMock.mockImplementation(async (id: string) => ({ id, name: "Orchard", durable: true }));
+    routeState.thread = "glaze";
+    navigateMock.mockImplementation((path: string) => {
+      routeState.thread = new URL(path, "http://localhost").searchParams.get("thread") ?? undefined;
+      setRouteVersion((version) => version + 1);
+    });
+    const threads = [
+      { id: "glaze", title: "Glaze", closed: false, generation: 1, lastActivityAt: 2 },
+      { id: "kiln", title: "Kiln", closed: false, generation: 1, lastActivityAt: 1 },
+    ];
+    const post = vi.fn((_url: string, _body: Record<string, unknown>) => Response.json({}));
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
+      if (url.endsWith("/threads")) return Response.json(threads);
+      if (url.endsWith("/messages") && init?.method === "POST") return post(url, JSON.parse(String(init.body)));
+      return Response.json(feedWindow(readItems()));
+    });
+    const { container } = renderView();
+    await waitFor(() => expect(getByRole(container, "tab", { name: "Glaze" }).getAttribute("aria-selected")).toBe("true"));
+    return { container, post, composer: getByRole(container, "textbox") as HTMLTextAreaElement };
+  }
+
+  it("attaches files by picker, drop and paste and sends a file-only thread message", async () => {
+    const { container, post, composer } = await renderAttachmentThread();
+    const attachments = [
+      { path: "/media/inbound/plan.txt", filename: "plan.txt", mimeType: "text/plain" },
+      { path: "/media/inbound/glaze.pdf", filename: "glaze.pdf", mimeType: "application/pdf" },
+      { path: "/media/inbound/tile.png", filename: "tile.png", mimeType: "image/png" },
+    ];
+    uploadFilesMock.mockResolvedValue(attachments);
+    const attach = getByRole(container, "button", { name: "Attach files" });
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const openPicker = vi.spyOn(picker, "click");
+    fireEvent.click(attach);
+    expect(openPicker).toHaveBeenCalledOnce();
+    fireEvent.change(picker, { target: { files: [new File(["plan"], "plan.txt", { type: "text/plain" })] } });
+    composer.dispatchEvent(createFileDragEvent("drop", [new File(["pdf"], "glaze.pdf", { type: "application/pdf" })]));
+    pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
+    for (const { filename } of attachments) {
+      expect(getByRole(container, "button", { name: `Remove ${filename}` })).toBeDefined();
+    }
+
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/agents/agent-1/messages", {
+      sessionId: "thread:glaze", clientSendId: expect.any(String), message: "Attached file(s).", attachments,
+    }));
+    expect(post).toHaveBeenCalledOnce();
+    expect(uploadFilesMock).toHaveBeenCalledWith([
+      expect.objectContaining({ name: "plan.txt" }),
+      expect.objectContaining({ name: "glaze.pdf" }),
+      expect.objectContaining({ name: "tile.png" }),
+    ], "agent-1");
+    expect(queryByText(container, "Attached file(s).")).not.toBeNull();
+    expect(queryAllByRole(container, "button", { name: /^Remove / })).toHaveLength(0);
+    expect(streamMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("restores a failed thread draft and reuses the send ID only for the same files", async () => {
+    const { container, post, composer } = await renderAttachmentThread();
+    const attachments = [{ path: "/media/inbound/tile.png", filename: "tile.png", mimeType: "image/png" }];
+    uploadFilesMock.mockResolvedValue(attachments);
+    post.mockImplementationOnce(() => Response.json({ error: "Try again." }, { status: 503 }));
+    post.mockImplementationOnce(() => Response.json({ error: "Still unavailable." }, { status: 503 }));
+    const file = new File(["tile"], "tile.png", { type: "image/png", lastModified: 1000 });
+    pasteFiles(composer, [file]);
+    const message = "  Check this tile.  ";
+    fireEvent.input(composer, { target: { value: message } });
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+
+    await waitFor(() => expect(queryByText(container, "Try again.")).not.toBeNull());
+    expect(composer.value).toBe(message);
+    expect(queryByRole(container, "button", { name: "Remove tile.png" })).not.toBeNull();
+    expect(queryByText(container, "Check this tile.")).toBeNull();
+
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(queryByText(container, "Still unavailable.")).not.toBeNull());
+    expect(post.mock.calls[0]).toEqual(["/api/agents/agent-1/messages", {
+      sessionId: "thread:glaze", clientSendId: expect.any(String), message: "Check this tile.", attachments,
+    }]);
+    expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+    expect(uploadFilesMock).toHaveBeenNthCalledWith(2, [file], "agent-1");
+
+    fireEvent.click(getByRole(container, "button", { name: "Remove tile.png" }));
+    pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png", lastModified: 2000 })]);
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(post.mock.calls[2][1]).toMatchObject({ clientSendId: expect.any(String), message: "Check this tile.", attachments });
+    expect(post.mock.calls[2][1].clientSendId).not.toBe(post.mock.calls[1][1].clientSendId);
+    expect(streamMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps one visible thread message when an attachment retry follows a lost response", async () => {
+    const items: FeedItem[] = [];
+    const { container, post, composer } = await renderAttachmentThread(() => items);
+    const text = "Check this tile.";
+    const savedMessage = "Check this tile.\n\nAttachments: tile.png";
+    uploadFilesMock.mockResolvedValue([{ path: "/media/inbound/tile.png", filename: "tile.png", mimeType: "image/png" }]);
+    post.mockImplementationOnce(() => {
+      items.push({ id: "m_1", timestamp: 1, role: "user", sender: "Member", text: savedMessage });
+      return Response.json({ error: "Response lost." }, { status: 503 });
+    });
+    pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
+    fireEvent.input(composer, { target: { value: text } });
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(queryByText(container, /Attachments: tile\.png/)).not.toBeNull());
+    expect(queryByText(container, "Response lost.")).not.toBeNull();
+    expect(getByRole(container, "button", { name: "Remove tile.png" })).toBeDefined();
+
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][1].clientSendId).toBe(post.mock.calls[0][1].clientSendId);
+    await waitFor(() => expect(getByRole(container, "button", { name: "Attach files" }).hasAttribute("disabled")).toBe(false));
+    expect(queryAllByText(container, /Check this tile\./)).toHaveLength(1);
+  });
+
+  it.each(["resolves", "rejects"] as const)("keeps a thread upload in its original conversation when it %s after a switch", async (outcome) => {
+    const { container, post, composer } = await renderAttachmentThread();
+    const attachments = [{ path: "/media/inbound/tile.png", filename: "tile.png", mimeType: "image/png" }];
+    let finish!: () => void;
+    uploadFilesMock.mockImplementationOnce(() => new Promise<typeof attachments>((resolve, reject) => {
+      finish = () => outcome === "resolves" ? resolve(attachments) : reject(new Error("Upload unavailable"));
+    }));
+    pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
+    fireEvent.input(composer, { target: { value: "Check this tile." } });
+    fireEvent.click(getByRole(container, "button", { name: "Send message" }));
+    await waitFor(() => expect(queryByText(container, "Uploading...")).not.toBeNull());
+
+    fireEvent.click(getByRole(container, "tab", { name: /^Kiln/ }));
+    expect(getByRole(container, "tab", { name: "Kiln" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.input(composer, { target: { value: "Draft for Kiln" } });
+    finish();
+    await waitFor(() => expect(getByRole(container, "button", { name: "Attach files" }).hasAttribute("disabled")).toBe(false));
+    expect(composer.value).toBe("Draft for Kiln");
+    expect(queryByText(container, "Check this tile.")).toBeNull();
+    expect(queryByText(container, "Upload unavailable")).toBeNull();
+    expect(queryByRole(container, "button", { name: "Remove tile.png" })).toBeNull();
+    if (outcome === "resolves") {
+      await waitFor(() => expect(post).toHaveBeenCalledWith("/api/agents/agent-1/messages", {
+        sessionId: "thread:glaze", message: "Check this tile.", clientSendId: expect.any(String), attachments,
+      }));
+    } else {
+      expect(post).not.toHaveBeenCalled();
+    }
+  });
+
+  it("clears the thread attachment error when the tab, agent or session changes", async () => {
+    const { container, composer } = await renderAttachmentThread();
+    const oversized = new File([new ArrayBuffer(26 * 1024 * 1024)], "oversized.png", { type: "image/png" });
+    pasteFiles(composer, [oversized]);
+    const limit = "oversized.png is too large (26.0 MB). The limit is 25 MB.";
+    expect(queryByText(container, limit)).not.toBeNull();
+    expect(queryByRole(container, "button", { name: "Remove oversized.png" })).toBeNull();
+    fireEvent.click(getByRole(container, "tab", { name: "Main" }));
+    expect(getByRole(container, "tab", { name: "Main" }).getAttribute("aria-selected")).toBe("true");
+    expect(queryByText(container, limit)).toBeNull();
+
+    const unsupported = new File(["sample"], "sample.exe", { type: "application/octet-stream" });
+    const error = "Unsupported file type: sample.exe";
+    const dropUnsupported = async () => {
+      await waitFor(() => expect(getByRole(container, "button", { name: "Attach files" }).hasAttribute("disabled")).toBe(false));
+      getByRole(container, "textbox").dispatchEvent(createFileDragEvent("drop", [unsupported]));
+    };
+    await dropUnsupported();
+    expect(queryByText(container, error)).not.toBeNull();
+    routeState.agentId = "agent-2";
+    setRouteAgentVersion((version) => version + 1);
+    expect(queryByText(container, error)).toBeNull();
+
+    await dropUnsupported();
+    expect(queryByText(container, error)).not.toBeNull();
+    routeState.session = "earlier-session";
+    setRouteVersion((version) => version + 1);
+    expect(queryByText(container, error)).toBeNull();
+  });
+
+  it("clears an attachment error when starting a new chat at the same URL", async () => {
+    const { container } = renderView();
+    await waitFor(() => expect(getByRole(container, "button", { name: "Attach files" }).hasAttribute("disabled")).toBe(false));
+    const unsupported = new File(["sample"], "sample.exe", { type: "application/octet-stream" });
+    getByRole(container, "textbox").dispatchEvent(createFileDragEvent("drop", [unsupported]));
+    const error = "Unsupported file type: sample.exe";
+    expect(queryByText(container, error)).not.toBeNull();
+
+    fireEvent.click(getByRole(container, "button", { name: "Start a new chat" }));
+    expect(navigateMock).toHaveBeenCalledWith("/chat/agent-1");
+    expect(queryByText(container, error)).toBeNull();
   });
 
   it.each([
