@@ -3808,6 +3808,31 @@ describe("ChatView abort handling", () => {
     ));
   });
 
+  it.each(["missing", "timeout"])("keeps Back to Main available when the run read fails: %s", async (failure) => {
+    history.replaceState(null, "", "/chat/agent-1?run=unknown");
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    try {
+      vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        if (failure === "missing") return new Response(null, { status: 404 });
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      }));
+      const { container } = renderView();
+      expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull();
+      if (failure === "timeout") {
+        await waitFor(() => expect(timeout).toHaveBeenCalledWith(15_000));
+        deadline.abort(new DOMException("Timeout", "TimeoutError"));
+      }
+      await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+      expect(queryByRole(container, "textbox")).toBeNull();
+      expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it.each([
     { agentId: "agent-1", routeId: "agent-1" },
     { agentId: "agent-1@desk", routeId: "agent-1%40desk" },
