@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { RemoteGateway } from "./store.js";
 
 /** A turn token stops working this long after its creation, when no `done` or `error` event ends it first. */
 export const TURN_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
@@ -9,7 +10,7 @@ export type DeviceTurn = {
   gateway: string;
   /** Generation of the link that carried the turn. A link that replaces it by name does not own the turn. */
   generation: string | undefined;
-  /** Remote agent ID with the gateway suffix. */
+  /** Agent ID on the remote gateway. */
   agentId: string;
   /** Local chat name. */
   chat: string;
@@ -54,4 +55,8 @@ const turns = new DeviceTurns();
 
 export function getDeviceTurns(): DeviceTurns {
   return turns;
+}
+
+export function issueDeviceTurn(gateway: RemoteGateway, agentId: string, message: Record<string, unknown>, page?: unknown): string {
+  return turns.issue({ gateway: gateway.name, generation: gateway.generation, agentId, chat: localChatName(message), page });
 }

@@ -79,13 +79,18 @@ beforeEach(async () => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-approval-")));
   settings = createFileDeviceSettingsStore(path.join(dir, "device-settings.json"));
   executor = new DeviceExecutor({ settings, approvals: getDeviceApprovals(), approvalTimeoutMs: 5000 });
-  remoteMessages = [];
-  remoteSockets = [];
+  const messages: Json[] = [];
+  const sockets: WebSocket[] = [];
+  remoteMessages = messages;
+  remoteSockets = sockets;
   remote.enabled = true;
   remoteServer = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await new Promise<void>((resolve) => remoteServer.once("listening", resolve));
   remote.url = `http://127.0.0.1:${(remoteServer.address() as AddressInfo).port}`;
-  remoteServer.on("connection", (socket) => remoteSockets.push(socket as unknown as WebSocket) && socket.on("message", (raw) => remoteMessages.push(JSON.parse(raw.toString()) as Json)));
+  remoteServer.on("connection", (socket) => {
+    sockets.push(socket);
+    socket.on("message", (raw) => messages.push(JSON.parse(raw.toString()) as Json));
+  });
   const { WsBroker } = await import("../server/ws-broker.js");
   localServer = createServer();
   const wsBroker = new WsBroker();
@@ -225,6 +230,49 @@ describe("device approval: protocol", () => {
     late.socket.send(JSON.stringify({ type: "device_approval_answer", approvalId: ofType(late, "device_approval_request")[0].approvalId, approve: false }));
     await assertion;
     expect(ofType(other, "device_approval_request")).toHaveLength(0);
+  });
+
+  it("routes a thread approval and its replay to the thread tab while keeping the Main history subscription", async () => {
+    const main = await openPage();
+    const thread = await openPage();
+    const chat = "session:thread:orchard";
+    const upstream = { type: "subscribe", agentId: "pom", sessionId: "durable-main" };
+    const tab = { ...upstream, agentId: "pom@ams" };
+    const subscribeThread = (page: Page) => page.socket.send(JSON.stringify({ ...tab, deviceChat: chat }));
+    main.socket.send(JSON.stringify(tab));
+    subscribeThread(thread);
+    await vi.waitFor(() => expect(remoteMessages).toEqual([upstream, upstream]));
+
+    const folder = path.join(dir, "orchard");
+    fs.mkdirSync(folder);
+    settings.setChat(deviceChatKey(AMS, "pom@ams", "session:durable-main"), { full: true, workspaceFolder: dir });
+    settings.setChat(deviceChatKey(AMS, "pom@ams", chat), { full: false, workspaceFolder: folder });
+    const controller = new AbortController();
+    const pending = executor.execute({
+      type: "call", callId: "orchard-folder", agentId: "pom", tool: "device_bash", toolCallId: "orchard-tool",
+      arguments: { command: "pwd" }, turnToken: issueTestTurn(chat),
+    }, AMS, controller.signal);
+    try {
+      await waitFor(() => ofType(thread, "device_approval_request").length === 1);
+      const request = ofType(thread, "device_approval_request")[0];
+      expect(request).toMatchObject({ chat, tool: "device_bash", arguments: { command: "pwd" } });
+      expect(ofType(main, "device_approval_request")).toEqual([]);
+      thread.socket.terminate();
+
+      const reconnected = await openPage();
+      subscribeThread(reconnected);
+      await waitFor(() => ofType(reconnected, "device_approval_request").length === 1 && remoteMessages.length === 3);
+      expect(ofType(reconnected, "device_approval_request")[0]).toEqual(request);
+      expect(remoteMessages).toEqual([upstream, upstream, upstream]);
+      reconnected.socket.send(JSON.stringify({ type: "device_approval_answer", approvalId: request.approvalId, approve: true }));
+      const result = await pending;
+      expect(result.content).toEqual([{ type: "text", text: `${folder}\n` }]);
+      await waitFor(() => ofType(reconnected, "device_approval_resolved").length === 1);
+      expect(ofType(reconnected, "device_approval_resolved")[0]).toMatchObject({ chat, outcome: "approved" });
+    } finally {
+      controller.abort();
+      await pending.catch(() => {});
+    }
   });
 
   it("sends nothing to a page that is not trusted, and its answer has no effect", async () => {

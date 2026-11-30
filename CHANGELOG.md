@@ -125,6 +125,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Show device-tool approval prompts in linked Durable threads and use each thread’s device settings (ALG-865).
+
 - Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox (ALG-838).
 
 - Desktop OAuth popups send a standard Chrome user agent to improve sign-in compatibility (ALG-852).

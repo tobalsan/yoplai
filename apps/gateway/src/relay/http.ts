@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import { resolveHomeDir } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
+import { isDurableStopCommand } from "../durable/contract.js";
 import { SidebarOrderStore } from "../durable-mode/sidebar-order-store.js";
 import { allowsCatalogWriteOrigin } from "../server/extension-catalog-policy.js";
 import { createRelayedFileOpen, createRelayedFileView, createRelayedMcpView, revokeMcpAppSession } from "../mcp-apps/views.js";
@@ -11,6 +12,7 @@ import {
   fetchRemote,
   fetchRemoteJson,
   fetchRemoteWithRedirects,
+  FIRST_RESPONSE_TIMEOUT_MS,
   isSafeRemotePath,
   LIST_TIMEOUT_MS,
   RemoteFirstResponseTimeout,
@@ -19,6 +21,7 @@ import {
   suffixAvatarUrl,
 } from "./remote.js";
 import { configurationRedirect, isResponse, relayConfiguration } from "./configuration.js";
+import { issueDeviceTurn } from "./device-turns.js";
 import type { RemoteGateway } from "./store.js";
 
 type RemoteAgent = { id: string; avatar?: string } & Record<string, unknown>;
@@ -201,7 +204,7 @@ function uploadTooLarge(): Response {
 }
 
 /** Reads the body from one stream. Returns null and cancels the stream when it passes `limit` bytes. */
-async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Buffer | null> {
+async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Buffer<ArrayBuffer> | null> {
   const chunks: Buffer[] = [];
   let size = 0;
   const reader = body?.getReader();
@@ -304,6 +307,39 @@ async function readLinkedMcpApp(gateway: RemoteGateway, path: string, uri: strin
   }
 }
 
+async function forwardMessage(
+  request: Request, stream: ReadableStream<Uint8Array>, gateway: RemoteGateway, agentId: string, path: string,
+): Promise<Response> {
+  // Message JSON contains attachment references. Use the same byte ceiling as an individual upload.
+  const tooLarge = () => Response.json({ error: "Message body exceeds the 25MB limit" }, { status: 413 });
+  if (Number(request.headers.get("content-length")) > MAX_UPLOAD_SIZE_BYTES) return tooLarge();
+  const deadline = AbortSignal.timeout(FIRST_RESPONSE_TIMEOUT_MS);
+  const signal = AbortSignal.any([request.signal, deadline]);
+  let bytes: Buffer<ArrayBuffer> | null;
+  try {
+    bytes = await readLimited(stream.pipeThrough(new TransformStream(), { signal }), MAX_UPLOAD_SIZE_BYTES);
+  } catch {
+    if (deadline.aborted) return Response.json({ error: "Timed out reading the message body." }, { status: 408 });
+    return Response.json({ error: "Could not read the message body." }, { status: 400 });
+  }
+  if (!bytes) return tooLarge();
+  let body: Record<string, unknown> | null = null;
+  try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* Let the remote handle invalid JSON. */ }
+  let forwarded: BodyInit = bytes;
+  if (typeof body?.sessionId === "string" && body.sessionId.startsWith("thread:") && !isDurableStopCommand(body.message)) {
+    try {
+      body.deviceTurnToken = issueDeviceTurn(gateway, agentId, body);
+    } catch (error) {
+      return Response.json({ error: (error as Error).message }, { status: 429 });
+    }
+    forwarded = JSON.stringify(body);
+  }
+  const headers = new Headers(request.headers);
+  headers.delete("transfer-encoding");
+  return forward(new Request(request.url, { method: request.method, headers, signal: request.signal, body: forwarded }),
+    gateway, path, false, true);
+}
+
 /** Sends `/api/agents/:id` calls for remote agents to their gateway and merges remote entries into the lists. */
 export function relayHttp(): MiddlewareHandler {
   return async (c, next) => {
@@ -334,6 +370,10 @@ export function relayHttp(): MiddlewareHandler {
         }
         const remoteSegments = [...segments];
         remoteSegments[3] = encodeURIComponent(target.agentId);
+        const remotePath = `${remoteSegments.join("/")}${url.search}`;
+        if (method === "POST" && segments.length === 5 && segments[4] === "messages" && c.req.raw.body) {
+          return forwardMessage(c.req.raw, c.req.raw.body, gateway, target.agentId, remotePath);
+        }
         if (isView || isOpen) {
           const appPath = remoteSegments.slice(0, -1).join("/");
           const dataPath = `${appPath}/data${url.search}`;
@@ -362,7 +402,7 @@ export function relayHttp(): MiddlewareHandler {
             }
           }
         }
-        const response = await forward(c.req.raw, gateway, `${remoteSegments.join("/")}${url.search}`, segments.length === 4, true);
+        const response = await forward(c.req.raw, gateway, remotePath, segments.length === 4, true);
         if (response.ok && method === "DELETE" && segments.length === 6 && segments[4] === "sessions") {
           revokeMcpAppSession({ agentId: first, sessionId: decodeURIComponent(segments[5]) });
         }

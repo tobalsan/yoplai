@@ -1585,7 +1585,9 @@ api.post("/agents/:id/messages", async (c) => {
         if (!parsed.ok) return c.json({ error: parsed.error }, 400);
         const host = await (c.env as { durableWeb: DurableWeb }).durableWeb.host(agent);
         if ("stop" in parsed) return await stopDurable(c, host, authContext?.session.userId ?? "local", undefined, threadId);
-        return c.json(await host.admitWeb(durableWebSender(authContext), { ...parsed.input, threadId }), 202);
+        const token = body.deviceTurnToken;
+        const deviceTurnToken = threadId !== undefined && typeof token === "string" && token.length <= 200 ? token : undefined;
+        return c.json(await host.admitWeb(durableWebSender(authContext), { ...parsed.input, threadId }, deviceTurnToken), 202);
       }
     }
     const normalized = await normalizeRunRequest({

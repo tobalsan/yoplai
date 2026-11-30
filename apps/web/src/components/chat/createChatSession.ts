@@ -1073,7 +1073,8 @@ export function createChatSession(input: ChatSessionInput) {
         },
       },
       selector,
-      !!durable || isRemoteAgent(agentId)
+      !!durable || isRemoteAgent(agentId),
+      durable?.startsWith("thread:") ? deviceChatName() : undefined,
     );
   });
 
