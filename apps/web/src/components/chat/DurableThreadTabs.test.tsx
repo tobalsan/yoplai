@@ -120,7 +120,7 @@ function mount(items: DurableThread[] = [first, second]) {
   const [active, select] = createSignal<string>();
   const [currentItems, setItems] = createSignal(items);
   const threads = {
-    items: currentItems, active, select, mainUnread: () => false,
+    items: currentItems, active, select, unread: (id?: string) => id === "glaze" && active() !== id,
     openTabs: () => currentItems().filter((item) => !item.closed),
     move: vi.fn(async () => {}),
     hasDraft: () => false, draftActive: () => false, openDraft: vi.fn(), closeDraft: vi.fn(),
@@ -392,14 +392,14 @@ it("shares an open tab’s end slot between unread status and its close control"
   expect(threads.close.mock.calls).toEqual([[thread]]);
 });
 
-it("marks Main unread when its reply lands while a thread is open, and clears it on return", async () => {
+it("lights a tab when its reply finishes, not when its run starts, and clears it on return", async () => {
   localStorage.clear();
   const thread = { ...first, closed: false };
-  let mainResponseAt = 100;
+  let replies = { main: 100, threads: { glaze: 0 } as Record<string, number> };
   vi.stubGlobal("fetch", vi.fn(async (path: string) => {
     if (path === "/api/agents/studio/threads") return Response.json([thread]);
     if (path === "/api/me/agent-activity") {
-      return Response.json({ agents: { studio: { running: false, lastResponseAt: mainResponseAt, mainResponseAt, excerpt: "", unread: false } } });
+      return Response.json({ agents: { studio: { running: false, lastResponseAt: 1, replies, excerpt: "", unread: false } } });
     }
     return new Response(null, { status: 500 });
   }));
@@ -409,20 +409,31 @@ it("marks Main unread when its reply lands while a thread is open, and clears it
     const threads = createDurableThreads(() => "studio", active, select);
     return <DurableThreadTabs agentId="studio" threads={threads} />;
   }, document.body);
-  try {
-    const main = () => getByRole(document.body, "tab", { name: "Main" }).closest(".durable-thread-item") as HTMLElement;
-    await vi.waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
-    // An older Main reply seen for the first time on this device is not news.
-    expect(queryByRole(main(), "img", { name: "Unread messages" })).toBeNull();
-
-    mainResponseAt = 200;
+  const dot = (name: string | RegExp) => queryByRole(
+    getByRole(document.body, "tab", { name }).closest(".durable-thread-item") as HTMLElement, "img", { name: "Unread messages" });
+  const update = async (next: typeof replies) => {
+    replies = next;
     await activity.refresh();
-    await vi.waitFor(() => expect(getByRole(main(), "img", { name: "Unread messages" })).toBeTruthy());
+  };
+  try {
+    await vi.waitFor(() => expect(localStorage.length).toBe(2));
+    // An older Main reply seen for the first time on this device is not news.
+    expect(dot("Main")).toBeNull();
 
+    await update({ main: 200, threads: { glaze: 0 } });
+    await vi.waitFor(() => expect(dot("Main")).toBeTruthy());
     select(undefined);
-    await vi.waitFor(() => expect(queryByRole(main(), "img", { name: "Unread messages" })).toBeNull());
+    await vi.waitFor(() => expect(dot("Main")).toBeNull());
+
+    // The thread's first reply is still running: no dot until it finishes.
+    await update({ main: 200, threads: { glaze: 0 } });
+    expect(dot(/Matte glaze/)).toBeNull();
+    await update({ main: 200, threads: { glaze: 300 } });
+    await vi.waitFor(() => expect(dot(/Matte glaze/)).toBeTruthy());
     select("glaze");
-    expect(queryByRole(main(), "img", { name: "Unread messages" })).toBeNull();
+    await vi.waitFor(() => expect(dot(/Matte glaze/)).toBeNull());
+    select(undefined);
+    expect(dot(/Matte glaze/)).toBeNull();
   } finally {
     activity.stop();
   }
