@@ -1,9 +1,10 @@
 import type { IncomingHttpHeaders } from "node:http";
+import { DURABLE_MAIN_SESSION_ID } from "@yoplai/shared";
 import { WebSocket } from "ws";
 import { getAgent } from "../config/index.js";
 import { addGatewaySuffix } from "./agent-id.js";
 import { getDeviceApprovals, type ApprovalEvent } from "./device-approvals.js";
-import { getDeviceTurns, localChatName } from "./device-turns.js";
+import { getDeviceTurns, issueDeviceTurn, localChatName } from "./device-turns.js";
 import { remoteWsHeaders, remoteWsUrl } from "./remote.js";
 import { getLinkedGateways, isRelayEnabled, isTrustedRequest, resolveRemoteAgent } from "./state.js";
 import type { RemoteGateway } from "./store.js";
@@ -131,13 +132,18 @@ export class RelayWsBridge {
     if (message.type === "subscribeFeed") this.replaceFeed(gateway?.name);
     if (message.type === "subscribe") {
       this.replaceSubscription(gateway?.name);
+      const { deviceChat, sessionId } = message;
+      const chat = sessionId === DURABLE_MAIN_SESSION_ID && typeof deviceChat === "string" && deviceChat.startsWith("session:thread:")
+        ? deviceChat
+        : localChatName(message);
       this.subscription = gateway
-        ? { agentId: message.agentId, chat: localChatName(message) }
+        ? { agentId: message.agentId, chat }
         : undefined;
       if (gateway) this.sendPendingApprovals();
     }
     if (!gateway) return false;
     const forwarded: PageMessage = { ...message, agentId: target.agentId };
+    if (message.type === "subscribe") delete forwarded.deviceChat;
     if (message.type === "send") {
       // The token is new for each message. A value from the page never reaches the remote gateway.
       if (this.sendLinks.size >= MAX_PENDING_PAGE_TURNS) {
@@ -146,13 +152,7 @@ export class RelayWsBridge {
       }
       let token: string;
       try {
-        token = getDeviceTurns().issue({
-          gateway: gateway.name,
-          generation: gateway.generation,
-          agentId: target.agentId,
-          chat: localChatName(message),
-          page: this.page,
-        });
+        token = issueDeviceTurn(gateway, target.agentId, message, this.page);
       } catch (error) {
         this.page.send(JSON.stringify({ type: "error", message: (error as Error).message }));
         return true;

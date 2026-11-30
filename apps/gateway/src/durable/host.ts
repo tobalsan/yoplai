@@ -439,14 +439,12 @@ export class DurableHost {
       const wait = await this.attachSubmission(conversation, submission, sender.id, !duplicate, onEvent);
       return await wait();
     } finally {
-      if (!duplicate && deviceTurnToken && this.deviceTurnTokens.get(conversation.id) === deviceTurnToken) {
-        this.deviceTurnTokens.delete(conversation.id);
-      }
+      this.clearDeviceTurnToken(conversation.id, duplicate, deviceTurnToken);
     }
   }
 
-  async admitWeb(sender: WebSender, input: DurableWebInput & { threadId?: string }) {
-    const { submission } = await this.acceptWebInput(sender, input);
+  async admitWeb(sender: WebSender, input: DurableWebInput & { threadId?: string }, deviceTurnToken?: string) {
+    const { submission } = await this.acceptWebInput(sender, input, deviceTurnToken);
     return { status: "accepted" as const, submissionId: submission.id };
   }
 
@@ -469,14 +467,19 @@ export class DurableHost {
     return { status: "admitted", duplicate };
   }
 
-  private async acceptWebInput(sender: WebSender, input: DurableWebInput & { threadId?: string }) {
-    const { conversation, submission, duplicate } = await this.admitWebInput(sender, input);
+  private async acceptWebInput(sender: WebSender, input: DurableWebInput & { threadId?: string }, deviceTurnToken?: string) {
+    const { conversation, submission, duplicate } = await this.admitWebInput(sender, input, deviceTurnToken);
     void this.attachSubmission(conversation, submission, sender.id, !duplicate)
       .then((wait) => wait())
+      .finally(() => this.clearDeviceTurnToken(conversation.id, duplicate, deviceTurnToken))
       .catch((error: unknown) => {
         logError("Could not complete Durable web submission", error, { agentId: this.agent.id, submissionId: submission.id });
       });
     return { submission, duplicate };
+  }
+
+  private clearDeviceTurnToken(id: ConversationId, duplicate: boolean, token?: string) {
+    if (!duplicate && token && this.deviceTurnTokens.get(id) === token) this.deviceTurnTokens.delete(id);
   }
 
   private async admitWebInput(
@@ -1393,7 +1396,7 @@ export class DurableHost {
       const { submissionId, duplicate } = admission;
       const submission = await this.harness.submission(submissionId, context);
       if (!submission) throw new Error("Could not find the admitted Durable input.");
-      if (!duplicate && source.surface === "web" && source.deviceTurnToken && this.mainIds.has(id)) {
+      if (!duplicate && source.surface === "web" && source.deviceTurnToken && (this.mainIds.has(id) || this.threadIds.has(id))) {
         this.deviceTurnTokens.set(id, source.deviceTurnToken);
       }
       return { submission, duplicate, hold };

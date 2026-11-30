@@ -49,10 +49,11 @@ export function subscribeToSession(
   sessionKey: string,
   callbacks: SubscriptionCallbacks,
   sessionId?: string,
-  reconnect = false
+  reconnect = false,
+  deviceChat?: string,
 ): RealtimeSubscription {
   return subscribeToRealtime({
-    interests: [{ type: "session", agentId, sessionKey, sessionId }],
+    interests: [{ type: "session", agentId, sessionKey, sessionId, deviceChat }],
     reconnect,
     onOpen: () => {
       callbacks.onConnected?.();

@@ -2,7 +2,7 @@ import type { SubagentRunStatus, WebCompletion, WsFeedMessage } from "@yoplai/sh
 import { getWsUrl, type WsStreamEvent } from "./ws";
 
 export type RealtimeInterest =
-  | { type: "session"; agentId: string; sessionKey: string; sessionId?: string }
+  | { type: "session"; agentId: string; sessionKey: string; sessionId?: string; deviceChat?: string }
   | { type: "feed"; agentId: string; limit: number }
   | { type: "status" }
   | { type: "project"; projectId?: string }
@@ -126,6 +126,7 @@ export function subscribeToRealtime({
             agentId: interest.agentId,
             sessionKey: interest.sessionKey,
             ...(interest.sessionId ? { sessionId: interest.sessionId } : {}),
+            ...(interest.deviceChat ? { deviceChat: interest.deviceChat } : {}),
           })
         );
       } else if (interest.type === "feed") {

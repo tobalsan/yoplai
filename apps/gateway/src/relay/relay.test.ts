@@ -690,6 +690,53 @@ describe("desktop relay: chat relay", () => {
     }
   }
 
+  it("forwards a gateway-issued token for a thread message and preserves other message bodies", async () => {
+    await withFakeGateway("thread-peer", undefined, async (fake) => {
+      const { getDeviceTurns } = await import("./device-turns.js");
+      const url = `${localBase}/api/agents/pom%40thread-peer/messages`;
+      const send = async (body: string) => {
+        const response = await fetch(url, {
+          method: "POST", headers: { "content-type": "application/json" }, body,
+        });
+        expect(response.status).toBe(200);
+      };
+      await send(JSON.stringify({ sessionId: "thread:x", message: "Check the orchard", deviceTurnToken: "page-supplied" }));
+      const forwarded = fake.requests[0];
+      expect(forwarded?.url).toBe("/api/agents/pom/messages");
+      const body = JSON.parse(forwarded.body);
+      expect(body).toMatchObject({ sessionId: "thread:x", message: "Check the orchard", deviceTurnToken: expect.any(String) });
+      expect(body.deviceTurnToken).not.toBe("page-supplied");
+      expect(getDeviceTurns().find(body.deviceTurnToken)).toMatchObject({
+        gateway: "thread-peer", agentId: "pom", chat: "session:thread:x", page: undefined,
+      });
+
+      for (const raw of ['{ "message": "Check Main" }', '{ "sessionId": "thread:x", "message": "/stop" }']) {
+        await send(raw);
+        expect(fake.requests.at(-1)?.body).toBe(raw);
+      }
+    });
+  });
+
+  it("refuses an oversized linked message before forwarding any request", async () => {
+    await withFakeGateway("thread-peer", undefined, async (fake) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const encoder = new TextEncoder();
+          controller.enqueue(encoder.encode('{"sessionId":"thread:x","message":"'));
+          const chunk = new Uint8Array(1024 * 1024).fill(97);
+          for (let i = 0; i < 26; i++) controller.enqueue(chunk);
+          controller.enqueue(encoder.encode('"}'));
+          controller.close();
+        },
+      });
+      const response = await fetch(`${localBase}/api/agents/pom%40thread-peer/messages`, {
+        method: "POST", headers: { "content-type": "application/json" }, body, duplex: "half",
+      } as RequestInit);
+      expect(response.status).toBe(413);
+      expect(fake.requests).toEqual([]);
+    });
+  });
+
   const fileViewPath = "/api/agents/pom%40file/sessions/chat-one/mcp-apps/call-one/view";
   const fileDataPath = "/api/agents/pom/sessions/chat-one/mcp-apps/call-one/data";
   const fileResult = {
