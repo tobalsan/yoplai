@@ -781,6 +781,7 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
   const finish = latch();
   const gateway = await startDurableTestGateway({
     multiUser: true, extraYaml: "toolDeferral: { enabled: false }",
+    additionalAgents: [{ id: "grove", model: { provider: "faux", model: "fixture" } }],
     startChannels(context) { ctx = context; },
     async fixtureExtensions() {
       const { deviceToolsExtension } = await import("../relay/device-extension.js");
@@ -856,7 +857,9 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
     expect(await get("alice", message + runQuery)).toMatchObject({
       text: "Private tick digest answer.", toolCalls: [{ id: "count-crates", result: { text: expect.stringContaining("orchard-child-output") } }],
     });
+    expect(await get("alice", feed.replace("/pilot/", "/grove/"))).toMatchObject({ items: [] });
     for (const path of [feed, message]) {
+      expect((await gateway.request("alice", path.replace("/pilot/", "/grove/") + runQuery)).status).toBe(404);
       expect((await gateway.request("bob", path + runQuery)).status).toBe(404);
       expect((await gateway.request("alice", path + "?run=unknown")).status).toBe(404);
     }
