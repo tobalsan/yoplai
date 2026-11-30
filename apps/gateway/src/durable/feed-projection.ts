@@ -6,7 +6,7 @@ import {
 import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
-import { ChildDigestEntry, FailureNoteEntry, InputEntry, RoomInput, type ReviewDecision } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, type ReviewDecision } from "./state.js";
 
 type AssistantBlock =
   | { type: "text"; text: string }
@@ -49,7 +49,8 @@ function failureRecord(id: EntryRecord["id"], timestamp: number, kind: RunFailur
 
 export function feedBoundary(entry: EntryRecord) {
   // Only boundaries that close the adjacent answer can end a window scan.
-  return InputEntry.is(entry) || RoomInput.is(entry) || ChildDigestEntry.is(entry) || (FailureNoteEntry.is(entry) && !!entry.model?.length);
+  return InputEntry.is(entry) || RoomInput.is(entry) || ChildDigestEntry.is(entry) || ChildInputEntry.is(entry)
+    || (FailureNoteEntry.is(entry) && !!entry.model?.length);
 }
 
 export function activeDurableContextUsage(entries: readonly EntryRecord[]): { inputTokens: number; model?: string } {
@@ -214,7 +215,7 @@ export function projectRecords(
     pending = undefined;
   };
   for (const entry of entries) {
-    if (InputEntry.is(entry) || ChildDigestEntry.is(entry)) {
+    if (InputEntry.is(entry) || ChildDigestEntry.is(entry) || ChildInputEntry.is(entry)) {
       flush();
       anchor = undefined;
       const { data } = entry;

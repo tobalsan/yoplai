@@ -63,6 +63,52 @@ function toolValue(gateway: Gateway, callId: string): unknown {
   return JSON.parse(block.text);
 }
 
+it("lets the agent resolve and drop topics by id through the memory tool", async () => {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({ keeper: { turns: 1, onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}')
+    .mockResolvedValueOnce('{"topics":[{"kind":"open","title":"Orchard report","note":"Awaiting the count."}]}');
+  const memory = async () => (await gateway.request("local", "/api/agents/pilot/memory")).json();
+  const post = (url: string, body: object) => gateway.request("local", url, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  try {
+    gateway.script("I'll wait for the count.");
+    expect((await gateway.send("local", "Wait for the orchard count.", { clientSendId: "orchard" })).status).toBe(202);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
+    const threads = "/api/agents/pilot/threads";
+    const thread = await (await post(threads, { title: "Delivery notes" })).json();
+    expect((await post(`${threads}/${thread.id}/close`, { generation: thread.generation })).status).toBe(200);
+
+    gateway.script({ tool: "topics_update", id: "resolve", args: { id: "t_1", action: "resolve", note: "x".repeat(650) } }, "Resolved.");
+    expect((await gateway.send("local", "Resolve the orchard loop.", { clientSendId: "resolve" })).status).toBe(202);
+    expect(toolValue(gateway, "resolve")).toMatchObject({ id: "t_1", action: "resolve" });
+    expect(await memory()).toMatchObject({ topics: [
+      { id: "t_1", kind: "decision", note: "x".repeat(600) }, { id: "th_" + thread.id, kind: "digest" },
+    ] });
+
+    gateway.script(
+      { tool: "topics_update", id: "again", args: { id: "t_1", action: "resolve" } },
+      { tool: "topics_update", id: "missing", args: { id: "unknown-loop", action: "drop" } },
+      { tool: "topics_update", id: "drop-loop", args: { id: "t_1", action: "drop" } },
+      { tool: "topics_update", id: "drop-thread", args: { id: "th_" + thread.id, action: "drop" } },
+      "Dropped both.",
+    );
+    expect((await gateway.send("local", "Remove the obsolete entries.", { clientSendId: "drop" })).status).toBe(202);
+    for (const [id, error] of [["again", /not open/], ["missing", /unknown-loop/]] as const) {
+      const result = gateway.requests.at(-1)?.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
+      expect(result).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringMatching(error) }] });
+    }
+    expect(toolValue(gateway, "drop-loop")).toEqual({ id: "t_1", action: "drop" });
+    expect(toolValue(gateway, "drop-thread")).toEqual({ id: "th_" + thread.id, action: "drop" });
+    expect(await memory()).toMatchObject({ topics: [] });
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
 it("remembers public messages on the first keeper tick and returns topics to the model", async () => {
   const gateway = await startDurableTestGateway({ keeper: { idleMs: 60_000, turns: 2 } });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
@@ -399,6 +445,48 @@ it("replaces the agent plan during a pending keeper tick and keeps the keeper's 
       plan: { goals: ["Ship apples"], nextSteps: ["Book a truck"], updatedAt: expect.any(Number) },
       drift: [{ note: "The packing work switched to shipping.", at: expect.any(Number), refs: [] }],
     });
+  } finally {
+    release?.('{"topics":[]}');
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it("keeps agent drops and resolutions when a pending keeper reply edits the same topics", async () => {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({ keeper: { turns: 1, onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  let release!: (text: string) => void;
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}')
+    .mockResolvedValueOnce(JSON.stringify({ topics: [
+      { kind: "open", title: "Old order", note: "Waiting for a cancellation." },
+      { kind: "open", title: "Delivery gate", note: "A gate needs choosing." },
+    ] }))
+    .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  const send = (text: string, id: string) => gateway.send("local", text, { clientSendId: id });
+  try {
+    gateway.script("Both items are pending.", "I checked the inventory.",
+      { tool: "topics_update", id: "drop-order", args: { id: "t_1", action: "drop" } },
+      { tool: "topics_update", id: "resolve-gate", args: { id: "t_2", action: "resolve", note: "Use the south gate." } },
+      "Updated both items.",
+    );
+    expect((await send("Track the order and gate.", "track")).status).toBe(202);
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    expect((await send("Check the inventory.", "check")).status).toBe(202);
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
+    expect((await send("Drop the order and choose the south gate.", "edit")).status).toBe(202);
+    expect(toolValue(gateway, "drop-order")).toEqual({ id: "t_1", action: "drop" });
+    expect(toolValue(gateway, "resolve-gate")).toEqual({ id: "t_2", action: "resolve" });
+    release(JSON.stringify({ topics: [
+      { id: "t_1", kind: "open", note: "Keep tracking the order." },
+      { id: "t_2", kind: "open", note: "Keep looking for a gate." },
+      { kind: "open", title: "Crate count", note: "Waiting for a count." },
+    ] }));
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"], ["committed"]]));
+    expect(await (await gateway.request("local", "/api/agents/pilot/memory")).json()).toMatchObject({ topics: [
+      { id: "t_1", kind: "open", title: "Crate count" },
+      { id: "t_2", kind: "decision", title: "Delivery gate", note: "Use the south gate." },
+    ] });
   } finally {
     release?.('{"topics":[]}');
     await gateway.close();

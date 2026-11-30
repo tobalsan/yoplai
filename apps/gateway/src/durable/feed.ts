@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
+import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
 import type { AgentConfig, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
 import { activeDurableContextUsage, feedBoundary, feedDetail, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
@@ -20,12 +20,13 @@ function activityExcerpt(text: string) {
     .replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
-type MemoryTranscript = {
-  messages: { id: string; role: "user" | "assistant"; text: string }[];
-  toolResults: { name: string; text: string }[];
+type MemorySourceLabel = { source: ConversationId; sourceName: string };
+export type MemoryTranscript = {
+  messages: ({ id: string; role: "user" | "assistant"; text: string } & Partial<MemorySourceLabel>)[];
+  toolResults: ({ name: string; text: string } & Partial<MemorySourceLabel>)[];
 };
 
-const transcriptBytes = (transcript: MemoryTranscript) => Buffer.byteLength(JSON.stringify(transcript));
+export const transcriptBytes = (transcript: MemoryTranscript) => Buffer.byteLength(JSON.stringify(transcript));
 
 export function entryId(id: string): EntryId | undefined {
   if (!/^m_(?:0|[1-9]\d*)$/.test(id)) return;
@@ -136,9 +137,9 @@ export class DurableFeed {
     if (entries.length) yield entries;
   }
 
-  private memoryTranscript(records: ReturnType<typeof projectRecords>, maxBytes: number): MemoryTranscript {
+  private memoryTranscript(records: ReturnType<typeof projectRecords>, maxBytes: number, label?: MemorySourceLabel): MemoryTranscript {
     const messages = feedItems(records).flatMap((item) => item.role === "user" || item.role === "assistant"
-      ? [{ id: item.id, role: item.role, text: item.text.slice(0, 4_000) }]
+      ? [{ id: item.id, role: item.role, text: item.text.slice(0, 4_000), ...label }]
       : []);
     const turn: MemoryTranscript = { messages, toolResults: [] };
     // Preserve the grouped messages even when a single turn is large. Tool
@@ -154,7 +155,7 @@ export class DurableFeed {
     let remaining = maxBytes - transcriptBytes(turn);
     for (const record of records) {
       if (record.kind !== "result") continue;
-      const result = { name: record.message.toolName, text: publicText(record.message.content).slice(0, 1_000) };
+      const result = { name: record.message.toolName, text: publicText(record.message.content).slice(0, 1_000), ...label };
       const bytes = Buffer.byteLength(JSON.stringify(result)) + 1;
       if (bytes > remaining) break;
       turn.toolResults.push(result);
@@ -163,13 +164,14 @@ export class DurableFeed {
     return turn;
   }
 
-  async *memoryBatches(conversation: Conversation, min: EntryId | undefined, max: EntryId, maxBytes: number) {
+  async *memoryBatches(conversation: Conversation, min: EntryId | undefined, max: EntryId, maxBytes: number, label?: MemorySourceLabel) {
     const { project } = await this.projectionRules(conversation);
     let batch: MemoryTranscript = { messages: [], toolResults: [] };
     let through: EntryId | undefined;
     for await (const entries of this.memoryTurns(conversation, min, max)) {
-      // Leave room for a second group when this turn has only one public message.
-      const turn = this.memoryTranscript(project(entries), Math.floor(maxBytes / 2));
+      // Keep Main's room for a second group. A settled source can use the full
+      // budget to retain its grouped messages and their labels.
+      const turn = this.memoryTranscript(project(entries), label ? maxBytes : Math.floor(maxBytes / 2), label);
       const combined = {
         messages: [...batch.messages, ...turn.messages],
         toolResults: [...batch.toolResults, ...turn.toolResults],

@@ -667,6 +667,50 @@ it("repairs a webhook digest on delivery replay when the child already settled",
   }
 });
 
+it.each([true, false])("resumes a first webhook keeper pass exactly once (digest interrupted: %s)", async (interruptDigest) => {
+  const settled = latch();
+  let interrupt = interruptDigest;
+  const onBatch = vi.fn();
+  const idleMs = 350;
+  const gateway = await webhookGateway({
+    keeper: { idleMs, onBatch },
+    afterChildSettlement() {
+      settled.release();
+      if (!interrupt) return;
+      interrupt = false;
+      throw new Error("Fixture stopped before webhook digest");
+    },
+  });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(
+    '{"topics":[{"kind":"open","title":"Orchard follow-up","note":"Check the label."}]}',
+  );
+  const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items;
+  try {
+    gateway.script("One label needs checking.");
+    const headers = { "webhook-id": "first-delivery" };
+    expect((await gateway.hook("dispatch", headers, "Inventory report received.")).status).toBe(200);
+    await settled.promise;
+    if (interruptDigest) expect(await read()).toEqual([]);
+    else await vi.waitFor(async () => expect(await read()).toHaveLength(1));
+    expect(complete).not.toHaveBeenCalled();
+    await gateway.restart();
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    await vi.waitFor(async () => expect(await read()).toMatchObject([{ text: "dispatch completed: One label needs checking." }]));
+    expect((await gateway.hook("dispatch", headers, "Inventory report received.")).status).toBe(200);
+    await gateway.restart();
+    await new Promise((resolve) => setTimeout(resolve, idleMs + 80));
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(gateway.callCount()).toBe(1);
+    expect(await (await gateway.request("local", "/api/agents/pilot/memory")).json()).toMatchObject({
+      topics: [{ id: "t_1", title: "Orchard follow-up" }],
+    });
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
 it("fits the handoff to a small model while preserving the latest Main request", async () => {
   let ctx!: ExtensionContext;
   const gateway = await startDurableTestGateway({
@@ -693,30 +737,240 @@ it("fits the handoff to a small model while preserving the latest Main request",
   }
 });
 
-it("keeps the keeper's turn count and watermark on Main when a tick settles", async () => {
+it("drops a loop from a settled job without another Main turn", async () => {
   let ctx!: ExtensionContext;
+  const onBatch = vi.fn();
   const gateway = await startDurableTestGateway({
-    keeper: { idleMs: 60_000, turns: 2 },
+    keeper: { idleMs: 60_000, turns: 1, onBatch },
     startChannels(context) { ctx = context; },
   });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
-  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockResolvedValueOnce('{"topics":[{"kind":"open","title":"Pear count","note":"Inventory is pending."}]}')
+    .mockResolvedValueOnce('{"topics":[{"id":"t_1","note":"Inventory completed.","dropped":true}]}');
   try {
-    gateway.script("Main opened the pear records.", "Three crates.", "Main marked the transfer.");
-    expect((await gateway.send("local", "Open the pear records.", { clientSendId: "keeper-first" })).status).toBe(202);
-    await ctx.runJobTick!(tick);
-    expect((await gateway.send("local", "Mark the transfer.", { clientSendId: "keeper-second" })).status).toBe(202);
-    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
-    const batch = JSON.parse(complete.mock.calls[0]![0].prompt);
-    expect(batch.messages.map(({ text }: { text: string }) => text)).toEqual([
-      "Open the pear records.",
-      "Main opened the pear records.",
-      "Orchard inventory completed: Three crates.",
-      "Mark the transfer.",
-      "Main marked the transfer.",
+    gateway.script("Main opened the pear records.", "Three crates accounted for.");
+    expect((await gateway.send("local", "Open the pear records.", { clientSendId: "keeper-main" })).status).toBe(202);
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    expect(await ctx.runJobTick!(tick)).toMatchObject({ status: "done" });
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"]]));
+    expect(complete).toHaveBeenCalledTimes(2);
+    const batch = JSON.parse(complete.mock.calls[1]![0].prompt);
+    expect(batch.messages).toMatchObject([
+      { role: "user", text: "Count the pear crates.", source: expect.any(Number), sourceName: "Orchard inventory" },
+      { role: "assistant", text: "Three crates accounted for.", source: expect.any(Number), sourceName: "Orchard inventory" },
     ]);
+    expect(batch.messages[0].source).toBe(batch.messages[1].source);
+    const memory = await gateway.request("local", "/api/agents/pilot/memory");
+    expect(await memory.json()).toMatchObject({ topics: [] });
   } finally {
     complete.mockRestore();
     await gateway.close();
   }
 });
+
+it("packs Main with two deliveries of the same webhook and keeps only readable refs", async () => {
+  const onBatch = vi.fn();
+  const gateway = await webhookGateway({
+    keeper: { idleMs: 60_000, turns: 3, onBatch },
+    extraYaml: 'toolDeferral: { enabled: false }\nwebhooks:\n  dispatch:\n    prompt: "Body=$WEBHOOK_PAYLOAD"',
+    async fixtureExtensions() { return [(await import("../session-history/index.js")).sessionHistoryExtension]; },
+    fixture: { extension: defineExtension({
+      name: "orchard-fixture",
+      tools: [defineTool({
+        name: "read_count", description: "Read the recorded count status.", parameters: { type: "object" },
+        async execute(args) {
+          return { output: [{ type: "text", text: z.object({ status: z.string() }).parse(args).status }] };
+        },
+      })],
+    }) },
+  });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
+  const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items;
+  const send = async (id: string, text: string) => {
+    expect((await gateway.send("local", text, { clientSendId: id })).status).toBe(202);
+    return (await read()).find((item) => item.text === text)!.id;
+  };
+  try {
+    gateway.script("We'll pick a gate.", "We'll check the shelf count.", "The seeds are ready for later.", "The loading route is clear.",
+      { tool: "read_count", id: "lookup-a", args: { status: "North count: Done." } }, "North checked.",
+      { tool: "read_count", id: "lookup-b", args: { status: "South count: pending." } }, "South checked.",
+    );
+    const gate = await send("gate", "Choose a gate for deliveries.");
+    const count = await send("count", "Track the shelf count.");
+    complete.mockResolvedValueOnce(JSON.stringify({ topics: [
+      { kind: "open", title: "Delivery gate", note: "Waiting for a route.", refs: [gate] },
+      { kind: "open", title: "Shelf count", note: "North is pending.", refs: [count] },
+    ] }));
+    await send("seeds", "Set the seeds aside.");
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    const route = await send("route", "The south gate is clear for loading.");
+    complete.mockImplementationOnce(async ({ prompt }) => {
+      const { messages }: { messages: { id: string; source?: number }[] } = JSON.parse(prompt);
+      const refs = [...messages.filter(({ source }) => source !== undefined).map(({ id }) => id), count, route];
+      return JSON.stringify({ topics: [
+        { id: "t_1", resolved: true, note: "Use the south gate.", refs },
+        { id: "t_2", dropped: true, note: "North marked Done." },
+        { kind: "open", title: "South count", note: "Waiting for the south count.", refs },
+      ], drift: [{ note: "Changed loading route.", refs }] });
+    });
+
+    for (const [id, text, answer] of [["north", "North marked Done.", "North checked."], ["south", "South is pending.", "South checked."]] as const) {
+      expect((await gateway.hook("dispatch", { "webhook-id": id }, text)).status).toBe(200);
+      await vi.waitFor(async () => expect(await read()).toContainEqual(expect.objectContaining({ text: "dispatch completed: " + answer })));
+    }
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"]]));
+    const batch = JSON.parse(complete.mock.calls[1]![0].prompt);
+    expect(batch.messages).toMatchObject([
+      { id: route, text: "The south gate is clear for loading." }, { text: "The loading route is clear." },
+      { text: "Body=North marked Done.", sourceName: "dispatch" }, { text: "North checked.", sourceName: "dispatch" },
+      { text: "Body=South is pending.", sourceName: "dispatch" }, { text: "South checked.", sourceName: "dispatch" },
+    ]);
+    const north = batch.messages[2].source;
+    const south = batch.messages[4].source;
+    expect(north).not.toBe(south);
+    expect(batch.toolResults).toEqual([
+      { name: "read_count", text: "North count: Done.", source: north, sourceName: "dispatch" },
+      { name: "read_count", text: "South count: pending.", source: south, sourceName: "dispatch" },
+    ]);
+
+    gateway.script({ tool: "topics_get", id: "topics" }, { tool: "plan_get", id: "plan" },
+      { tool: "session_history", id: "reference", args: { action: "read", around: route } }, "Read stored memory.");
+    await send("read", "Read the stored memory.");
+    const readTool = (id: string) => {
+      const message = gateway.requests.at(-1)?.messages.find((item) => item.role === "toolResult" && item.toolCallId === id);
+      const output = message?.role === "toolResult" ? message.content[0] : undefined;
+      if (output?.type !== "text") throw new Error(`Missing result for ${id}`);
+      return output.text;
+    };
+    expect(JSON.parse(readTool("topics"))).toMatchObject({ topics: [
+      { kind: "open", title: "South count", refs: [route] },
+      { kind: "decision", title: "Delivery gate", refs: [gate, route] },
+    ] });
+    expect(JSON.parse(readTool("plan")).drift).toMatchObject([{ note: "Changed loading route.", refs: [route] }]);
+    expect(readTool("reference")).toContain(`[${route}]`);
+    expect(readTool("reference")).toContain("The south gate is clear for loading.");
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it("handles two groups of five small webhook settlements in two completions", async () => {
+  const onBatch = vi.fn();
+  const gateway = await webhookGateway({ keeper: { onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
+  const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items;
+  try {
+    const batches = [
+      ["North", "South", "East", "West", "Center"],
+      ["Pears", "Plums", "Apples", "Peaches", "Cherries"],
+    ];
+    gateway.script(...batches.flat().map((label) => `${label} checked.`));
+    for (const [index, labels] of batches.entries()) {
+      for (const label of labels) {
+        expect((await gateway.hook("dispatch", { "webhook-id": label }, `${label} check`)).status).toBe(200);
+        await vi.waitFor(async () => expect(await read()).toContainEqual(expect.objectContaining({ text: `dispatch completed: ${label} checked.` })));
+      }
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(index + 1));
+      const { messages }: { messages: { role: string; text: string; source: number }[] } = JSON.parse(complete.mock.calls[index]![0].prompt);
+      expect(messages.filter(({ role }) => role === "assistant").map(({ text }) => text)).toEqual(labels.map((label) => `${label} checked.`));
+      expect(new Set(messages.map(({ source }) => source)).size).toBe(5);
+    }
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(onBatch.mock.calls).toEqual([["committed"], ["committed"]]);
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it("skips a short child and processes a failed child's synthetic tool result without replaying the failure note", async () => {
+  let ctx!: ExtensionContext;
+  const onBatch = vi.fn();
+  const idleMs = 170;
+  const afterChildSettlement = vi.fn();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "retryMaxAttempts: 1", keeper: { turns: 3, idleMs, onBatch }, afterChildSettlement,
+    startChannels(context) { ctx = context; },
+  });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(
+    '{"topics":[{"kind":"decision","title":"North slot","note":"Use the north slot."}]}',
+  );
+  const { DurableFeed } = await import("../durable/feed.js");
+  const realBatches = DurableFeed.prototype.memoryBatches;
+  // A real projected result normally comes with both input and assistant rows.
+  const batches = vi.spyOn(DurableFeed.prototype, "memoryBatches").mockImplementation(async function* (
+    this: InstanceType<typeof DurableFeed>, conversation, min, max, budget, label,
+  ) {
+    if (label?.sourceName === "Interrupted inventory") {
+      yield {
+        messages: [{ id: "m_900001", role: "user", text: "Choose a slot.", ...label }],
+        toolResults: [{ name: "choose_slot", text: "North slot reserved.", ...label }],
+        through: max,
+      };
+      return;
+    }
+    yield* realBatches.call(this, conversation, min, max, budget, label);
+  });
+  try {
+    gateway.script({ errorMessage: "First fixture failure" }, { errorMessage: "Second fixture failure" }, "Three crates checked.");
+    await expect(ctx.runJobTick!({ ...tick, jobId: "short", jobName: "Short inventory", prompt: "Missing counts." })).rejects.toThrow();
+    const failed = { ...tick, jobId: "interrupted", jobName: "Interrupted inventory" };
+    await expect(ctx.runJobTick!(failed)).rejects.toThrow();
+    expect(await ctx.runJobTick!(tick)).toMatchObject({ status: "done" });
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    const batch = JSON.parse(complete.mock.calls[0]![0].prompt);
+    expect(batch.messages).toMatchObject([
+      { text: "Choose a slot.", sourceName: "Interrupted inventory" },
+      { text: "Count the pear crates.", sourceName: "Orchard inventory" },
+      { text: "Three crates checked.", sourceName: "Orchard inventory" },
+    ]);
+    expect(batch.toolResults).toMatchObject([
+      { name: "choose_slot", text: "North slot reserved.", source: batch.messages[0].source, sourceName: "Interrupted inventory" },
+    ]);
+    expect(await (await gateway.request("local", "/api/agents/pilot/memory")).json()).toMatchObject({
+      topics: [{ kind: "decision", title: "North slot" }],
+    });
+    await expect(ctx.runJobTick!(failed)).rejects.toThrow();
+    expect(afterChildSettlement).toHaveBeenCalledTimes(4);
+    await new Promise((resolve) => setTimeout(resolve, idleMs + 70));
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(gateway.callCount()).toBe(3);
+  } finally {
+    await gateway.close();
+    batches.mockRestore();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it.each([
+  { label: "usual", jobName: "Orchard inventory", sourceName: "Orchard inventory" },
+  { label: "multibyte", jobName: "Orchard " + "🧺".repeat(80), sourceName: expect.stringMatching(/^Orchard 🧺+$/u) },
+])("keeps a settled job's two messages with a small maintenance context and a $label label", async ({ jobName, sourceName }) => {
+  let ctx!: ExtensionContext;
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({
+    fauxLimits: { contextWindow: 2_500, maxTokens: 300 },
+    keeper: { turns: 1, onBatch },
+    startChannels(context) { ctx = context; },
+  });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
+  try {
+    gateway.script("Three pear crates.");
+    expect(await ctx.runJobTick!({ ...tick, jobName })).toMatchObject({ status: "done" });
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    const { messages } = JSON.parse(complete.mock.calls[0]![0].prompt);
+    expect(messages).toMatchObject([
+      { role: "user", text: "Count the pear crates.", sourceName },
+      { role: "assistant", text: "Three pear crates.", sourceName },
+    ]);
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);

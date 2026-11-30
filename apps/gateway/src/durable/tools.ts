@@ -63,7 +63,7 @@ export function createDurableTools(
   async function describe(id: ConversationId) {
     const { agent, config, principal, legacyHistoryEnabled, roomProject } = await authority(id);
     const descriptors = await getExtensionAgentTools(agent, config, runtime, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) });
-    const names = new Set(["read", "write", "edit", "bash", "tool_search", "codemode", "topics_get", "plan_get", "plan_update", TURN_PLAN]);
+    const names = new Set(["read", "write", "edit", "bash", "tool_search", "codemode", "topics_get", "topics_update", "plan_get", "plan_update", TURN_PLAN]);
     const all: Array<Omit<ExtensionAgentTool, "execute"> & { extensionId: string; extensionDescription?: string; kind: "extension" | "core" | "room" }> = [
       ...(roomProject ? roomFileTools : []).map((tool) => ({ ...tool, kind: "room" as const, extensionId: "roomFiles" })),
       ...descriptors.filter(({ extensionId }) =>

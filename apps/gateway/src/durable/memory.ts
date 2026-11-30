@@ -1,4 +1,4 @@
-import { defineDocFamily, type EntryId } from "@earendil-works/pi-durable";
+import { defineDocFamily, type ConversationId, type EntryId } from "@earendil-works/pi-durable";
 import { z } from "zod";
 import { oneLine } from "../history/condense.js";
 
@@ -14,7 +14,14 @@ const topicKind = z.enum(["open", "decision", "digest"]);
 type Topic = { id: string; kind: z.infer<typeof topicKind>; title: string; note: string; refs: string[] };
 type Drift = { note: string; at: number; refs: string[] };
 type Plan = { goals: string[]; nextSteps: string[]; updatedAt: number | null };
-type Memory = { topics: Topic[]; drift: Drift[]; plan: Plan; through: EntryId | null };
+type MemorySource = { through: EntryId | null; last: EntryId; name: string; qualifiedThrough?: EntryId };
+type Memory = { topics: Topic[]; drift: Drift[]; plan: Plan; through: EntryId | null; sources?: Record<number, MemorySource> };
+const topicRank = { open: 0, decision: 1, digest: 2 };
+
+function keepTopics(topics: Topic[], changed: ReadonlySet<string> = new Set()): Topic[] {
+  return topics.sort((a, b) => topicRank[a.kind] - topicRank[b.kind]
+    || Number(changed.has(b.id)) - Number(changed.has(a.id))).slice(0, MAX_TOPICS);
+}
 
 export function emptyMemory(): Memory {
   return { topics: [], drift: [], plan: { goals: [], nextSteps: [], updatedAt: null }, through: null };
@@ -29,6 +36,15 @@ export const MemoryDoc = defineDocFamily<Memory, null>({
   migrate(_doc, version) { throw new Error("Unsupported memory document version: " + version); },
   checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 });
+
+export function recordMemorySource(doc: Memory, id: ConversationId, last: EntryId, name: string, forkedAt: EntryId | null = null) {
+  const previous = doc.sources?.[id];
+  const registered = previous?.last ?? forkedAt;
+  if (registered !== null && last <= registered) return false;
+  doc.sources ??= {};
+  doc.sources[id] = { through: forkedAt, ...previous, last, name };
+  return true;
+}
 
 const planItems = z.array(z.string().trim().min(1).max(MAX_PLAN_ITEM_CHARS)).max(MAX_PLAN_ITEMS);
 const planInput = z.object({ goals: planItems, nextSteps: planItems }).strict();
@@ -46,32 +62,76 @@ export function applyPlan(doc: Readonly<Memory>, input: unknown, at: number): Me
   return { ...doc, plan: { ...planInput.parse(input), updatedAt: at } };
 }
 
+const topicEdit = z.object({ id: z.string().min(1), action: z.enum(["resolve", "drop"]), note: z.string().optional() }).strict();
+export const topicEditParameters = {
+  type: "object",
+  properties: { id: { type: "string", minLength: 1 }, action: { type: "string", enum: ["resolve", "drop"] }, note: { type: "string" } },
+  required: ["id", "action"],
+  additionalProperties: false,
+} as const;
+
+export function editTopic(doc: Memory, input: unknown) {
+  const { id, action, note } = topicEdit.parse(input);
+  const topic = doc.topics.find((item) => item.id === id);
+  if (!topic) throw new Error(`Unknown memory topic: ${id}`);
+  if (action === "drop") {
+    doc.topics = doc.topics.filter((item) => item.id !== id);
+  } else {
+    if (topic.kind !== "open") throw new Error(`Memory topic ${id} is not open.`);
+    topic.kind = "decision";
+    if (note !== undefined) topic.note = note.slice(0, MAX_NOTE_CHARS);
+    doc.topics = keepTopics([...doc.topics], new Set([id]));
+  }
+  return { id, action };
+}
+
 const note = z.string().transform(oneLine).pipe(z.string().min(1));
 const change = z.object({ note, refs: z.array(z.string()).default([]) });
 const keeperResult = z.object({
   topics: z.array(z.union([
-    change.extend({ id: z.string().min(1), kind: topicKind.optional(), title: note.optional(), resolved: z.boolean().optional() }),
-    change.extend({ id: z.undefined(), kind: topicKind, title: note, resolved: z.boolean().optional() }),
+    change.extend({ id: z.string().min(1), kind: topicKind.optional(), title: note.optional(), resolved: z.boolean().optional(), dropped: z.boolean().optional() }),
+    change.extend({ id: z.undefined(), kind: topicKind, title: note, resolved: z.boolean().optional(), dropped: z.boolean().optional() }),
   ])),
   drift: z.array(change).default([]),
 });
 
-export function applyKeeperResult(doc: Readonly<Memory>, result: unknown, knownIds: ReadonlySet<string>, at: number): Memory {
-  const update = keeperResult.parse(result);
-  const topics = new Map(doc.topics.filter((topic) => !isThreadDigest(topic)).map((topic) => [topic.id, topic]));
-  const publicRefs = (refs: string[]) => [...new Set(refs.filter((ref) => knownIds.has(ref)))].slice(-MAX_REFS);
+export function parseKeeperResult(result: unknown) {
+  return keeperResult.parse(result);
+}
+
+function sameTopic(live: Topic, previous: Topic | undefined) {
+  return previous !== undefined && live.kind === previous.kind && live.title === previous.title
+    && live.note === previous.note && live.refs.length === previous.refs.length
+    && live.refs.every((ref, index) => ref === previous.refs[index]);
+}
+
+export function applyKeeperResult(
+  doc: Readonly<Memory>, update: ReturnType<typeof parseKeeperResult>, mainRefs: ReadonlySet<string> | undefined, at: number,
+  shownTopics?: ReadonlyMap<string, Topic>,
+): Memory {
+  const topics = new Map(doc.topics.map((topic) => [topic.id, topic]));
+  const editable = new Set(doc.topics.filter((topic) => !isThreadDigest(topic)
+    && (shownTopics === undefined || sameTopic(topic, shownTopics.get(topic.id)))).map(({ id }) => id));
+  const publicRefs = (refs: string[], existing: string[] = []) => mainRefs
+    ? [...new Set([...existing, ...refs.filter((ref) => mainRefs.has(ref))])].slice(-MAX_REFS)
+    : [];
   const changed = new Set<string>();
   let sequence = 1;
   for (const change of update.topics) {
     if (change.id !== undefined) {
       const existing = topics.get(change.id);
-      if (!existing) continue;
+      if (!existing || !editable.has(existing.id)) continue;
+      if (change.dropped) {
+        topics.delete(existing.id);
+        editable.delete(existing.id);
+        continue;
+      }
       topics.set(existing.id, {
         id: existing.id,
         kind: existing.kind === "open" && change.resolved ? "decision" : change.kind ?? existing.kind,
         title: change.title?.slice(0, MAX_TITLE_CHARS) ?? existing.title,
         note: change.note.slice(0, MAX_NOTE_CHARS),
-        refs: publicRefs([...existing.refs, ...change.refs]),
+        refs: publicRefs(change.refs, existing.refs),
       });
       changed.add(existing.id);
     } else {
@@ -87,9 +147,7 @@ export function applyKeeperResult(doc: Readonly<Memory>, result: unknown, knownI
   const drift = [...doc.drift, ...update.drift.map(({ note, refs }) => ({
     note: note.slice(0, MAX_NOTE_CHARS), at, refs: publicRefs(refs),
   }))].slice(-MAX_DRIFT);
-  const ordered = [...topics.values()].sort((a, b) =>
-    Number(a.kind === "digest") - Number(b.kind === "digest") || Number(changed.has(b.id)) - Number(changed.has(a.id)));
-  return { ...doc, topics: ordered.slice(0, MAX_TOPICS), drift };
+  return { ...doc, topics: keepTopics([...topics.values()], changed), drift };
 }
 
 export function renderMemory(doc: Readonly<Memory>, maxChars: number): string | undefined {
@@ -118,13 +176,9 @@ export function threadDigest(id: string, title: string, note: string): Topic {
 }
 
 export function putThreadDigest(topics: readonly Topic[], digest: Topic) {
-  return [...topics.filter(({ id }) => id !== digest.id), digest].slice(0, MAX_TOPICS);
+  return keepTopics([...topics.filter(({ id }) => id !== digest.id), digest], new Set([digest.id]));
 }
 
 function isThreadDigest({ id }: Topic) {
   return id.startsWith("th_");
-}
-
-export function keepThreadDigests(updated: readonly Topic[], live: readonly Topic[]) {
-  return [...updated, ...live.filter(isThreadDigest)].slice(0, MAX_TOPICS);
 }

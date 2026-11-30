@@ -617,6 +617,89 @@ it("archives once per generation, restores the dashboard on reopen and rejects s
   }
 }, 20_000);
 
+it("updates memory on thread close and reads only new messages when the thread closes again", async () => {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({ keeper: { idleMs: 60_000, turns: 1, onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockImplementationOnce(async ({ prompt }) => JSON.stringify({ topics: [
+      { kind: "open", title: "Report timing", note: "Awaiting a date.", refs: [JSON.parse(prompt).messages[0].id] },
+    ] }))
+    .mockImplementationOnce(async ({ prompt }) => JSON.stringify({ topics: [
+      { id: "t_1", note: "Publish on Friday.", resolved: true, refs: JSON.parse(prompt).messages.map(({ id }: { id: string }) => id) },
+    ] }))
+    .mockResolvedValue('{"topics":[]}');
+  try {
+    gateway.script("A date is still needed.", "Publish on Friday.", "Friday remains the plan.");
+    await send(gateway, "Track the report date.");
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    const main = (await feed(gateway)).items;
+    const thread = await create(gateway, { messageId: main.at(-1)!.id, title: "Report thread" });
+    await send(gateway, "Pick the publication date.", thread.id);
+    await idle(gateway, thread.id);
+    await close(gateway, thread);
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"]]));
+    const first = JSON.parse(complete.mock.calls[1]![0].prompt);
+    expect(first.messages).toMatchObject([
+      { role: "user", text: "Pick the publication date.", source: expect.any(Number), sourceName: "Report thread" },
+      { role: "assistant", text: "Publish on Friday.", source: expect.any(Number), sourceName: "Report thread" },
+    ]);
+    const memory = await gateway.request("local", agent + "/memory");
+    expect(await memory.json()).toMatchObject({ topics: [
+      { id: "t_1", kind: "decision", note: "Publish on Friday.", refs: [expect.objectContaining({ id: main[0]!.id, text: "Track the report date." })] },
+      { id: "th_" + thread.id, kind: "digest", note: "Publish on Friday." },
+    ] });
+
+    const reopened = await reopen(gateway, thread.id);
+    await send(gateway, "Confirm Friday is still possible.", thread.id);
+    await idle(gateway, thread.id);
+    await close(gateway, reopened);
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"], ["committed"]]));
+    const second = JSON.parse(complete.mock.calls[2]![0].prompt);
+    expect(second.messages).toMatchObject([
+      { text: "Confirm Friday is still possible.", source: first.messages[0].source },
+      { text: "Friday remains the plan.", source: first.messages[0].source },
+    ]);
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it("retries a qualified thread's trailing message after a partial commit and restart", async () => {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({
+    fauxLimits: { contextWindow: 2_500, maxTokens: 300 }, keeper: { turns: 1, onBatch },
+  });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockResolvedValueOnce('{"topics":[]}')
+    .mockResolvedValueOnce(null)
+    .mockResolvedValue('{"topics":[{"kind":"open","title":"Final label","note":"Collect the trailer label."}]}');
+  try {
+    const thread = await create(gateway, { title: "Partial inventory" });
+    gateway.script("I counted the crates. " + "crates ".repeat(200), "");
+    await send(gateway, "Count the crates. " + "orchard ".repeat(140), thread.id);
+    await idle(gateway, thread.id);
+    await send(gateway, "Collect the trailer label. " + "label ".repeat(140), thread.id);
+    await idle(gateway, thread.id);
+    await close(gateway, thread);
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["failed"]]));
+    const trailing = JSON.parse(complete.mock.calls[1]![0].prompt).messages;
+    expect(trailing).toMatchObject([{ role: "user", text: expect.stringMatching(/^Collect the trailer label\./) }]);
+    await gateway.restart();
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["failed"], ["committed"]]));
+    expect(JSON.parse(complete.mock.calls[2]![0].prompt).messages).toEqual(trailing);
+    expect(await (await gateway.request("local", agent + "/memory")).json()).toMatchObject({ topics: [
+      { kind: "open", title: "Final label", note: "Collect the trailer label." },
+      { kind: "digest", title: "Partial inventory" },
+    ] });
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
 it("keeps a new and then a replaced digest when an older keeper snapshot commits", async () => {
   const onBatch = vi.fn();
   const gateway = await startDurableTestGateway({ keeper: { idleMs: 60_000, turns: 1, onBatch } });
@@ -636,6 +719,8 @@ it("keeps a new and then a replaced digest when an older keeper snapshot commits
     await close(gateway, thread);
     first.resolve('{"topics":[]}');
     await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
+    expect(complete.mock.calls[1]?.[0].prompt).toContain("Meet on Friday.");
 
     const reopened = await reopen(gateway, thread.id);
     await send(gateway, "Pick a new day.", thread.id);
@@ -644,11 +729,9 @@ it("keeps a new and then a replaced digest when an older keeper snapshot commits
     expect(JSON.parse(toolText(gateway, "first-digest"))).toMatchObject({
       topics: [{ id: "th_" + thread.id, note: "Meet on Friday." }],
     });
-    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
-    expect(complete.mock.calls[1]?.[0].prompt).toContain("Meet on Friday.");
     await close(gateway, reopened);
     second.resolve(JSON.stringify({ topics: [{ id: "th_" + thread.id, note: "Stale Friday note." }] }));
-    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"]]));
+    await vi.waitFor(() => expect(onBatch.mock.calls.slice(0, 2)).toEqual([["committed"], ["committed"]]));
 
     await send(gateway, "Read the changed day.");
     expect(JSON.parse(toolText(gateway, "second-digest"))).toMatchObject({
