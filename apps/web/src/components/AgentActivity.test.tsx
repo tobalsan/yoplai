@@ -374,7 +374,7 @@ it.each(["error", "timeout"])("opens Main when the focus lookup hits a %s", asyn
   expect(window.location.pathname + window.location.search).toBe("/chat/local");
 });
 
-it("lets modified, selected-agent and linked-gateway clicks use their original links", async () => {
+it("lets modified and selected-agent clicks use their original links", async () => {
   window.history.replaceState(null, "", "/chat/local?thread=orchard");
   const view = mount();
   await flush();
@@ -394,11 +394,24 @@ it("lets modified, selected-agent and linked-gateway clicks use their original l
   getByRole(view, "link", { name: /^Local/ }).click();
   await flush();
   expect(window.location.pathname + window.location.search).toBe("/chat/local");
+  expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("/me/agent-focus"))).toBe(false);
+});
 
+it.each([
+  { status: 200, thread: "orchard", destination: "/chat/linked%40studio?thread=orchard" },
+  { status: 503, thread: null, destination: "/chat/linked%40studio" },
+])("looks up linked focus and navigates to $destination on HTTP $status", async ({ status, thread, destination }) => {
+  const focusUrl = "/api/me/agent-focus?agentId=linked%40studio";
+  const originalFetch = globalThis.fetch;
+  const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+    input === focusUrl ? Promise.resolve(Response.json({ thread }, { status })) : originalFetch(input, init));
+  vi.stubGlobal("fetch", fetch);
+  const view = mount();
+  await flush();
   getByRole(view, "link", { name: /^Linked/ }).click();
   await flush();
-  expect(window.location.pathname).toBe("/chat/linked%40studio");
-  expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("/me/agent-focus"))).toBe(false);
+  expect(window.location.pathname + window.location.search).toBe(destination);
+  expect(fetch).toHaveBeenCalledWith(focusUrl, expect.any(Object));
 });
 
 it("waits for a pending focus save before looking up the same agent", async () => {

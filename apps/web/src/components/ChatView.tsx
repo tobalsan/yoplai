@@ -288,7 +288,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
   document.addEventListener("visibilitychange", updateFocusVisibility);
   onCleanup(() => document.removeEventListener("visibilitychange", updateFocusVisibility));
   createEffect(() => {
-    if (!durableMain() || !focusVisible() || agent()?.gateway || impersonationStatus()?.active) return;
+    if (!durableMain() || !focusVisible() || impersonationStatus()?.active) return;
     saveAgentFocus(params.agentId, threadId() ?? null);
   });
   const selectedSessionId = () => {

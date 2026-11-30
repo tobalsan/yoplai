@@ -165,10 +165,10 @@ export function DurableAgentList(props: {
   useBeforeLeave(() => focusLookup?.abort());
   onCleanup(() => focusLookup?.abort());
 
-  async function openAgent(event: MouseEvent, id: string, gateway?: string) {
+  async function openAgent(event: MouseEvent, id: string) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     focusLookup?.abort();
-    if (id === props.selectedId || gateway) return;
+    if (id === props.selectedId) return;
 
     event.preventDefault();
     const lookup = new AbortController();
@@ -903,7 +903,7 @@ export function DurableAgentList(props: {
               event.stopPropagation();
               return;
             }
-            void openAgent(event, id, gateway());
+            void openAgent(event, id);
           }}
           onContextMenu={(event) => {
             if (!tile || confirming(id)) return;
