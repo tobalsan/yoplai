@@ -323,7 +323,8 @@ function FeedEventRow(props: {
 const stepLabels = { pending: "Pending", in_progress: "In progress", stopped: "Not finished", completed: "Completed", attention: "Needs attention" };
 
 // Once the turn is over nothing is in progress any more: a step the agent left
-// running is shown as not finished instead of spinning forever.
+// running is shown as not finished instead of spinning forever. A lost feed is
+// not a settled turn: the run may still be going, so the step stays in progress.
 function TurnChecklist(props: { plan: TurnPlan; settled: boolean }) {
   const status = (step: TurnPlan["steps"][number]) => props.settled && step.status === "in_progress" ? "stopped" : step.status;
   return <div class="feed-plan">
@@ -510,7 +511,8 @@ export function FeedTranscript(props: TranscriptProps & {
               <Show when={text()}>{(content) =>
                 <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
               }</Show>
-              <Show when={plan()}>{(current) => <TurnChecklist plan={current()} settled={!isRunning()} />}</Show>
+              <Show when={plan()}>{(current) => <TurnChecklist plan={current()}
+                settled={!isRunning() && props.feed.status() !== "error"} />}</Show>
               <Show when={timedAssistant()}>
                 {(message) => <div class="message-time">
                     <FeedTime timestamp={message().timestamp} />

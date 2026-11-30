@@ -4265,6 +4265,21 @@ describe("ChatView abort handling", () => {
     expect(queryByText(container, "1 of 2 done")).not.toBeNull();
   });
 
+  it("keeps a plan step in progress when the feed is lost mid-run", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const plan = { steps: [{ id: "pack", text: "Pack the pears", status: "in_progress" as const }] };
+    const answer: Extract<FeedItem, { role: "assistant" }> = { id: "m_2", role: "assistant", timestamp: 2, text: "", toolCallCount: 1, plan };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feedWindow([feedMessage(1), answer]), live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan },
+    })));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
+    socket().frame({ type: "feed_end", agentId: "agent-1", reason: "unavailable" });
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
+    expect(queryByRole(container, "img", { name: "Not finished" })).toBeNull();
+  });
+
   it("restores the saved Durable app tab when its visible reply detail arrives", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
     installFeedSocket();
