@@ -460,7 +460,7 @@ history, memory references, and sidebar activity ignore events.
 
 | Event kind | Fields in addition to `id`, `role`, `timestamp`, and `text` |
 | --- | --- |
-| `thread-closed` | `title`, optional `closeKey`, optional `surface` (`web`, `slack`, or `mattermost`), optional `group`, optional `threadId` |
+| `thread-closed` | `title`, optional `closeKey`, optional `surface` (`web`, `slack`, `mattermost`, or `discord`), optional `group`, optional `threadId` |
 | `background` | `name`, `surface` (`job` or `webhook`), `status` (`done`, `unanswered`, or `aborted`), `run` |
 
 A closed-thread event does not split an answer. The feed shows only the latest

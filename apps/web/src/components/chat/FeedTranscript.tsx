@@ -279,10 +279,10 @@ function MemoryRefreshed(props: { seam: Extract<FeedItem, { role: "seam" }> }) {
 
 type FeedEvent = Extract<FeedItem, { role: "event" }>;
 
-const surfaceNames = { slack: "Slack", mattermost: "Mattermost" } as const;
+const surfaceNames = { slack: "Slack", mattermost: "Mattermost", discord: "Discord" } as const;
 
 function threadIcon(item: Extract<FeedEvent, { kind: "thread-closed" }>) {
-  return item.surface === "slack" ? "fa-brands fa-slack" : "fa-regular fa-comments";
+  return item.surface === "slack" ? "fa-brands fa-slack" : item.surface === "discord" ? "fa-brands fa-discord" : "fa-regular fa-comments";
 }
 
 function FeedEventRow(props: {
