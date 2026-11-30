@@ -58,6 +58,7 @@ type RuntimeStartArgs = {
   parent?: string;
   model?: string;
   reasoningEffort?: string;
+  reportBack?: { agentId: string; owner: string; target: string; instruction?: string };
 };
 
 type RuntimeRunArgs = {
@@ -198,6 +199,7 @@ export function createRuntimeSubagentHandlers(options?: {
           parent: args.parent,
           model: args.model,
           reasoningEffort: args.reasoningEffort,
+          reportBack: args.reportBack,
         }),
       }),
     list: (args) => {
@@ -375,8 +377,29 @@ export function registerSubagentCommands(program: Command): void {
     .option("--parent <type:id>", "Parent scope")
     .option("--model <model>", "Harness model")
     .option("--reasoning-effort <effort>", "Harness reasoning effort")
+    .option("--report-back", "Wake this Durable conversation when the run finishes")
+    .option("--report-to <main|thread:id>", "Send the report to Main or a private thread you own (implies --report-back)")
+    .option("--report-instruction <text>", "Instruction for the agent receiving the report")
     .option("--json", "Print raw JSON")
-    .action(async (opts) => {
+    .action(async (opts, command: Command) => {
+      const reportEnabled = opts.reportBack || opts.reportTo !== undefined;
+      if (opts.reportInstruction !== undefined && !reportEnabled) {
+        command.error("error: --report-instruction requires --report-back or --report-to");
+      }
+      let reportBack: RuntimeStartArgs["reportBack"];
+      if (reportEnabled) {
+        const agentId = process.env.YOPLAI_CONVERSATION_AGENT_ID;
+        const owner = process.env.YOPLAI_CONVERSATION_OWNER_ID;
+        const origin = process.env.YOPLAI_CONVERSATION_REF;
+        if (!agentId || !owner || !origin) {
+          return command.error("error: subagent report-back requires Durable Main or a private thread");
+        }
+        const target = opts.reportTo ?? origin;
+        if (!/^(?:main|thread:\S+)$/.test(target)) {
+          return command.error("error: --report-to must be main or thread:<id>");
+        }
+        reportBack = { agentId, owner, target, instruction: opts.reportInstruction };
+      }
       const res = await createRuntimeSubagentHandlers().start({
         cli: opts.cli,
         profile: opts.profile,
@@ -386,6 +409,7 @@ export function registerSubagentCommands(program: Command): void {
         parent: opts.parent,
         model: opts.model,
         reasoningEffort: opts.reasoningEffort,
+        reportBack,
       });
       await printResponse(res, Boolean(opts.json));
     });

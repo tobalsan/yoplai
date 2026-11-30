@@ -14,6 +14,7 @@ import { connectRemoteGateway } from "../cli/connect.js";
 import { createFileRemoteGatewayStore } from "./store.js";
 import { configureRelay, getLinkedGateways } from "./state.js";
 import { FIRST_RESPONSE_TIMEOUT_MS, fetchRemote } from "./remote.js";
+import type { SidebarOrder } from "../durable-mode/sidebar-order-store.js";
 
 type WsEvent = { type: string; agentId?: string; data?: string; message?: string };
 
@@ -193,7 +194,7 @@ describe("desktop relay: chat relay", () => {
     return response.json();
   }
 
-  async function sidebarOrder(base: string, order?: { agentIds: string[]; updatedAt?: string }, localOnly = false) {
+  async function sidebarOrder(base: string, order?: SidebarOrder, localOnly = false) {
     const response = await fetch(base + "/api/me/sidebar-order" + (localOnly ? "?local=1" : ""), {
       ...(order && { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(order) }),
       signal: AbortSignal.timeout(7_000),
@@ -210,19 +211,121 @@ describe("desktop relay: chat relay", () => {
       const saved = await sidebarOrder(localBase, { agentIds });
       expect(saved).toEqual({
         agentIds: ["twin@ams", "pom@loc", "pilot@loc", "local", "pom@ams"],
+        pinned: [], groups: [],
         updatedAt: expect.any(String),
       });
       expect(await sidebarOrder(remoteBase, undefined, true))
-        .toEqual({ agentIds: ["twin", "pom"], updatedAt: saved.updatedAt });
+        .toEqual({ agentIds: ["twin", "pom"], pinned: [], groups: [], updatedAt: saved.updatedAt });
       expect(peer.requests.filter(({ method }) => method === "PUT").map(({ url, body }) => [url, JSON.parse(body)]))
-        .toEqual([["/api/me/sidebar-order", { agentIds: ["pilot"], updatedAt: saved.updatedAt }]]);
+        .toEqual([["/api/me/sidebar-order", { agentIds: ["pilot"], pinned: [], groups: [], updatedAt: saved.updatedAt }]]);
       expect(await sidebarOrder(localBase, undefined, true))
-        .toEqual({ agentIds: ["pom@loc", "local"], updatedAt: saved.updatedAt });
+        .toEqual({ agentIds: ["pom@loc", "local"], pinned: [], groups: [], updatedAt: saved.updatedAt });
     } finally {
       removeGateway("loc");
       peer.close();
     }
   });
+
+  it("keeps remote agent layout references on rejection and removes them after a forwarded delete", async () => {
+    let status = 403;
+    const peer = await startFakeGateway((request, response) => {
+      response.setHeader("content-type", "application/json");
+      if (request.method === "DELETE") {
+        response.writeHead(status).end(JSON.stringify({ message: status === 409 ? "Choose a different main agent." : "Forbidden" }));
+      } else if (request.url === "/api/agents") response.end(JSON.stringify([{ id: "scout", canDelete: true }]));
+      else response.end("{}");
+    });
+    saveGateway({ name: "trashlink", url: peer.url });
+    try {
+      const agents = await (await fetch(localBase + "/api/agents")).json();
+      expect(agents).toContainEqual(expect.objectContaining({ id: "scout@trashlink", canDelete: true }));
+      const layout = {
+        agentIds: ["local", "scout@trashlink"], pinned: ["scout@trashlink"],
+        groups: [{ id: "work", name: "Work", agentIds: ["local", "scout@trashlink"] }],
+      };
+      const url = localBase + "/api/agents/scout%40trashlink";
+      const denied = await fetch(url, { method: "DELETE", headers: { Origin: "http://localhost:1" } });
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ error: "untrusted_origin" });
+      for (const rejected of [403, 409, 200, 404]) {
+        status = rejected;
+        await sidebarOrder(localBase, layout);
+        const response = await fetch(url, { method: "DELETE" });
+        expect(response.status).toBe(rejected);
+        if (rejected === 409) expect(await response.json()).toMatchObject({ message: "Choose a different main agent." });
+        const saved = await sidebarOrder(localBase);
+        expect(saved.agentIds).toContain("local");
+        if (rejected === 403 || rejected === 409) {
+          expect(saved.agentIds).toContain("scout@trashlink");
+          expect(saved).toMatchObject({ pinned: layout.pinned, groups: layout.groups });
+        } else {
+          expect(saved.agentIds).not.toContain("scout@trashlink");
+          expect(saved).toMatchObject({ pinned: [], groups: [{ id: "work", name: "Work", agentIds: ["local"] }] });
+        }
+      }
+      expect(peer.requests.filter(({ method }) => method === "DELETE").map(({ url }) => url))
+        .toEqual(Array(4).fill("/api/agents/scout"));
+    } finally {
+      removeGateway("trashlink");
+      peer.close();
+    }
+  }, 15_000);
+
+  it("reconciles a reciprocal peer's unpin and group changes after its push at the same timestamp", async () => {
+    const { getLinkedGateways } = await import("./state.js");
+    const { SidebarOrderStore } = await import("../durable-mode/sidebar-order-store.js");
+    const { sidebarOrderSync } = await import("../durable-mode/sidebar-order-sync.js");
+    const offline = await startFakeGateway((_request, response) => response.writeHead(503).end());
+    const remoteLinks = createFileRemoteGatewayStore(path.join(tmpDir, "remote", ".yoplai", "remote-gateways.json"));
+    remoteLinks.save({ name: "device", url: localBase });
+    saveGateway({ name: "offline", url: offline.url });
+    try {
+      await sidebarOrder(localBase, {
+        agentIds: ["local", "pom@ams", "pilot@offline"],
+        pinned: ["pom@ams", "local", "pilot@offline"],
+        groups: [
+          { id: "work", name: "Work", agentIds: ["local", "pom@ams", "pilot@offline"] },
+          { id: "removed", name: "Remove me", agentIds: ["twin"] },
+          { id: "home", name: "Home", agentIds: [] },
+        ],
+      });
+      expect(await sidebarOrder(remoteBase, undefined, true)).toMatchObject({
+        pinned: ["pom"],
+        groups: [
+          { id: "work", name: "Work", agentIds: ["pom"] },
+          { id: "removed", name: "Remove me", agentIds: [] },
+          { id: "home", name: "Home", agentIds: [] },
+        ],
+      });
+      const peer = await sidebarOrder(remoteBase, {
+        agentIds: ["pom", "twin", "local@device"],
+        pinned: ["local@device"],
+        groups: [
+          { id: "home", name: "Home", agentIds: [] },
+          { id: "work", name: "Research", agentIds: ["local@device"] },
+          { id: "new", name: "New", agentIds: [] },
+        ],
+      });
+      const before = await sidebarOrder(localBase, undefined, true);
+      expect(before.updatedAt).toBe(peer.updatedAt);
+      expect(before.pinned).toEqual(["local"]);
+      const gateway = getLinkedGateways().find((link) => link.name === "ams")!;
+      const store = new SidebarOrderStore(path.join(tmpDir, "local", ".yoplai"));
+      await sidebarOrderSync.reconcile(store, { gateway, force: true });
+      const merged = await sidebarOrder(localBase);
+      expect(merged.updatedAt).toBe(peer.updatedAt);
+      expect(merged.pinned).toEqual(["local", "pilot@offline"]);
+      expect(merged.groups).toEqual([
+        { id: "home", name: "Home", agentIds: [] },
+        { id: "work", name: "Research", agentIds: ["local", "pilot@offline"] },
+        { id: "new", name: "New", agentIds: [] },
+      ]);
+    } finally {
+      remoteLinks.remove("device");
+      removeGateway("offline");
+      offline.close();
+    }
+  }, 12_000);
 
   it.each([
     { first: "north" as const, day: "2030-07-01" },

@@ -90,7 +90,7 @@ it("keeps the loaded Recent and Projects lists when navigating from Agents to Sk
   const recent = sidebar.getByRole("region", { name: "Recent" });
   const projects = sidebar.getByRole("region", { name: "Projects" });
 
-  sidebar.getByRole("link", { name: "Skills" }).click();
+  getByRole(root, "link", { name: "Skills" }).click();
   await findByRole(root, "heading", { name: "Skills" });
 
   const current = within(getByRole(root, "complementary"));
@@ -124,7 +124,7 @@ it("keeps the Agents page visible until Skills loads without showing the boot sp
   });
   observer.observe(root, { childList: true, subtree: true });
   try {
-    within(sidebar).getByRole("link", { name: "Skills" }).click();
+    getByRole(root, "link", { name: "Skills" }).click();
     await skillsRequest.requested;
     await Promise.resolve();
     expect(splashes).toHaveLength(0);
@@ -151,7 +151,8 @@ it("holds the Agents page while the lazy Admin page loads users", async () => {
   const sidebar = getByRole(root, "complementary");
 
   try {
-    within(sidebar).getByRole("link", { name: "Admin" }).click();
+    (await findByRole(root, "button", { name: "Account and settings" })).click();
+    getByRole(root, "menuitem", { name: "Admin" }).click();
     await users.requested;
     expect(source.isConnected).toBe(true);
     expect(getByRole(root, "complementary")).toBe(sidebar);
@@ -186,7 +187,7 @@ it("holds Agents while an agent card opens the chat and then swaps the header to
     expect(within(header).getByRole("link", { name: "Go back" })).toBeTruthy();
     expect(within(header).queryByRole("heading", { name: "Agents" })).toBeNull();
 
-    within(sidebar).getByRole("link", { name: "Skills" }).click();
+    getByRole(root, "link", { name: "Skills" }).click();
     await findByRole(root, "heading", { name: "Your skills" });
     expect(getByRole(root, "button", { name: "Toggle sidebar" }).closest("header")).toBe(header);
     expect(within(header).queryByRole("link", { name: "Go back" })).toBeNull();
@@ -259,7 +260,7 @@ it("keeps Agents visible while archived conversations load", async () => {
   const source = await findByRole(root, "link", { name: "Edit Demo agent" });
   const loaded = { items: [{ ...session, title: "Archived demo conversation", archived: Date.now() }] };
   try {
-    getByRole(root, "button", { name: "Account menu" }).click();
+    getByRole(root, "button", { name: "Settings" }).click();
     getByRole(root, "menuitem", { name: "Archive" }).click();
     await archive.requested;
     expect(source.isConnected).toBe(true);
@@ -285,8 +286,8 @@ it("highlights the clicked route immediately and shows progress only for a slow 
     skillsLink.click();
     await skillsRequest.requested;
     await Promise.resolve();
-    expect(skillsLink.classList.contains("active")).toBe(true);
-    expect(agentsLink.classList.contains("active")).toBe(false);
+    expect(skillsLink.getAttribute("aria-current")).toBe("page");
+    expect(agentsLink.getAttribute("aria-current")).toBeNull();
 
     await vi.advanceTimersByTimeAsync(149);
     expect(progress()).toBeNull();
@@ -315,8 +316,8 @@ it("closes the expanded mobile sidebar after navigating", async () => {
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   toggle.click();
 
-  const sidebar = await findByRole(root, "complementary");
-  within(sidebar).getByRole("link", { name: "Skills" }).click();
+  const rail = await findByRole(root, "navigation", { name: "Primary" });
+  within(rail).getByRole("link", { name: "Skills" }).click();
   await findByRole(root, "heading", { name: "Your skills" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(queryByRole(root, "complementary")).toBeNull();
@@ -350,11 +351,11 @@ it("opens a second destination while the first destination request is hung", asy
   const source = await findByRole(root, "link", { name: "Edit Demo agent" });
   const sidebar = getByRole(root, "complementary");
   try {
-    within(sidebar).getByRole("link", { name: "Skills" }).click();
+    getByRole(root, "link", { name: "Skills" }).click();
     await hung.requested;
     expect(source.isConnected).toBe(true);
 
-    within(sidebar).getByRole("link", { name: "Dashboards" }).click();
+    getByRole(root, "link", { name: "Dashboards" }).click();
     await findByRole(root, "heading", { name: "Dashboards" });
     expect(getByRole(root, "complementary")).toBe(sidebar);
     expect(source.isConnected).toBe(false);
@@ -377,7 +378,7 @@ it("keeps navigation available when opening a chat fails", async () => {
 
     await findByText(root, "Could not load this page.");
     expect(getByRole(root, "complementary")).toBe(sidebar);
-    within(sidebar).getByRole("link", { name: "Skills" }).click();
+    getByRole(root, "link", { name: "Skills" }).click();
     await findByRole(root, "heading", { name: "Your skills" });
     expect(queryByText(root, "Could not load this page.")).toBeNull();
   } finally {

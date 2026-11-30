@@ -20,6 +20,8 @@ pnpm link --global ./apps/gateway
 yoplai gateway ...          run or manage gateway (`idle` checks for running work; `restart` refuses unless idle, `--force` overrides)
 yoplai agent list           list agents
 yoplai agents migrate       migrate centralized v2 agents to v3 folders
+yoplai agents trash         list entries in the local agent trash
+yoplai agents restore <entry>  restore an agent to its original workspace
 yoplai send ...             send agent message
 yoplai notify ...           send Discord, Slack or Mattermost notification
 yoplai models refresh       refresh Pi's cached model catalogs
@@ -87,6 +89,25 @@ pnpm yoplai agents migrate --help
 ```
 
 This converts v2 centralized `agents[]` to v3 per-agent `agent.yaml`. It differs from legacy projects extension config migration.
+
+## Agent trash
+
+Use `yoplai agents trash` to find an entry, then run
+`yoplai agents restore <entry>` on the gateway that owns it. Restore puts
+the workspace and Durable store back in their original locations and re-adds
+the agent's explicit discovery rule if it was removed. A running gateway picks
+up the restored agent at its next config reload or restart.
+
+Restore requires the original ID and paths to be free. The agent returns
+unpinned and ungrouped, with its chats, threads, and memory.
+
+## Runtime subagent report-back
+
+From Durable Main or a private thread, add `--report-back` to
+`yoplai subagents start` to wake that conversation when the run ends.
+`--report-to <main|thread:id>` enables reporting and selects a destination
+for the same owner and agent. `--report-instruction <text>` adds an instruction
+for the receiving agent. See the [Subagents README](../packages/extensions/subagents/README.md#cli-examples).
 
 ## Project subagent flags
 

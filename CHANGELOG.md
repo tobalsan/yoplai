@@ -11,6 +11,12 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Wake Durable Main or a private thread when a subagent started with `--report-back` finishes. Each attempt reports its status and a short output tail.
+
+- Pin agents as tiles and organize them into groups in the Durable sidebar. Pins, groups, and order sync across linked gateways (ALG-850).
+
+- Delete agents from the Durable sidebar and restore their workspaces and Durable conversations with `yoplai agents restore` (ALG-850).
+
 - Delete closed Durable threads from the Threads popup with inline confirmation. Their Memory digests are retained.
 
 - Open interview forms from linked gateways inline or in the chat side panel, with draft saving, question assistance, and submission (ALG-844).
@@ -89,6 +95,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden (ALG-850).
+
 - Switching local agents in continuous sessions opens the newest unread reply or restores your last focused tab across devices (ALG-849).
 
 - **⚠ BREAKING**: Durable sends over `POST /api/agents/:id/messages` (a thread send, or a Main send with `clientSendId`) now return `202` with `{ "status": "accepted", "submissionId" }` as soon as the message is admitted, instead of waiting for the turn and returning `payloads` and `meta`. Read the reply and any failure from the feed. Relayed agent routes on a linked gateway now return `504 remote_timeout` (with `Retry-After: 5`) when the remote sends no response headers within 30 seconds; `502 gateway_offline` now means only a connection failure. Non-Durable sends are unchanged (ALG-847).
@@ -98,6 +106,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Continuous-session sidebar rows show the Nova working orb, thread-aware subtitles, and unread indicators in both the list and the collapsed rail.
 
 ### Fixed
+
+- Collapsed Durable sidebar groups include pinned members in their faces and activity summary. Groups with only pinned members no longer show the empty-group hint (ALG-850).
 
 - Durable HTTP sends acknowledge admission immediately. Linked threads keep Stop visible during long turns, distinguish timeouts from offline gateways, and recover the current feed when the link returns (ALG-847).
 

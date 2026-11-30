@@ -1,7 +1,11 @@
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createSession, defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { once } from "node:events";
 import type { ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
+import { ThreadMap } from "../durable/state.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
@@ -210,6 +214,62 @@ function threadMention(timestamp: number, text: string) {
   const input = mention(timestamp, { text });
   return { ...input, route: { ...input.route, ingress: { ...input.route.ingress, thread: "1795910400.100000" } } };
 }
+
+it("keeps report origin out of a room thread shell and falls back to the owner's Main", async () => {
+  let ctx!: ExtensionContext;
+  const gateway = await channelGateway({
+    extraYaml: "toolDeferral: { enabled: false }",
+    startChannels(context) { ctx = context; },
+    fixture: { extension: defineExtension({
+      name: "report-origin-probe",
+      tools: [defineTool({
+        name: "check_report_origin", description: "Read the report origin in the shell.", parameters: { type: "object" },
+        async execute(_args, api, context) {
+          let output = "";
+          const command = 'printf "origin=%s|%s|%s" "${YOPLAI_CONVERSATION_AGENT_ID-}" "${YOPLAI_CONVERSATION_OWNER_ID-}" "${YOPLAI_CONVERSATION_REF-}"';
+          const result = await api.env?.exec(["/bin/sh", "-c", command], { onOutput: (text) => { output += text; } }, context);
+          if (!result?.ok || result.value.exitCode !== 0) throw new Error("The report origin probe failed");
+          return { output: [{ type: "text", text: output }] };
+        },
+      })],
+    }) },
+  });
+  try {
+    vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", "stale-agent");
+    vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", "stale-owner");
+    vi.stubEnv("YOPLAI_CONVERSATION_REF", "thread:stale");
+    const { id, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    gateway.script({ tool: "check_report_origin" }, "Room shell inspected.", "Private count received.");
+    const input = threadMention(gateway.advance(), "Inspect report origin in this room.");
+    expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    const tools = gateway.requests[1]?.messages.filter(({ role }) => role === "toolResult");
+    expect(JSON.stringify(tools)).toContain('"text":"origin=||"');
+
+    const session = createSession(await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot")));
+    let threadId: string;
+    try {
+      const map = await session.snapshot(ThreadMap, BACKGROUND_CONTEXT);
+      const entry = Object.entries(map?.threads ?? {}).find(([, thread]) => thread.roomId === id);
+      if (!entry) throw new Error("Fixture room thread was not created");
+      [threadId] = entry;
+    } finally {
+      await session.close(BACKGROUND_CONTEXT);
+    }
+    expect(await ctx.submitSubagentReport!({
+      agentId: "pilot", owner: "local", label: "Survey", target: { threadId },
+      requestId: "subagent:room:1", text: "Private count is six.",
+    })).toEqual({ status: "admitted", duplicate: false });
+    expect((await gateway.waitForIdle("local")).items).toMatchObject([
+      { role: "user", sender: "Subagent Survey", text: `Thread ${threadId}:\nPrivate count is six.` },
+      { role: "assistant", text: "Private count received." },
+    ]);
+    expect(gateway.posts).toHaveLength(1);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
 
 it("seeds a room thread once, reopens it on mention, and digests only into its room", async () => {
   const gateway = await channelGateway({ multiUser: true, threadSweepIntervalMs: 20 });

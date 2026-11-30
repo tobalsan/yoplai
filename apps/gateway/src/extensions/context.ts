@@ -16,6 +16,8 @@ import type {
   JobTickResult,
   WebhookInput,
   WebhookAdmission,
+  SubagentReportInput,
+  SubagentReportResult,
   ChannelOwnerRequest,
   ChannelOwnerResolver,
   ChannelSurface,
@@ -116,6 +118,8 @@ export type GatewayExtensionContext = ExtensionContext & {
   connectChannelInput: (submit: (input: ChannelInput) => Promise<ChannelAdmission>) => void;
   connectChannelCommand: (submit: (input: ChannelCommand) => Promise<ChannelCommandResult>) => void;
   connectWebhookInput: (submit: (input: WebhookInput) => Promise<WebhookAdmission>) => void;
+  connectSubagentReport: (submit: (input: SubagentReportInput) => Promise<SubagentReportResult>) => void;
+  submitSubagentReport(input: SubagentReportInput): Promise<SubagentReportResult>;
   connectJobTick: (run: (input: JobTickInput) => Promise<JobTickResult>) => void;
   readChannelHistory: (input: ChannelHistoryRequest) => Promise<ChannelHistoryResult | undefined>;
   verifyChannel: (input: ChannelVerification) => Promise<boolean>;
@@ -135,6 +139,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
   let submitChannelInput: ((input: ChannelInput) => Promise<ChannelAdmission>) | undefined;
   let submitChannelCommand: ((input: ChannelCommand) => Promise<ChannelCommandResult>) | undefined;
   let submitWebhookInput: ((input: WebhookInput) => Promise<WebhookAdmission>) | undefined;
+  let submitSubagentReport: GatewayExtensionContext["submitSubagentReport"] | undefined;
   let runJobTick: ((input: JobTickInput) => Promise<JobTickResult>) | undefined;
   const deliveryOffers = new Map<string, DeliveryOfferProvider>();
   const userNotifiers = new Map<string, UserNotifier>();
@@ -160,6 +165,10 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
     connectWebhookInput(submit) { submitWebhookInput = submit; },
     async submitWebhookInput(input) {
       return submitWebhookInput ? submitWebhookInput(input) : { status: "not_durable" };
+    },
+    connectSubagentReport(submit) { submitSubagentReport = submit; },
+    async submitSubagentReport(input) {
+      return submitSubagentReport ? submitSubagentReport(input) : { status: "not_durable" };
     },
     connectJobTick(run) { runJobTick = run; },
     async runJobTick(input) {

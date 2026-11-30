@@ -4,7 +4,7 @@ import { removeGatewaySuffix } from "../relay/agent-id.js";
 import { getLinkedGateways, isTrustedRequest } from "../relay/state.js";
 import { SidebarOrderStore, sidebarOrderSchema, type SidebarOrder } from "./sidebar-order-store.js";
 import { sidebarOrderSync } from "./sidebar-order-sync.js";
-import { applyVisibleOrder } from "./sidebar-ordering.js";
+import { applySidebarLayout } from "./sidebar-ordering.js";
 import { durableModeTime } from "./store.js";
 
 export function createSidebarOrderRoutes(deps: {
@@ -26,23 +26,26 @@ export function createSidebarOrderRoutes(deps: {
     const isVisible = (id: string) => visible.has(id) ||
       (!getAgent(id) && removeGatewaySuffix(id, gatewayNames).gateway !== undefined);
     const filterVisible = (order: SidebarOrder) => ({
-      ...order, agentIds: order.agentIds.filter(isVisible),
+      ...order,
+      agentIds: order.agentIds.filter(isVisible),
+      pinned: (order.pinned ?? []).filter(isVisible),
+      groups: (order.groups ?? []).map((group) => ({ ...group, agentIds: group.agentIds.filter(isVisible) })),
     });
     if (c.req.method === "GET") return c.json(filterVisible(await store.read()));
     const body = sidebarOrderSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) {
       const error = body.error.issues[0]?.path[0] === "updatedAt"
         ? "updatedAt must be a valid ISO timestamp"
-        : "agentIds must be an array of non-empty strings";
+        : "agentIds and pinned must contain non-empty agent IDs, and groups must contain valid IDs, names, and agent IDs";
       return c.json({ error }, 400);
     }
-    const { agentIds, updatedAt } = filterVisible(body.data);
+    const { updatedAt } = body.data;
     const saved = await store.update((current) => {
       if (updatedAt !== undefined && durableModeTime(updatedAt) <= durableModeTime(current.updatedAt)) return current;
-      return {
-        agentIds: applyVisibleOrder(current.agentIds, [...new Set(agentIds)]),
-        updatedAt: updatedAt ?? new Date().toISOString(),
-      };
+      return applySidebarLayout(
+        current, body.data, isVisible, updatedAt === undefined ? isVisible : (id) => visible.has(id),
+        updatedAt ?? new Date().toISOString(),
+      );
     });
     if (updatedAt === undefined && trusted) await sidebarOrderSync.pushToLinks(saved);
     return c.json(filterVisible(saved));

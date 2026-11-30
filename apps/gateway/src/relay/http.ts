@@ -1,5 +1,8 @@
 import type { MiddlewareHandler } from "hono";
+import { resolveHomeDir } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
+import { SidebarOrderStore } from "../durable-mode/sidebar-order-store.js";
+import { allowsCatalogWriteOrigin } from "../server/extension-catalog-policy.js";
 import { createRelayedFileOpen, createRelayedFileView, createRelayedMcpView, revokeMcpAppSession } from "../mcp-apps/views.js";
 import { addGatewaySuffix, isSupportedRemoteAgentId } from "./agent-id.js";
 import { MAX_UPLOAD_SIZE_BYTES } from "../media/upload.js";
@@ -325,6 +328,10 @@ export function relayHttp(): MiddlewareHandler {
       const gateway = gateways.find((item) => item.name === target.gateway);
       if (gateway) {
         if (!trusted) return c.json({ error: "untrusted_origin" }, 403);
+        const deleteAgent = method === "DELETE" && segments.length === 4;
+        if (deleteAgent && !allowsCatalogWriteOrigin(c.req.header("origin"))) {
+          return c.json({ error: "untrusted_origin" }, 403);
+        }
         const remoteSegments = [...segments];
         remoteSegments[3] = encodeURIComponent(target.agentId);
         if (isView || isOpen) {
@@ -358,6 +365,9 @@ export function relayHttp(): MiddlewareHandler {
         const response = await forward(c.req.raw, gateway, `${remoteSegments.join("/")}${url.search}`, segments.length === 4, true);
         if (response.ok && method === "DELETE" && segments.length === 6 && segments[4] === "sessions") {
           revokeMcpAppSession({ agentId: first, sessionId: decodeURIComponent(segments[5]) });
+        }
+        if (deleteAgent && (response.ok || response.status === 404)) {
+          await new SidebarOrderStore(resolveHomeDir()).removeAgent(first);
         }
         return response;
       }

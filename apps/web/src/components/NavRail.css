@@ -1,0 +1,124 @@
+.nav-rail {
+  position: relative;
+  z-index: 41;
+  flex: none;
+  width: 56px;
+  padding: 8px 0 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-base);
+  border-right: 1px solid var(--border-default);
+}
+
+.nav-rail-button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, transform 100ms;
+}
+
+.nav-rail-button:is(:hover, [aria-current="page"], [aria-expanded="true"]) {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.nav-rail-button:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: -2px;
+}
+
+.nav-rail-button:active {
+  transform: scale(.94);
+}
+
+.nav-rail-brand > :is(img, span) {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.nav-rail-brand > span {
+  display: grid;
+  place-items: center;
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.nav-rail-search {
+  margin-bottom: 8px;
+}
+
+.nav-rail-footer {
+  margin-top: auto;
+}
+
+.nav-rail-button .schedule-alert-dot {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--bg-base);
+}
+
+.agents-nav-unread {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent, #3b82f6);
+  box-shadow: 0 0 0 2px var(--bg-base);
+}
+
+.nav-rail-button:is(:hover, [aria-current="page"]) :is(.agents-nav-unread, .schedule-alert-dot) {
+  box-shadow: 0 0 0 2px var(--bg-raised);
+}
+
+.nav-rail-tooltip {
+  position: absolute;
+  z-index: 2;
+  left: calc(100% + 8px);
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  box-shadow: 0 4px 12px var(--shadow-md);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.nav-rail-tooltip kbd {
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: 11px;
+}
+
+@media (max-width: 768px) {
+  .nav-rail-button { width: 44px; height: 44px; }
+  .nav-rail-tooltip { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-rail-button { transition: none; }
+}

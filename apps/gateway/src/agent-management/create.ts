@@ -11,7 +11,8 @@ import type { createInstructionWriter } from "../desktop/agent-instructions.js";
 import type { createModelAccess } from "../desktop/model-access.js";
 import { writeJsonAtomic } from "../util/atomic-write.js";
 
-import { AgentManagementError, creatorFile, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, readAgentOwner, stageAvatar, writeAvatarState, type UploadedAvatar } from "./files.js";
+import { AgentManagementError, creatorFile, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, readAgentOwner, stageAvatar, withAgentsLock, writeAvatarState, type UploadedAvatar } from "./files.js";
+import { trashedAgentIds } from "./trash.js";
 
 const bodySchema = z.object({
   requestId: z.string().uuid().transform((id) => id.toLowerCase()),
@@ -82,7 +83,7 @@ async function resolveCustomFolder(folder: string) {
 
 type CustomFolder = Awaited<ReturnType<typeof resolveCustomFolder>>;
 
-async function checkCustomFolder({ id, finalDir, realTarget, entries }: CustomFolder, access?: CreateAccess) {
+async function checkCustomFolder({ id, finalDir, realTarget, entries }: CustomFolder, reserved: string[], access?: CreateAccess) {
   const agents = getAgents();
   for (const agent of agents) {
     const workspace = await fs.realpath(agent.workspace).catch((error: NodeJS.ErrnoException) => {
@@ -96,7 +97,7 @@ async function checkCustomFolder({ id, finalDir, realTarget, entries }: CustomFo
     }
   }
   if (entries.length) throw new AgentCreateError("folder_not_empty");
-  if (agents.some((agent) => agent.id.toLowerCase() === id) ||
+  if (reserved.includes(id) || agents.some((agent) => agent.id.toLowerCase() === id) ||
     desktopDiscoveryCaseAliases(path.dirname(finalDir)).includes(id) || access?.hasRow(id)) {
     throw new AgentCreateError("agent_id_used");
   }
@@ -115,13 +116,14 @@ async function appendDiscoveryRule(rule: string) {
   };
 }
 
-async function pickSlug(parent: string, name: string, access?: CreateAccess): Promise<string> {
+async function pickSlug(parent: string, name: string, reserved: string[], access?: CreateAccess): Promise<string> {
   const base = name.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase().replace(/^-|-$/g, "") || "agent";
   const config = loadConfig(getConfigPath());
   const taken = new Set([
     ...(await fs.readdir(parent)).map((entry) => entry.toLowerCase()),
     ...config.agents.map((agent) => agent.id.toLowerCase()),
     ...desktopDiscoveryCaseAliases(parent),
+    ...reserved,
     "status", "sessions",
   ]);
   for (let i = 1; ; i++) {
@@ -159,18 +161,6 @@ async function stageAgent(finalDir: string, stagingDir: string, id: string, body
         await fs.rm(stagingDir, { recursive: true, force: true });
       }
     }
-  }
-}
-
-async function withAgentsLock<T>(parent: string, task: () => Promise<T>): Promise<T> {
-  await fs.mkdir(parent, { recursive: true });
-  // Load the lock after the gateway installs its shutdown handler.
-  const { default: lockfile } = await import("proper-lockfile");
-  const release = await lockfile.lock(parent, { realpath: false, retries: { retries: 50, minTimeout: 20, maxTimeout: 200 } });
-  try {
-    return await task();
-  } finally {
-    await release();
   }
 }
 
@@ -267,8 +257,9 @@ export function createAgentWriter(
         const target = body.folder ? await resolveCustomFolder(body.folder) : undefined;
         const found = await find(target);
         if (found) return { agent: await recoverAgent(target?.finalDir ?? path.join(parent, found.id), found, false), status: 200 } as const;
-        if (target) await checkCustomFolder(target, options.access);
-        const id = target?.id ?? await pickSlug(parent, body.name, options.access);
+        const reserved = (await trashedAgentIds(home)).map((id) => id.toLowerCase());
+        if (target) await checkCustomFolder(target, reserved, options.access);
+        const id = target?.id ?? await pickSlug(parent, body.name, reserved, options.access);
         const finalDir = target?.finalDir ?? path.join(parent, id);
         const stagingDir = path.join(home, "run", `.desktop-agent-${randomUUID()}`);
         if (!isAgentActive(id)) throw new AgentCreateError("discovery_refused");

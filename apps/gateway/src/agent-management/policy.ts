@@ -24,7 +24,7 @@ export function agentManagementPolicy(input: {
     const allowed = desktop || (value === undefined
       ? listenerAddress !== undefined && isLoopbackAddress(listenerAddress)
       : value !== false);
-    return { canCreate: allowed, canEditAgent: (_ownerId?: string) => allowed };
+    return { canCreate: allowed, canEditAgent: (_ownerId?: string) => allowed, canDeleteAgent: (_ownerId?: string) => true };
   }
 
   const superadmin = actor?.role === "superadmin";
@@ -35,5 +35,6 @@ export function agentManagementPolicy(input: {
   return {
     canCreate,
     canEditAgent: (ownerId?: string) => canCreate && (staff || ownerId === actor?.userId),
+    canDeleteAgent: (ownerId?: string) => canCreate && (value !== "anyone" || ownerId === actor?.userId),
   };
 }

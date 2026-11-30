@@ -92,6 +92,7 @@ vi.mock("@solidjs/router", async (importOriginal) => {
 
 const { AgentSidebar, positionSidebarMenu } = await import("./AgentSidebar");
 const { LeftNavShell } = await import("./LeftNavShell");
+const { NavRail } = await import("./NavRail");
 const { setSidebarCollapsedPersistent } = await import("../lib/layout");
 const { refreshScheduleAlerts } = await import("../lib/schedule-alerts");
 const { Router, Route } = await import("@solidjs/router");
@@ -130,31 +131,44 @@ function agentPointer(target: HTMLElement, type: string, clientY: number) {
   }));
 }
 
-async function mountDurableOrder(put = (ids: string[]): Response | Promise<Response> => Response.json({ agentIds: ids })) {
+type TestLayout = { agentIds: string[]; pinned?: string[]; groups?: { id: string; name: string; agentIds: string[] }[] };
+
+async function mountDurableOrder(
+  put = (_ids: string[], layout: TestLayout): Response | Promise<Response> => Response.json(layout),
+  initial: TestLayout = { agentIds: ["alpha", "birch", "cedar"] },
+  deletion?: { mainAgentId?: string; remove: (id: string) => Response | Promise<Response>; openAgent?: string },
+) {
   const returnTo = window.location.href;
-  window.history.replaceState(null, "", "/agents");
+  window.history.replaceState(null, "", deletion?.openAgent ? "/chat/" + deletion.openAgent : "/agents");
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   actualRouter = true;
   setCapabilitiesForTests({ multiUser: true, user: { id: crypto.randomUUID() } });
   fetchAgentsMock.mockResolvedValue([
     { id: "cedar", name: "Cedar" },
-    { id: "alpha", name: "Alpha" },
-    { id: "birch", name: "Birch" },
+    { id: "alpha", name: "Alpha", canDelete: !!deletion },
+    { id: "birch", name: "Birch", canDelete: !!deletion },
   ]);
   const writes: string[][] = [];
-  let storedOrder = ["alpha", "birch", "cedar"];
+  const layoutWrites: TestLayout[] = [];
+  let storedLayout = initial;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
+    if (url.endsWith("/me/main-agent")) return Response.json({ mainAgentId: deletion?.mainAgentId ?? null });
+    if (deletion && init?.method === "DELETE" && /\/agents\/[^/]+$/.test(url)) {
+      return deletion.remove(decodeURIComponent(url.split("/").at(-1)!));
+    }
     if (url.endsWith("/me/sidebar-order")) {
       if (init?.method === "PUT") {
-        const { agentIds } = JSON.parse(String(init.body));
+        const layout: TestLayout = JSON.parse(String(init.body));
+        const { agentIds } = layout;
         writes.push(agentIds);
-        const response = await put(agentIds);
-        if (response.ok) storedOrder = agentIds;
+        layoutWrites.push(layout);
+        const response = await put(agentIds, layout);
+        if (response.ok) storedLayout = layout;
         return response;
       }
-      return Response.json({ agentIds: storedOrder });
+      return Response.json(storedLayout);
     }
     return Response.json({ items: [] });
   });
@@ -173,7 +187,7 @@ async function mountDurableOrder(put = (ids: string[]): Response | Promise<Respo
   try {
     await vi.waitFor(() => expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]));
     layOutAgentRows(sidebar().getAllByRole("link"));
-    return { close, link, order, reload, sidebar, writes };
+    return { close, link, order, reload, sidebar, writes, layoutWrites };
   } catch (error) {
     close();
     throw error;
@@ -181,6 +195,178 @@ async function mountDurableOrder(put = (ids: string[]): Response | Promise<Respo
 }
 
 describe("AgentSidebar", () => {
+  it("offers deletion only with permission, protects the main agent, and restores focus on cancel", async () => {
+    const remove = vi.fn(() => new Response(null, { status: 204 }));
+    const { close, link, sidebar } = await mountDurableOrder(undefined, undefined, { mainAgentId: "alpha", remove });
+    const body = within(document.body);
+    async function menu(name: string) {
+      sidebar().getByLabelText(name + " menu").click();
+      return within(await body.findByRole("group", { name: name + " menu actions" }));
+    }
+    try {
+      const cedarMenu = await menu("Cedar");
+      expect(cedarMenu.queryByRole("button", { name: "Delete agent…" })).toBeNull();
+      const alphaMenu = await menu("Alpha");
+      expect(alphaMenu.getByRole<HTMLButtonElement>("button", { name: "Delete agent…" }).disabled).toBe(true);
+      expect(alphaMenu.getByText("Alpha is your main agent. Choose another main agent first.")).toBeTruthy();
+
+      (await menu("Birch")).getByRole("button", { name: "Delete agent…" }).click();
+      const confirm = within(sidebar().getByRole("group", { name: "Delete Birch?" }));
+      expect(sidebar().queryByRole("link", { name: "Birch" })).toBeNull();
+      expect(confirm.getByText("It moves to the agent trash, with its chats, threads and memory.")).toBeTruthy();
+      const deleteButton = confirm.getByRole("button", { name: "Delete" });
+      await vi.waitFor(() => expect(document.activeElement).toBe(deleteButton));
+      fireEvent.keyDown(deleteButton, { key: "Escape" });
+      await vi.waitFor(() => expect(document.activeElement).toBe(link("Birch")));
+
+      (await menu("Birch")).getByRole("button", { name: "Delete agent…" }).click();
+      sidebar().getByRole("button", { name: "Cancel" }).click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(link("Birch")));
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      close();
+    }
+  });
+
+  it("confirms from the pinned shelf, retries a failure, and moves to the next agent after deletion", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const remove = vi.fn((id: string) => id === "alpha" ? pending.promise : new Response(null, { status: 404 }));
+    const { close, link, sidebar } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"], pinned: ["alpha"],
+    }, { remove, openAgent: "birch" });
+    try {
+      fireEvent.keyDown(link("Alpha"), { key: "F10", shiftKey: true });
+      (await within(document.body).findByRole("button", { name: "Delete agent…" })).click();
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned agents" }));
+      expect(shelf.getByRole("link", { name: "Alpha" })).toBe(link("Alpha"));
+      const confirmation = within(shelf.getByRole("group", { name: "Delete Alpha?" }));
+      confirmation.getByRole("button", { name: "Delete" }).click();
+      expect(confirmation.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+      expect(confirmation.getByRole("img", { name: "Deleting" })).toBeTruthy();
+      pending.resolve(Response.json({ message: "The other gateway refused deletion." }, { status: 409 }));
+      const retry = await shelf.findByRole("button", { name: "Try again" });
+      expect(shelf.getByRole("alert").textContent).toContain("The other gateway refused deletion.");
+      await vi.waitFor(() => expect(document.activeElement).toBe(retry));
+      retry.click();
+      expect(shelf.getByRole("group", { name: "Delete Alpha?" })).toBeTruthy();
+      shelf.getByRole("button", { name: "Cancel" }).click();
+
+      sidebar().getByLabelText("Birch menu").click();
+      (await within(document.body).findByRole("button", { name: "Delete agent…" })).click();
+      sidebar().getByRole("button", { name: "Delete" }).click();
+      await vi.waitFor(() => {
+        expect(sidebar().queryByRole("link", { name: "Birch" })).toBeNull();
+        expect(window.location.pathname).toBe("/chat/cedar");
+        expect(document.activeElement).toBe(link("Cedar"));
+      });
+      expect(sidebar().getByRole("status").textContent).toBe("Birch deleted.");
+      expect(remove.mock.calls).toEqual([["alpha"], ["birch"]]);
+    } finally {
+      close();
+    }
+  });
+
+  it("pins a grouped agent and returns it to that group when unpinned", async () => {
+    const groups = [{ id: "research", name: "Research", agentIds: ["cedar"] }];
+    const { close, link, sidebar, layoutWrites } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"], pinned: [], groups,
+    });
+    try {
+      expect(sidebar().queryByRole("region", { name: "Pinned agents" })).toBeNull();
+      const research = within(sidebar().getByRole("region", { name: "Research" }));
+      expect(research.getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
+      research.getByLabelText("Cedar menu").click();
+      (await within(document.body).findByRole("button", { name: "Pin to top" })).click();
+
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned agents" }));
+      const tile = shelf.getByRole("link", { name: "Cedar" });
+      expect(research.queryByRole("link", { name: "Cedar" })).toBeNull();
+      expect(layoutWrites.at(-1)).toEqual({ agentIds: ["alpha", "birch", "cedar"], pinned: ["cedar"], groups });
+
+      fireEvent.contextMenu(tile);
+      (await within(document.body).findByRole("button", { name: "Unpin" })).click();
+      expect(research.getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
+      expect(sidebar().queryByRole("region", { name: "Pinned agents" })).toBeNull();
+      await vi.waitFor(() => expect(layoutWrites.at(-1)).toEqual({
+        agentIds: ["alpha", "birch", "cedar"], pinned: [], groups,
+      }));
+    } finally {
+      close();
+    }
+  });
+
+  it("creates, renames, reorders, and ungroups sidebar groups through their menus", async () => {
+    const { close, link, sidebar, layoutWrites } = await mountDurableOrder();
+    const cryptoUuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      throw new TypeError("randomUUID is unavailable over HTTP");
+    });
+    const menuAction = async (trigger: string, action: string) => {
+      sidebar().getByLabelText(trigger).click();
+      const open = await within(document.body).findByRole("group", { name: `${trigger} actions` });
+      within(open).getByRole("button", { name: action }).click();
+    };
+    try {
+      await menuAction("New agent or group", "New group");
+      const draft = sidebar().getByRole("textbox", { name: "Group name" });
+      expect(document.activeElement).toBe(draft);
+      fireEvent.keyDown(draft, { key: "Escape" });
+      expect(sidebar().queryByRole("region", { name: "New group" })).toBeNull();
+      expect(layoutWrites).toHaveLength(0);
+
+      await menuAction("New agent or group", "New group");
+      const research = sidebar().getByRole("textbox", { name: "Group name" });
+      fireEvent.input(research, { target: { value: "Research" } });
+      fireEvent.keyDown(research, { key: "Enter" });
+      expect(sidebar().getByRole("button", { name: "Research", expanded: true })).toBeTruthy();
+
+      await menuAction("Cedar menu", "Research");
+      expect(within(sidebar().getByRole("region", { name: "Research" })).getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
+      await menuAction("New agent or group", "New group");
+      const planning = sidebar().getByRole("textbox", { name: "Group name" });
+      fireEvent.input(planning, { target: { value: "Planning" } });
+      fireEvent.blur(planning);
+      await menuAction("Planning group menu", "Move group up");
+      await vi.waitFor(() => expect(layoutWrites.at(-1)?.groups?.map((group) => group.name)).toEqual(["Planning", "Research"]));
+
+      await menuAction("Research group menu", "Rename");
+      const rename = sidebar().getByRole("textbox", { name: "Group name" });
+      fireEvent.input(rename, { target: { value: "Engineering" } });
+      fireEvent.keyDown(rename, { key: "Enter" });
+      await menuAction("Engineering group menu", "Ungroup");
+      expect(sidebar().queryByRole("region", { name: "Engineering" })).toBeNull();
+      expect(link("Cedar")).toBeTruthy();
+      expect(sidebar().getByRole("status").textContent).toBe("Engineering ungrouped. Its agents moved back to the list.");
+    } finally {
+      cryptoUuid.mockRestore();
+      close();
+    }
+  });
+
+  it("offers a pin target during desktop drag and drops a row onto a group", async () => {
+    const { close, link, sidebar, layoutWrites } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"],
+      groups: [{ id: "research", name: "Research", agentIds: [] }],
+    });
+    try {
+      const header = sidebar().getByRole("button", { name: "Research" });
+      header.getBoundingClientRect = () => new DOMRect(0, 190, 240, 30);
+      const alpha = link("Alpha");
+      expect(sidebar().queryByText("Drop here to pin")).toBeNull();
+      agentPointer(alpha, "pointerdown", 24);
+      agentPointer(alpha, "pointermove", 206);
+      expect(sidebar().getByText("Drop here to pin")).toBeTruthy();
+      agentPointer(alpha, "pointerup", 206);
+      expect(sidebar().queryByText("Drop here to pin")).toBeNull();
+      await vi.waitFor(() => expect(layoutWrites.at(-1)?.groups).toEqual([
+        { id: "research", name: "Research", agentIds: ["alpha"] },
+      ]));
+      expect(within(sidebar().getByRole("region", { name: "Research" })).getByRole("link", { name: "Alpha" })).toBeTruthy();
+      expect(sidebar().getByRole("status").textContent).toBe("Alpha moved to Research.");
+    } finally {
+      close();
+    }
+  });
+
   it("identifies a linked agent's gateway in the durable sidebar", async () => {
     setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-gateway-dummy" } });
     fetchAgentsMock.mockResolvedValue([
@@ -439,44 +625,48 @@ describe("AgentSidebar", () => {
   it("applies and saves themes from the keyboard-navigable account menu", () => {
     setCapabilitiesForTests({ multiUser: false });
     const container = document.body.appendChild(document.createElement("div"));
-    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    const dispose = render(() => <NavRail showUnread={false} />, container);
     try {
-      const toggle = getByRole(container, "button", { name: "Account menu" });
+      const toggle = getByRole(container, "button", { name: "Settings" });
       fireEvent.keyDown(toggle, { key: "ArrowDown" });
       const menu = within(getByRole(container, "menu"));
+      const admin = menu.getByRole("menuitem", { name: "Admin" });
       const archive = menu.getByRole("menuitem", { name: "Archive" });
       const settings = menu.getByRole("menuitem", { name: "Account settings" });
-      const themes = within(menu.getByRole("group", { name: "Theme" }));
+      const themes = within(menu.getByRole("radiogroup", { name: "Theme" }));
+      expect(document.activeElement).toBe(admin);
+      fireEvent.keyDown(admin, { key: "ArrowDown" });
       expect(document.activeElement).toBe(archive);
       fireEvent.keyDown(archive, { key: "ArrowDown" });
       expect(document.activeElement).toBe(settings);
       fireEvent.keyDown(settings, { key: "ArrowDown" });
 
-      const light = themes.getByRole("menuitemradio", { name: "Light", checked: false });
-      expect(document.activeElement).toBe(light);
+      const light = themes.getByRole("radio", { name: "Light", checked: false });
+      expect(document.activeElement).toBe(themes.getByRole("radio", { checked: true }));
       light.click();
-      expect(themes.getByRole("menuitemradio", { checked: true })).toBe(light);
+      expect(themes.getByRole("radio", { checked: true })).toBe(light);
       expect(localStorage.getItem("yoplai-theme")).toBe("light");
       expect(document.documentElement.dataset.theme).toBe("light");
 
-      const dark = themes.getByRole("menuitemradio", { name: "Dark", checked: false });
-      fireEvent.keyDown(light, { key: "ArrowDown" });
+      const dark = themes.getByRole("radio", { name: "Dark", checked: false });
+      fireEvent.keyDown(light, { key: "ArrowRight" });
       expect(document.activeElement).toBe(dark);
       dark.click();
-      expect(themes.getByRole("menuitemradio", { checked: true })).toBe(dark);
+      expect(themes.getByRole("radio", { checked: true })).toBe(dark);
       expect(localStorage.getItem("yoplai-theme")).toBe("dark");
       expect(document.documentElement.dataset.theme).toBe("dark");
 
-      fireEvent.keyDown(dark, { key: "ArrowUp" });
+      fireEvent.keyDown(dark, { key: "ArrowLeft" });
       expect(document.activeElement).toBe(light);
       light.click();
       fireEvent.keyDown(light, { key: "Home" });
-      expect(document.activeElement).toBe(archive);
-      const system = themes.getByRole("menuitemradio", { name: "System", checked: false });
-      fireEvent.keyDown(archive, { key: "End" });
+      expect(document.activeElement).toBe(admin);
+      const system = themes.getByRole("radio", { name: "System", checked: false });
+      fireEvent.keyDown(admin, { key: "End" });
+      expect(document.activeElement).toBe(light);
+      fireEvent.keyDown(light, { key: "ArrowLeft" });
       expect(document.activeElement).toBe(system);
-      system.click();
-      expect(themes.getByRole("menuitemradio", { checked: true })).toBe(system);
+      expect(themes.getByRole("radio", { checked: true })).toBe(system);
       expect(localStorage.getItem("yoplai-theme")).toBe("system");
       expect(document.documentElement.dataset.theme).toBe("dark");
 
@@ -505,48 +695,48 @@ describe("AgentSidebar", () => {
     }
   });
 
-  it("shows the Local account row as the single-user settings entry", () => {
+  it("shows Local identity and settings in the single-user menu", () => {
     setCapabilitiesForTests({ multiUser: false });
     const container = document.body.appendChild(document.createElement("div"));
-    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    const dispose = render(() => <NavRail showUnread={false} />, container);
     try {
-      const toggle = getByRole(container, "button", { name: "Account menu" });
-      expect(within(toggle).getByText("Local")).toBeTruthy();
-      expect(within(toggle).getByText("Single-user mode")).toBeTruthy();
+      const toggle = getByRole(container, "button", { name: "Settings" });
       expect(queryByRole(container, "radiogroup", { name: "Theme" })).toBeNull();
       toggle.click();
       const menu = within(getByRole(container, "menu"));
+      expect(menu.getByText("Local")).toBeTruthy();
+      expect(menu.getByText("Single-user mode")).toBeTruthy();
       expect(menu.getByRole("menuitem", { name: "Account settings" })).toBeTruthy();
-      expect(menu.queryByRole("menuitem", { name: "Logout" })).toBeNull();
+      expect(menu.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
     } finally {
       dispose();
       container.remove();
     }
   });
 
-  it("shows multi-user themes and Logout below Connect tools", async () => {
+  it("shows a signed-in avatar and account menu beside the Connect tools footer", async () => {
     useSessionMock.mockReturnValueOnce(() => ({ data: { user: { name: "Test User", email: "test@example.com" } } }));
-    setCapabilitiesForTests({ multiUser: true, user: { id: "u1" } });
+    setCapabilitiesForTests({ multiUser: true, user: { id: "u1", role: "admin" } });
     setPathname("/chat/scribe");
     const container = document.body.appendChild(document.createElement("div"));
-    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    const dispose = render(() => <LeftNavShell />, container);
     try {
       const sidebar = within(container);
-      const toggle = await sidebar.findByRole("button", { name: "Account menu" });
-      expect(within(toggle).getByText("Test User")).toBeTruthy();
-      expect(within(toggle).getByText("test@example.com")).toBeTruthy();
+      const toggle = await sidebar.findByRole("button", { name: "Account and settings" });
+      expect(within(toggle).getByText("TU")).toBeTruthy();
       expect(sidebar.queryByRole("radiogroup", { name: "Theme" })).toBeNull();
       const connect = await sidebar.findByRole("button", { name: "Connect tools" });
-      const buttons = sidebar.getAllByRole("button");
-      expect(buttons.indexOf(toggle)).toBeGreaterThan(buttons.indexOf(connect));
+      expect(within(sidebar.getByRole("complementary", { name: "Agent sidebar" })).getByRole("button", { name: "Connect tools" })).toBe(connect);
 
       fireEvent.keyDown(toggle, { key: "ArrowUp" });
-      const menu = within(sidebar.getByRole("menu"));
-      const themes = within(menu.getByRole("group", { name: "Theme" }));
-      expect(themes.getAllByRole("menuitemradio").map((item) => item.textContent?.trim())).toEqual(["Light", "Dark", "System"]);
-      expect(document.activeElement).toBe(menu.getByRole("menuitem", { name: "Logout" }));
+      const popup = sidebar.getByRole("menu");
+      const menu = within(popup);
+      expect(menu.getAllByRole("menuitem")[0]).toBe(menu.getByRole("menuitem", { name: "Admin" }));
+      expect(menu.getByRole("menuitem", { name: "Admin" }).getAttribute("href")).toBe("/admin/users");
+      expect(popup.lastElementChild?.textContent).toContain("Test Usertest@example.com");
+      expect(document.activeElement).toBe(menu.getByRole("menuitem", { name: "Sign out" }));
       fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
-      expect(document.activeElement).toBe(themes.getByRole("menuitemradio", { name: "System" }));
+      expect(document.activeElement).toBe(menu.getByRole("radio", { checked: true }));
     } finally {
       dispose();
       container.remove();
@@ -556,7 +746,7 @@ describe("AgentSidebar", () => {
   it.each([["a browser", false, true], ["an Electron user agent without the Yoplai bridge", false, true], ["the Yoplai window", true, false]])("shows the brand text in %s when expected", (_label, marked, visible) => {
     if (marked) document.documentElement.setAttribute("data-yoplai-desktop", "");
     const container = document.body.appendChild(document.createElement("div"));
-    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    const dispose = render(() => <NavRail showUnread={false} />, container);
     try {
       const home = queryByRole(container, "link", { name: "Yoplai" });
       expect(home?.getAttribute("href") ?? null).toBe(visible ? "/" : null);
@@ -575,9 +765,9 @@ describe("AgentSidebar", () => {
     await refreshScheduleAlerts();
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    const dispose = render(() => <NavRail showUnread={false} />, container);
     try {
-      expect(container.querySelector('a[href="/agents"] [aria-label="Jobs paused for credentials"]')).not.toBeNull();
+      expect(getByRole(container, "link", { name: "Agents", description: "Jobs paused for credentials" })).toBeTruthy();
       fetchMock.mockResolvedValue(new Response("[]"));
       await refreshScheduleAlerts();
       expect(container.querySelector('a[href="/agents"] [aria-label="Jobs paused for credentials"]')).toBeNull();
@@ -715,7 +905,7 @@ describe("AgentSidebar", () => {
     wrap.dispatchEvent(new MouseEvent("mouseenter"));
     await vi.advanceTimersByTimeAsync(450);
     expect(container.querySelector('[role="tooltip"]')).toBeNull();
-    container.querySelector("aside")!.dispatchEvent(new MouseEvent("mouseenter"));
+    setCollapsed(false);
     await hover();
     container.querySelector("aside")!.dispatchEvent(new MouseEvent("mouseleave"));
     expect(container.querySelector('[role="tooltip"]')).toBeNull();
@@ -765,12 +955,13 @@ describe("AgentSidebar", () => {
   it.each([false, true])("opens Search above Agents without a Sessions header (collapsed=%s)", async (collapsed) => {
     const container = document.createElement("div");
     document.body.appendChild(container);
+    setSidebarCollapsedPersistent(collapsed);
     const dispose = render(() => <>
-      <AgentSidebar collapsed={() => collapsed} />
+      <LeftNavShell />
       <SessionSearch />
     </>, container);
     const search = Array.from(container.querySelectorAll("button")).find((item) => item.getAttribute("aria-label") === "Search");
-    const agents = Array.from(container.querySelectorAll("a")).find((item) => item.textContent === "Agents")!;
+    const agents = getByRole(container, "link", { name: "Agents" });
     expect(search).toBeDefined();
     expect(search!.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.textContent).not.toContain("Sessions");
@@ -780,62 +971,7 @@ describe("AgentSidebar", () => {
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.activeElement).toBe(input);
     dispose();
-  });
-
-  it("renders sidebar logo and primary navigation links", () => {
-    setCapabilitiesForTests({
-      extensions: { projects: true },
-    });
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const [collapsed] = createSignal(false);
-
-    const dispose = render(
-      () => (
-        <AgentSidebar
-          collapsed={collapsed}
-        />
-      ),
-      container
-    );
-
-    expect(container.textContent).toContain("Yoplai");
-    expect(container.textContent).toContain("Projects");
-    expect(container.textContent).toContain("Agents");
-
-    dispose();
-  });
-
-  it("renders labeled Font Awesome icons instead of abbreviations when collapsed", () => {
-    setCapabilitiesForTests({
-      extensions: { projects: true, orchestrator: true },
-    });
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const [collapsed] = createSignal(true);
-
-    const dispose = render(
-      () => (
-        <AgentSidebar
-          collapsed={collapsed}
-        />
-      ),
-      container
-    );
-
-    const expectedIcons = [
-      ["Board", "fa-folder-tree"],
-      ["Orchestrator", "fa-diagram-project"],
-      ["Agents", "fa-comments"],
-    ];
-    for (const [label, iconClass] of expectedIcons) {
-      const link = container.querySelector(`a[title="${label}"]`);
-      expect(link?.textContent).toBe(label);
-      expect(link?.querySelector(`.${iconClass}`)?.getAttribute("aria-hidden")).toBe("true");
-    }
-    expect(container.querySelector(".nav-short")).toBeNull();
-
-    dispose();
+    setSidebarCollapsedPersistent(false);
   });
 
   it("does not render recents anymore", async () => {
@@ -1309,20 +1445,15 @@ describe("AgentSidebar", () => {
     setCapabilitiesForTests({ extensions: {} });
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const [collapsed] = createSignal(false);
 
     const dispose = render(
-      () => (
-        <AgentSidebar
-          collapsed={collapsed}
-        />
-      ),
+      () => <NavRail showUnread={false} />,
       container
     );
 
     expect(container.querySelector('a[href="/projects"]')).toBeNull();
-    expect(container.textContent).not.toContain("Teams");
-    expect(container.textContent).toContain("Agents");
+    expect(queryByRole(container, "link", { name: "Teams" })).toBeNull();
+    expect(getByRole(container, "link", { name: "Agents" })).toBeTruthy();
 
     dispose();
   });
@@ -1334,19 +1465,13 @@ describe("AgentSidebar", () => {
     });
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const [collapsed] = createSignal(false);
 
     const dispose = render(
-      () => (
-        <AgentSidebar
-          collapsed={collapsed}
-        />
-      ),
+      () => <NavRail showUnread={false} />,
       container
     );
 
-    expect(container.textContent).toContain("Teams");
-    const teamsLink = container.querySelector('a[title="Teams"]');
+    const teamsLink = getByRole(container, "link", { name: "Teams" });
     expect(teamsLink?.querySelector(".fa-users")?.getAttribute("aria-hidden")).toBe("true");
 
     dispose();
@@ -1546,21 +1671,23 @@ describe("AgentSidebar", () => {
     dispose();
   });
 
-  it("opens the single-user account menu from the collapsed sidebar", async () => {
+  it("opens the single-user settings menu with the sidebar hidden", async () => {
     vi.useFakeTimers();
     fetchAgentSessionsMock.mockResolvedValue({ items: [] });
     setPathname("/chat/alpha");
     setCapabilitiesForTests({ multiUser: false });
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const dispose = render(() => <AgentSidebar collapsed={() => true} />, container);
+    setSidebarCollapsedPersistent(true);
+    const dispose = render(() => <LeftNavShell />, container);
     await vi.advanceTimersByTimeAsync(1);
-    getByRole(container, "button", { name: "Account menu" }).click();
+    getByRole(container, "button", { name: "Settings" }).click();
     const menu = getByRole(container, "menu");
     expect(getByRole(menu, "menuitem", { name: "Archive" }).getAttribute("href")).toBe("/archive");
     expect(getByRole(menu, "menuitem", { name: "Account settings" }).getAttribute("href")).toBe("/account/settings");
-    expect(queryByRole(menu, "menuitem", { name: "Logout" })).toBeNull();
+    expect(queryByRole(menu, "menuitem", { name: "Sign out" })).toBeNull();
     dispose();
+    setSidebarCollapsedPersistent(false);
     container.remove();
   });
 
@@ -1573,9 +1700,9 @@ describe("AgentSidebar", () => {
       setCapabilitiesForTests(capabilities);
       const container = document.createElement("div");
       document.body.appendChild(container);
-      const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+      const dispose = render(() => <NavRail showUnread={false} />, container);
       await vi.advanceTimersByTimeAsync(5);
-      getByRole(container, "button", { name: "Account menu" }).click();
+      getByRole(container, "button", { name: "Settings" }).click();
       const link = queryByRole(container, "menuitem", { name: "Link gateway" });
       dispose();
       container.remove();
@@ -1595,9 +1722,9 @@ describe("AgentSidebar", () => {
       setCapabilitiesForTests({ multiUser });
       const container = document.createElement("div");
       document.body.appendChild(container);
-      const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+      const dispose = render(() => <NavRail showUnread={false} />, container);
       await vi.advanceTimersByTimeAsync(5);
-      if (!multiUser) getByRole(container, "button", { name: "Account menu" }).click();
+      if (!multiUser) getByRole(container, "button", { name: "Settings" }).click();
       const link = queryByRole(container, "menuitem", { name: "Pairings" });
       dispose();
       container.remove();

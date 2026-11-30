@@ -465,14 +465,13 @@ it.each([
   const before = channel === "mattermost" ? sockets.sockets.length : slackApps.length;
   const salesYaml = path.join(tempHome, "agents", "sales", "agent.yaml");
   const initial = await fs.readFile(salesYaml, "utf8");
-  const timer = startGatewayHotReload(loadConfig(), { intervalMs: 30 });
+  const onReload = vi.fn();
+  const timer = startGatewayHotReload(loadConfig(), { intervalMs: 30, onReload });
   try {
     const legacySettings = settings.replaceAll("\n    ", "\n  ");
     await fs.writeFile(salesYaml, `${initial}\n${channel}:\n  ${legacySettings}\n  dm: { enabled: true }\n`);
-    await vi.waitFor(() => {
-      if (channel === "mattermost") expect(sockets.sockets).toHaveLength(before + 1);
-      else expect(slackApps).toHaveLength(before + 1);
-    });
+    await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
+    expect(channel === "mattermost" ? sockets.sockets : slackApps).toHaveLength(before + 1);
     if (channel === "mattermost") {
       const dm = mattermost.addPost({ channel_id: DM_CHANNEL, user_id: ALICE.id, message: "Reloaded Mattermost" });
       sockets.last().posted(dm, 1, { channel_type: "D" });

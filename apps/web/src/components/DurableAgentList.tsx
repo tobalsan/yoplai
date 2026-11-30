@@ -1,8 +1,10 @@
 import { A, useBeforeLeave, useNavigate } from "@solidjs/router";
-import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { fetchAgents } from "../api";
 import { API_BASE, apiFetch } from "../api/core";
 import { fetchAgentFocus } from "../api/agent-focus";
+import { deleteAgent } from "../api/agents";
+import { fetchMainAgentPreference } from "../api/main-agent";
 import { capabilities } from "../lib/capabilities";
 import { agentActivity, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
@@ -12,41 +14,86 @@ import "./DurableAgentList.css";
 const orderUrl = API_BASE + "/me/sidebar-order";
 const orderLoadError = "Agent order could not be loaded.";
 
+export type SidebarMenuProps = {
+  label: string;
+  children: JSX.Element;
+  trigger?: JSX.Element;
+  anchor?: () => HTMLElement;
+  openWith?: (open: () => void) => void;
+};
+
+type SidebarGroup = { id: string; name: string; agentIds: string[] };
+type SidebarLayout = { agentIds: string[]; pinned: string[]; groups: SidebarGroup[] };
+type AgentDeletion = { id: string; phase: "confirm" | "deleting" | "leaving" | "failed"; message?: string };
+const emptyLayout: SidebarLayout = { agentIds: [], pinned: [], groups: [] };
+const collapsedGroupsKey = "yoplai:collapsed-agent-groups";
+
+function readCollapsedGroups(): Set<string> {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(collapsedGroupsKey) ?? "[]");
+    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+type RelativeAgent = { id: string; after: boolean };
+
+function insertAgent(ids: string[], id: string, relative?: RelativeAgent) {
+  const index = relative ? ids.indexOf(relative.id) : -1;
+  const at = index < 0 ? ids.length : index + Number(relative?.after);
+  return [...ids.slice(0, at), id, ...ids.slice(at)];
+}
+
+function changeGroup(groups: SidebarGroup[], id: string, destination?: string, relative?: RelativeAgent): SidebarGroup[] {
+  return groups.map((group) => {
+    const members = group.agentIds.filter((member) => member !== id);
+    return { ...group, agentIds: group.id === destination ? insertAgent(members, id, relative) : members };
+  });
+}
+
 type Press = {
   id: string;
   row: HTMLDivElement;
   pointerId: number;
   x: number;
   y: number;
+  pointerX: number;
   pointerY: number;
-  touch: boolean;
-  timer?: ReturnType<typeof setTimeout>;
 };
 
 type Drag = {
   card: HTMLElement;
-  items: { row: HTMLElement; top: number; height: number }[];
-  from: number;
-  to: number;
-  originTop: number;
+  origin: DOMRect;
+  left: number;
   top: number;
   frame: number;
 };
 
-type OrderSave = { ids: string[]; movedId: string; name: string };
-type SaveProgress = { pending: number; order: string[]; failed?: OrderSave };
+type DropTarget =
+  | { kind: "pin" }
+  | { kind: "group"; groupId: string }
+  | { kind: "row"; relative: RelativeAgent; line: { x: number; y: number; width: number; height: number } };
 
-async function readOrder(ids?: string[]): Promise<string[]> {
+type OrderSave = { layout: SidebarLayout; message: string; movedId?: string; error: string };
+type SaveProgress = { pending: number; layout: SidebarLayout; message: string; failed?: OrderSave };
+
+async function readOrder(layout?: SidebarLayout): Promise<SidebarLayout> {
   const response = await apiFetch(orderUrl, {
     signal: AbortSignal.timeout(15_000),
-    ...(ids && { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agentIds: ids }) }),
+    ...(layout && { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(layout) }),
   });
   if (!response.ok) throw new Error("Unable to save or load agent order");
-  const result = await response.json() as { agentIds?: unknown };
-  if (!Array.isArray(result?.agentIds) || !result.agentIds.every((id): id is string => typeof id === "string")) {
+  const result = await response.json() as Partial<SidebarLayout> | null;
+  const validIds = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((id) => typeof id === "string");
+  const pinned = result?.pinned ?? [];
+  const groups = result?.groups ?? [];
+  if (!validIds(result?.agentIds) || !validIds(pinned) || !Array.isArray(groups) ||
+    !groups.every((group) => group && typeof group.id === "string" && typeof group.name === "string" && validIds(group.agentIds))) {
     throw new Error("Invalid sidebar order");
   }
-  return result.agentIds;
+  return { agentIds: result.agentIds, pinned, groups };
 }
 
 const orderOwner = () => capabilities.multiUser ? capabilities.user?.id : "local";
@@ -54,27 +101,29 @@ const orderSavers = new Map<string, ReturnType<typeof createOrderSaver>>();
 
 // The mobile sidebar can unmount between a drop and its save response.
 function createOrderSaver(owner: string | undefined) {
-  let progress: SaveProgress = { order: [], pending: 0 };
+  let progress: SaveProgress = { layout: emptyLayout, pending: 0, message: "" };
   let queued: OrderSave | undefined;
   const listeners = new Set<(progress: SaveProgress) => void>();
   const publish = (next: SaveProgress) => {
     progress = next;
     listeners.forEach((listener) => listener(next));
   };
-  async function drain(write: OrderSave | undefined, confirmed: string[]) {
+  async function drain(write: OrderSave | undefined, confirmed: SidebarLayout) {
     while (write) {
       try {
         if (orderOwner() !== owner) throw new Error("Sidebar account changed");
         // The response preserves hidden linked-agent slots omitted from the PUT.
-        confirmed = await readOrder(write.ids);
+        confirmed = await readOrder(write.layout);
       } catch {
         queued = undefined;
-        publish({ order: confirmed, pending: 0, failed: write });
+        publish({ layout: confirmed, pending: 0, message: "", failed: write });
         return;
       }
       write = queued;
       queued = undefined;
-      publish(write ? { order: write.ids, pending: 1 } : { order: confirmed, pending: 0 });
+      publish(write
+        ? { layout: write.layout, pending: 1, message: write.message }
+        : { layout: confirmed, pending: 0, message: progress.message });
     }
   }
   return {
@@ -83,10 +132,10 @@ function createOrderSaver(owner: string | undefined) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    submit(write: OrderSave, confirmed: string[]) {
+    submit(write: OrderSave, confirmed: SidebarLayout) {
       const busy = progress.pending > 0;
       if (busy) queued = write;
-      publish({ ...progress, order: write.ids, pending: busy ? 2 : 1 });
+      publish({ ...progress, layout: write.layout, message: write.message, pending: busy ? 2 : 1 });
       if (!busy) void drain(write, confirmed);
     },
   };
@@ -102,15 +151,12 @@ function saverForViewer() {
   return saver;
 }
 
-const saveFailureMessage = (failed?: OrderSave) =>
-  failed ? `Couldn't save the new order. ${failed.name} went back to its place.` : "";
-
 export function DurableAgentList(props: {
   selectedId?: string;
   readingId?: string;
   now: number;
   relativeTime: (timestamp: number, now: number) => string;
-  Menu: (props: { label: string; children: JSX.Element }) => JSX.Element;
+  Menu: (props: SidebarMenuProps) => JSX.Element;
   dismissMenu: () => void;
   announceFinish: (text: string) => void;
 }) {
@@ -137,10 +183,10 @@ export function DurableAgentList(props: {
   const saves = saverForViewer();
   const initialSave = saves.current();
   const [error, setError] = createSignal("");
-  const [saveError, setSaveError] = createSignal(saveFailureMessage(initialSave.failed));
-  const [announcement, setAnnouncement] = createSignal("");
+  const [saveError, setSaveError] = createSignal(initialSave.failed?.error ?? "");
+  const [announcement, setAnnouncement] = createSignal(initialSave.message);
   const hintId = createUniqueId();
-  const [agents, { refetch }] = createResource(async () => {
+  const [agents, { refetch, mutate }] = createResource(async () => {
     try {
       const items = await fetchAgents();
       if (Array.isArray(items)) return items;
@@ -155,25 +201,39 @@ export function DurableAgentList(props: {
       (names.get(id) ?? id) + " finished." + (unread && props.readingId !== id ? " New message." : "")
     ).join(" "));
   }, { defer: true }));
-  const [order, setOrder] = createSignal(initialSave.pending ? initialSave.order : []);
-  let savedOrder: string[] = [];
+  const [layout, setLayout] = createSignal(initialSave.pending ? initialSave.layout : emptyLayout);
+  const [mainAgent, { refetch: refreshMainAgent }] = createResource(
+    () => agents().some((agent) => agent.canDelete && !agent.gateway),
+    () => fetchMainAgentPreference().catch(() => null),
+  );
+  const [deletion, setDeletion] = createSignal<AgentDeletion>();
+  const deletionBusy = () => deletion()?.phase === "deleting" || deletion()?.phase === "leaving";
+  const confirming = (id: string) => deletion()?.id === id && deletion()?.phase !== "failed";
+  const [collapsedGroups, setCollapsedGroups] = createSignal(readCollapsedGroups());
+  const [editing, setEditing] = createSignal<{ id: string; fresh?: SidebarGroup }>();
+  let savedLayout = emptyLayout;
   const [ready, setReady] = createSignal(initialSave.pending > 0);
   const [visible, setVisible] = createSignal(document.visibilityState === "visible");
+  const [dragging, setDragging] = createSignal(false);
+  const [drop, setDrop] = createSignal<DropTarget>();
   let list!: HTMLDivElement;
+  let pinZone: HTMLDivElement | undefined;
+  let pinShelf: HTMLElement | undefined;
   let press: Press | undefined;
   let drag: Drag | undefined;
+  let spring: ReturnType<typeof setTimeout> | undefined;
   let suppressClick = false;
   const animations = new WeakMap<HTMLElement, Animation[]>();
   const [pendingSaves, setPendingSaves] = createSignal(initialSave.pending);
   let orderRead = 0;
   async function refreshOrder() {
-    if (pendingSaves() || drag) return;
+    if (pendingSaves() || drag || deletionBusy()) return;
     const request = ++orderRead;
     try {
-      const ids = await readOrder();
+      const next = await readOrder();
       if (request !== orderRead) return;
-      savedOrder = ids;
-      setOrder(ids);
+      savedLayout = next;
+      setLayout(next);
       setReady(true);
       setError((previous) => previous === orderLoadError ? "" : previous);
     } catch {
@@ -185,7 +245,7 @@ export function DurableAgentList(props: {
   const displayed = createMemo(() => {
     const remaining = new Map(agents().map((agent) => [agent.id, agent]));
     const ordered = [];
-    for (const id of order()) {
+    for (const id of layout().agentIds) {
       const agent = remaining.get(id);
       if (!agent) continue;
       ordered.push(agent);
@@ -197,9 +257,27 @@ export function DurableAgentList(props: {
   });
   const displayedIds = createMemo(() => displayed().map(({ id }) => id));
   const agentsById = createMemo(() => new Map(agents().map((agent) => [agent.id, agent])));
+  const pinned = createMemo(() => new Set(layout().pinned));
+  const groups = createMemo(() => {
+    const fresh = editing()?.fresh;
+    if (!fresh) return layout().groups;
+    const member = fresh.agentIds[0];
+    return [...(member ? changeGroup(layout().groups, member) : layout().groups), fresh];
+  });
+  const groupFor = createMemo(() => new Map(groups().flatMap((group) => group.agentIds.map((id) => [id, group] as const))));
+  const shownPins = () => layout().pinned.filter((id) => agentsById().has(id));
+  const ungrouped = () => displayedIds().filter((id) => !pinned().has(id) && !groupFor().has(id));
+  const visibleMembers = (group: SidebarGroup) => group.agentIds.filter((id) => agentsById().has(id));
+  const shownMembers = (group: SidebarGroup) => visibleMembers(group).filter((id) => !pinned().has(id));
+  const section = (id: string) => {
+    if (pinned().has(id)) return shownPins();
+    const group = groupFor().get(id);
+    return group ? shownMembers(group) : ungrouped();
+  };
 
-  const refreshAgents = () => { void refetch(); };
-  const onFocus = () => { refreshAgents(); void refreshOrder(); };
+  const refreshAgents = () => { if (!deletionBusy()) void refetch(); };
+  const onMainAgentChanged = () => { void refreshMainAgent(); };
+  const onFocus = () => { refreshAgents(); void refreshOrder(); onMainAgentChanged(); };
   const onVisibility = () => setVisible(document.visibilityState === "visible");
   createEffect(() => {
     const id = props.readingId;
@@ -207,21 +285,127 @@ export function DurableAgentList(props: {
   });
   window.addEventListener("focus", onFocus);
   window.addEventListener("chat-projects-changed", refreshAgents);
+  window.addEventListener("main-agent-changed", onMainAgentChanged);
   document.addEventListener("visibilitychange", onVisibility);
   onCleanup(() => {
     orderRead++;
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("chat-projects-changed", refreshAgents);
+    window.removeEventListener("main-agent-changed", onMainAgentChanged);
     document.removeEventListener("visibilitychange", onVisibility);
   });
 
-  const rows = () => Array.from(list.children) as HTMLElement[];
+  const rows = () => Array.from(list.querySelectorAll<HTMLElement>("[data-agent-id]"));
   const snapshot = () => {
-    const tops = new Map(rows().map((row) => [row, row.getBoundingClientRect().top]));
-    if (press && drag) tops.set(press.row, drag.top);
-    return tops;
+    const positions = new Map<string, { top: number; left: number }>(
+      rows().map((row) => [row.dataset.agentId!, row.getBoundingClientRect()]),
+    );
+    if (press && drag) positions.set(press.id, { top: drag.top, left: drag.left });
+    return positions;
   };
   const rowFor = (id: string) => rows().find((row) => row.dataset.agentId === id);
+
+  function cancelDelete(id: string) {
+    if (deletionBusy()) return;
+    setDeletion(undefined);
+    queueMicrotask(() => rowFor(id)?.querySelector("a")?.focus());
+  }
+
+  function startDelete(id: string) {
+    if (deletionBusy()) return;
+    props.dismissMenu();
+    setDeletion({ id, phase: "confirm" });
+  }
+
+  async function confirmDelete(id: string) {
+    if (!confirming(id) || deletionBusy() || pendingSaves()) return;
+    const name = agentsById().get(id)?.name ?? id;
+    setDeletion({ id, phase: "deleting" });
+    try {
+      await deleteAgent(id);
+    } catch (error) {
+      setDeletion({ id, phase: "failed", message: error instanceof Error && error.name !== "TimeoutError" ? error.message : undefined });
+      return;
+    }
+    setDeletion({ id, phase: "leaving" });
+    const row = rowFor(id);
+    const order = rows();
+    const index = row ? order.indexOf(row) : -1;
+    const neighbour = index >= 0 ? (order[index + 1] ?? order[index - 1])?.dataset.agentId : undefined;
+    if (row?.animate && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const feedback = list.querySelector<HTMLElement>(".durable-pinned-shelf > .durable-agent-confirm");
+      const animations = (feedback ? [row, feedback] : [row]).map((element) => {
+        element.classList.add("durable-agent-leaving");
+        return element.animate(
+          [{ height: element.getBoundingClientRect().height + "px", opacity: 1 }, { height: "0px", opacity: 0 }],
+          { duration: 200, easing: "ease-out", fill: "forwards" },
+        ).finished;
+      });
+      await Promise.allSettled(animations);
+    }
+    ++orderRead;
+    const remaining = (ids: string[]) => ids.filter((item) => item !== id);
+    const current = layout();
+    savedLayout = {
+      agentIds: remaining(current.agentIds),
+      pinned: remaining(current.pinned),
+      groups: current.groups.map((group) => ({ ...group, agentIds: remaining(group.agentIds) })),
+    };
+    mutate((items) => items.filter((agent) => agent.id !== id));
+    setLayout(savedLayout);
+    setDeletion(undefined);
+    setAnnouncement(`${name} deleted.`);
+    if (props.selectedId === id) navigate(neighbour ? `/chat/${encodeURIComponent(neighbour)}` : "/agents");
+    if (neighbour) queueMicrotask(() => rowFor(neighbour)?.querySelector("a")?.focus());
+    void refreshOrder();
+  }
+
+  function renderConfirmation(id: string) {
+    const agent = () => agentsById().get(id);
+    const question = () => `Delete ${agent()?.name ?? id}?`;
+    return (
+      <div class="durable-agent-confirm" role="group" aria-label={question()} onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          cancelDelete(id);
+        }
+      }}>
+        <div class="durable-agent-confirm-copy">
+          <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
+          <div>
+            <strong>{question()}</strong>
+            <p><Show when={agent()?.gateway} fallback={agentActivity(id)?.running
+              ? "It stops working, then moves to the agent trash with its chats and memory."
+              : "It moves to the agent trash, with its chats, threads and memory."}>
+              {(host) => <>It moves to <span>{host()}'s</span> agent trash, with its chats and memory.</>}
+            </Show></p>
+          </div>
+        </div>
+        <div class="durable-agent-confirm-actions">
+          <button type="button" disabled={deletionBusy()} onClick={() => cancelDelete(id)}>Cancel</button>
+          <button type="button" class="durable-agent-confirm-delete" aria-label="Delete"
+            aria-busy={deletionBusy()} disabled={deletionBusy() || pendingSaves() > 0}
+            onClick={() => void confirmDelete(id)}
+            ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })}>
+            <Show when={deletionBusy()} fallback="Delete">
+              <span class="durable-agent-delete-spinner" role="img" aria-label="Deleting" />
+            </Show>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  function renderDeleteError(id: string) {
+    return (
+      <div class="durable-agent-delete-error" role="alert">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
+        <span>Couldn't delete.{deletion()?.message ? ` ${deletion()?.message}` : ""}</span>
+        <button type="button" onClick={() => startDelete(id)}
+          ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })}>Try again</button>
+      </div>
+    );
+  }
 
   function reveal(row: HTMLElement) {
     const top = row.offsetTop;
@@ -230,7 +414,7 @@ export function DurableAgentList(props: {
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   }
 
-  function flip(first: Map<HTMLElement, number>, id: string, landed = false) {
+  function flip(first: ReturnType<typeof snapshot>, id: string, landed = false) {
     const elements = rows();
     const styles = getComputedStyle(list);
     const motion = (name: "shift" | "land") => ({
@@ -243,18 +427,19 @@ export function DurableAgentList(props: {
     const lead = rowFor(id);
     if (landed) lead?.classList.remove("landed");
     const distances = elements.map((row) => {
-      const top = row.getBoundingClientRect().top;
-      return (first.get(row) ?? top) - top;
+      const now = row.getBoundingClientRect();
+      const before = first.get(row.dataset.agentId!) ?? now;
+      return { x: before.left - now.left, y: before.top - now.top };
     });
     elements.forEach((row, index) => {
       const delta = distances[index];
       const moving = row === lead ? land : shift;
       if (!moving.duration) return;
       const running: Animation[] = [];
-      if (delta || row === lead) {
+      if (delta.x || delta.y || row === lead) {
         const zIndex = row === lead ? "2" : "auto";
         running.push(row.animate([
-          { transform: `translateY(${delta}px)`, zIndex },
+          { transform: `translate(${delta.x}px, ${delta.y}px)`, zIndex },
           { transform: "none", zIndex },
         ], moving));
       }
@@ -271,78 +456,210 @@ export function DurableAgentList(props: {
   }
 
   function move(id: string, index: number, first = snapshot()) {
-    const ids = displayedIds();
+    const ids = section(id);
     const from = ids.indexOf(id);
     if (!ready() || drag || from === index || from < 0 || index < 0 || index >= ids.length) return false;
     const next = [...ids];
     next.splice(from, 1);
     next.splice(index, 0, id);
-    const name = displayed()[from].name;
+    const name = agentsById().get(id)?.name ?? id;
+    const replace = (stored: string[]) => {
+      let index = 0;
+      const sectionIds = new Set(ids);
+      return stored.map((item) => sectionIds.has(item) ? next[index++] : item);
+    };
+    const group = groupFor().get(id);
+    const nextLayout = {
+      agentIds: replace(displayedIds()),
+      pinned: pinned().has(id) ? replace(layout().pinned) : layout().pinned,
+      groups: !pinned().has(id) && group
+        ? layout().groups.map((item) => item.id === group.id ? { ...item, agentIds: replace(item.agentIds) } : item)
+        : layout().groups,
+    };
+    save(nextLayout, `${name} moved to position ${index + 1} of ${ids.length}.`, id, first,
+      `Couldn't save the new order. ${name} went back to its place.`);
+    return true;
+  }
+
+  function save(next: SidebarLayout, message: string, id?: string, first = snapshot(), error = "Couldn't save the sidebar layout.") {
+    if (deletionBusy()) return;
     orderRead++;
-    setOrder(next);
-    const row = rowFor(id);
+    setLayout(next);
+    const row = id ? rowFor(id) : undefined;
     if (row) {
       row.querySelector("a")?.focus({ preventScroll: true });
       reveal(row);
     }
-    flip(first, id, true);
-    setAnnouncement(`${name} moved to position ${index + 1} of ${ids.length}.`);
-    saves.submit({ ids: next, movedId: id, name }, savedOrder);
-    return true;
+    if (id) flip(first, id, true);
+    setAnnouncement(message);
+    saves.submit({ layout: next, message, movedId: id, error }, savedLayout);
   }
 
-  onCleanup(saves.subscribe(({ order: next, pending, failed }) => {
+  function togglePin(id: string) {
+    const name = agentsById().get(id)?.name ?? id;
+    const wasPinned = pinned().has(id);
+    save({
+      ...layout(), agentIds: displayedIds(),
+      pinned: wasPinned ? layout().pinned.filter((item) => item !== id) : [...layout().pinned, id],
+    }, wasPinned ? `${name} unpinned.` : `${name} pinned to the top.`, id);
+    const group = groupFor().get(id);
+    if (wasPinned && group && !rowFor(id)) focusGroup(group.id);
+  }
+
+  function setGroupCollapsed(id: string, collapsed: boolean) {
+    const next = new Set(collapsedGroups());
+    if (collapsed) next.add(id);
+    else next.delete(id);
+    setCollapsedGroups(next);
+    localStorage.setItem(collapsedGroupsKey, JSON.stringify([...next]));
+  }
+
+  function focusGroup(id: string) {
+    queueMicrotask(() => list.querySelector<HTMLButtonElement>(`[data-group-heading="${id}"]`)?.focus({ preventScroll: true }));
+  }
+
+  function addGroup(agentId?: string) {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const fresh = { id, name: "New group", agentIds: agentId ? [agentId] : [] };
+    setEditing({ id: fresh.id, fresh });
+  }
+
+  function finishRename(value: string | undefined, focus: boolean) {
+    const edit = editing();
+    if (!edit) return;
+    const original = groups().find((group) => group.id === edit.id);
+    const name = value?.trim().slice(0, 40) || original?.name;
+    const next = groups().map((group) => group.id === edit.id && name ? { ...group, name } : group);
+    setEditing(undefined);
+    if (original && name && (edit.fresh ? value !== undefined || original.agentIds.length > 0 : original.name !== name)) {
+      save({ ...layout(), agentIds: displayedIds(), groups: next },
+        edit.fresh ? `${name} created.` : `${original.name} renamed to ${name}.`);
+    }
+    if (focus) focusGroup(edit.id);
+  }
+
+  function moveToGroup(id: string, destination?: SidebarGroup, relative?: RelativeAgent, first?: ReturnType<typeof snapshot>) {
+    if (groupFor().get(id)?.id === destination?.id && !pinned().has(id)) return;
+    if (destination && id !== props.selectedId) setGroupCollapsed(destination.id, false);
+    const name = agentsById().get(id)?.name ?? id;
+    save({
+      ...layout(),
+      agentIds: relative ? insertAgent(displayedIds().filter((item) => item !== id), id, relative) : displayedIds(),
+      pinned: layout().pinned.filter((item) => item !== id),
+      groups: changeGroup(layout().groups, id, destination?.id, relative),
+    }, destination ? `${name} moved to ${destination.name}.` : `${name} moved back to the list.`, id, first);
+  }
+
+  function moveGroup(group: SidebarGroup, step: number) {
+    const next = [...layout().groups];
+    const from = next.findIndex((item) => item.id === group.id);
+    const to = from + step;
+    if (to < 0 || to >= next.length) return;
+    next.splice(from, 1);
+    next.splice(to, 0, group);
+    save({ ...layout(), agentIds: displayedIds(), groups: next }, `${group.name} moved to position ${to + 1} of ${next.length}.`);
+    focusGroup(group.id);
+  }
+
+  function ungroup(group: SidebarGroup) {
+    setGroupCollapsed(group.id, false);
+    save({ ...layout(), agentIds: displayedIds(), groups: layout().groups.filter((item) => item.id !== group.id) },
+      `${group.name} ungrouped. Its agents moved back to the list.`, shownMembers(group)[0]);
+  }
+
+  onCleanup(saves.subscribe(({ layout: next, message, pending, failed }) => {
     orderRead++;
     setPendingSaves(pending);
     if (pending || !failed) {
-      if (!pending) savedOrder = next;
-      setOrder(next);
-      setSaveError(saveFailureMessage(failed));
+      if (!pending) savedLayout = next;
+      setLayout(next);
+      setAnnouncement(message);
+      setSaveError(failed?.error ?? "");
       if (!failed) setError((previous) => previous === orderLoadError ? "" : previous);
       return;
     }
     const first = snapshot();
     const focused = document.activeElement;
     clearDrag();
-    savedOrder = next;
-    setOrder(next);
+    savedLayout = next;
+    setLayout(next);
     if (focused instanceof HTMLAnchorElement && list.contains(focused)) focused.focus({ preventScroll: true });
     setAnnouncement("");
-    setSaveError(saveFailureMessage(failed));
-    const row = rowFor(failed.movedId);
-    if (row) reveal(row);
-    flip(first, failed.movedId, true);
+    setSaveError(failed.error);
+    if (failed.movedId) {
+      const row = rowFor(failed.movedId);
+      if (row) reveal(row);
+      flip(first, failed.movedId, true);
+    }
   }));
 
   function positionDrag() {
     if (!press || !drag) return;
-    const { items, from, card, originTop } = drag;
-    const source = items[from];
+    const { pointerX: x, pointerY: y, id } = press;
+    const { origin, card } = drag;
     const box = list.getBoundingClientRect();
-    const wanted = originTop + press.pointerY - press.y;
-    drag.top = Math.max(box.top - 6, Math.min(wanted, box.bottom - source.height + 6));
-    card.style.translate = `0 ${drag.top - originTop}px`;
-
-    const center = drag.top - box.top + list.scrollTop + source.height / 2;
-    let to = from;
-    items.forEach(({ top, height }, index) => {
-      const midpoint = top + height / 2;
-      if ((index < from && index < to && center < midpoint)
-        || (index > from && center > midpoint)) to = index;
-    });
-    if (to === drag.to) return;
-    drag.to = to;
-    const gap = items[1].top - items[0].top - items[0].height;
-    const stride = source.height + gap;
-    items.forEach(({ row, top, height }, index) => {
-      let shift = 0;
-      if (index === from) {
-        const target = items[to];
-        shift = target.top - top + (to > from ? target.height - height : 0);
-      } else if (from < index && index <= to) shift = -stride;
-      else if (to <= index && index < from) shift = stride;
-      row.style.transform = shift ? `translateY(${shift}px)` : "";
-    });
+    drag.left = Math.max(box.left, Math.min(origin.left + x - press.x, box.right - origin.width));
+    drag.top = Math.max(box.top - 6, Math.min(origin.top + y - press.y, box.bottom - origin.height + 6));
+    card.style.translate = `${drag.left - origin.left}px ${drag.top - origin.top}px`;
+    const hit = (rect: DOMRect) => rect.width > 0 && rect.height > 0 &&
+      x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    const previous = drop();
+    let next: DropTarget | undefined;
+    const rowTarget = (row: HTMLElement, after: boolean): DropTarget => {
+      const rect = row.getBoundingClientRect();
+      const tile = pinned().has(row.dataset.agentId!);
+      const left = rect.left - box.left;
+      const top = rect.top - box.top + list.scrollTop;
+      return {
+        kind: "row",
+        relative: { id: row.dataset.agentId!, after },
+        line: tile
+          ? { x: left + (after ? rect.width : 0) - 1, y: top, width: 2, height: rect.height }
+          : { x: left, y: top + (after ? rect.height : 0) - 1, width: rect.width, height: 2 },
+      };
+    };
+    if (pinZone?.isConnected && hit(pinZone.getBoundingClientRect())) {
+      next = { kind: "pin" };
+    } else if (hit(box)) {
+      const groupTarget = Array.from(list.querySelectorAll<HTMLElement>("[data-group-drop]"))
+        .find((element) => hit(element.getBoundingClientRect()));
+      if (groupTarget) {
+        next = { kind: "group", groupId: groupTarget.dataset.groupDrop! };
+      } else {
+        const peers = new Set(section(id));
+        const direct = rows().find((row) => row.dataset.agentId !== id && hit(row.getBoundingClientRect()));
+        if (direct && (pinned().has(direct.dataset.agentId!) || !peers.has(direct.dataset.agentId!))) {
+          const rect = direct.getBoundingClientRect();
+          next = rowTarget(direct, pinned().has(direct.dataset.agentId!)
+            ? x > rect.left + rect.width / 2 : y > rect.top + rect.height / 2);
+        } else if (!pinned().has(id) && pinShelf?.isConnected && hit(pinShelf.getBoundingClientRect())) {
+          next = { kind: "pin" };
+        } else if (!pinned().has(id)) {
+          const siblings = rows().filter((row) => peers.has(row.dataset.agentId!));
+          const from = siblings.indexOf(press.row);
+          const center = drag.top + origin.height / 2;
+          let to = from;
+          siblings.forEach((row, index) => {
+            const rect = row.getBoundingClientRect();
+            const midpoint = rect.top + rect.height / 2;
+            if ((index < from && index < to && center < midpoint) ||
+                (index > from && center > midpoint)) to = index;
+          });
+          if (to !== from) next = rowTarget(siblings[to], to > from);
+        }
+      }
+    }
+    setDrop(next);
+    const oldGroup = previous?.kind === "group" ? previous.groupId : undefined;
+    const newGroup = next?.kind === "group" ? next.groupId : undefined;
+    if (newGroup === oldGroup) return;
+    clearTimeout(spring);
+    if (newGroup && collapsedGroups().has(newGroup)) {
+      spring = setTimeout(() => {
+        setGroupCollapsed(newGroup, false);
+        positionDrag();
+      }, 650);
+    }
   }
 
   function autoScroll() {
@@ -361,73 +678,92 @@ export function DurableAgentList(props: {
   function startDrag() {
     if (!press?.row.isConnected) return;
     const { row, pointerId } = press;
-    const items = rows().map((row) => ({ row, top: row.offsetTop, height: row.offsetHeight }));
-    const from = items.findIndex((item) => item.row === row);
-    if (from < 0 || items.length < 2) return;
     props.dismissMenu();
-    const box = row.getBoundingClientRect();
+    const origin = row.getBoundingClientRect();
     orderRead++;
-    for (const { row } of items) animations.get(row)?.forEach((animation) => animation.cancel());
+    for (const item of rows()) animations.get(item)?.forEach((animation) => animation.cancel());
     const card = row.querySelector(".durable-agent-link")!.cloneNode(true) as HTMLElement;
     card.classList.remove("active");
     card.classList.add("durable-agent-drag-card");
+    if (pinned().has(press.id)) card.classList.add("durable-pinned-card");
     card.setAttribute("aria-hidden", "true");
     card.inert = true;
-    Object.assign(card.style, { top: `${box.top}px`, left: `${box.left}px`, width: `${box.width}px` });
+    Object.assign(card.style, { top: `${origin.top}px`, left: `${origin.left}px`, width: `${origin.width}px` });
     document.body.append(card);
-    drag = { card, items, from, to: from, originTop: box.top, top: box.top, frame: 0 };
+    drag = { card, origin, left: origin.left, top: origin.top, frame: 0 };
     suppressClick = true;
     row.setPointerCapture(pointerId);
     row.classList.add("is-source");
-    list.classList.add("is-dragging");
     document.documentElement.classList.add("durable-agent-grabbing");
+    setDragging(true);
     positionDrag();
     drag.frame = requestAnimationFrame(autoScroll);
   }
 
   function clearDrag() {
     const down = press;
-    clearTimeout(down?.timer);
     press = undefined;
     if (!drag || !down) return;
-    const { card, items, to, frame } = drag;
+    const { card, frame } = drag;
     drag = undefined;
+    clearTimeout(spring);
     cancelAnimationFrame(frame);
     if (down.row.hasPointerCapture?.(down.pointerId)) down.row.releasePointerCapture(down.pointerId);
     card.remove();
     down.row.classList.remove("is-source");
-    list.classList.remove("is-dragging");
     document.documentElement.classList.remove("durable-agent-grabbing");
-    items.forEach(({ row }) => { row.style.transform = ""; });
-    return { id: down.id, to };
+    setDrop(undefined);
+    setDragging(false);
   }
 
   function finishDrag(commit: boolean) {
-    const first = drag && snapshot();
-    const ended = clearDrag();
-    if (!ended || !first) return;
-    if (commit && move(ended.id, ended.to, first)) return;
-    flip(first, ended.id);
+    if (!drag || !press) {
+      clearDrag();
+      return;
+    }
+    const first = snapshot();
+    const id = press.id;
+    const target = drop();
+    clearDrag();
+    if (!commit || !target) {
+      flip(first, id);
+      return;
+    }
+    if (target.kind === "group") {
+      const group = groups().find((item) => item.id === target.groupId);
+      if (group) moveToGroup(id, group, undefined, first);
+      return;
+    }
+    const relative = target.kind === "row" ? target.relative : undefined;
+    if (target.kind === "pin" || (relative && pinned().has(relative.id) && !pinned().has(id))) {
+      const name = agentsById().get(id)?.name ?? id;
+      save({ ...layout(), agentIds: displayedIds(), pinned: insertAgent(layout().pinned, id, relative) },
+        `${name} pinned to the top.`, id, first);
+      return;
+    }
+    if (!relative) return;
+    const ids = section(id);
+    const from = ids.indexOf(id);
+    const targetIndex = ids.indexOf(relative.id);
+    if (targetIndex < 0) {
+      moveToGroup(id, groupFor().get(relative.id), relative, first);
+    } else {
+      const edge = targetIndex + Number(relative.after);
+      if (!move(id, edge - Number(from < edge), first)) flip(first, id);
+    }
   }
 
   function pointerDown(event: PointerEvent, id: string, row: HTMLDivElement) {
-    if (!ready() || displayedIds().length < 2 || event.button !== 0 || !event.isPrimary || press) return;
-    const touch = event.pointerType !== "mouse";
-    press = { id, row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, pointerY: event.clientY, touch };
-    if (touch) press.timer = setTimeout(startDrag, 300);
+    if (!ready() || event.pointerType !== "mouse" || event.button !== 0 || !event.isPrimary || press) return;
+    press = { id, row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, pointerX: event.clientX, pointerY: event.clientY };
   }
 
   function pointerMove(event: PointerEvent) {
     if (!press || event.pointerId !== press.pointerId) return;
+    press.pointerX = event.clientX;
     press.pointerY = event.clientY;
-    if (drag) {
-      positionDrag();
-      return;
-    }
-    const distance = Math.hypot(event.clientX - press.x, event.clientY - press.y);
-    if (press.touch) {
-      if (distance > 8) finishDrag(false);
-    } else if (distance > 4) startDrag();
+    if (drag) positionDrag();
+    else if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) startDrag();
   }
 
   const pointerUp = (event: PointerEvent) => {
@@ -449,8 +785,6 @@ export function DurableAgentList(props: {
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  const touchMove = (event: TouchEvent) => { if (drag && event.cancelable) event.preventDefault(); };
-  const contextMenu = (event: MouseEvent) => { if (press?.touch) event.preventDefault(); };
   window.addEventListener("pointermove", pointerMove);
   window.addEventListener("pointerup", pointerUp);
   window.addEventListener("pointercancel", pointerCancel);
@@ -458,10 +792,6 @@ export function DurableAgentList(props: {
   window.addEventListener("keydown", escape);
   window.addEventListener("pointerdown", resetClick, true);
   window.addEventListener("click", ignoreDragClick, true);
-  onMount(() => {
-    list.addEventListener("touchmove", touchMove, { passive: false });
-    list.addEventListener("contextmenu", contextMenu);
-  });
   createEffect(() => {
     displayed();
     if (press) finishDrag(false);
@@ -475,125 +805,339 @@ export function DurableAgentList(props: {
     window.removeEventListener("keydown", escape);
     window.removeEventListener("pointerdown", resetClick, true);
     window.removeEventListener("click", ignoreDragClick, true);
-    list.removeEventListener("touchmove", touchMove);
-    list.removeEventListener("contextmenu", contextMenu);
   });
+
+  function renderAgent(id: string, tile = false) {
+    const agent = () => agentsById().get(id);
+    const name = () => agent()?.name ?? id;
+    const gateway = () => agent()?.gateway;
+    const protectedMain = () => !gateway() && mainAgent()?.mainAgentId === id;
+    const gatewayTitle = () => {
+      const host = gateway();
+      return host ? `Runs on ${host} (linked gateway)` : undefined;
+    };
+    const index = () => section(id).indexOf(id);
+    const entry = () => agentActivity(id);
+    const timestamp = () => entry()?.lastMessageAt ?? entry()?.lastResponseAt ?? 0;
+    const [phase, setPhase] = createSignal<"idle" | "working" | "closing" | "released">("idle");
+    const [thread, setThread] = createSignal<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const working = () => phase() === "working" || phase() === "closing";
+    const canShowUnread = () => !!entry()?.unread && !entry()?.running && props.readingId !== id;
+    const unread = () => !working() && canShowUnread();
+    createEffect(on(entry, (activity) => {
+      if (activity?.running) {
+        clearTimeout(timer);
+        setThread(activity.workingThread);
+        setPhase("working");
+      } else if (activity && phase() === "working") {
+        const styles = window.getComputedStyle(list);
+        const close = parseFloat(styles.getPropertyValue("--t-close"));
+        const fade = parseFloat(styles.getPropertyValue("--t-fade")) || 280;
+        if (close === 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+          setPhase("idle");
+        } else {
+          setPhase("closing");
+          timer = setTimeout(() => {
+            setPhase("released");
+            timer = setTimeout(() => setPhase("idle"), fade);
+          }, Number.isNaN(close) ? 240 : close);
+        }
+      } else if (!activity) {
+        clearTimeout(timer);
+        setPhase("idle");
+      }
+    }));
+    onCleanup(() => clearTimeout(timer));
+    const status = () => working() ? (thread() ? `, Working in ${thread()}` : ", Working")
+      : unread() ? ", New messages" : "";
+    const subtitle = createMemo(() => {
+      if (working()) return thread() ? { text: "Working in ", where: thread() } : { text: "Working…" };
+      const activity = entry();
+      if (activity?.threadReply) return { where: activity.threadReply.thread + ":", tail: " " + activity.threadReply.text };
+      if (activity?.excerpt) return activity.ownExcerpt ? { who: "You:", tail: " " + activity.excerpt } : { text: activity.excerpt };
+      return { text: agent()?.role?.trim() || agent()?.description || "" };
+    });
+    const selected = () => props.selectedId === id;
+    let link!: HTMLAnchorElement;
+    let openTileMenu: (() => void) | undefined;
+    let held: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined;
+    let heldMenu = false;
+    const cancelHold = () => {
+      clearTimeout(held?.timer);
+      held = undefined;
+    };
+    onCleanup(cancelHold);
+    return (
+      <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={id} classList={{
+          "durable-pinned-tile": tile, unread: unread(), closing: phase() === "closing", released: phase() === "released",
+          "to-unread": phase() === "closing" && canShowUnread(), "confirming-delete": confirming(id),
+        }}
+        onPointerDown={(event) => {
+          if (confirming(id) || deletionBusy() || (event.target as Element).closest(".session-actions")) return;
+          if (event.pointerType === "touch") {
+            if (!tile || !event.isPrimary) return;
+            cancelHold();
+            heldMenu = false;
+            held = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+              heldMenu = true;
+              openTileMenu?.();
+              cancelHold();
+            }, 500) };
+          } else pointerDown(event, id, event.currentTarget);
+        }}
+        onPointerMove={(event) => {
+          if (held && Math.hypot(held.x - event.clientX, held.y - event.clientY) > 8) cancelHold();
+        }}
+        onPointerUp={cancelHold} onPointerCancel={cancelHold}
+      >
+        <Show when={tile || !confirming(id)} fallback={renderConfirmation(id)}>
+        <A ref={link} href={`/chat/${encodeURIComponent(id)}`} class="session-row durable-agent-link" classList={{ active: selected() }}
+          aria-current={selected() ? "page" : undefined}
+          title={tile ? [name(), [subtitle().text, subtitle().where, subtitle().tail].filter(Boolean).join(" "), timestamp() ? props.relativeTime(timestamp(), props.now) : ""].filter(Boolean).join(" · ") : name()}
+          draggable={false}
+          onClick={(event) => {
+            if (heldMenu || confirming(id)) {
+              heldMenu = false;
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+            void openAgent(event, id, gateway());
+          }}
+          onContextMenu={(event) => {
+            if (!tile || confirming(id)) return;
+            event.preventDefault();
+            cancelHold();
+            openTileMenu?.();
+          }}
+          onKeyDown={(event) => {
+            if (confirming(id)) return;
+            if (tile && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+              event.preventDefault();
+              openTileMenu?.();
+              return;
+            }
+            if (!ready() || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            move(id, index() + (event.key === "ArrowUp" ? -1 : 1));
+          }}
+        >
+          <span class="durable-agent-avatar" title={gatewayTitle()}>
+            <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
+            <Show when={gateway()}>
+              <span class="durable-agent-remote" aria-hidden="true"><i class="fa-solid fa-cloud" /></span>
+            </Show>
+          </span>
+          <span class="durable-agent-copy">
+            <span class="durable-agent-name" title={gatewayTitle()}>{name()}</span>
+            <Show when={gateway()}>{(host) => <span class="durable-agent-sr-only">, on {host()}</span>}</Show>
+            <span class="durable-agent-description">
+              {subtitle().text}
+              <Show when={subtitle().where}>{(where) => <span class="durable-agent-where">{where()}</span>}</Show>
+              <Show when={subtitle().who}>{(who) => <span class="durable-agent-who">{who()}</span>}</Show>
+              {subtitle().tail}
+            </span>
+          </span>
+          <span class="durable-agent-sr-only">{status()}</span>
+          <span class="durable-agent-meta">
+            <Show when={!working() && timestamp() > 0}>
+              <time class="durable-agent-time" dateTime={new Date(timestamp()).toISOString()}>{props.relativeTime(timestamp(), props.now)}</time>
+            </Show>
+            <Show when={unread()}><span class="durable-agent-dot" aria-hidden="true" /></Show>
+            <Show when={working()}>
+              <span class="durable-agent-energy" aria-hidden="true">
+                <canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} />
+              </span>
+            </Show>
+          </span>
+        </A>
+        <props.Menu label={`${name()} menu`} anchor={tile ? () => link : undefined}
+          openWith={tile ? (open) => { openTileMenu = open; } : undefined}>
+          <button type="button" class="session-action" disabled={!ready()} onClick={() => togglePin(id)}>
+            <i class={tile ? "fa-solid fa-thumbtack-slash" : "fa-solid fa-thumbtack"} aria-hidden="true" />
+            {tile ? "Unpin" : "Pin to top"}
+          </button>
+          <hr class="session-menu-separator" />
+          <Show when={!tile}>
+            <Show when={groups().length > 0}>
+              <div class="durable-group-menu-label">Move to group</div>
+              <For each={groups()}>{(group) => (
+                <button class="session-action" type="button" disabled={!ready()} onClick={() => moveToGroup(id, group)}>
+                  <i class="fa-solid fa-folder" aria-hidden="true" />
+                  {group.name}
+                  <Show when={groupFor().get(id)?.id === group.id}>
+                    <i class="fa-solid fa-check durable-group-check" aria-hidden="true" />
+                    <span class="durable-agent-sr-only"> (current group)</span>
+                  </Show>
+                </button>
+              )}</For>
+            </Show>
+            <Show when={groupFor().has(id)}>
+              <button class="session-action" type="button" disabled={!ready()} onClick={() => moveToGroup(id)}>
+                <i class="fa-solid fa-folder-minus" aria-hidden="true" />
+                Remove from group
+              </button>
+            </Show>
+            <button class="session-action" type="button" disabled={!ready()} onClick={() => addGroup(id)}>
+              <i class="fa-solid fa-folder-plus" aria-hidden="true" />
+              New group…
+            </button>
+            <hr class="session-menu-separator" />
+          </Show>
+          <button class="session-action" type="button" disabled={!ready() || index() === 0}
+            onClick={() => void move(id, index() - 1)}>Move up</button>
+          <button class="session-action" type="button" disabled={!ready() || index() === section(id).length - 1}
+            onClick={() => void move(id, index() + 1)}>Move down</button>
+          <Show when={agent()?.canDelete}>
+            <hr class="session-menu-separator" />
+            <button class="session-action durable-agent-delete-action" type="button"
+              disabled={protectedMain() || deletionBusy() || pendingSaves() > 0} onClick={() => startDelete(id)}>
+              <i class="fa-solid fa-trash-can" aria-hidden="true" />Delete agent…
+            </button>
+            <Show when={protectedMain()}>
+              <p class="durable-agent-delete-note">{name()} is your main agent. Choose another main agent first.</p>
+            </Show>
+          </Show>
+        </props.Menu>
+        </Show>
+        <Show when={!tile && deletion()?.id === id && deletion()?.phase === "failed"}>{renderDeleteError(id)}</Show>
+      </div>
+    );
+  }
+
+  function renderGroup(id: string) {
+    const group = () => groups().find((item) => item.id === id)!;
+    const index = () => groups().findIndex((item) => item.id === id);
+    const members = () => visibleMembers(group());
+    const rows = () => shownMembers(group());
+    const collapsed = () => collapsedGroups().has(id);
+    const dropInto = () => {
+      const target = drop();
+      return target?.kind === "group" && target.groupId === id;
+    };
+    const working = () => members().some((member) => agentActivity(member)?.running);
+    const news = () => members().filter((member) => {
+      const activity = agentActivity(member);
+      return member !== props.readingId && activity?.unread && !activity.running;
+    }).length;
+    const bodyId = createUniqueId();
+    const chevron = () => <i class="fa-solid fa-chevron-down durable-group-chevron" aria-hidden="true" />;
+    const rename = () => setEditing({ id });
+    return (
+      <section class="durable-agent-group" aria-label={group().name} classList={{ collapsed: collapsed() }}>
+        <div class="durable-group-header" classList={{ "durable-drop-into": dropInto() }}>
+          <Show when={editing()?.id === id} fallback={
+            <>
+              <button
+                type="button" class="durable-group-heading" data-group-heading={id} data-group-drop={id}
+                aria-expanded={!collapsed()} aria-controls={bodyId}
+                onClick={() => setGroupCollapsed(id, !collapsed())} onDblClick={rename}
+              >
+                {chevron()}
+                <span class="durable-group-name">{group().name}</span>
+                <Show when={collapsed()}>
+                  <span class="durable-group-status" aria-hidden="true">
+                    <span class="durable-group-faces">
+                      <For each={members().slice(0, 3)}>{(member) => (
+                        <span class="session-avatar"><AgentAvatarFill avatar={agentsById().get(member)?.avatar} agentId={member} draggable={false} /></span>
+                      )}</For>
+                      <Show when={members().length > 3}>
+                        <span class="durable-group-more">+{members().length - 3}</span>
+                      </Show>
+                    </span>
+                    <Show when={working()} fallback={<Show when={news()}><span class="durable-agent-dot" /></Show>}>
+                      <span class="durable-agent-energy"><canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} /></span>
+                    </Show>
+                  </span>
+                  <span class="durable-agent-sr-only">
+                    {working() ? ", an agent is working" : ""}{news() ? `, ${news()} with new messages` : ""}
+                  </span>
+                </Show>
+              </button>
+              <props.Menu label={`${group().name} group menu`}>
+                <button class="session-action" type="button" onClick={rename}>Rename</button>
+                <button class="session-action" type="button" disabled={index() <= 0} onClick={() => moveGroup(group(), -1)}>Move group up</button>
+                <button class="session-action" type="button" disabled={index() === groups().length - 1} onClick={() => moveGroup(group(), 1)}>Move group down</button>
+                <hr class="session-menu-separator" />
+                <button class="session-action" type="button" title="The agents stay; they move back to the list." onClick={() => ungroup(group())}>Ungroup</button>
+              </props.Menu>
+            </>
+          }>
+            <div class="durable-group-heading" data-group-drop={id}>
+              {chevron()}
+              <input
+                class="durable-group-rename" aria-label="Group name" maxLength={40} value={group().name}
+                ref={(input) => queueMicrotask(() => { input.focus(); input.select(); })}
+                onBlur={(event) => { if (editing()?.id === id) finishRename(event.currentTarget.value, false); }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" && event.key !== "Enter") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  finishRename(event.key === "Enter" ? event.currentTarget.value : undefined, true);
+                }}
+              />
+            </div>
+          </Show>
+        </div>
+        <div id={bodyId} class="durable-group-body">
+          <For each={collapsed() ? rows().filter((member) => member === props.selectedId) : rows()}>
+            {(member) => renderAgent(member)}
+          </For>
+          <Show when={!collapsed() && members().length === 0}>
+            <div class="durable-group-empty" data-group-drop={id}>Empty. Drag agents here, or use ⋯ on an agent.</div>
+          </Show>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section class="sidebar-sessions durable-agent-list" aria-label="Your agents" aria-busy={agents.loading}>
-      <div class="sessions-header">Agents</div>
+      <div class="durable-agent-heading">
+        <h2>Agents</h2>
+        <props.Menu label="New agent or group" trigger={<i class="fa-solid fa-plus" aria-hidden="true" />}>
+          <A class="session-action" href="/agents/new"><i class="fa-solid fa-user-plus" aria-hidden="true" />New agent</A>
+          <button class="session-action" type="button" disabled={!ready()} onClick={() => addGroup()}>
+            <i class="fa-solid fa-folder-plus" aria-hidden="true" />New group
+          </button>
+        </props.Menu>
+      </div>
       <Show when={saveError() || error()}>{(message) =>
         <div role="alert" class="durable-agent-error">{message()}</div>
       }</Show>
       <span class="durable-agent-sr-only" id={hintId}>Drag an agent, or press Option and the up or down arrow, to reorder.</span>
       <span class="durable-agent-sr-only" role="status" aria-live="polite">{announcement()}</span>
-      <div class="sessions-list" role="list" aria-describedby={hintId} aria-busy={pendingSaves() > 0} ref={list}>
-        <For each={displayedIds()}>{(id) => {
-          const agent = () => agentsById().get(id);
-          const name = () => agent()?.name ?? id;
-          const gateway = () => agent()?.gateway;
-          const gatewayTitle = () => {
-            const host = gateway();
-            return host ? `Runs on ${host} (linked gateway)` : undefined;
-          };
-          const index = () => displayedIds().indexOf(id);
-          const entry = () => agentActivity(id);
-          const timestamp = () => entry()?.lastMessageAt ?? entry()?.lastResponseAt ?? 0;
-          const [phase, setPhase] = createSignal<"idle" | "working" | "closing" | "released">("idle");
-          const [thread, setThread] = createSignal<string>();
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const working = () => phase() === "working" || phase() === "closing";
-          const canShowUnread = () => !!entry()?.unread && !entry()?.running && props.readingId !== id;
-          const unread = () => !working() && canShowUnread();
-          createEffect(on(entry, (activity) => {
-            if (activity?.running) {
-              clearTimeout(timer);
-              setThread(activity.workingThread);
-              setPhase("working");
-            } else if (activity && phase() === "working") {
-              const styles = window.getComputedStyle(list);
-              const close = parseFloat(styles.getPropertyValue("--t-close"));
-              const fade = parseFloat(styles.getPropertyValue("--t-fade")) || 280;
-              if (close === 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-                setPhase("idle");
-              } else {
-                setPhase("closing");
-                timer = setTimeout(() => {
-                  setPhase("released");
-                  timer = setTimeout(() => setPhase("idle"), fade);
-                }, Number.isNaN(close) ? 240 : close);
-              }
-            } else if (!activity) {
-              clearTimeout(timer);
-              setPhase("idle");
-            }
-          }));
-          onCleanup(() => clearTimeout(timer));
-          const status = () => working() ? (thread() ? `, Working in ${thread()}` : ", Working")
-            : unread() ? ", New messages" : "";
-          const subtitle = createMemo(() => {
-            if (working()) return thread() ? { text: "Working in ", where: thread() } : { text: "Working…" };
-            const activity = entry();
-            if (activity?.threadReply) return { where: activity.threadReply.thread + ":", tail: " " + activity.threadReply.text };
-            if (activity?.excerpt) return activity.ownExcerpt ? { who: "You:", tail: " " + activity.excerpt } : { text: activity.excerpt };
-            return { text: agent()?.role?.trim() || agent()?.description || "" };
-          });
-          const selected = () => props.selectedId === id;
-          return (
-            <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={id} classList={{
-                unread: unread(), closing: phase() === "closing", released: phase() === "released",
-                "to-unread": phase() === "closing" && canShowUnread(),
-              }}
-              onPointerDown={(event) => {
-                if (!(event.target as Element).closest(".session-actions")) pointerDown(event, id, event.currentTarget);
-              }}>
-              <A href={`/chat/${encodeURIComponent(id)}`} class="session-row durable-agent-link" classList={{ active: selected() }}
-                aria-current={selected() ? "page" : undefined} title={name()} draggable={false}
-                onClick={(event) => void openAgent(event, id, gateway())}
-                onKeyDown={(event) => {
-                  if (!ready() || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-                  event.preventDefault();
-                  move(id, index() + (event.key === "ArrowUp" ? -1 : 1));
-                }}
-              >
-                <span class="durable-agent-avatar" title={gatewayTitle()}>
-                  <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
-                  <Show when={gateway()}>
-                    <span class="durable-agent-remote" aria-hidden="true"><i class="fa-solid fa-cloud" /></span>
-                  </Show>
-                </span>
-                <span class="durable-agent-copy">
-                  <span class="durable-agent-name" title={gatewayTitle()}>{name()}</span>
-                  <Show when={gateway()}>{(host) => <span class="durable-agent-sr-only">, on {host()}</span>}</Show>
-                  <span class="durable-agent-description">
-                    {subtitle().text}
-                    <Show when={subtitle().where}>{(where) => <span class="durable-agent-where">{where()}</span>}</Show>
-                    <Show when={subtitle().who}>{(who) => <span class="durable-agent-who">{who()}</span>}</Show>
-                    {subtitle().tail}
-                  </span>
-                </span>
-                <span class="durable-agent-sr-only">{status()}</span>
-                <span class="durable-agent-meta">
-                  <Show when={!working() && timestamp() > 0}>
-                    <time class="durable-agent-time" dateTime={new Date(timestamp()).toISOString()}>{props.relativeTime(timestamp(), props.now)}</time>
-                  </Show>
-                  <Show when={unread()}><span class="durable-agent-dot" aria-hidden="true" /></Show>
-                  <Show when={working()}>
-                    <span class="durable-agent-energy" aria-hidden="true">
-                      <canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} />
-                    </span>
-                  </Show>
-                </span>
-              </A>
-              <props.Menu label={`${name()} menu`}>
-                <button class="session-action" type="button" disabled={!ready() || index() === 0}
-                  onClick={() => void move(id, index() - 1)}>Move up</button>
-                <button class="session-action" type="button" disabled={!ready() || index() === displayedIds().length - 1}
-                  onClick={() => void move(id, index() + 1)}>Move down</button>
-              </props.Menu>
-            </div>
-          );
-        }}</For>
+      <Show when={dragging() && shownPins().length === 0}>
+        <div class="durable-pin-zone" classList={{ "durable-drop-into": drop()?.kind === "pin" }} ref={pinZone}>
+          <i class="fa-solid fa-thumbtack" aria-hidden="true" />Drop here to pin
+        </div>
+      </Show>
+      <div class="sessions-list" classList={{ "is-dragging": dragging() }}
+        role="list" aria-describedby={hintId} aria-busy={pendingSaves() > 0} ref={list}>
+        <Show when={shownPins().length > 0}>
+          <section class="durable-pinned-shelf" aria-label="Pinned agents" ref={pinShelf}>
+            <For each={shownPins()}>{(id, index) => <>
+              {renderAgent(id, true)}
+              <Show when={(() => {
+                const item = deletion();
+                const pins = shownPins();
+                const target = item ? pins.indexOf(item.id) : -1;
+                return target >= 0 && index() === Math.min(Math.floor(target / 4) * 4 + 3, pins.length - 1) ? item?.id : undefined;
+              })()} keyed>{(feedbackId) => (
+                <Show when={deletion()?.phase === "failed"} fallback={renderConfirmation(feedbackId)}>
+                  {renderDeleteError(feedbackId)}
+                </Show>
+              )}</Show>
+            </>}</For>
+          </section>
+        </Show>
+        <For each={ungrouped()}>{(id) => renderAgent(id)}</For>
+        <For each={groups().map((group) => group.id)}>{renderGroup}</For>
+        <Show when={(() => { const target = drop(); return target?.kind === "row" && target.line; })()}>{(line) => (
+          <span class="durable-agent-drop-line" aria-hidden="true"
+            style={{ left: `${line().x}px`, top: `${line().y}px`, width: `${line().width}px`, height: `${line().height}px` }} />
+        )}</Show>
       </div>
     </section>
   );

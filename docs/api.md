@@ -12,6 +12,7 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/capabilities`        | Enabled UI/runtime capabilities        |
 | GET    | `/api/agents`              | List available agents                  |
 | GET    | `/api/agents/:id`          | Agent detail for the caller            |
+| DELETE | `/api/agents/:id`          | Move an agent to its gateway's trash   |
 | GET    | `/api/agents/:id/status`   | Agent run status                       |
 | POST   | `/api/agents/:id/messages` | Send a message and receive a Durable admission acknowledgement or a legacy run result |
 | GET    | `/api/agents/:id/history`  | Session history (`sessionKey`, `view`) |
@@ -32,6 +33,21 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | WS     | `/ws`                      | Send/subscribe streaming protocol      |
 
 Exact request/response schemas in `packages/shared` and route source are authoritative.
+
+### Agent deletion
+
+`GET /api/agents` includes `canDelete` for the caller. Single-user gateways
+always allow deletion. In multi-user mode, `agentManagement: "superadmin"`
+allows superadmins, `"admin"` or `true` allows admins and superadmins, and
+`"anyone"` allows each creator to delete their own agents. Off disables deletion.
+Linked agents use the peer's permissions and trash.
+
+`DELETE /api/agents/:id` returns `{ ok: true, entry }` after moving the agent's
+workspace and Durable store, reloading discovery, and removing layout and
+main-agent references. It returns 403 if denied, 404 for a missing agent,
+and 409 with `main_agent`, `last_agent`, or `contains_agent` for protected
+agents. The last-active-agent rule includes gateways launched with
+`--agent-id`. To recover an entry, see [the CLI guide](cli.md#agent-trash).
 
 Session search returns `{ items: [...] }`: sidebar summaries (including avatar)
 plus `match: "title" | "content"` and an optional `snippet` for content matches.
@@ -198,7 +214,7 @@ write with a body (`400`). The linked gateway checks the linked user's role.
 
 - scheduler: `/api/schedules/*`
 - projects and nested slices: `/api/projects/*`
-- project-agnostic subagents: `/api/subagents/*`
+- project-agnostic subagents: `/api/subagents/*`, including [Durable report-back on start](../packages/extensions/subagents/README.md#http-api)
 - board: `/api/board/*`
 - tracker orchestrator: `/api/orchestrator/*`
 - host OAuth: `/api/oauth/:provider/*`
@@ -239,29 +255,34 @@ gateway names in `unsynced` until a successful sync. Link attempts have a
 three-second deadline. `GET /api/me/durable-mode?local=1` returns only the
 stored setting.
 
-The gateway stores the caller's full sidebar order, including agents from
-linked gateways and agents that are temporarily unavailable. `GET /api/me/sidebar-order`
-returns `{ agentIds: string[], updatedAt?: string }`, initially `{ agentIds: [] }`.
-Each read filters out unreadable local IDs and IDs for links that were removed.
-The sidebar shows only currently visible agents and appends unlisted agents
-in agent-list order.
+The caller's sidebar layout includes the full agent order, ordered pins, and
+ordered groups. `GET /api/me/sidebar-order` returns
+`{ agentIds, pinned, groups, updatedAt? }`, with empty arrays on a fresh gateway.
+Each group is `{ id, name, agentIds }`. Group IDs have 1–64 ASCII letters,
+digits, underscores or hyphens. Names are trimmed to 1–40 characters.
+Reads filter IDs the caller cannot see from all three agent arrays.
 
-`PUT { agentIds }` saves the displayed order with the current ISO timestamp.
-It ignores duplicates and unknown IDs and keeps the slots of omitted agents.
-Invalid arrays, empty IDs, and invalid timestamps return 400. Multi-user
-gateways return 401 without an authenticated account.
+A user PUT saves the layout at the current ISO timestamp. An omitted
+`pinned` or `groups` field keeps its saved value. A supplied field replaces
+its visible entries while retaining hidden slots in surviving groups and pins.
+A group omitted from a supplied `groups` array is removed. The gateway drops
+duplicates, keeps each agent in its first group, and adds every pinned or
+grouped ID to `agentIds`. Invalid data returns 400. Multi-user gateways return
+401 without an authenticated account.
 
-Trusted device saves push each linked gateway only its own raw IDs in their
-relative order. Trusted reads reconcile at most once per minute per link,
-and reconnects trigger reconciliation immediately. Each attempt has a
-three-second deadline. A newer peer order refills only its own slots and
-leaves the device timestamp unchanged. A missing timestamp is older than
-any valid timestamp.
+Trusted device saves project each linked gateway's own raw IDs into the
+order, pins, and group members. The projection carries all group definitions,
+including empty groups. Trusted reads reconcile at most once per minute per
+link, and reconnects trigger reconciliation immediately. Each attempt has a
+three-second deadline. A newer or equally recent peer can replace its own
+pins and memberships and the group definitions. The device keeps its local
+timestamp. Fields omitted by older peers leave local pins or groups intact.
 
 Peers use `GET /api/me/sidebar-order?local=1` to read just the caller's
 readable agents owned by that gateway and skip reconciliation. A peer
-`PUT { agentIds, updatedAt }` saves only when its timestamp is newer,
-preserves omitted slots, and does not push to other links.
+`PUT` with `updatedAt` saves only when its timestamp is newer and does not
+push to other links. It preserves memberships for agents from other gateways
+in surviving groups and preserves those agents' pin slots.
 
 ### Sidebar activity
 

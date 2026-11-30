@@ -61,7 +61,7 @@ import {
 import { maybeAutoTitleSession } from "../maintenance/session-auto-title.js";
 import { maybeGenerateToolLabel } from "../maintenance/tool-labels.js";
 import { notifyProviderQuota } from "./quota-notification.js";
-import { getSession, isLiveSessionHiddenFrom } from "./sessions.js";
+import { deleteSession, getAllSessionsForAgent, getSession, isLiveSessionHiddenFrom } from "./sessions.js";
 import { HeldReply, hasHeldReply } from "./reply-review.js";
 import { routeSession, shouldDeferRouting, type SessionRoutingDependencies } from "../model-routing/session-router.js";
 
@@ -81,6 +81,7 @@ export type InternalRunAgentParams = SharedRunAgentParams & {
 export type InternalRunAgentResult = SharedRunAgentResult;
 
 const SESSIONS_DIR = path.join(CONFIG_DIR, "sessions");
+const suspendedAgents = new Set<string>();
 
 // Thinking levels in fallback order (highest to lowest)
 const THINK_LEVELS_ORDERED: ThinkLevel[] = [
@@ -123,9 +124,26 @@ export async function abortAgentRun(agentId: string, sessionId: string): Promise
   return new SessionRunLifecycle({ agentId, sessionId }).abortActiveRun(adapter, adapter.capabilities);
 }
 
+export async function pauseAgentRuns(agentId: string): Promise<() => void> {
+  suspendedAgents.add(agentId);
+  const release = () => { suspendedAgents.delete(agentId); };
+  try {
+    await Promise.all(getAllSessionsForAgent(agentId).map(async (session) => {
+      session.pendingMessages.length = 0;
+      await abortAgentRun(agentId, session.sessionId);
+      deleteSession(agentId, session.sessionId);
+    }));
+    return release;
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
 export async function runAgent(
   params: InternalRunAgentParams
 ): Promise<InternalRunAgentResult> {
+  if (suspendedAgents.has(params.agentId)) throw new Error("The agent is being moved to trash.");
   const agent = getAgent(params.agentId);
   if (!agent) {
     throw new Error(`Agent not found: ${params.agentId}`);
@@ -433,6 +451,7 @@ export async function runAgent(
     abortController = await waitForCompactionActivation(params.agentId, sessionId, sessionOwnerId, () =>
       {
         if (getSession(params.agentId, sessionId)?.resetting) throw new Error("Session is being reset. Retry once the reset completes.");
+        if (suspendedAgents.has(agent.id) || !getAgent(agent.id)) throw new Error("The agent is unavailable.");
         return lifecycle.isStreaming() ? undefined : lifecycle.beginRun();
       }
     );

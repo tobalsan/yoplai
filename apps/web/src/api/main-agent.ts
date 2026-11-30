@@ -26,12 +26,14 @@ export function fetchMainAgentPreference(): Promise<MainAgentState> {
   return withDeadline("load", (signal) => request<MainAgentState>("/me/main-agent", signal));
 }
 
-export function saveMainAgentPreference(value: { mainAgentId: string } | { pickerDismissedAt: string }): Promise<MainAgentState> {
-  return withDeadline("save", (signal) => request<MainAgentState>("/me/main-agent", signal, {
+export async function saveMainAgentPreference(value: { mainAgentId: string } | { pickerDismissedAt: string }): Promise<MainAgentState> {
+  const preference = await withDeadline("save", (signal) => request<MainAgentState>("/me/main-agent", signal, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(value),
   }));
+  if ("mainAgentId" in value) window.dispatchEvent(new Event("main-agent-changed"));
+  return preference;
 }
 
 export function fetchMainAgentOptions() {

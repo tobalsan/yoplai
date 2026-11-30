@@ -1,7 +1,8 @@
 import { createAgentSettingsRoutes } from "../agent-management/settings.js";
+import { createAgentDeleteRoutes } from "../agent-management/delete.js";
 import { bodyLimit } from "hono/body-limit";
 import { createAgentWriter } from "../agent-management/create.js";
-import { AgentManagementError } from "../agent-management/files.js";
+import { AgentManagementError, readAgentOwner } from "../agent-management/files.js";
 import { readManagementBody } from "../agent-management/body.js";
 import { createInstructionWriter } from "../desktop/agent-instructions.js";
 import { createModelAccess } from "../desktop/model-access.js";
@@ -140,6 +141,7 @@ import { getLinkCallbackPort, isRelayEnabled } from "../relay/state.js";
 const api = new Hono();
 // Browser form posts need the same origin check as our other configuration writes.
 api.use("/agent-management/*", checkManagementWriteOrigin);
+api.use("/agents/:id", checkManagementWriteOrigin);
 api.use("/agents/:id/settings/*", checkManagementWriteOrigin);
 api.use("/admin/agent-management", checkManagementWriteOrigin);
 
@@ -350,6 +352,7 @@ api.route("/", createAgentSettingsRoutes({
   },
   listModels: modelAccess.listModels,
 }));
+api.route("/", createAgentDeleteRoutes({ home: CONFIG_DIR, requester: getAgentManagementRequest }));
 
 const agentManagementAdminPath = "/admin/agent-management";
 api.use(agentManagementAdminPath, async (c, next) => {
@@ -858,6 +861,7 @@ api.route("/", createMcpAppRoutes({ getConfig: loadConfig, getRuntime: getExtens
 api.get("/agents", async (c) => {
   const userId = await getRequestUserId(c);
   const agents = await getVisibleAgents(c);
+  const { canDeleteAgent } = await getAgentManagementRequest(c);
   const includePrivateMeta = await canViewAgentPrivateMeta(c);
   const configDefaultId = resolveDefaultProjectManager(loadConfig());
   const visibleDefaultId = agents.some((agent) => agent.id === configDefaultId)
@@ -869,6 +873,7 @@ api.get("/agents", async (c) => {
       name: a.name,
       description: a.description,
       role: a.role,
+      canDelete: canDeleteAgent(readAgentOwner(a.workspace)),
       avatar: resolveAvatarForApi(a),
       ...(includePrivateMeta ? { model: a.model } : {}),
       sdk: a.sdk ?? "pi",

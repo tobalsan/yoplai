@@ -1,9 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
-import type { ExtensionContext, GatewayConfig } from "@yoplai/shared";
+import { Hono, type Context } from "hono";
+import { describe, expect, it, vi } from "vitest";
+import type { ExtensionContext, GatewayConfig, SubagentReportInput } from "@yoplai/shared";
 import { subagentsExtension } from "./index.js";
 
 function context(
@@ -168,6 +168,62 @@ async function writeResumableProjectSubagentRun(
 }
 
 describe("subagents extension profile resolution", () => {
+  it("validates report destinations and preserves the authenticated owner's target on resume", async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagents-"));
+    const app = new Hono();
+    app.use("*", async (c: Context, next) => {
+      const userId = c.req.header("X-Test-User");
+      if (userId) c.set("multiUserAuthContext", { session: { userId } });
+      await next();
+    });
+    const report = vi.fn(async (_input: SubagentReportInput) => ({ status: "admitted" as const, duplicate: false }));
+    const post = (url: string, user: string, body: Record<string, unknown>) =>
+      app.request(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Test-User": user },
+        body: JSON.stringify(body),
+      });
+    try {
+      const binDir = path.join(dataDir, "bin");
+      await fs.mkdir(binDir);
+      await fs.writeFile(path.join(binDir, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+      await subagentsExtension.start({
+        ...context({ agents: [], sessions: { idleMinutes: 360 } }, dataDir),
+        submitSubagentReport: report,
+      });
+      subagentsExtension.registerRoutes(app);
+      const start = { cli: "codex", cwd: dataDir, prompt: "Inspect the sample.", label: "Survey" };
+      for (const reportBack of [
+        null, {}, { agentId: "scout", owner: "reader" },
+        { agentId: "scout", owner: "reader", target: "room:sample" },
+        { agentId: "scout", owner: "reader", target: "thread:" },
+        { agentId: "scout", owner: "reader", target: "main", instruction: 42 },
+      ]) {
+        expect((await post("/subagents", "reader", { ...start, reportBack })).status).toBe(400);
+      }
+      const reportBack = { agentId: "scout", owner: "reader", target: "thread:draft", instruction: "Summarize." };
+      expect((await post("/subagents", "visitor", { ...start, reportBack })).status).toBe(403);
+      const created = await post("/subagents", "reader", { ...start, reportBack });
+      expect(created.status).toBe(201);
+      const { id } = await created.json() as { id: string };
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      expect((await post(`/subagents/${id}/resume`, "visitor", { prompt: "Wrong owner." })).status).toBe(403);
+      expect((await post(`/subagents/${id}/resume`, "reader", { prompt: "Follow up." })).status).toBe(200);
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+      for (const [input] of report.mock.calls) {
+        expect(input).toMatchObject({
+          agentId: "scout", owner: "reader", label: "Survey", target: { threadId: "draft" },
+          text: expect.stringContaining("Instruction: Summarize."),
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      await subagentsExtension.stop();
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it("contributes subagent command guidance to the system prompt", async () => {
     const contribution = subagentsExtension.getSystemPromptContributions?.({
       id: "lead",

@@ -18,6 +18,16 @@ export async function fetchAgents(): Promise<Agent[]> {
   return res.json();
 }
 
+export async function deleteAgent(agentId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/agents/${encodeURIComponent(agentId)}`, {
+    method: "DELETE",
+    signal: AbortSignal.timeout(35_000),
+  });
+  if (response.ok || response.status === 404) return;
+  const detail = await response.json().catch(() => null);
+  throw new Error(typeof detail?.message === "string" ? detail.message : "");
+}
+
 export async function fetchAgent(agentId: string): Promise<Agent> {
   const url = `${API_BASE}/agents/${encodeURIComponent(agentId)}`;
   const pending = pendingDurableModeSave();

@@ -211,6 +211,40 @@ describe("agent management over HTTP", () => {
     expect(await (await get(url, superadmin)).json()).toMatchObject({ canEditAgent: false, public: true, canSetPublic: false });
   });
 
+  it("removes other users' references and reserves the trashed ID for every creation path", async () => {
+    const id = "harbor-watch";
+    await writeTestAgent(home, { id });
+    const { reloadConfig } = await import("../config/index.js");
+    reloadConfig();
+    const agent = "/api/agents/" + id;
+    const order = "/api/me/sidebar-order";
+    const main = "/api/me/main-agent";
+    const layout = {
+      agentIds: [id, "shared"], pinned: [id], groups: [{ id: "watch", name: "Watch", agentIds: [id, "shared"] }],
+    };
+    await putMode(superadmin, "anyone");
+    expect((await write("DELETE", agent, admin, {})).status).toBe(403);
+    await putMode(superadmin, "admin");
+    for (const account of [member, other]) {
+      expect((await write("PUT", order, account, layout)).status).toBe(200);
+      expect((await write("PUT", main, account, { mainAgentId: id })).status).toBe(200);
+    }
+    expect((await write("DELETE", agent, admin, {})).status).toBe(200);
+    for (const account of [member, other]) {
+      expect(await (await get(order, account)).json()).toMatchObject({
+        agentIds: ["shared"], pinned: [], groups: [{ id: "watch", name: "Watch", agentIds: ["shared"] }],
+      });
+      expect(await (await get(main, account)).json()).toMatchObject({ mainAgentId: null });
+    }
+    await putMode(superadmin, "anyone");
+    const custom = await create({ folder: path.join(home, id) });
+    expect(custom.status).toBe(409);
+    expect(await custom.json()).toMatchObject({ error: "agent_id_used" });
+    const normal = await create({ name: "Harbor Watch" });
+    expect(normal.status).toBe(201);
+    expect(await normal.json()).toMatchObject({ id: "harbor-watch-2" });
+  }, 15_000);
+
   it("leaves a reservation behind only after publication and never reuses a stale or reserved ID", async () => {
     await putMode(superadmin, "anyone");
     const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");

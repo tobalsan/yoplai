@@ -1,8 +1,6 @@
 import {
   Accessor,
-  type JSX,
   For,
-  Suspense,
   Show,
   createEffect,
   createResource,
@@ -11,18 +9,14 @@ import {
   onCleanup,
   onMount,
   on,
-  lazy,
 } from "solid-js";
 import { Portal } from "solid-js/web";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 import { useDurableMode } from "../api/durable-mode";
-import { DurableAgentList } from "./DurableAgentList";
-import { SidebarAccountMenu } from "./SidebarAccountMenu";
-import { isDesktopWindow } from "../lib/desktop-window";
-import { capabilities, isExtensionEnabled } from "../lib/capabilities";
+import { DurableAgentList, type SidebarMenuProps } from "./DurableAgentList";
+import { capabilities } from "../lib/capabilities";
 import { openConnectPrompt } from "./connect-prompt-state";
 import { EMPTY_TOP_EXTENSIONS, fetchTopExtensions } from "../api/top-extensions";
-import { fetchGatewayList } from "../api/gateway";
 import { chatRouteSession, stripBase } from "../lib/path";
 import {
   deleteAgentSession,
@@ -39,22 +33,15 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { TextField } from "./ui/Field";
 import { Button } from "./ui/Button";
 import type { SessionSummary } from "../api/types";
-import { hasStaffRole as hasAdminRole } from "../lib/roles";
 import { showToast } from "../lib/toast";
-import { openSessionSearch } from "./SessionSearch";
 import { captureChatReads, isChatUnread, observeChatSessions } from "../lib/chat-notifications";
-import { hasUnreadAgent } from "../lib/agent-activity";
-import { ScheduleAlertDot } from "./ScheduleAlertDot";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 
 type AgentSidebarProps = {
   collapsed: Accessor<boolean>;
   pendingLocation?: Accessor<Pick<Location, "pathname" | "search"> | undefined>;
+  onSelect?: () => void;
 };
-
-const LazySidebarAccountPanel = lazy(
-  () => import("../auth/SidebarAccountPanel")
-);
 
 function readCollapsedProjects(): string[] {
   try {
@@ -104,7 +91,6 @@ function groupLabel(timestamp: number, currentTime: number): string {
 
 export function AgentSidebar(props: AgentSidebarProps) {
   const shell = useDurableMode();
-  const desktopWindow = isDesktopWindow();
   const location = useLocation();
   const navigate = useNavigate();
   const selectedLocation = () => props.pendingLocation?.() ?? location;
@@ -115,20 +101,6 @@ export function AgentSidebar(props: AgentSidebarProps) {
     () => (capabilities.multiUser && capabilities.user ? chatRouteSession(location.pathname, location.search).agentId : null),
     () => fetchTopExtensions().catch(() => EMPTY_TOP_EXTENSIONS),
     { initialValue: EMPTY_TOP_EXTENSIONS }
-  );
-  // A local user with linked gateways reaches the personal Slack page of a linked gateway from the account menu. The local
-  // multi-user account panel stays off. A failed read gives no link.
-  const [relayGateways] = createResource(
-    () => !capabilities.multiUser,
-    async () => {
-      try {
-        const list = await fetchGatewayList();
-        return list.state === "ready" ? list.names : [];
-      } catch {
-        return [];
-      }
-    },
-    { initialValue: [] }
   );
   // These optional footer actions must never suspend the authenticated frame.
   const hasTopExtensions = () => {
@@ -159,41 +131,54 @@ export function AgentSidebar(props: AgentSidebarProps) {
   createEffect(() => { if (!shell()) setFinishedAnnouncement(undefined); });
   const [currentTime, setCurrentTime] = createSignal(Date.now());
   const [listScrolling, setListScrolling] = createSignal(false);
-  const [sidebarHovered, setSidebarHovered] = createSignal(false);
   const [tooltip, setTooltip] = createSignal<{ session: SessionSummary; row: HTMLElement } | null>(null);
   const [openMenu, setOpenMenu] = createSignal<HTMLDetailsElement | null>(null);
   let menuPanel: HTMLDivElement | undefined;
+  let menuAnchor: HTMLElement | undefined;
   const closeMenu = () => {
     openMenu()?.removeAttribute("open");
     setOpenMenu(null);
     menuPanel = undefined;
+    menuAnchor = undefined;
   };
   createEffect(on(props.collapsed, (collapsed) => {
-    if (collapsed) closeMenu();
+    if (collapsed) {
+      closeMenu();
+      hideTooltip();
+    }
   }));
-  const SidebarMenu = (menuProps: { label: string; children: JSX.Element }) => {
+  const SidebarMenu = (menuProps: SidebarMenuProps) => {
     let owner!: HTMLDetailsElement;
+    const showMenu = () => {
+      if (openMenu() === owner) return;
+      closeMenu();
+      hideTooltip();
+      owner.open = true;
+      menuAnchor = menuProps.anchor?.() ?? owner.querySelector("summary") ?? undefined;
+      setOpenMenu(owner);
+    };
+    menuProps.openWith?.(showMenu);
     onCleanup(() => { if (openMenu() === owner) closeMenu(); });
     return (
       <details class="session-actions" ref={owner} onToggle={(event) => {
         if (event.currentTarget.open) {
-          if (openMenu() !== owner) closeMenu();
-          hideTooltip();
-          setOpenMenu(owner);
+          showMenu();
         } else if (openMenu() === owner) closeMenu();
       }}>
-        <summary aria-label={menuProps.label}>⋯</summary>
+        <summary aria-label={menuProps.label} hidden={!!menuProps.openWith} tabIndex={menuProps.openWith ? -1 : undefined}>
+          {menuProps.trigger ?? "⋯"}
+        </summary>
         <Show when={openMenu() === owner}>
           <Portal>
             <div class="session-menu" role="group" aria-label={`${menuProps.label} actions`} onClick={closeMenu} ref={(element) => {
               menuPanel = element;
               queueMicrotask(() => {
-                if (!element.isConnected) return;
-                const trigger = owner.querySelector("summary")!.getBoundingClientRect();
+                if (!element.isConnected || !menuAnchor) return;
+                const trigger = menuAnchor.getBoundingClientRect();
                 const position = positionSidebarMenu(trigger, element.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
                 element.style.left = `${position.left}px`;
                 element.style.top = `${position.top}px`;
-                element.querySelector<HTMLElement>("a, button")?.focus({ preventScroll: true });
+                element.querySelector<HTMLElement>("a, button:not(:disabled)")?.focus({ preventScroll: true });
               });
             }}>
               {menuProps.children}
@@ -209,15 +194,12 @@ export function AgentSidebar(props: AgentSidebarProps) {
     setTooltip(null);
   };
   const showTooltip = (session: SessionSummary, row: HTMLElement) => {
-    if (!props.collapsed() || sidebarHovered()) setTooltip({ session, row });
+    if (!props.collapsed()) setTooltip({ session, row });
   };
   const queueTooltip = (session: SessionSummary, row: HTMLElement) => {
     hideTooltip();
     tooltipTimer = setTimeout(() => showTooltip(session, row), 450);
   };
-  createEffect(() => {
-    if (props.collapsed() && !sidebarHovered()) hideTooltip();
-  });
   const sessionLabel = (session: SessionSummary) => session.title || session.firstUserMessage || session.sessionId;
   const sessionDetails = (session: SessionSummary) => (
     <>
@@ -285,7 +267,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         hideTooltip();
-        const trigger = openMenu()?.querySelector("summary");
+        const trigger = menuAnchor;
         closeMenu();
         trigger?.focus();
       }
@@ -315,9 +297,9 @@ export function AgentSidebar(props: AgentSidebarProps) {
 
   const currentChat = () => chatRouteSession(location.pathname, location.search);
   const readingId = () => currentChat().sessionId ? undefined : currentChat().agentId;
-  const railUnread = () => shell() && props.collapsed() && !sidebarHovered() && !openMenu() && hasUnreadAgent(readingId());
   const selectSession = (session: SessionSummary) => {
     navigate(`/chat/${encodeURIComponent(session.agentId)}?session=${encodeURIComponent(session.sessionId)}`);
+    props.onSelect?.();
   };
 
   const selectedChat = () => chatRouteSession(selectedLocation().pathname, selectedLocation().search);
@@ -449,7 +431,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
     );
   };
   return (
-    <aside class="agent-sidebar" classList={{ collapsed: props.collapsed(), "menu-open": !!openMenu() }} onMouseEnter={() => setSidebarHovered(true)} onMouseLeave={() => { setSidebarHovered(false); hideTooltip(); }}>
+    <aside class="agent-sidebar" aria-label="Agent sidebar" onMouseLeave={hideTooltip}>
       <Show when={tooltip()}>{(details) => (
         <div class="session-tooltip" role="tooltip" ref={(element) => queueMicrotask(() => {
           if (!element.isConnected) return;
@@ -461,125 +443,14 @@ export function AgentSidebar(props: AgentSidebarProps) {
         </div>
       )}</Show>
       <Show when={shell()}>
-        <div class="durable-agent-sr-only" role="status" aria-live="polite" aria-atomic="true">
-          <Show when={finishedAnnouncement()} keyed>{({ text }) => <span>{text}</span>}</Show>
-        </div>
+        <Portal>
+          <div class="durable-agent-sr-only" role="status" aria-live="polite" aria-atomic="true">
+            <Show when={finishedAnnouncement()} keyed>{({ text }) => <span>{text}</span>}</Show>
+          </div>
+        </Portal>
       </Show>
       <div class="agent-sidebar-shell">
-        <Show when={!desktopWindow || capabilities.branding?.logo}>
-        <div class="sidebar-header">
-          <Show when={!desktopWindow || capabilities.branding?.logo}>
-            <A class="sidebar-logo" href="/" aria-label={desktopWindow ? capabilities.branding?.name ?? "Yoplai" : undefined}>
-              <Show
-                when={capabilities.branding?.name || capabilities.branding?.logo}
-                fallback={
-                  <>
-                    <span class="logo-full">Yoplai</span>
-                    <span class="logo-short">Yo</span>
-                  </>
-                }
-              >
-                <Show when={capabilities.branding?.logo}>
-                  <img class="sidebar-brand-logo" src={capabilities.branding!.logo} alt="" />
-                </Show>
-                <Show when={!desktopWindow && capabilities.branding?.name}>
-                  <span class="logo-full">{capabilities.branding!.name}</span>
-                  <span class="logo-short">{capabilities.branding!.name!.substring(0, 2).toUpperCase()}</span>
-                </Show>
-              </Show>
-            </A>
-          </Show>
-        </div>
-        </Show>
         <div class="sidebar-content">
-          <nav class="sidebar-nav" aria-label="Primary">
-            <button type="button" class="nav-link sidebar-search" aria-label="Search" title="Search (Cmd/Ctrl+K)" onClick={openSessionSearch}>
-              <i class="fa-solid fa-magnifying-glass nav-icon" aria-hidden="true" />
-              <span class="nav-full">Search</span>
-            </button>
-            <Show when={isExtensionEnabled("projects")}>
-              <A
-                href="/projects"
-                class="nav-link"
-                classList={{
-                  active: selectedPath().startsWith("/projects"),
-                }}
-                title="Board"
-              >
-                <i class="fa-solid fa-folder-tree nav-icon" aria-hidden="true" />
-                <span class="nav-full">Board</span>
-              </A>
-            </Show>
-            <Show when={isExtensionEnabled("orchestrator")}>
-              <A
-                href="/orchestrator"
-                class="nav-link"
-                classList={{
-                  active: selectedPath().startsWith("/orchestrator"),
-                }}
-                title="Orchestrator"
-              >
-                <i class="fa-solid fa-diagram-project nav-icon" aria-hidden="true" />
-                <span class="nav-full">Orchestrator</span>
-              </A>
-            </Show>
-            <A
-              href="/agents"
-              class="nav-link agents-nav-link"
-              aria-label={railUnread() ? "Agents, New messages" : undefined}
-              classList={{
-                active:
-                  selectedPath().startsWith("/agents") ||
-                  selectedPath().startsWith("/chat"),
-              }}
-              title="Agents"
-            >
-              <i class="fa-solid fa-comments nav-icon" aria-hidden="true" />
-              <span class="nav-full">Agents</span>
-              <ScheduleAlertDot />
-              <Show when={railUnread()}>
-                <span class="agents-nav-unread" role="img" aria-label="New messages" />
-              </Show>
-            </A>
-            <A href="/skills" class="nav-link" classList={{ active: selectedPath().startsWith("/skills") }} title="Skills">
-              <i class="fa-solid fa-book-open nav-icon" aria-hidden="true" />
-              <span class="nav-full">Skills</span>
-            </A>
-            <A href="/dashboards" class="nav-link" classList={{ active: selectedPath().startsWith("/dashboards") }} title="Dashboards">
-              <i class="fa-solid fa-chart-line nav-icon" aria-hidden="true" />
-              <span class="nav-full">Dashboards</span>
-            </A>
-            <Show when={capabilities.multiUser}>
-              <A
-                href="/teams"
-                class="nav-link"
-                classList={{
-                  active: selectedPath().startsWith("/teams"),
-                }}
-                title="Teams"
-              >
-                <i class="fa-solid fa-users nav-icon" aria-hidden="true" />
-                <span class="nav-full">Teams</span>
-              </A>
-            </Show>
-            <Show
-              when={
-                !capabilities.multiUser || hasAdminRole(capabilities.user?.role)
-              }
-            >
-              <A
-                href={capabilities.multiUser ? "/admin/users" : "/admin/extensions"}
-                class="nav-link"
-                classList={{
-                  active: selectedPath().startsWith("/admin/"),
-                }}
-                title="Admin"
-              >
-                <i class="fa-solid fa-shield-halved nav-icon" aria-hidden="true" />
-                <span class="nav-full">Admin</span>
-              </A>
-            </Show>
-          </nav>
           <Show when={shell()} fallback={
           <section class="sidebar-sessions" aria-label="Sessions">
             <Show when={sessionError()}>
@@ -891,58 +762,21 @@ export function AgentSidebar(props: AgentSidebarProps) {
             </div>
           </Modal>
         )}</Show>
-        <div class="sidebar-footer">
-          <Show when={capabilities.multiUser && capabilities.user}>
-            <Show when={hasTopExtensions() && chatRouteSession(location.pathname, location.search).agentId}>
-              {(agentId) => (
-                <div class="sidebar-connect-tools">
-                  <button
-                    type="button"
-                    class="sidebar-connect-tools-button"
-                    onClick={() => openConnectPrompt(agentId())}
-                  >
-                    Connect tools
-                  </button>
-                </div>
-              )}
-            </Show>
-          </Show>
-          <Show when={capabilities.multiUser}>
-            <Suspense>
-              <LazySidebarAccountPanel collapsed={props.collapsed} hideArchive={shell()} />
-            </Suspense>
-          </Show>
-          <Show when={!capabilities.multiUser}>
-            <SidebarAccountMenu
-              avatar={<span class="sidebar-account-avatar" aria-hidden="true"><i class="fa-solid fa-laptop" /></span>}
-              name="Local"
-              detail="Single-user mode"
-            >
-              <Show when={relayGateways.latest[0]}>{(gateway) => (
-                <A href={`/account/connections?gateway=${encodeURIComponent(gateway())}`} class="account-menu-item" role="menuitem" title="Pairings of a linked gateway">
-                  <i class="fa-solid fa-user-group" aria-hidden="true" />
-                  Pairings
-                </A>
-              )}</Show>
-              <Show when={capabilities.relayLink?.available === true}>
-                <A href="/remote-gateways" class="account-menu-item" role="menuitem" title="Link a remote gateway">
-                  <i class="fa-solid fa-link" aria-hidden="true" />
-                  Link gateway
-                </A>
-              </Show>
-              <Show when={!shell()}>
-                <A href="/archive" class="account-menu-item" role="menuitem">
-                  <i class="fa-solid fa-box-archive" aria-hidden="true" />
-                  Archive
-                </A>
-              </Show>
-              <A href="/account/settings" class="account-menu-item" role="menuitem">
-                <i class="fa-solid fa-gear" aria-hidden="true" />
-                Account settings
-              </A>
-            </SidebarAccountMenu>
-          </Show>
-        </div>
+        <Show when={capabilities.multiUser && capabilities.user && hasTopExtensions() && currentChat().agentId}>
+          {(agentId) => (
+            <div class="sidebar-footer">
+              <div class="sidebar-connect-tools">
+                <button
+                  type="button"
+                  class="sidebar-connect-tools-button"
+                  onClick={() => openConnectPrompt(agentId())}
+                >
+                  Connect tools
+                </button>
+              </div>
+            </div>
+          )}
+        </Show>
       </div>
 
       <style>{`
@@ -1022,12 +856,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
           color: var(--text-secondary);
         }
         .agent-sidebar {
-          position: relative;
-          z-index: 40;
-          width: 280px;
-          min-width: 280px;
-          flex-shrink: 0;
-          overflow: visible;
+          width: var(--agent-sidebar-width, 280px);
+          height: 100%;
         }
 
         .agent-sidebar-shell {
@@ -1039,31 +869,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           border-right: 1px solid var(--border-default);
           display: flex;
           flex-direction: column;
-          transition: width 0.2s ease, box-shadow 0.2s ease;
           overflow: hidden;
-        }
-
-        .agent-sidebar.collapsed {
-          width: 50px;
-          min-width: 50px;
-        }
-
-        .agent-sidebar.collapsed .agent-sidebar-shell {
-          position: absolute;
-          inset: 0 auto 0 0;
-          width: 50px;
-        }
-
-        .agent-sidebar.collapsed:is(:hover, .menu-open, :has(.sidebar-account-toggle[aria-expanded="true"])) .agent-sidebar-shell {
-          width: 280px;
-          box-shadow: 12px 0 24px var(--shadow-md);
-        }
-
-        .sidebar-header {
-          padding: 10px 10px;
-          display: flex;
-          align-items: center;
-          gap: 8px;
         }
 
         .sidebar-content {
@@ -1335,6 +1141,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
           display: none;
         }
 
+        .session-actions summary[hidden] { display: none; }
+
         .chat-project-sessions {
           padding-left: 14px;
         }
@@ -1383,10 +1191,6 @@ export function AgentSidebar(props: AgentSidebarProps) {
           border-top: 1px solid var(--border-default);
         }
 
-        .agent-sidebar.collapsed:not(:hover):not(.menu-open) .sidebar-sessions {
-          display: none;
-        }
-
         .sidebar-footer {
           --sidebar-footer-inset: 10px;
           padding: 8px var(--sidebar-footer-inset) var(--sidebar-footer-inset);
@@ -1416,193 +1220,6 @@ export function AgentSidebar(props: AgentSidebarProps) {
           text-decoration: underline;
         }
 
-        .sidebar-logo {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          min-width: 0;
-          color: var(--text-primary);
-          text-decoration: none;
-          font-size: 20px;
-          font-weight: 600;
-          line-height: 1.1;
-          letter-spacing: 0.02em;
-          transition: opacity 0.2s ease, transform 0.2s ease;
-          transform-origin: left center;
-          white-space: nowrap;
-        }
-
-        .logo-full {
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .sidebar-brand-logo {
-          height: 22px;
-          width: auto;
-          flex-shrink: 0;
-          object-fit: contain;
-        }
-
-        .sidebar-logo:hover {
-          color: var(--text-secondary);
-        }
-
-        .sidebar-nav {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .nav-link {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 8px 10px;
-          border-radius: 8px;
-          color: var(--text-secondary);
-          text-decoration: none;
-          font-size: 14px;
-          line-height: 1.2;
-          transition: background 0.2s ease, color 0.2s ease;
-          white-space: nowrap;
-        }
-
-        .agents-nav-link {
-          position: relative;
-        }
-
-        .agents-nav-unread {
-          display: none;
-          position: absolute;
-          top: 6px;
-          left: calc(50% + 4px);
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: var(--accent, #3b82f6);
-          box-shadow: 0 0 0 2px var(--bg-surface);
-        }
-
-        .agent-sidebar.collapsed:not(:hover):not(.menu-open) .agents-nav-unread {
-          display: block;
-        }
-
-        .agents-nav-link.active .agents-nav-unread {
-          box-shadow: 0 0 0 2px var(--bg-raised);
-        }
-
-        .nav-link:hover {
-          background: var(--bg-raised);
-          color: var(--text-primary);
-        }
-
-        .sidebar-search {
-          width: 100%;
-          border: none;
-          background: transparent;
-          font-family: inherit;
-          text-align: left;
-          cursor: pointer;
-        }
-
-        .sidebar-search:focus-visible {
-          outline: 2px solid var(--text-secondary);
-          outline-offset: -2px;
-        }
-
-        .nav-link.active {
-          background: var(--border-default);
-          color: var(--text-primary);
-        }
-
-        .nav-icon {
-          width: 16px;
-          flex: 0 0 16px;
-          text-align: center;
-        }
-
-        /* Collapsed/expanded toggle for dual-content elements */
-        .logo-short {
-          display: none;
-        }
-
-        .agent-sidebar.collapsed .logo-full,
-        .agent-sidebar.collapsed .nav-full,
-        .agent-sidebar.collapsed .sidebar-recent {
-          display: none;
-        }
-
-        .agent-sidebar.collapsed .logo-short {
-          display: inline;
-        }
-
-        .agent-sidebar.collapsed .sidebar-header {
-          justify-content: center;
-          padding: 10px 0;
-        }
-
-        .agent-sidebar.collapsed .sidebar-logo {
-          gap: 0;
-          justify-content: center;
-          width: 100%;
-        }
-
-        .agent-sidebar.collapsed .sidebar-logo .logo-short {
-          display: none;
-        }
-
-        .agent-sidebar.collapsed .nav-link {
-          justify-content: center;
-          padding: 8px 4px;
-        }
-
-        /* Hover to expand: restore full content */
-        .agent-sidebar.collapsed:is(:hover, .menu-open) .logo-full,
-        .agent-sidebar.collapsed:is(:hover, .menu-open) .nav-full,
-        .agent-sidebar.collapsed:is(:hover, .menu-open) .sidebar-recent {
-          display: revert;
-        }
-
-        .agent-sidebar.collapsed:is(:hover, .menu-open) .logo-short {
-          display: none;
-        }
-
-        .agent-sidebar.collapsed:is(:hover, .menu-open) .sidebar-header {
-          justify-content: unset;
-          padding: 10px 10px;
-        }
-
-        .agent-sidebar.collapsed:is(:hover, .menu-open) .sidebar-logo {
-          flex: 1;
-          gap: 8px;
-          justify-content: unset;
-          width: auto;
-        }
-
-        .agent-sidebar.collapsed:is(:hover, .menu-open) .nav-link {
-          justify-content: flex-start;
-          padding: 8px 10px;
-        }
-
-        @media (max-width: 768px) {
-          .agent-sidebar {
-            position: absolute;
-            inset: 0 auto 0 0;
-            width: 280px;
-            min-width: 280px;
-            height: 100%;
-          }
-
-          .agent-sidebar-shell {
-            box-shadow: 12px 0 24px var(--shadow-md);
-          }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          .agent-sidebar-shell { transition: none; }
-        }
       `}</style>
     </aside>
   );

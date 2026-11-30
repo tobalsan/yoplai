@@ -151,10 +151,10 @@ it("reverts a stalled save when it times out and accepts another change", async 
 it.each([false, true])("opens account settings through the sidebar with multi-user mode %s", async (mode) => {
   multiUser = mode;
   mount("/agents");
-  const toggle = await findByRole(root, "button", { name: "Account menu" });
+  const toggle = await findByRole(root, "button", { name: mode ? "Account and settings" : "Settings" });
   toggle.click();
   const menu = await findByRole(root, "menu");
-  expect(Boolean(queryByRole(menu, "menuitem", { name: "Logout" }))).toBe(mode);
+  expect(Boolean(queryByRole(menu, "menuitem", { name: "Sign out" }))).toBe(mode);
   expect(Boolean(queryByRole(menu, "menuitem", { name: "Linked devices" }))).toBe(mode);
   (await findByRole(menu, "menuitem", { name: "Account settings" })).click();
   expect(await findByRole(root, "heading", { name: "Account settings" })).toBeTruthy();
