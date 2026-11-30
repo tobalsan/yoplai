@@ -136,7 +136,7 @@ function toolResults(gateway: Gateway) {
 }
 
 it("lists and reads the current room files while keeping Main and other rooms private", async () => {
-  const gateway = await startDurableTestGateway({ multiUser: true, extraYaml: "codemode: true" });
+  const gateway = await startDurableTestGateway({ multiUser: true, extraYaml: "codemode: true", fauxLimits: { contextWindow: 32_000 } });
   try {
     const { room } = await createRoom(gateway, "alice", "Orchard");
     const { room: other } = await createRoom(gateway, "alice", "Workshop");
@@ -183,8 +183,9 @@ it("lists and reads the current room files while keeping Main and other rooms pr
     await roomRound(gateway, "bob", room, "reads", "Room files checked.");
 
     const offered = gateway.offeredTools(first);
-    expect(offered).toEqual(expect.arrayContaining(["room_files_list", "room_file_read"]));
-    for (const tool of ["read", "write", "edit", "bash", "codemode", "send_file"]) expect(offered).not.toContain(tool);
+    expect(offered).toEqual(expect.arrayContaining([
+      "room_files_list", "room_file_read", "read", "write", "edit", "bash", "codemode", "send_file",
+    ]));
     expect(JSON.stringify(gateway.requests.slice(first))).not.toMatch(/PERSIMMON|KUMQUAT|Citrine gauge|private-alice|private-bob|workshop\.txt/);
 
     const results = toolResults(gateway);

@@ -14,7 +14,7 @@ import { executeRoomFileTool, roomFileTools } from "../rooms/file-tools.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
-import { mainIdentity, mainPrincipal } from "./principal.js";
+import { mainPrincipal } from "./principal.js";
 import { claimToolDescriptor, defineGatewayTool } from "./tool-definition.js";
 import { TURN_PLAN } from "./turn-plan.js";
 
@@ -50,29 +50,28 @@ export function createDurableTools(
     const config = loadConfig();
     const sessionId = sessionRef(id);
     const background = isBackground(id);
-    const principal = team && !background
-      ? { ...mainIdentity("local", config), sessionId, restricted: true as const }
-      : {
-        ...(team ? mainPrincipal(agentId, "local", config, true, sessionId) : mainPrincipal(agentId, owner!, config, background)),
-        sessionId, restricted: false as const,
-      };
+    const shared = team === true && !background;
+    const principal = team
+      ? mainPrincipal(agentId, "local", config, background, sessionId)
+      : { ...mainPrincipal(agentId, owner!, config, background), sessionId };
     if (principal.background) {
       await requireActorExecution(agentId, config, principal.userId, principal).catch(() => { throw new DurableAccessDenied(); });
     }
-    const legacyHistoryEnabled = isPersonal(id) && config.sessionHistory?.enabled !== false &&
+    const legacyHistoryEnabled = !shared && isPersonal(id) && config.sessionHistory?.enabled !== false &&
       runtime.isEnabled("sessionHistory", config) && agent.extensions?.sessionHistory?.enabled !== false;
     const roomId = room && sessionId.startsWith("room:") ? sessionId.slice("room:".length) : "";
     const roomProject = rooms && owner !== undefined && isSafeChatProjectId(roomId) ? { id: roomId, store: rooms.projects(owner) } : undefined;
-    return { agent, config, principal, legacyHistoryEnabled, roomProject, room };
+    return { agent, config, principal, legacyHistoryEnabled, roomProject, room, shared };
   }
 
   async function describe(id: ConversationId) {
-    const { agent, config, principal, legacyHistoryEnabled, roomProject, room } = await authority(id);
+    const { agent, config, principal, legacyHistoryEnabled, roomProject, room, shared } = await authority(id);
     const descriptors = await getExtensionAgentTools(agent, config, runtime, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) });
     const names = new Set(["read", "write", "edit", "bash", "tool_search", "codemode", "topics_get", "topics_update", "plan_get", "plan_update", TURN_PLAN]);
     const all: Array<Omit<ExtensionAgentTool, "execute"> & { extensionId: string; extensionDescription?: string; kind: "extension" | "core" | "room" }> = [
       ...(roomProject ? roomFileTools : []).map((tool) => ({ ...tool, kind: "room" as const, extensionId: "roomFiles" })),
       ...descriptors.filter(({ extensionId }) =>
+        !(shared && extensionId === "deviceTools") &&
         runtime.isEnabled(extensionId, config) && agent.extensions?.[extensionId]?.enabled !== false)
         .map((tool) => {
           const descriptor = { ...tool, kind: "extension" as const };
@@ -95,7 +94,7 @@ export function createDurableTools(
           if (legacyHistoryEnabled) descriptor.description += " Older chats from before Durable are in legacy_history.";
           return descriptor;
         }),
-      ...(principal.restricted ? [] : durableCoreTools(config, legacyHistoryEnabled))
+      ...durableCoreTools(config, legacyHistoryEnabled)
         .map((tool) => ({ ...tool, kind: "core" as const, extensionId: "core", core: true })),
     ];
     return all.map(({ name, description, parameters, outputSchema, extensionId, kind, core, namespace, extensionDescription }) => claimToolDescriptor(
@@ -108,9 +107,9 @@ export function createDurableTools(
   const registered = new Map<string, Registered[]>();
 
   async function extensions(id: ConversationId) {
-    const { agent, principal } = await authority(id);
+    const { agent } = await authority(id);
     const descriptors = await describe(id);
-    const catalog = createToolDeferralCatalog(descriptors.filter(({ kind }) => kind !== "room"), agent.toolDeferral, { codemode: !principal.restricted && agent.codemode });
+    const catalog = createToolDeferralCatalog(descriptors.filter(({ kind }) => kind !== "room"), agent.toolDeferral, { codemode: agent.codemode });
     const groups = new Map<string, { namespace: ToolNamespace; tools: Registered[] }>();
     for (const tool of descriptors) {
       const meta = catalog.tools.get(tool.name);
@@ -140,7 +139,7 @@ export function createDurableTools(
               roomMembership(api.conversationId) === true && !context.abortSignal?.aborted);
           }
           if (kind === "core") {
-            if (principal.restricted || (canonicalName === "legacy_history" && !legacyHistoryEnabled)) {
+            if (canonicalName === "legacy_history" && !legacyHistoryEnabled) {
               return { isError: true, error: "Tool is no longer available." };
             }
             return executeDurableCoreTool(canonicalName, args, config, principal, agent.id, api.callId, context.abortSignal);
@@ -182,7 +181,7 @@ export function createDurableTools(
         if (roomMembership(api.conversationId) === false) return { block: "Room agent membership changed." };
         const { agent, config, principal } = await authority(api.conversationId);
         await requireActorExecution(agent.id, config, principal.userId, principal);
-        if ((call.name === "codemode" && (principal.restricted || !agent.codemode)) || (call.name === "tool_search" && agent.toolDeferral?.enabled === false)) {
+        if ((call.name === "codemode" && !agent.codemode) || (call.name === "tool_search" && agent.toolDeferral?.enabled === false)) {
           return { block: "Tool is no longer available." };
         }
         const descriptor = (await selectedDescriptors(api, context)).find(({ name }) => name === call.name);

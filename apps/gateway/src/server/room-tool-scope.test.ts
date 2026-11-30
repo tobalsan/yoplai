@@ -162,16 +162,17 @@ function resourceFixture() {
   };
 }
 
-const resourceYaml = `codemode: true
-toolDeferral: { enabled: false }
+const resourceYaml = `toolDeferral: { enabled: false }
 extensions: { orchard: { enabled: true, apiToken: ${teamToken} } }`;
+const resourceWithCodemodeYaml = `codemode: true\nreflect: true\n${resourceYaml}`;
 
 it("keeps room tool scope fixed through both members' steers and refuses private tools", async () => {
   const fixture = resourceFixture();
   let delivered = 0;
   let release: (() => void) | undefined;
   const gateway = await startDurableTestGateway({
-    multiUser: true, extraYaml: resourceYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    multiUser: true, extraYaml: resourceWithCodemodeYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    fauxLimits: { contextWindow: 32_000 },
     keeper: { idleMs: 60_000, turns: 1 },
     afterRoomCommit({ lastSeq }) { delivered = lastSeq; },
   });
@@ -251,20 +252,28 @@ it("keeps room tool scope fixed through both members' steers and refuses private
     expect(mainFolders).not.toContain(roomExecutions[0]?.folder);
 
     const request = gateway.callCount();
-    const blocked = ["legacy_history", "read", "write", "edit", "bash", "codemode", "send_file"];
-    gateway.script([
-      { tool: "codemode", args: { code: `await tools.${resourceTool}({});` } },
-      { tool: "topics_get" },
-      { tool: "plan_get" },
-    ], "Room tools checked.");
-    await say(gateway, "bob", room.path, "blocked", "@pilot Check the tools available here.");
+    const filename = path.join(roomExecutions[0].folder, "orchard.txt");
+    gateway.script(
+      { tool: "write", args: { path: filename, content: "The orchard has seven pear trees." } },
+      { tool: "send_file", args: { path: filename } },
+      [{ tool: "codemode", args: { code: 'console.log("Room Code Mode works.");' } }, { tool: "topics_get" }, { tool: "plan_get" }],
+      "Room tools checked.",
+    );
+    await say(gateway, "bob", room.path, "check-tools", "@pilot Check the tools available here.");
     await waitForAnswer(gateway, "bob", room.path, "Room tools checked.");
-    expect(gateway.offeredTools(request)).toContain(resourceTool);
-    expect(gateway.offeredTools(request)).toEqual(expect.arrayContaining(["topics_get", "plan_get", "plan_update"]));
-    for (const tool of blocked) expect(gateway.offeredTools(request)).not.toContain(tool);
-    expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult").slice(-3)).toMatchObject(
+    const offered = gateway.offeredTools(request);
+    expect(offered).toEqual(expect.arrayContaining([
+      resourceTool, "read", "write", "edit", "bash", "codemode", "send_file", "topics_get", "plan_get", "plan_update", "session_history",
+    ]));
+    expect(offered).not.toContain("legacy_history");
+    expect(offered).not.toContain("turn_plan");
+    expect(gateway.prompt(request)).toContain("## Self-improvement");
+    expect(gateway.prompt(request)).toContain("Run one small batch first. Measure the latency");
+    expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult").slice(-5)).toMatchObject(
       [
-        { toolName: "codemode", isError: true },
+        { toolName: "write", isError: false },
+        { toolName: "send_file", isError: false, content: [{ text: "File sent to user" }] },
+        { toolName: "codemode", isError: false },
         { toolName: "topics_get", isError: false, content: [{ text: '{"topics":[]}' }] },
         { toolName: "plan_get", isError: false, content: [{ text: '{"plan":{"goals":[],"nextSteps":[],"updatedAt":null},"drift":[]}' }] },
       ],
@@ -287,14 +296,39 @@ it("keeps room tool scope fixed through both members' steers and refuses private
   }
 }, 20_000);
 
-it("keeps single-user Main files and legacy history out of room tools", async () => {
+it("keeps single-user Main files, legacy history, and a connected device out of shared turns with Code Mode off", async () => {
   const fixture = resourceFixture();
+  let ctx!: ExtensionContext;
+  const posted = vi.fn();
   const gateway = await startDurableTestGateway({
-    extraYaml: resourceYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    extraYaml: `codemode: false\nreflect: { enabled: false }\n${resourceYaml}`,
+    async fixtureExtensions() {
+      const { deviceToolsExtension } = await import("../relay/device-extension.js");
+      return [fixture.extension, sessionHistoryExtension, deviceToolsExtension];
+    },
+    startChannels(context) {
+      ctx = context;
+      ctx.registerChannelPlaceVerifier?.("slack", () => true);
+      ctx.registerDeliverySink("slack", async ({ text }) => {
+        posted(text);
+        return { receipt: "device-scope-reply" };
+      });
+    },
   });
   try {
+    await gateway.connectDevice("local");
+    gateway.script("Personal device checked.", "Thread device checked.");
+    expect((await gateway.send("local", "Check my personal tools.", { clientSendId: "device-main" })).status).toBe(202);
+    expect(gateway.offeredTools(0)).toContain("device_read");
+    expect(gateway.prompt(0)).toContain("Device tools: the user has a desktop device connected.");
+    const thread = await post(gateway, "local", "/api/agents/pilot/threads", { title: "Personal tools" }) as { id: string };
+    expect((await gateway.send("local", "Check my thread tools.", {
+      clientSendId: "device-personal-thread", sessionId: `thread:${thread.id}`,
+    })).status).toBe(202);
+    expect(gateway.offeredTools(1)).toContain("device_read");
     const mainFile = await gateway.seedConversationFile("local", "report.txt", "Private cypress notes.");
     const room = await createRoom(gateway, "local", "Orchard");
+    const request = gateway.callCount();
     gateway.script({ tool: resourceTool }, { tool: "session_history", args: { action: "list" } }, "Single-user room checked.");
     await say(gateway, "local", room.path, "check", "@pilot Check this room and its report.");
     await waitForAnswer(gateway, "local", room.path, "Single-user room checked.");
@@ -303,7 +337,6 @@ it("keeps single-user Main files and legacy history out of room tools", async ()
       sessionId: `room:${room.id}`, folder: expect.any(String),
     }]);
     expect(fixture.executions[0]?.folder).not.toBe(path.dirname(mainFile));
-    expect(gateway.offeredTools(0)).not.toContain("legacy_history");
     expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult")).toMatchObject([
       { toolName: resourceTool, isError: false, content: [{ text: noReport }] },
       {
@@ -312,6 +345,23 @@ it("keeps single-user Main files and legacy history out of room tools", async ()
         ) }],
       },
     ]);
+
+    const shared = gateway.callCount();
+    gateway.script("Shared channel tools checked.");
+    const place = { surface: "slack", team: "T-orchard" } as const;
+    expect(await ctx.submitChannelInput?.({
+      kind: "channel", agentId: "pilot", surface: "slack", requestId: "device-scope", mentioned: true, text: "Check the channel tools.",
+      actor: { ...place, id: "U-orchard", name: "Morgan" },
+      message: { id: "1795910401.000001", timestamp: 1795910401000.001 },
+      route: { sink: "slack", destination: { channel: "C-orchard" }, ingress: { ...place, channel: "C-orchard", botKey: "pilot" } },
+    })).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(posted.mock.calls).toEqual([["Shared channel tools checked."]]));
+    for (const index of [request, shared]) {
+      const offered = gateway.offeredTools(index);
+      expect(offered).toEqual(expect.arrayContaining(["read", "write", "edit", "bash", "send_file", "session_history"]));
+      expect(offered.filter((name) => /^(device_|codemode$|legacy_history$)/.test(name))).toEqual([]);
+      expect(gateway.prompt(index)).not.toMatch(/Device tools:|## Self-improvement|Run one small batch first/);
+    }
   } finally {
     await gateway.close();
   }
@@ -322,7 +372,8 @@ it("uses shared room files, team credentials, and room-only history from a chann
   let ctx!: ExtensionContext;
   const posted = vi.fn();
   const gateway = await startDurableTestGateway({
-    multiUser: true, extraYaml: resourceYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    multiUser: true, extraYaml: resourceWithCodemodeYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    fauxLimits: { contextWindow: 32_000 },
     startChannels(context) {
       ctx = context;
       ctx.registerChannelVerifier?.("slack", () => true);
@@ -371,6 +422,11 @@ it("uses shared room files, team credentials, and room-only history from a chann
     );
     expect(await ctx.submitChannelInput!(input)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(posted.mock.calls).toEqual([["Checked the shared room."]]));
+    const offered = gateway.offeredTools(0);
+    expect(offered).toEqual(expect.arrayContaining([
+      "read", "write", "edit", "bash", "send_file", "codemode", "room_file_read", "session_history", "topics_get", "plan_update",
+    ]));
+    expect(offered).not.toContain("legacy_history");
     expect(fixture.executions).toEqual([{
       userId: undefined, actorKind: "service", token: teamToken, report: undefined,
       sessionId: `room:${room.id}`, folder: expect.any(String),
@@ -396,7 +452,8 @@ it.each([
   let alice: string;
   let replies = 0;
   const gateway = await startDurableTestGateway({
-    multiUser: true, extraYaml: resourceYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    multiUser: true, extraYaml: resourceWithCodemodeYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    fauxLimits: { contextWindow: 32_000 },
     startChannels(context) {
       ctx = context;
       ctx.registerChannelPlaceVerifier?.(surface, () => true);
@@ -428,8 +485,12 @@ it.each([
     gateway.script({ tool: resourceTool }, { tool: "session_history", args: { action: "read", session: "durable-main" } }, "Group report checked.");
     expect(await ctx.submitChannelInput?.(input)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(replies).toBe(1));
-    expect(gateway.offeredTools(index)).toContain(resourceTool);
-    expect(gateway.offeredTools(index).filter((tool) => ["bash", "read", "codemode", "send_file"].includes(tool))).toEqual([]);
+    expect(gateway.offeredTools(index)).toEqual(expect.arrayContaining([
+      resourceTool, "read", "write", "edit", "bash", "codemode", "send_file", "session_history", "topics_get", "plan_update",
+    ]));
+    expect(gateway.offeredTools(index)).not.toContain("legacy_history");
+    expect(gateway.prompt(index)).toContain("## Self-improvement");
+    expect(gateway.prompt(index)).toContain("Run one small batch first. Measure the latency");
     expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult")).toMatchObject([
       { toolName: resourceTool, isError: false, content: [{ text: noReport }] },
       { toolName: "session_history", isError: false, content: [{ text: "no such session: durable-main" }] },
@@ -440,15 +501,20 @@ it.each([
       message: { id: "1795910402000", timestamp: 1795910402000.001 },
       route: { ...input.route, ingress: { ...input.route.ingress, thread: root } },
     };
+    const childIndex = gateway.callCount();
     gateway.script(
-      { tool: "codemode", args: { code: `await tools.${resourceTool}({});` } },
+      { tool: "codemode", args: { code: 'console.log("Shared thread Code Mode works.");' } },
       { tool: resourceTool },
       "Thread report checked.",
     );
     expect(await ctx.submitChannelInput?.(child)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(replies).toBe(2));
+    expect(gateway.offeredTools(childIndex)).toEqual(expect.arrayContaining([
+      "read", "write", "edit", "bash", "codemode", "send_file", "session_history",
+    ]));
+    expect(gateway.offeredTools(childIndex)).not.toContain("legacy_history");
     expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult")).toMatchObject([
-      { toolName: "codemode", isError: true },
+      { toolName: "codemode", isError: false },
       { toolName: resourceTool, isError: false, content: [{ text: noReport }] },
     ]);
     expect(fixture.executions.slice(1)).toMatchObject(Array.from({ length: 2 }, () => ({
@@ -510,6 +576,23 @@ it.each([
       expect((await gateway.request("alice", agentFeed + "/messages/" + entry)).status).toBe(404);
       expect((await gateway.request("alice", room + "/feed/messages/" + entry)).status).toBe(404);
     }
+
+    const filename = path.join(fixture.executions[1].folder, "shared-orchard.txt");
+    gateway.script(
+      { tool: "write", args: { path: filename, content: "The shared orchard has five plum trees." } },
+      { tool: "send_file", args: { path: filename } },
+      "Shared report sent.",
+    );
+    const id = surface === "slack" ? "1795910405.000001" : "1795910405000";
+    expect(await ctx.submitChannelInput?.({
+      ...input, text: "Write and send the shared orchard report.",
+      requestId: requestPrefix + id, message: { id, timestamp: 1795910405000 },
+    })).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(replies).toBe(5));
+    expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult").slice(-2)).toMatchObject([
+      { toolName: "write", isError: false },
+      { toolName: "send_file", isError: false, content: [{ text: "File sent to user" }] },
+    ]);
   } finally {
     await gateway.close();
   }

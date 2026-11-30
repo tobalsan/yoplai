@@ -1413,7 +1413,7 @@ export class DurableHost {
   }
 
   private async configureFor(id: ConversationId) {
-    const { agent, config, principal, roomProject } = await this.tools.authority(id);
+    const { agent, config, principal, roomProject, shared } = await this.tools.authority(id);
     if (agent.modelRouting?.enabled && !routingWarnings.has(agent.id)) {
       routingWarnings.add(agent.id);
       logWarn("modelRouting is ignored for Durable agents", { agentId: agent.id });
@@ -1429,14 +1429,14 @@ export class DurableHost {
       model: { provider, modelId: agent.model.model },
       thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
       extensions: [
-        this.review.extension, ...(principal.restricted ? [] : [CodingTools]), this.tools.gate, this.boundary,
+        this.review.extension, CodingTools, this.tools.gate, this.boundary,
         ...(principal.background ? [] : [this.memoryTools]),
         ...(principal.sessionId === DURABLE_MAIN_SESSION_ID ? [turnPlanTools] : []), ...installed,
         ...(this.options.fixture ? [this.options.fixture.extension] : []),
-        ...(!principal.restricted && agent.codemode ? [this.codemode] : []),
+        ...(agent.codemode ? [this.codemode] : []),
         ...(agent.toolDeferral?.enabled !== false ? [toolSearch] : []),
       ],
-      instructions: await durableInstructions(agent, config, principal, this.runtime, summary, roomFiles),
+      instructions: await durableInstructions(agent, config, principal, this.runtime, shared, summary, roomFiles),
     };
     const fallback = agent.fallback_model;
     return {
