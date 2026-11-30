@@ -8,6 +8,8 @@ import { FeedTranscript } from "./FeedTranscript";
 import { createFeedWindow, FEED_PAGE_SIZE } from "./feed-window";
 import chatViewStyles from "./ChatView.css?inline";
 
+const runTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 export function RunViewer(props: { agentId: string; run: string }) {
   const lifetime = new AbortController();
   const signal = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]);
@@ -55,12 +57,17 @@ export function RunViewer(props: { agentId: string; run: string }) {
   return <div class="chat-view hero-sent run-view">
     <style>{chatViewStyles}</style>
     <main class="chat-main">
+      {/* Same read-only header as older chats: label, title, one action. */}
       <header class="run-banner">
-        <Show when={meta()}>{(run) => <span>
-          <i class="fa-regular fa-clock" aria-hidden="true" />{" "}
-          <b>{run().name}</b> · {run().surface === "job" ? "scheduled run" : "webhook run"}, {new Date(run().startedAt).toLocaleString()}. Read-only: Main only shows its one-line result.
-        </span>}</Show>
-        <A href={`/chat/${encodeURIComponent(props.agentId)}`}>Back to Main</A>
+        <div class="run-heading">
+          <Show when={meta()} fallback={<span>Run, read-only</span>}>{(run) => <>
+            <span>{run().surface === "job" ? "Scheduled run" : "Webhook run"} · {runTime.format(run().startedAt)} · read-only</span>
+            <h1>{run().name}</h1>
+          </>}</Show>
+        </div>
+        <A class="run-back" href={`/chat/${encodeURIComponent(props.agentId)}`}>
+          <i class="fa-solid fa-arrow-left" aria-hidden="true" />Back to Main
+        </A>
       </header>
       <div class="chat-body">
         <div class="messages" onClick={(event) => void copyCode(event)}>
@@ -72,9 +79,15 @@ export function RunViewer(props: { agentId: string; run: string }) {
       </div>
     </main>
     <style>{`
-      .run-banner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin: 12px max(18px, calc((100% - var(--transcript-width)) / 2 + 18px)); padding: 12px; background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--text-secondary); font-size: 13px; }
-      .run-banner a { color: var(--accent); margin-inline-start: auto; }
-      @media (max-width: 768px) { .run-banner { margin-inline-start: 64px; } }
+      .run-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px max(18px, calc((100% - var(--transcript-width)) / 2 + 18px)); border-bottom: 1px solid var(--surface-2); }
+      .run-heading { min-width: 0; }
+      .run-heading span { color: var(--text-secondary); font-size: 13px; }
+      .run-heading h1 { margin: 4px 0 0; color: var(--text-primary); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+      .run-back { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: 8px; color: var(--text-primary); font-size: 13px; text-decoration: none; }
+      .run-back:hover { background: var(--surface-2); }
+      .run-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .run-back i { font-size: 12px; color: var(--text-secondary); }
+      @media (max-width: 768px) { .run-banner { padding-inline: 16px; } }
     `}</style>
   </div>;
 }

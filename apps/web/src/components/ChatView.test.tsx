@@ -3832,7 +3832,7 @@ describe("ChatView abort handling", () => {
     observeFeedRows();
     const { container } = renderView();
     await waitFor(() => expect(queryByText(container, "Three pears.")).not.toBeNull());
-    expect(queryByText(container, /scheduled run.*Read-only/)).not.toBeNull();
+    expect(queryByText(container, /Scheduled run.*read-only/)).not.toBeNull();
     expect(getByRole(container, "link", { name: "Back to Main" }).getAttribute("href")).toBe("/chat/agent-1");
     expect(queryByRole(container, "textbox")).toBeNull();
     expect(queryByRole(container, "button", { name: "Send" })).toBeNull();
