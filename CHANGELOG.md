@@ -97,7 +97,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden (ALG-850).
 
-- Switching to a linked agent opens its newest unread reply or restores the last focused tab on its gateway, including links through an authenticated reverse proxy. Chats with messages open without flashing the empty-chat avatar. An offline gateway opens Main with a connection retry (ALG-854).
+- Switching to a linked agent opens its newest unread reply or restores the last focused tab on its gateway, including links through an authenticated reverse proxy. The header avatar keeps its size while chat loads, and populated chats skip the empty-chat avatar. An offline gateway opens Main with a connection retry (ALG-854).
 
 - Switching local agents in continuous sessions opens the newest unread reply or restores your last focused tab across devices (ALG-849).
 

@@ -1794,13 +1794,16 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
         </ChatSidePanel>
       </Show>
 
-      <style>{chatViewStyles}</style>
     </div>
   );
 
   return (
     <DashboardAnnotationsContext.Provider value={annotations}>
-      <PageToolbar>{toolbar()}</PageToolbar>
+      <PageToolbar>
+        {/* The shell can show the toolbar while Suspense hides the chat body. */}
+        <style>{chatViewStyles}</style>
+        {toolbar()}
+      </PageToolbar>
       <div class="agent-settings-host">
         {body()}
         <Show when={settingsOpen() && !agent.error && agent.latest}>
