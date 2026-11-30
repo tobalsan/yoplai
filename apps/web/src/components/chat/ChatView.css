@@ -2216,6 +2216,12 @@
           animation: feed-plan-spin .9s linear infinite;
         }
 
+        /* Left in progress when the turn ended: a half disc, static. */
+        .feed-plan-box[data-status="stopped"] {
+          border-color: var(--text-muted);
+          background: linear-gradient(90deg, var(--text-muted) 50%, transparent 50%);
+        }
+
         @keyframes feed-plan-spin { to { transform: rotate(360deg); } }
 
         @media (prefers-reduced-motion: reduce) {

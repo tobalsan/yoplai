@@ -4240,6 +4240,31 @@ describe("ChatView abort handling", () => {
     expect(queryByText(container, "The pears weighed six kilograms.")).not.toBeNull();
   });
 
+  it("stops a step the agent left in progress once the turn ends", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const plan = { steps: [
+      { id: "pick", text: "Pick the pears", status: "completed" as const },
+      { id: "pack", text: "Pack the pears", status: "in_progress" as const },
+    ] };
+    const answer: Extract<FeedItem, { role: "assistant" }> = { id: "m_2", role: "assistant", timestamp: 2, text: "", toolCallCount: 1, plan };
+    const user = feedMessage(1);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feedWindow([user, answer]), live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan },
+    })));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
+    socket().frame({
+      type: "feed_delta", agentId: "agent-1", seq: 2, hasBefore: false, live: null,
+      upsert: [{ ...answer, text: "Packed." }],
+    });
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).toBeNull());
+    const stopped = getByRole(container, "img", { name: "Not finished" });
+    expect(stopped.getAttribute("data-status")).toBe("stopped");
+    expect(stopped.parentElement?.textContent).toBe("Pack the pears");
+    expect(queryByText(container, "1 of 2 done")).not.toBeNull();
+  });
+
   it("restores the saved Durable app tab when its visible reply detail arrives", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
     installFeedSocket();

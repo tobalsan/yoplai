@@ -320,9 +320,12 @@ function FeedEventRow(props: {
   </div>;
 }
 
-const stepLabels = { pending: "Pending", in_progress: "In progress", completed: "Completed", attention: "Needs attention" };
+const stepLabels = { pending: "Pending", in_progress: "In progress", stopped: "Not finished", completed: "Completed", attention: "Needs attention" };
 
-function TurnChecklist(props: { plan: TurnPlan }) {
+// Once the turn is over nothing is in progress any more: a step the agent left
+// running is shown as not finished instead of spinning forever.
+function TurnChecklist(props: { plan: TurnPlan; settled: boolean }) {
+  const status = (step: TurnPlan["steps"][number]) => props.settled && step.status === "in_progress" ? "stopped" : step.status;
   return <div class="feed-plan">
     <div class="feed-plan-header">
       <span>Plan for this task</span>
@@ -332,8 +335,8 @@ function TurnChecklist(props: { plan: TurnPlan }) {
       {(caption) => <div class="feed-plan-caption" title={caption()}>{caption()}</div>}
     </Show>
     <ul role="list" aria-label="Turn plan">
-      <Index each={props.plan.steps}>{(step) => <li data-status={step().status}>
-        <span class="feed-plan-box" role="img" aria-label={stepLabels[step().status]} data-status={step().status}>
+      <Index each={props.plan.steps}>{(step) => <li data-status={status(step())}>
+        <span class="feed-plan-box" role="img" aria-label={stepLabels[status(step())]} data-status={status(step())}>
           <Show when={step().status === "completed"}><i class="fa-solid fa-check" aria-hidden="true" /></Show>
           <Show when={step().status === "attention"}><i class="fa-solid fa-exclamation" aria-hidden="true" /></Show>
         </span>
@@ -507,7 +510,7 @@ export function FeedTranscript(props: TranscriptProps & {
               <Show when={text()}>{(content) =>
                 <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
               }</Show>
-              <Show when={plan()}>{(current) => <TurnChecklist plan={current()} />}</Show>
+              <Show when={plan()}>{(current) => <TurnChecklist plan={current()} settled={!isRunning()} />}</Show>
               <Show when={timedAssistant()}>
                 {(message) => <div class="message-time">
                     <FeedTime timestamp={message().timestamp} />
