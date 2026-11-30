@@ -6,7 +6,8 @@ import {
 import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
-import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, type ReviewDecision } from "./state.js";
+import { oneLine } from "../history/condense.js";
+import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 type AssistantBlock =
   | { type: "text"; text: string }
@@ -32,13 +33,49 @@ type PublicBlock = Exclude<ContentBlock, ToolCallBlock> | PublicToolCall;
 type ToolResult = { message: PublicResult; nested: Array<{ call: PublicToolCall; message: PublicResult }> };
 type PublicAssistant = Omit<Extract<FullHistoryMessage, { role: "assistant" }>, "content"> & { content: PublicBlock[] };
 export type PublicRecord =
-  | { kind: "user"; id: string; sender: string; run?: string; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> }
+  | UserRecord
   | { kind: "failure"; id: string; message: PublicAssistant & { meta: { failure: NonNullable<ModelMeta["failure"]>; stopReason: "error" } } }
   | { kind: "assistant"; id: string; entryId: EntryId; message: PublicAssistant }
   | { kind: "seam"; item: Extract<FeedItem, { role: "seam" }> }
+  | EventRecord
   | { kind: "result"; message: PublicResult }
   | { kind: "plan"; entryId: EntryId; plan: TurnPlan };
 type FailureRecord = Extract<PublicRecord, { kind: "failure" }>;
+type UserRecord = { kind: "user"; id: string; sender: string; run?: string; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> };
+// Team-run feeds keep the digest as a user item; Main shows it as an event.
+type EventRecord = { kind: "event"; item: Extract<FeedItem, { role: "event" }>; digest?: UserRecord };
+
+function closedThreadEvent(entry: EntryRecord): EventRecord | undefined {
+  if (!ThreadNoteEntry.is(entry)) return;
+  const base = { id: "m_" + entry.id, role: "event", kind: "thread-closed" } as const;
+  if (entry.data) {
+    const { timestamp, title, note, threadId, surface, group } = entry.data;
+    return { kind: "event", item: { ...base, timestamp, title, text: note, threadId, surface, group } };
+  }
+  const message = entry.model?.[0];
+  if (message?.role !== "user" || typeof message.content !== "string") return;
+  const match = /^\[(group DM )?thread ("(?:[^"\\]|\\.)*") closed\] ([\s\S]*)$/.exec(message.content);
+  if (!match) return;
+  try {
+    const title: string = JSON.parse(match[2]);
+    return { kind: "event", item: { ...base, timestamp: message.timestamp, title, text: match[3], ...(match[1] && { group: true }) } };
+  } catch {
+    return;
+  }
+}
+
+function backgroundEvent(entry: EntryRecord): EventRecord | undefined {
+  if (!ChildDigestEntry.is(entry)) return;
+  const { timestamp, name, surface, status, key, excerpt, text } = entry.data;
+  const label = status === "done" ? "completed" : status === "aborted" ? "stopped" : "failed";
+  const prefix = `${oneLine(name)} ${label}: `;
+  return { kind: "event", item: {
+    id: "m_" + entry.id, role: "event", kind: "background", timestamp, name, surface, status, run: key,
+    text: excerpt ?? (text.startsWith(prefix) ? text.slice(prefix.length) : ""),
+  }, digest: { kind: "user", id: "m_" + entry.id, sender: name, surface, run: key, message: {
+    role: "user", timestamp, content: [{ type: "text", text }],
+  } } };
+}
 
 function failureRecord(id: EntryRecord["id"], timestamp: number, kind: RunFailureKind, text: string): FailureRecord {
   return { kind: "failure", id: "m_" + id, message: {
@@ -48,7 +85,7 @@ function failureRecord(id: EntryRecord["id"], timestamp: number, kind: RunFailur
 }
 
 export function feedBoundary(entry: EntryRecord) {
-  // Only boundaries that close the adjacent answer can end a window scan.
+  // Thread notes can occur between rounds. They do not end the scan.
   return InputEntry.is(entry) || RoomInput.is(entry) || ChildDigestEntry.is(entry) || ChildInputEntry.is(entry)
     || (FailureNoteEntry.is(entry) && !!entry.model?.length);
 }
@@ -176,6 +213,7 @@ export function projectRecords(
 ): PublicRecord[] {
   const records: PublicRecord[] = [];
   let anchor: string | undefined;
+  const notes: EventRecord[] = [];
   let pending: { entry: EntryRecord; results: Map<string, ToolResult | null>; plans: TurnPlan[]; interruptions: FailureRecord[] } | undefined;
   const flush = () => {
     if (!pending) return;
@@ -212,10 +250,21 @@ export function projectRecords(
       records.push(...interruptions);
       anchor = undefined;
     }
+    records.push(...notes);
+    notes.length = 0;
     pending = undefined;
   };
   for (const entry of entries) {
-    if (InputEntry.is(entry) || ChildDigestEntry.is(entry) || ChildInputEntry.is(entry)) {
+    if (ThreadNoteEntry.is(entry)) {
+      const note = closedThreadEvent(entry);
+      // Keep results with their tool round when a note arrives between them.
+      if (note) (pending ? notes : records).push(note);
+    } else if (ChildDigestEntry.is(entry)) {
+      flush();
+      anchor = undefined;
+      const event = backgroundEvent(entry);
+      if (event) records.push(event);
+    } else if (InputEntry.is(entry) || ChildInputEntry.is(entry)) {
       flush();
       anchor = undefined;
       const { data } = entry;
@@ -224,8 +273,7 @@ export function projectRecords(
         ? "Attachments: " + data.attachments.map(({ filename }) => filename).join(", ")
         : "";
       const text = [data.text, files].filter(Boolean).join("\n\n");
-      records.push({ kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web",
-        ...(ChildDigestEntry.is(entry) && { run: entry.data.key }), message: {
+      records.push({ kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web", message: {
         role: "user", timestamp: data.timestamp, content: [{ type: "text", text }],
       } });
     } else if (RoomInput.is(entry)) {
@@ -325,10 +373,19 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
   const items: FeedItem[] = [];
   let answer: Extract<FeedItem, { role: "assistant" }> | undefined;
   let plan: TurnPlan | undefined;
-  for (const record of records) {
+  for (const next of records) {
+    const record = includeRuns && next.kind === "event" && next.digest ? next.digest : next;
     if (record.kind === "seam") {
       // Place the seam ahead of the whole answer and keep its existing anchor.
       items.splice(items.length - (answer ? 1 : 0), 0, record.item);
+      continue;
+    }
+    if (record.kind === "event") {
+      items.push(record.item);
+      if (record.item.kind === "background") {
+        answer = undefined;
+        plan = undefined;
+      }
       continue;
     }
     if (record.kind === "result") continue;
@@ -400,7 +457,8 @@ export function feedDetail(records: readonly PublicRecord[], id: string): FeedDe
         ...(result.details?.diff !== undefined ? { diff: result.details.diff } : {}),
         ...(result.view ? { view: result.view } : {}),
       };
-    } else if (record.kind !== "seam" && record.kind !== "plan") {
+    } else if (record.kind !== "seam" && record.kind !== "plan" &&
+      !(record.kind === "event" && record.item.kind === "thread-closed")) {
       round.clear();
     }
   }
@@ -448,7 +506,8 @@ export function projectLive(
     const results = new Map<string, PublicResult>();
     for (let index = records.length - 1; index >= 0; index--) {
       const record = records[index];
-      if (record.kind === "seam" || record.kind === "plan") continue;
+      if (record.kind === "seam" || record.kind === "plan" ||
+        (record.kind === "event" && record.item.kind === "thread-closed")) continue;
       if (record.kind === "result") {
         results.set(record.message.toolCallId, record.message);
         continue;

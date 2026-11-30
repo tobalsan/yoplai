@@ -693,7 +693,16 @@ it("archives once per generation, restores the dashboard on reopen and rejects s
     expect(JSON.parse(toolText(gateway, "shipping"))).toMatchObject({ topics: [
       { id: "th_" + thread.id, kind: "digest", title: "Shipping", note: "Use the night train." },
     ] });
-    expect((await feed(gateway)).items.map(({ text }) => text)).toEqual(["Read the shipping decision.", "Topic read."]);
+    const { items } = await feed(gateway);
+    expect(items).toMatchObject([
+      { role: "event", kind: "thread-closed", threadId: thread.id, title: "Shipping", text: "Use the night train." },
+      { role: "user", text: "Read the shipping decision." },
+      { role: "assistant", text: "Topic read." },
+    ]);
+    expect(await (await gateway.request("local", agent + "/feed?limit=1&around=" + items[0]!.id)).json()).toMatchObject({
+      items: [items[0]], hasBefore: false, hasAfter: true,
+    });
+    expect(await (await gateway.request("local", agent + "/feed/search?q=night+train")).json()).toEqual({ hits: [] });
 
     const reopened = await reopen(gateway, thread.id);
     expect(reopened).toEqual({ ...closed, closed: false, generation: 2, order: expect.any(Number) });

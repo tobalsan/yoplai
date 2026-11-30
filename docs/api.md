@@ -454,8 +454,17 @@ IDs take the form `m_<entry id>` and remain stable across gateway restarts and
 context resets. An assistant item groups consecutive answer and tool rounds.
 
 User items carry a `sender` and a `surface` of `web`, `slack`, `mattermost`,
-`webhook`, or `job`. For webhook and job digests, `sender` is the route or job
-name. The digest is a passive entry. This feed exposes digests for owned runs.
+`webhook`, or `job`. Main stores closed-thread notes and background results as
+`role: "event"` items. Their `text` contains only the outcome. A closed-thread
+event does not split an answer. Search, session history, memory references,
+and sidebar activity ignore events.
+
+Add `run=<key>` to the window or message detail request to read a background
+run. The run owner must have Durable feed access. A missing or foreign key
+returns 404. Do not combine `run` with `thread`. Team-run feeds keep
+digests as user items with a `run` key (see Team runs). Run windows also return
+`run: { name, surface, startedAt, status? }`. The status is absent until the
+run settles.
 Assistant items with channel delivery include `deliveries`, an array of
 `{ surface, state }` entries. A delivery is `pending` while queued or sending,
 `sent` after a channel receipt, or `uncertain` when the post could not be
@@ -497,7 +506,7 @@ Windows accept limits from 1 through 200 and one selector. Search accepts limits
 from 1 through 50. Invalid limits or multiple selectors return 400. A missing or
 out-of-scope anchor, or a detail request for a user message, failure notice, or seam,
 returns 404. Before the first send the caller's tail and search are empty.
-Search and compatibility history omit seams. In compatibility history,
+Search and compatibility history omit seams and events. In compatibility history,
 `activeContextUsage` counts input and cache tokens from the latest assistant
 usage after the most recent seam. It reports zero until that usage is available.
 

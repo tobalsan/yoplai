@@ -39,7 +39,7 @@ import { feedDetail, feedItems, feedSearch, isFeedMessage } from "./feed-project
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
-import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
+import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv } from "./env.js";
 import { durableInstructions } from "./prompt.js";
 import { turnPlanTools } from "./turn-plan.js";
@@ -48,7 +48,7 @@ import { createMemoryTools } from "./memory-tools.js";
 import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
-import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData } from "./state.js";
 import { describeThread, firstLine, threadMessages, threadOrder, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
@@ -75,10 +75,12 @@ function inLane<Key, Result>(lanes: Map<Key, Promise<void>>, key: Key, operation
   return result;
 }
 
-function threadNote(requestId: string, text: string) {
+function threadNote(requestId: string, note: Omit<ThreadNoteData, "timestamp">) {
+  const timestamp = Date.now();
+  const content = `[${note.group ? "group DM thread" : "thread"} ${JSON.stringify(note.title)} closed] ${note.note}`;
   return {
     type: "write" as const, requestId,
-    entry: { kind: ThreadNoteEntry.kind, model: [{ role: "user" as const, content: text, timestamp: Date.now() }] },
+    entry: { kind: ThreadNoteEntry.kind, data: { ...note, timestamp }, model: [{ role: "user" as const, content, timestamp }] },
   };
 }
 
@@ -615,7 +617,7 @@ export class DurableHost {
       if (stored?.id !== parent.id || stored.archived || await hasWork(tx, parent.id)) return false;
       const { threads } = await tx.doc(ThreadMap);
       if (Object.values(threads).some((child) => child.parent?.id === parent.id && child.digestedGeneration !== child.generation)) return false;
-      await main.submit(tx, threadNote(`thread-note:${id}`, `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`));
+      await main.submit(tx, threadNote(`thread-note:${id}`, { threadId: id, title: digest.title, note: digest.note, surface: parent.ingress.surface }));
       const memory = await tx.doc(MemoryDoc, "user:" + owner, null);
       memory.topics = putThreadDigest(memory.topics, digest);
       stored.archived = true;
@@ -811,7 +813,7 @@ export class DurableHost {
         type: "write", requestId: key,
         entry: {
           kind: ChildDigestEntry.kind,
-          data: { timestamp, text, surface: child.kind, name: child.name, key, status },
+          data: { timestamp, text, excerpt, surface: child.kind, name: child.name, key, status },
           model: [{ role: "user", timestamp, content: text }],
         },
       });
@@ -1182,7 +1184,11 @@ export class DurableHost {
     const target = thread.parent
       ? await this.threadConversation({ conversationId: thread.parent.id })
       : await this.openMain(thread.owner);
-    await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`);
+    const surface = thread.surfaceKey?.split(":")[1];
+    await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, {
+      threadId: id, title: digest.title, note: digest.note,
+      ...(surface === "slack" || surface === "mattermost" ? { surface } : {}),
+    });
     if (thread.digestedGeneration !== thread.generation) {
       await this.options.afterThreadNote?.();
       await commitDigest();
@@ -1196,12 +1202,12 @@ export class DurableHost {
     for (const owner of new Set(participants.map(({ owner }) => owner))) {
       if (!owner || !await this.mayReadFeed(owner, owner)) continue;
       const main = await this.openMain(owner);
-      await this.writeThreadNote(main, `group-link:${threadId}:${generation}:${owner}`, `[group DM thread ${JSON.stringify(title)} closed] ${note}`);
+      await this.writeThreadNote(main, `group-link:${threadId}:${generation}:${owner}`, { threadId, title, note, surface: ingress.surface, group: true });
     }
   }
 
-  private async writeThreadNote(target: Conversation, requestId: string, text: string) {
-    await target.commit((tx) => target.submit(tx, threadNote(requestId, text)), context);
+  private async writeThreadNote(target: Conversation, requestId: string, note: Omit<ThreadNoteData, "timestamp">) {
+    await target.commit((tx) => target.submit(tx, threadNote(requestId, note)), context);
   }
 
   private async openMain(owner: string) {
@@ -2157,8 +2163,32 @@ export class DurableHost {
     return this.readFeedDetail(target?.conversation, id);
   }
 
-  async feedWindow(owner: string, principal: string, limit: number, selector?: FeedSelector, threadId?: string) {
+  private async ownedRun(owner: string, key: string) {
+    const child = (await this.harness.snapshot(MainMap, context))?.children?.[key];
+    if (child?.owner !== owner) throw new ThreadError(404, "Run not found");
+    const conversation = await this.harness.conversation(child.id, context);
+    if (!conversation) throw new ThreadError(404, "Run not found");
+    return { child, conversation };
+  }
+
+  async feedWindow(owner: string, principal: string, limit: number, selector?: FeedSelector, threadId?: string, run?: string) {
     if (!await this.mayReadFeed(owner, principal)) return { forbidden: true as const };
+    if (run !== undefined) {
+      const { child, conversation } = await this.ownedRun(owner, run);
+      const [window, first, original] = await Promise.all([
+        this.feed.window(conversation, limit, { selector }),
+        conversation.entries({ order: "ascending" }, 1, undefined, context),
+        this.harness.commit((tx) => tx.submissionByRequest(child.id, run), context),
+      ]);
+      const entry = first.items[0];
+      const startedAt = entry?.model?.[0]?.timestamp ?? (ChildInputEntry.is(entry) ? entry.data.timestamp : undefined);
+      if (startedAt === undefined) throw new ThreadError(404, "Run not found");
+      const result = original?.status === "unanswered" && original.reason === "model_error"
+        ? await readFallbackStatus(this.harness, conversation, original.id) ?? original : original;
+      const status = result?.status === "done" ? "done"
+        : result?.status === "unanswered" ? result.reason === "aborted" ? "aborted" : "unanswered" : undefined;
+      return { window: window && { ...window, run: { name: child.name, surface: child.kind, startedAt, status } } };
+    }
     const conversation = await this.feedConversation(owner, threadId);
     return {
       window: conversation ? await this.feed.window(conversation, limit, { selector, includePlan: threadId === undefined })
@@ -2279,9 +2309,9 @@ export class DurableHost {
     return { hits: conversation && query.trim() ? feedSearch((await this.feed.read(conversation)).records, query, limit) : [] };
   }
 
-  async feedDetail(owner: string, principal: string, id: string, threadId?: string) {
+  async feedDetail(owner: string, principal: string, id: string, threadId?: string, run?: string) {
     if (!await this.mayReadFeed(owner, principal)) return { forbidden: true as const };
-    const conversation = await this.feedConversation(owner, threadId);
+    const conversation = run === undefined ? await this.feedConversation(owner, threadId) : (await this.ownedRun(owner, run)).conversation;
     return { detail: await this.readFeedDetail(conversation, id) };
   }
 
@@ -2298,7 +2328,7 @@ export class DurableHost {
     if (!conversation) return { messages: [], view };
     const observed = await this.feed.observe(conversation);
     const projection = await this.feed.read(conversation, undefined, observed);
-    const full = projection.records.flatMap((record) => (record.kind === "seam" || record.kind === "plan") ? [] : [record.message]);
+    const full = projection.records.flatMap((record) => "message" in record ? [record.message] : []);
     if (!full.length) return { messages: [], view };
     const activeTurn = await this.activeTurn(conversation, observed, projection);
     const messages: (FullHistoryMessage | SimpleHistoryMessage)[] = view === "full" ? full : full.flatMap((item) => {

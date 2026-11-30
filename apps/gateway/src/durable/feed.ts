@@ -368,7 +368,8 @@ export class DurableFeed {
     if (includePlan && first !== undefined && source) {
       for (let index = source.records.length - 1; index >= 0; index--) {
         const record = source.records[index]!;
-        if (record.kind === "user" || record.kind === "failure") break;
+        if (record.kind === "user" || record.kind === "failure" ||
+          (record.kind === "event" && record.item.kind === "background")) break;
         if (record.kind === "plan" && record.entryId >= first) {
           plan = record.plan;
           break;

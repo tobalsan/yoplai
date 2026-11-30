@@ -305,7 +305,7 @@ export async function run(ref: string, variant: "cheap" | "full" | "baseline", b
     const feed: FeedWindow = await feedResponse.json();
     if (feed.hasBefore) issues.push(`${id}: feed was truncated`);
     seams = feed.items.flatMap(item => item.role === "seam" ? [{ id: item.id, carried: item.carried }] : []);
-    const last = feed.items.at(-1);
+    const last = feed.items.filter((item) => item.role !== "event").at(-1);
     if (!response.ok || last?.role !== "assistant") issues.push(`${id}: no settled answer (HTTP ${response.status})`);
     else {
       answers[id] = redact(last.text);

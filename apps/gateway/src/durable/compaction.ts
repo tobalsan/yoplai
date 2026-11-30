@@ -109,14 +109,20 @@ export async function summarizeCompaction(
     do {
       const page = await api.entries(query, 100, cursor, context);
       for (const entry of page.items) {
-        const digest = ChildDigestEntry.is(entry);
-        if (!digest && !InputEntry.is(entry)) continue;
+        if (ChildDigestEntry.is(entry)) {
+          const { timestamp, name, surface, text } = entry.data;
+          const date = new Date(timestamp).toISOString().slice(0, 10);
+          const sender = oneLine(name).replaceAll(" · ", " / ");
+          lines.push({ text: `[m_${entry.id}] ${date} · ${sender} · ${surface} · ${oneLine(text).slice(0, 100)}`, digest: true });
+          continue;
+        }
+        if (!InputEntry.is(entry)) continue;
         const [record] = projectRecords([entry], {}, new Set(), "en");
         if (record?.kind !== "user") continue;
         const date = new Date(record.message.timestamp).toISOString().slice(0, 10);
         const sender = oneLine(record.sender).replaceAll(" · ", " / ");
-        const excerpt = oneLine(messageText(record.message)).slice(0, digest ? 100 : 200);
-        lines.push({ text: `[${record.id}] ${date} · ${sender} · ${record.surface} · ${excerpt}`, digest });
+        const excerpt = oneLine(messageText(record.message)).slice(0, 200);
+        lines.push({ text: `[${record.id}] ${date} · ${sender} · ${record.surface} · ${excerpt}`, digest: false });
       }
       cursor = page.next;
     } while (cursor !== undefined);
