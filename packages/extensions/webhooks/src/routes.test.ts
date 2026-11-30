@@ -293,6 +293,22 @@ describe("webhook prompt frontmatter", () => {
     });
   });
 
+  it("submits team scope and uses the legacy session when Durable declines", async () => {
+    const hook = fixture("Body=$WEBHOOK_PAYLOAD URL=$WEBHOOK_ORIGIN_URL", {}, { credentialMode: "team" }, true);
+    const submit = vi.fn<NonNullable<ExtensionContext["submitWebhookInput"]>>().mockResolvedValue({ status: "not_durable" });
+    hook.ctx.submitWebhookInput = submit;
+    expect((await hook.request("inventory")).status).toBe(200);
+    await vi.waitFor(() => expect(hook.runAgent).toHaveBeenCalledOnce());
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      team: true, agentId: "sales", name: "notion", text: "Body=inventory URL=http://localhost/hooks/sales/notion",
+    }));
+    expect(submit.mock.calls[0]?.[0].owner).toBeUndefined();
+    expect(hook.runAgent).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Body=inventory URL=http://localhost/hooks/sales/notion/secret",
+    }));
+  });
+
   it("keeps failed Durable admissions out of legacy trace events", async () => {
     const hook = fixture("Body=$WEBHOOK_PAYLOAD URL=$WEBHOOK_ORIGIN_URL", {}, { langfuseTracing: true });
     hook.ctx.submitWebhookInput = vi.fn(async () => { throw new Error("admission unavailable"); });

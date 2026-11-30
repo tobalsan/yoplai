@@ -19,6 +19,7 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/agents/sessions` | Sidebar session summaries (`includeArchived=1` optional) |
 | GET    | `/api/agents/sessions/search?q=words` | Full-text search of the caller's interactive chats |
 | GET    | `/api/agents/:id/legacy-sessions/:sessionId` | Read an older chat in Durable mode |
+| GET    | `/api/agents/:id/team-runs` | List an agent’s Durable team webhooks and jobs (admin) |
 | POST   | `/api/agents/:id/legacy-sessions/:sessionId/continue` | Continue an older chat in a private Durable thread |
 | GET/PUT/DELETE | `/api/agents/:id/sessions/:sessionId/share` | Read/create/revoke an owner-only chat share link (multi-user only) |
 | GET    | `/api/shared-chats/:token` | Read a shared chat's persisted transcript (authenticated, multi-user only) |
@@ -438,7 +439,7 @@ context resets. An assistant item groups consecutive answer and tool rounds.
 
 User items carry a `sender` and a `surface` of `web`, `slack`, `mattermost`,
 `webhook`, or `job`. For webhook and job digests, `sender` is the route or job
-name. The digest is a passive entry. The child transcript has no feed route.
+name. The digest is a passive entry. This feed exposes digests for owned runs.
 Assistant items with channel delivery include `deliveries`, an array of
 `{ surface, state }` entries. A delivery is `pending` while queued or sending,
 `sent` after a channel receipt, or `uncertain` when the post could not be
@@ -503,6 +504,25 @@ Code Mode file and MCP views retain their nested call IDs in live and full
 history. URL-encode the entire call ID in the MCP Apps route, including any
 slashes. When Durable mode applies, either `main` or `durable-main` selects the
 caller's Main in that route.
+
+### Team runs
+
+On a multi-user gateway, `admin` and `superadmin` callers with agent access can
+read the agent's Durable team webhooks and jobs, regardless of their personal
+Durable preference. Other roles receive 403 `{ "error": "forbidden" }`.
+Single-user gateways, ineligible agents, and unknown run keys return 404.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/agents/:id/team-runs` | `{ parents: [...] }` with `key`, `kind` (`webhook` or `job`), `name`, `lastActivityAt`, and the latest 20 `children`. Each child has `key`, `status` (`running`, `completed`, `failed`, or `stopped`), and `time`. Times use Unix milliseconds. `lastActivityAt` is null before any run is admitted. |
+| `GET /api/agents/:id/team-runs/feed?run=<key>` | Feed window for a parent or child. The `limit`, `before`, `after`, and `around` parameters match the feed API above. |
+| `GET /api/agents/:id/team-runs/messages/:messageId?run=<key>` | An assistant item's public reasoning, tool calls and results. |
+
+Parent keys are `hook:<route name>` and `teamjob:<job id>`. The parent feed
+contains a passive digest per settled run. Each digest carries a `run` key
+that can open the child transcript, including runs older than the latest 20.
+Pass that key as a URL-encoded query value. Team histories are read-only and
+have no entries in personal feeds, threads, search, or memory.
 
 ## Durable threads
 

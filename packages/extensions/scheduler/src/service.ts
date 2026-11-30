@@ -989,14 +989,15 @@ export class SchedulerService {
         }
       },
     };
-    const owner = config.extensions?.multiUser?.enabled
-      ? (credentialMode === "owner" ? ownerUserId : undefined)
-      : "local";
+    const durableScope = !config.extensions?.multiUser?.enabled ? { owner: "local" }
+      : credentialMode === "team" ? { team: true as const }
+      : credentialMode === "owner" && ownerUserId ? { owner: ownerUserId }
+      : undefined;
     let legacyLaunchFailure: { error: unknown } | undefined;
     const runPromise = (async () => {
-      if (owner && !requiresDevice && payload.sessionId === undefined) {
+      if (durableScope && !requiresDevice && payload.sessionId === undefined) {
         const outcome = await ctx.runJobTick?.({
-          agentId: job.agentId, owner, jobId: job.id, jobName: job.name,
+          agentId: job.agentId, ...durableScope, jobId: job.id, jobName: job.name,
           tickTime: scheduledFiredAtMs ?? firedAt.getTime(), prompt, signal: controller.signal,
           onAdmitted(tickKey) {
             durableKey = tickKey;

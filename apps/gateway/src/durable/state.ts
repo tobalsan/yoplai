@@ -19,9 +19,17 @@ type ChannelEntry = Pick<WebInput, "timestamp" | "text" | "attachments"> & {
 
 export type BackgroundChild = {
   id: ConversationId;
-  owner: string;
+  owner?: string;
+  teamParent?: string;
   name: string;
   kind: "job" | "webhook";
+  createdAt?: number;
+};
+
+export type TeamParent = {
+  id: ConversationId;
+  name: string;
+  kind: BackgroundChild["kind"];
 };
 
 export type SharedParent = {
@@ -39,6 +47,7 @@ export type MainIdentityMap = {
   conversations: Record<string, number>;
   children?: Record<string, BackgroundChild>;
   parents?: Record<string, SharedParent>;
+  teamParents?: Record<string, TeamParent>;
 };
 
 export const MainMap = defineDoc<MainIdentityMap>({
@@ -57,7 +66,7 @@ export const ChildInputEntry = defineEntry<{
   text: string;
   surface: BackgroundChild["kind"];
   name: string;
-  owner: string;
+  owner?: string;
   deliveryId?: string;
 }>("yoplai.child-input");
 export const ChildDigestEntry = defineEntry<{

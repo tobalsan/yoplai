@@ -1,7 +1,8 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
-import type { ExtensionContext, FeedWindow, JobTickInput } from "@yoplai/shared";
+import type { Extension, ExtensionAgentToolContext, ExtensionContext, FeedWindow, JobTickInput } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -13,11 +14,13 @@ function latch() {
 
 const feed = "/api/agents/pilot/feed";
 const WEBHOOK_ACK_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const tick: JobTickInput = {
+const tick = {
   agentId: "pilot", owner: "local", jobId: "orchard", jobName: "Orchard inventory",
   tickTime: 1_790_000_000_000, prompt: "Count the pear crates.",
   signal: new AbortController().signal,
-};
+} satisfies JobTickInput;
+const teamTick = { ...tick, owner: undefined, team: true } satisfies JobTickInput;
+const teamRuns = "/api/agents/pilot/team-runs";
 
 it("seeds a tick from Main and publishes one digest after retries and restart", async () => {
   let ctx!: ExtensionContext;
@@ -50,10 +53,99 @@ it("seeds a tick from Main and publishes one digest after retries and restart", 
   }
 });
 
-it("recovers a settled tick digest on restart without re-dispatching the tick", async () => {
+it("dedupes team job ticks and seeds the next tick from the job parent", async () => {
+  let ctx!: ExtensionContext;
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({
+    multiUser: true, enableDurableMode: false, keeper: { turns: 1, onBatch },
+    startChannels(context) { ctx = context; },
+  });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(
+    '{"topics":[{"kind":"decision","title":"Dry crate storage","note":"Keep the pears above the loading ramp."}]}',
+  );
+  try {
+    gateway.script("Three pear crates.", "Four pear crates.");
+    const result = await ctx.runJobTick!(teamTick);
+    expect(result).toMatchObject({ status: "done", result: { payloads: [{ text: "Three pear crates." }] } });
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
+    const renamed = { ...teamTick, jobName: "Orchard count" };
+    expect(await ctx.runJobTick!(renamed)).toEqual(result);
+    const list = await (await gateway.request("alice", teamRuns)).json();
+    expect(list.parents).toMatchObject([{ key: "teamjob:orchard", name: "Orchard count" }]);
+    expect(await ctx.runJobTick!({ ...renamed, tickTime: 1_790_000_060_000 })).toMatchObject({
+      status: "done", result: { payloads: [{ text: "Four pear crates." }] },
+    });
+    const response = await gateway.request("alice", "/api/agents/pilot/team-runs/feed?run=teamjob:orchard");
+    expect(response.status).toBe(200);
+    expect((await response.json() as FeedWindow).items).toMatchObject([
+      { surface: "job", run: "job:orchard:1790000000000", text: "Orchard inventory completed: Three pear crates." },
+      { surface: "job", run: "job:orchard:1790000060000", text: "Orchard count completed: Four pear crates." },
+    ]);
+    expect(gateway.callCount()).toBe(2);
+    const handoff = JSON.stringify(gateway.requests[1]?.messages);
+    expect(handoff).toContain("Orchard inventory completed: Three pear crates.");
+    expect(handoff).toContain("Keep the pears above the loading ramp.");
+    expect(JSON.parse(complete.mock.calls[0]![0].prompt).messages).toMatchObject([
+      { text: "Count the pear crates.", sourceName: "Orchard inventory" },
+      { text: "Three pear crates.", sourceName: "Orchard inventory" },
+    ]);
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+});
+
+it("stops a cancelled team tick and records one stopped digest", async () => {
+  let ctx!: ExtensionContext;
+  const entered = latch();
+  const controller = new AbortController();
+  const gateway = await startDurableTestGateway({ multiUser: true, startChannels(context) { ctx = context; } });
+  try {
+    gateway.script((_model, signal) => new Promise<string>((resolve) => {
+      signal?.addEventListener("abort", () => resolve("Interrupted draft."), { once: true });
+      entered.release();
+    }));
+    const pending = ctx.runJobTick!({ ...teamTick, signal: controller.signal });
+    const stopped = expect(pending).rejects.toThrow("Inventory deadline");
+    await entered.promise;
+    controller.abort(new Error("Inventory deadline"));
+    await stopped;
+    const response = await gateway.request("alice", teamRuns + "/feed?run=teamjob:orchard");
+    expect(response.status).toBe(200);
+    expect((await response.json() as FeedWindow).items).toMatchObject([
+      { surface: "job", text: "Orchard inventory stopped." },
+    ]);
+    expect(gateway.callCount()).toBe(1);
+  } finally {
+    controller.abort();
+    await gateway.close();
+  }
+});
+
+it("refuses to replay a tick through a different credential scope", async () => {
+  let ctx!: ExtensionContext;
+  const gateway = await startDurableTestGateway({ multiUser: true, startChannels(context) { ctx = context; } });
+  const alice = gateway.accountId("alice");
+  try {
+    gateway.script("Team count.", "Alice's count.");
+    expect(await ctx.runJobTick!(teamTick)).toMatchObject({ status: "done" });
+    await expect(ctx.runJobTick!({ ...tick, owner: alice })).rejects.toThrow("Durable tick belongs to another owner.");
+    const later = 1_790_000_060_000;
+    expect(await ctx.runJobTick!({ ...tick, owner: alice, tickTime: later })).toMatchObject({ status: "done" });
+    await expect(ctx.runJobTick!({ ...teamTick, tickTime: later })).rejects.toThrow("Durable tick belongs to another owner.");
+    expect((await gateway.request("alice", teamRuns + "/feed?run=job:orchard:1790000060000")).status).toBe(404);
+    expect(gateway.callCount()).toBe(2);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it.each([false, true])("recovers a settled tick digest without re-dispatch after restart (team: %s)", async (team) => {
   let ctx!: ExtensionContext;
   let interrupt = true;
   const gateway = await startDurableTestGateway({
+    multiUser: team,
     startChannels(context) { ctx = context; },
     afterChildSettlement() {
       if (!interrupt) return;
@@ -63,9 +155,14 @@ it("recovers a settled tick digest on restart without re-dispatching the tick", 
   });
   try {
     gateway.script("Pears ready.");
-    await expect(ctx.runJobTick!(tick)).rejects.toThrow("Fixture stopped before digest");
-    const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items;
+    await expect(ctx.runJobTick!(team ? teamTick : tick)).rejects.toThrow("Fixture stopped before digest");
+    const read = async () => (await (await gateway.request(team ? "alice" : "local",
+      team ? teamRuns + "/feed?run=teamjob:orchard" : feed)).json() as FeedWindow).items;
     expect(await read()).toEqual([]);
+    if (team) {
+      const { parents } = await (await gateway.request("alice", teamRuns)).json();
+      expect(parents).toMatchObject([{ children: [{ key: "job:orchard:1790000000000", status: "completed" }] }]);
+    }
     await gateway.restart();
     await vi.waitFor(async () => expect(await read()).toMatchObject([
       { role: "user", surface: "job", text: "Orchard inventory completed: Pears ready." },
@@ -145,6 +242,7 @@ it("admits real webhook deliveries in seeded children and dedupes by delivery id
     extraYaml: `toolDeferral: { enabled: false }
 webhooks:
   dispatch:
+    credentialMode: team
     prompt: "Hook URL=$WEBHOOK_ORIGIN_URL Headers=$WEBHOOK_HEADERS Body=$WEBHOOK_PAYLOAD"`,
     async fixtureExtensions() {
       return [(await import("../relay/device-extension.js")).deviceToolsExtension];
@@ -184,6 +282,7 @@ webhooks:
     expect(gateway.offeredTools(0)).toContain("device_read");
     expect(gateway.offeredTools(1).filter((name) => name.startsWith("device_"))).toEqual([]);
     expect(gateway.callCount()).toBe(5);
+    expect((await gateway.request("local", teamRuns + "/feed?run=hook:dispatch")).status).toBe(404);
   } finally {
     await gateway.close();
   }
@@ -213,7 +312,7 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
     const created = await gateway.request("local", "/api/schedules", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        agentId: "pilot", name: "Orchard sweep", schedule: { cron: "0 0 * * *", tz: "UTC" },
+        agentId: "pilot", name: "Orchard sweep", credentialMode: "team", schedule: { cron: "0 0 * * *", tz: "UTC" },
         payload: { message: "Count the orchard's pears." }, deliver: [{ target: "fixture", channel: "orchard" }],
       }),
     });
@@ -233,6 +332,7 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
     expect((await (await gateway.request("local", feed)).json() as FeedWindow).items).toContainEqual(
       expect.objectContaining({ surface: "job", text: "Orchard sweep completed: Private pear inventory." }),
     );
+    expect((await gateway.request("local", teamRuns)).status).toBe(404);
     const timed = await gateway.request("local", schedule, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ timeoutMs: 250 }),
     });
@@ -316,45 +416,48 @@ it("keeps a webhook digest out of a human turn that is still running", async () 
   }
 });
 
-it("resumes a tick whose model request was in flight at restart", async () => {
+it.each([false, true])("resumes an in-flight tick after restart (team: %s)", async (team) => {
   let ctx!: ExtensionContext;
   const entered = latch();
-  const gateway = await startDurableTestGateway({ startChannels(context) { ctx = context; } });
+  const gateway = await startDurableTestGateway({ multiUser: team, startChannels(context) { ctx = context; } });
   try {
     gateway.script((_model, signal) => new Promise<string>((resolve) => {
       entered.release();
       signal?.addEventListener("abort", () => resolve("Interrupted draft"), { once: true });
     }), "Recovered pear count.");
-    const pending = ctx.runJobTick!(tick).catch(() => undefined);
+    const pending = ctx.runJobTick!(team ? teamTick : tick).catch(() => undefined);
     await entered.promise;
     await gateway.restart();
     await pending;
     await vi.waitFor(async () => {
-      const window: FeedWindow = await (await gateway.request("local", feed)).json();
+      const window: FeedWindow = await (await gateway.request(team ? "alice" : "local",
+        team ? teamRuns + "/feed?run=teamjob:orchard" : feed)).json();
       expect(window.items).toMatchObject([{ surface: "job", text: "Orchard inventory completed: Recovered pear count." }]);
     });
-    expect(gateway.callCount()).toBe(2);
-    expect(JSON.stringify(gateway.requests[1]?.messages)).toContain(tick.prompt);
+    if (team) {
+      const response = await gateway.request("alice", teamRuns + "/feed?run=job:orchard:1790000000000");
+      expect(response.status).toBe(200);
+      expect((await response.json() as FeedWindow).items).toMatchObject([
+        { role: "user", text: "Count the pear crates." }, { role: "assistant", text: "Recovered pear count." },
+      ]);
+    }
+    expect(JSON.stringify(gateway.requests.at(-1)?.messages)).toContain(tick.prompt);
   } finally {
     await gateway.close();
   }
 });
 
-it("keeps a webhook's first owner after reassignment and leaves ownerless team routes on legacy", async () => {
-  const routes = (owner = "") => `
+it("keeps a webhook delivery in its first owner or team scope after reconfiguration", async () => {
+  const routes = (owner = "", credentialMode = "owner") => `
 webhooks:
   dispatch:
     prompt: "Check the orchard dispatch"
-    credentialMode: owner${owner ? "\n    ownerUserId: " + owner : ""}
-  service:
-    prompt: "Check the team dispatch"
-    credentialMode: team`;
+    credentialMode: ${credentialMode}${owner ? "\n    ownerUserId: " + owner : ""}`;
   const gateway = await webhookGateway({ multiUser: true, extraYaml: routes() });
   try {
     const invalid = await gateway.hook("dispatch", { "x-github-delivery": "first" });
     expect(invalid.status).toBe(409);
     expect(await invalid.json()).toEqual({ error: "Webhook owner is missing; assign an owner before running it" });
-    expect((await gateway.hook("service")).status).toBe(200);
     const read = async (user: "alice" | "bob") => (await (await gateway.request(user, feed)).json() as FeedWindow).items;
     expect(await read("alice")).toEqual([]);
     expect(await read("bob")).toEqual([]);
@@ -373,10 +476,257 @@ webhooks:
     await vi.waitFor(async () => expect(await read("bob")).toMatchObject([{ text: "dispatch completed: Bob's dispatch checked." }]));
     expect(await read("alice")).toHaveLength(1);
     expect(gateway.callCount()).toBe(2);
+
+    await gateway.configure("fixture", routes("", "team"));
+    gateway.script("Team dispatch checked.", "Alice's second dispatch checked.");
+    expect((await gateway.hook("dispatch", headers)).status).toBe(200);
+    const teamHeaders = { "x-github-delivery": "team-first" };
+    expect((await gateway.hook("dispatch", teamHeaders)).status).toBe(200);
+    const readTeam = async () => (await (await gateway.request("alice", teamRuns + "/feed?run=hook:dispatch")).json() as FeedWindow).items;
+    await vi.waitFor(async () => expect(await readTeam()).toMatchObject([{ text: "dispatch completed: Team dispatch checked." }]));
+
+    await gateway.configure("fixture", routes(gateway.accountId("alice")));
+    expect((await gateway.hook("dispatch", teamHeaders)).status).toBe(200);
+    expect((await gateway.hook("dispatch", { "x-github-delivery": "alice-second" })).status).toBe(200);
+    await vi.waitFor(async () => expect(await read("alice")).toMatchObject([
+      { text: "dispatch completed: Alice's dispatch checked." },
+      { text: "dispatch completed: Alice's second dispatch checked." },
+    ]));
+    expect(await readTeam()).toHaveLength(1);
+    expect(await read("bob")).toHaveLength(1);
+    expect(gateway.callCount()).toBe(4);
   } finally {
     await gateway.close();
   }
 });
+
+it("admits team webhooks without a personal Durable preference and dedupes across restart", async () => {
+  const gateway = await webhookGateway({
+    multiUser: true,
+    enableDurableMode: false,
+    extraYaml: 'webhooks:\n  dispatch:\n    credentialMode: team\n    prompt: "Body=$WEBHOOK_PAYLOAD"',
+  });
+  const runs = teamRuns;
+  const parent = runs + "/feed?run=hook:dispatch";
+  const headers = { "x-github-delivery": "orchard:notice" };
+  const read = async () => {
+    const response = await gateway.request("alice", parent);
+    expect(response.status).toBe(200);
+    return (await response.json() as FeedWindow).items;
+  };
+  try {
+    gateway.script("North gate checked.", "South gate checked.");
+    expect(await (await gateway.hook("dispatch", headers, "Check the north gate.")).json())
+      .toEqual({ ok: true, requestId: expect.stringMatching(WEBHOOK_ACK_UUID) });
+    await vi.waitFor(async () => expect(await read()).toMatchObject([
+      { role: "user", surface: "webhook", text: "dispatch completed: North gate checked.", run: "webhook:dispatch:orchard%3Anotice" },
+    ]));
+    expect((await gateway.hook("dispatch", headers)).status).toBe(200);
+    await gateway.restart();
+    expect((await gateway.hook("dispatch", headers)).status).toBe(200);
+    expect((await gateway.hook("dispatch", { "webhook-id": "second" })).status).toBe(200);
+    await vi.waitFor(async () => expect(await read()).toMatchObject([
+      { text: "dispatch completed: North gate checked." },
+      { text: "dispatch completed: South gate checked." },
+    ]));
+    expect(gateway.callCount()).toBe(2);
+    expect(JSON.stringify(gateway.requests[1]?.messages)).toContain("dispatch completed: North gate checked.");
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("declines Durable team inputs for sandboxed agents and rejects inactive webhooks", async () => {
+  let ctx!: ExtensionContext;
+  const gateway = await webhookGateway({
+    multiUser: true,
+    startChannels(context) { ctx = context; },
+    extraYaml: `sandbox: { enabled: true }
+webhooks:
+  dispatch:
+    credentialMode: team
+    prompt: "Check the dispatch"`,
+  });
+  try {
+    expect(await ctx.submitWebhookInput!({
+      agentId: "pilot", team: true, name: "dispatch", text: "Inventory update", requestId: "sandbox-fixture",
+    })).toEqual({ status: "not_durable" });
+    expect(await ctx.runJobTick!(teamTick)).toEqual({ status: "not_durable" });
+    expect((await gateway.request("alice", teamRuns)).status).toBe(404);
+    gateway.setSingleAgentMode("inactive-fixture");
+    expect((await gateway.hook("dispatch", { "webhook-id": "skipped" })).status).toBe(404);
+    expect(gateway.callCount()).toBe(0);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("offers background tools on team credentials and limits history to the current team parent", async () => {
+  const uses: Array<{ token?: string; context: ExtensionAgentToolContext }> = [];
+  const extension: Extension = {
+    id: "orchard", displayName: "Orchard fixture", description: "", dependencies: [], routePrefixes: [],
+    requiredSecrets: ["apiToken"], configSchema: z.object({ apiToken: z.string().optional() }),
+    validateConfig: () => ({ valid: true, errors: [] }), registerRoutes() {},
+    async start() {}, async stop() {}, capabilities: () => [],
+    getAgentTools(_agent, hook) {
+      const token = (hook?.config.extensions?.orchard as { apiToken?: string } | undefined)?.apiToken;
+      return [{
+        name: "orchard_inventory", description: "Read the shared inventory.", parameters: { type: "object" },
+        async execute(_args, context) {
+          uses.push({ token, context });
+          return "Team inventory checked.";
+        },
+      }];
+    },
+  };
+  let ctx!: ExtensionContext;
+  const gateway = await webhookGateway({
+    multiUser: true,
+    extraYaml: `codemode: true
+toolDeferral: { enabled: false }
+extensions: { orchard: { enabled: true, apiToken: fixture-team } }
+webhooks:
+  dispatch:
+    prompt: "Body=$WEBHOOK_PAYLOAD"
+    credentialMode: team`,
+    async fixtureExtensions() {
+      return [extension, (await import("../session-history/index.js")).sessionHistoryExtension,
+        (await import("../relay/device-extension.js")).deviceToolsExtension];
+    },
+    startChannels(context) { ctx = context; },
+  });
+  const hookParent = "/api/agents/pilot/team-runs/feed?run=hook:dispatch";
+  const call = { tool: "orchard_inventory" };
+  try {
+    const personalFolders = [];
+    for (const user of ["alice", "bob"] as const) {
+      await gateway.seedPersonalToken(user, "orchard", "fixture-personal-" + user);
+      personalFolders.push(path.dirname(await gateway.seedConversationFile(user, "inventory.txt", "Private count")));
+    }
+    await gateway.connectDevice("alice");
+    gateway.script(call, "Gate count saved.", call, "Job count saved.",
+      { tool: "session_history", id: "parent-list", args: { action: "list" } },
+      { tool: "session_history", id: "job-read", args: { action: "read", session: "teamjob:orchard" } },
+      { tool: "session_history", id: "main-read", args: { action: "read", session: "durable-main" } },
+      "Route history checked.",
+    );
+    expect((await gateway.hook("dispatch", { "webhook-id": "gate" })).status).toBe(200);
+    const read = async () => (await (await gateway.request("alice", hookParent)).json() as FeedWindow).items;
+    await vi.waitFor(async () => expect(await read()).toMatchObject([{ text: "dispatch completed: Gate count saved." }]));
+    expect(await ctx.runJobTick!({ ...tick, owner: undefined, team: true })).toMatchObject({ status: "done" });
+    for (const request of [0, 2]) {
+      const tools = gateway.offeredTools(request);
+      expect(tools).toEqual(expect.arrayContaining(["read", "write", "edit", "bash", "codemode", "send_file"]));
+      expect(tools.filter((name) => /^(device_|topics_|plan_|turn_plan$)/.test(name))).toEqual([]);
+    }
+    expect(uses.map(({ token, context }) => ({
+      token, actor: context.actorKind, user: context.userId, owner: context.sessionOwnerId, requester: context.requesterId,
+      deviceToken: context.run?.deviceTurnToken, run: context.sessionId,
+    }))).toEqual([
+      { token: "fixture-team", actor: "service", run: "webhook:dispatch:gate" },
+      { token: "fixture-team", actor: "service", run: "job:orchard:1790000000000" },
+    ]);
+    for (const { context } of uses) {
+      expect(context.conversationFiles?.hostPath).toEqual(expect.any(String));
+      expect(personalFolders).not.toContain(context.conversationFiles?.hostPath);
+    }
+    expect((await gateway.hook("dispatch", { "webhook-id": "history" })).status).toBe(200);
+    await vi.waitFor(async () => expect(await read()).toHaveLength(2));
+    const results = gateway.requests.slice(4).flatMap(({ messages }) => messages.filter(({ role }) => role === "toolResult"));
+    expect(results).toEqual(expect.arrayContaining([
+      ["parent-list", expect.stringMatching(/^hook:dispatch .*Gate count saved\./)],
+      ["job-read", "no such session: teamjob:orchard"],
+      ["main-read", "no such session: durable-main"],
+    ].map(([toolCallId, text]) => expect.objectContaining({
+      toolCallId, content: [expect.objectContaining({ text })],
+    }))));
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("allows admins to audit runs older than the latest 20 and keeps every private feed isolated", async () => {
+  let ctx!: ExtensionContext;
+  const gateway = await startDurableTestGateway({
+    multiUser: true,
+    startChannels(context) { ctx = context; },
+    fixture: { extension: defineExtension({
+      name: "orchard-audit",
+      tools: [defineTool({
+        name: "read_inventory", description: "Read the inventory.", parameters: { type: "object" },
+        async execute() { return { output: [{ type: "text", text: "Two crates in reserve." }] }; },
+      })],
+    }) },
+  });
+  const runs = teamRuns;
+  const parent = runs + "/feed?run=teamjob:orchard";
+  try {
+    gateway.script(
+      { tool: "read_inventory", id: "inventory-audit" }, "Two crates counted.",
+      ...Array.from({ length: 20 }, () => "Inventory current."),
+    );
+    await ctx.runJobTick!(teamTick);
+    for (let i = 1; i <= 20; i++) {
+      await ctx.runJobTick!({ ...teamTick, tickTime: teamTick.tickTime + i * 60_000 });
+    }
+    const list = await gateway.request("alice", runs);
+    expect(list.status).toBe(200);
+    expect(list.headers.get("Cache-Control")).toBe("no-store");
+    const { parents } = await list.json();
+    expect(parents).toMatchObject([{
+      key: "teamjob:orchard", name: "Orchard inventory", kind: "job", lastActivityAt: expect.any(Number),
+      children: expect.arrayContaining([{ key: "job:orchard:1790001200000", status: "completed", time: expect.any(Number) }]),
+    }]);
+    expect(parents[0].children).toHaveLength(20);
+    expect(parents[0].children).not.toContainEqual(expect.objectContaining({ key: "job:orchard:1790000000000" }));
+    const { items } = await (await gateway.request("alice", parent + "&limit=30")).json();
+    expect(items).toHaveLength(21);
+    expect(items[0]).toMatchObject({
+      run: "job:orchard:1790000000000", text: "Orchard inventory completed: Two crates counted.",
+    });
+
+    const runQuery = "?run=" + encodeURIComponent(items[0].run);
+    const child = runs + "/feed" + runQuery;
+    const transcript = await gateway.request("alice", child);
+    expect(transcript.status).toBe(200);
+    expect(transcript.headers.get("Cache-Control")).toBe("no-store");
+    const history: FeedWindow = await transcript.json();
+    expect(history.items).toMatchObject([
+      { role: "user", text: "Count the pear crates." },
+      { role: "assistant", text: "Two crates counted.", toolCallCount: 1 },
+    ]);
+    const message = history.items[1]!.id;
+    const detail = runs + "/messages/" + message + runQuery;
+    const inspected = await gateway.request("alice", detail);
+    expect(inspected.status).toBe(200);
+    expect(inspected.headers.get("Cache-Control")).toBe("no-store");
+    expect(await inspected.json()).toMatchObject({
+      toolCalls: [{ name: "read_inventory", status: "done", result: { text: "Two crates in reserve." } }],
+    });
+    for (const route of [runs, parent, child, detail]) {
+      const denied = await gateway.request("bob", route);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({ error: "forbidden" });
+    }
+    for (const user of ["alice", "bob"] as const) {
+      const main = await gateway.request(user, feed);
+      expect(main.status).toBe(200);
+      expect((await main.json() as FeedWindow).items).toEqual([]);
+      expect(await (await gateway.request(user, "/api/agents/pilot/threads")).json()).toEqual([]);
+      expect((await gateway.request(user, feed + "?thread=" + encodeURIComponent(items[0].run))).status).toBe(404);
+      expect((await gateway.request(user, feed + "/messages/" + message)).status).toBe(404);
+    }
+    expect((await gateway.request("alice", runs + "/feed?run=durable-main")).status).toBe(404);
+    const created = await gateway.request("alice", "/api/agents/pilot/threads", {
+      method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    });
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    expect((await gateway.request("alice", runs + "/feed?run=" + encodeURIComponent(id))).status).toBe(404);
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
 
 it("keeps webhook identities distinct when a route name or delivery id contains a colon", async () => {
   const gateway = await webhookGateway({ extraYaml: `webhooks:

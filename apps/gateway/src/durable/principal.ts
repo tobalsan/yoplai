@@ -16,12 +16,12 @@ export function mainIdentity(owner: string, config: GatewayConfig) {
   };
 }
 
-export function mainPrincipal(agentId: string, owner: string, config: GatewayConfig, background = false) {
+export function mainPrincipal(agentId: string, owner: string, config: GatewayConfig, background = false, sessionId = DURABLE_MAIN_SESSION_ID) {
   const identity = mainIdentity(owner, config);
   return {
-    ...identity, background,
+    ...identity, background, sessionId,
     source: background ? "scheduler" as const : identity.source,
     sender: background ? { kind: "scheduler" as const } : identity.sender,
-    conversationFiles: getConversationFiles(agentId, identity.sessionId, identity.userId),
+    conversationFiles: getConversationFiles(agentId, sessionId, identity.userId),
   };
 }

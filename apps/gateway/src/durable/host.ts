@@ -153,7 +153,10 @@ type RoomThreadAdmission = ChannelMessageInput & {
   threadRoot?: never;
 };
 const CHANNEL_NO_LONGER_ELIGIBLE = Symbol("channel-no-longer-eligible");
-type ChildAdmission = Omit<BackgroundChild, "id"> & {
+type ChildAdmission = {
+  scope: { owner: string; teamParent?: never } | { owner?: never; teamParent: string };
+  kind: BackgroundChild["kind"];
+  name: string;
   key: string;
   text: string;
   deliveryId?: string;
@@ -168,6 +171,7 @@ export class DurableHost {
   private readonly settlingChildren = new Map<ConversationId, Promise<RunAgentResult>>();
   private readonly waitingDigests = new Set<string>();
   private readonly childKeys = new Map<ConversationId, string>();
+  private readonly teamScopes = new Map<ConversationId, { key: string; parentId: ConversationId }>();
   private readonly titlingThreads = new Set<string>();
   private readonly threadIds = new Map<ConversationId, string>();
   private readonly sharedAdmissions = new Map<string, Promise<void>>();
@@ -272,7 +276,7 @@ export class DurableHost {
       const id = sessionId && providerConversations.get(sessionId);
       if (harness && id) {
         const policy = await getModelPolicy(harness, id);
-        if ((host?.rooms?.mayRun(id) ?? host?.sharedMayRun(id)) === false) throw new DurableAccessDenied();
+        if ((host?.rooms?.mayRun(id) ?? host?.teamMayRun(id) ?? host?.sharedMayRun(id)) === false) throw new DurableAccessDenied();
         return policy;
       }
     });
@@ -292,7 +296,7 @@ export class DurableHost {
       () => metrics.increment("interrupted_tool_calls", agent.id), async (id, args) => {
         if (!host) throw new Error("Durable host is not open.");
         return host.sessionHistory(id, args);
-      }, rooms, (id) => host?.sharedMayRun(id));
+      }, rooms, (id) => host?.teamMayRun(id) ?? host?.sharedMayRun(id));
     const review = createReplyReview(agent, runtime, tools.authority, tools.invisibleNames, () => {
       if (!harness) throw new Error("Durable host is not open.");
       return harness;
@@ -382,6 +386,11 @@ export class DurableHost {
   private memoryKey(id: ConversationId) {
     const shared = this.sharedScopes.get(id);
     return shared ? sharedMemoryKey(shared.parent.id) : this.rooms?.sessionRef(id) ?? userMemoryKey(this.owners.get(id));
+  }
+
+  private teamMayRun(id: ConversationId) {
+    if (this.teamScopes.has(id)) return this.childKeys.has(id) && loadConfig().extensions?.multiUser?.enabled === true &&
+      durableAgentEligible(getAgent(this.agent.id));
   }
 
   private sharedMayRun(id: ConversationId) {
@@ -645,10 +654,11 @@ export class DurableHost {
   async submitWebhook(input: WebhookInput): Promise<WebhookAdmission> {
     const key = `webhook:${encodeURIComponent(input.name)}:${encodeURIComponent(input.deliveryId ?? input.requestId)}`;
     const child = await this.admitChild({
-      key, owner: input.owner, kind: "webhook", name: input.name, text: input.text, deliveryId: input.deliveryId,
+      key, scope: input.team ? { teamParent: "hook:" + input.name } : { owner: input.owner },
+      kind: "webhook", name: input.name, text: input.text, deliveryId: input.deliveryId,
     });
     if (!child) return { status: "admitted", duplicate: true };
-    void this.waitForChild(child.conversation, child.submission, input.owner).catch(() => { /* Failures are digested. */ });
+    void this.waitForChild(child.conversation, child.submission, input.owner ?? "").catch(() => { /* Failures are digested. */ });
     return { status: "admitted", duplicate: child.duplicate };
   }
 
@@ -657,7 +667,8 @@ export class DurableHost {
     input.signal.throwIfAborted();
     input.onAdmitted?.(key);
     const admitted = await this.admitChild({
-      key, owner: input.owner, kind: "job", name: input.jobName, text: input.prompt, signal: input.signal,
+      key, scope: input.team ? { teamParent: "teamjob:" + input.jobId } : { owner: input.owner },
+      kind: "job", name: input.jobName, text: input.prompt, signal: input.signal,
     });
     if (!admitted) throw new Error("Durable tick belongs to another owner.");
     const { conversation, submission } = admitted;
@@ -669,7 +680,7 @@ export class DurableHost {
     input.signal.addEventListener("abort", abort, { once: true });
     if (input.signal.aborted) abort();
     try {
-      const result = await this.waitForChild(conversation, submission, input.owner);
+      const result = await this.waitForChild(conversation, submission, input.owner ?? "");
       input.signal.throwIfAborted();
       if (result.meta.aborted) throw new Error("Durable tick was stopped.");
       return { status: "done", result };
@@ -679,20 +690,30 @@ export class DurableHost {
     }
   }
 
-  private async admitChild({ key, owner, kind, name, text, deliveryId, signal }: ChildAdmission) {
+  private async admitChild({ key, scope, kind, name, text, deliveryId, signal }: ChildAdmission) {
+    const { owner, teamParent } = scope;
     signal?.throwIfAborted();
-    const child = await this.harness.commit(async (tx) => {
+    const identity = await this.harness.commit(async (tx) => {
       const map = await tx.doc(MainMap);
       map.children ??= {};
-      const children = map.children;
-      if (children[key]) return { ...children[key] };
-      const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
-      return children[key] = { id, owner, kind, name };
+      const existing = map.children[key];
+      if (existing && (existing.owner !== owner || existing.teamParent !== teamParent)) return;
+      let parentId: ConversationId | undefined;
+      if (teamParent !== undefined) {
+        map.teamParents ??= {};
+        const parent = map.teamParents[teamParent];
+        parentId = parent?.id ?? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+        map.teamParents[teamParent] = { id: parentId, kind, name };
+      }
+      const child = existing ?? (map.children[key] = {
+        id: (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, ...scope, kind, name,
+        ...(teamParent !== undefined && { createdAt: Date.now() }),
+      });
+      return { id: child.id, parentId };
     }, context);
-    if (child.owner !== owner) return;
-    const { id } = child;
-    this.owners.set(id, owner);
-    this.childKeys.set(id, key);
+    if (!identity) return;
+    const { id, parentId } = identity;
+    this.registerChild(id, key, owner, teamParent, parentId);
     await this.registerProviderSession(id);
     const conversation = await this.harness.conversation(id, context);
     if (!conversation) throw new Error("Could not open Durable background conversation.");
@@ -704,9 +725,11 @@ export class DurableHost {
       signal?.throwIfAborted();
       const seedKey = key + ":seed";
       if (!await conversation.commit((tx) => tx.submissionByRequest(id, seedKey), context)) {
-        const main = await this.mainFor(owner);
-        const transcript = main ? handoffTranscript((await this.feed.read(main)).records) : [];
-        const memory = await this.harness.snapshot(MemoryDoc, "user:" + owner, context);
+        const parent = parentId === undefined ? await this.mainFor(owner!)
+          : await this.harness.conversation(parentId, context);
+        const transcript = parent ? handoffTranscript((await this.feed.read(parent)).records) : [];
+        const memoryKey = parentId === undefined ? "user:" + owner : sharedMemoryKey(parentId);
+        const memory = await this.harness.snapshot(MemoryDoc, memoryKey, context);
         const memoryText = memory && renderMemory(memory, COMPACTION_MEMORY_CHARS);
         const maxChars = this.handoffMaxChars(primary, fallback);
         const seed = buildHandoff({ transcript, memory: memoryText ? { text: memoryText } : undefined, maxChars }).text;
@@ -724,7 +747,7 @@ export class DurableHost {
         return conversation.submit(tx, {
           type: "input", requestId: key,
           content: kind === "webhook" ? `[from ${name.replace(/[\r\n[\]]/g, " ")} via webhook]\n${text}` : text,
-          entry: { kind: ChildInputEntry.kind, data: { timestamp, surface: kind, name, owner, text, ...(deliveryId !== undefined && { deliveryId }) } },
+          entry: { kind: ChildInputEntry.kind, data: { timestamp, surface: kind, name, ...(owner !== undefined && { owner }), text, ...(deliveryId !== undefined && { deliveryId }) } },
         });
       }, context);
       return { submissionId, duplicate: false };
@@ -732,6 +755,17 @@ export class DurableHost {
     const submission = await this.harness.submission(submissionId, context);
     if (!submission) throw new Error("Could not find the admitted Durable background input.");
     return { conversation, submission, duplicate };
+  }
+
+  private registerChild(id: ConversationId, key: string, owner?: string, teamParent?: string, parentId?: ConversationId) {
+    this.childKeys.set(id, key);
+    if (teamParent !== undefined && parentId !== undefined) {
+      const scope = { key: teamParent, parentId };
+      this.teamScopes.set(parentId, scope);
+      this.teamScopes.set(id, scope);
+    } else if (owner !== undefined) {
+      this.owners.set(id, owner);
+    }
   }
 
   private waitForChild(conversation: Conversation, submission: Submission, owner: string) {
@@ -749,7 +783,8 @@ export class DurableHost {
     if (!key || this.waitingDigests.has(key)) return;
     const child = (await this.harness.snapshot(MainMap, context))?.children?.[key];
     if (!child) return;
-    const memoryKey = "user:" + child.owner;
+    const scope = this.teamScopes.get(id);
+    const memoryKey = scope ? sharedMemoryKey(scope.parentId) : "user:" + child.owner;
     const registered = await this.harness.commit(async (tx) => {
       const memory = await tx.doc(MemoryDoc, memoryKey, null);
       // Recovery can see a later failure note, but the original range is final.
@@ -759,16 +794,17 @@ export class DurableHost {
     }, context);
     if (registered !== undefined) this.keeper.noteSource(memoryKey, id, registered);
     await this.options.afterChildSettlement?.();
-    const main = await this.openMain(child.owner);
+    const parent = scope ? await this.harness.conversation(scope.parentId, context) : await this.openMain(child.owner!);
+    if (!parent) throw new Error("Could not open Durable background parent.");
     const label = status === "done" ? "completed" : status === "aborted" ? "stopped" : "failed";
     const excerpt = answer ? oneLine(answer).slice(0, CHILD_DIGEST_CHARS) : "";
     const text = oneLine(child.name) + " " + label + (excerpt ? ": " + excerpt : ".");
-    const writeIfIdle = () => main.commit(async (tx) => {
-      if (await tx.submissionByRequest(main.id, key)) return true;
-      // A model-visible write queued mid-run can enter the very next tool round.
-      if ((await tx.doc(LiveDoc, main.id)).run) return false;
+    const writeIfIdle = () => parent.commit(async (tx) => {
+      if (await tx.submissionByRequest(parent.id, key)) return true;
+      // A Main write queued mid-run can enter the very next tool round.
+      if (!scope && (await tx.doc(LiveDoc, parent.id)).run) return false;
       const timestamp = Date.now();
-      await main.submit(tx, {
+      await parent.submit(tx, {
         type: "write", requestId: key,
         entry: {
           kind: ChildDigestEntry.kind,
@@ -783,7 +819,7 @@ export class DurableHost {
     // The persisted child settlement can reconstruct this pending digest after a restart.
     this.waitingDigests.add(key);
     void (async () => {
-      do { await main.waitForIdle(context); } while (!await writeIfIdle());
+      do { await parent.waitForIdle(context); } while (!await writeIfIdle());
     })().catch((error: unknown) => {
       logError("Could not write Durable background digest", error, { agentId: this.agent.id });
     }).finally(() => this.waitingDigests.delete(key));
@@ -951,6 +987,8 @@ export class DurableHost {
     if (shared) return shared.key;
     const childKey = this.childKeys.get(id);
     if (childKey !== undefined) return childKey;
+    const team = this.teamScopes.get(id);
+    if (team) return team.key;
     const threadId = this.threadIds.get(id);
     return threadId === undefined ? DURABLE_MAIN_SESSION_ID : threadRef(threadId);
   }
@@ -1391,11 +1429,11 @@ export class DurableHost {
       model: { provider, modelId: agent.model.model },
       thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
       extensions: [
-        this.review.extension, ...(principal.team ? [] : [CodingTools]), this.tools.gate, this.boundary,
+        this.review.extension, ...(principal.restricted ? [] : [CodingTools]), this.tools.gate, this.boundary,
         ...(principal.background ? [] : [this.memoryTools]),
         ...(principal.sessionId === DURABLE_MAIN_SESSION_ID ? [turnPlanTools] : []), ...installed,
         ...(this.options.fixture ? [this.options.fixture.extension] : []),
-        ...(!principal.team && agent.codemode ? [this.codemode] : []),
+        ...(!principal.restricted && agent.codemode ? [this.codemode] : []),
         ...(agent.toolDeferral?.enabled !== false ? [toolSearch] : []),
       ],
       instructions: await durableInstructions(agent, config, principal, this.runtime, summary, roomFiles),
@@ -1451,10 +1489,13 @@ export class DurableHost {
       this.mainIds.add(id as ConversationId);
       memoryKeys.add("user:" + owner);
     }
-    for (const [key, { id, owner }] of Object.entries(map?.children ?? {})) {
-      this.owners.set(id, owner);
-      this.childKeys.set(id, key);
-      memoryKeys.add("user:" + owner);
+    for (const [key, parent] of Object.entries(map?.teamParents ?? {})) {
+      this.teamScopes.set(parent.id, { key, parentId: parent.id });
+      memoryKeys.add(sharedMemoryKey(parent.id));
+    }
+    for (const [key, { id, owner, teamParent }] of Object.entries(map?.children ?? {})) {
+      this.registerChild(id, key, owner, teamParent, teamParent === undefined ? undefined : map?.teamParents?.[teamParent]?.id);
+      if (owner !== undefined) memoryKeys.add("user:" + owner);
     }
     for (const [key, parent] of Object.entries(map?.parents ?? {})) {
       this.sharedScopes.set(parent.id, { key, parent });
@@ -1482,8 +1523,9 @@ export class DurableHost {
       const room = this.rooms?.mayRun(record.conversationId);
       if (room === false || (room && threadId === undefined)) continue;
       const shared = this.sharedMayRun(record.conversationId);
-      if (shared === false) continue;
-      const user = this.owners.get(record.conversationId) ?? (shared ? "" : undefined);
+      const team = this.teamMayRun(record.conversationId);
+      if (shared === false || team === false) continue;
+      const user = this.owners.get(record.conversationId) ?? (shared || team ? "" : undefined);
       const child = this.childKeys.has(record.conversationId);
       if (user === undefined || (threadId !== undefined && threads?.threads[threadId]?.closed)) continue;
       const conversation = await this.harness.conversation(record.conversationId, context);
@@ -1529,16 +1571,18 @@ export class DurableHost {
 
   private async recoverChildDigests(map: MainIdentityMap | undefined) {
     for (const [key, child] of Object.entries(map?.children ?? {})) {
-      const main = map?.conversations[`main:${child.owner}`] as ConversationId | undefined;
+      const parent = child.teamParent === undefined
+        ? map?.conversations[`main:${child.owner}`] as ConversationId | undefined
+        : map?.teamParents?.[child.teamParent]?.id;
       const record = await this.harness.commit(async (tx) => {
-        if (main !== undefined && await tx.submissionByRequest(main, key)) return;
+        if (parent !== undefined && await tx.submissionByRequest(parent, key)) return;
         return tx.submissionByRequest(child.id, key);
       }, context);
       if (!record) continue;
       const conversation = await this.harness.conversation(child.id, context);
       const submission = await this.harness.submission(record.id, context);
       if (!conversation || !submission) continue;
-      void this.waitForChild(conversation, submission, child.owner).catch(() => { /* Failures are digested. */ });
+      void this.waitForChild(conversation, submission, child.owner ?? "").catch(() => { /* Failures are digested. */ });
     }
   }
 
@@ -2028,6 +2072,72 @@ export class DurableHost {
     };
   }
 
+  async listTeamRuns() {
+    const map = await this.harness.snapshot(MainMap, context);
+    if (!map?.teamParents) return [];
+    const { teamParents, children } = map;
+    return this.harness.commit(async (tx) => {
+      const byParent = new Map<string, { key: string; status: "running" | "completed" | "failed" | "stopped"; time: number }[]>(
+        Object.keys(teamParents).map((key) => [key, []]),
+      );
+      const newest = Object.entries(children ?? {}).filter(([, child]) => child.teamParent !== undefined)
+        .sort(([, a], [, b]) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || b.id - a.id);
+      for (const [key, child] of newest) {
+        const parentKey = child.teamParent!;
+        const parent = teamParents[parentKey];
+        const runs = byParent.get(parentKey);
+        if (!parent || !runs || runs.length >= 20) continue;
+        const input = await tx.submissionByRequest(child.id, key);
+        if (!input) continue;
+        const digest = await tx.submissionByRequest(parent.id, key);
+        const entry = digest?.entry === undefined ? undefined : await tx.entry(digest.entry);
+        // A model error can still recover through fallback before the digest is written.
+        const settled = input.status === "done" || (input.status === "unanswered" && input.reason !== "model_error");
+        const status = ChildDigestEntry.is(entry) ? entry.data.status
+          : settled ? input.reason === "aborted" ? "aborted" : input.status
+          : undefined;
+        runs.push({
+          key,
+          status: status === "done" ? "completed" : status === "unanswered" ? "failed" : status === "aborted" ? "stopped" : "running",
+          time: child.createdAt ?? 0,
+        });
+      }
+      const parents = [];
+      for (const [key, { id, kind, name }] of Object.entries(teamParents)) {
+        const latest = await tx.latestEntryId(id);
+        const digest = latest === undefined ? undefined : await tx.entry(latest);
+        const runs = byParent.get(key)!;
+        const lastActivityAt = Math.max(runs[0]?.time ?? 0, ChildDigestEntry.is(digest) ? digest.data.timestamp : 0) || null;
+        parents.push({ key, kind, name, lastActivityAt, children: runs });
+      }
+      return parents.sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0));
+    }, context);
+  }
+
+  private async teamConversation(run: string) {
+    const map = await this.harness.snapshot(MainMap, context);
+    const parent = map?.teamParents?.[run];
+    if (parent && Object.hasOwn(map?.teamParents ?? {}, run)) {
+      return { conversation: await this.harness.conversation(parent.id, context), parent: true };
+    }
+    const child = map?.children?.[run];
+    if (child?.teamParent !== undefined && map?.teamParents?.[child.teamParent]) {
+      return { conversation: await this.harness.conversation(child.id, context), parent: false };
+    }
+  }
+
+  async teamRunFeed(run: string, limit: number, selector?: FeedSelector) {
+    const target = await this.teamConversation(run);
+    if (target?.conversation) {
+      return this.feed.window(target.conversation, limit, { selector, includePlan: false, includeRuns: target.parent });
+    }
+  }
+
+  async teamRunDetail(run: string, id: string) {
+    const target = await this.teamConversation(run);
+    return this.readFeedDetail(target?.conversation, id);
+  }
+
   async feedWindow(owner: string, principal: string, limit: number, selector?: FeedSelector, threadId?: string) {
     if (!await this.mayReadFeed(owner, principal)) return { forbidden: true as const };
     const conversation = await this.feedConversation(owner, threadId);
@@ -2103,6 +2213,11 @@ export class DurableHost {
   private async historyAudience(caller: ConversationId) {
     const room = this.rooms?.historyAudience(caller);
     if (room) return room;
+    const team = this.teamScopes.get(caller);
+    if (team) return this.teamMayRun(caller) ? [{
+      ref: team.key, current: true, messageIds: durableHistoryIds,
+      read: async () => this.historyFeed(await this.harness.conversation(team.parentId, context)),
+    }] : [];
     const shared = this.sharedScopes.get(caller);
     if (shared) return this.sharedMayRun(caller) ? [{
       ref: shared.key, current: true, messageIds: durableHistoryIds,
@@ -2148,10 +2263,14 @@ export class DurableHost {
   async feedDetail(owner: string, principal: string, id: string, threadId?: string) {
     if (!await this.mayReadFeed(owner, principal)) return { forbidden: true as const };
     const conversation = await this.feedConversation(owner, threadId);
+    return { detail: await this.readFeedDetail(conversation, id) };
+  }
+
+  private async readFeedDetail(conversation: Conversation | undefined, id: string) {
     const anchor = entryId(id);
-    if (!conversation || anchor === undefined) return { detail: undefined };
+    if (!conversation || anchor === undefined) return;
     const { records } = await this.feed.read(conversation, { id: anchor, limit: 1 });
-    return { detail: feedDetail(records, id) };
+    return feedDetail(records, id);
   }
 
   async history(user: string, view: HistoryViewMode, limit?: number, before?: string) {
