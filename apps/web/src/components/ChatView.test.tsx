@@ -4265,19 +4265,27 @@ describe("ChatView abort handling", () => {
     expect(queryByText(container, "1 of 2 done")).not.toBeNull();
   });
 
-  it("keeps a plan step in progress when the feed is lost mid-run", async () => {
+  it("keeps only the live plan in progress when the feed is lost mid-run", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
     const socket = installFeedSocket();
+    const earlier = { steps: [{ id: "pick", text: "Pick the pears", status: "in_progress" as const }] };
     const plan = { steps: [{ id: "pack", text: "Pack the pears", status: "in_progress" as const }] };
-    const answer: Extract<FeedItem, { role: "assistant" }> = { id: "m_2", role: "assistant", timestamp: 2, text: "", toolCallCount: 1, plan };
+    const settled: Extract<FeedItem, { role: "assistant" }> = { id: "m_2", role: "assistant", timestamp: 2, text: "Picked.", toolCallCount: 1, plan: earlier };
+    // The running answer has no stored plan yet: it only lives in live.plan.
+    const answer: Extract<FeedItem, { role: "assistant" }> = { id: "m_4", role: "assistant", timestamp: 4, text: "", toolCallCount: 1 };
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      ...feedWindow([feedMessage(1), answer]), live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan },
+      ...feedWindow([feedMessage(1), settled, feedMessage(3), answer]),
+      live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan },
     })));
     const { container } = await renderDurableView();
-    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
+    const stateOf = (text: string) => queryByText(container, text)?.parentElement?.parentElement
+      ?.querySelector(".feed-plan-box")?.getAttribute("aria-label");
+    await waitFor(() => expect(stateOf("Pack the pears")).toBe("In progress"));
+    expect(stateOf("Pick the pears")).toBe("Not finished");
     socket().frame({ type: "feed_end", agentId: "agent-1", reason: "unavailable" });
-    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
-    expect(queryByRole(container, "img", { name: "Not finished" })).toBeNull();
+    await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+    expect(stateOf("Pack the pears")).toBe("In progress");
+    expect(stateOf("Pick the pears")).toBe("Not finished");
   });
 
   it("restores the saved Durable app tab when its visible reply detail arrives", async () => {

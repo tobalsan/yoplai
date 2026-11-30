@@ -460,7 +460,24 @@ export function FeedTranscript(props: TranscriptProps & {
         const message = assistant();
         return message && (!isRunning() || message.text || message.deliveries?.length) ? message : undefined;
       };
-      const plan = () => activity()?.plan ?? assistant()?.plan;
+      // The live turn when the feed was lost: the run may still be going, so its
+      // plan keeps its last live state instead of settling or vanishing.
+      const [cutOff, setCutOff] = createSignal<{ plan?: TurnPlan }>();
+      let livePlan: TurnPlan | undefined;
+      let wasRunning = false;
+      createEffect(() => {
+        const running = isRunning();
+        const lost = props.feed.status() === "error";
+        if (running) {
+          livePlan = activity()?.plan;
+          wasRunning = true;
+        } else if (wasRunning && lost) setCutOff({ plan: livePlan });
+        if (running || !lost) {
+          setCutOff(undefined);
+          if (!running) wasRunning = false;
+        }
+      });
+      const plan = () => activity()?.plan ?? cutOff()?.plan ?? assistant()?.plan;
       const user = () => {
         const current = item();
         return current?.role === "user" ? current : undefined;
@@ -512,7 +529,7 @@ export function FeedTranscript(props: TranscriptProps & {
                 <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
               }</Show>
               <Show when={plan()}>{(current) => <TurnChecklist plan={current()}
-                settled={!isRunning() && props.feed.status() !== "error"} />}</Show>
+                settled={!isRunning() && !cutOff()} />}</Show>
               <Show when={timedAssistant()}>
                 {(message) => <div class="message-time">
                     <FeedTime timestamp={message().timestamp} />
