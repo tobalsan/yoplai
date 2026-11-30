@@ -460,15 +460,15 @@ history, memory references, and sidebar activity ignore events.
 
 | Event kind | Fields in addition to `id`, `role`, `timestamp`, and `text` |
 | --- | --- |
-| `thread-closed` | `title`, `closeKey`, optional `surface` (`web`, `slack`, or `mattermost`), optional `group`, optional `threadId` |
+| `thread-closed` | `title`, optional `closeKey`, optional `surface` (`web`, `slack`, or `mattermost`), optional `group`, optional `threadId` |
 | `background` | `name`, `surface` (`job` or `webhook`), `status` (`done`, `unanswered`, or `aborted`), `run` |
 
 A closed-thread event does not split an answer. The feed shows only the latest
 close per `closeKey`. This key stays the same when the thread closes again,
 even if `threadId` is absent. For old notes, the server reads the original
-request ID. If no request ID exists, it uses the title and note format.
+request ID. If the server cannot recover the thread identity, it omits `closeKey` and keeps the row separate.
 If `threadId` is present, the caller can reopen the thread with
-`POST /api/agents/:id/threads/:threadId/reopen`.
+`POST /api/agents/:id/threads/:threadId/reopen`. The web shows Reopen only if the current thread list contains that ID as closed.
 
 Use the background event's `run` field as the key in `run=<key>` on a window
 or message detail request. The run owner must have Durable feed access on the

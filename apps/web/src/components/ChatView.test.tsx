@@ -3775,24 +3775,40 @@ describe("ChatView abort handling", () => {
     expect(seam.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("removes Reopen after a 404 and stays in Main", async () => {
+  it.each(["reconnect", "404"] as const)("removes Reopen without leaving Main: %s", async (mode) => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
     const row: FeedItem = { id: "m_2", role: "event", kind: "thread-closed", timestamp: 2,
       title: "Gate", text: "The gate is locked.", threadId: "gate", closeKey: "gate-close" };
+    const latest: FeedItem = { id: "m_3", role: "assistant", timestamp: 3, text: "Ready.", toolCallCount: 0 };
+    const closed = { id: "gate", title: "Gate", closed: true, preview: "", createdAt: 1, lastActivityAt: 2, generation: 1 };
+    let deleted = false;
     const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
       if (String(url).endsWith("/threads/gate/reopen")) return Response.json({ error: "Thread not found" }, { status: 404 });
-      if (String(url).includes("/feed?")) return Response.json(feedWindow([row]));
-      return Response.json(String(url).endsWith("/threads") ? [] : {});
+      if (String(url).includes("/feed?")) return Response.json(feedWindow([row, latest]));
+      return Response.json(String(url).endsWith("/threads") ? deleted ? [] : [closed] : {});
     });
     vi.stubGlobal("fetch", fetchMock);
-    const { container } = await renderDurableView();
+    const socket = installFeedSocket();
+    await seedDurableMode(true);
+    const { container } = renderView();
     await waitFor(() => expect(queryByRole(container, "button", { name: "Reopen" })).not.toBeNull());
-    getByRole(container, "button", { name: "Reopen" }).click();
-    await waitFor(() => expect(queryByText(container, "Thread not found")).not.toBeNull());
+    const route = "/api/agents/agent-1/threads/gate/reopen";
+    if (mode === "404") {
+      getByRole(container, "button", { name: "Reopen" }).click();
+      await waitFor(() => expect(queryByText(container, "Thread not found")).not.toBeNull());
+      expect(fetchMock).toHaveBeenCalledWith(route, expect.objectContaining({ method: "POST" }));
+    } else {
+      const first = socket();
+      first.close();
+      deleted = true;
+      await vi.waitFor(() => expect(socket()).not.toBe(first), { timeout: 2_500 });
+      socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, items: [latest], hasBefore: true, live: null });
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Reopen" })).toBeNull());
+      expect(fetchMock.mock.calls.some(([url]) => url === route)).toBe(false);
+    }
     expect(queryByRole(container, "button", { name: "Reopen" })).toBeNull();
-    expect(queryByText(container, "Gate")).not.toBeNull();
+    expect(queryByText(container, "The gate is locked.", { exact: false })).not.toBeNull();
     expect(routeState.thread).toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledWith("/api/agents/agent-1/threads/gate/reopen", expect.objectContaining({ method: "POST" }));
   });
 
   it("opens a run bookmark with a read-only transcript and tool detail", async () => {

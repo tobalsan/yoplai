@@ -45,10 +45,12 @@ export function subscribeToFeed(
   limit: number,
   onFrame: (frame: WsFeedMessage) => void,
   onClose: () => void,
+  onReconnect?: () => void,
 ) {
   const stop = subscribeToRealtime({
     interests: [{ type: "feed", agentId, limit }],
     onClose,
+    onReconnect,
     onEvent: (event) => {
       if (event.type === "feed_snapshot" || event.type === "feed_delta" || event.type === "feed_end") {
         onFrame(event);

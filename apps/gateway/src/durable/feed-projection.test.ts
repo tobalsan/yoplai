@@ -75,8 +75,8 @@ it("projects stored event data and old model text without indexing the outcomes"
   } });
   const records = projectRecords([legacyNote(1, "thread"), legacyNote(2, "group DM thread"), legacy, typed], {}, new Set(), "en");
   expect(feedItems(records)).toEqual([
-    { id: "m_1", role: "event", kind: "thread-closed", timestamp: 100, title: 'Gate "B"', text: "Gate locked.", closeKey: expect.any(String) },
-    { id: "m_2", role: "event", kind: "thread-closed", timestamp: 100, title: 'Gate "B"', text: "Gate locked.", group: true, closeKey: expect.any(String) },
+    { id: "m_1", role: "event", kind: "thread-closed", timestamp: 100, title: 'Gate "B"', text: "Gate locked." },
+    { id: "m_2", role: "event", kind: "thread-closed", timestamp: 100, title: 'Gate "B"', text: "Gate locked.", group: true },
     { id: "m_3", role: "event", kind: "background", timestamp: 200, name: "Pear\ncount", run: "job:pear:1", surface: "job", status: "done", text: "Three pears." },
     { id: "m_4", role: "event", kind: "background", timestamp: 200, name: "Pear\ncount", run: "webhook:pear:2", surface: "webhook", status: "aborted", text: "No count." },
   ]);

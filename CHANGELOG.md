@@ -24,6 +24,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Durable Main feed events for closed threads, scheduled jobs, and webhooks.
 - Durable Main feed events for the latest close of each known thread, scheduled jobs, and webhooks.
 - Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main removes Reopen when a thread no longer exists.
+- Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main checks the current thread list before it shows Reopen.
 - A read-only view of scheduled jobs and webhook runs for their owners.
 - The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
 - Thread and Main tab dots now light up when the reply finishes, not when the run starts.

@@ -46,8 +46,8 @@ type UserRecord = { kind: "user"; id: string; sender: string; run?: string; surf
 // Team-run feeds keep the digest as a user item; Main shows it as an event.
 type EventRecord = { kind: "event"; item: Extract<FeedItem, { role: "event" }>; digest?: UserRecord; threadKey?: string };
 
-function closeKey(scope: string, value: string) {
-  return createHash("sha256").update(scope + ":" + value).digest("base64url");
+function closeKey(thread: string) {
+  return createHash("sha256").update("thread:" + thread).digest("base64url");
 }
 
 export function closedThreadEvent(entry: EntryRecord, legacyKey?: string): EventRecord | undefined {
@@ -56,7 +56,7 @@ export function closedThreadEvent(entry: EntryRecord, legacyKey?: string): Event
   if (entry.data) {
     const { timestamp, title, note, surface, group } = entry.data;
     const threadKey = entry.data.threadKey ?? entry.data.threadId;
-    const key = threadKey ? closeKey("thread", threadKey) : closeKey(group ? "group-title" : "title", title);
+    const key = threadKey ? closeKey(threadKey) : undefined;
     return { kind: "event", threadKey, item: { ...base, timestamp, title, text: note, surface, group, closeKey: key } };
   }
   const message = entry.model?.[0];
@@ -67,7 +67,7 @@ export function closedThreadEvent(entry: EntryRecord, legacyKey?: string): Event
     const title: string = JSON.parse(match[2]);
     return { kind: "event", item: {
       ...base, timestamp: message.timestamp, title, text: match[3], ...(match[1] && { group: true }),
-      closeKey: legacyKey ? closeKey("thread", legacyKey) : closeKey(match[1] ? "group-title" : "title", title),
+      ...(legacyKey && { closeKey: closeKey(legacyKey) }),
     } };
   } catch {
     return;

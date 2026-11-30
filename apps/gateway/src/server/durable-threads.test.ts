@@ -761,7 +761,7 @@ it("archives once per generation, restores the dashboard on reopen and rejects s
   }
 }, 20_000);
 
-it.each(["group", "legacy", "legacy without request IDs"] as const)("shows only the next close for %s notes", async (kind) => {
+it.each(["group", "legacy", "legacy without request IDs"] as const)("dedupes %s closes only with a stored identity", async (kind) => {
   const gateway = await startDurableTestGateway();
   try {
     await send(gateway, "Open Main.");
@@ -774,14 +774,24 @@ it.each(["group", "legacy", "legacy without request IDs"] as const)("shows only 
     const events = async () => (await feed(gateway)).items.filter((row) => row.role === "event");
     await note(1, "Gate", "First close.");
     const [first] = await events();
-    expect(first).toMatchObject({ closeKey: expect.any(String) });
     expect(first).not.toHaveProperty("threadId");
+    const hasIdentity = kind !== "legacy without request IDs";
+    if (hasIdentity) expect(first).toMatchObject({ closeKey: expect.any(String) });
+    else expect(first).not.toHaveProperty("closeKey");
     for (const text of ["First check.", "Second check.", "Third check."]) await send(gateway, text);
     await note(2, kind === "legacy" ? "New title" : "Gate", "Second close.");
     const latest = await events();
-    expect(latest).toMatchObject([{ text: "Second close.", closeKey: first && "closeKey" in first ? first.closeKey : undefined }]);
-    expect(latest[0]).not.toHaveProperty("threadId");
-    expect((await gateway.request("local", agent + "/feed?limit=1&around=" + first!.id)).status).toBe(404);
+    if (hasIdentity) {
+      expect(latest).toMatchObject([{
+        title: kind === "legacy" ? "New title" : "Gate", text: "Second close.",
+        closeKey: first && "closeKey" in first ? first.closeKey : undefined,
+      }]);
+      expect(latest[0]).not.toHaveProperty("threadId");
+    } else {
+      expect(latest).toMatchObject([{ title: "Gate", text: "First close." }, { title: "Gate", text: "Second close." }]);
+      expect(latest[1]).not.toHaveProperty("closeKey");
+    }
+    expect((await gateway.request("local", agent + "/feed?limit=1&around=" + first!.id)).status).toBe(hasIdentity ? 404 : 200);
   } finally {
     await gateway.close();
   }

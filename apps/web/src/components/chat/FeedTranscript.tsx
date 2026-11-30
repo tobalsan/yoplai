@@ -285,7 +285,9 @@ function threadIcon(item: Extract<FeedEvent, { kind: "thread-closed" }>) {
   return item.surface === "slack" ? "fa-brands fa-slack" : "fa-regular fa-comments";
 }
 
-function FeedEventRow(props: { agentId: string; item: FeedEvent; onReopenThread?: (id: string) => void; busy?: boolean }) {
+function FeedEventRow(props: {
+  agentId: string; item: FeedEvent; onReopenThread?: (id: string) => void; reopenable?: (id: string) => boolean; busy?: boolean;
+}) {
   const thread = () => props.item.kind === "thread-closed" ? props.item : undefined;
   const run = () => props.item.kind === "background" ? props.item : undefined;
   const outcome = () => props.item.text.trim();
@@ -298,7 +300,8 @@ function FeedEventRow(props: { agentId: string; item: FeedEvent; onReopenThread?
         <b>{item().title}</b> closed{outcome() ? ": " + outcome() : ""}
       </span>
       <FeedTime timestamp={item().timestamp} />
-      <Show when={item().threadId && props.onReopenThread}>
+      {/* Only threads the live thread list still holds as closed can be reopened; cached rows may be stale. */}
+      <Show when={item().threadId && props.onReopenThread && props.reopenable?.(item().threadId!)}>
         <button type="button" class="feed-event-link" disabled={props.busy}
           onClick={() => props.onReopenThread?.(item().threadId!)}>Reopen</button>
       </Show>
@@ -351,6 +354,7 @@ export function FeedTranscript(props: TranscriptProps & {
   showUserActions?: boolean;
   onStartThread?: (messageId: string) => void;
   onReopenThread?: (threadId: string) => void;
+  reopenable?: (threadId: string) => boolean;
   threadActionBusy?: boolean;
 }) {
   const live = createMemo(() => props.feed.detached() ? null : props.feed.live());
@@ -520,7 +524,7 @@ export function FeedTranscript(props: TranscriptProps & {
         <Show when={seam()}>{(marker) => <MemoryRefreshed seam={marker()} />}</Show>
         <Show when={event()}>
           {(current) => <FeedEventRow agentId={props.agentId} item={current()}
-            onReopenThread={props.onReopenThread} busy={props.threadActionBusy} />}
+            onReopenThread={props.onReopenThread} reopenable={props.reopenable} busy={props.threadActionBusy} />}
         </Show>
         <Show when={failure()}>
           {(notice) => <div class="message assistant system-message no-anim" role="status"
