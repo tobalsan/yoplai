@@ -173,11 +173,15 @@ export function DurableAgentList(props: {
     event.preventDefault();
     const lookup = new AbortController();
     focusLookup = lookup;
+    const deadline = Date.now() + 2_000;
     const thread = await fetchAgentFocus(id, lookup.signal).catch(() => null);
     if (lookup.signal.aborted) return;
     focusLookup = undefined;
     const query = thread ? "?" + new URLSearchParams({ thread }) : "";
-    const state = !thread && linkedName ? { linkedMain: { id, name: linkedName } } : undefined;
+    // Give Main a brief detail attempt even if focus used the whole deadline.
+    const state = !thread && linkedName
+      ? { linkedMain: { id, name: linkedName, deadline: Math.max(deadline, Date.now() + 100) } }
+      : undefined;
     navigate(`/chat/${encodeURIComponent(id)}${query}`, { state });
   }
 

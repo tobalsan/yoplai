@@ -1,21 +1,9 @@
 import { capabilities } from "../lib/capabilities";
-import { API_BASE, apiFetch } from "./core";
+import { API_BASE, apiFetch, waitForSave } from "./core";
 
 const focusUrl = API_BASE + "/me/agent-focus";
 const viewer = () => capabilities.multiUser ? capabilities.user?.id : "local";
 const writes = new Map<string, Promise<void>>();
-
-function waitForSave(saved: Promise<void>, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted();
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    void saved.then(() => {
-      signal.removeEventListener("abort", abort);
-      resolve();
-    });
-  });
-}
 
 export async function fetchAgentFocus(agentId: string, cancel: AbortSignal): Promise<string | null> {
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(2_000)]);

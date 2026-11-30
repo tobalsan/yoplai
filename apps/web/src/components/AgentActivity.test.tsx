@@ -415,23 +415,32 @@ it.each([
   expect(fetch).toHaveBeenCalledWith(focusUrl, expect.any(Object));
 });
 
-it.each(["offline", "stalled"])("opens linked Main while the peer is %s and loads chat after retry", async (peer) => {
+it.each(["offline", "stalled", "waiting on a mode save"])("opens linked Main while %s and loads chat after retry", async (scenario) => {
   const { ChatView } = await import("./ChatView");
+  const { saveDurableMode } = await import("../api/durable-mode");
   const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-    if (ms !== 2_000) return nativeTimeout(ms);
+    if (ms > 2_000) return nativeTimeout(ms);
     const controller = new AbortController();
     setTimeout(() => controller.abort(), ms);
     return controller.signal;
   });
-  let online = false;
+  let recover!: (response: Response) => void;
+  const recovered = new Promise<Response>((resolve) => { recover = resolve; });
+  let finishSave!: (response: Response) => void;
+  const saving = new Promise<Response>((resolve) => { finishSave = resolve; });
+  let retrying = false;
   const originalFetch = globalThis.fetch;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url === "/api/me/agent-focus?agentId=linked%40studio") return Response.json({ thread: null });
+    if (url === "/api/me/agent-focus?agentId=linked%40studio") {
+      if (scenario === "stalled") await new Promise((resolve) => setTimeout(resolve, 1_500));
+      return Response.json({ thread: null });
+    }
+    if (url === "/api/me/durable-mode" && init?.method === "PUT") return saving;
     if (url === "/api/agents/linked%40studio") {
-      if (online) return Response.json({ id: "linked@studio", name: "Linked", gateway: "studio" });
-      if (peer === "offline") return Response.json({ error: "gateway_offline", gateway: "studio" }, { status: 502 });
+      if (retrying) return recovered;
+      if (scenario !== "stalled") return Response.json({ error: "gateway_offline", gateway: "studio" }, { status: 502 });
       return new Response(new ReadableStream({
         start(controller) {
           controller.enqueue(new TextEncoder().encode('{"id":'));
@@ -451,15 +460,27 @@ it.each(["offline", "stalled"])("opens linked Main while the peer is %s and load
   </Router>, view));
   await flush();
 
+  const modeSave = scenario === "waiting on a mode save" ? saveDurableMode(false).catch(() => undefined) : undefined;
   getByRole(view, "link", { name: /^Linked/ }).click();
+  if (scenario === "stalled") await vi.advanceTimersByTimeAsync(1_500);
   await flush();
   expect(window.location.pathname + window.location.search).toBe("/chat/linked%40studio");
   expect(queryByRole(view, "alert")).toBeNull();
-  expect(getByRole(view, "heading", { name: "Linked · Main" })).toBeTruthy();
+  if (scenario !== "offline") {
+    expect(queryByRole(view, "heading", { name: "Linked · Main" })).toBeNull();
+    expect(queryByRole(view, "button", { name: "Retry connection" })).toBeNull();
+    await vi.advanceTimersByTimeAsync(scenario === "stalled" ? 500 : 2_000);
+  }
 
-  await vi.advanceTimersByTimeAsync(2_000);
-  online = true;
+  expect(getByRole(view, "heading", { name: "Linked · Main" })).toBeTruthy();
+  finishSave(new Response(null, { status: 503 }));
+  await modeSave;
+  retrying = true;
   getByRole(view, "button", { name: "Retry connection" }).click();
+  await flush();
+  expect(queryByRole(view, "heading", { name: "Linked · Main" })).toBeNull();
+  expect(queryByRole(view, "button", { name: "Retry connection" })).toBeNull();
+  recover(Response.json({ id: "linked@studio", name: "Linked", gateway: "studio" }));
   await flush();
   expect(getByRole(view, "region", { name: "Chat transcript" })).toBeTruthy();
 });

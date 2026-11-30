@@ -143,14 +143,17 @@ export function ChatView() {
     get agentId() { return decodeRouteParam(routeParams.agentId); },
     get view() { return routeParams.view; },
   };
-  const location = useLocation<{ linkedMain?: { id: string; name: string } }>();
+  const location = useLocation<{ linkedMain?: { id: string; name: string; deadline: number } }>();
   const linkedMain = () => {
     const target = location.state?.linkedMain;
     return target?.id === params.agentId ? target : undefined;
   };
-  const [agent, { mutate: setAgent, refetch: refetchAgent }] = createResource(() => params.agentId, (id) => {
-    if (!linkedMain()) return fetchAgent(id);
-    const signal = AbortSignal.timeout(2_000);
+  const [agent, { mutate: setAgent, refetch: refetchAgent }] = createResource<Agent, string>(() => params.agentId, (id, { refetching }) => {
+    const target = linkedMain();
+    if (!target) return fetchAgent(id);
+    // Spend the rest of the sidebar click's budget on the first detail request.
+    const remaining = target.deadline - Date.now();
+    const signal = AbortSignal.timeout(!refetching && remaining > 0 ? Math.min(remaining, 2_000) : 2_000);
     return fetchAgent(id, signal).catch((error) => {
       if (signal.aborted) throw new AgentGatewayUnavailableError("Failed to fetch agent");
       throw error;
@@ -160,9 +163,7 @@ export function ChatView() {
   const [searchParams] = useSearchParams();
   const unavailable = createMemo(() => {
     const target = linkedMain();
-    if (!target) return;
-    if (agent.error instanceof AgentGatewayUnavailableError || agent.state === "pending" ||
-      (agent.state === "refreshing" && agent.latest?.id !== params.agentId)) return target;
+    if (target && agent.state === "errored" && agent.error instanceof AgentGatewayUnavailableError) return target;
   });
   const explicitSessionId = () =>
     typeof searchParams.session === "string" && searchParams.session.trim()
@@ -189,14 +190,14 @@ export function ChatView() {
     <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
       <Show when={legacy()} keyed fallback={
         <Show when={unavailable()} fallback={
-          <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} />
+          <Show when={!linkedMain() || agent()?.id === params.agentId}>
+            <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} />
+          </Show>
         }>
           {(target) => <section class="page-loading">
             <h1>{target().name} · Main</h1>
-            <p role="status">{agent.loading ? "Loading chat…" : "Connect to the gateway to load chat history."}</p>
-            <Show when={!agent.loading}>
-              <Button onClick={() => void refetchAgent()}>Retry connection</Button>
-            </Show>
+            <p role="status">Connect to the gateway to load chat history.</p>
+            <Button onClick={() => void refetchAgent()}>Retry connection</Button>
           </section>}
         </Show>
       }>
