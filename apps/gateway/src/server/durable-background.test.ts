@@ -538,16 +538,18 @@ it("admits team webhooks without a personal Durable preference and dedupes acros
 
 it("declines Durable team inputs for sandboxed agents and rejects inactive webhooks", async () => {
   let ctx!: ExtensionContext;
-  const gateway = await webhookGateway({
-    multiUser: true,
-    startChannels(context) { ctx = context; },
-    extraYaml: `sandbox: { enabled: true }
-webhooks:
+  const webhooks = `webhooks:
   dispatch:
     credentialMode: team
-    prompt: "Check the dispatch"`,
+    prompt: "Check the dispatch"`;
+  const gateway = await webhookGateway({
+    multiUser: true,
+    extraYaml: webhooks,
+    startChannels(context) { ctx = context; },
   });
   try {
+    // Set eligibility after startup so this test does not need a Docker image.
+    await gateway.configure("fixture", "sandbox: { enabled: true }\n" + webhooks);
     expect(await ctx.submitWebhookInput!({
       agentId: "pilot", team: true, name: "dispatch", text: "Inventory update", requestId: "sandbox-fixture",
     })).toEqual({ status: "not_durable" });
