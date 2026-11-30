@@ -246,9 +246,11 @@ it("deduplicates real Mattermost post events before and after restart and accept
     const headers = Object.fromEntries(
       Object.entries(req.headers).flatMap(([key, value]) => typeof value === "string" ? [[key, value]] : []),
     );
-    const response = await server.fetch("http://localhost" + req.url, {
-      method: req.method, headers, body: chunks.length ? Buffer.concat(chunks).toString() : undefined,
-    });
+    const data = Buffer.concat(chunks);
+    const body = headers["content-type"]?.startsWith("multipart/form-data")
+      ? await new Response(data, { headers }).formData()
+      : data.length ? data.toString() : undefined;
+    const response = await server.fetch("http://localhost" + req.url, { method: req.method, headers, body });
     res.writeHead(response.status, Object.fromEntries(response.headers));
     res.end(await response.text());
   }).listen(0, "127.0.0.1");
@@ -259,6 +261,7 @@ it("deduplicates real Mattermost post events before and after restart and accept
   const requestIds: string[] = [];
   const gateway = await startDurableTestGateway({
     legacyAnswer: "Legacy reply",
+    extraYaml: "codemode: true",
     extraConfig: { server: { baseUrl } },
     async startChannels(ctx) {
       const { createMattermostBot } = await import("@yoplai/extension-mattermost");
@@ -393,6 +396,53 @@ it("deduplicates real Mattermost post events before and after restart and accept
     expect(server.created()).toHaveLength(posted);
     await postThread("!stop");
     expect(server.created().at(-1)).toMatchObject({ root_id: post.id, message: "Stopped." });
+
+    const filename = await gateway.seedConversationFile("local", "watering.txt", "Water once per week.\n");
+    const schedule = await gateway.seedConversationFile("local", "rotation.txt", "Rotate every Tuesday.\n");
+    gateway.script(
+      { tool: "send_file", args: { path: filename } },
+      { tool: "codemode", args: { code: `await tools.send_file({ path: ${JSON.stringify(schedule)} });` } },
+      "The watering logs are attached.",
+    );
+    const sendFile = event(server.addPost({
+      channel_id: DM_CHANNEL, root_id: post.id, user_id: ALICE.id, message: "Send the watering log.",
+    }));
+    const firstRequest = server.requests.length;
+    await bot.handleEvent(sendFile);
+    await vi.waitFor(() => {
+      expect(server.uploads).toMatchObject([
+        { channel: DM_CHANNEL, filename: "watering.txt", data: Buffer.from("Water once per week.\n") },
+        { channel: DM_CHANNEL, filename: "rotation.txt", data: Buffer.from("Rotate every Tuesday.\n") },
+      ]);
+      expect(server.created().slice(-3)).toEqual([
+        { channel_id: DM_CHANNEL, root_id: post.id, message: "The watering logs are attached." },
+        { channel_id: DM_CHANNEL, root_id: post.id, message: "", file_ids: [server.uploads[0].id] },
+        { channel_id: DM_CHANNEL, root_id: post.id, message: "", file_ids: [server.uploads[1].id] },
+      ]);
+    });
+    expect(server.requests.slice(firstRequest).filter(({ method }) => method === "POST").map(({ path }) => path))
+      .toEqual(["/posts", "/files", "/posts", "/files", "/posts"]);
+    await gateway.restart();
+    await bot.handleEvent(sendFile);
+    expect(server.uploads.map(({ filename }) => filename)).toEqual(["watering.txt", "rotation.txt"]);
+    expect(server.created().filter(({ file_ids }) => file_ids?.length)).toHaveLength(2);
+
+    const rejected = await gateway.seedConversationFile("local", "calendar.txt", "Check on Monday.\n");
+    server.overrides.push({
+      match: (method, endpoint) => method === "POST" && endpoint === "/posts" && server.uploads.length === 3,
+      reply: { status: 503 },
+    });
+    gateway.script({ tool: "send_file", args: { path: rejected } }, "The calendar is attached.");
+    await postThread("Send the calendar.");
+    await vi.waitFor(() => expect(server.created().at(-1)).toMatchObject({
+      channel_id: DM_CHANNEL, root_id: post.id, message: expect.stringMatching(/^Could not upload calendar\.txt to Mattermost: /),
+    }));
+    expect(server.created().filter(({ file_ids }) => file_ids?.includes(server.uploads[2].id))).toHaveLength(1);
+    const threads = await (await gateway.request("local", "/api/agents/pilot/threads")).json();
+    const threadFeed: FeedWindow = await (await gateway.request("local", feed + "?thread=" + threads[0].id)).json();
+    expect(threadFeed.items).toContainEqual(expect.objectContaining({
+      role: "assistant", text: "The calendar is attached.", deliveries: [{ surface: "mattermost", state: "sent" }],
+    }));
   } finally {
     await gateway.close();
     http.close();
@@ -401,18 +451,43 @@ it("deduplicates real Mattermost post events before and after restart and accept
 
 it("deduplicates real Slack events across restarts and sends through the ingress bot", async () => {
   const posts: Array<{ channel: string | null; text: string | null; component: boolean; thread?: string }> = [];
+  const uploadRequests: Array<{ filename: string | null; textBeforeUpload?: string | null; data?: Buffer }> = [];
+  const uploads: unknown[] = [];
   let channelInfoUnavailable = false;
   let downloads = 0;
   let componentAllowFrom = ["U-gardener"];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
-    const fields = new URLSearchParams(Buffer.concat(chunks).toString());
+    const data = Buffer.concat(chunks);
+    const upload = /^\/fixture-upload\/(\d+)$/.exec(req.url ?? "");
+    if (req.method === "POST" && upload) {
+      const form = await new Response(data, { headers: { "content-type": req.headers["content-type"] ?? "" } }).formData();
+      const body = form.get("body");
+      if (!(body instanceof File)) return res.writeHead(400).end();
+      uploadRequests[Number(upload[1])].data = Buffer.from(await body.arrayBuffer());
+      return res.end("OK");
+    }
+    const fields = new URLSearchParams(data.toString());
     if (req.url === "/fixture-download") {
       downloads++;
       return res.end("Sow the dahlia bulbs in May.");
     }
     res.setHeader("content-type", "application/json");
+    if (req.url === "/files.getUploadURLExternal") {
+      const index = uploadRequests.push({ filename: fields.get("filename"), textBeforeUpload: posts.at(-1)?.text }) - 1;
+      if (fields.get("filename") === "unavailable.txt") return res.writeHead(503).end("{}");
+      return res.end(JSON.stringify({
+        ok: true, file_id: String(index), upload_url: `http://${req.headers.host}/fixture-upload/${index}`,
+      }));
+    }
+    if (req.url === "/files.completeUploadExternal") {
+      const files: Array<{ id: string; title: string }> = JSON.parse(fields.get("files") ?? "[]");
+      for (const { id, title } of files) uploads.push({
+        ...uploadRequests[Number(id)], title, channel: fields.get("channel_id"), thread: fields.get("thread_ts"),
+      });
+      return res.end(JSON.stringify({ ok: true, files }));
+    }
     if (req.url === "/conversations.info") {
       if (channelInfoUnavailable) return res.writeHead(503).end("{}");
       const id = fields.get("channel");
@@ -566,6 +641,48 @@ it("deduplicates real Slack events across restarts and sends through the ingress
       message: { ts, text, thread_ts, channel: "D-orchard", user: "U-gardener", channel_type: "im" },
       body: { team_id: "T-garden" }, client: app.client,
     });
+    const senderFile = await gateway.seedConversationFile("local", "planter.txt", "Three planter boxes.\n");
+    gateway.script({ tool: "send_file", args: { path: senderFile } }, "The planter plans are attached.");
+    await dm("11.2", "Send the planter plans.", "11.0");
+    await vi.waitFor(() => expect(uploads).toEqual([{
+      filename: "planter.txt", title: "planter.txt", data: Buffer.from("Three planter boxes.\n"),
+      channel: "D-orchard", thread: "11.0", textBeforeUpload: "The planter plans are attached.",
+    }]));
+    const threads = await (await gateway.request("local", "/api/agents/pilot/threads")).json();
+    const threadFeed: FeedWindow = await (await gateway.request("local", feed + "?thread=" + threads[0].id)).json();
+    const answer = threadFeed.items.at(-1)!;
+    const detail = await gateway.request("local", feed + "/messages/" + answer.id + "?thread=" + threads[0].id);
+    expect(await detail.json()).toMatchObject({
+      toolCalls: [{ name: "send_file", result: { view: { file: { filename: "planter.txt" } } } }],
+    });
+
+    const unavailable = await gateway.seedConversationFile("local", "unavailable.txt", "Provider rejects this file.");
+    const oversized = await gateway.seedConversationFile("local", "oversized.txt", "");
+    await fs.truncate(oversized, 26_214_401);
+    gateway.script(
+      { tool: "send_file", args: { path: unavailable } },
+      { tool: "send_file", args: { path: oversized } },
+      "The diagnostic files are attached.",
+    );
+    await dm("11.3", "Send the diagnostic files.", "11.0");
+    await vi.waitFor(() => expect(posts.slice(-3)).toMatchObject([
+      { channel: "D-orchard", thread: "11.0", text: "The diagnostic files are attached." },
+      { channel: "D-orchard", thread: "11.0", text: expect.stringMatching(/^Could not upload unavailable\.txt to Slack: /) },
+      { channel: "D-orchard", thread: "11.0", text: "Could not upload oversized.txt to Slack: File exceeds the 25MB upload limit" },
+    ]));
+    expect(uploadRequests.map(({ filename }) => filename)).toEqual(["planter.txt", "unavailable.txt"]);
+    expect(uploads).toHaveLength(1);
+    const afterFailure: FeedWindow = await (await gateway.request("local", feed + "?thread=" + threads[0].id)).json();
+    expect(afterFailure.items.at(-1)).toMatchObject({
+      role: "assistant", text: "The diagnostic files are attached.", deliveries: [{ surface: "slack", state: "sent" }],
+    });
+    const oversizedDetail = await gateway.request("local", feed + "/messages/" + afterFailure.items.at(-1)!.id + "?thread=" + threads[0].id);
+    expect(await oversizedDetail.json()).toMatchObject({
+      toolCalls: [
+        { result: { view: { file: { filename: "unavailable.txt" } } } },
+        { result: { view: { file: { filename: "oversized.txt", size: 26_214_401 } } } },
+      ],
+    });
     const slash = async (name: "/new" | "/stop") => {
       const handler = app.command.mock.calls.find(([command]) => command === name)?.[1];
       const respond = vi.fn();
@@ -574,7 +691,7 @@ it("deduplicates real Slack events across restarts and sends through the ingress
     };
     const calls = gateway.callCount();
     const continuous = "This conversation is continuous, so there is nothing to reset or compact.";
-    await dm("11.2", "!NeW", "11.0");
+    await dm("11.4", "!NeW", "11.0");
     expect(app.client.chat.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ thread_ts: "11.0", text: continuous }));
     expect(await slash("/new")).toHaveBeenCalledWith(expect.objectContaining({ text: continuous }));
     expect(await slash("/stop")).toHaveBeenCalledWith(expect.objectContaining({ text: "Nothing is running." }));

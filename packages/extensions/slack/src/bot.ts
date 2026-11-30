@@ -105,6 +105,7 @@ export type SlackBot = {
   participants: ChannelParticipants;
   readChannelHistory: ChannelHistoryReader;
   postDmReply: (channel: string, text: string, thread?: string) => Promise<string | undefined>;
+  uploadDmFile: (channel: string, file: { data: Uint8Array; filename: string; title: string }, thread?: string) => Promise<void>;
 };
 
 type SlackMessageTarget = {
@@ -1630,6 +1631,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
   let botId: string | undefined;
   let stopped = false;
   let replyClient: WebClient | undefined;
+  let uploadClient: WebClient | undefined;
   const clientForDm = () => replyClient ??= new WebClient(w.token, {
     slackApiUrl: app.client.slackApiUrl,
     timeout: 10_000,
@@ -1995,6 +1997,18 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
         channel, text, ...(thread && { thread_ts: thread }), mrkdwn: true, unfurl_links: false, unfurl_media: false,
       });
       return result.ts;
+    },
+    async uploadDmFile(channel, { data, filename, title }, thread) {
+      uploadClient ??= new WebClient(w.token, {
+        slackApiUrl: app.client.slackApiUrl,
+        timeout: 60_000,
+        retryConfig: { retries: 0 },
+        rejectRateLimitedCalls: true,
+      });
+      await uploadClient.files.uploadV2({
+        ...(thread ? { channel_id: channel, thread_ts: thread } : { channel_id: channel }),
+        file: Buffer.isBuffer(data) ? data : Buffer.from(data), filename, title,
+      });
     },
     start: async (signal) => {
       stopped = false;

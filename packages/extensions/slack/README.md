@@ -335,6 +335,7 @@ The bot token needs scopes matching the features you use:
 | Feature | Scopes |
 | --- | --- |
 | `slack.create_thread`, `slack.send_message` | `chat:write` (and `chat:write.public` to post to channels the bot has not joined) |
+| File delivery from `send_file` | `files:write` |
 | `slack.add_reaction`, built-in thinking reaction | `reactions:write` |
 | `slack.list_channels` | `channels:read` (public), `groups:read` (private) |
 | `slack.join_channel` | `channels:join` |
@@ -348,7 +349,7 @@ The bot token needs scopes matching the features you use:
 
 `conversations.list` only returns private channels the bot is a member of.
 Missing scopes surface as a `missing_scope` error in the tool result.
-After adding Canvas, Lists, `channels:join`, or leave scopes, reinstall the Slack app so the bot token receives them.
+After adding Canvas, Lists, file delivery, `channels:join`, or leave scopes, reinstall the Slack app so the bot token receives them.
 
 History and thread retrieval also require the bot to be a member of private channels and
 DMs; scopes alone do not grant access. Both tools accept

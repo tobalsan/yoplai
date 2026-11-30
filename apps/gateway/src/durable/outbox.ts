@@ -1,6 +1,7 @@
+import { addAbortListener } from "node:events";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineDoc, type Conversation, type ConversationId, type EntryId, type Harness, type Submission, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
-import { channelWorkspace, type DeliverySink, type FeedDelivery, type TurnPlan } from "@yoplai/shared";
+import { channelWorkspace, type AgentConfig, type DeliveryFile, type DeliverySink, type FeedDelivery, type TurnPlan } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { logWarn } from "../logging.js";
@@ -62,6 +63,7 @@ export class DeliveryQueue {
     private readonly agentId: string,
     private readonly settledAnswer: (conversation: Conversation, submission: Submission) => Promise<EntryId | "waiting" | undefined>,
     private readonly publicAnswer: (conversation: Conversation, id: EntryId) => Promise<{ text: string; plan?: TurnPlan } | undefined>,
+    private readonly publicFiles: (conversation: Conversation, id: EntryId) => Promise<readonly DeliveryFile[]>,
     private readonly changed: (conversationId: ConversationId) => void,
     private readonly fixture?: DeliveryFixture,
     private readonly rooms?: RoomStore,
@@ -171,7 +173,7 @@ export class DeliveryQueue {
         : owner && await mayUseChannel(this.agentId, owner, actor, route, channels, true).catch(() => false));
     const agent = getAgent(this.agentId);
     const sink = channels.getDeliverySink(route.sink);
-    if (!answer?.text || !allowed || !agent || !sink) {
+    if (!conversation || !answer?.text || !allowed || !agent || !sink) {
       await this.transition(key, "pending", "dropped");
       return;
     }
@@ -196,7 +198,40 @@ export class DeliveryQueue {
       if (signal.aborted) return;
     }
     const receipt = typeof result?.receipt === "string" && result.receipt.trim() ? result.receipt : undefined;
-    await this.transition(key, "sending", receipt ? "sent" : "uncertain", receipt);
+    const sent = await this.transition(key, "sending", receipt ? "sent" : "uncertain", receipt);
+    if (sent && receipt && (ingress.surface === "slack" || ingress.surface === "mattermost")) {
+      await this.sendFiles(conversation, effect, agent, sink, signal);
+    }
+  }
+
+  private async sendFiles(
+    conversation: Conversation,
+    { route: { destination, ingress }, answerId }: Effect,
+    agent: AgentConfig,
+    sink: DeliverySink,
+    shutdown: AbortSignal,
+  ) {
+    if (shutdown.aborted) return;
+    const deadline = new AbortController();
+    const signal = AbortSignal.any([shutdown, deadline.signal]);
+    const timer = setTimeout(() => deadline.abort(new Error("File delivery timed out after 60 seconds")), 60_000).unref();
+    let abortListener: Disposable | undefined;
+    try {
+      const aborted = new Promise<never>((_resolve, reject) => {
+        abortListener = addAbortListener(signal, () => reject(signal.reason));
+      });
+      const deliver = async () => {
+        const files = await this.publicFiles(conversation, answerId);
+        signal.throwIfAborted();
+        if (files.length) await sink({ agent, destination, text: "", durable: { ingress, files }, signal });
+      };
+      await Promise.race([deliver(), aborted]);
+    } catch (error) {
+      logWarn("Durable channel file delivery failed", { agentId: this.agentId, answerId, surface: ingress.surface, error: String(error) });
+    } finally {
+      abortListener?.[Symbol.dispose]();
+      clearTimeout(timer);
+    }
   }
 
   private async sharedDestinationCurrent({ shared, actor, conversationId, route: { ingress } }: Effect) {

@@ -36,6 +36,7 @@ type Reply = {
 /** An in-memory Mattermost: posts, users, channels, and every request made. */
 export class FakeMattermost {
   readonly requests: RecordedRequest[] = [];
+  readonly uploads: Array<{ id: string; channel: string | null; filename: string; data: Buffer }> = [];
   readonly posts = new Map<string, MattermostPost>();
   readonly users = new Map<string, { id: string; username: string }>([
     [BOT.id, BOT],
@@ -153,7 +154,7 @@ export class FakeMattermost {
     return this.route(method, path, body);
   };
 
-  private route(method: string, path: string, body: unknown): Response {
+  private async route(method: string, path: string, body: unknown): Promise<Response> {
     let m: RegExpMatchArray | null;
     if (method === "GET" && path === "/users/me") return json(BOT);
     if (method === "GET" && (m = path.match(/^\/users\/username\/([^/]+)$/))) {
@@ -229,10 +230,13 @@ export class FakeMattermost {
     )
       return json({ status: "OK" });
     if (method === "POST" && path === "/files") {
-      return json(
-        { file_infos: [{ id: this.newId("file"), name: "out.txt" }] },
-        201
-      );
+      if (!(body instanceof FormData)) return json({ message: "Missing file form" }, 400);
+      const file = body.get("files");
+      if (!(file instanceof File)) return json({ message: "Missing file" }, 400);
+      const channel = body.get("channel_id");
+      const id = this.newId("file");
+      this.uploads.push({ id, channel: typeof channel === "string" ? channel : null, filename: file.name, data: Buffer.from(await file.arrayBuffer()) });
+      return json({ file_infos: [{ id, name: file.name }] }, 201);
     }
     if (method === "GET" && /^\/files\/[^/]+$/.test(path)) {
       return new Response(new Uint8Array([104, 105]), { status: 200 });

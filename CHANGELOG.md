@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Deliver files sent by Durable agents to the same Slack or Mattermost thread as the reply (ALG-864).
+
 - Mark open loops done from the Durable Memory panel with inline confirmation and counts for Open loops, Decisions, and Summaries (ALG-863).
 
 - Route per-agent Discord bots into Durable Main, shared conversations, and rooms, with text stop commands, history on mention, and restart-safe replies (ALG-813).
