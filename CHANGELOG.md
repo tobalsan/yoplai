@@ -139,6 +139,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Show device-tool approval prompts in linked Durable threads and use each thread’s device settings (ALG-865).
 
 - Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox (ALG-838).
+- The desktop app no longer stays on "Loading…" after startup when Durable mode opens the last focused chat.
+
 - The task plan card stops spinning when the turn ends. A step the agent left in progress shows as "Not finished"; it keeps spinning if the feed connection drops mid-run.
 
 - Opening or switching to a chat lands on the latest message even when file previews, images or MCP app views finish sizing after the first scroll. Switching chats no longer sometimes lands at the top or mid-history.
