@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type {
   AgentConfig,
+  BackgroundInputScope,
   ExtensionContext,
   WebhookConfig,
 } from "@yoplai/shared";
@@ -185,7 +186,7 @@ async function runWebhookAgent(params: {
   langfuseTracing: boolean;
   timestamp: string;
   ownerUserId?: string;
-  durableOwner?: string;
+  durableScope: BackgroundInputScope;
 }): Promise<void> {
   let sessionKey = `webhook:${params.agent.id}:${params.webhookName}:${params.requestId}`;
   const sessionOwner: [string?] = params.ownerUserId ? [params.ownerUserId] : [];
@@ -278,8 +279,7 @@ async function runWebhookAgent(params: {
         );
       }
     }
-    const owner = params.durableOwner;
-    if (owner && params.ctx.submitWebhookInput) {
+    if (params.ctx.submitWebhookInput) {
       try {
         const { origin, pathname } = new URL(params.originUrl);
         const headers = Object.fromEntries(Object.entries(params.headers).filter(([name]) => !PRIVATE_HEADER.test(name)));
@@ -292,7 +292,7 @@ async function runWebhookAgent(params: {
         });
         if (context !== undefined && !prompt.includes("$WEBHOOK_GATE_CONTEXT")) text += `\n\nGate context:\n${context}`;
         const result = await params.ctx.submitWebhookInput({
-          agentId: params.agent.id, owner, name: params.webhookName,
+          agentId: params.agent.id, ...params.durableScope, name: params.webhookName,
           requestId: params.requestId, deliveryId: params.deliveryId, text,
         });
         if (result.status === "admitted") {
@@ -472,7 +472,9 @@ export function registerWebhookRoutes(app: Hono): void {
 
     const deliveryId = ["x-github-delivery", "webhook-id", "idempotency-key"].map((name) => headers[name]).find(Boolean);
     const ownerUserId = webhookConfig.credentialMode === "owner" ? webhookConfig.ownerUserId : undefined;
-    const durableOwner = current.ctx.getConfig().extensions?.multiUser?.enabled ? ownerUserId : "local";
+    const durableScope: BackgroundInputScope = current.ctx.getConfig().extensions?.multiUser?.enabled
+      ? ownerUserId ? { owner: ownerUserId } : { team: true }
+      : { owner: "local" };
     const originUrl = c.req.url;
     const timestamp = new Date().toISOString();
 
@@ -489,7 +491,7 @@ export function registerWebhookRoutes(app: Hono): void {
       langfuseTracing: webhookConfig.langfuseTracing,
       timestamp,
       ownerUserId,
-      durableOwner,
+      durableScope,
     });
 
     return c.json({ ok: true, requestId });

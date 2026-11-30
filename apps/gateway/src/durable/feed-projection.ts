@@ -32,7 +32,7 @@ type PublicBlock = Exclude<ContentBlock, ToolCallBlock> | PublicToolCall;
 type ToolResult = { message: PublicResult; nested: Array<{ call: PublicToolCall; message: PublicResult }> };
 type PublicAssistant = Omit<Extract<FullHistoryMessage, { role: "assistant" }>, "content"> & { content: PublicBlock[] };
 export type PublicRecord =
-  | { kind: "user"; id: string; sender: string; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> }
+  | { kind: "user"; id: string; sender: string; run?: string; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> }
   | { kind: "failure"; id: string; message: PublicAssistant & { meta: { failure: NonNullable<ModelMeta["failure"]>; stopReason: "error" } } }
   | { kind: "assistant"; id: string; entryId: EntryId; message: PublicAssistant }
   | { kind: "seam"; item: Extract<FeedItem, { role: "seam" }> }
@@ -224,7 +224,8 @@ export function projectRecords(
         ? "Attachments: " + data.attachments.map(({ filename }) => filename).join(", ")
         : "";
       const text = [data.text, files].filter(Boolean).join("\n\n");
-      records.push({ kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web", message: {
+      records.push({ kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web",
+        ...(ChildDigestEntry.is(entry) && { run: entry.data.key }), message: {
         role: "user", timestamp: data.timestamp, content: [{ type: "text", text }],
       } });
     } else if (RoomInput.is(entry)) {
@@ -317,7 +318,7 @@ export function publicText(content: readonly ContentBlock[]) {
   return content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 }
 
-export function feedItems(records: readonly PublicRecord[], deliveries?: ReadonlyMap<EntryId, FeedDelivery[]>): FeedItem[] {
+export function feedItems(records: readonly PublicRecord[], deliveries?: ReadonlyMap<EntryId, FeedDelivery[]>, includeRuns = false): FeedItem[] {
   const items: FeedItem[] = [];
   let answer: Extract<FeedItem, { role: "assistant" }> | undefined;
   let plan: TurnPlan | undefined;
@@ -352,7 +353,8 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
     answer = undefined;
     plan = undefined;
     const base = { id, timestamp: message.timestamp, text: publicText(message.content) };
-    items.push(record.kind === "user" ? { ...base, role: "user", sender: record.sender, surface: record.surface }
+    items.push(record.kind === "user" ? { ...base, role: "user", sender: record.sender, surface: record.surface,
+      ...(includeRuns && record.run !== undefined && { run: record.run }) }
       : { ...base, role: "failure", kind: record.message.meta.failure.kind });
   }
   return items;

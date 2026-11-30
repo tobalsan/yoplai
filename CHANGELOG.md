@@ -13,6 +13,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway (ALG-859).
 
+- Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
+
 - Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
 
 - Durable Memory learns from finished webhooks and jobs and from closed threads. Agents can resolve or drop topics, and the keeper keeps open loops ahead of decisions and digests.

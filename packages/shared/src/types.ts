@@ -1610,9 +1610,10 @@ export type ChannelMessageInput = Omit<DmChannelInput, "owner"> & {
 
 export type ChannelInput = DmChannelInput | ChannelMessageInput;
 
-export type WebhookInput = {
+export type BackgroundInputScope = { owner: string; team?: never } | { team: true; owner?: never };
+
+export type WebhookInput = BackgroundInputScope & {
   agentId: string;
-  owner: string;
   name: string;
   requestId: string;
   deliveryId?: string;
@@ -1632,9 +1633,8 @@ export type SubagentReportResult =
   | { status: "admitted"; duplicate: boolean }
   | { status: "not_durable" };
 
-export type JobTickInput = {
+export type JobTickInput = BackgroundInputScope & {
   agentId: string;
-  owner: string;
   jobId: string;
   jobName: string;
   tickTime: number;
@@ -2848,7 +2848,7 @@ export type TurnPlan = {
 };
 
 export type FeedItem = FeedMessage & (
-  | { role: "user"; sender: string; surface?: "web" | ChannelSurface | "job" | "webhook" }
+  | { role: "user"; sender: string; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string }
   | { role: "assistant"; toolCallCount: number; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan }
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }

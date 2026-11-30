@@ -35,13 +35,13 @@ export function createDurableTools(
   onInterrupted: () => void,
   sessionHistory: (id: ConversationId, args: unknown) => Promise<unknown>,
   rooms?: RoomStore,
-  sharedMembership?: (id: ConversationId) => boolean | undefined,
+  teamMembership?: (id: ConversationId) => boolean | undefined,
 ) {
   async function authority(id: ConversationId) {
     const owner = ownerOf(id);
     const agent = getAgent(agentId);
     const room = roomMembership(id);
-    const team = room ?? sharedMembership?.(id);
+    const team = room ?? teamMembership?.(id);
     if (!agent || (team === undefined
       ? owner === undefined || !await durableModeFor(owner === "local" ? undefined : owner, agent)
       : !team || !durableAgentEligible(agent))) {
@@ -49,9 +49,13 @@ export function createDurableTools(
     }
     const config = loadConfig();
     const sessionId = sessionRef(id);
-    const principal = team
-      ? { ...mainIdentity("local", config), sessionId, team: true as const }
-      : { ...mainPrincipal(agentId, owner!, config, isBackground(id)), sessionId, team: false as const };
+    const background = isBackground(id);
+    const principal = team && !background
+      ? { ...mainIdentity("local", config), sessionId, restricted: true as const }
+      : {
+        ...(team ? mainPrincipal(agentId, "local", config, true, sessionId) : mainPrincipal(agentId, owner!, config, background)),
+        sessionId, restricted: false as const,
+      };
     if (principal.background) {
       await requireActorExecution(agentId, config, principal.userId, principal).catch(() => { throw new DurableAccessDenied(); });
     }
@@ -91,7 +95,7 @@ export function createDurableTools(
           if (legacyHistoryEnabled) descriptor.description += " Older chats from before Durable are in legacy_history.";
           return descriptor;
         }),
-      ...(principal.team ? [] : durableCoreTools(config, legacyHistoryEnabled))
+      ...(principal.restricted ? [] : durableCoreTools(config, legacyHistoryEnabled))
         .map((tool) => ({ ...tool, kind: "core" as const, extensionId: "core", core: true })),
     ];
     return all.map(({ name, description, parameters, outputSchema, extensionId, kind, core, namespace, extensionDescription }) => claimToolDescriptor(
@@ -106,7 +110,7 @@ export function createDurableTools(
   async function extensions(id: ConversationId) {
     const { agent, principal } = await authority(id);
     const descriptors = await describe(id);
-    const catalog = createToolDeferralCatalog(descriptors.filter(({ kind }) => kind !== "room"), agent.toolDeferral, { codemode: !principal.team && agent.codemode });
+    const catalog = createToolDeferralCatalog(descriptors.filter(({ kind }) => kind !== "room"), agent.toolDeferral, { codemode: !principal.restricted && agent.codemode });
     const groups = new Map<string, { namespace: ToolNamespace; tools: Registered[] }>();
     for (const tool of descriptors) {
       const meta = catalog.tools.get(tool.name);
@@ -136,7 +140,7 @@ export function createDurableTools(
               roomMembership(api.conversationId) === true && !context.abortSignal?.aborted);
           }
           if (kind === "core") {
-            if (principal.team || (canonicalName === "legacy_history" && !legacyHistoryEnabled)) {
+            if (principal.restricted || (canonicalName === "legacy_history" && !legacyHistoryEnabled)) {
               return { isError: true, error: "Tool is no longer available." };
             }
             return executeDurableCoreTool(canonicalName, args, config, principal, agent.id, api.callId, context.abortSignal);
@@ -178,7 +182,7 @@ export function createDurableTools(
         if (roomMembership(api.conversationId) === false) return { block: "Room agent membership changed." };
         const { agent, config, principal } = await authority(api.conversationId);
         await requireActorExecution(agent.id, config, principal.userId, principal);
-        if ((call.name === "codemode" && (principal.team || !agent.codemode)) || (call.name === "tool_search" && agent.toolDeferral?.enabled === false)) {
+        if ((call.name === "codemode" && (principal.restricted || !agent.codemode)) || (call.name === "tool_search" && agent.toolDeferral?.enabled === false)) {
           return { block: "Tool is no longer available." };
         }
         const descriptor = (await selectedDescriptors(api, context)).find(({ name }) => name === call.name);

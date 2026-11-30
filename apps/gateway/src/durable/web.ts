@@ -74,7 +74,7 @@ export class DurableWeb {
       return (await this.host(agent)).stopChannel(input, eligible);
     });
     channels.connectWebhookInput(async (input) => {
-      const agent = await this.backgroundAgent(input.agentId, input.owner);
+      const agent = await this.backgroundAgent(input.agentId, input.owner, input.team);
       return agent ? (await this.host(agent)).submitWebhook(input) : { status: "not_durable" };
     });
     channels.connectSubagentReport(async (input) => {
@@ -82,7 +82,7 @@ export class DurableWeb {
       return agent ? (await this.host(agent)).submitSubagentReport(input) : { status: "not_durable" };
     });
     channels.connectJobTick(async (input) => {
-      const agent = await this.backgroundAgent(input.agentId, input.owner);
+      const agent = await this.backgroundAgent(input.agentId, input.owner, input.team);
       return agent ? (await this.host(agent)).runJobTick(input) : { status: "not_durable" };
     });
   }
@@ -212,12 +212,13 @@ export class DurableWeb {
     return (await this.host(agent)).stopRoom(roomId, eligible, runId);
   }
 
-  private async backgroundAgent(agentId: string, owner: string) {
+  private async backgroundAgent(agentId: string, owner?: string, team?: true) {
     if (this.closing) throw new Error("Gateway is shutting down.");
     const config = loadConfig();
     const multiUser = config.extensions?.multiUser?.enabled;
-    if (!owner || (!multiUser && owner !== "local")) return;
     const agent = getAgent(agentId);
+    if (team) return multiUser && owner === undefined && durableAgentEligible(agent) ? agent : undefined;
+    if (!owner || (!multiUser && owner !== "local")) return;
     if (!agent || !await durableModeFor(owner === "local" ? undefined : owner, agent)) return;
     try {
       await requireActorExecution(agentId, config, owner);
@@ -250,7 +251,7 @@ export class DurableWeb {
     return () => { this.activityListeners.delete(listener); };
   }
 
-  private async existingHost(agent: AgentConfig) {
+  async existingHost(agent: AgentConfig) {
     if (this.suspendedAgents.has(agent.id)) return;
     const opened = this.hosts.get(agent.id);
     if (opened) return opened;

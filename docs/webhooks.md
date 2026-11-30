@@ -103,8 +103,16 @@ independently. See the
 [GitHub docs](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks#use-the-x-github-delivery-header),
 [Standard Webhooks spec](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md#webhook-headers-sending-metadata-to-consumers),
 and [Probo docs](https://www.probo.com/docs/developers/api/webhooks/delivery-and-recovery#http-headers).
-Single-user gateways use the local owner. Multi-user team routes use the
-existing webhook session path. Owner-mode routes with no owner return 409.
+Single-user gateways use the local owner. On multi-user gateways, eligible
+team routes have a Durable parent named `hook:<route name>`. Each delivery runs
+in a child seeded from the parent's earlier digests and shared memory. The
+child uses team credentials, workspace tools, Code Mode when enabled, and core
+tools. Device, memory, and turn-plan tools are unavailable. The parent
+receives one digest per settled delivery. Gateway admins can read the parent
+and child transcripts through the [team runs API](api.md#team-runs).
+
+Team routes on agents that are ineligible for Durable use the existing
+webhook session path. Owner-mode routes with no owner return 409.
 
 ## Prompts
 

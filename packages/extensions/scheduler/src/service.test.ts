@@ -88,14 +88,48 @@ describe("SchedulerService run ledger", () => {
     }));
   });
 
+  it("submits unpinned team ticks in multi-user mode and keeps pinned jobs on the legacy path", async () => {
+    const { config, runAgent } = await setup(false);
+    config.extensions = {
+      ...config.extensions,
+      multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "test-session-secret" },
+    };
+    const ctx = context(config, runAgent);
+    const submit = vi.fn<NonNullable<ExtensionContext["runJobTick"]>>().mockResolvedValue({
+      status: "done", result: { payloads: [{ text: "Counted" }], meta: { durationMs: 0, sessionId: "durable-tick" } },
+    });
+    ctx.runJobTick = submit;
+    setSchedulerContext(ctx);
+    const job = await add();
+    const pinned = await add(jobPayload({ message: "Pinned run", sessionId: "existing-session" }));
+
+    expect((await scheduler.runNow("alpha", job.id)).status).toBe("ok");
+    expect((await scheduler.runNow("alpha", pinned.id)).status).toBe("ok");
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      team: true, jobId: job.id, jobName: "Digest", agentId: "alpha", prompt: "Digest", tickTime: expect.any(Number),
+    }));
+    expect(submit.mock.calls[0]?.[0].owner).toBeUndefined();
+    expect(runAgent).toHaveBeenCalledOnce();
+    expect(runAgent).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "existing-session" }));
+
+    ctx.isAgentActive = () => false;
+    expect(await scheduler.runNow("alpha", job.id)).toMatchObject({ status: "skipped", error: "Agent not active" });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(runAgent).toHaveBeenCalledOnce();
+  });
+
   it("passes requiresDevice from the job to the agent run, and omits it for a job with no flag", async () => {
     const { config, runAgent } = await setup(false);
-    withDevice(config, runAgent, { online: true });
+    const ctx = withDevice(config, runAgent, { online: true });
+    const submit = vi.fn<NonNullable<ExtensionContext["runJobTick"]>>().mockResolvedValue({ status: "not_durable" });
+    ctx.runJobTick = submit;
     const withFlag = await scheduler.add("alpha", {
       name: "Notes", schedule: { cron: "0 8 * * *", tz: "UTC" }, payload: jobPayload({ message: "Read" }), requiresDevice: true,
     });
     await scheduler.runNow("alpha", withFlag.id);
     expect(runAgent).toHaveBeenLastCalledWith(expect.objectContaining({ source: "scheduler", requiresDevice: true }));
+    expect(submit).not.toHaveBeenCalled();
     const plain = await add();
     await scheduler.runNow("alpha", plain.id);
     expect(runAgent.mock.calls.at(-1)?.[0].requiresDevice).toBeUndefined();
@@ -105,6 +139,7 @@ describe("SchedulerService run ledger", () => {
     const ctx = context(config, runAgent);
     ctx.isDeviceOnline = () => state.online;
     setSchedulerContext(ctx);
+    return ctx;
   }
 
   function jobState(jobs: Awaited<ReturnType<SchedulerService["list"]>>) {

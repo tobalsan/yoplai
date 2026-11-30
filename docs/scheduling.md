@@ -24,11 +24,18 @@ It uses the agent's configured model with background authority. Main gets one
 `<job name> · job` digest after settlement, including failed or stopped ticks.
 A retry for the same tick and gateway restart recovery reuse that digest.
 
+On multi-user gateways, eligible team jobs have one Durable parent named
+`teamjob:<job id>`. Each tick uses team credentials and starts with the
+parent's earlier digests and shared memory. It has workspace tools, Code Mode
+when enabled, and core tools. Device, memory, and turn-plan tools are
+unavailable. The parent gets one digest per settled tick. Gateway admins can
+read the digests and child transcripts through the [team runs API](api.md#team-runs).
+
 The scheduler still sends responses to configured delivery targets. The shared
-cron output omits the response and records run status and metadata, and the ledger links to the tick
-key. Device-required jobs, pinned sessions, ownerless team jobs on multi-user
-gateways, and jobs whose owner has Durable mode off use the existing path.
-Script-only runs and gates that skip the agent produce their usual output.
+cron output omits the response and records run status and metadata, and the
+ledger links to the tick key. Device-required jobs, pinned sessions, jobs on
+ineligible agents, and jobs whose owner has Durable mode off use the existing
+path. Script-only runs and gates that skip the agent produce their usual output.
 
 ## CLI
 

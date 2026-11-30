@@ -291,12 +291,12 @@ export class DurableFeed {
   async window(
     conversation: Conversation,
     limit: number,
-    { selector, observation, includePlan = true }: {
-      selector?: FeedSelector; observation?: FeedObservation; includePlan?: boolean;
+    { selector, observation, includePlan = true, includeRuns = false }: {
+      selector?: FeedSelector; observation?: FeedObservation; includePlan?: boolean; includeRuns?: boolean;
     } = {},
   ): Promise<FeedWindow | undefined> {
     const observed = observation ?? await this.observe(conversation);
-    const page = await this.itemPage(conversation, limit, { selector, observed, includePlan, includeDeliveries: true });
+    const page = await this.itemPage(conversation, limit, { selector, observed, includePlan, includeDeliveries: true, includeRuns });
     if (!page) return;
     const { projection, ...window } = page;
     return { ...window, live: await this.live(conversation, observed, selector ? undefined : projection, includePlan) };
@@ -305,8 +305,8 @@ export class DurableFeed {
   private async itemPage(
     conversation: Conversation,
     limit: number,
-    { selector, observed, includePlan, includeDeliveries }: {
-      selector?: FeedSelector; observed: FeedObservation; includePlan: boolean; includeDeliveries: boolean;
+    { selector, observed, includePlan, includeDeliveries, includeRuns }: {
+      selector?: FeedSelector; observed: FeedObservation; includePlan: boolean; includeDeliveries: boolean; includeRuns?: boolean;
     },
   ) {
     const id = selector && entryId(selector.id);
@@ -314,7 +314,7 @@ export class DurableFeed {
     const projection = await this.read(conversation, { limit, id }, observed);
     // Forked threads inherit Main entries, but their feed has no turn checklist.
     const records = includePlan ? projection.records : projection.records.filter(({ kind }) => kind !== "plan");
-    const items = feedItems(records, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined);
+    const items = feedItems(records, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined, includeRuns);
     let start = Math.max(0, items.length - limit);
     let end = items.length;
     if (selector) {

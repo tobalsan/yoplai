@@ -251,7 +251,7 @@ it("keeps room tool scope fixed through both members' steers and refuses private
     expect(mainFolders).not.toContain(roomExecutions[0]?.folder);
 
     const request = gateway.callCount();
-    const blocked = ["legacy_history", "read", "write", "edit", "bash", "codemode"];
+    const blocked = ["legacy_history", "read", "write", "edit", "bash", "codemode", "send_file"];
     gateway.script([
       { tool: "codemode", args: { code: `await tools.${resourceTool}({});` } },
       { tool: "topics_get" },
@@ -425,7 +425,7 @@ it("keeps a paired speaker's credentials, files, and Main history out of a share
     expect(await ctx.submitChannelInput?.(input)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(replies).toBe(1));
     expect(gateway.offeredTools(index)).toContain(resourceTool);
-    expect(gateway.offeredTools(index).filter((tool) => ["bash", "read", "codemode"].includes(tool))).toEqual([]);
+    expect(gateway.offeredTools(index).filter((tool) => ["bash", "read", "codemode", "send_file"].includes(tool))).toEqual([]);
     expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult")).toMatchObject([
       { toolName: resourceTool, isError: false, content: [{ text: noReport }] },
       { toolName: "session_history", isError: false, content: [{ text: "no such session: durable-main" }] },

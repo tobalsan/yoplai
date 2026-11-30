@@ -112,7 +112,7 @@ import { createMainAgentRoutes } from "../main-agent/routes.js";
 import { createDurableModeRoutes } from "../durable-mode/routes.js";
 import { createAgentActivityRoutes } from "../durable-mode/agent-activity.js";
 import { createSidebarOrderRoutes } from "../durable-mode/sidebar-order.js";
-import { durableModeFor } from "../durable-mode/resolve.js";
+import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { feedWindowQuery } from "./feed-query.js";
 import { createRoomRoutes } from "../rooms/routes.js";
 import type { RoomStore } from "../rooms/store.js";
@@ -1772,6 +1772,33 @@ async function stopDurable(c: Context, host: DurableHost, principal: string, run
 api.get("/agents/:id/memory", (c) => durableRoute(c, async (open, principal) => {
   const memory = await (await open()).readMemory(principal);
   return "forbidden" in memory ? c.json({ error: "Agent access denied" }, 403) : c.json(memory);
+}));
+
+async function teamRunsRoute(c: Context, read: (host: DurableHost | undefined) => Promise<Response>) {
+  c.header("Cache-Control", "no-store");
+  const agentId = c.req.param("id") ?? "";
+  const agent = getAgent(agentId);
+  if (!isExtensionLoaded("multiUser") || !durableAgentEligible(agent)) return c.json({ error: "Agent not found" }, 404);
+  if (!hasAdminRole((await getRequestAuthContext(c))?.user.role) || !await callerHasAgentAccess(c, agentId)) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  const { durableWeb } = c.env as { durableWeb: DurableWeb };
+  return read(await durableWeb.existingHost(agent));
+}
+
+api.get("/agents/:id/team-runs", (c) => teamRunsRoute(c, async (host) =>
+  c.json({ parents: await host?.listTeamRuns() ?? [] })));
+
+api.get("/agents/:id/team-runs/messages/:messageId", (c) => teamRunsRoute(c, async (host) => {
+  const detail = await host?.teamRunDetail(c.req.query("run") ?? "", c.req.param("messageId"));
+  return detail ? c.json(detail) : c.json({ error: "Team run or message not found" }, 404);
+}));
+
+api.get("/agents/:id/team-runs/feed", (c) => teamRunsRoute(c, async (host) => {
+  const query = feedWindowQuery(c.req);
+  if ("error" in query) return c.json(query, 400);
+  const window = await host?.teamRunFeed(c.req.query("run") ?? "", query.limit, query.selector);
+  return window ? c.json(window) : c.json({ error: "Team run or message not found" }, 404);
 }));
 
 api.get("/agents/:id/feed", (c) => durableRoute(c, async (open, principal) => {
