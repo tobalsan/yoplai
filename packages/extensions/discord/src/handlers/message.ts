@@ -12,6 +12,7 @@ export type MessageData = {
   id: string;
   content: string;
   type?: number;
+  timestamp?: string;
   channel_id: string;
   parent_channel_id?: string;
   guild_id?: string;
@@ -57,6 +58,38 @@ function getChannelConfig(
 ): ChannelConfigValue | undefined {
   if (!guildConfig?.channels) return undefined;
   return guildConfig.channels[channelId];
+}
+
+export function isDiscordUserMessage(data: Pick<MessageData, "author" | "webhook_id" | "type">, botId: string | undefined): boolean {
+  return !data.webhook_id && data.author.id !== botId &&
+    (data.type === undefined || data.type === MessageType.Default || data.type === MessageType.Reply);
+}
+
+export function discordGuildPolicy(
+  config: DiscordConfig, guildId: string, channelId: string, author?: MessageData["author"],
+): Pick<PipelineResult, "reason" | "guildConfig" | "channelConfig"> {
+  if (config.guildId && guildId !== config.guildId) return { reason: "guild_not_configured" };
+  if (config.channelId && channelId !== config.channelId) return { reason: "channel_not_configured" };
+
+  const groupPolicy = config.groupPolicy ?? "open";
+  const guildConfig = getGuildConfig(config, guildId);
+  if (groupPolicy === "disabled") return { reason: "group_policy_disabled" };
+  if (groupPolicy === "allowlist" && !guildConfig) return { reason: "guild_not_in_allowlist" };
+
+  const channelConfig = getChannelConfig(guildConfig, channelId);
+  const scope = { guildConfig, channelConfig };
+  if (groupPolicy === "allowlist" && !channelConfig) return { reason: "channel_not_in_allowlist", guildConfig };
+  if (channelConfig?.enabled === false) return { reason: "channel_disabled", ...scope };
+  if (author) {
+    const channelUsers = channelConfig?.users;
+    const guildUsers = guildConfig?.users;
+    if (channelUsers?.length) {
+      if (!matchesUserAllowlist(author, channelUsers)) return { reason: "user_not_in_channel_allowlist", ...scope };
+    } else if (guildUsers?.length && !matchesUserAllowlist(author, guildUsers)) {
+      return { reason: "user_not_in_guild_allowlist", ...scope };
+    }
+  }
+  return scope;
 }
 
 /**
@@ -159,89 +192,9 @@ export function processMessage(
     return { shouldReply: true, normalizedContent: content, isDm };
   }
 
-  // 3. Guild gating
-  const guildId = data.guild_id!;
-
-  // Legacy mode: if guildId is configured, only that guild is allowed
-  if (config.guildId && guildId !== config.guildId) {
-    return { shouldReply: false, reason: "guild_not_configured", normalizedContent: content, isDm };
-  }
-
-  // Legacy mode: if channelId is configured, only that channel is allowed
-  if (config.channelId && data.channel_id !== config.channelId) {
-    return { shouldReply: false, reason: "channel_not_configured", normalizedContent: content, isDm };
-  }
-
-  // Group policy
-  const groupPolicy = config.groupPolicy ?? "open";
-  const guildConfig = getGuildConfig(config, guildId);
-
-  if (groupPolicy === "disabled") {
-    return { shouldReply: false, reason: "group_policy_disabled", normalizedContent: content, isDm };
-  }
-
-  if (groupPolicy === "allowlist" && !guildConfig) {
-    return { shouldReply: false, reason: "guild_not_in_allowlist", normalizedContent: content, isDm };
-  }
-
-  // 4. Channel resolution
-  const channelConfig = getChannelConfig(guildConfig, data.channel_id);
-
-  // When groupPolicy is allowlist, channel must be explicitly configured
-  if (groupPolicy === "allowlist" && guildConfig && !channelConfig) {
-    return {
-      shouldReply: false,
-      reason: "channel_not_in_allowlist",
-      normalizedContent: content,
-      isDm,
-      guildConfig,
-    };
-  }
-
-  // Check if channel is explicitly disabled
-  if (channelConfig?.enabled === false) {
-    return {
-      shouldReply: false,
-      reason: "channel_disabled",
-      normalizedContent: content,
-      isDm,
-      guildConfig,
-      channelConfig,
-    };
-  }
-
-  // 5. User allowlist (guild-level + channel-level)
-  const guildUsers = guildConfig?.users;
-  const channelUsers = channelConfig?.users;
-
-  // If any allowlist is set, user must match
-  if ((guildUsers && guildUsers.length > 0) || (channelUsers && channelUsers.length > 0)) {
-    const matchesGuild = !guildUsers || guildUsers.length === 0 || matchesUserAllowlist(data.author, guildUsers);
-    const matchesChannel = !channelUsers || channelUsers.length === 0 || matchesUserAllowlist(data.author, channelUsers);
-
-    // User must match channel allowlist if set, otherwise guild allowlist
-    if (channelUsers && channelUsers.length > 0) {
-      if (!matchesChannel) {
-        return {
-          shouldReply: false,
-          reason: "user_not_in_channel_allowlist",
-          normalizedContent: content,
-          isDm,
-          guildConfig,
-          channelConfig,
-        };
-      }
-    } else if (!matchesGuild) {
-      return {
-        shouldReply: false,
-        reason: "user_not_in_guild_allowlist",
-        normalizedContent: content,
-        isDm,
-        guildConfig,
-        channelConfig,
-      };
-    }
-  }
+  const policy = discordGuildPolicy(config, data.guild_id!, data.channel_id, data.author);
+  if (policy.reason) return { shouldReply: false, normalizedContent: content, isDm, ...policy };
+  const { guildConfig, channelConfig } = policy;
 
   // 6. Mention gating
   // Determine if mention is required (channel overrides guild)

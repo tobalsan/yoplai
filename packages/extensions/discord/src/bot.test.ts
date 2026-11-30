@@ -126,7 +126,7 @@ function createMockClient() {
   return {
     rest: {
       post: vi.fn(() => Promise.resolve()),
-      get: vi.fn(() => Promise.resolve({})),
+      get: vi.fn<() => Promise<unknown>>(() => Promise.resolve({ type: 0 })),
       put: vi.fn(() => Promise.resolve()),
       delete: vi.fn(() => Promise.resolve()),
     },

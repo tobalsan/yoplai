@@ -52,7 +52,7 @@ export function createRoomRoutes(deps: {
   routes.put("/rooms/:roomId/channels", roomRoute(async (c, rooms, room, userId) => {
     const body = await c.req.json().catch(() => null);
     const { surface, workspace, channelId } = body ?? {};
-    if ((surface !== "slack" && surface !== "mattermost") ||
+    if ((surface !== "slack" && surface !== "mattermost" && surface !== "discord") ||
         typeof workspace !== "string" || !workspace.trim() ||
         typeof channelId !== "string" || !channelId.trim()) {
       return c.json({ error: "Valid surface, workspace and channelId required" }, 400);

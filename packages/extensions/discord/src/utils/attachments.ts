@@ -20,7 +20,8 @@ export function isSupportedDiscordAttachment(file: DiscordAttachment): boolean {
 
 export async function collectDiscordAttachments(
   files: DiscordAttachment[],
-  saveMediaFile: (data: Uint8Array, mimeType: string, filename?: string) => Promise<FileAttachment>
+  saveMediaFile: (data: Uint8Array, mimeType: string, filename?: string) => Promise<FileAttachment>,
+  signal?: AbortSignal,
 ): Promise<{ attachments: FileAttachment[]; errors: string[] }> {
   const attachments: FileAttachment[] = [];
   const errors: string[] = [];
@@ -28,7 +29,7 @@ export async function collectDiscordAttachments(
     if (file.size && file.size > MAX_UPLOAD_SIZE_BYTES) { errors.push(`Could not process ${file.filename}: File exceeds the 25MB upload limit`); continue; }
     if (!isSupportedDiscordAttachment(file)) { errors.push(`Could not process ${file.filename}: Unsupported file type ${file.content_type ?? "unknown"}`); continue; }
     try {
-      const response = await fetch(file.url);
+      const response = await fetch(file.url, signal ? { signal } : undefined);
       if (!response.ok) throw new Error(`Download failed with ${response.status}`);
       const data = new Uint8Array(await response.arrayBuffer());
       if (data.byteLength > MAX_UPLOAD_SIZE_BYTES) throw new Error("File exceeds the 25MB upload limit");

@@ -24,6 +24,7 @@ Never commit bot/app tokens. Put them in `$YOPLAI_HOME/.env` or agent-local `.en
 ## Channels bound to rooms
 
 Room owners can attach a Slack or Mattermost channel through the [Rooms API](api.md#rooms).
+Single-user gateways also accept Discord text and announcement channels.
 The channel must be public or private, without external sharing, and have
 a participating room bot that can run there under its current routing and
 allowlist settings. In multi-user mode, link the owner's platform account
@@ -80,6 +81,38 @@ Supports guild channels, DMs, forum threads, reactions, slash commands, proactiv
 ```
 
 Create Discord application, enable Message Content Intent, grant required permissions, and configure token/application id. Full policies, reactions, forum behavior, and commands: [Discord guide](discord.md).
+
+### Durable conversations in Discord
+
+Configure a per-agent Discord bot to use Durable. In single-user mode, a DM
+from the sole entry in `dm.allowFrom` shares Main with web chat when Durable
+is enabled for that owner. Verified unpaired DMs use one shared conversation
+per sender on team credentials, including on multi-user gateways. Both
+routes accept supported files and reply in the original DM.
+
+In a served guild channel, mention the bot to start or continue the channel
+conversation. A room binding takes precedence. Root mentions get a Discord
+reply in the same channel. Public and announcement threads get their own
+conversation and reply in the same thread. After 24 hours idle, a thread
+digests into its channel conversation or bound room. At each eligible
+mention, the bot fetches missed messages from Discord, beginning at the first
+mention for unbound channels or the binding time for rooms. The parent
+channel's policy applies to threads. Private threads use legacy routing in
+unbound channels and are ignored in bound channels.
+
+Type `!stop` to stop a Durable DM, unbound channel, or public thread turn.
+Text `/stop` works when Discord sends it as a message. Text reset or compact
+commands acknowledge continuity. Room-bound channels ignore these commands.
+Discord replies are posted once with a receipt and capped at 2,000 characters.
+Discord threads require guild channels. Joining group DMs uses the user OAuth
+scope `gdm.join`, while Yoplai connects through bot-token gateway events.
+
+Enable **Message Content Intent** and grant **View Channel**, **Read Message
+History**, **Send Messages**, and **Send Messages in Threads** on served
+channels. Discord documents that posting reopens an archived thread unless
+it is locked. Validation used an isolated Yoplai gateway and a simulated
+Discord API. Installed-app grants and archived-thread posting await real-app
+verification. [Permissions](https://docs.discord.com/developers/topics/permissions) · [Threads](https://docs.discord.com/developers/topics/threads)
 
 ## Slack
 

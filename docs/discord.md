@@ -2,7 +2,9 @@
 
 Connect your agent to Discord with support for guilds, DMs, reactions, slash commands, and forum-channel threads.
 
-Replies stream by default: Discord posts the first agent text immediately and edits it as the turn continues. Accepted messages receive a 👀 reaction until the reply is posted or another terminal path takes ownership of delivery. Images, PDFs, and supported Office files (up to 25 MB) are forwarded to the agent; attachment-only DMs are accepted.
+Legacy replies stream by default: Discord posts the first agent text immediately and edits it as the turn continues. Accepted legacy messages receive a 👀 reaction until the reply is posted or another terminal path takes ownership of delivery. Images, PDFs, and supported Office files (up to 25 MB) are forwarded to the agent. Attachment-only DMs are accepted.
+
+See [Durable conversations in Discord](channels.md#durable-conversations-in-discord) for per-agent routing and permissions. Type `!stop` as a message to stop a Durable turn. Native slash commands use legacy sessions.
 
 ## Prerequisites
 
@@ -29,7 +31,7 @@ For a shared bot, route channels from `yoplai.json` and keep each agent in its o
 }
 ```
 
-A legacy per-agent bot is also supported by placing `discord.token` in that agent's `agent.yaml`.
+For a per-agent bot, configure `extensions.discord.token` in that agent's `agent.yaml`.
 
 ## Configuration Examples
 
@@ -306,7 +308,7 @@ Controls whether bot responses use Discord's reply feature:
 
 Opt-in tool-call visibility (default: off). When `true`, the agent's tool calls are surfaced as concise one-line plain-text notes posted live in the channel/thread while a turn runs, coalesced into throttled batches (≥1.5s apart, or sooner once 8 notes pile up). Notes drain before the final reply, which still posts last in order. Available on both the component (`extensions.discord`) and per-agent (`agent.discord`) config; absent/false behaves exactly as today (no notes). Mirrors the Telegram option.
 
-## Behavior Notes
+## Legacy Behavior Notes
 
 - **Channel defaults**: `enabled` defaults to `true`; `requireMention` inherits from guild (default `true`). Minimal config: `"CHANNEL_ID": {}`.
 - **Session routing**: DMs share `main` session with web UI. Guild channels use isolated sessions (`discord:CHANNEL_ID`). Forum threads created by subscribed channels bind to the thread ID and resume the stored agent session on replies.
@@ -316,7 +318,7 @@ Opt-in tool-call visibility (default: off). When `true`, the agent's tool calls 
 - **Acknowledgement cleanup**: The configured reaction is removed on streamed and non-streamed completion, failure, empty replies, and same-thread forum replies delivered by a Discord tool.
 - **Message chunking**: Long responses split at 2000 chars, preserving code blocks.
 
-## Slash Commands
+## Legacy Slash Commands
 
 | Command            | Description                            |
 | ------------------ | -------------------------------------- |
