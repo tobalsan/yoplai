@@ -31,8 +31,9 @@ allowlist settings. In multi-user mode, link the owner's platform account
 with `!pair` and make sure that account belongs to the channel too. A channel
 can belong to one room at a time.
 
-Mention the bot to run the room's agent with the team's credentials and room
-files. A top-level mention and its answer appear in the room feed. A mention
+Mention the bot to run the room's agent with team credentials, room files,
+workspace and core tools, and Code Mode when enabled. Room turns have no device
+tools. A top-level mention and its answer appear in the room feed. A mention
 in a thread continues that thread's own room conversation. After 24 hours
 without an admitted mention, the thread leaves a digest in the room. A new
 mention reopens it. Replies are single posts under the original mention or
@@ -230,7 +231,9 @@ retried automatically.
 Active agents without a sandbox use one conversation per unpaired 1:1 DM
 sender, group DM, or served channel without a room binding. Personal Durable
 settings apply to paired DMs. A room binding takes precedence for channels.
-Shared turns use the agent's team credentials and their own memory and history.
+Shared turns and their threads use the agent's team credentials and their own
+memory and history. They offer workspace tools, core tools such as `send_file`,
+and Code Mode when enabled. Device tools are unavailable.
 The web feed, thread list, search, and room routes omit shared conversations.
 
 - **Unpaired DMs** answer each allowed message in the same DM. After pairing,

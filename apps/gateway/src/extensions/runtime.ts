@@ -408,10 +408,11 @@ export class ExtensionRuntime {
     agent: AgentConfig,
     config: GatewayConfig,
     userId?: string,
-    identity?: RunIdentity
+    identity?: RunIdentity,
+    excludedExtensionId?: string,
   ): Promise<string[]> {
     const contributions = await Promise.all(
-      this.#extensions.map(async (extension) => {
+      this.#extensions.filter(({ id }) => id !== excludedExtensionId).map(async (extension) => {
         try {
           const scoped = resolveExtensionTokenConfig(extension, agent, config, userId, undefined, identity?.env);
           if (scoped.missing.length) return [

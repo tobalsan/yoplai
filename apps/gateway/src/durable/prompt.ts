@@ -18,27 +18,27 @@ const turnPlanInstructions = [
 export async function durableInstructions(
   agent: AgentConfig,
   config: GatewayConfig,
-  principal: Omit<ReturnType<typeof mainPrincipal>, "conversationFiles"> &
-    Partial<Pick<ReturnType<typeof mainPrincipal>, "conversationFiles">> & { restricted?: boolean },
+  principal: ReturnType<typeof mainPrincipal>,
   runtime: ExtensionRuntime,
+  shared: boolean,
   deferralSummary?: string,
   roomFiles?: string,
 ) {
   const workspaceDir = resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
-  const firstRun = !principal.restricted && await ensureWorkspaceFiles(workspaceDir);
+  const firstRun = await ensureWorkspaceFiles(workspaceDir);
   const [files, contributions] = await Promise.all([
     resolveSystemFiles({ workspaceDir, systemFiles: agent.system_files }),
-    runtime.getPromptContributions(agent, config, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) }),
+    runtime.getPromptContributions(agent, config, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) }, shared ? "deviceTools" : undefined),
   ]);
   return [
     PI_SYSTEM_PROMPT,
     ...files.map(({ content }) => content),
     firstRun && FIRST_RUN_BOOTSTRAP_PROMPT,
     ...contributions,
-    !principal.restricted && selfImprovementPrompt(agent),
-    principal.conversationFiles && `Conversation files: ${principal.conversationFiles.runtimePath}. Download and edit files here; use send_file to share the result with the user.`,
+    selfImprovementPrompt(agent),
+    `Conversation files: ${principal.conversationFiles.runtimePath}. Download and edit files here; use send_file to share the result with the user.`,
     roomFiles && `## Room files\n${roomFiles}`,
-    !principal.restricted && agent.codemode && codemodeGuidance(),
+    agent.codemode && codemodeGuidance(),
     deferralSummary,
     principal.sessionId === DURABLE_MAIN_SESSION_ID && turnPlanInstructions,
     "User messages carry a [from <name> via web] header.",
