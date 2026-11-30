@@ -5,6 +5,15 @@ export const RESTART_URL = "yoplai-desktop://restart";
 const OAUTH_FRAME_PREFIX = "yoplai-oauth";
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
+/** Strip Electron's product tokens while retaining the Chromium and platform details. */
+export function chromeUserAgent(userAgent: string, appName: string): string {
+  return userAgent.split(" ").filter((token) => !token.startsWith("Electron/") && !token.startsWith(`${appName}/`)).join(" ");
+}
+
+export function isOAuthFrame(frameName: string): boolean {
+  return frameName.startsWith(OAUTH_FRAME_PREFIX);
+}
+
 /** True for URLs the system browser may open. */
 export function isExternalUrl(url: string): boolean {
   try {
@@ -20,7 +29,7 @@ export function isExternalUrl(url: string): boolean {
  * postMessage keep working. Everything else goes to the system browser.
  */
 export function decideWindowOpen(input: { url: string; frameName: string }): WindowOpenDecision {
-  if (input.frameName.startsWith(OAUTH_FRAME_PREFIX)) return "child-window";
+  if (isOAuthFrame(input.frameName)) return "child-window";
   if (input.url === "about:blank" || input.url === "") return "child-window";
   return isExternalUrl(input.url) ? "system-browser" : "deny";
 }

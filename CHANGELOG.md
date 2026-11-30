@@ -107,6 +107,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Desktop OAuth popups send a standard Chrome user agent to improve sign-in compatibility (ALG-852).
+
 - Collapsed Durable sidebar groups include pinned members in their faces and activity summary. Groups with only pinned members no longer show the empty-group hint (ALG-850).
 
 - Durable HTTP sends acknowledge admission immediately. Linked threads keep Stop visible during long turns, distinguish timeouts from offline gateways, and recover the current feed when the link returns (ALG-847).
