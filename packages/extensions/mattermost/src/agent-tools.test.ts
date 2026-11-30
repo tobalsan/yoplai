@@ -434,6 +434,30 @@ describe("Mattermost agent tools and delivery sink", () => {
       .toMatchObject({ sessionId: session.sessionId, owner: "job-owner", source: "agent" });
   });
 
+  it("uploads Durable files in the reply thread and rejects oversized files before reading", async () => {
+    const data = new Uint8Array([0, 128, 255]);
+    const readMediaFile = vi.fn().mockResolvedValue({ data, filename: "report.bin", mimeType: "application/octet-stream", size: 3 });
+    const sink = createMattermostDeliverySink({ ...ctx, readMediaFile });
+    await sink({
+      agent: config.agents[0],
+      destination: { channel: CHANNEL },
+      text: "",
+      durable: {
+        ingress: { surface: "mattermost", server: bot.rest.baseUrl, botKey: "component", channel: CHANNEL, thread: "earlier", replyUnder: "reply-here" },
+        files: [
+          { fileId: "too-big", filename: "big.bin", size: 26_214_401 },
+          { fileId: "report", filename: "report.bin", size: 3 },
+        ],
+      },
+    });
+    expect(readMediaFile.mock.calls).toEqual([["report"]]);
+    expect(server.uploads).toMatchObject([{ channel: CHANNEL, filename: "report.bin", data: Buffer.from([0, 128, 255]) }]);
+    expect(server.created()).toEqual([
+      { channel_id: CHANNEL, root_id: "reply-here", message: "Could not upload big.bin to Mattermost: File exceeds the 25MB upload limit" },
+      { channel_id: CHANNEL, root_id: "reply-here", message: "", file_ids: [server.uploads[0].id] },
+    ]);
+  });
+
   it("delivers scheduled results to a channel thread and throws when refused", async () => {
     const sink = createMattermostDeliverySink(
       buildFakeContext({ config, dataDir })

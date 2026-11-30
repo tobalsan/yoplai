@@ -17,6 +17,7 @@ import { getSlackContextIfInitialized } from "./context.js";
 import { getSlackPairingService, SlackPairingError } from "./pairing.js";
 import { findSlackSender, getCachedSlackWorkspace, getSlackWorkspace, SLACK_PAIR_LINK_PLACEHOLDER } from "./requester.js";
 import { withProactiveDmNotes, withThreadBindings } from "./store-scope.js";
+import { MAX_UPLOAD_SIZE_BYTES } from "./utils/attachments.js";
 import { markdownToMrkdwn } from "./utils/mrkdwn.js";
 import { SLACK_MAX, splitMessage } from "./utils/chunk.js";
 import type { SlackWebClient } from "./types.js";
@@ -510,13 +511,34 @@ async function sendSlackMessage(
  * leaves the same proactive-DM note a manual send would.
  */
 export function createSlackDeliverySink(ctx: ExtensionContext): DeliverySink {
-  return async ({ agent, destination, text, durable }) => {
+  return async ({ agent, destination, text, durable, signal }) => {
     if (durable) {
-      const { ingress, feedUrl } = durable;
+      const { ingress, feedUrl, files } = durable;
       const bot = getSlackIngressBot(agent.id, ingress);
       if (!bot || ingress.channel !== destination.channel) throw new Error("Slack delivery bot unavailable.");
+      const thread = ingress.replyUnder ?? ingress.thread;
+      if (!text && files) {
+        for (const file of files) {
+          signal?.throwIfAborted();
+          try {
+            if (file.size > MAX_UPLOAD_SIZE_BYTES) throw new Error("File exceeds the 25MB upload limit");
+            if (!ctx.readMediaFile) throw new Error("Media download is not available");
+            const media = await ctx.readMediaFile(file.fileId);
+            signal?.throwIfAborted();
+            const filename = media.filename || file.filename;
+            await bot.uploadDmFile(ingress.channel, { data: media.data, filename, title: file.title ?? filename }, thread);
+          } catch (error) {
+            signal?.throwIfAborted();
+            const reason = error instanceof Error ? error.message : "Upload failed";
+            const notice = `Could not upload ${file.filename} to Slack: ${reason}`;
+            ctx.logger.warn(notice, { agentId: agent.id });
+            await bot.postDmReply(ingress.channel, notice, thread).catch(() => {});
+          }
+        }
+        return;
+      }
       const rendered = limitChannelReply(markdownToMrkdwn(text), SLACK_MAX, feedUrl ? `<${feedUrl}|Read in web chat>` : undefined);
-      return { receipt: await bot.postDmReply(ingress.channel, rendered, ingress.replyUnder ?? ingress.thread) };
+      return { receipt: await bot.postDmReply(ingress.channel, rendered, thread) };
     }
     const [channel, threadTs] = destination.channel
       ? destination.channel.split(":", 2)

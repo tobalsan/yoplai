@@ -145,6 +145,30 @@ describe("slack delivery sink", () => {
     });
   });
 
+  it("uploads Durable files in the reply thread and rejects oversized files before reading", async () => {
+    const uploadDmFile = vi.fn().mockResolvedValue(undefined);
+    const postDmReply = vi.fn().mockResolvedValue(undefined);
+    registerActiveBot("alpha", { matchesIngress: () => true, uploadDmFile, postDmReply } as unknown as SlackBot);
+    const data = new Uint8Array([0, 128, 255]);
+    const readMediaFile = vi.fn().mockResolvedValue({ data, filename: "report.bin", mimeType: "application/octet-stream", size: 3 });
+    const sink = createSlackDeliverySink({ ...ctx(), readMediaFile, logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } });
+    await sink({
+      agent: agent("alpha"),
+      destination: { channel: "D-test" },
+      text: "",
+      durable: {
+        ingress: { surface: "slack", team: "T-test", botKey: "agent:alpha", channel: "D-test", thread: "1.0", replyUnder: "2.0" },
+        files: [
+          { fileId: "too-big", filename: "big.bin", size: 26_214_401 },
+          { fileId: "report", filename: "report.bin", size: 3, title: "Report" },
+        ],
+      },
+    });
+    expect(readMediaFile.mock.calls).toEqual([["report"]]);
+    expect(uploadDmFile.mock.calls).toEqual([["D-test", { data, filename: "report.bin", title: "Report" }, "2.0"]]);
+    expect(postDmReply.mock.calls).toEqual([["D-test", "Could not upload big.bin to Slack: File exceeds the 25MB upload limit", "2.0"]]);
+  });
+
   it("sends to the user ID via the channel param for a user destination", async () => {
     const postMessage = vi.fn().mockResolvedValue({ ts: "2.2" });
     registerMockBot("alpha", { chat: { postMessage } as never });

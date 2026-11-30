@@ -218,7 +218,7 @@ export class DurableHost {
     }, async (conversation, id) => {
       const answer = await this.publicAnswer(conversation, id);
       if (answer?.text) return { text: answer.text, plan: await this.feed.answerPlan(conversation, id) };
-    }, (id) => {
+    }, (conversation, id) => this.feed.answerFiles(conversation, id), (id) => {
       for (const changed of this.feedListeners.get(id) ?? []) changed();
     }, options.deliveryFixture, roomStore);
     this.feed = new DurableFeed(harness, agent, (selected) => {

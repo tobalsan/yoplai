@@ -1661,16 +1661,20 @@ export type ChannelCommand = (
 ) & { command: "stop" | "ignored" };
 export type ChannelCommandResult = DurableStopResult | { status: "ignored" | "not_durable" };
 
+export type DeliveryFile = Pick<McpAppFile, "fileId" | "filename" | "size" | "title">;
+
 /**
- * Runtime push of a text result into a comm channel. Registered by comm
+ * Runtime push of a result into a comm channel. Registered by comm
  * extensions under their extension id and called by the host (never by an
  * LLM tool call). Must throw when delivery fails so the caller can record it.
+ * Empty text with durable files is an upload-only delivery to the same destination.
  */
 export type DeliverySink = (input: {
   agent: AgentConfig;
   destination: DeliveryDestination;
   text: string;
-  durable?: { ingress: ChannelIngress; feedUrl?: string };
+  durable?: { ingress: ChannelIngress; feedUrl?: string; files?: readonly DeliveryFile[] };
+  signal?: AbortSignal;
 }) => Promise<void | { receipt?: string }>;
 
 export type UserNotifier = (input: {

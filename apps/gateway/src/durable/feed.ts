@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
-import type { AgentConfig, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
+import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
 import { activeDurableContextUsage, feedBoundary, feedDetail, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
 import { AbortedRuns, ReviewDoc } from "./state.js";
@@ -222,6 +222,16 @@ export class DurableFeed {
     const projection = await this.answerProjection(conversation, answerId);
     const answer = projection && feedItems(projection.records).find((item) => item.id === projection.id);
     if (answer?.role === "assistant") return answer.plan;
+  }
+
+  async answerFiles(conversation: Conversation, answerId: EntryId): Promise<DeliveryFile[]> {
+    const answer = await this.answerDetail(conversation, answerId);
+    return answer?.toolCalls.flatMap(({ result, view }) => {
+      const file = result?.view?.file ?? view?.file;
+      if (!file) return [];
+      const { fileId, filename, size, title } = file;
+      return [{ fileId, filename, size, ...(title !== undefined && { title }) }];
+    }) ?? [];
   }
 
   async forkPoint(conversation: Conversation, messageId: string) {

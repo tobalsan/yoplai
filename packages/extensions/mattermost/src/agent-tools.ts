@@ -16,6 +16,7 @@ import { getActiveBot, getComponentBot, getMattermostIngressBot } from "./bot-re
 import { getMattermostContextIfInitialized } from "./context.js";
 import { postReply } from "./handlers/message.js";
 import { withThreadBindings } from "./thread-session-bindings.js";
+import { MAX_UPLOAD_SIZE_BYTES } from "./utils/attachments.js";
 import { MATTERMOST_MAX, splitMessage } from "./utils/chunk.js";
 
 const sendMessageSchema = z
@@ -205,15 +206,36 @@ export function parseDestination(destination: DeliveryDestination): {
 export function createMattermostDeliverySink(
   ctx: ExtensionContext
 ): DeliverySink {
-  return async ({ agent, destination, text, durable }) => {
+  return async ({ agent, destination, text, durable, signal }) => {
     if (durable) {
-      const { ingress, feedUrl } = durable;
+      const { ingress, feedUrl, files } = durable;
       const bot = getMattermostIngressBot(agent.id, ingress);
       if (!bot || ingress.channel !== destination.channel) throw new Error("Mattermost delivery bot unavailable.");
       const root = ingress.replyUnder ?? ingress.thread;
+      const thread = { channel_id: ingress.channel, ...(root && { root_id: root }) };
+      if (!text && files) {
+        for (const file of files) {
+          signal?.throwIfAborted();
+          try {
+            if (file.size > MAX_UPLOAD_SIZE_BYTES) throw new Error("File exceeds the 25MB upload limit");
+            if (!ctx.readMediaFile) throw new Error("Media download is not available");
+            const media = await ctx.readMediaFile(file.fileId);
+            signal?.throwIfAborted();
+            const uploaded = await bot.rest.uploadFile(ingress.channel, media.data, media.filename || file.filename, media.mimeType, signal);
+            signal?.throwIfAborted();
+            await bot.rest.createPost({ ...thread, message: "", file_ids: [uploaded.id] }, signal, { singleAttempt: true });
+          } catch (error) {
+            signal?.throwIfAborted();
+            const reason = error instanceof Error ? error.message : "Upload failed";
+            const notice = `Could not upload ${file.filename} to Mattermost: ${reason}`;
+            ctx.logger.warn(notice, { agentId: agent.id });
+            await bot.rest.createPost({ ...thread, message: notice }, signal, { singleAttempt: true }).catch(() => {});
+          }
+        }
+        return;
+      }
       const post = await bot.rest.createPost({
-        channel_id: ingress.channel,
-        ...(root && { root_id: root }),
+        ...thread,
         message: limitChannelReply(text, MATTERMOST_MAX, feedUrl ? `[Read in web chat](${feedUrl})` : undefined),
       }, AbortSignal.timeout(10_000), { singleAttempt: true });
       return { receipt: post.id };
