@@ -20,6 +20,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway (ALG-859).
 
 - Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
+- The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay when the sidebar is hidden (it slides away when the pointer leaves), without changing the saved sidebar state. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
 
 - Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
 
