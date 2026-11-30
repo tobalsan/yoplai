@@ -78,7 +78,7 @@ it("opens one rightmost draft and discards it without changing the closed list",
     return <DurableThreadTabs agentId="studio" threads={createDurableThreads(() => "studio", active, select)} />;
   }, document.body);
   const button = (name: string) => getByRole(document.body, "button", { name });
-  await vi.waitFor(() => expect(button("Threads 1")).toBeTruthy());
+  await vi.waitFor(() => expect(getByRole(document.body, "tab", { name: "Clay" })).toBeTruthy());
   button("New thread").click();
   button("New thread").click();
   expect(getAllByRole(document.body, "tab").map((tab) => tab.textContent?.trim())).toEqual([
@@ -87,7 +87,7 @@ it("opens one rightmost draft and discards it without changing the closed list",
   expect(getByRole(document.body, "tab", { name: "Draft" }).getAttribute("aria-selected")).toBe("true");
   button("Close draft").click();
   expect(getByRole(document.body, "tab", { name: "Main" }).getAttribute("aria-selected")).toBe("true");
-  button("Threads 1").click();
+  button("Threads").click();
   const menu = getByRole(document.body, "menu", { name: "Closed threads" });
   expect(getAllByRole(menu, "menuitem").map((item) => item.textContent)).toEqual([
     expect.stringContaining("Matte glaze"), expect.stringContaining("New thread"),

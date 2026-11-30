@@ -3645,12 +3645,13 @@ describe("ChatView abort handling", () => {
         reopened = true;
         return Response.json(thread);
       }
-      if (String(url).endsWith("/threads")) return Response.json(reopened ? [thread] : []);
+      // Reopen only shows for threads the live list holds as closed.
+      if (String(url).endsWith("/threads")) return Response.json([{ ...thread, closed: !reopened }]);
       return Response.json(String(url).includes("/feed?") ? tail : {});
     });
+    await seedDurableMode(true);
     vi.stubGlobal("fetch", fetchMock);
-    const { container } = await renderDurableView();
-    vi.stubGlobal("fetch", fetchMock);
+    const { container } = await renderView();
     await waitFor(() => expect(queryByText(container, "Pear audit")).not.toBeNull());
     expect([...container.querySelectorAll(".feed-day")].map((row) => row.textContent)).toEqual(["Yesterday", "Today"]);
     const [closed, done, failed] = [...container.querySelectorAll<HTMLElement>(".feed-event")];
@@ -3660,6 +3661,7 @@ describe("ChatView abort handling", () => {
     expect(failed.classList.contains("warn")).toBe(true);
     expect(failed.querySelector(".feed-event-text")?.textContent).toBe("Night count failed");
     expect(container.querySelectorAll(".message.user")).toHaveLength(1);
+    await waitFor(() => expect(queryByText(closed, "Reopen")).not.toBeNull());
     const reopen = queryByText(closed, "Reopen") as HTMLButtonElement;
     fireEvent.click(reopen);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/threads/t1/reopen"))).toBe(true));
