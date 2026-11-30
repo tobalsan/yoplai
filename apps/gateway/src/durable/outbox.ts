@@ -5,7 +5,8 @@ import { getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { logWarn } from "../logging.js";
 import type { RoomStore } from "../rooms/store.js";
-import { channelAddress, mayDeliverToRoom, mayUseChannel, type DeliveryRoute, type RoomDeliveryRoute } from "./delivery.js";
+import { channelAddress, mayDeliverToRoom, mayUseChannel, mayUseSharedPlace, sharedParentKey, sharedPlaceEligible, type DeliveryRoute, type RoomDeliveryRoute, type SharedDeliveryRoute } from "./delivery.js";
+import { MainMap, ThreadMap } from "./state.js";
 import { formatTurnPlan } from "./turn-plan.js";
 
 type PendingRoute = Pick<DeliveryRoute, "actor" | "route"> & {
@@ -13,6 +14,7 @@ type PendingRoute = Pick<DeliveryRoute, "actor" | "route"> & {
   queuedAt: number;
   owner?: string;
   room?: RoomDeliveryRoute["room"];
+  shared?: SharedDeliveryRoute["shared"];
 };
 type Effect = PendingRoute & {
   answerId: EntryId;
@@ -100,8 +102,8 @@ export class DeliveryQueue {
 
   async enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, routes: DeliveryRoute | DeliveryRoute[], queuedAt: number) {
     const queue = await tx.doc(DeliveryDoc);
-    queue.routes[id] = (Array.isArray(routes) ? routes : [routes]).map(({ actor, route, owner, room }) => ({
-      actor, route, conversationId, queuedAt, ...(room ? { room } : { owner }),
+    queue.routes[id] = (Array.isArray(routes) ? routes : [routes]).map(({ actor, route, owner, room, shared }) => ({
+      actor, route, conversationId, queuedAt, ...(room ? { room } : shared ? { shared } : { owner }),
     }));
   }
 
@@ -126,7 +128,7 @@ export class DeliveryQueue {
           const { ingress } = item.route;
           // A pending steer from before the key change may already have a reply effect.
           const oldKey = JSON.stringify([answerId, ingress.surface, ingress.surface === "slack" ? ingress.team : ingress.server, ingress.botKey, ingress.channel]);
-          const oldEffect = !item.room && ingress.thread === undefined ? current.effects[oldKey] : undefined;
+          const oldEffect = !item.room && !item.shared && ingress.thread === undefined ? current.effects[oldKey] : undefined;
           const effect = current.effects[key] ?? (oldEffect?.conversationId === item.conversationId ? oldEffect : undefined);
           if (effect) {
             if (!effect.submissions.includes(submission.id)) effect.submissions.push(submission.id);
@@ -163,7 +165,10 @@ export class DeliveryQueue {
       ? mayDeliverToRoom(this.agentId, effect.room, ingress, this.rooms) && await channels.verifyChannel({
         ...channelAddress(ingress), agentId: this.agentId, botKey: ingress.botKey, verifyDestination: true,
       })
-      : owner && await mayUseChannel(this.agentId, owner, actor, route, channels, true).catch(() => false));
+      : effect.shared
+        ? await this.sharedDestinationCurrent(effect) &&
+          await mayUseSharedPlace(this.agentId, effect.shared.kind, actor, route, channels, this.rooms).catch(() => false)
+        : owner && await mayUseChannel(this.agentId, owner, actor, route, channels, true).catch(() => false));
     const agent = getAgent(this.agentId);
     const sink = channels.getDeliverySink(route.sink);
     if (!answer?.text || !allowed || !agent || !sink) {
@@ -174,10 +179,11 @@ export class DeliveryQueue {
     const config = loadConfig();
     const base = config.server?.baseUrl ?? config.web?.baseUrl;
     const feedPath = "/chat/" + encodeURIComponent(agent.id);
-    const url = !effect.room && !ingress.thread && base && URL.canParse(feedPath, base) ? new URL(feedPath, base) : undefined;
+    const url = !effect.room && !effect.shared && !ingress.thread && base && URL.canParse(feedPath, base) ? new URL(feedPath, base) : undefined;
     const feedUrl = url && (url.protocol === "http:" || url.protocol === "https:") ? url.href : undefined;
     if (!await this.transition(key, "pending", "sending")) return;
-    if (effect.room && !mayDeliverToRoom(this.agentId, effect.room, ingress, this.rooms)) {
+    if ((effect.room && !mayDeliverToRoom(this.agentId, effect.room, ingress, this.rooms)) ||
+        (effect.shared && !await this.sharedDestinationCurrent(effect))) {
       await this.transition(key, "sending", "dropped");
       return;
     }
@@ -191,6 +197,17 @@ export class DeliveryQueue {
     }
     const receipt = typeof result?.receipt === "string" && result.receipt.trim() ? result.receipt : undefined;
     await this.transition(key, "sending", receipt ? "sent" : "uncertain", receipt);
+  }
+
+  private async sharedDestinationCurrent({ shared, actor, conversationId, route: { ingress } }: Effect) {
+    if (!shared || shared.key !== sharedParentKey(shared.kind, actor, ingress) ||
+        !sharedPlaceEligible(this.agentId, shared.kind, ingress, this.rooms)) return false;
+    const parent = (await this.harness.snapshot(MainMap, context))?.parents?.[shared.key];
+    if (parent?.id !== shared.parentId || parent.archived) return false;
+    if (!shared.thread) return !ingress.thread && parent.id === conversationId;
+    const child = (await this.harness.snapshot(ThreadMap, context))?.threads[shared.thread.id];
+    return child?.conversationId === conversationId && child.parent?.id === parent.id &&
+      child.generation === shared.thread.generation && child.deletedAt === undefined;
   }
 
   private async transition(key: string, from: Effect["state"], state: Effect["state"], receipt?: string) {

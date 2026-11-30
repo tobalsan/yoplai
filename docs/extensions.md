@@ -146,6 +146,29 @@ returns `stopped` or `already_finished`. `command: "ignored"` checks
 eligibility for reset and compact commands and returns `ignored`. A
 `not_durable` result hands the command back to the extension's legacy flow.
 
+For a shared place, omit `owner` and pass `kind: "dm" | "group" | "channel"`,
+the verified platform actor and route, a `mentioned` flag, and `message`
+with the platform ID and Unix timestamp in milliseconds. An `ignored`
+admission ends processing. A `not_durable` result delegates fallback to
+the extension. Use the same place kind and actor for channel commands.
+The gateway selects room bindings before opening shared channels.
+
+Register a `ctx.registerChannelPlaceVerifier` for the ingress surface.
+Verify the route and destination with the bot credential. When
+`unpaired: true` is requested, require a verified 1:1 DM and a confirmed
+absence of an account link. In multi-user mode a missing pairing service
+cannot confirm that absence. A thrown verification or lookup permits the
+extension to release the event claim and let the platform redeliver.
+With `command: true`, verify the group or channel actor's membership even
+when they are outside the mention allowlist. Delivery rechecks verification
+and the shared conversation's current generation.
+
+Register `ctx.registerChannelParticipants` to list group members and
+optional linked owners using the workspace or server pairing lookup.
+This lookup applies independently of a 1:1 DM route. The host retries
+failed lookups during thread close. The channel history reader can
+receive a place `kind` to select the matching route and sender policy.
+
 Delivery sinks can return `{ receipt: string }` for an acknowledged post.
 A Durable reply supplies `durable.ingress` with the optional thread parent.
 Main replies can also supply a configured `durable.feedUrl`. Send through

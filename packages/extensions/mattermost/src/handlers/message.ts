@@ -20,7 +20,7 @@ import type {
 import { getMattermostContext } from "../context.js";
 import { withThreadBindings } from "../thread-session-bindings.js";
 import { matchesUserAllowlist } from "../utils/allowlist.js";
-import { resolveMattermostDmOwner } from "../bot-registry.js";
+import { resolveMattermostDmOwner, verifyMattermostPlace } from "../bot-registry.js";
 import { collectMattermostAttachments } from "../utils/attachments.js";
 import { splitMessage } from "../utils/chunk.js";
 import { StatusReaction } from "../utils/status-reaction.js";
@@ -30,6 +30,8 @@ import { TypingKeepAlive } from "../utils/typing.js";
 export type MattermostRoute = {
   agent: AgentConfig;
   isDm: boolean;
+  /** Group DMs served through the DM route have no legacy session. */
+  sharedOnly?: boolean;
   /** Channels: answer only when mentioned (default true). Ignored for DMs. */
   requireMention: boolean;
   /** Channels: once bound, a thread no longer needs a mention. */
@@ -496,11 +498,12 @@ export async function handleMattermostPost(
     const verified = { agentId: agent.id, ingress, actor };
     try {
       const owner = await resolveMattermostDmOwner(verified);
-      if (owner) {
-        const input = { agentId: agent.id, owner, actor, route: { sink: surface, destination: { channel: p.channel_id }, ingress } };
+      if (owner || await verifyMattermostPlace({ ...verified, kind: "dm", unpaired: true })) {
+        const input = { agentId: agent.id, actor, route: { sink: surface, destination: { channel: p.channel_id }, ingress } };
+        const identity = owner ? { owner } : { kind: "dm" as const };
         const command = parseDurableChannelCommand(text);
         if (command) {
-          const reply = durableChannelCommandReply(await ctx.submitChannelCommand?.({ ...input, command }));
+          const reply = durableChannelCommandReply(await ctx.submitChannelCommand?.({ ...input, ...identity, command }));
           if (reply) {
             await post(deps, p.channel_id, rootId, reply).catch(() => {
               ctx.logger.warn("Could not acknowledge Durable Mattermost command", { agentId: agent.id, channel: p.channel_id });
@@ -512,12 +515,14 @@ export async function handleMattermostPost(
           if (!text && !attachments.length) return;
           if (p.root_id) rootPost = deps.rest.getPost(p.root_id).catch(() => undefined);
           const parent = await rootPost;
-          const result = await ctx.submitChannelInput({
-            ...input, surface, text, attachments,
+          const message = {
+            ...input, surface: ingress.surface, text, attachments,
             threadRoot: parent?.channel_id === p.channel_id ? parent.message : undefined,
             requestId: `mm:${server}:${p.id}`,
-          });
-          if (result.status === "admitted") return;
+          };
+          const result = await ctx.submitChannelInput(owner ? { ...message, owner }
+            : { ...message, kind: "dm", message: { id: p.id, timestamp: p.create_at }, mentioned: false, externallyShared: inbound.externallyShared });
+          if (result.status !== "not_durable") return;
         }
       }
     } catch (error) {

@@ -297,12 +297,14 @@ export class MattermostRestClient {
     return this.json("GET", "/users/me", undefined, signal);
   }
 
-  getUser(userId: string, signal?: AbortSignal): Promise<MattermostUser> {
+  getUser(userId: string, signal?: AbortSignal, { singleAttempt = false } = {}): Promise<MattermostUser> {
     return this.json(
       "GET",
       `/users/${encodeURIComponent(userId)}`,
       undefined,
-      signal
+      signal,
+      undefined,
+      singleAttempt ? 1 : MAX_ATTEMPTS,
     );
   }
 
@@ -338,6 +340,19 @@ export class MattermostRestClient {
       "GET", `/channels/${encodeURIComponent(channelId)}/members/${encodeURIComponent(userId)}`,
       undefined, signal, undefined, 1,
     );
+  }
+
+  async getChannelMembers(channelId: string, signal: AbortSignal): Promise<string[]> {
+    const members: string[] = [];
+    const perPage = 200;
+    for (let page = 0; ; page++) {
+      const rows = await this.json<{ channel_id: string; user_id: string }[]>(
+        "GET", `/channels/${encodeURIComponent(channelId)}/members?page=${page}&per_page=${perPage}`,
+        undefined, signal, undefined, 1,
+      );
+      members.push(...rows.filter(({ channel_id }) => channel_id === channelId).map(({ user_id }) => user_id));
+      if (rows.length < perPage) return members;
+    }
   }
 
   async getPostThread(root: string, before: { id: string; timestamp: number }, limit: number, signal: AbortSignal) {

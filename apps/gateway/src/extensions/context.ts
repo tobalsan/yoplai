@@ -22,6 +22,10 @@ import type {
   ChannelOwnerResolver,
   ChannelSurface,
   ChannelVerifier,
+  ChannelPlaceRequest,
+  ChannelPlaceVerifier,
+  ChannelParticipant,
+  ChannelParticipants,
   ChannelHistoryReader,
   ChannelHistoryRequest,
   ChannelHistoryResult,
@@ -122,6 +126,8 @@ export type GatewayExtensionContext = ExtensionContext & {
   submitSubagentReport(input: SubagentReportInput): Promise<SubagentReportResult>;
   connectJobTick: (run: (input: JobTickInput) => Promise<JobTickResult>) => void;
   readChannelHistory: (input: ChannelHistoryRequest) => Promise<ChannelHistoryResult | undefined>;
+  listChannelParticipants: (input: Parameters<ChannelParticipants>[0]) => Promise<ChannelParticipant[] | undefined>;
+  verifyChannelPlace: (input: ChannelPlaceRequest) => Promise<boolean>;
   verifyChannel: (input: ChannelVerification) => Promise<boolean>;
   resolveChannelOwner: (surface: ChannelSurface, input: ChannelOwnerRequest) => ReturnType<ChannelOwnerResolver>;
 };
@@ -135,6 +141,8 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
   const deliverySinks = new Map<string, { sink: DeliverySink }>();
   const ownerResolvers = new Map<ChannelSurface, ChannelOwnerResolver>();
   const historyReaders = new Map<ChannelSurface, ChannelHistoryReader>();
+  const participantLookups = new Map<ChannelSurface, ChannelParticipants>();
+  const placeVerifiers = new Map<ChannelSurface, ChannelPlaceVerifier>();
   const channelVerifiers = new Map<ChannelSurface, ChannelVerifier>();
   let submitChannelInput: ((input: ChannelInput) => Promise<ChannelAdmission>) | undefined;
   let submitChannelCommand: ((input: ChannelCommand) => Promise<ChannelCommandResult>) | undefined;
@@ -179,6 +187,24 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       return () => {
         if (ownerResolvers.get(surface) === resolver) ownerResolvers.delete(surface);
       };
+    },
+    registerChannelParticipants(surface, lookup) {
+      participantLookups.set(surface, lookup);
+      return () => {
+        if (participantLookups.get(surface) === lookup) participantLookups.delete(surface);
+      };
+    },
+    async listChannelParticipants(input) {
+      return participantLookups.get(input.ingress.surface)?.(input);
+    },
+    registerChannelPlaceVerifier(surface, verifier) {
+      placeVerifiers.set(surface, verifier);
+      return () => {
+        if (placeVerifiers.get(surface) === verifier) placeVerifiers.delete(surface);
+      };
+    },
+    async verifyChannelPlace(input) {
+      return await placeVerifiers.get(input.ingress.surface)?.(input) === true;
     },
     registerChannelVerifier(surface, verifier) {
       channelVerifiers.set(surface, verifier);

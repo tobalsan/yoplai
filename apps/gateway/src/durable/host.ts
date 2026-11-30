@@ -4,7 +4,7 @@ import path from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import {
   AgentDoc, CompactionTask, configure, createRegistry, defineExtension, GenerationTask, Harness, hook, InboxDoc, LiveDoc, ProviderDoc,
-  type AgentChange, type Conversation, type ConversationCreateOptions, type ConversationId, type ConversationView, type EntryDraft, type EntryId, type Extension, type LiveState, type SettledSubmissionRecord, type Submission, type SubmissionId, type TaskId,
+  type AgentChange, type Conversation, type ConversationCreateOptions, type ConversationId, type ConversationView, type EntryDraft, type EntryId, type Extension, type LiveState, type SettledSubmissionRecord, type Submission, type SubmissionId, type TaskId, type Tx,
 } from "@earendil-works/pi-durable";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
@@ -33,6 +33,7 @@ import { createDurableModels, type DurableModelsFactory } from "./models.js";
 import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSettings, summarizeCompaction } from "./compaction.js";
 
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
+import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { feedDetail, feedItems, feedSearch, isFeedMessage } from "./feed-projection.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
@@ -47,13 +48,13 @@ import { createMemoryTools } from "./memory-tools.js";
 import { emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
-import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink } from "./state.js";
 import { describeThread, firstLine, threadMessages, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
 import { RoomConversations, type RoomDelivery } from "./rooms.js";
 import { channelHistoryContext } from "./channel-history.js";
-import { mayDeliverToRoom, type RoomDeliveryRoute } from "./delivery.js";
+import { mayDeliverToRoom, sharedParentKey, sharedPlaceEligible, type RoomDeliveryRoute, type SharedDeliveryRoute } from "./delivery.js";
 import type { RoomMembership, RoomStore } from "../rooms/store.js";
 
 import { handoffTranscript } from "./background.js";
@@ -64,14 +65,35 @@ const context = BACKGROUND_CONTEXT;
 const toolSearch = createToolSearchExtension();
 const routingWarnings = new Set<string>();
 
+function inLane<Key, Result>(lanes: Map<Key, Promise<void>>, key: Key, operation: () => Promise<Result>) {
+  const result = (lanes.get(key) ?? Promise.resolve()).then(operation);
+  const tail = result.then(() => undefined, () => undefined);
+  lanes.set(key, tail);
+  void tail.then(() => {
+    if (lanes.get(key) === tail) lanes.delete(key);
+  });
+  return result;
+}
+
+function threadNote(requestId: string, text: string) {
+  return {
+    type: "write" as const, requestId,
+    entry: { kind: ThreadNoteEntry.kind, model: [{ role: "user" as const, content: text, timestamp: Date.now() }] },
+  };
+}
+
+async function hasWork(tx: Tx, id: ConversationId) {
+  return Boolean((await tx.doc(LiveDoc, id)).run) || (await tx.doc(InboxDoc, id)).items.some(({ mode }) => mode !== "write");
+}
+
 function surfaceThreadKey(ingress: ChannelIngress) {
   const workspace = ingress.surface === "slack" ? ingress.team : ingress.server;
   return `sthread:${ingress.surface}:${workspace}:${ingress.channel}:${ingress.thread}`;
 }
 
-function findSurfaceThread(threads: Record<string, ThreadRecord>, owner: string, key: string, room?: RoomMembership) {
+function findSurfaceThread(threads: Record<string, ThreadRecord>, owner: string, key: string, room?: RoomMembership, parent?: SharedParentRef) {
   return Object.entries(threads).find(([, thread]) => thread.deletedAt === undefined && thread.owner === owner && thread.surfaceKey === key &&
-    thread.roomId === room?.roomId && thread.membershipGeneration === room?.generation);
+    thread.roomId === room?.roomId && thread.membershipGeneration === room?.generation && thread.parent?.id === parent?.id);
 }
 
 function surfaceThreadDue(thread: ThreadRecord, now: number) {
@@ -104,7 +126,15 @@ type Admission = {
   requestId: string;
   attachments?: FileAttachment[];
   deviceTurnToken?: string;
-} | DmChannelInput | RoomThreadAdmission;
+} | DmChannelInput | RoomThreadAdmission | SharedChannelAdmission;
+type ReadSharedHistory = (notBefore: number, after?: ChannelMessage) => Promise<ChannelHistoryResult | undefined>;
+type SharedChannelAdmission = ChannelMessageInput & {
+  delivery: SharedDeliveryRoute;
+  history?: {
+    first: ChannelMessage;
+    read: ReadSharedHistory;
+  };
+};
 type RoomThreadAdmission = ChannelMessageInput & {
   delivery: RoomDeliveryRoute;
   notBefore: number;
@@ -131,6 +161,8 @@ export class DurableHost {
   private readonly childKeys = new Map<ConversationId, string>();
   private readonly titlingThreads = new Set<string>();
   private readonly threadIds = new Map<ConversationId, string>();
+  private readonly sharedAdmissions = new Map<string, Promise<void>>();
+  private readonly sharedScopes = new Map<ConversationId, { key: string; parent: SharedParent }>();
   private readonly mainIds = new Set<ConversationId>();
   private readonly deviceTurnTokens = new Map<ConversationId, string>();
   private readonly mainWaiters = new Map<string, Set<(id: ConversationId) => void>>();
@@ -156,6 +188,7 @@ export class DurableHost {
     private readonly memoryTools: Extension,
     private readonly options: DurableHostOptions,
     private readonly roomStore?: RoomStore,
+    private readonly channels?: GatewayExtensionContext,
   ) {
     this.deliveries = new DeliveryQueue(harness, agent.id, async (conversation, submission) => {
       const status = await submission.status(context);
@@ -220,7 +253,7 @@ export class DurableHost {
     });
   }
 
-  static async open(home: string, agent: AgentConfig, runtime: ExtensionRuntime, metrics: OpsMetrics, options: DurableHostOptions, rooms?: RoomStore) {
+  static async open(home: string, agent: AgentConfig, runtime: ExtensionRuntime, metrics: OpsMetrics, options: DurableHostOptions, rooms?: RoomStore, channels?: GatewayExtensionContext) {
     const provider = agent.model.provider;
     if (!provider) throw new Error("Durable requires model.provider to be set.");
     let harness: Harness | undefined;
@@ -230,7 +263,7 @@ export class DurableHost {
       const id = sessionId && providerConversations.get(sessionId);
       if (harness && id) {
         const policy = await getModelPolicy(harness, id);
-        if (host?.rooms?.mayRun(id) === false) throw new DurableAccessDenied();
+        if ((host?.rooms?.mayRun(id) ?? host?.sharedMayRun(id)) === false) throw new DurableAccessDenied();
         return policy;
       }
     });
@@ -244,13 +277,13 @@ export class DurableHost {
     const tools = createDurableTools(agent.id, runtime, registry, (id) => owners.get(id),
       (id) => host?.sessionRef(id) ?? DURABLE_MAIN_SESSION_ID,
       (id) => host?.childKeys.has(id) ?? false,
-      (id) => host?.mainIds.has(id) === true || host?.threadIds.has(id) === true,
+      (id) => host?.mainIds.has(id) === true || (host?.threadIds.has(id) === true && !host.sharedScopes.has(id)),
       (id) => host?.deviceTurnTokens.get(id),
       (id) => host?.rooms?.mayRun(id),
       () => metrics.increment("interrupted_tool_calls", agent.id), async (id, args) => {
         if (!host) throw new Error("Durable host is not open.");
         return host.sessionHistory(id, args);
-      }, rooms);
+      }, rooms, (id) => host?.sharedMayRun(id));
     const review = createReplyReview(agent, runtime, tools.authority, tools.invisibleNames, () => {
       if (!harness) throw new Error("Durable host is not open.");
       return harness;
@@ -265,7 +298,7 @@ export class DurableHost {
           host?.noteTurn(api.conversationId, run.last);
           await host?.rooms?.finishTurn(api.conversationId);
           const inbox = await api.snapshot(InboxDoc, api.conversationId, context);
-          if (host?.rooms?.mayRun(api.conversationId) !== false && inbox?.items.some(({ mode }) => mode !== "write")) {
+          if ((host?.rooms?.mayRun(api.conversationId) ?? host?.sharedMayRun(api.conversationId)) !== false && inbox?.items.some(({ mode }) => mode !== "write")) {
             await host?.configureQueuedRun(api.conversationId);
           }
           return undefined;
@@ -316,7 +349,7 @@ export class DurableHost {
           };
         },
       }, context);
-      host = new DurableHost(harness, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, review, memoryTools, options, rooms);
+      host = new DurableHost(harness, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, review, memoryTools, options, rooms, channels);
       await host.resume();
       host.threadSweepTimer = setInterval(() => host?.wakeThreadSweep(), options.threadSweepIntervalMs ?? 60_000).unref();
       return host;
@@ -338,7 +371,13 @@ export class DurableHost {
   }
 
   private memoryKey(id: ConversationId) {
-    return this.rooms?.sessionRef(id) ?? userMemoryKey(this.owners.get(id));
+    const shared = this.sharedScopes.get(id);
+    return shared ? sharedMemoryKey(shared.parent.id) : this.rooms?.sessionRef(id) ?? userMemoryKey(this.owners.get(id));
+  }
+
+  private sharedMayRun(id: ConversationId) {
+    const scope = this.sharedScopes.get(id);
+    if (scope) return !scope.parent.archived && sharedPlaceEligible(this.agent.id, scope.parent.kind, scope.parent.ingress, this.roomStore);
   }
 
   async roomDetail(roomId: string, ref: { conversationId: number; answerId: number }) {
@@ -445,7 +484,16 @@ export class DurableHost {
     return { conversation, ...admitted };
   }
 
-  async submitChannel(input: DmChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {
+  submitChannel(input: DmChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {
+    const key = sharedParentKey("dm", input.actor, input.route.ingress);
+    return inLane(this.sharedAdmissions, key, async () => {
+      if (!await eligible()) return { status: "not_durable" };
+      await this.digestPairedDm(key, input.owner, eligible);
+      return this.submitPairedChannel(input, eligible);
+    });
+  }
+
+  private async submitPairedChannel(input: DmChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {
     const { ingress } = input.route;
     const conversation = ingress.thread
       ? await this.openSurfaceThread(input.owner, ingress)
@@ -460,6 +508,103 @@ export class DurableHost {
         .then((wait) => wait()).catch(() => { /* The public feed records settlement failures. */ });
     }
     return { status: "admitted", duplicate };
+  }
+
+  submitSharedChannel(
+    input: ChannelMessageInput & { kind: SharedParent["kind"] }, eligible: () => Promise<boolean>, readHistory: ReadSharedHistory,
+  ): Promise<ChannelAdmission> {
+    const key = sharedParentKey(input.kind, input.actor, input.route.ingress);
+    return inLane(this.sharedAdmissions, key, () => this.admitSharedPlace(key, input, eligible, readHistory));
+  }
+
+  private async admitSharedPlace(
+    key: string, input: ChannelMessageInput & { kind: SharedParent["kind"] }, eligible: () => Promise<boolean>, readHistory: ReadSharedHistory,
+  ): Promise<ChannelAdmission> {
+    if (!await eligible()) return { status: "not_durable" };
+    const { kind, actor, message, route } = input;
+    const { ingress } = route;
+    const parent = await this.harness.commit(async (tx) => {
+      const map = await tx.doc(MainMap);
+      map.parents ??= {};
+      const existing = map.parents[key];
+      if (existing && !existing.archived) return { ...existing, ingress: { ...existing.ingress }, firstMessage: { ...existing.firstMessage } };
+      const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+      const parentIngress = { ...ingress };
+      delete parentIngress.thread;
+      delete parentIngress.replyUnder;
+      const stored: SharedParent = { id, kind, ingress: parentIngress, firstMessage: message };
+      map.parents[key] = stored;
+      return stored;
+    }, context);
+    if (kind !== "dm" && message.timestamp < parent.firstMessage.timestamp) return { status: "ignored" };
+    if (!this.sharedScopes.has(parent.id)) this.sharedScopes.set(parent.id, { key, parent });
+    await this.registerProviderSession(parent.id);
+    const conversation = ingress.thread
+      ? await this.openSurfaceThread("", ingress, undefined, { key, id: parent.id })
+      : await this.threadConversation({ conversationId: parent.id });
+    const admitted = await this.admit(conversation, {
+      ...input,
+      delivery: { actor, route, shared: { key, parentId: parent.id, kind } },
+      ...(kind !== "dm" && { history: { first: parent.firstMessage, read: readHistory } }),
+    }, eligible).catch((error: unknown) => {
+      if (error !== CHANNEL_NO_LONGER_ELIGIBLE && !(error instanceof DurableAccessDenied)) throw error;
+    });
+    return admitted ? { status: "admitted", duplicate: admitted.duplicate } : { status: "ignored" };
+  }
+
+  private async digestPairedDm(key: string, owner: string, eligible: () => Promise<boolean>) {
+    const parent = (await this.harness.snapshot(MainMap, context))?.parents?.[key];
+    if (!parent || parent.archived) return;
+    const threads = (await this.harness.snapshot(ThreadMap, context))?.threads ?? {};
+    const open = Object.entries(threads).filter(([, thread]) =>
+      thread.parent?.id === parent.id && thread.digestedGeneration !== thread.generation,
+    ).sort(([, a], [, b]) => (a.lastActivityAt ?? a.createdAt) - (b.lastActivityAt ?? b.createdAt));
+    const busy = await this.harness.commit(async (tx) => {
+      for (const id of [parent.id, ...open.map(([, thread]) => thread.conversationId)]) {
+        if (await hasWork(tx, id)) return true;
+      }
+      return false;
+    }, context);
+    if (busy) return;
+
+    for (const [id, child] of open) {
+      const digested = await this.mutateConversation(child.conversationId, async () => {
+        const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[id];
+        if (!thread || thread.digestedGeneration === thread.generation) return true;
+        const conversation = await this.threadConversation(thread);
+        if (!thread.closed && !await this.archiveThread(conversation, id, true)) return false;
+        await this.finishThreadClose(id, { ...thread, closed: true }, conversation);
+        return true;
+      });
+      if (!digested) return;
+    }
+    if (!await eligible()) return;
+    const current = (await this.harness.snapshot(MainMap, context))?.parents?.[key];
+    const conversation = await this.threadConversation({ conversationId: parent.id });
+    const items = feedItems((await this.feed.read(conversation)).records);
+    const title = firstLine(items.find(({ role }) => role === "user")?.text ?? "", 80) || "Direct message";
+    const lastAnswer = items.filter(({ role }) => role === "assistant").at(-1)?.text ?? "";
+    const id = `dm:${parent.id}:1`;
+    const digest = threadDigest(id, title, firstLine(lastAnswer) || current?.lastThreadDigest || "no conclusion");
+    const main = await this.openMain(owner);
+    if (!await eligible()) return;
+    // The note and archive commit together, even if the sender later links a different Main.
+    const archived = await main.commit(async (tx) => {
+      const stored = (await tx.doc(MainMap)).parents?.[key];
+      if (stored?.id !== parent.id || stored.archived || await hasWork(tx, parent.id)) return false;
+      const { threads } = await tx.doc(ThreadMap);
+      if (Object.values(threads).some((child) => child.parent?.id === parent.id && child.digestedGeneration !== child.generation)) return false;
+      await main.submit(tx, threadNote(`thread-note:${id}`, `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`));
+      const memory = await tx.doc(MemoryDoc, "user:" + owner, null);
+      memory.topics = putThreadDigest(memory.topics, digest);
+      stored.archived = true;
+      return true;
+    }, context);
+    if (archived) {
+      const scope = this.sharedScopes.get(parent.id);
+      if (scope) scope.parent = { ...scope.parent, archived: true };
+      await this.options.afterThreadNote?.();
+    }
   }
 
   async submitRoomThread(input: RoomThreadAdmission, room: RoomMembership, eligible: () => boolean): Promise<ChannelAdmission> {
@@ -722,7 +867,7 @@ export class DurableHost {
   private async requireThread(owner: string, id: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
     const thread = map?.threads[id];
-    if (thread?.owner !== owner || thread.roomId || thread.deletedAt !== undefined || !await this.mayReadFeed(owner, owner)) {
+    if (thread?.owner !== owner || thread.roomId || thread.parent || thread.deletedAt !== undefined || !await this.mayReadFeed(owner, owner)) {
       throw new ThreadError(404, "Thread not found");
     }
     return thread;
@@ -733,20 +878,21 @@ export class DurableHost {
     const threadId = this.threadIds.get(conversationId);
     if (threadId === undefined) return;
     const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[threadId];
-    if (thread && !thread.roomId) return threadRef(threadId);
+    if (thread && !thread.roomId && !thread.parent) return threadRef(threadId);
   }
 
-  private async openSurfaceThread(owner: string, ingress: ChannelIngress, room?: RoomMembership) {
+  private async openSurfaceThread(owner: string, ingress: ChannelIngress, room?: RoomMembership, parent?: SharedParentRef) {
     const key = surfaceThreadKey(ingress);
     const [id, conversationId] = await this.harness.commit(async (tx) => {
       const { threads } = await tx.doc(ThreadMap);
-      const existing = findSurfaceThread(threads, owner, key, room);
+      const existing = findSurfaceThread(threads, owner, key, room, parent);
       if (existing) return [existing[0], existing[1].conversationId] as const;
       const id = randomUUID();
       const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
       const thread: ThreadRecord = {
         owner, conversationId: conversation.id, surfaceKey: key, createdAt: this.now(), generation: 1, closed: false,
         ...(room && { roomId: room.roomId, membershipGeneration: room.generation }),
+        ...(parent && { parent }),
       };
       threads[id] = thread;
       return [id, conversation.id] as const;
@@ -755,7 +901,8 @@ export class DurableHost {
     this.threadIds.set(conversation.id, id);
     if (room) await this.rooms?.registerThread(room.roomId, conversation.id, owner, room.generation);
     else {
-      this.owners.set(conversation.id, owner);
+      if (parent) this.sharedScopes.set(conversation.id, this.sharedScopes.get(parent.id)!);
+      else this.owners.set(conversation.id, owner);
       await this.registerProviderSession(conversation.id);
     }
     return conversation;
@@ -774,7 +921,7 @@ export class DurableHost {
       if (thread.seeded) return;
       const seed = thread.roomId
         ? this.rooms?.handoff(thread.roomId)
-        : renderMemory(await tx.doc(MemoryDoc, "user:" + thread.owner, null), COMPACTION_MEMORY_CHARS);
+        : renderMemory(await tx.doc(MemoryDoc, this.memoryKey(conversation.id)!, null), COMPACTION_MEMORY_CHARS);
       if (seed) await conversation.submit(tx, {
         type: "write",
         requestId: "thread-seed:" + id,
@@ -787,6 +934,8 @@ export class DurableHost {
   private sessionRef(id: ConversationId) {
     const room = this.rooms?.sessionRef(id);
     if (room !== undefined) return room;
+    const shared = this.sharedScopes.get(id);
+    if (shared) return shared.key;
     const childKey = this.childKeys.get(id);
     if (childKey !== undefined) return childKey;
     const threadId = this.threadIds.get(id);
@@ -795,7 +944,7 @@ export class DurableHost {
 
   private async threadsFor(owner: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
-    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => thread.owner === owner && !thread.roomId && thread.deletedAt === undefined));
+    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => thread.owner === owner && !thread.roomId && !thread.parent && thread.deletedAt === undefined));
   }
 
   private async describeThread(id: string, thread: ThreadRecord) {
@@ -903,6 +1052,15 @@ export class DurableHost {
         logError("Could not close Durable channel thread", error, { agentId: this.agent.id, threadId: id });
       });
     }
+    const links = (await this.harness.snapshot(ThreadMap, context))?.groupLinks ?? {};
+    for (const [key, link] of Object.entries(links)) {
+      try {
+        await this.linkGroupDigest(link);
+        await this.harness.commit(async (tx) => { delete (await tx.doc(ThreadMap)).groupLinks?.[key]; }, context);
+      } catch (error) {
+        logError("Could not link Durable group thread digest", error, { agentId: this.agent.id, threadId: link.threadId });
+      }
+    }
   }
 
   private async finishThreadClose(id: string, thread: ThreadRecord, conversation: Conversation) {
@@ -910,14 +1068,28 @@ export class DurableHost {
     const description = describeThread(id, thread, items);
     const answer = items.filter(({ role }) => role === "assistant").at(-1);
     const digest = threadDigest(id, description.title, firstLine(answer?.text ?? "") || "no conclusion");
-    const key = thread.roomId ? "room:" + thread.roomId : "user:" + thread.owner;
+    const key = thread.parent ? sharedMemoryKey(thread.parent.id) : thread.roomId ? "room:" + thread.roomId : "user:" + thread.owner;
     const commitDigest = async () => {
       const registered = await this.harness.commit(async (tx) => {
-        const stored = (await tx.doc(ThreadMap)).threads[id]!;
+        const threads = await tx.doc(ThreadMap);
+        const stored = threads.threads[id]!;
         if (stored.digestedGeneration === thread.generation) return;
         stored.digestedGeneration = thread.generation;
         const memory = await tx.doc(MemoryDoc, key, null);
         if (!thread.roomId) memory.topics = putThreadDigest(memory.topics, digest);
+        if (thread.parent) {
+          const parent = (await tx.doc(MainMap)).parents?.[thread.parent.key];
+          if (parent?.id !== thread.parent.id) return;
+          if (parent.kind === "dm") parent.lastThreadDigest = digest.note;
+          if (parent.kind === "group") {
+            threads.groupLinks ??= {};
+            // A failed lookup may delay Main links without blocking the next thread turn.
+            threads.groupLinks[`${id}:${thread.generation}`] = {
+              ingress: { ...parent.ingress }, threadId: id, generation: thread.generation, title: digest.title, note: digest.note,
+            };
+          }
+          return;
+        }
         const last = await tx.latestEntryId(conversation.id);
         if (last !== undefined && recordMemorySource(memory, conversation.id, last, description.title, thread.forkedAt)) return last;
       }, context);
@@ -932,20 +1104,29 @@ export class DurableHost {
       await commitDigest();
       return description;
     }
-    const main = await this.openMain(thread.owner);
-    await main.commit((tx) => main.submit(tx, {
-      type: "write",
-      requestId: `thread-note:${id}:${thread.generation}`,
-      entry: {
-        kind: ThreadNoteEntry.kind,
-        model: [{ role: "user", content: `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`, timestamp: Date.now() }],
-      },
-    }), context);
+    const target = thread.parent
+      ? await this.threadConversation({ conversationId: thread.parent.id })
+      : await this.openMain(thread.owner);
+    await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`);
     if (thread.digestedGeneration !== thread.generation) {
       await this.options.afterThreadNote?.();
       await commitDigest();
     }
     return description;
+  }
+
+  private async linkGroupDigest({ ingress, threadId, generation, title, note }: GroupDigestLink) {
+    const participants = await this.channels?.listChannelParticipants({ agentId: this.agent.id, ingress });
+    if (!participants) throw new Error("Group DM membership is unavailable");
+    for (const owner of new Set(participants.map(({ owner }) => owner))) {
+      if (!owner || !await this.mayReadFeed(owner, owner)) continue;
+      const main = await this.openMain(owner);
+      await this.writeThreadNote(main, `group-link:${threadId}:${generation}:${owner}`, `[group DM thread ${JSON.stringify(title)} closed] ${note}`);
+    }
+  }
+
+  private async writeThreadNote(target: Conversation, requestId: string, text: string) {
+    await target.commit((tx) => target.submit(tx, threadNote(requestId, text)), context);
   }
 
   private async openMain(owner: string) {
@@ -989,15 +1170,29 @@ export class DurableHost {
     // replies their rewrite before admitting a distinct input into that Main.
     const previous = this.admissions.get(id) ?? Promise.resolve();
     const admission = previous.then(async () => {
-      const roomInput = "delivery" in source ? source : undefined;
+      const roomInput = "notBefore" in source ? source : undefined;
+      const sharedInput = "delivery" in source && !("notBefore" in source) ? source : undefined;
+      const sharedHistory = sharedInput?.history;
+      const historyInput = roomInput ?? (sharedHistory && sharedInput);
+      const cursorKey = roomInput
+        ? JSON.stringify([roomInput.delivery.room.bindingId, roomInput.route.ingress.thread])
+        : sharedHistory && JSON.stringify(["shared", id]);
       let missed: string | undefined;
-      const cursorKey = roomInput && JSON.stringify([roomInput.delivery.room.bindingId, roomInput.route.ingress.thread]);
-      if (roomInput && cursorKey) {
+      if (historyInput && cursorKey) {
         const existing = await findDuplicate();
         if (existing) return existing;
-        const after = (await this.harness.snapshot(ThreadMap, context))?.channelCursors?.[cursorKey];
-        const history = await roomInput.readHistory(after);
-        missed = channelHistoryContext(history, { notBefore: roomInput.notBefore, before: roomInput.message, after });
+        const before = historyInput.message;
+        const thread = historyInput.route.ingress.thread;
+        const cursors = (await this.harness.snapshot(ThreadMap, context))?.channelCursors;
+        const after = cursors?.[cursorKey] ?? (!thread ? sharedHistory?.first : undefined);
+        const notBefore = roomInput?.notBefore ?? sharedHistory!.first.timestamp;
+        if (!sharedHistory || before.timestamp > notBefore) {
+          const result = roomInput ? await roomInput.readHistory(after) : await sharedHistory!.read(notBefore, after);
+          const history = result && sharedHistory && thread
+            ? { ...result, messages: result.messages.filter(({ id }) => id !== thread) }
+            : result;
+          missed = channelHistoryContext(history, { notBefore, before, after });
+        }
       }
       let attachments = source.attachments;
       if (source.surface === "web" && attachments?.length) {
@@ -1049,19 +1244,19 @@ export class DurableHost {
             await setModelPolicy(tx, id, configuration.primary, configuration.fallback);
           }
           const timestamp = Date.now();
-          const threadMap = threadId === undefined ? undefined : await tx.doc(ThreadMap);
+          const threadMap = threadId === undefined && !historyInput ? undefined : await tx.doc(ThreadMap);
           const thread = threadId === undefined ? undefined : threadMap?.threads[threadId];
           if (thread?.closed) {
             if (source.surface === "web") throw new ThreadError(409, "Thread is closed");
             thread.closed = false;
             thread.generation++;
           }
-          if (roomInput && cursorKey && threadMap) {
-            if (this.rooms?.mayRun(id) !== true || (eligible && !await eligible())) throw CHANNEL_NO_LONGER_ELIGIBLE;
+          if (historyInput && cursorKey && threadMap) {
+            if (roomInput && (this.rooms?.mayRun(id) !== true || (eligible && !await eligible()))) throw CHANNEL_NO_LONGER_ELIGIBLE;
             threadMap.channelCursors ??= {};
             const cursors = threadMap.channelCursors;
-            if (!cursors[cursorKey] || cursors[cursorKey].timestamp < roomInput.message.timestamp) {
-              cursors[cursorKey] = roomInput.message;
+            if (!cursors[cursorKey] || cursors[cursorKey].timestamp < historyInput.message.timestamp) {
+              cursors[cursorKey] = historyInput.message;
             }
           }
           const root = source.surface !== "web" && thread?.surfaceKey && thread.lastActivityAt === undefined
@@ -1091,7 +1286,15 @@ export class DurableHost {
               throw CHANNEL_NO_LONGER_ELIGIBLE;
             }
             releaseCommit = this.roomStore?.holdChannelCommit(room.id);
-          } else if (source.surface !== "web" && source.owner !== undefined) await this.deliveries.enqueue(tx, id, submissionId, source, timestamp);
+          } else if (sharedInput) {
+            const { delivery } = sharedInput;
+            await this.deliveries.enqueue(tx, id, submissionId, {
+              ...delivery,
+              shared: { ...delivery.shared, ...(thread && threadId && { thread: { id: threadId, generation: thread.generation } }) },
+            }, timestamp);
+          } else if (source.surface !== "web" && source.owner !== undefined) {
+            await this.deliveries.enqueue(tx, id, submissionId, source, timestamp);
+          }
           return { submissionId, duplicate: false };
         }, context).finally(() => releaseCommit?.());
       });
@@ -1134,14 +1337,7 @@ export class DurableHost {
   }
 
   private mutateConversation<T>(id: ConversationId, operation: () => Promise<T>): Promise<T> {
-    const previous = this.conversationMutations.get(id) ?? Promise.resolve();
-    const result = previous.then(operation);
-    const tail = result.then(() => undefined, () => undefined);
-    this.conversationMutations.set(id, tail);
-    void tail.then(() => {
-      if (this.conversationMutations.get(id) === tail) this.conversationMutations.delete(id);
-    });
-    return result;
+    return inLane(this.conversationMutations, id, operation);
   }
 
   private async configureFor(id: ConversationId) {
@@ -1161,11 +1357,11 @@ export class DurableHost {
       model: { provider, modelId: agent.model.model },
       thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
       extensions: [
-        this.review.extension, ...(principal.room ? [] : [CodingTools]), this.tools.gate, this.boundary,
+        this.review.extension, ...(principal.team ? [] : [CodingTools]), this.tools.gate, this.boundary,
         ...(principal.background ? [] : [this.memoryTools]),
         ...(principal.sessionId === DURABLE_MAIN_SESSION_ID ? [turnPlanTools] : []), ...installed,
         ...(this.options.fixture ? [this.options.fixture.extension] : []),
-        ...(!principal.room && agent.codemode ? [this.codemode] : []),
+        ...(!principal.team && agent.codemode ? [this.codemode] : []),
         ...(agent.toolDeferral?.enabled !== false ? [toolSearch] : []),
       ],
       instructions: await durableInstructions(agent, config, principal, this.runtime, summary, roomFiles),
@@ -1197,7 +1393,7 @@ export class DurableHost {
     if (!next) return;
     const live = await this.harness.snapshot(LiveDoc, id, context);
     const failed = live?.runFailure;
-    if (live?.run || (failed && failed.reason !== "aborted") || !(this.rooms?.mayRun(id) ?? await this.mayReadFeed(user, user))) return;
+    if (live?.run || (failed && failed.reason !== "aborted") || !(this.rooms?.mayRun(id) ?? this.sharedMayRun(id) ?? await this.mayReadFeed(user, user))) return;
     await this.configureQueuedRun(id);
     const threadId = this.threadIds.get(id);
     await conversation.commit(async (tx) => {
@@ -1226,11 +1422,19 @@ export class DurableHost {
       this.childKeys.set(id, key);
       memoryKeys.add("user:" + owner);
     }
+    for (const [key, parent] of Object.entries(map?.parents ?? {})) {
+      this.sharedScopes.set(parent.id, { key, parent });
+      if (!parent.archived) memoryKeys.add(sharedMemoryKey(parent.id));
+    }
     const threads = await this.harness.snapshot(ThreadMap, context);
-    for (const [threadId, { conversationId, owner, roomId, membershipGeneration, deletedAt }] of Object.entries(threads?.threads ?? {})) {
+    for (const [threadId, { conversationId, owner, roomId, membershipGeneration, deletedAt, parent }] of Object.entries(threads?.threads ?? {})) {
       if (roomId) memoryKeys.add("room:" + roomId);
       if (deletedAt !== undefined) continue;
-      this.owners.set(conversationId, owner);
+      if (parent) {
+        const scope = this.sharedScopes.get(parent.id);
+        if (!scope || scope.parent.archived) continue;
+        this.sharedScopes.set(conversationId, scope);
+      } else this.owners.set(conversationId, owner);
       this.threadIds.set(conversationId, threadId);
       if (roomId && membershipGeneration !== undefined) await this.rooms?.registerThread(roomId, conversationId, owner, membershipGeneration);
     }
@@ -1243,9 +1447,11 @@ export class DurableHost {
       const threadId = this.threadIds.get(record.conversationId);
       const room = this.rooms?.mayRun(record.conversationId);
       if (room === false || (room && threadId === undefined)) continue;
-      const user = this.owners.get(record.conversationId);
+      const shared = this.sharedMayRun(record.conversationId);
+      if (shared === false) continue;
+      const user = this.owners.get(record.conversationId) ?? (shared ? "" : undefined);
       const child = this.childKeys.has(record.conversationId);
-      if (!user || (threadId !== undefined && threads?.threads[threadId]?.closed)) continue;
+      if (user === undefined || (threadId !== undefined && threads?.threads[threadId]?.closed)) continue;
       const conversation = await this.harness.conversation(record.conversationId, context);
       if (!conversation || record.type === "write") continue;
       const id = record.type === "continue" ? await originalFallbackInput(this.harness, conversation, record.id) : record.id;
@@ -1271,7 +1477,7 @@ export class DurableHost {
         }
         configured.add(conversation.id);
       }
-      if (!child) routes.push(await this.attachSubmission(conversation, submission, user, !room));
+      if (!child) routes.push(await this.attachSubmission(conversation, submission, user, !room && !shared));
     }
     this.harness.resume();
     this.rooms?.resume();
@@ -1407,7 +1613,7 @@ export class DurableHost {
       const threadId = this.threadIds.get(conversationId);
       if (threadId !== undefined) {
         const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[threadId];
-        if (thread?.owner !== owner || thread.roomId || (thread.closed && !closed)) return;
+        if (thread?.owner !== owner || thread.roomId || thread.parent || (thread.closed && !closed)) return;
       } else if (!this.mainIds.has(conversationId)) return;
       if (await this.mayReadFeed(owner, owner)) notify(owner);
     })().catch((error: unknown) => {
@@ -1640,7 +1846,7 @@ export class DurableHost {
     return this.rooms?.stop(roomId, eligible, runId);
   }
 
-  async stopChannel({ owner, route: { ingress } }: ChannelCommand, eligible: () => Promise<boolean>): Promise<ChannelCommandResult> {
+  async stopChannel({ owner, route: { ingress } }: Extract<ChannelCommand, { owner: string }>, eligible: () => Promise<boolean>): Promise<ChannelCommandResult> {
     let conversation: Conversation | undefined;
     if (ingress.thread) {
       const map = await this.harness.snapshot(ThreadMap, context);
@@ -1650,6 +1856,27 @@ export class DurableHost {
       conversation = await this.mainFor(owner);
     }
     const result = await this.stopConversation(conversation, owner, eligible);
+    return "forbidden" in result ? { status: "not_durable" } : result;
+  }
+
+  async stopSharedChannel(
+    { kind, actor, route: { ingress } }: Extract<ChannelCommand, { kind: SharedParent["kind"] }>,
+    eligible: () => Promise<boolean>,
+  ): Promise<ChannelCommandResult> {
+    const key = sharedParentKey(kind, actor, ingress);
+    const parent = (await this.harness.snapshot(MainMap, context))?.parents?.[key];
+    let conversation: Conversation | undefined;
+    if (parent && !parent.archived) {
+      if (ingress.thread) {
+        const map = await this.harness.snapshot(ThreadMap, context);
+        const child = findSurfaceThread(map?.threads ?? {}, "", surfaceThreadKey(ingress), undefined, { key, id: parent.id });
+        if (child && !child[1].closed) conversation = await this.threadConversation(child[1]);
+      } else conversation = await this.threadConversation({ conversationId: parent.id });
+    }
+    const live = conversation && await this.harness.snapshot(LiveDoc, conversation.id, context);
+    if (!conversation || !live?.run) return { status: await eligible() ? "already_finished" : "not_durable" };
+    const runId = await runIdFor(this.harness, conversation, live.run);
+    const result = await this.stopConversation(conversation, "", eligible, runId);
     return "forbidden" in result ? { status: "not_durable" } : result;
   }
 
@@ -1842,6 +2069,11 @@ export class DurableHost {
   private async historyAudience(caller: ConversationId) {
     const room = this.rooms?.historyAudience(caller);
     if (room) return room;
+    const shared = this.sharedScopes.get(caller);
+    if (shared) return this.sharedMayRun(caller) ? [{
+      ref: shared.key, current: true, messageIds: durableHistoryIds,
+      read: async () => this.historyFeed(await this.harness.conversation(caller, context)),
+    }] : [];
     const owner = this.owners.get(caller);
     if (owner === undefined || !await this.mayReadFeed(owner, owner)) return [];
     const main = await this.mainFor(owner);
@@ -1933,6 +2165,10 @@ export class DurableHost {
       await this.sandbox.close();
     }
   }
+}
+
+function sharedMemoryKey(parent: ConversationId) {
+  return "shared:" + parent;
 }
 
 function userMemoryKey(owner: string | undefined) {

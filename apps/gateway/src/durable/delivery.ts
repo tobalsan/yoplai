@@ -1,4 +1,4 @@
-import type { ChannelActor, ChannelIngress, ChannelRoute, ChannelAddress } from "@yoplai/shared";
+import type { ChannelActor, ChannelIngress, ChannelRoute, ChannelAddress, ChannelPlaceKind } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
@@ -7,9 +7,11 @@ import { requireActorExecution } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";
 
 export type DeliveryRoute = { actor: ChannelActor; route: ChannelRoute } & (
-  | { owner: string; room?: never }
-  | { owner?: never; room: { id: string; bindingId: string; generation: number } }
+  | { owner: string; room?: never; shared?: never }
+  | { owner?: never; room: { id: string; bindingId: string; generation: number }; shared?: never }
+  | { owner?: never; room?: never; shared: { key: string; parentId: number; kind: ChannelPlaceKind; thread?: { id: string; generation: number } } }
 );
+export type SharedDeliveryRoute = Extract<DeliveryRoute, { shared: object }>;
 export type RoomDeliveryRoute = Extract<DeliveryRoute, { room: object }>;
 
 export function channelAddress(ingress: ChannelIngress): ChannelAddress {
@@ -28,6 +30,24 @@ export function mayDeliverToRoom(agentId: string, room: RoomDeliveryRoute["room"
   const binding = rooms?.channelBinding(channelAddress(ingress));
   return binding?.id === room.bindingId && binding.roomId === room.id &&
     rooms?.membership(room.id, agentId)?.generation === room.generation && durableAgentEligible(getAgent(agentId));
+}
+
+export function sharedParentKey(kind: ChannelPlaceKind, actor: ChannelActor, ingress: ChannelIngress) {
+  const { workspace, channelId } = channelAddress(ingress);
+  return `${kind}:${ingress.surface}:${workspace}:${kind === "dm" ? actor.id : channelId}`;
+}
+
+export function sharedPlaceEligible(agentId: string, kind: ChannelPlaceKind, ingress: ChannelIngress, rooms?: RoomStore) {
+  return durableAgentEligible(getAgent(agentId)) && (kind !== "channel" || !rooms?.channelBinding(channelAddress(ingress)));
+}
+
+export async function mayUseSharedPlace(
+  agentId: string, kind: ChannelPlaceKind, actor: ChannelActor, route: ChannelRoute,
+  channels: GatewayExtensionContext, rooms?: RoomStore, command = false,
+) {
+  const { ingress } = route;
+  return matchesChannel(actor, route) && sharedPlaceEligible(agentId, kind, ingress, rooms) &&
+    await channels.verifyChannelPlace({ agentId, kind, actor, ingress, unpaired: kind === "dm", command });
 }
 
 export async function mayUseChannel(

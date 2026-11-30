@@ -183,6 +183,10 @@ export class FakeMattermost {
       );
       return json({ order: Object.keys(posts), posts });
     }
+    if (method === "GET" && (m = path.match(/^\/channels\/([^/]+)\/members\?/))) {
+      const channel_id = m[1];
+      return json([...this.channelMembers.get(channel_id) ?? []].map((user_id) => ({ channel_id, user_id })));
+    }
     if (method === "GET" && (m = path.match(/^\/channels\/([^/]+)\/members\/([^/]+)$/))) {
       return this.channelMembers.get(m[1])?.has(m[2])
         ? json({ channel_id: m[1], user_id: m[2] }) : json({ message: "not a member" }, 404);

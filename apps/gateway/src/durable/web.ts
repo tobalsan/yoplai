@@ -8,7 +8,7 @@ import { logError } from "../logging.js";
 import type { OpsMetrics } from "../server/ops-metrics.js";
 import type { DurableHostOptions } from "./host.js";
 import { durableStorePath } from "./store-path.js";
-import { channelAddress, DeliveryWorker, matchesChannel, mayDeliverToRoom, mayUseChannel, type RoomDeliveryRoute } from "./delivery.js";
+import { channelAddress, DeliveryWorker, matchesChannel, mayDeliverToRoom, mayUseChannel, mayUseSharedPlace, sharedPlaceEligible, type RoomDeliveryRoute } from "./delivery.js";
 import { channelHistoryContext, readChannelHistory } from "./channel-history.js";
 import type { RoomEvent, RoomStore } from "../rooms/store.js";
 
@@ -38,14 +38,19 @@ export class DurableWeb {
         await host?.deliveries.scan(channels, signal);
       }
     });
-    const checkChannel = ({ agentId, owner, actor, route }: Pick<ChannelCommand, "agentId" | "owner" | "actor" | "route">) => async () => {
+    const checkChannel = ({ agentId, owner, actor, route }: Pick<ChannelCommand, "agentId" | "actor" | "route"> & { owner: string }) => async () => {
       if (this.closing) throw new Error("Gateway is shutting down.");
       const allowed = await mayUseChannel(agentId, owner, actor, route, channels);
       if (this.closing) throw new Error("Gateway is shutting down.");
       return allowed;
     };
     channels.connectChannelInput(async (input) => {
-      if (input.owner === undefined) return this.submitRoomChannel(input);
+      if (input.owner === undefined) {
+        if (input.kind === undefined || (input.kind === "channel" && rooms?.channelBinding(channelAddress(input.route.ingress)))) {
+          return this.submitRoomChannel(input);
+        }
+        return this.submitSharedChannel({ ...input, kind: input.kind }, channels);
+      }
       const agent = getAgent(input.agentId);
       const eligible = checkChannel(input);
       if (!agent || input.surface !== input.actor.surface || !await eligible()) return { status: "not_durable" };
@@ -53,6 +58,16 @@ export class DurableWeb {
     });
     channels.connectChannelCommand(async (input) => {
       const agent = getAgent(input.agentId);
+      if (input.kind) {
+        const { agentId, kind, actor, route } = input;
+        if (this.closing || !durableAgentEligible(agent) || !sharedPlaceEligible(agentId, kind, route.ingress, rooms)) {
+          return { status: "not_durable" };
+        }
+        const eligible = async () => !this.closing && await mayUseSharedPlace(agentId, kind, actor, route, channels, rooms, true) &&
+          !this.closing && sharedPlaceEligible(agentId, kind, route.ingress, rooms);
+        if (input.command === "ignored") return { status: await eligible() ? "ignored" : "not_durable" };
+        return (await this.host(agent)).stopSharedChannel(input, eligible);
+      }
       const eligible = checkChannel(input);
       if (!agent || !await eligible()) return { status: "not_durable" };
       if (input.command === "ignored") return { status: "ignored" };
@@ -70,6 +85,20 @@ export class DurableWeb {
       const agent = await this.backgroundAgent(input.agentId, input.owner);
       return agent ? (await this.host(agent)).runJobTick(input) : { status: "not_durable" };
     });
+  }
+
+  private async submitSharedChannel(input: ChannelMessageInput & { kind: NonNullable<ChannelMessageInput["kind"]> }, channels: GatewayExtensionContext): Promise<ChannelAdmission> {
+    const { agentId, kind, actor, route, message } = input;
+    const agent = getAgent(agentId);
+    const eligible = () => !this.closing && sharedPlaceEligible(agentId, kind, route.ingress, this.rooms);
+    if (!durableAgentEligible(agent) || !eligible()) return { status: "not_durable" };
+    if (input.externallyShared || input.surface !== route.ingress.surface ||
+        (kind !== "dm" && !input.mentioned) || !message?.id || !Number.isFinite(message.timestamp) ||
+        (!input.text.trim() && !input.attachments?.length && !input.attachmentPreview)) return { status: "ignored" };
+    return (await this.host(agent)).submitSharedChannel(input,
+      async () => eligible() && await mayUseSharedPlace(agentId, kind, actor, route, channels, this.rooms) && eligible(),
+      (notBefore, after) => readChannelHistory(channels, input, notBefore, after),
+    );
   }
 
   private async submitRoomChannel(input: ChannelMessageInput): Promise<ChannelAdmission> {
@@ -95,7 +124,8 @@ export class DurableWeb {
       const host = await this.host(agent);
       if (!eligible()) return { status: "ignored" };
       return host.submitRoomThread({
-        ...input, route: delivery.route, requestId: `${key}:${message.id}`, delivery, notBefore: binding.createdAt,
+        ...input, attachments: undefined, attachmentPreview: undefined, threadRoot: undefined,
+        route: delivery.route, requestId: `${key}:${message.id}`, delivery, notBefore: binding.createdAt,
         readHistory: (after) => readChannelHistory(channels, input, binding.createdAt, after),
       }, membership, eligible);
     }
@@ -208,7 +238,7 @@ export class DurableWeb {
           for (const listener of this.activityListeners) listener(agent.id, owner);
         },
         wakeDelivery: this.options.deliveryFixture?.suppressWake ? undefined : this.delivery?.wake,
-      }, this.rooms));
+      }, this.rooms, this.channels));
       this.hosts.set(agent.id, host);
       void host.catch(() => this.hosts.delete(agent.id));
     }

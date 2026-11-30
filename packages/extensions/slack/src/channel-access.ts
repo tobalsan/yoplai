@@ -21,6 +21,17 @@ export async function verifyChannel(client: WebClient, channelId: string, worksp
   return false;
 }
 
+export async function slackChannelMembers(client: WebClient, channel: string) {
+  const members: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.conversations.members({ channel, limit: 200, cursor });
+    members.push(...page.members ?? []);
+    cursor = page.response_metadata?.next_cursor;
+  } while (cursor);
+  return members;
+}
+
 export async function readChannelHistory(
   client: WebClient, { ingress, before, after, notBefore, limit }: ChannelHistoryRequest,
   botUserId: string | undefined, botId: string | undefined, users: AllowlistEntry[] | undefined,

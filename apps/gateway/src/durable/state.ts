@@ -1,5 +1,5 @@
 import { defineDoc, defineEntry, type ConversationId, type EntryId, type SubmissionId } from "@earendil-works/pi-durable";
-import type { ChannelActor, ChannelMessage, ChannelRoute, FileAttachment, RunFailureKind } from "@yoplai/shared";
+import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, RunFailureKind } from "@yoplai/shared";
 import type { WebSender } from "./contract.js";
 
 type WebInput = {
@@ -24,7 +24,22 @@ export type BackgroundChild = {
   kind: "job" | "webhook";
 };
 
-export type MainIdentityMap = { conversations: Record<string, number>; children?: Record<string, BackgroundChild> };
+export type SharedParent = {
+  id: ConversationId;
+  kind: ChannelPlaceKind;
+  ingress: ChannelIngress;
+  firstMessage: ChannelMessage;
+  lastThreadDigest?: string;
+  archived?: boolean;
+};
+
+export type SharedParentRef = { key: string; id: ConversationId };
+
+export type MainIdentityMap = {
+  conversations: Record<string, number>;
+  children?: Record<string, BackgroundChild>;
+  parents?: Record<string, SharedParent>;
+};
 
 export const MainMap = defineDoc<MainIdentityMap>({
   kind: "yoplai.main",
@@ -85,6 +100,7 @@ export type ThreadRecord = {
   owner: string;
   createdAt: number;
   surfaceKey?: string;
+  parent?: SharedParentRef;
   roomId?: string;
   membershipGeneration?: number;
   lastActivityAt?: number;
@@ -99,7 +115,19 @@ export type ThreadRecord = {
   digestedGeneration?: number;
 };
 
-export const ThreadMap = defineDoc<{ threads: Record<string, ThreadRecord>; channelCursors?: Record<string, ChannelMessage> }>({
+export type GroupDigestLink = {
+  ingress: ChannelIngress;
+  threadId: string;
+  generation: number;
+  title: string;
+  note: string;
+};
+
+export const ThreadMap = defineDoc<{
+  threads: Record<string, ThreadRecord>;
+  channelCursors?: Record<string, ChannelMessage>;
+  groupLinks?: Record<string, GroupDigestLink>;
+}>({
   kind: "yoplai.threads",
   version: 1,
   scope: "session",

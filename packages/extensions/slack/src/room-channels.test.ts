@@ -186,3 +186,132 @@ it("uses the Slack event workspace for bound admission when startup identity loo
     await bot.stop();
   }
 });
+
+it("routes a group mention by message timestamp and sends text and native stops to the group", async () => {
+  const group = "G-orchard";
+  const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+  const command = vi.fn().mockResolvedValue({ status: "stopped" });
+  const run = vi.fn();
+  setSlackContext({
+    getConfig: () => ({ agents: [orchard] }), runAgent: run, subscribe: () => () => {}, logger: { error: vi.fn() },
+    submitChannelInput: submit, submitChannelCommand: command,
+  } as unknown as ExtensionContext);
+  const peer = createServer((_request, response) => {
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ ok: true, channel: { id: group, is_mpim: true } }));
+  }).listen(0, "127.0.0.1");
+  await once(peer, "listening");
+  const bot = createSlackBot([orchard], { token: "test-bot", appToken: "test-app", channels: {
+    [group]: { agent: orchard.id, users: ["U-iris"] },
+  } })!;
+  const app = apps[0];
+  app.client.slackApiUrl = "http://127.0.0.1:" + (peer.address() as AddressInfo).port + "/";
+  app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
+  await bot.start();
+  try {
+    const base = { ts: "1795910401.000000", channel: group, channel_type: "mpim", user: "U-iris", username: "Iris" };
+    const body = { team_id: team, event_id: "Ev-group" };
+    await getMessageHandler(app)({ message: { ...base, text: "<@Ubot> Check the pears" }, client: app.client, body });
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: "group", mentioned: true, requestId: "slack:T-orchard:G-orchard:1795910401.000000",
+    }));
+
+    const mention = app.event.mock.calls.find(([name]) => name === "app_mention")?.[1];
+    await mention({ event: { ...base, channel_type: undefined, text: "<@Ubot> Check the pears" }, client: app.client, body: { ...body, event_id: "Ev-mention" } });
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: "group", requestId: "slack:T-orchard:G-orchard:1795910401.000000",
+    }));
+
+    await getMessageHandler(app)({ message: { ...base, user: "U-reid", ts: "1795910402.000000", thread_ts: base.ts, text: "!stop" },
+      client: app.client, body: { ...body, event_id: "Ev-text-stop" } });
+    expect(command).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: "group", command: "stop", actor: expect.objectContaining({ id: "U-reid" }),
+      route: expect.objectContaining({ ingress: expect.objectContaining({ thread: base.ts }) }),
+    }));
+    expect(app.client.chat.postMessage).toHaveBeenLastCalledWith({ channel: group, thread_ts: base.ts, text: "Stopped." });
+
+    const native = app.command.mock.calls.find(([name]) => name === "/stop")?.[1];
+    const respond = vi.fn();
+    await native({ command: { team_id: team, channel_id: group, user_id: "U-reid" }, ack: vi.fn(), respond });
+    expect(command).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: "group", command: "stop", route: { sink: "slack", destination: { channel: group }, ingress: {
+        surface: "slack", team, botKey: "component", channel: group,
+      } },
+    }));
+    expect(respond).toHaveBeenCalledWith({ text: "Stopped.", response_type: "ephemeral" });
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    await bot.stop();
+    peer.close();
+  }
+});
+
+it("shares only verified Slack DMs with a confirmed missing link and releases failed claims", async () => {
+  const direct = "D-orchard";
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "slack-shared-channel-"));
+  const pairing = new SlackPairingService(directory, "https://gateway.example.test");
+  const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+  const run = vi.fn().mockResolvedValue({ payloads: [{ text: "Legacy reply" }], meta: { sessionId: "legacy", durationMs: 1 } });
+  setSlackContext({
+    getConfig: () => ({ agents: [orchard], extensions: { multiUser: { enabled: true } } }),
+    getDataDir: () => directory, runAgent: run, subscribe: () => () => {},
+    logger: { warn: vi.fn(), error: vi.fn() }, submitChannelInput: submit,
+  } as unknown as ExtensionContext);
+  let peerId = "U-iris";
+  const peer = createServer((request, response) => {
+    response.setHeader("content-type", "application/json");
+    const body = request.url === "/conversations.info" ? { channel: { id: direct, is_im: true, user: peerId } }
+      : { user: { name: "Iris" } };
+    response.end(JSON.stringify({ ok: true, ...body }));
+  }).listen(0, "127.0.0.1");
+  await once(peer, "listening");
+  const bot = createSlackBot([orchard], { token: "test-bot", appToken: "test-app", dm: { agent: orchard.id } })!;
+  const app = apps[0];
+  app.client.slackApiUrl = "http://127.0.0.1:" + (peer.address() as AddressInfo).port + "/";
+  app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
+  await bot.start();
+  registerComponentBot(bot);
+  const send = (ts: string, text = "Where are the pear trays?") => getMessageHandler(app)({
+    message: { channel: direct, channel_type: "im", user: "U-iris", ts, text },
+    body: { team_id: team, event_id: "Ev-" + ts }, client: app.client,
+  });
+  try {
+    setSlackPairingService(pairing);
+    await send("101.000000");
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: "dm", requestId: "slack:T-orchard:D-orchard:Ev-101.000000", message: { id: "101.000000", timestamp: 101000 },
+    }));
+    expect(run).not.toHaveBeenCalled();
+
+    await send("102.000000", "!pair");
+    expect(submit).toHaveBeenCalledTimes(1);
+
+    peerId = "U-reid";
+    await send("103.000000");
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledTimes(1);
+    peerId = "U-iris";
+    setSlackPairingService(undefined);
+    await send("104.000000");
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenCalledTimes(1);
+
+    setSlackPairingService(pairing);
+    vi.spyOn(pairing, "resolve").mockImplementationOnce(() => { throw new Error("Pairing lookup failed"); });
+    await expect(send("105.000000")).rejects.toThrow("Pairing lookup failed");
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenCalledTimes(1);
+    await send("105.000000");
+    expect(submit).toHaveBeenCalledTimes(2);
+
+    submit.mockResolvedValueOnce({ status: "not_durable" });
+    await send("106.000000");
+    expect(submit).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(3);
+  } finally {
+    await bot.stop();
+    peer.close();
+    pairing.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
