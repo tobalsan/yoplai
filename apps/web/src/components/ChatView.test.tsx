@@ -110,6 +110,7 @@ vi.mock("@solidjs/router", () => ({
       get dashboard() { routeVersion(); return routeState.dashboard; },
       get new() { routeVersion(); return routeState.new; },
       get thread() { routeVersion(); return routeState.thread; },
+      get run() { return new URLSearchParams(window.location.search).get("run") ?? undefined; },
       get session() {
         routeVersion();
         return routeState.session;
@@ -356,6 +357,7 @@ describe("ChatView abort handling", () => {
     streamMessageMock.mockImplementation(() => () => {});
     subscribeToSessionMock.mockImplementation(() => () => {});
     subscribeToRealtimeMock.mockImplementation(() => () => {});
+    installFeedSocket();
     uploadFilesMock.mockResolvedValue([]);
     archiveAgentSessionMock.mockResolvedValue(undefined);
     routeState.view = undefined;
@@ -3771,6 +3773,39 @@ describe("ChatView abort handling", () => {
     expect(isOpen()).toBe(true);
     expect(queryByText(container, "Context compacted")).toBeNull();
     expect(seam.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("opens a run bookmark with a read-only transcript and tool detail", async () => {
+    history.replaceState(null, "", "/chat/agent-1?run=job%3Aorchard%3A1");
+    const detail: FeedDetail = {
+      id: "m_2", timestamp: 2, text: "Three pears.", reasoning: [],
+      toolCalls: [{ id: "count", name: "count_pears", status: "done", isError: false, result: { text: "Three" } }],
+    };
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/feed/messages/")) return Response.json(detail);
+      if (String(url).includes("/feed?")) return Response.json({
+        ...feedWindow([
+          { id: "m_1", role: "user", sender: "Orchard inventory", text: "Count pears.", timestamp: 1 },
+          { id: "m_2", role: "assistant", text: "Three pears.", timestamp: 2, toolCallCount: 1 },
+        ]),
+        run: { name: "Orchard inventory", surface: "job", startedAt: 1, status: "done" },
+      });
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    observeFeedRows();
+    const { container } = renderView();
+    await waitFor(() => expect(queryByText(container, "Three pears.")).not.toBeNull());
+    expect(queryByText(container, /scheduled run.*Read-only/)).not.toBeNull();
+    expect(getByRole(container, "link", { name: "Back to Main" }).getAttribute("href")).toBe("/chat/agent-1");
+    expect(queryByRole(container, "textbox")).toBeNull();
+    expect(queryByRole(container, "button", { name: "Send" })).toBeNull();
+    expect(queryByRole(container, "button", { name: "Start a thread from here" })).toBeNull();
+    expect(queryByRole(container, "button", { name: "Copy reply" })).not.toBeNull();
+    expect(subscribeToRealtimeMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agents/agent-1/feed/messages/m_2?run=job%3Aorchard%3A1", expect.anything(),
+    ));
   });
 
   it.each([

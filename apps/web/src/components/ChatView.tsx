@@ -25,6 +25,7 @@ import { FeedTranscript, createFeedDetails, feedAppViewCalls } from "./chat/Feed
 import { isExtensionFrameView } from "./chat/chat-history";
 import { captureFeedScroll, centerFeedMessage, clearFeedCentering } from "./chat/feed-scroll";
 import { LegacyChatViewer } from "./chat/LegacyChatViewer";
+import { RunViewer } from "./chat/RunViewer";
 import { ChatTranscript } from "./chat/ChatTranscript";
 import { DeviceApprovalCards } from "./chat/DeviceApprovalCards";
 import { DeviceSettingsControl } from "./chat/DeviceSettingsControl";
@@ -186,23 +187,28 @@ export function ChatView() {
   const linked = () => params.agentId.includes("@") && !capabilities.agents.includes(params.agentId);
   const ready = () => olderId() === undefined || linked() ||
     (!agent.error && (!agent.loading || agent.latest?.id === params.agentId));
+  const run = createMemo(() => typeof searchParams.run === "string" ? { agentId: params.agentId, key: searchParams.run } : undefined);
   return (
-    <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
-      <Show when={legacy()} keyed fallback={
-        <Show when={unavailable()} fallback={
-          <Show when={!linkedMain() || agent()?.id === params.agentId}>
-            <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} />
+    <Show when={run()} keyed fallback={
+      <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
+        <Show when={legacy()} keyed fallback={
+          <Show when={unavailable()} fallback={
+            <Show when={!linkedMain() || agent()?.id === params.agentId}>
+              <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} />
+            </Show>
+          }>
+            {(target) => <section class="page-loading">
+              <h1>{target().name} · Main</h1>
+              <p role="status">Connect to the gateway to load chat history.</p>
+              <Button onClick={() => void refetchAgent()}>Retry connection</Button>
+            </section>}
           </Show>
         }>
-          {(target) => <section class="page-loading">
-            <h1>{target().name} · Main</h1>
-            <p role="status">Connect to the gateway to load chat history.</p>
-            <Button onClick={() => void refetchAgent()}>Retry connection</Button>
-          </section>}
+          {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} />}
         </Show>
-      }>
-        {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} />}
       </Show>
+    }>
+      {(current) => <RunViewer agentId={current.agentId} run={current.key} />}
     </Show>
   );
 }
