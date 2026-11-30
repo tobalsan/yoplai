@@ -1303,7 +1303,9 @@ describe("ChatView abort handling", () => {
         sessionKey: "fresh-key", sessionId: "durable-main",
       });
       await waitFor(() => expect(sender.sent).toContainEqual(sendFrame));
-      expect(subscribeToSessionMock.mock.calls.at(-1)?.slice(3)).toEqual(["durable-main", true]);
+      const mainSubscription = subscribeToSessionMock.mock.calls.at(-1);
+      expect(mainSubscription?.slice(3, 5)).toEqual(["durable-main", true]);
+      expect(mainSubscription?.[5]).toBeUndefined();
 
       const approval = request("main-approval", "session:durable-main", "device_bash", { command: "pwd" });
       sender.frame(approval);
@@ -3085,7 +3087,7 @@ describe("ChatView abort handling", () => {
       const initial = calls();
       const subscription = subscribeToSessionMock.mock.calls.at(-1)!;
       const callbacks = subscription[2] as SubscriptionCallbacks;
-      expect(subscription.slice(3)).toEqual(["durable-main", true]);
+      expect(subscription.slice(3)).toEqual(["durable-main", true, "session:thread:glaze"]);
       callbacks.onHistoryUpdated?.("durable-main");
       expect(calls()).toBe(initial);
       expect(queryByText(container, "Testing the glaze.")).not.toBeNull();
