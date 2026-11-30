@@ -3,7 +3,6 @@ import { A } from "@solidjs/router";
 import type { FeedDetail, FeedItem, FeedLive, FeedToolCall, TurnPlan } from "@yoplai/shared/types";
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { fetchFeedDetail } from "../../api/feed";
-import { formatTimestamp } from "../../lib/format";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
 import { CopyButton } from "../CopyButton";
@@ -189,12 +188,13 @@ function FeedActivity(props: TranscriptProps & {
 }
 
 const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const fullFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
 const dayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" });
 const yearDayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
 
 /** Rows show the time only; the day lives in the separator above them. */
 function FeedTime(props: { timestamp: number }) {
-  return <time datetime={new Date(props.timestamp).toISOString()} title={formatTimestamp(props.timestamp)}>
+  return <time datetime={new Date(props.timestamp).toISOString()} title={fullFormatter.format(props.timestamp)}>
     {timeFormatter.format(props.timestamp)}
   </time>;
 }
@@ -203,6 +203,27 @@ function startOfDay(timestamp: number) {
   const date = new Date(timestamp);
   date.setHours(0, 0, 0, 0);
   return date.getTime();
+}
+
+/** The current local day, kept fresh across midnight and when a sleeping tab wakes up. */
+function createToday() {
+  const [today, setToday] = createSignal(startOfDay(Date.now()));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const refresh = () => {
+    setToday(startOfDay(Date.now()));
+    clearTimeout(timer);
+    const next = new Date(today());
+    next.setDate(next.getDate() + 1);
+    timer = setTimeout(refresh, Math.max(1000, next.getTime() - Date.now() + 1000));
+  };
+  refresh();
+  const wake = () => { if (document.visibilityState === "visible") refresh(); };
+  document.addEventListener("visibilitychange", wake);
+  onCleanup(() => {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", wake);
+  });
+  return today;
 }
 
 export function formatFeedDay(timestamp: number, now = Date.now()) {
@@ -217,18 +238,31 @@ export function formatFeedDay(timestamp: number, now = Date.now()) {
 }
 
 function MemoryRefreshed(props: { seam: Extract<FeedItem, { role: "seam" }> }) {
+  const [open, setOpen] = createSignal(false);
   const [below, setBelow] = createSignal(false);
-  const place = (event: Event) => {
-    const row = event.currentTarget as HTMLElement;
-    const scroller = row.closest(".messages") ?? document.documentElement;
-    setBelow(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top < 200);
+  let root!: HTMLDivElement;
+  let pointer = "";
+  const show = () => {
+    const scroller = root.closest(".messages") ?? document.documentElement;
+    setBelow(root.getBoundingClientRect().top - scroller.getBoundingClientRect().top < 200);
+    setOpen(true);
   };
   const indexed = () => props.seam.carried.indexed;
-  const time = () => timeFormatter.format(props.seam.timestamp);
-  return <div class="feed-refresh" tabIndex={0} onPointerEnter={place} onFocus={place}
-    aria-label={`Memory refreshed at ${time()}`} aria-describedby={`${props.seam.id}-tip`}>
-    <span class="feed-refresh-label"><i class="fa-solid fa-rotate" aria-hidden="true" />Memory refreshed · {time()}</span>
-    <div class="feed-refresh-tip" id={`${props.seam.id}-tip`} role="tooltip" classList={{ below: below() }}>
+  const tip = () => `${props.seam.id}-tip`;
+  return <div ref={root} class="feed-refresh" classList={{ open: open() }}
+    onPointerEnter={(event) => { if (event.pointerType === "mouse") show(); }}
+    onPointerLeave={(event) => { if (event.pointerType === "mouse") setOpen(false); }}
+    onFocusOut={(event) => { if (!root.contains(event.relatedTarget as Node | null)) setOpen(false); }}
+    onKeyDown={(event) => { if (event.key === "Escape" && open()) { event.stopPropagation(); setOpen(false); } }}>
+    <button type="button" class="feed-refresh-label" aria-describedby={tip()} aria-expanded={open()}
+      onPointerDown={(event) => { pointer = event.pointerType; }}
+      // A press focuses the button just before its click: let the click decide, so a tap is not undone.
+      onFocus={() => { if (!pointer) show(); }}
+      // A mouse already opened it on hover; taps and keyboard toggle it.
+      onClick={() => { if (pointer !== "mouse" && open()) setOpen(false); else show(); pointer = ""; }}>
+      <i class="fa-solid fa-rotate" aria-hidden="true" /><span>Memory refreshed · <FeedTime timestamp={props.seam.timestamp} /></span>
+    </button>
+    <div class="feed-refresh-tip" id={tip()} role="tooltip" classList={{ below: below() }}>
       <b>Working memory tidied up</b>
       Carried over:
       <ul role="list">
@@ -321,28 +355,35 @@ export function FeedTranscript(props: TranscriptProps & {
 }) {
   const live = createMemo(() => props.feed.detached() ? null : props.feed.live());
   const running = createMemo(() => !!live());
+  const today = createToday();
   const transcript = createMemo(() => {
     const rows = new Map<string, FeedItem | undefined>();
     let turn = "answer:";
     for (const item of props.feed.items()) {
       if (item.role === "assistant") {
+        // Two stored answers in one turn keep their own rows.
+        const held = rows.get(turn);
+        if (held && held.id !== item.id) turn = "answer:" + item.id;
         rows.set(turn, item);
       } else {
         rows.set(item.id, item);
-        if (item.role !== "seam") turn = "answer:" + item.id;
+        // Seams and event rows can land mid-turn; they must not split the running answer.
+        if (item.role === "user" || item.role === "failure") turn = "answer:" + item.id;
       }
     }
     // The answer occupies the same slot before and after it gets a server ID.
     if (running() && !rows.has(turn)) rows.set(turn, undefined);
-    // A day label sits above the first row of each local day.
+    // A day label sits above the first row of each local day, pending sends included.
+    const now = today();
     const days = new Map<string, string>();
     let previous: number | undefined;
-    for (const [key, item] of rows) {
-      if (!item) continue;
-      const day = startOfDay(item.timestamp);
-      if (day !== previous) days.set(key, formatFeedDay(item.timestamp));
+    const label = (key: string, timestamp: number) => {
+      const day = startOfDay(timestamp);
+      if (day !== previous) days.set(key, formatFeedDay(timestamp, now));
       previous = day;
-    }
+    };
+    for (const [key, item] of rows) label(key, item?.timestamp ?? Math.max(now, previous ?? 0));
+    if (!props.feed.detached()) props.feed.pendingSends().forEach((send, index) => label(`pending:${index}`, send.timestamp));
     return { rows, days, running: running() ? turn : undefined };
   });
   const visible = new Map<Element, (visible: boolean) => void>();
@@ -488,12 +529,13 @@ export function FeedTranscript(props: TranscriptProps & {
       </div>;
     }}</For>
     <Show when={!props.feed.detached()}>
-      <For each={props.feed.pendingSends()}>{(send) =>
+      <For each={props.feed.pendingSends()}>{(send, index) => <>
+        <Show when={transcript().days.get(`pending:${index()}`)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <div class="message user no-anim">
           <div class="content">{send.text}</div>
           <div class="message-time"><FeedTime timestamp={send.timestamp} /></div>
         </div>
-      }</For>
+      </>}</For>
       <Show when={showWorking()}><WorkingIndicator /></Show>
     </Show>
   </>;

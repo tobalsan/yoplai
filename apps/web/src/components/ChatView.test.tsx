@@ -14,6 +14,7 @@ import type { FullHistoryMessage } from "../api/types";
 import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from "@yoplai/shared/types";
 import type { WsDeviceApprovalRequest } from "@yoplai/shared";
 import { ToastHost } from "../lib/toast";
+import { formatFeedDay } from "./chat/FeedTranscript";
 import { defaultAvatarUrl } from "../lib/default-avatar";
 import { defaultAvatarSources } from "../lib/default-avatar.fixture";
 import {
@@ -3616,7 +3617,7 @@ describe("ChatView abort handling", () => {
     expect(appRequests()).toEqual([endpoint, endpoint]);
   });
 
-  it("shows closed threads and background runs as quiet rows under day labels", async () => {
+  it.each([true, false])("shows closed threads and background runs as quiet rows under day labels (reopen ok: %s)", async (reopens) => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Pear agent", durable: true });
     const day = (offset: number, hour: number) => {
       const date = new Date();
@@ -3634,12 +3635,20 @@ describe("ChatView abort handling", () => {
       ],
       hasBefore: false, hasAfter: false, live: null,
     };
+    const thread = { id: "t1", title: "Pear audit", closed: false, createdAt: day(-1, 9), lastActivityAt: day(0, 11) };
+    let reopened = false;
     const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
-      if (String(url).includes("/reopen")) return Response.json({ id: "t1", title: "Pear audit", closed: false });
+      if (String(url).includes("/reopen")) {
+        if (!reopens) return Response.json({ error: "nope" }, { status: 500 });
+        reopened = true;
+        return Response.json(thread);
+      }
+      if (String(url).endsWith("/threads")) return Response.json(reopened ? [thread] : []);
       return Response.json(String(url).includes("/feed?") ? tail : {});
     });
     vi.stubGlobal("fetch", fetchMock);
     const { container } = await renderDurableView();
+    vi.stubGlobal("fetch", fetchMock);
     await waitFor(() => expect(queryByText(container, "Pear audit")).not.toBeNull());
     expect([...container.querySelectorAll(".feed-day")].map((row) => row.textContent)).toEqual(["Yesterday", "Today"]);
     const [closed, done, failed] = [...container.querySelectorAll<HTMLElement>(".feed-event")];
@@ -3652,6 +3661,50 @@ describe("ChatView abort handling", () => {
     const reopen = queryByText(closed, "Reopen") as HTMLButtonElement;
     fireEvent.click(reopen);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/threads/t1/reopen"))).toBe(true));
+    if (reopens) {
+      await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/chat/agent-1?thread=t1", { scroll: false }));
+      await waitFor(() => expect(queryByRole(container, "tab", { name: /Pear audit/ })).not.toBeNull());
+    } else {
+      await waitFor(() => expect(reopen.disabled).toBe(false));
+      expect(navigateMock).not.toHaveBeenCalledWith(expect.stringContaining("thread=t1"), expect.anything());
+      expect(getByRole(container, "tab", { name: /Main/ }).getAttribute("aria-selected")).toBe("true");
+    }
+    expect(done.querySelector("time")?.getAttribute("title")).toContain(String(new Date(day(0, 9)).getFullYear()));
+  });
+
+  it("keeps day labels right for pending sends, live answers and a tab left open past midnight", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const yesterday = Date.now() - 86_400_000;
+    const old = { ...feedMessage(1), timestamp: yesterday };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(feedWindow([old]))));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByText(container, "Orchard request 1")).not.toBeNull());
+    const labels = () => [...container.querySelectorAll(".feed-day")].map((row) => row.textContent);
+    expect(labels()).toEqual(["Yesterday"]);
+
+    const composer = getByRole(container, "textbox");
+    fireEvent.input(composer, { target: { value: "Weigh these pears" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    expect(labels()).toEqual(["Yesterday", "Today"]);
+
+    const sent = { ...feedMessage(2), text: "Weigh these pears", timestamp: Date.now() };
+    socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, items: [old, sent], live: null });
+    socket().frame({
+      type: "feed_delta", agentId: "agent-1", seq: 2, hasBefore: false, upsert: [],
+      live: { runId: "pears", text: "Weighing", reasoning: [], toolCalls: [] },
+    });
+    expect(labels()).toEqual(["Yesterday", "Today"]);
+
+    const realNow = Date.now;
+    const tomorrow = realNow() + 86_400_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => tomorrow);
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(labels()).toEqual([formatFeedDay(yesterday, tomorrow), "Yesterday", "Today"]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("opens Durable Main on feed rows and excludes the legacy compaction summary", async () => {
@@ -3675,9 +3728,47 @@ describe("ChatView abort handling", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/agents/agent-1/feed?limit=50", expect.anything());
     expect(fetchFullHistoryMock).not.toHaveBeenCalled();
     expect(queryByText(container, "Private notes")).toBeNull();
-    const seam = container.querySelector<HTMLElement>(".feed-refresh")!;
-    expect(seam.textContent).toContain("Memory refreshed");
+    const seam = getByRole(container, "button", { name: /Memory refreshed/ });
+    const divider = seam.closest<HTMLElement>(".feed-refresh")!;
     expect(container.querySelector(`#${seam.getAttribute("aria-describedby")}`)?.textContent).toContain("2 older requests indexed");
+    const isOpen = () => divider.classList.contains("open");
+    const pointer = (type: string, pointerType: string) => {
+      const event = new MouseEvent(type);
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      divider.dispatchEvent(event);
+    };
+    seam.focus();
+    expect(isOpen()).toBe(true);
+    fireEvent.keyDown(seam, { key: "Escape" });
+    expect(isOpen()).toBe(false);
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(true);
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(false);
+    seam.blur();
+    pointer("pointerenter", "mouse");
+    expect(isOpen()).toBe(true);
+    pointer("pointerleave", "mouse");
+    expect(isOpen()).toBe(false);
+    pointer("pointerenter", "touch");
+    expect(isOpen()).toBe(false);
+    // A tap focuses, then clicks: it opens once instead of opening and closing.
+    pointer("pointerleave", "mouse");
+    const tap = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(tap, "pointerType", { value: "touch" });
+    seam.dispatchEvent(tap);
+    seam.focus();
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(true);
+    seam.blur();
+    expect(isOpen()).toBe(false);
+    // A mouse click after hovering keeps the tooltip open instead of toggling it shut.
+    pointer("pointerenter", "mouse");
+    const press = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(press, "pointerType", { value: "mouse" });
+    seam.dispatchEvent(press);
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(true);
     expect(queryByText(container, "Context compacted")).toBeNull();
     expect(seam.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
@@ -3937,18 +4028,21 @@ describe("ChatView abort handling", () => {
     frame(1, [user], { ...live, reasoning: ["Check the weight first."] });
     const trace = getByRole(container, "button", { name: "Working" });
 
-    frame(2, [user, answer], { ...live, toolCalls: [first] });
+    // Event rows can land mid-turn, before and after the stored answer; neither may split it.
+    const before: FeedItem = { id: "m_e1", role: "event", kind: "thread-closed", title: "Crate check", text: "", timestamp: 2 };
+    const after: FeedItem = { id: "m_e2", role: "event", kind: "thread-closed", title: "Label check", text: "", timestamp: 3 };
+    frame(2, [user, before, answer], { ...live, toolCalls: [first] });
     await waitFor(() => expect(readAnswer).toHaveBeenCalled());
     expect(getByRole(container, "button", { name: "Working · 1 tool call" })).toBe(trace);
     trace.click();
-    frame(3, [user, answer], live);
+    frame(3, [user, before, answer], live);
     expect(queryByRole(container, "button", { name: "Calling tools" })).toBeNull();
     expect(getByRole(container, "button", { name: "Working · 1 tool call" })).toBe(trace);
     trace.click();
     getByRole(container, "button", { name: "Calling tools" }).click();
     expect(queryByRole(container, "button", { name: /weigh[ _]pears/i })).not.toBeNull();
 
-    frame(4, [user, { ...answer, toolCallCount: 2 }], { ...live, toolCalls: [second] });
+    frame(4, [user, before, { ...answer, toolCallCount: 2 }, after], { ...live, toolCalls: [second] });
     const expectRunningTrace = () => {
       expect(queryAllByRole(container, "button", { name: /^Working|^Worked/ })).toEqual([trace]);
       expect(getByRole(container, "button", { name: "Working · 2 tool calls" })).toBe(trace);
@@ -3965,10 +4059,12 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(queryByText(container, "Six kilograms")).not.toBeNull());
     expectRunningTrace();
 
-    frame(5, [user, { ...answer, text: "The pears are ready.", toolCallCount: 2 }], null);
+    frame(5, [user, before, { ...answer, text: "The pears are ready.", toolCallCount: 2 }, after], null);
     const settled = getByRole(container, "button", { name: "Worked · 2 tool calls" });
     expect(settled).toBe(trace);
     expect(settled.compareDocumentPosition(getByText(container, "The pears are ready.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(queryAllByText(container, "The pears are ready.")).toHaveLength(1);
+    expect(getByText(container, "Label check").compareDocumentPosition(getByText(container, "The pears are ready."))).toBe(Node.DOCUMENT_POSITION_PRECEDING);
   });
 
   it("uses the persisted tool list for the settled trace after showing nested live activity", async () => {
