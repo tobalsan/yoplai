@@ -19,6 +19,7 @@ type Thread = {
   title: string;
   preview: string;
   createdAt: number;
+  order: number;
   lastActivityAt: number;
   closed: boolean;
   generation: number;
@@ -58,6 +59,7 @@ it("creates and lists an empty thread with a dashboard reference", async () => {
       title: "New thread",
       preview: "",
       createdAt: expect.any(Number),
+      order: thread.createdAt,
       lastActivityAt: thread.createdAt,
       closed: false,
       generation: 1,
@@ -426,6 +428,99 @@ async function reopen(gateway: Gateway, id: string, user: User = "local") {
   return await response.json() as Thread;
 }
 
+it("persists the submitted open-tab order without changing closed, unlisted or other users' threads", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const first = await create(gateway, { title: "First" }, "alice");
+    const second = await create(gateway, { title: "Second" }, "alice");
+    const unlisted = await create(gateway, { title: "Unlisted" }, "alice");
+    const closed = await close(gateway, await create(gateway, {}, "alice"), "alice");
+    const other = await create(gateway, {}, "bob");
+
+    const response = await post(gateway, threads + "/order", {
+      ids: [second.id, "unknown", closed.id, other.id, first.id],
+    }, "alice");
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    await gateway.restart();
+    const alice = await gateway.request("alice", threads);
+    expect(alice.status).toBe(200);
+    expect(await alice.json()).toEqual(expect.arrayContaining([
+      { ...first, order: second.order },
+      { ...second, order: first.order },
+      unlisted,
+      closed,
+    ]));
+    const bob = await gateway.request("bob", threads);
+    expect(await bob.json()).toEqual([other]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("places concurrent creates and a reopen strictly after existing open tabs at the same time", async () => {
+  const now = 1_800_000_000_000;
+  const gateway = await startDurableTestGateway({ now: () => now });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    const existing = await create(gateway, { title: "Existing" });
+    const [first, second] = await Promise.all([create(gateway), create(gateway)]);
+    expect(existing.order).toBe(now);
+    expect([first.order, second.order].sort()).toEqual([now + 1, now + 2]);
+
+    await close(gateway, existing);
+    const reopened = await reopen(gateway, existing.id);
+    expect(reopened).toMatchObject({ id: existing.id, createdAt: now, order: now + 3 });
+    expect(await reopen(gateway, existing.id)).toEqual(reopened);
+  } finally {
+    clock.mockRestore();
+    await gateway.close();
+  }
+}, 20_000);
+
+it("reads legacy creation times and can reverse two tied legacy tabs without shifting another tab", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const clay = await create(gateway, { title: "Clay" });
+    const glaze = await create(gateway, { title: "Glaze" });
+    const kiln = await create(gateway, { title: "Kiln" });
+    const legacyTime = 1_700_000_000_000;
+    const storage = await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot"));
+    const fixture = createSession(storage);
+    try {
+      await fixture.commit(async (tx) => {
+        const { threads } = await tx.doc(ThreadMap);
+        for (const { id } of [clay, glaze]) {
+          const row = threads[id]!;
+          row.createdAt = legacyTime;
+          delete row.tabOrder;
+        }
+      }, BACKGROUND_CONTEXT);
+    } finally {
+      await fixture.close(BACKGROUND_CONTEXT);
+    }
+    await gateway.restart();
+    const list = async () => {
+      const response = await gateway.request("local", threads);
+      expect(response.status).toBe(200);
+      return await response.json() as Thread[];
+    };
+    expect(await list()).toMatchObject([
+      { id: kiln.id, order: kiln.order },
+      { id: clay.id, order: legacyTime },
+      { id: glaze.id, order: legacyTime },
+    ]);
+    expect((await post(gateway, threads + "/order", { ids: [glaze.id, clay.id] })).status).toBe(204);
+    expect(await list()).toMatchObject([
+      { id: kiln.id, order: kiln.order },
+      { id: clay.id, order: legacyTime + 1 },
+      { id: glaze.id, order: legacyTime },
+    ]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
 function toolText(gateway: Gateway, id: string) {
   const result = gateway.requests.at(-1)?.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
   if (result?.role !== "toolResult") throw new Error("Missing result for " + id);
@@ -601,7 +696,7 @@ it("archives once per generation, restores the dashboard on reopen and rejects s
     expect((await feed(gateway)).items.map(({ text }) => text)).toEqual(["Read the shipping decision.", "Topic read."]);
 
     const reopened = await reopen(gateway, thread.id);
-    expect(reopened).toEqual({ ...closed, closed: false, generation: 2 });
+    expect(reopened).toEqual({ ...closed, closed: false, generation: 2, order: expect.any(Number) });
     expect(await reopen(gateway, thread.id)).toEqual(reopened);
     const stale = await post(gateway, threads + "/" + thread.id + "/close", { generation: 1 });
     expect(stale.status).toBe(409);

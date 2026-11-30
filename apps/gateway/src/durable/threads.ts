@@ -16,6 +16,10 @@ export function threadMessages(thread: ThreadRecord, items: readonly FeedItem[])
   return items.filter(isFeedMessage).filter((item) => before === undefined || (entryId(item.id) ?? 0) > before);
 }
 
+export function threadOrder(thread: ThreadRecord) {
+  return thread.tabOrder ?? thread.createdAt;
+}
+
 export function describeThread(id: string, thread: ThreadRecord, items: readonly FeedItem[] = []) {
   const own = threadMessages(thread, items);
   const first = own.find(({ role }) => role === "user");
@@ -25,7 +29,7 @@ export function describeThread(id: string, thread: ThreadRecord, items: readonly
   return {
     id, title, preview: firstLine((last ?? fork)?.text ?? "", 120),
     createdAt: thread.createdAt, lastActivityAt: thread.lastActivityAt ?? last?.timestamp ?? thread.createdAt,
-    closed: thread.closed, generation: thread.generation,
+    order: threadOrder(thread), closed: thread.closed, generation: thread.generation,
     ...(thread.dashboardId !== undefined && { dashboardId: thread.dashboardId }),
     ...(thread.forkedFrom !== undefined && { forkedFrom: thread.forkedFrom }),
   };

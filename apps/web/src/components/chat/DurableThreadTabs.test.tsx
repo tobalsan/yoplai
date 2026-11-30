@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, getByRole, getByText, queryByRole, queryByText } from "@testing-library/dom";
+import { fireEvent, getAllByRole, getByRole, getByText, queryByRole, queryByText } from "@testing-library/dom";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,9 +7,57 @@ import type { DurableThread } from "../../api/durable";
 import { setImpersonationStatus } from "../ImpersonationBanner";
 import { createDurableThreads, DurableThreadTabs, filterThreads, formatThreadAge } from "./DurableThreadTabs";
 
-const first = { id: "glaze", title: "Matte glaze", preview: "Try a thin coat.", createdAt: 1, lastActivityAt: 1, closed: true, generation: 1 };
+const first = { id: "glaze", title: "Matte glaze", preview: "Try a thin coat.", createdAt: 1, order: 1, lastActivityAt: 1, closed: true, generation: 1 };
 const second = { ...first, id: "kiln", title: "Kiln schedule", preview: "Glaze is ready." };
 let dispose: (() => void) | undefined;
+
+it("reorders open tabs by drag and keyboard, keeping Main pinned across reload", async () => {
+  const legacy = { ...first, order: undefined, closed: false };
+  const kiln = { ...second, closed: false, order: 2 };
+  let saved = [kiln, legacy];
+  const writes: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/agents/studio/threads" && !init?.method) return Response.json(saved);
+    if (path === "/api/agents/studio/threads/order" && init?.method === "POST") {
+      writes.push(JSON.parse(String(init.body)));
+      saved = [{ ...kiln, order: 1 }, { ...legacy, order: 2 }];
+      return new Response(null, { status: 204 });
+    }
+    return new Response(null, { status: 404 });
+  }));
+  const load = () => render(() => {
+    const [active, select] = createSignal<string>();
+    return <DurableThreadTabs agentId="studio" threads={createDurableThreads(() => "studio", active, select)} />;
+  }, document.body);
+  dispose = load();
+  const names = () => getAllByRole(document.body, "tab").map((tab) => tab.textContent?.trim());
+  const tab = (name: string) => getByRole(document.body, "tab", { name });
+  await vi.waitFor(() => expect(names()).toEqual(["Main", "Matte glaze", "Kiln schedule"]));
+
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) };
+  const drag = (name: string, type: string, clientX = -1) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX });
+    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+    fireEvent(tab(name), event);
+  };
+  expect(tab("Main")).not.toHaveProperty("draggable", true);
+  drag("Kiln schedule", "dragstart");
+  drag("Main", "dragover");
+  drag("Main", "drop");
+  expect(writes).toEqual([]);
+  drag("Matte glaze", "dragover");
+  drag("Matte glaze", "drop");
+  expect(names()).toEqual(["Main", "Kiln schedule", "Matte glaze"]);
+  await vi.waitFor(() => expect(writes).toEqual([{ ids: ["kiln", "glaze"] }]));
+
+  dispose();
+  dispose = load();
+  await vi.waitFor(() => expect(names()).toEqual(["Main", "Kiln schedule", "Matte glaze"]));
+  fireEvent.keyDown(tab("Kiln schedule"), { key: "ArrowRight", ctrlKey: true, shiftKey: true });
+  expect(names()).toEqual(["Main", "Matte glaze", "Kiln schedule"]);
+  await vi.waitFor(() => expect(writes).toEqual([{ ids: ["kiln", "glaze"] }, { ids: ["glaze", "kiln"] }]));
+});
 
 beforeEach(() => delegateEvents(["click", "input", "keydown"]));
 afterEach(() => {
@@ -19,13 +67,64 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+it("opens one rightmost draft and discards it without changing the closed list", async () => {
+  const fetchThreads = vi.fn(async () => Response.json([
+    first, { ...first, id: "clay", title: "Clay", order: 2, closed: false }, { ...second, order: 3, closed: false },
+  ]));
+  vi.stubGlobal("fetch", fetchThreads);
+  dispose = render(() => {
+    const [active, select] = createSignal<string>();
+    return <DurableThreadTabs agentId="studio" threads={createDurableThreads(() => "studio", active, select)} />;
+  }, document.body);
+  const button = (name: string) => getByRole(document.body, "button", { name });
+  await vi.waitFor(() => expect(button("Threads 1")).toBeTruthy());
+  button("New thread").click();
+  button("New thread").click();
+  expect(getAllByRole(document.body, "tab").map((tab) => tab.textContent?.trim())).toEqual([
+    "Main", "Clay", "Kiln schedule", "Draft",
+  ]);
+  expect(getByRole(document.body, "tab", { name: "Draft" }).getAttribute("aria-selected")).toBe("true");
+  button("Close draft").click();
+  expect(getByRole(document.body, "tab", { name: "Main" }).getAttribute("aria-selected")).toBe("true");
+  button("Threads 1").click();
+  const menu = getByRole(document.body, "menu", { name: "Closed threads" });
+  expect(getAllByRole(menu, "menuitem").map((item) => item.textContent)).toEqual([
+    expect.stringContaining("Matte glaze"), expect.stringContaining("New thread"),
+  ]);
+  expect(fetchThreads).toHaveBeenCalledOnce();
+});
+
+it("allows drafting while a reorder is pending and quietly returns to the old peer's order", async () => {
+  const saved = [{ ...second, order: 2, closed: false }, { ...first, order: 1, closed: false }];
+  let finishOrder!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finishOrder = resolve; });
+  vi.stubGlobal("fetch", async (path: string) => path.endsWith("/order") ? pending : Response.json(saved));
+  dispose = render(() => {
+    const [active, select] = createSignal<string>();
+    return <DurableThreadTabs agentId="studio" threads={createDurableThreads(() => "studio", active, select)} />;
+  }, document.body);
+  const names = () => getAllByRole(document.body, "tab").map((tab) => tab.textContent?.trim());
+  await vi.waitFor(() => expect(names()).toEqual(["Main", "Matte glaze", "Kiln schedule"]));
+  fireEvent.keyDown(getByRole(document.body, "tab", { name: "Kiln schedule" }), { key: "ArrowLeft", ctrlKey: true, shiftKey: true });
+  expect(names()).toEqual(["Main", "Kiln schedule", "Matte glaze"]);
+  getByRole(document.body, "button", { name: "New thread" }).click();
+  expect(names()).toEqual(["Main", "Kiln schedule", "Matte glaze", "Draft"]);
+
+  finishOrder(new Response(null, { status: 404 }));
+  await vi.waitFor(() => expect(names()).toEqual(["Main", "Matte glaze", "Kiln schedule", "Draft"]));
+  expect(queryByRole(document.body, "alert")).toBeNull();
+});
+
 function mount(items: DurableThread[] = [first, second]) {
   const [active, select] = createSignal<string>();
   const [currentItems, setItems] = createSignal(items);
   const threads = {
     items: currentItems, active, select,
-    busy: () => false, error: () => "", refresh: vi.fn(),
-    open: vi.fn(async (_id: string) => {}), start: vi.fn(async () => {}), close: vi.fn(async (_thread: DurableThread) => {}),
+    openTabs: () => currentItems().filter((item) => !item.closed),
+    move: vi.fn(async () => {}),
+    hasDraft: () => false, draftActive: () => false, openDraft: vi.fn(), closeDraft: vi.fn(),
+    busy: () => false, error: () => "",
+    open: vi.fn(async (_id: string) => undefined), close: vi.fn(async (_thread: DurableThread) => undefined),
     remove: vi.fn(async (_thread: DurableThread) => true),
   };
   dispose = render(() => <DurableThreadTabs agentId="studio" threads={threads} />, document.body);
@@ -151,7 +250,7 @@ it("hides delete actions during impersonation and a pending reopen", async () =>
   expect(getByRole(menu(), "button", { name: "Delete Matte glaze" })).toBeTruthy();
 
   let finish!: () => void;
-  threads.open.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  threads.open.mockImplementationOnce(() => new Promise<undefined>((resolve) => { finish = () => resolve(undefined); }));
   getByRole(menu(), "menuitem", { name: /Kiln schedule/ }).click();
   expect(getByRole(menu(), "img", { name: "Reopening" })).toBeTruthy();
   expect(queryByRole(menu(), "button", { name: /^Delete / })).toBeNull();
@@ -184,7 +283,7 @@ it("toggles title search, filters and highlights matches, and restores rows on E
 it("moves focus through the rows and footer and waits for a keyboard reopen", async () => {
   const { trigger, menu, threads } = mount();
   let finish!: () => void;
-  threads.open.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  threads.open.mockImplementationOnce(() => new Promise<undefined>((resolve) => { finish = () => resolve(undefined); }));
   trigger.focus();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const glaze = getByRole(menu(), "menuitem", { name: /Matte glaze/i });
@@ -247,7 +346,7 @@ it("starts search from the trigger and rows and reopens the first matching title
   await vi.waitFor(() => expect(queryByRole(document.body, "menu")).toBeNull());
 });
 
-it("starts a thread from the empty popup and dismisses with Tab, Escape, or outside clicks", () => {
+it("opens a draft from the empty popup and dismisses with Tab, Escape, or outside clicks", () => {
   const { trigger, menu, threads } = mount([]);
   trigger.focus();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
@@ -268,7 +367,7 @@ it("starts a thread from the empty popup and dismisses with Tab, Escape, or outs
   expect(queryByRole(document.body, "menu")).toBeNull();
   trigger.click();
   footer().click();
-  expect(threads.start).toHaveBeenCalledOnce();
+  expect(threads.openDraft).toHaveBeenCalledOnce();
   expect(queryByRole(document.body, "menu")).toBeNull();
 });
 

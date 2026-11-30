@@ -1707,6 +1707,14 @@ api.post("/agents/:id/threads/:threadId/close", (c) => durableRoute(c, async (op
   return c.json(await (await open()).closeThread(principal, c.req.param("threadId"), body.generation));
 }));
 
+const threadOrderBody = z.object({ ids: z.array(z.string()) });
+api.post("/agents/:id/threads/order", (c) => durableRoute(c, async (open, principal) => {
+  const body = threadOrderBody.safeParse(await c.req.json().catch(() => undefined));
+  if (!body.success) return c.json({ error: "Supply a list of thread IDs" }, 400);
+  await (await open()).reorderThreads(principal, body.data.ids);
+  return c.body(null, 204);
+}));
+
 api.post("/agents/:id/threads/:threadId/reopen", (c) => durableRoute(c, async (open, principal) =>
   c.json(await (await open()).reopenThread(principal, c.req.param("threadId")))));
 

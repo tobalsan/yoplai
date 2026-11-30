@@ -514,11 +514,12 @@ An unavailable agent or disabled Durable mode returns 404.
 | --- | --- | --- |
 | `POST /api/agents/:id/threads` | Optional `{ messageId?, title?, dashboardId? }` | 201 with the new thread |
 | `GET /api/agents/:id/threads` | | 200 with open and closed threads, newest activity first |
+| `POST /api/agents/:id/threads/order` | `{ ids: string[] }` in tab order | 204 with an empty body |
 | `POST /api/agents/:id/threads/:threadId/close` | `{ generation }` | 200 with the archived thread |
 | `POST /api/agents/:id/threads/:threadId/reopen` | | 200 with the open thread |
 | `DELETE /api/agents/:id/threads/:threadId` | | 204 with an empty body |
 
-Each response row has `id`, `title`, `preview`, `createdAt`, `lastActivityAt`,
+Each response row has `id`, `title`, `preview`, `createdAt`, `lastActivityAt`, `order`,
 `closed`, `generation`, and optional `dashboardId` and `forkedFrom`. Dates are
 Unix milliseconds. By default, the title comes from the first new user message
 (up to 80 characters), then the forked message, then `New thread`. The preview
@@ -526,6 +527,13 @@ comes from the latest new message (up to 120 characters), then the forked
 message, then an empty string. Activity starts at creation and follows the
 latest new message. `dashboardId` is a caller-provided string of 1–128
 characters and survives closing and reopening.
+
+The gateway saves the caller's open-tab order for each agent, including linked
+agents on their owning gateway. Display open tabs in ascending `order`, with
+Main pinned first. Older threads default to `createdAt`. Create and reopen
+append at the right. Exclude Main from the reorder request. Unknown, closed
+and other callers' IDs are ignored. Open threads omitted from the request keep
+their order values.
 
 Create an empty thread with no `messageId`. Supply a public `m_<n>` ID from
 the caller's Main to inherit history through that user message or the whole
