@@ -220,7 +220,6 @@
     background-color 120ms,
     color 120ms;
 }
-.durable-thread-trigger .durable-thread-count,
 .memory-group .durable-thread-count {
   font-variant-numeric: tabular-nums;
   color: var(--text-tertiary);

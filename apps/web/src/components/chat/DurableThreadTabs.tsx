@@ -350,7 +350,6 @@ function ClosedThreadMenu(props: {
     <button type="button" class="durable-thread-trigger" ref={trigger} aria-haspopup="menu" aria-expanded={open()}
       aria-controls={menuId} onKeyDown={triggerKey} onClick={() => open() ? closePopup() : setOpen(true)}>
       {"Threads "}
-      <Show when={props.items().length}><span class="durable-thread-count">{props.items().length}</span></Show>
       <i class="fa-solid fa-chevron-down" aria-hidden="true" />
     </button>
     <Show when={open()}>

@@ -1135,6 +1135,12 @@ describe("AgentSidebar", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(container.querySelectorAll("details[open]")).toHaveLength(1);
       expect(project.parentElement!.hasAttribute("open")).toBe(false);
+      // A scroll elsewhere (the chat feed following a streaming run) leaves the menu alone.
+      const feed = document.body.appendChild(document.createElement("div"));
+      feed.dispatchEvent(new Event("scroll"));
+      feed.remove();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(container.querySelectorAll("details[open]")).toHaveLength(1);
       container.querySelector(".sessions-list")!.dispatchEvent(new Event("scroll"));
       await vi.advanceTimersByTimeAsync(1);
       expect(container.querySelector("details[open]")).toBeNull();
