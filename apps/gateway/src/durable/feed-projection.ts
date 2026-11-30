@@ -377,6 +377,11 @@ export function publicText(content: readonly ContentBlock[]) {
   return content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 }
 
+/** Read background results as the digest messages that team parents and child handoffs expect. */
+export function withDigests(records: readonly PublicRecord[]): PublicRecord[] {
+  return records.map((record) => record.kind === "event" && record.digest ? record.digest : record);
+}
+
 /** When each assembled answer got its last part: an answer item carries its first part's time. */
 export const answerEndedAt = new WeakMap<FeedItem, number>();
 
@@ -384,8 +389,7 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
   const items: FeedItem[] = [];
   let answer: Extract<FeedItem, { role: "assistant" }> | undefined;
   let plan: TurnPlan | undefined;
-  for (const next of records) {
-    const record = includeRuns && next.kind === "event" && next.digest ? next.digest : next;
+  for (const record of includeRuns ? withDigests(records) : records) {
     if (record.kind === "seam") {
       // Place the seam ahead of the whole answer and keep its existing anchor.
       items.splice(answer ? items.indexOf(answer) : items.length, 0, record.item);

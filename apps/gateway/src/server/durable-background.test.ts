@@ -168,7 +168,8 @@ it.each([false, true])("recovers a settled tick digest without re-dispatch after
     }
     await gateway.restart();
     await vi.waitFor(async () => expect(await read()).toMatchObject([
-      { role: "event", kind: "background", surface: "job", text: "Pears ready." },
+      team ? { role: "user", surface: "job", text: "Orchard inventory completed: Pears ready." }
+        : { role: "event", kind: "background", surface: "job", text: "Pears ready." },
     ]));
     expect(gateway.callCount()).toBe(1);
   } finally {
@@ -492,8 +493,8 @@ webhooks:
     expect((await gateway.hook("dispatch", teamHeaders)).status).toBe(200);
     expect((await gateway.hook("dispatch", { "x-github-delivery": "alice-second" })).status).toBe(200);
     await vi.waitFor(async () => expect(await read("alice")).toMatchObject([
-      { text: "dispatch completed: Alice's dispatch checked." },
-      { text: "dispatch completed: Alice's second dispatch checked." },
+      { text: "Alice's dispatch checked." },
+      { text: "Alice's second dispatch checked." },
     ]));
     expect(await readTeam()).toHaveLength(1);
     expect(await read("bob")).toHaveLength(1);

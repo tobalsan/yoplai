@@ -2272,7 +2272,7 @@ export class DurableHost {
     const team = this.teamScopes.get(caller);
     if (team) return this.teamMayRun(caller) ? [{
       ref: team.key, current: true, messageIds: durableHistoryIds,
-      read: async () => this.historyFeed(await this.harness.conversation(team.parentId, context)),
+      read: async () => this.historyFeed(await this.harness.conversation(team.parentId, context), true),
     }] : [];
     const shared = this.sharedScopes.get(caller);
     if (shared) return this.sharedMayRun(caller) ? [{
@@ -2301,10 +2301,10 @@ export class DurableHost {
     return audience;
   }
 
-  private async historyFeed(conversation: Conversation | undefined) {
+  private async historyFeed(conversation: Conversation | undefined, digests = false) {
     if (!conversation) return { items: [] };
     const { records } = await this.feed.read(conversation);
-    return { items: feedItems(records), detail: (id: string) => feedDetail(records, id) };
+    return { items: feedItems(records, undefined, digests), detail: (id: string) => feedDetail(records, id) };
   }
 
   private async sessionHistory(caller: ConversationId, args: unknown) {
