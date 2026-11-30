@@ -4,6 +4,15 @@ export const API_BASE = "/api";
 
 export const PageNavigationContext = createContext<Accessor<boolean>>();
 
+export function waitForSave(saved: Promise<void>, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void saved.finally(() => signal.removeEventListener("abort", abort)).then(resolve, reject);
+  });
+}
+
 export function apiFetch(input: RequestInfo | URL, init?: RequestInit) {
   const navigating = useContext(PageNavigationContext);
   const request = input instanceof Request ? input : undefined;

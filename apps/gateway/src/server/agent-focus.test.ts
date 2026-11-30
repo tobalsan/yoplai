@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, it } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -6,6 +9,205 @@ const threads = "/api/agents/pilot/threads";
 const json = (method: string, body: object) => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
+
+const linkedAgent = "pilot@studio";
+const linkedFocus = focus + "?agentId=pilot%40studio";
+
+async function withFocusPeer(handler: RequestListener, run: (gateway: Awaited<ReturnType<typeof startDurableTestGateway>>) => Promise<void>) {
+  const gateway = await startDurableTestGateway();
+  const peer = createServer(handler);
+  try {
+    peer.listen(0, "127.0.0.1");
+    await once(peer, "listening");
+    const { port } = peer.address() as AddressInfo;
+    const { getRemoteGatewayStore } = await import("../relay/state.js");
+    const links = getRemoteGatewayStore();
+    links.save({ name: "studio", url: "http://127.0.0.1:" + port, token: "test-link-bearer" });
+    try {
+      await run(gateway);
+    } finally {
+      links.remove("studio");
+    }
+  } finally {
+    const closed = new Promise<void>((resolve) => peer.close(() => resolve()));
+    peer.closeAllConnections();
+    await closed;
+    await gateway.close();
+  }
+}
+
+it("saves linked focus on the owning gateway using its plain agent ID", async () => {
+  const writes: unknown[] = [];
+  await withFocusPeer(async (request, response) => {
+    if (request.method !== "PUT" || request.url !== focus) {
+      response.writeHead(404).end();
+      return;
+    }
+    if (request.headers.authorization !== "Bearer test-link-bearer") {
+      response.writeHead(401).end();
+      return;
+    }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const setting = JSON.parse(body);
+    writes.push(setting);
+    response.writeHead(setting.thread === "unavailable" ? 503 : 200).end();
+  }, async (gateway) => {
+    const save = (thread: string | null) => gateway.request("local", focus, json("PUT", { agentId: linkedAgent, thread }));
+    const saved = await save("orchard");
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ ok: true });
+    expect((await save(null)).status).toBe(200);
+    expect((await save("unavailable")).status).toBe(502);
+    expect(writes).toEqual([
+      { agentId: "pilot", thread: "orchard" },
+      { agentId: "pilot", thread: null },
+      { agentId: "pilot", thread: "unavailable" },
+    ]);
+  });
+}, 15_000);
+
+it("uses the local linked-agent read mark to choose between peer replies and saved focus", async () => {
+  const seenAt = 4_102_444_800_000;
+  let peerFocus = { thread: "orchard", replies: { main: 0, threads: { orchard: 0, nursery: seenAt } } };
+  await withFocusPeer((request, response) => {
+    if (request.method !== "GET" || request.url !== focus + "?agentId=pilot&local=1") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(peerFocus));
+  }, async (gateway) => {
+    const get = async () => {
+      const response = await gateway.request("local", linkedFocus);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect((await gateway.request("local", "/api/me/agent-read",
+      json("PUT", { agentId: linkedAgent, seenAt }))).status).toBe(200);
+    expect(await get()).toEqual({ thread: "orchard" });
+    peerFocus.replies.threads.nursery = seenAt + 1;
+    expect(await get()).toEqual({ thread: "nursery" });
+    peerFocus.replies.main = seenAt + 2;
+    expect(await get()).toEqual({ thread: null });
+    peerFocus = { thread: "closed-orchard", replies: { main: 0, threads: { orchard: 0, nursery: seenAt } } };
+    expect(await get()).toEqual({ thread: null });
+  });
+}, 15_000);
+
+it("opens Main when a peer has no usable focus response, even if its body stalls", async () => {
+  let outcome: "old" | "missing" | "unreachable" | "stalled" = "old";
+  await withFocusPeer((request, response) => {
+    switch (outcome) {
+      case "old":
+        response.writeHead(200, { "content-type": "application/json" }).end('{"thread":"orchard"}');
+        break;
+      case "missing":
+        response.writeHead(404).end();
+        break;
+      case "unreachable":
+        request.socket.destroy();
+        break;
+      case "stalled":
+        response.writeHead(200, { "content-type": "application/json" }).write('{"thread":');
+        break;
+    }
+  }, async (gateway) => {
+    for (const failure of ["old", "missing", "unreachable", "stalled"] as const) {
+      outcome = failure;
+      const response = await gateway.request("local", linkedFocus, { signal: AbortSignal.timeout(2_000) });
+      expect(response.status, failure).toBe(200);
+      expect(await response.json(), failure).toEqual({ thread: null });
+    }
+  });
+}, 15_000);
+
+it("rejects untrusted linked focus reads and writes before contacting the peer", async () => {
+  let requests = 0;
+  await withFocusPeer((_request, response) => {
+    requests++;
+    response.writeHead(200).end();
+  }, async (gateway) => {
+    const headers = { Origin: "https://untrusted.test" };
+    expect((await gateway.request("local", linkedFocus, { headers })).status).toBe(404);
+    const save = json("PUT", { agentId: linkedAgent, thread: "orchard" });
+    expect((await gateway.request("local", focus, { ...save, headers: { ...save.headers, ...headers } })).status).toBe(404);
+    expect(requests).toBe(0);
+  });
+}, 15_000);
+
+it("shares saved focus and open-thread replies only with trusted local-mode requests", async () => {
+  const gateway = await startDurableTestGateway();
+  const localFocus = focus + "?agentId=pilot";
+  const get = async (query = "", headers?: Record<string, string>) => {
+    const response = await gateway.request("local", localFocus + query, { headers });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const create = async (title: string) => {
+    const response = await gateway.request("local", threads, json("POST", { title }));
+    expect(response.status).toBe(201);
+    return response.json() as Promise<{ id: string; generation: number }>;
+  };
+  try {
+    const orchard = await create("Orchard");
+    const nursery = await create("Nursery");
+    expect((await gateway.request("local", focus, json("PUT", { agentId: "pilot", thread: orchard.id }))).status).toBe(200);
+    expect(await get()).toEqual({ thread: orchard.id });
+    gateway.script("The nursery has three beds.");
+    expect((await gateway.send("local", "Check the nursery.", {
+      sessionId: "thread:" + nursery.id, clientSendId: "nursery",
+    })).status).toBe(202);
+    const { agents } = await (await gateway.request("local", "/api/me/agent-activity")).json();
+    expect(agents.pilot).toMatchObject({ unread: true, threadReply: { thread: "Nursery" } });
+
+    expect(await get("&local=1")).toEqual({
+      thread: orchard.id,
+      replies: { main: 0, threads: { [orchard.id]: 0, [nursery.id]: agents.pilot.lastResponseAt } },
+    });
+    expect(await get()).toEqual({ thread: nursery.id });
+    expect(await get("&local=1", { Origin: "https://untrusted.test" })).toEqual({ thread: nursery.id });
+    expect(await get("&local=1", { "X-Forwarded-For": "192.0.2.1" })).toEqual({ thread: nursery.id });
+    expect((await gateway.request("local", threads + "/" + orchard.id + "/close",
+      json("POST", { generation: orchard.generation }))).status).toBe(200);
+    expect(await get("&local=1")).toEqual({
+      thread: null,
+      replies: { main: 0, threads: { [nursery.id]: agents.pilot.lastResponseAt } },
+    });
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
+
+it("shares saved focus through a reverse proxy with a verified bearer and no browser credentials", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  const localFocus = focus + "?agentId=pilot";
+  try {
+    const key = await gateway.request("alice", "/api/auth/api-key/create", json("POST", { name: "linked device" }));
+    expect(key.status).toBe(200);
+    const { key: token } = await key.json();
+    const created = await gateway.request("alice", threads, json("POST", { title: "Orchard" }));
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const authorization = { Authorization: `Bearer ${token}` };
+    const save = json("PUT", { agentId: "pilot", thread: id });
+    const forwarded = { "X-Forwarded-For": "192.0.2.1" };
+    expect((await gateway.request("local", focus, { ...save, headers: { ...save.headers, ...forwarded, ...authorization } })).status).toBe(200);
+
+    const get = async (user: "local" | "alice", headers: Record<string, string>, query = "&local=1") => {
+      const response = await gateway.request(user, localFocus + query, { headers: { ...forwarded, ...headers } });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await get("local", authorization)).toEqual({ thread: id, replies: { main: 0, threads: { [id]: 0 } } });
+    expect(await get("local", { ...authorization, Origin: "https://untrusted.test" })).toEqual({ thread: id });
+    expect(await get("local", { ...authorization, "Sec-Fetch-Site": "same-origin" })).toEqual({ thread: id });
+    expect(await get("alice", authorization)).toEqual({ thread: id });
+    expect(await get("alice", {})).toEqual({ thread: id });
+    expect(await get("local", authorization, "")).toEqual({ thread: id });
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
 
 it("remembers a focused tab across restarts and saves Main explicitly", async () => {
   const gateway = await startDurableTestGateway();

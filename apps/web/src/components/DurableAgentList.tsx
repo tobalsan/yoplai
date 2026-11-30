@@ -165,19 +165,24 @@ export function DurableAgentList(props: {
   useBeforeLeave(() => focusLookup?.abort());
   onCleanup(() => focusLookup?.abort());
 
-  async function openAgent(event: MouseEvent, id: string, gateway?: string) {
+  async function openAgent(event: MouseEvent, id: string, linkedName?: string) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     focusLookup?.abort();
-    if (id === props.selectedId || gateway) return;
+    if (id === props.selectedId) return;
 
     event.preventDefault();
     const lookup = new AbortController();
     focusLookup = lookup;
+    const deadline = Date.now() + 2_000;
     const thread = await fetchAgentFocus(id, lookup.signal).catch(() => null);
     if (lookup.signal.aborted) return;
     focusLookup = undefined;
     const query = thread ? "?" + new URLSearchParams({ thread }) : "";
-    navigate(`/chat/${encodeURIComponent(id)}${query}`);
+    // Give Main a brief detail attempt even if focus used the whole deadline.
+    const state = !thread && linkedName
+      ? { linkedMain: { id, name: linkedName, deadline: Math.max(deadline, Date.now() + 100) } }
+      : undefined;
+    navigate(`/chat/${encodeURIComponent(id)}${query}`, { state });
   }
 
   const saves = saverForViewer();
@@ -903,7 +908,7 @@ export function DurableAgentList(props: {
               event.stopPropagation();
               return;
             }
-            void openAgent(event, id, gateway());
+            void openAgent(event, id, agent()?.gateway ? name() : undefined);
           }}
           onContextMenu={(event) => {
             if (!tile || confirming(id)) return;

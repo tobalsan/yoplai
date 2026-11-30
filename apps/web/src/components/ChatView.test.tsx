@@ -2320,6 +2320,37 @@ describe("ChatView abort handling", () => {
     dispose();
   });
 
+  it("keeps the empty-chat avatar out while a saved linked thread loads its messages", async () => {
+    await seedDurableMode(true);
+    const linkedId = "cedar@desk";
+    const pending = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.startsWith("/api/agents/cedar%40desk/feed?")) return pending.promise;
+      if (path.endsWith("/threads")) return Response.json([{ id: "glaze", title: "Glaze", closed: false, generation: 1 }]);
+      if (path.endsWith("/relay/device-links")) return Response.json([]);
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    fetchAgentMock.mockImplementation(async (id: string) => id === linkedId
+      ? { id, name: "Cedar", avatar: "/cedar.webp", gateway: "desk", durable: true }
+      : { id, name: "Agent", avatar: "/agent.webp" });
+
+    const { container } = renderView();
+    const transcript = () => getByRole(container, "region", { name: "Chat transcript" });
+    await waitFor(() => expect(queryByRole(transcript(), "img", { name: "Agent" })).not.toBeNull());
+    routeState.thread = "glaze";
+    setRouteVersion((version) => version + 1);
+    routeState.agentId = linkedId;
+    setRouteAgentVersion((version) => version + 1);
+
+    await waitFor(() => expect(getByRole(container, "tab", { name: "Glaze" }).getAttribute("aria-selected")).toBe("true"));
+    expect(queryByRole(transcript(), "img", { name: "Cedar" })).toBeNull();
+    pending.resolve(Response.json(feedWindow([feedMessage(1)])));
+    await waitFor(() => expect(queryByText(transcript(), "Orchard request 1")).not.toBeNull());
+    expect(queryByRole(transcript(), "img", { name: "Cedar" })).toBeNull();
+  });
+
   it("refreshes suggestions for a new session with the same agent", async () => {
     fetchAgentSuggestionsMock
       .mockResolvedValueOnce([{ title: "First", prompt: "First prompt" }])
@@ -3162,9 +3193,13 @@ describe("ChatView abort handling", () => {
     return { container, post, composer: getByRole(container, "textbox") as HTMLTextAreaElement };
   }
 
-  it("saves the visible local thread and Main as the user switches tabs", async () => {
+  it.each([
+    { agentId: "agent-1", gateway: undefined },
+    { agentId: "agent-1@studio", gateway: "studio" },
+  ])("saves the visible thread and Main for $agentId as the user switches tabs", async ({ agentId, gateway }) => {
     await seedDurableMode(true);
-    fetchAgentMock.mockImplementation(async (id: string) => ({ id, name: "Orchard", durable: true }));
+    fetchAgentMock.mockImplementation(async (id: string) => ({ id, name: "Orchard", durable: true, gateway }));
+    routeState.agentId = agentId;
     routeState.thread = "glaze";
     navigateMock.mockImplementation((path: string) => {
       routeState.thread = new URL(path, "http://localhost").searchParams.get("thread") ?? undefined;
@@ -3176,6 +3211,7 @@ describe("ChatView abort handling", () => {
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url === "/api/relay/device-links") return Response.json([]);
       if (url.endsWith("/threads")) return Response.json([
         { id: "glaze", title: "Glaze", closed: false, generation: 1, lastActivityAt: 2 },
       ]);
@@ -3192,13 +3228,13 @@ describe("ChatView abort handling", () => {
 
     visibility.mockReturnValue("visible");
     document.dispatchEvent(new Event("visibilitychange"));
-    await waitFor(() => expect(focus).toEqual([{ agentId: "agent-1", thread: "glaze" }]));
+    await waitFor(() => expect(focus).toEqual([{ agentId, thread: "glaze" }]));
 
     getByRole(container, "tab", { name: "Main" }).click();
     await waitFor(() => expect(getByRole(container, "tab", { name: "Main" }).getAttribute("aria-selected")).toBe("true"));
-    expect(focus).toEqual([{ agentId: "agent-1", thread: "glaze" }]);
+    expect(focus).toEqual([{ agentId, thread: "glaze" }]);
     finishFirstSave();
-    await waitFor(() => expect(focus).toEqual([{ agentId: "agent-1", thread: "glaze" }, { agentId: "agent-1", thread: null }]));
+    await waitFor(() => expect(focus).toEqual([{ agentId, thread: "glaze" }, { agentId, thread: null }]));
 
     setImpersonationStatus({ active: true, admin: { id: "admin" }, target: { id: "viewer", name: "Viewer", email: null } });
     getByRole(container, "tab", { name: "Glaze" }).click();

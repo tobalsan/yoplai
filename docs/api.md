@@ -315,7 +315,9 @@ its owner's changing activity and can refetch the summary.
 ### Last focused tab
 
 `PUT /api/me/agent-focus` accepts `{ agentId, thread }` and returns `{ ok: true }`.
-Use a thread ID or `null` for Main. The gateway saves the value per user and agent.
+Use a thread ID or `null` for Main. The agent's own gateway saves the value per
+user and agent. A save for a qualified linked agent ID is forwarded to its gateway
+with the plain agent ID and returns HTTP 502 if the peer save fails.
 
 `GET /api/me/agent-focus?agentId=<id>` returns `{ thread }`. It picks the conversation
 with the newest assistant reply newer than both the agent's read mark and the
@@ -324,9 +326,21 @@ there is no unseen reply, it returns the saved open thread or `null` for Main.
 The lookup can initialize the baseline. The read mark advances through
 `PUT /api/me/agent-read`.
 
-Both routes require Durable mode and a visible local agent. Multi-user gateways
-require authentication. The sidebar looks up focus when switching local agents.
-Explicit conversation links open their target directly.
+Both routes support local and linked agents. The owning gateway requires Durable
+mode and a visible agent. Multi-user gateways require authentication.
+The sidebar looks up focus when switching agents. Explicit conversation links
+open their target directly.
+
+For trusted link requests, `GET /api/me/agent-focus?agentId=<id>&local=1` returns
+the saved open thread or `null`, along with `replies: { main, threads }`.
+The owning gateway accepts the loopback relay guard or, through a reverse proxy,
+a bearer verified by multi-user authentication without `Origin`, `Sec-Fetch-Site`,
+or a cookie.
+`main` is the latest Main reply time in epoch milliseconds and `threads` maps
+open thread IDs to their latest reply times. A conversation with no reply has
+time `0`. The calling gateway uses its own read mark for the qualified ID to
+choose the tab. If the peer is unavailable or omits `replies`, the calling gateway
+returns `{ thread: null }`.
 
 ### Chat
 

@@ -14,7 +14,7 @@ import { ContextUsageRing } from "./chat/ContextUsageRing";
 import { durableModeVersion, getDurableMode, useDurableMode } from "../api/durable-mode";
 import { saveAgentFocus } from "../api/agent-focus";
 import { fetchMemory, sendThreadMessage } from "../api/durable";
-import { fetchAgentDashboards } from "../api/agents";
+import { AgentGatewayUnavailableError, fetchAgentDashboards } from "../api/agents";
 import { MemoryPanel, memoryFraction } from "./chat/MemoryPanel";
 import { DurableThreadTabs, createDurableThreads } from "./chat/DurableThreadTabs";
 import { watchThreadFeed } from "./chat/thread-feed";
@@ -143,9 +143,28 @@ export function ChatView() {
     get agentId() { return decodeRouteParam(routeParams.agentId); },
     get view() { return routeParams.view; },
   };
-  const [agent, { mutate: setAgent, refetch: refetchAgent }] = createResource(() => params.agentId, fetchAgent);
+  const location = useLocation<{ linkedMain?: { id: string; name: string; deadline: number } }>();
+  const linkedMain = () => {
+    const target = location.state?.linkedMain;
+    return target?.id === params.agentId ? target : undefined;
+  };
+  const [agent, { mutate: setAgent, refetch: refetchAgent }] = createResource<Agent, string>(() => params.agentId, (id, { refetching }) => {
+    const target = linkedMain();
+    if (!target) return fetchAgent(id);
+    // Spend the rest of the sidebar click's budget on the first detail request.
+    const remaining = target.deadline - Date.now();
+    const signal = AbortSignal.timeout(!refetching && remaining > 0 ? Math.min(remaining, 2_000) : 2_000);
+    return fetchAgent(id, signal).catch((error) => {
+      if (signal.aborted) throw new AgentGatewayUnavailableError("Failed to fetch agent");
+      throw error;
+    });
+  });
   createEffect(on(durableModeVersion, () => { void refetchAgent(); }, { defer: true }));
   const [searchParams] = useSearchParams();
+  const unavailable = createMemo(() => {
+    const target = linkedMain();
+    if (target && agent.state === "errored" && agent.error instanceof AgentGatewayUnavailableError) return target;
+  });
   const explicitSessionId = () =>
     typeof searchParams.session === "string" && searchParams.session.trim()
       ? searchParams.session
@@ -170,7 +189,17 @@ export function ChatView() {
   return (
     <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
       <Show when={legacy()} keyed fallback={
-        <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} />
+        <Show when={unavailable()} fallback={
+          <Show when={!linkedMain() || agent()?.id === params.agentId}>
+            <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} />
+          </Show>
+        }>
+          {(target) => <section class="page-loading">
+            <h1>{target().name} · Main</h1>
+            <p role="status">Connect to the gateway to load chat history.</p>
+            <Button onClick={() => void refetchAgent()}>Retry connection</Button>
+          </section>}
+        </Show>
       }>
         {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} />}
       </Show>
@@ -178,11 +207,12 @@ export function ChatView() {
   );
 }
 
-function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
+function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   params: { agentId: string; view?: string };
   agent: Resource<Agent>;
   setAgent: (agent: Agent) => void;
   explicitSessionId: Accessor<string | undefined>;
+  linked: Accessor<boolean>;
 }) {
   const codeCopyTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   onCleanup(() => codeCopyTimers.forEach((timer) => clearTimeout(timer)));
@@ -288,7 +318,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
   document.addEventListener("visibilitychange", updateFocusVisibility);
   onCleanup(() => document.removeEventListener("visibilitychange", updateFocusVisibility));
   createEffect(() => {
-    if (!durableMain() || !focusVisible() || agent()?.gateway || impersonationStatus()?.active) return;
+    if (!durableMain() || !focusVisible() || impersonationStatus()?.active) return;
     saveAgentFocus(params.agentId, threadId() ?? null);
   });
   const selectedSessionId = () => {
@@ -633,12 +663,16 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     () =>
       !loading() &&
       !isStreaming() &&
+      (!linked() || historyLoaded()?.scope === currentSession()) &&
       (feed() ? historyLoaded()?.empty === true : simpleMessages().length === 0 && fullMessages().length === 0) &&
       pendingQueuedMessages().length === 0
   );
-  const [heroPhase, setHeroPhase] = createSignal<"hero" | "exiting" | "off">(
-    "off"
-  );
+  const [hero, setHero] = createSignal<{ scope: string; phase: "hero" | "exiting" }>();
+  const heroPhase = () => {
+    const shown = hero();
+    // A linked chat shows its own empty state only after its transcript loads.
+    return shown && (!linked() || shown.scope === currentSession()) ? shown.phase : "off";
+  };
   const [heroGone, setHeroGone] = createSignal(false);
   let heroExitTimer: number | undefined;
   createEffect(() => {
@@ -649,16 +683,18 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
         heroExitTimer = undefined;
       }
       setHeroGone(false);
-      setHeroPhase("hero");
+      setHero({ scope: currentSession(), phase: "hero" });
       return;
     }
-    if (heroPhase() === "hero") {
-      setHeroPhase("exiting");
+    const phase = heroPhase();
+    if (phase === "off") setHero(undefined);
+    if (phase === "hero") {
+      setHero({ scope: currentSession(), phase: "exiting" });
       heroExitTimer = window.setTimeout(() => {
         heroExitTimer = undefined;
         if (!heroEmpty()) {
           setHeroGone(true);
-          setHeroPhase("off");
+          setHero(undefined);
         }
       }, 450);
     }
@@ -1458,7 +1494,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
 
       <div class="chat-body" role="region" aria-label="Chat transcript">
         <div class="hero-spacer hero-spacer-top" />
-        <div class="hero hero-collapsible" classList={{ gone: heroGone() }}>
+        <div class="hero hero-collapsible" classList={{ gone: heroGone() }} aria-hidden={linked() ? heroPhase() === "off" : undefined}>
           <Show
             when={agent()?.avatar}
             fallback={
@@ -1759,13 +1795,16 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
         </ChatSidePanel>
       </Show>
 
-      <style>{chatViewStyles}</style>
     </div>
   );
 
   return (
     <DashboardAnnotationsContext.Provider value={annotations}>
-      <PageToolbar>{toolbar()}</PageToolbar>
+      <PageToolbar>
+        {/* The shell can show the toolbar while Suspense hides the chat body. */}
+        <style>{chatViewStyles}</style>
+        {toolbar()}
+      </PageToolbar>
       <div class="agent-settings-host">
         {body()}
         <Show when={settingsOpen() && !agent.error && agent.latest}>

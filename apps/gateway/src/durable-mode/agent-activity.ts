@@ -2,14 +2,52 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { getAgent } from "../config/index.js";
 import { addGatewaySuffix, isSupportedRemoteAgentId } from "../relay/agent-id.js";
-import { fetchRemoteJson } from "../relay/remote.js";
-import { getLinkedGateways, isTrustedRequest } from "../relay/state.js";
+import { fetchRemote, fetchRemoteJson } from "../relay/remote.js";
+import { getLinkedGateways, isTrustedRequest, resolveRemoteAgent } from "../relay/state.js";
+import type { RemoteGateway } from "../relay/store.js";
 import type { DurableWeb } from "../durable/web.js";
 import { agentFocusSchema, agentFocusState } from "./agent-focus-store.js";
 import { agentReadSchema, agentReadState, agentSeenAt } from "./agent-read-store.js";
+import { writeLinkedSetting } from "./linked-sync.js";
 import { durableAgentEligible, durableModeEnabledFor, durableModeFor } from "./resolve.js";
 
+const agentFocusPath = "/me/agent-focus";
+const linkedFocusPath = "/api" + agentFocusPath;
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000);
+
+const conversationRepliesSchema = z.object({ main: timestamp, threads: z.record(z.string(), timestamp) });
+type ConversationReplies = z.infer<typeof conversationRepliesSchema>;
+const linkedFocusSchema = z.object({ thread: z.string().min(1).nullable(), replies: conversationRepliesSchema });
+
+function openSavedThread(replies: ConversationReplies, savedThread: string | null) {
+  return savedThread !== null && Object.hasOwn(replies.threads, savedThread) ? savedThread : null;
+}
+
+function selectFocus(replies: ConversationReplies, seenAt: number, savedThread: string | null) {
+  let newestAt = Math.max(seenAt, replies.main);
+  let newestThread: string | null = null;
+  for (const [thread, at] of Object.entries(replies.threads)) {
+    if (at > newestAt) {
+      newestAt = at;
+      newestThread = thread;
+    }
+  }
+  return newestAt > seenAt ? newestThread : openSavedThread(replies, savedThread);
+}
+
+async function readLinkedFocus(gateway: RemoteGateway, agentId: string) {
+  try {
+    const query = new URLSearchParams({ agentId, local: "1" });
+    const response = await fetchRemote(gateway, linkedFocusPath + "?" + query, { signal: AbortSignal.timeout(1_500) });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return;
+    }
+    return linkedFocusSchema.safeParse(await response.json()).data;
+  } catch {
+    return undefined;
+  }
+}
 
 const activitySchema = z.object({
   running: z.boolean(),
@@ -72,7 +110,7 @@ export function createAgentActivityRoutes(deps: {
     await agentReadState(deps.dataDir, userId, body.data);
     return c.json({ ok: true });
   });
-  routes.on(["GET", "PUT"], "/me/agent-focus", async (c) => {
+  routes.on(["GET", "PUT"], agentFocusPath, async (c) => {
     const userId = await deps.getUserId(c);
     if (deps.isMultiUser() && (!userId || userId === "local")) return c.json({ error: "Unauthorized" }, 401);
 
@@ -82,7 +120,27 @@ export function createAgentActivityRoutes(deps: {
     if (!agentId) return c.json({ error: saving ? "agentId and thread are required" : "agentId is required" }, 400);
 
     const agent = getAgent(agentId);
-    if (!agent || !await durableModeFor(userId, agent) || !(await deps.getVisibleAgentIds(c)).includes(agentId)) {
+    const origin = c.req.header("origin");
+    const trusted = isTrustedRequest(origin, c.req.header("x-forwarded-for"));
+    if (!agent) {
+      const gateways = trusted ? getLinkedGateways() : [];
+      const remote = resolveRemoteAgent(agentId, gateways);
+      const gateway = gateways.find(({ name }) => name === remote.gateway);
+      if (!gateway) return c.json({ error: "Agent not found" }, 404);
+      if (!focus) {
+        const linked = await readLinkedFocus(gateway, remote.agentId);
+        if (!linked) return c.json({ thread: null });
+        const read = await agentReadState(deps.dataDir, userId);
+        return c.json({ thread: selectFocus(linked.replies, agentSeenAt(read, agentId), linked.thread) });
+      }
+      try {
+        await writeLinkedSetting(gateway, linkedFocusPath, { ...focus, agentId: remote.agentId }, AbortSignal.timeout(3_000));
+        return c.json({ ok: true });
+      } catch {
+        return c.json({ error: "Could not save linked agent focus" }, 502);
+      }
+    }
+    if (!await durableModeFor(userId, agent) || !(await deps.getVisibleAgentIds(c)).includes(agentId)) {
       return c.json({ error: "Agent not found" }, 404);
     }
     if (focus) {
@@ -90,24 +148,21 @@ export function createAgentActivityRoutes(deps: {
       return c.json({ ok: true });
     }
 
-    const web = (c.env as { durableWeb: DurableWeb }).durableWeb;
-    const read = await agentReadState(deps.dataDir, userId);
+    const { durableWeb: web, multiUserBearerVerified } = c.env as {
+      durableWeb: DurableWeb;
+      multiUserBearerVerified?: boolean;
+    };
+    // A reverse proxy adds the device's address even to an authenticated relay call.
+    const linkedBearer = multiUserBearerVerified === true && origin === undefined &&
+      c.req.header("sec-fetch-site") === undefined && !c.req.header("cookie");
+    const shareReplies = c.req.query("local") === "1" && (trusted || linkedBearer);
+    const read = shareReplies ? undefined : await agentReadState(deps.dataDir, userId);
     const replies = await web.conversationReplies(agent, userId ?? "local");
     if (!replies) return c.json({ error: "Agent not found" }, 404);
-    const seenAt = agentSeenAt(read, agentId);
-    let newestAt = Math.max(seenAt, replies.main);
-    let newestThread: string | null = null;
-    for (const [thread, at] of Object.entries(replies.threads)) {
-      if (at > newestAt) {
-        newestAt = at;
-        newestThread = thread;
-      }
-    }
-    if (newestAt > seenAt) return c.json({ thread: newestThread });
-
     const saved = await agentFocusState(deps.dataDir, userId);
     const thread = Object.hasOwn(saved, agentId) ? saved[agentId].thread : null;
-    return c.json({ thread: thread !== null && Object.hasOwn(replies.threads, thread) ? thread : null });
+    if (!read) return c.json({ thread: openSavedThread(replies, thread), replies });
+    return c.json({ thread: selectFocus(replies, agentSeenAt(read, agentId), thread) });
   });
   return routes;
 }
