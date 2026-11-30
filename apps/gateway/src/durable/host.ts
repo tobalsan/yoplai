@@ -44,7 +44,7 @@ import { durableInstructions } from "./prompt.js";
 import { turnPlanTools } from "./turn-plan.js";
 import { MemoryKeeper, type KeeperOptions } from "./keeper.js";
 import { createMemoryTools } from "./memory-tools.js";
-import { emptyMemory, MemoryDoc, putThreadDigest, renderMemory, threadDigest } from "./memory.js";
+import { emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
 import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord } from "./state.js";
@@ -184,7 +184,8 @@ export class DurableHost {
       if (owner === undefined) return;
       return getMcpAppView({ agentId: agent.id, sessionId: this.sessionRef(conversation.id), userId: owner === "local" ? undefined : owner }, callId);
     }, this.deliveries);
-    this.keeper = new MemoryKeeper(harness, this.feed, models, agent.id, options.keeper);
+    this.keeper = new MemoryKeeper(harness, this.feed, models, agent.id, options.keeper ?? {}, (key, id) =>
+      this.threadIds.has(id) && this.rooms?.sessionRef(id) === key && this.rooms.mayRun(id) === true);
     if (roomStore) this.rooms = new RoomConversations(harness, roomStore, agent.id, {
       active: () => durableAgentEligible(getAgent(agent.id)),
       name: () => (getAgent(agent.id) ?? agent).name,
@@ -594,6 +595,15 @@ export class DurableHost {
     if (!key || this.waitingDigests.has(key)) return;
     const child = (await this.harness.snapshot(MainMap, context))?.children?.[key];
     if (!child) return;
+    const memoryKey = "user:" + child.owner;
+    const registered = await this.harness.commit(async (tx) => {
+      const memory = await tx.doc(MemoryDoc, memoryKey, null);
+      // Recovery can see a later failure note, but the original range is final.
+      if (memory.sources?.[id]) return;
+      const last = await tx.latestEntryId(id);
+      if (last !== undefined && recordMemorySource(memory, id, last, child.name)) return last;
+    }, context);
+    if (registered !== undefined) this.keeper.noteSource(memoryKey, id, registered);
     await this.options.afterChildSettlement?.();
     const main = await this.openMain(child.owner);
     const label = status === "done" ? "completed" : status === "aborted" ? "stopped" : "failed";
@@ -900,15 +910,26 @@ export class DurableHost {
     const description = describeThread(id, thread, items);
     const answer = items.filter(({ role }) => role === "assistant").at(-1);
     const digest = threadDigest(id, description.title, firstLine(answer?.text ?? "") || "no conclusion");
+    const key = thread.roomId ? "room:" + thread.roomId : "user:" + thread.owner;
+    const commitDigest = async () => {
+      const registered = await this.harness.commit(async (tx) => {
+        const stored = (await tx.doc(ThreadMap)).threads[id]!;
+        if (stored.digestedGeneration === thread.generation) return;
+        stored.digestedGeneration = thread.generation;
+        const memory = await tx.doc(MemoryDoc, key, null);
+        if (!thread.roomId) memory.topics = putThreadDigest(memory.topics, digest);
+        const last = await tx.latestEntryId(conversation.id);
+        if (last !== undefined && recordMemorySource(memory, conversation.id, last, description.title, thread.forkedAt)) return last;
+      }, context);
+      if (registered !== undefined) this.keeper.noteSource(key, conversation.id, registered);
+    };
     if (thread.roomId) {
       if (this.roomStore?.room(thread.roomId)) {
         this.roomStore.append(thread.roomId, `thread-note:${id}:${thread.generation}`,
           { id, name: "Thread digest" }, `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`, { kind: "digest" });
         await this.options.afterThreadNote?.();
       }
-      await this.harness.commit(async (tx) => {
-        (await tx.doc(ThreadMap)).threads[id]!.digestedGeneration = thread.generation;
-      }, context);
+      await commitDigest();
       return description;
     }
     const main = await this.openMain(thread.owner);
@@ -922,12 +943,7 @@ export class DurableHost {
     }), context);
     if (thread.digestedGeneration !== thread.generation) {
       await this.options.afterThreadNote?.();
-      await this.harness.commit(async (tx) => {
-        const stored = (await tx.doc(ThreadMap)).threads[id]!;
-        const memory = await tx.doc(MemoryDoc, "user:" + thread.owner, null);
-        memory.topics = putThreadDigest(memory.topics, digest);
-        stored.digestedGeneration = thread.generation;
-      }, context);
+      await commitDigest();
     }
     return description;
   }
@@ -1198,22 +1214,28 @@ export class DurableHost {
   private async resume() {
     const inspection = await this.harness.inspect(context);
     const map = await this.harness.snapshot(MainMap, context);
+    const memoryKeys = new Set<string>();
     for (const [key, id] of Object.entries(map?.conversations ?? {})) {
-      this.owners.set(id as ConversationId, key.slice("main:".length));
+      const owner = key.slice("main:".length);
+      this.owners.set(id as ConversationId, owner);
       this.mainIds.add(id as ConversationId);
+      memoryKeys.add("user:" + owner);
     }
     for (const [key, { id, owner }] of Object.entries(map?.children ?? {})) {
       this.owners.set(id, owner);
       this.childKeys.set(id, key);
+      memoryKeys.add("user:" + owner);
     }
     const threads = await this.harness.snapshot(ThreadMap, context);
     for (const [threadId, { conversationId, owner, roomId, membershipGeneration, deletedAt }] of Object.entries(threads?.threads ?? {})) {
+      if (roomId) memoryKeys.add("room:" + roomId);
       if (deletedAt !== undefined) continue;
       this.owners.set(conversationId, owner);
       this.threadIds.set(conversationId, threadId);
       if (roomId && membershipGeneration !== undefined) await this.rooms?.registerThread(roomId, conversationId, owner, membershipGeneration);
     }
     await this.rooms?.prepareRecovery(inspection);
+    await this.keeper.resume(memoryKeys);
     const routes = [];
     const stopping: { conversation: Conversation; user: string }[] = [];
     const configured = new Set<ConversationId>();

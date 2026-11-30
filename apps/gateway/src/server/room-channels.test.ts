@@ -4,6 +4,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { once } from "node:events";
 import type { ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
+import { MemoryDoc } from "../durable/memory.js";
 import { ThreadMap } from "../durable/state.js";
 import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -507,6 +508,41 @@ it("seeds a fresh thread after rejoining while keeping the binding's history cur
     await gateway.close();
   }
 });
+
+it("discards a closed room thread's pending memory after the agent is removed and rejoined", async () => {
+  const gateway = await channelGateway({ threadSweepIntervalMs: 20, keeper: { idleMs: 450 } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
+  try {
+    const { id, room, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    gateway.script("The first generation finished the count.");
+    await gateway.submit(threadMention(gateway.advance(), "Count the first generation's pears."));
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    gateway.advance(day);
+    const read = async () => {
+      const session = createSession(await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot")));
+      try {
+        return Object.values((await session.snapshot(MemoryDoc, "room:" + id, BACKGROUND_CONTEXT))?.sources ?? {});
+      } finally {
+        await session.close(BACKGROUND_CONTEXT);
+      }
+    };
+    const last = await vi.waitFor(async () => {
+      const sources = await read();
+      expect(sources).toMatchObject([{ through: null, last: expect.any(Number) }]);
+      return sources[0]!.last;
+    });
+    expect((await gateway.request("local", room + "/agents/pilot", { method: "DELETE" })).ok).toBe(true);
+    expect((await gateway.request("local", room + "/agents", json("POST", { agentId: "pilot" }))).ok).toBe(true);
+    await vi.waitFor(async () => expect(await read()).toMatchObject([{ through: last, last }]));
+    expect(complete).not.toHaveBeenCalled();
+    expect(await gateway.feed("local", room)).toMatchObject([{ sender: "Thread digest", text: expect.stringContaining("finished the count") }]);
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
 
 it("retires a channel thread after its room is deleted without leaving a Main note", async () => {
   const archived = vi.fn();

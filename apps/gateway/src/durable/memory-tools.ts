@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, defineTool, type ConversationId, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import { applyPlan, emptyMemory, MemoryDoc, planParameters } from "./memory.js";
+import { applyPlan, editTopic, emptyMemory, MemoryDoc, planParameters, topicEditParameters } from "./memory.js";
 
 const noParameters = { type: "object", additionalProperties: false } as const;
 
@@ -23,6 +23,16 @@ export function createMemoryTools(audienceOf: (id: ConversationId) => string | u
         async execute(_args, api, context) {
           const { topics } = await read(api, context);
           return memoryResult({ topics });
+        },
+      }),
+      defineTool({
+        name: "topics_update", description: "Resolve an open loop into a decision or drop any remembered topic by id.",
+        parameters: topicEditParameters,
+        async execute(input, api, context) {
+          const key = audienceOf(api.conversationId);
+          if (key === undefined) throw new Error("Memory audience is unavailable.");
+          const result = await api.commit(async (tx) => editTopic(await tx.doc(MemoryDoc, key, null), input), context);
+          return memoryResult(result);
         },
       }),
       defineTool({
