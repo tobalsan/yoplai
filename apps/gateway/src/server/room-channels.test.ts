@@ -3,7 +3,7 @@ import { createSession, defineExtension, defineTool } from "@earendil-works/pi-d
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { once } from "node:events";
 import type { ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
-import { expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryDoc } from "../durable/memory.js";
 import { ThreadMap } from "../durable/state.js";
 import { durableStorePath } from "../durable/store-path.js";
@@ -29,10 +29,15 @@ const channel = { surface: "slack", workspace: "T-orchard", channelId: "C-planni
 const discordChannel = { surface: "discord", workspace: "401", channelId: "415" } as const;
 type TestChannel = typeof channel | typeof discordChannel;
 
-it("lets the owner manage verified bindings and lets room members list them", async () => {
+describe("Room channel bindings", () => {
   let ctx!: ExtensionContext;
-  const gateway = await startDurableTestGateway({ multiUser: true, startChannels(context) { ctx = context; } });
-  try {
+  let gateway: Gateway;
+  beforeEach(async () => {
+    gateway = await startDurableTestGateway({ multiUser: true, startChannels(context) { ctx = context; } });
+    return () => gateway.close();
+  });
+
+  it("lets the owner manage verified bindings and lets room members list them", async () => {
     const alice = gateway.accountId("alice");
     ctx.registerChannelVerifier?.("slack", ({ owner, agentId, workspace, channelId }) =>
       owner === alice && agentId === "pilot" && workspace === "T-orchard" && channelId === "C-planning",
@@ -64,9 +69,7 @@ it("lets the owner manage verified bindings and lets room members list them", as
     expect(await rebound.json()).not.toMatchObject({ id: binding.id });
     expect((await gateway.request("alice", "/api/chat-projects/" + id, remove)).status).toBe(200);
     expect((await gateway.request("alice", other.channels, bind)).status).toBe(200);
-  } finally {
-    await gateway.close();
-  }
+  });
 });
 
 function mention(timestamp: number, overrides: Partial<ChannelMessageInput> = {}, address: TestChannel = channel): ChannelMessageInput {
