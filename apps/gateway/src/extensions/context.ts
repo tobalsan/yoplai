@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
-import { getAgentDataDir, resolveAgentConfigRoute, resolveBindHost, sanitizeAgentToolName } from "@yoplai/shared";
+import { channelWorkspace, getAgentDataDir, resolveAgentConfigRoute, resolveBindHost, sanitizeAgentToolName } from "@yoplai/shared";
 import type {
   DeliverySink,
   ChannelAdmission,
@@ -162,7 +162,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       if (submitChannelInput) return submitChannelInput(input);
       const { ingress } = input.route;
       const bound = input.owner === undefined && roomStore.channelBinding({
-        surface: ingress.surface, workspace: ingress.surface === "slack" ? ingress.team : ingress.server, channelId: ingress.channel,
+        surface: ingress.surface, workspace: channelWorkspace(ingress), channelId: ingress.channel,
       });
       return { status: bound ? "ignored" : "not_durable" };
     },

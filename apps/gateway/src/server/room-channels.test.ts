@@ -26,6 +26,8 @@ async function createRoom(gateway: Gateway, owner: User) {
 }
 
 const channel = { surface: "slack", workspace: "T-orchard", channelId: "C-planning" } as const;
+const discordChannel = { surface: "discord", workspace: "401", channelId: "415" } as const;
+type TestChannel = typeof channel | typeof discordChannel;
 
 it("lets the owner manage verified bindings and lets room members list them", async () => {
   let ctx!: ExtensionContext;
@@ -67,20 +69,22 @@ it("lets the owner manage verified bindings and lets room members list them", as
   }
 });
 
-function mention(timestamp: number, overrides: Partial<ChannelMessageInput> = {}): ChannelMessageInput {
-  const id = (timestamp / 1000).toFixed(6);
+function mention(timestamp: number, overrides: Partial<ChannelMessageInput> = {}, address: TestChannel = channel): ChannelMessageInput {
+  const id = address.surface === "discord" ? String(timestamp) : (timestamp / 1000).toFixed(6);
+  const place = address.surface === "slack" ? { surface: "slack", team: address.workspace } as const
+    : { surface: "discord", guild: address.workspace } as const;
   return {
-    agentId: "pilot", surface: "slack", requestId: "event-orchard",
+    agentId: "pilot", surface: address.surface, requestId: "event-orchard",
     message: { id, timestamp }, mentioned: true,
-    actor: { surface: "slack", team: channel.workspace, id: "U-morgan", name: "Morgan" },
-    route: { sink: "slack", destination: { channel: channel.channelId }, ingress: {
-      surface: "slack", team: channel.workspace, botKey: "pilot", channel: channel.channelId,
+    actor: { ...place, id: "U-morgan", name: "Morgan" },
+    route: { sink: address.surface, destination: { channel: address.channelId }, ingress: {
+      ...place, botKey: "pilot", channel: address.channelId,
     } },
     text: "Check the pear trees.", ...overrides,
   };
 }
 
-async function channelGateway(options: Parameters<typeof startDurableTestGateway>[0] = {}) {
+async function channelGateway(options: Parameters<typeof startDurableTestGateway>[0] = {}, surface: TestChannel["surface"] = "slack") {
   let ctx!: ExtensionContext;
   const posts: Parameters<DeliverySink>[0][] = [];
   let verified = true;
@@ -89,8 +93,8 @@ async function channelGateway(options: Parameters<typeof startDurableTestGateway
     now: () => now, ...options,
     async startChannels(context, home) {
       ctx = context;
-      ctx.registerChannelVerifier?.("slack", () => verified);
-      ctx.registerDeliverySink("slack", (post) => {
+      ctx.registerChannelVerifier?.(surface, () => verified);
+      ctx.registerDeliverySink(surface, (post) => {
         posts.push(post);
         return Promise.resolve({ receipt: "orchard-receipt" });
       });
@@ -110,14 +114,14 @@ async function channelGateway(options: Parameters<typeof startDurableTestGateway
   };
 }
 
-it("routes each mentioned channel message once across retries and restart", async () => {
-  const gateway = await channelGateway({ enableDurableMode: false });
+it.each([channel, discordChannel])("routes each mentioned $surface channel message once across retries and restart", async (address) => {
+  const gateway = await channelGateway({ enableDurableMode: false }, address.surface);
   try {
     const { room, channels } = await createRoom(gateway, "local");
-    const input = mention(gateway.advance());
+    const input = mention(gateway.advance(), {}, address);
     gateway.script("The seedlings are ready.", "Check again tomorrow.");
     expect(await gateway.submit(input)).toEqual({ status: "not_durable" });
-    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    expect((await gateway.request("local", channels, json("PUT", address))).ok).toBe(true);
     expect(await gateway.submit({ ...input, mentioned: false })).toEqual({ status: "ignored" });
     expect(await gateway.submit({ ...input, agentId: "unknown" })).toEqual({ status: "ignored" });
     expect(await gateway.feed("local", room)).toEqual([]);
@@ -126,20 +130,20 @@ it("routes each mentioned channel message once across retries and restart", asyn
     expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
     expect(gateway.posts[0]).toMatchObject({ text: "The seedlings are ready.", durable: { ingress: {
-      channel: "C-planning", replyUnder: input.message?.id,
+      channel: address.channelId, replyUnder: input.message?.id,
     } } });
     expect(gateway.posts[0].durable?.feedUrl).toBeUndefined();
-    expect(await gateway.submit({ ...input, requestId: "different-slack-event" })).toEqual({ status: "admitted", duplicate: true });
+    expect(await gateway.submit({ ...input, requestId: "different-channel-event" })).toEqual({ status: "admitted", duplicate: true });
     await gateway.restart();
     expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: true });
     await vi.waitFor(async () => expect(await gateway.feed("local", room)).toMatchObject([
-      { role: "user", sender: "Morgan", surface: "slack", text: "Check the pear trees." },
+      { role: "user", sender: "Morgan", surface: address.surface, text: "Check the pear trees." },
       { role: "assistant", text: "The seedlings are ready." },
     ]));
     expect(gateway.callCount()).toBe(1);
     expect(gateway.posts).toHaveLength(1);
 
-    expect(await gateway.submit(mention(gateway.advance()))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(mention(gateway.advance(), {}, address))).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
     expect(gateway.callCount()).toBe(2);
   } finally {
@@ -310,6 +314,52 @@ it("seeds a room thread once, reopens it on mention, and digests only into its r
     ]));
     expect((await (await gateway.request("alice", "/api/agents/pilot/feed")).json()).items).toEqual([]);
     expect(gateway.callCount()).toBe(2);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("reads Discord thread history from the binding on the first mention and digests only to the room", async () => {
+  const gateway = await channelGateway({
+    threadSweepIntervalMs: 15,
+    startChannels(ctx) {
+      ctx.registerChannelHistoryReader?.("discord", ({ ingress, notBefore, before }) => ({
+        messages: ingress.thread === "420" ? [
+          { id: "421", timestamp: notBefore - 1, author: "Reid", text: "Old greenhouse note." },
+          { id: "422", timestamp: before.timestamp - 1, author: "Reid", text: "The thermometer broke." },
+        ] : [],
+        more: false,
+      }));
+    },
+  }, "discord");
+  try {
+    const { room, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", discordChannel))).status).toBe(200);
+    gateway.script("Use the spare thermometer.");
+    const root = mention(gateway.advance(), {}, discordChannel);
+    const thread = {
+      ...root, kind: "channel", text: "Which thermometer should we use?",
+      route: { ...root.route, ingress: { ...root.route.ingress, thread: "420" } },
+    } as const;
+    expect(await gateway.submit({ ...thread, mentioned: false })).toEqual({ status: "ignored" });
+    expect(await gateway.feed("local", room)).toEqual([]);
+    expect(gateway.callCount()).toBe(0);
+    expect(await gateway.submit(thread)).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    expect(gateway.posts[0]).toMatchObject({
+      text: "Use the spare thermometer.",
+      durable: { ingress: { surface: "discord", guild: "401", channel: "415", thread: "420" } },
+    });
+    expect(gateway.posts[0].durable?.feedUrl).toBeUndefined();
+    expect(modelUserText(gateway, 0)).toContain("Reid: The thermometer broke.");
+    expect(modelUserText(gateway, 0)).not.toContain("Old greenhouse note.");
+    expect(await gateway.feed("local", room)).toEqual([]);
+
+    gateway.advance(day);
+    await vi.waitFor(async () => expect(await gateway.feed("local", room)).toMatchObject([
+      { sender: "Thread digest", text: expect.stringContaining("Use the spare thermometer.") },
+    ]));
+    expect((await (await gateway.request("local", "/api/agents/pilot/feed")).json()).items).toEqual([]);
   } finally {
     await gateway.close();
   }

@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { AgentConfig, ChannelAddress, ChannelAdmission, ChannelCommand, ChannelMessageInput } from "@yoplai/shared";
+import { channelWorkspace, type AgentConfig, type ChannelAddress, type ChannelAdmission, type ChannelCommand, type ChannelMessageInput } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
@@ -112,7 +112,9 @@ export class DurableWeb {
         !durableAgentEligible(getAgent(agentId)) || surface !== ingress.surface || !matchesChannel(actor, route) ||
         !message?.id || !Number.isFinite(message.timestamp) || message.timestamp < binding.createdAt ||
         !input.text.trim()) return { status: "ignored" };
-    const key = ingress.surface === "slack" ? `slack:${ingress.team}:${ingress.channel}` : `mm:${ingress.server}`;
+    const prefix = surface === "mattermost" ? "mm" : surface;
+    const workspace = channelWorkspace(ingress);
+    const key = surface === "mattermost" ? `${prefix}:${workspace}` : `${prefix}:${workspace}:${ingress.channel}`;
     const delivery: RoomDeliveryRoute = {
       actor, route: { ...route, ingress: { ...ingress, replyUnder: ingress.thread ?? message.id } },
       room: { id: binding.roomId, bindingId: binding.id, generation: membership.generation },
@@ -143,7 +145,7 @@ export class DurableWeb {
       if (!eligible()) return { status: "ignored" };
       const context = channelHistoryContext(history, { notBefore, before: message, after: rooms.channelCursor(binding.id, agentId) });
       const { duplicate } = rooms.append(binding.roomId, producerId,
-        { id: `${surface === "slack" ? "slack" : "mm"}:${binding.workspace}:${actor.id}`, name: actor.name },
+        { id: `${prefix}:${binding.workspace}:${actor.id}`, name: actor.name },
         input.text, { kind: "user", surface, mentions: [agentId], channel: { delivery, agentId, message, history: context } });
       return { status: "admitted", duplicate };
     })();

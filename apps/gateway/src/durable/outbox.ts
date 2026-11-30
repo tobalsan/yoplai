@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineDoc, type Conversation, type ConversationId, type EntryId, type Harness, type Submission, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
-import type { DeliverySink, FeedDelivery, TurnPlan } from "@yoplai/shared";
+import { channelWorkspace, type DeliverySink, type FeedDelivery, type TurnPlan } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { logWarn } from "../logging.js";
@@ -39,7 +39,7 @@ const DeliveryDoc = defineDoc<{ routes: Record<string, PendingRoute | PendingRou
 });
 
 function effectKey(answerId: EntryId, { conversationId, route: { ingress } }: PendingRoute) {
-  return JSON.stringify([conversationId, answerId, ingress.surface, ingress.surface === "slack" ? ingress.team : ingress.server, ingress.botKey, ingress.channel, ingress.replyUnder ?? ingress.thread]);
+  return JSON.stringify([conversationId, answerId, ingress.surface, channelWorkspace(ingress), ingress.botKey, ingress.channel, ingress.replyUnder ?? ingress.thread]);
 }
 
 async function sendOnce(sink: DeliverySink, input: Parameters<DeliverySink>[0]) {
@@ -127,7 +127,7 @@ export class DeliveryQueue {
           const key = effectKey(answerId, item);
           const { ingress } = item.route;
           // A pending steer from before the key change may already have a reply effect.
-          const oldKey = JSON.stringify([answerId, ingress.surface, ingress.surface === "slack" ? ingress.team : ingress.server, ingress.botKey, ingress.channel]);
+          const oldKey = JSON.stringify([answerId, ingress.surface, channelWorkspace(ingress), ingress.botKey, ingress.channel]);
           const oldEffect = !item.room && !item.shared && ingress.thread === undefined ? current.effects[oldKey] : undefined;
           const effect = current.effects[key] ?? (oldEffect?.conversationId === item.conversationId ? oldEffect : undefined);
           if (effect) {

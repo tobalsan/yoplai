@@ -1,4 +1,4 @@
-import type { ChannelActor, ChannelIngress, ChannelRoute, ChannelAddress, ChannelPlaceKind } from "@yoplai/shared";
+import { channelWorkspace, type ChannelActor, type ChannelIngress, type ChannelRoute, type ChannelAddress, type ChannelPlaceKind } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
@@ -15,15 +15,14 @@ export type SharedDeliveryRoute = Extract<DeliveryRoute, { shared: object }>;
 export type RoomDeliveryRoute = Extract<DeliveryRoute, { room: object }>;
 
 export function channelAddress(ingress: ChannelIngress): ChannelAddress {
-  return { surface: ingress.surface, workspace: ingress.surface === "slack" ? ingress.team : ingress.server, channelId: ingress.channel };
+  return { surface: ingress.surface, workspace: channelWorkspace(ingress), channelId: ingress.channel };
 }
 
 export function matchesChannel(actor: ChannelActor, route: ChannelRoute) {
   const { ingress, destination } = route;
   return route.sink === ingress.surface && destination.channel === ingress.channel && !!ingress.channel &&
     destination.user === undefined &&
-    (ingress.surface === "slack" ? actor.surface === "slack" && ingress.team === actor.team
-      : actor.surface === "mattermost" && ingress.server === actor.server);
+    ingress.surface === actor.surface && channelWorkspace(ingress) === channelWorkspace(actor);
 }
 
 export function mayDeliverToRoom(agentId: string, room: RoomDeliveryRoute["room"], ingress: ChannelIngress, rooms?: RoomStore) {

@@ -1,4 +1,4 @@
-export type Surface = "threadit" | "mattermost";
+export type Surface = "threadit" | "mattermost" | "discord";
 
 export type SurfaceIdentity = { username: string; email?: string | null; isAgent: boolean };
 export type SurfaceIdentityProvider = {

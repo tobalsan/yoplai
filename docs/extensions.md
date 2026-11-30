@@ -126,10 +126,11 @@ Slack and Threadit sinks preserve the supplied thread or parent, and Threadit
 uses the agent's current board credentials. Sinks throw on delivery failure.
 Telegram and Discord delivery stays at the chat/channel level.
 
-Slack and Mattermost register an optional `ctx.registerChannelOwnerResolver`
+Slack, Mattermost, and Discord register an optional `ctx.registerChannelOwnerResolver`
 and submit eligible DMs with `ctx.submitChannelInput`. Pass the verified
 speaker, bound owner, stable platform request ID and reply route. The route
-records the ingress workspace or server, bot key, channel, and optional
+records the Slack team, Mattermost server, or Discord guild as the workspace,
+along with the bot key, channel, and optional
 `ingress.thread` parent ID. Pass saved inbound files as `attachments`, even
 when the typed `text` is empty. A failed text-file download can supply
 `attachmentPreview` for model context. Pass available parent text as
@@ -139,6 +140,10 @@ A `not_durable` result uses the legacy route.
 The verified envelope establishes the DM at admission. The resolver also
 receives `verifyDestination: true` before delivery to recheck the channel
 type and participants with the provider.
+
+Discord uses the guild ID for guild places and `@me` for DMs. Guild thread
+ingress supplies the parent channel as `channel` and the thread channel as
+`thread`. A root reply can carry the original message ID in `replyUnder`.
 
 Use `ctx.submitChannelCommand` with the same agent, owner, actor and route.
 `command: "stop"` targets the running turn of Main or the specified child and
@@ -170,7 +175,7 @@ failed lookups during thread close. The channel history reader can
 receive a place `kind` to select the matching route and sender policy.
 
 Delivery sinks can return `{ receipt: string }` for an acknowledged post.
-A Durable reply supplies `durable.ingress` with the optional thread parent.
+A Durable reply supplies a `durable` argument with `ingress` and an optional `feedUrl`.
 Main replies can also supply a configured `durable.feedUrl`. Send through
 that ingress bot in one attempt and return the
 provider post ID. The worker records a missing receipt or thrown error as

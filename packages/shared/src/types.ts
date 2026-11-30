@@ -1524,7 +1524,7 @@ export type DeliveryDestination = { channel?: string; user?: string };
 
 export type RunOrigin = { sink: string; destination: DeliveryDestination };
 
-export type ChannelSurface = "slack" | "mattermost";
+export type ChannelSurface = "slack" | "mattermost" | "discord";
 
 export type ChannelAddress = { surface: ChannelSurface; workspace: string; channelId: string };
 
@@ -1536,15 +1536,23 @@ export type ChannelVerification = ChannelAddress & {
 };
 export type ChannelVerifier = (input: ChannelVerification) => boolean | Promise<boolean>;
 
-export type ChannelActor = { id: string; name: string } & (
+type ChannelWorkspace = (
   | { surface: "slack"; team: string }
   | { surface: "mattermost"; server: string }
+  | { surface: "discord"; guild: string }
 );
 
-export type ChannelIngress = { botKey: string; channel: string; thread?: string; replyUnder?: string } & (
-  | { surface: "slack"; team: string }
-  | { surface: "mattermost"; server: string }
-);
+export type ChannelActor = { id: string; name: string } & ChannelWorkspace;
+
+export type ChannelIngress = { botKey: string; channel: string; thread?: string; replyUnder?: string } & ChannelWorkspace;
+
+export function channelWorkspace(place: ChannelWorkspace): string {
+  switch (place.surface) {
+    case "slack": return place.team;
+    case "mattermost": return place.server;
+    case "discord": return place.guild;
+  }
+}
 
 export type ChannelRoute = RunOrigin & { ingress: ChannelIngress };
 

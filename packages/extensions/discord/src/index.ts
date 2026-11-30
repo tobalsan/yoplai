@@ -19,7 +19,12 @@ import {
   getActiveBot,
   getActiveBots,
   getComponentBot,
+  getDiscordIngressBot,
+  readDiscordHistory,
   registerComponentBot,
+  resolveDiscordDmOwner,
+  verifyDiscordChannel,
+  verifyDiscordPlace,
 } from "./bot-registry.js";
 import {
   clearDiscordClientCache,
@@ -28,11 +33,18 @@ import {
   sendDiscordDelivery,
 } from "./agent-tools.js";
 
-let unregisterDeliverySink: (() => void) | undefined;
+let unregister: (() => void)[] = [];
 
 function createDiscordDeliverySink(ctx: ExtensionContext): DeliverySink {
-  return ({ agent, destination, text }) =>
-    sendDiscordDelivery(agent, ctx.getConfig(), destination, text);
+  return async ({ agent, destination, text, durable }) => {
+    if (!durable) return sendDiscordDelivery(agent, ctx.getConfig(), destination, text);
+    const { ingress } = durable;
+    const access = getDiscordIngressBot(agent.id, ingress)?.channelAccess;
+    if (!access || ingress.channel !== destination.channel || destination.user !== undefined) {
+      throw new Error("Discord delivery destination is unavailable");
+    }
+    return access.deliver(text, durable);
+  };
 }
 
 export async function startDiscordBots(
@@ -121,11 +133,13 @@ const discordExtension: Extension = {
     return discordAgentTools();
   },
   async start(ctx) {
-    unregisterDeliverySink = ctx.registerDeliverySink(
-      "discord",
-      createDiscordDeliverySink(ctx),
-      ({ agent }) => getDiscordDeliveryOffer(agent, ctx.getConfig())
-    );
+    unregister = [
+      ctx.registerChannelOwnerResolver?.("discord", resolveDiscordDmOwner),
+      ctx.registerChannelPlaceVerifier?.("discord", verifyDiscordPlace),
+      ctx.registerChannelVerifier?.("discord", verifyDiscordChannel),
+      ctx.registerChannelHistoryReader?.("discord", readDiscordHistory),
+      ctx.registerDeliverySink("discord", createDiscordDeliverySink(ctx), ({ agent }) => getDiscordDeliveryOffer(agent, ctx.getConfig())),
+    ].filter((remove) => remove !== undefined);
 
     const rawConfig = ctx.getConfig().extensions?.discord;
 
@@ -140,8 +154,8 @@ const discordExtension: Extension = {
   },
   onConfigReload: () => reconcileBots(getDiscordContext()),
   async stop() {
-    unregisterDeliverySink?.();
-    unregisterDeliverySink = undefined;
+    for (const remove of unregister) remove();
+    unregister = [];
     await stopDiscordBots();
     clearDiscordContext();
   },

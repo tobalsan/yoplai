@@ -1,6 +1,6 @@
 import { readAgentChannelConfig } from "./config.js";
 import type { CommandInteraction } from "@buape/carbon";
-import { MessageType } from "discord-api-types/v10";
+import { ChannelType, MessageType } from "discord-api-types/v10";
 import type {
   AgentConfig,
   AgentStreamEvent,
@@ -18,7 +18,7 @@ import {
   type ReadyHandler,
   type ThreadHandler,
 } from "./client.js";
-import { containsMention, processMessage, type MessageData } from "./handlers/message.js";
+import { containsMention, isDiscordUserMessage, processMessage, type MessageData } from "./handlers/message.js";
 import { processReaction, formatEmoji, type ReactionData } from "./handlers/reactions.js";
 import { createSlashCommands } from "./handlers/commands.js";
 import { buildDiscordContext } from "./utils/context.js";
@@ -40,10 +40,13 @@ import { createThreadSessionBindingStore } from "./thread-session-bindings.js";
 import { AckReaction } from "./utils/ack-reaction.js";
 import { collectDiscordAttachments } from "./utils/attachments.js";
 import { StreamingDisplay } from "./utils/streaming-display.js";
+import { discordMessageContent, offerDiscordMessage } from "./durable-channel.js";
+import { createDiscordChannelAccess } from "./channel-access.js";
 
 export type DiscordBot = {
   client: CarbonClient;
   agentId: string;
+  channelAccess?: ReturnType<typeof createDiscordChannelAccess>;
   start: () => Promise<void>;
   stop: () => Promise<void>;
 };
@@ -89,6 +92,7 @@ function disconnectGateway(client: CarbonClient): void {
 
 type DiscordBotFactoryOptions = {
   agentId: string;
+  durable?: DiscordConfig;
   token: string;
   applicationId?: string;
   logPrefix: string;
@@ -117,7 +121,7 @@ function buildComponentDmConfig(enabled: boolean): DiscordConfig["dm"] {
 }
 
 function isDiscordThreadType(type: number | undefined): boolean {
-  return type === 10 || type === 11 || type === 12;
+  return type === ChannelType.AnnouncementThread || type === ChannelType.PublicThread || type === ChannelType.PrivateThread;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -214,13 +218,10 @@ async function handleDiscordMessage(
   botUserId: string | undefined,
   historyLimit: number,
   clearHistoryAfterReply: boolean,
-  replyToMode: DiscordConfig["replyToMode"]
+  replyToMode: DiscordConfig["replyToMode"],
+  collectFiles: () => ReturnType<typeof collectDiscordAttachments>,
 ): Promise<void> {
   const result = processMessage(data, target.config, botUserId);
-
-  // Webhooks can arrive via the fetched thread-starter path, which skips
-  // the ingress filter.
-  if (data.webhook_id) return;
 
   if (!data.author.bot || data.author.id !== botUserId) {
     recordMessage(
@@ -315,10 +316,7 @@ async function handleDiscordMessage(
     return;
   }
 
-  const saveMediaFile = getDiscordContext().saveMediaFile;
-  const attachmentResult = attachmentFiles.length > 0 && saveMediaFile
-    ? await collectDiscordAttachments(attachmentFiles, saveMediaFile)
-    : { attachments: [], errors: [] };
+  const attachmentResult = await collectFiles();
   if (!content && attachmentResult.attachments.length === 0) {
     await ack?.remove();
     for (const error of attachmentResult.errors) await sendDiscordToolNote(client, data.channel_id, error).catch(() => {});
@@ -937,6 +935,7 @@ function toMessageData(data: {
   id: string;
   content?: string | null;
   type?: number;
+  timestamp?: string;
   channel_id: string;
   guild_id?: string;
   webhook_id?: string;
@@ -953,6 +952,7 @@ function toMessageData(data: {
     id: data.id,
     content: data.content ?? "",
     type: data.type,
+    timestamp: data.timestamp,
     channel_id: data.channel_id,
     guild_id: data.guild_id,
     webhook_id: data.webhook_id,
@@ -1003,75 +1003,34 @@ function withoutMentionRequirement(
 async function enrichThreadParent(
   data: MessageData,
   client: CarbonClient
-): Promise<MessageData> {
-  if (!data.guild_id) return data;
+): Promise<{ data: MessageData; type?: number; failed: boolean }> {
+  if (!data.guild_id) return { data, failed: false };
 
   try {
     const channel = (await client.rest.get(
       `/channels/${data.channel_id}`
     )) as DiscordChannelInfo;
-    if (!isDiscordThreadType(channel.type) || !channel.parent_id) return data;
+    if (typeof channel?.type !== "number") return { data, failed: true };
+    if (!isDiscordThreadType(channel.type)) return { data, type: channel.type, failed: false };
+    if (!channel.parent_id) return { data, type: channel.type, failed: true };
     return {
-      ...data,
-      parent_channel_id: channel.parent_id,
+      data: { ...data, parent_channel_id: channel.parent_id },
+      type: channel.type,
+      failed: false,
     };
   } catch {
-    return data;
+    return { data, failed: true };
   }
-}
-
-async function resolveTargetForMessage(
-  data: MessageData,
-  client: CarbonClient,
-  resolveMessageTarget: DiscordBotFactoryOptions["resolveMessageTarget"]
-): Promise<{ data: MessageData; target: ResolvedDiscordMessageTarget | null }> {
-  const target = resolveMessageTarget(data);
-  if (target || !data.guild_id) return { data, target };
-
-  const enriched = await enrichThreadParent(data, client);
-  if (enriched === data) return { data, target: null };
-  return {
-    data: enriched,
-    target: resolveMessageTarget(enriched),
-  };
 }
 
 async function getLatestThreadMessage(
   client: CarbonClient,
   threadId: string
-): Promise<{
-  id: string;
-  content?: string;
-  type?: number;
-  channel_id: string;
-  guild_id?: string;
-  webhook_id?: string;
-  author: {
-    id: string;
-    username?: string;
-    discriminator?: string;
-    bot?: boolean;
-  };
-  mentions?: Array<{ id: string }>;
-} | null> {
+): Promise<Parameters<typeof toMessageData>[0] | null> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const messages = (await client.rest.get(
       `/channels/${threadId}/messages?limit=1`
-    )) as Array<{
-      id: string;
-      content?: string;
-      type?: number;
-      channel_id: string;
-      guild_id?: string;
-      webhook_id?: string;
-      author: {
-        id: string;
-        username?: string;
-        discriminator?: string;
-        bot?: boolean;
-      };
-      mentions?: Array<{ id: string }>;
-    }>;
+    )) as Array<Parameters<typeof toMessageData>[0]>;
     if (messages[0]) return messages[0];
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
@@ -1214,9 +1173,61 @@ async function createConfiguredDiscordBot(
   const unlockedThreadIds = new Set<string>();
   let cleanupBroadcasts: (() => void) | null = null;
   let botUserId: string | undefined;
+  const channelAccess = options.durable && createDiscordChannelAccess(options.durable, () => botUserId);
+
+  const handleOrdinaryMessage = async (data: MessageData, type: number | undefined, client: CarbonClient, live: boolean) => {
+    const target = options.resolveMessageTarget(data);
+    if (!target) return;
+    const content = discordMessageContent(data, target.config, botUserId);
+    if (!live) {
+      // Only the live message proves command authorship. Leave its ID unclaimed.
+      if (content.isCommandText || handledMessageIds.has(data.id)) return;
+      handledMessageIds.add(data.id);
+    }
+    const ctx = getDiscordContext();
+    const address = data.guild_id && {
+      surface: "discord" as const, workspace: data.guild_id, channelId: data.parent_channel_id ?? data.channel_id,
+    };
+    const bound = Boolean(address && ctx.isChannelBound?.(address));
+    let files: ReturnType<typeof collectDiscordAttachments> | undefined;
+    const collectFiles = (signal?: AbortSignal) => {
+      const attachments = target.config.attachmentsEnabled === false ? [] : data.attachments ?? [];
+      const save = ctx.saveMediaFile;
+      return files ??= attachments.length && save
+        ? collectDiscordAttachments(attachments, save, signal)
+        : Promise.resolve({ attachments: [], errors: [] });
+    };
+    if (channelAccess && await offerDiscordMessage({
+      client, data, channelType: type, agentId: target.agent.id, config: target.config, botId: botUserId, bound, content,
+      isDirectMessage: channelAccess.isDirectMessage, collectFiles: () => collectFiles(AbortSignal.timeout(10_000)),
+    }).catch((error: unknown) => {
+      handledMessageIds.delete(data.id);
+      throw error;
+    })) {
+      if (files) {
+        for (const error of (await files).errors) {
+          await sendDiscordToolNote(client, data.channel_id, error).catch(() => {});
+        }
+      }
+      return;
+    }
+    if (bound || (address && ctx.isChannelBound?.(address))) return;
+
+    // Legacy alone unlocks threads for subsequent unmentioned messages.
+    if (data.parent_channel_id && !data.author.bot && mentionsBot(data, botUserId)) {
+      unlockedThreadIds.add(data.channel_id);
+    }
+    const config = data.parent_channel_id && unlockedThreadIds.has(data.channel_id)
+      ? withoutMentionRequirement(target.config, data.guild_id, data.channel_id)
+      : target.config;
+    await handleDiscordMessage(
+      data, client, { ...target, config }, botUserId, config.historyLimit ?? 20,
+      config.clearHistoryAfterReply ?? true, config.replyToMode ?? "off", collectFiles,
+    );
+  };
 
   const handleCreatedThread = async (
-    thread: { id: string; guildId?: string; parentId?: string | null; join?: () => Promise<void> },
+    thread: { id: string; guildId?: string; parentId?: string | null; type?: number; join?: () => Promise<void> },
     client: CarbonClient
   ) => {
     if (handledThreadIds.has(thread.id)) return;
@@ -1233,8 +1244,6 @@ async function createConfiguredDiscordBot(
       const message = await getLatestThreadMessage(client, thread.id);
       if (!message) return;
       if (handledMessageIds.has(message.id)) return;
-      handledMessageIds.add(message.id);
-
       const msgData: MessageData = {
         ...toMessageData({
           ...message,
@@ -1242,9 +1251,11 @@ async function createConfiguredDiscordBot(
         }),
         parent_channel_id: thread.parentId ?? undefined,
       };
+      if (!isDiscordUserMessage(msgData, botUserId)) return;
       if (thread.parentId) {
         const forumTargets = options.resolveForumThreadTargets(thread);
         if (forumTargets.length > 0) {
+          handledMessageIds.add(message.id);
           for (const target of forumTargets) {
             await handleForumThreadOpening(
               msgData,
@@ -1258,40 +1269,18 @@ async function createConfiguredDiscordBot(
           return;
         }
       }
-      const target = options.resolveMessageTarget(msgData);
-      if (!target) return;
-      // Only humans unlock a thread; bots must always mention us.
-      if (!msgData.author.bot && mentionsBot(msgData, botUserId)) {
-        unlockedThreadIds.add(msgData.channel_id);
-      }
-      const effectiveTarget =
-        unlockedThreadIds.has(msgData.channel_id)
-          ? {
-              ...target,
-              config: withoutMentionRequirement(
-                target.config,
-                msgData.guild_id,
-                msgData.channel_id
-              ),
-            }
-          : target;
-
-      await handleDiscordMessage(
-        msgData,
-        client,
-        effectiveTarget,
-        botUserId,
-        effectiveTarget.config.historyLimit ?? 20,
-        effectiveTarget.config.clearHistoryAfterReply ?? true,
-        effectiveTarget.config.replyToMode ?? "off"
-      );
+      const enriched = thread.parentId && isDiscordThreadType(thread.type)
+        ? { data: msgData, type: thread.type, failed: false }
+        : await enrichThreadParent(msgData, client);
+      if (enriched.failed) return;
+      await handleOrdinaryMessage(enriched.data, enriched.type, client, false);
     } catch (err) {
       console.debug(`${options.logPrefix} Thread create ignored: ${err}`);
     }
   };
 
   const handleMessage: MessageHandler = async (data, client) => {
-    if ("webhook_id" in data || (data.author.bot && data.author.id === botUserId)) return;
+    if (data.webhook_id || data.author.id === botUserId) return;
 
     if (data.type === MessageType.ThreadCreated) {
       await handleCreatedThread(
@@ -1308,10 +1297,10 @@ async function createConfiguredDiscordBot(
       return;
     }
 
-    if (handledMessageIds.has(data.id)) return;
+    const baseMsgData = toMessageData(data);
+    if (!isDiscordUserMessage(baseMsgData, botUserId) || handledMessageIds.has(data.id)) return;
     handledMessageIds.add(data.id);
 
-    const baseMsgData = toMessageData(data);
     const store = createThreadSessionBindingStore(getDiscordContext().getDataDir());
     let bindings;
     try {
@@ -1344,7 +1333,9 @@ async function createConfiguredDiscordBot(
       return;
     }
 
-    const enrichedMsgData = await enrichThreadParent(baseMsgData, client);
+    const enriched = await enrichThreadParent(baseMsgData, client);
+    if (enriched.failed) return;
+    const enrichedMsgData = enriched.data;
     if (enrichedMsgData.parent_channel_id) {
       const forumTargets = options.resolveForumThreadTargets({
         id: enrichedMsgData.channel_id,
@@ -1377,45 +1368,7 @@ async function createConfiguredDiscordBot(
       }
     }
 
-    const resolved = await resolveTargetForMessage(
-      enrichedMsgData,
-      client,
-      options.resolveMessageTarget
-    );
-    const { data: msgData, target } = resolved;
-    if (!target) return;
-
-    // Only humans unlock a thread; bots must always mention us.
-    const shouldUnlockThread = !msgData.author.bot && mentionsBot(msgData, botUserId);
-    const threadMessage =
-      unlockedThreadIds.has(msgData.channel_id) || shouldUnlockThread
-        ? await enrichThreadParent(msgData, client)
-        : msgData;
-    const isThreadMessage = Boolean(threadMessage.parent_channel_id);
-    if (isThreadMessage && shouldUnlockThread) {
-      unlockedThreadIds.add(threadMessage.channel_id);
-    }
-    const effectiveTarget =
-      isThreadMessage && unlockedThreadIds.has(threadMessage.channel_id)
-        ? {
-            ...target,
-            config: withoutMentionRequirement(
-              target.config,
-              threadMessage.guild_id,
-              threadMessage.channel_id
-            ),
-          }
-        : target;
-
-    await handleDiscordMessage(
-      threadMessage,
-      client,
-      effectiveTarget,
-      botUserId,
-      effectiveTarget.config.historyLimit ?? 20,
-      effectiveTarget.config.clearHistoryAfterReply ?? true,
-      effectiveTarget.config.replyToMode ?? "off"
-    );
+    await handleOrdinaryMessage(enrichedMsgData, enriched.type, client, true);
   };
 
   const handleThreadCreate: ThreadHandler = async (data, client) => {
@@ -1426,6 +1379,7 @@ async function createConfiguredDiscordBot(
       parent_id?: string | null;
       parentId?: string | null;
       newly_created?: boolean;
+      type?: number;
       join?: () => Promise<void>;
     };
     if (thread.newly_created !== true) return;
@@ -1435,6 +1389,7 @@ async function createConfiguredDiscordBot(
         guildId: thread.guild_id ?? thread.guildId,
         parentId: thread.parent_id ?? thread.parentId,
         join: thread.join,
+        type: thread.type,
       },
       client
     );
@@ -1492,6 +1447,7 @@ async function createConfiguredDiscordBot(
   return {
     client,
     agentId: options.agentId,
+    channelAccess,
     start: async () => {
       cleanupBroadcasts = setupDiscordBroadcasts({
         client,
@@ -1523,6 +1479,7 @@ export async function createDiscordBot(agent: AgentConfig): Promise<DiscordBot |
 
   return createConfiguredDiscordBot({
     agentId: agent.id,
+    durable: discordConfig,
     token,
     applicationId: discordConfig.applicationId,
     logPrefix,

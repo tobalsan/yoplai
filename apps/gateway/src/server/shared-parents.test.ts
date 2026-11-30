@@ -23,13 +23,15 @@ async function startSharedGateway(options: Parameters<typeof startDurableTestGat
     ...options,
     async startChannels(context, home) {
       ctx = context;
-      ctx.registerChannelPlaceVerifier?.("slack", ({ kind, actor, ingress }) =>
-        kind !== "dm" || ingress.channel === `D-${actor.id}` ||
-        (ingress.botKey === "garden-relay" && ingress.channel === `D-${actor.id}-relay`));
-      ctx.registerDeliverySink("slack", async (post) => {
-        posts.push(post);
-        return { receipt: String(posts.length) };
-      });
+      for (const surface of ["slack", "discord"] as const) {
+        ctx.registerChannelPlaceVerifier?.(surface, ({ kind, actor, ingress }) =>
+          kind !== "dm" || ingress.channel === `D-${actor.id}` ||
+          (ingress.botKey === "garden-relay" && ingress.channel === `D-${actor.id}-relay`));
+        ctx.registerDeliverySink(surface, async (post) => {
+          posts.push(post);
+          return { receipt: String(posts.length) };
+        });
+      }
       return options.startChannels?.(context, home);
     },
   });
@@ -302,20 +304,25 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
   }
 }, 15_000);
 
-function mention(kind: "channel" | "group", text: string, timestamp: number, thread?: string): ChannelMessageInput {
-  const channel = kind === "channel" ? "C-orchard" : "G-orchard";
-  const id = (timestamp / 1000).toFixed(6);
+function mention(kind: "channel" | "group", text: string, timestamp: number, thread?: string, surface: "slack" | "discord" = "slack"): ChannelMessageInput {
+  const channel = surface === "discord" ? "415" : kind === "channel" ? "C-orchard" : "G-orchard";
+  const id = surface === "discord" ? String(timestamp) : (timestamp / 1000).toFixed(6);
+  const place = surface === "discord" ? { surface, guild: "401" } as const : { surface, team: "T-garden" } as const;
   return {
-    kind, agentId: "pilot", surface: "slack", requestId: `slack:T-garden:${channel}:${id}`,
-    actor: { surface: "slack", team: "T-garden", id: "U-iris", name: "Iris" },
-    route: { sink: "slack", destination: { channel }, ingress: { surface: "slack", team: "T-garden", botKey: "garden-bot", channel, ...(thread && { thread }) } },
+    kind, agentId: "pilot", surface, requestId: surface === "discord" ? `discord:401:${channel}:${id}` : `slack:T-garden:${channel}:${id}`,
+    actor: { ...place, id: "U-iris", name: "Iris" },
+    route: { sink: surface, destination: { channel }, ingress: {
+      ...place, botKey: "garden-bot", channel, ...(thread ? { thread } : surface === "discord" ? { replyUnder: id } : {}),
+    } },
     message: { id, timestamp }, mentioned: true, text,
   };
 }
 
-it("sets the first mention as the history floor even when that mention was in a thread", async () => {
+it.each(["slack", "discord"] as const)("sets the first %s mention as the history floor even when it was in a thread", async (surface) => {
   const now = Date.UTC(2026, 10, 29);
-  const first = mention("channel", "Check the thread plan.", now, "98.000001");
+  const channel = (text: string, timestamp: number, thread?: string) => mention("channel", text, timestamp, thread, surface);
+  const thread = surface === "discord" ? "420" : "98.000001";
+  const first = channel("Check the thread plan.", now, thread);
   const read = vi.fn<import("@yoplai/shared").ChannelHistoryReader>();
   const messages = [
     { id: "old", timestamp: now - 1, author: "Reid", text: "Old agenda." },
@@ -323,18 +330,18 @@ it("sets the first mention as the history floor even when that mention was in a 
   ];
   read.mockImplementation(() => ({ messages, more: false }));
   const gateway = await startSharedGateway({
-    startChannels(ctx) { ctx.registerChannelHistoryReader?.("slack", read); },
+    startChannels(ctx) { ctx.registerChannelHistoryReader?.(surface, read); },
   });
   try {
     gateway.script("Thread acknowledged.", "Two trellises.", "Still two.", "Continue without the reader.");
-    expect(await gateway.submit({ ...mention("channel", "Before the bot.", now - 1), mentioned: false })).toEqual({ status: "ignored" });
+    expect(await gateway.submit({ ...channel("Before the bot.", now - 1), mentioned: false })).toEqual({ status: "ignored" });
     expect(await gateway.submit(first)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
     expect(read).not.toHaveBeenCalled();
 
-    expect(await gateway.submit({ ...mention("channel", "Original, before edit.", now + 1), mentioned: false })).toEqual({ status: "ignored" });
+    expect(await gateway.submit({ ...channel("Original, before edit.", now + 1), mentioned: false })).toEqual({ status: "ignored" });
     expect(gateway.callCount()).toBe(1);
-    expect(await gateway.submit(mention("channel", "How many trellises?", now + 2))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(channel("How many trellises?", now + 2))).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
     const root = JSON.stringify(gateway.requests[1]?.messages);
     expect(root).toContain("Missed channel messages");
@@ -342,20 +349,61 @@ it("sets the first mention as the history floor even when that mention was in a 
     expect(root).not.toContain("Original, before edit.");
     expect(root).not.toContain("Old agenda.");
     expect(root).not.toContain("Check the thread plan.");
-    expect(gateway.posts[1]).toMatchObject({ destination: { channel: "C-orchard" }, text: "Two trellises." });
+    expect(gateway.posts[0]).toMatchObject({ durable: { ingress: { thread } }, text: "Thread acknowledged." });
+    expect(gateway.posts[1]).toMatchObject({
+      destination: { channel: surface === "discord" ? "415" : "C-orchard" }, text: "Two trellises.",
+    });
     expect(gateway.posts[1]?.durable?.ingress.thread).toBeUndefined();
 
     await gateway.restart();
-    expect(await gateway.submit(mention("channel", "Still two?", now + 3))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(channel("Still two?", now + 3))).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(3));
     const restarted = JSON.stringify(gateway.requests[2]?.messages);
     expect(restarted.match(/Live edit: two trellises/g)).toHaveLength(1);
     expect(restarted).not.toContain("Old agenda.");
 
     read.mockRejectedValueOnce(new Error("History unavailable"));
-    expect(await gateway.submit(mention("channel", "Continue?", now + 4))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(channel("Continue?", now + 4))).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(4));
     expect(gateway.posts[3]?.text).toBe("Continue without the reader.");
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("digests an idle Discord thread into the channel parent and keeps Main separate", async () => {
+  let now = Date.UTC(2026, 10, 29);
+  let written!: () => void;
+  const digest = new Promise<void>((resolve) => { written = resolve; });
+  const gateway = await startSharedGateway({ now: () => now, threadSweepIntervalMs: 15, afterThreadNote: written });
+  try {
+    gateway.script("Use the raised bed.", "Water at sunrise.", "Main is ready.", "The raised bed is sunny.");
+    const child = mention("channel", "Where do the ferns go?", ++now, "420", "discord");
+    await gateway.submit(child);
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    const channel = mention("channel", "When should I water?", ++now, undefined, "discord");
+    await gateway.submit(channel);
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
+    expect(gateway.posts).toMatchObject([
+      { durable: { ingress: { guild: "401", channel: "415", thread: "420" } }, text: "Use the raised bed." },
+      { durable: { ingress: { guild: "401", channel: "415", replyUnder: channel.message.id } }, text: "Water at sunrise." },
+    ]);
+    expect(gateway.posts[0].durable?.feedUrl).toBeUndefined();
+    expect(JSON.stringify(gateway.requests.at(-1)?.messages)).not.toContain("Use the raised bed.");
+
+    now += 24 * 60 * 60 * 1000 + 1;
+    await digest;
+    expect((await gateway.send("local", "Open my Main.", { clientSendId: "main-fern-check" })).status).toBe(202);
+    expect((await (await gateway.request("local", feed)).json()).items).toMatchObject([
+      { text: "Open my Main." }, { text: "Main is ready." },
+    ]);
+    expect(JSON.stringify(gateway.requests.at(-1)?.messages)).not.toContain("Use the raised bed.");
+    await gateway.submit(mention("channel", "Is that place sunny?", ++now, undefined, "discord"));
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(3));
+    const prompt = JSON.stringify(gateway.requests.at(-1)?.messages);
+    expect(prompt).toContain("closed] Use the raised bed.");
+    expect(prompt).toContain("Water at sunrise.");
+    expect(prompt).not.toContain("Open my Main.");
   } finally {
     await gateway.close();
   }
@@ -422,7 +470,10 @@ it("digests group threads into the group and links only paired members' Mains", 
   }
 }, 12_000);
 
-it("lets a second group member stop the active turn and acknowledges continuity commands", async () => {
+it.each([
+  { surface: "slack", kind: "group" },
+  { surface: "discord", kind: "channel" },
+] as const)("lets a second member stop the active $surface $kind turn and acknowledges continuity commands", async ({ surface, kind }) => {
   const gateway = await startSharedGateway();
   let finish!: () => void;
   const finished = new Promise<void>((resolve) => { finish = resolve; });
@@ -432,17 +483,17 @@ it("lets a second group member stop the active turn and acknowledges continuity 
       signal?.throwIfAborted();
       return "The turn finished without a stop.";
     }, "The next question is answered.");
-    const input = mention("group", "Write a planting plan.", Date.UTC(2026, 10, 29));
+    const input = mention(kind, "Write a planting plan.", Date.UTC(2026, 10, 29), undefined, surface);
     expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
     const command = {
-      kind: "group", agentId: input.agentId, route: input.route,
-      actor: { surface: "slack", team: "T-garden", id: "U-reid", name: "Reid" },
+      kind, agentId: input.agentId, route: input.route,
+      actor: { ...input.actor, id: "U-reid", name: "Reid" },
     } as const;
     expect(await gateway.command({ ...command, command: "ignored" })).toEqual({ status: "ignored" });
     expect(await gateway.command({ ...command, command: "stop" })).toEqual({ status: "stopped" });
     expect(await gateway.command({ ...command, command: "stop" })).toEqual({ status: "already_finished" });
-    expect(await gateway.submit(mention("group", "Try a shorter plan.", input.message.timestamp + 1))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(mention(kind, "Try a shorter plan.", input.message.timestamp + 1, undefined, surface))).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toMatchObject([{ text: "The next question is answered." }]));
   } finally {
     finish();

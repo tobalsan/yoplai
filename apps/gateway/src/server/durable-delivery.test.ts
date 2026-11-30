@@ -33,10 +33,18 @@ const slackDm: DmChannelInput = {
   } },
   text: "Check the seedlings.",
 };
+const discordDm: DmChannelInput = {
+  ...slackDm, surface: "discord", requestId: "discord:@me:410:411",
+  actor: { surface: "discord", guild: "@me", id: "409", name: "Morgan" },
+  route: { sink: "discord", destination: { channel: "410" }, ingress: {
+    surface: "discord", guild: "@me", botKey: "pilot", channel: "410",
+  } },
+};
 
 async function startDeliveryFixture(
   options: Parameters<typeof startDurableTestGateway>[0] = {},
   resolveOwner: ChannelOwnerResolver = () => "local",
+  defaultInput = slackDm,
 ) {
   let ctx!: ExtensionContext;
   let postFile!: string;
@@ -45,8 +53,8 @@ async function startDeliveryFixture(
     startChannels(context, home) {
       ctx = context;
       postFile = path.join(home, "posts.jsonl");
-      ctx.registerChannelOwnerResolver!("slack", resolveOwner);
-      ctx.registerDeliverySink("slack", async ({ durable, text }) => {
+      ctx.registerChannelOwnerResolver!(defaultInput.surface, resolveOwner);
+      ctx.registerDeliverySink(defaultInput.surface, async ({ durable, text }) => {
         await fs.appendFile(postFile, JSON.stringify({ ingress: durable?.ingress, feedUrl: durable?.feedUrl, text }) + "\n");
         return { receipt: "123.456" };
       });
@@ -54,8 +62,8 @@ async function startDeliveryFixture(
   });
   return {
     ...gateway,
-    submit: (input: DmChannelInput = slackDm) => ctx.submitChannelInput!(input),
-    stop: ({ agentId, owner, actor, route }: DmChannelInput = slackDm) => ctx.submitChannelCommand!({ agentId, owner, actor, route, command: "stop" }),
+    submit: (input: DmChannelInput = defaultInput) => ctx.submitChannelInput!(input),
+    stop: ({ agentId, owner, actor, route }: DmChannelInput = defaultInput) => ctx.submitChannelCommand!({ agentId, owner, actor, route, command: "stop" }),
     async posts() {
       const text = await fs.readFile(postFile, "utf8").catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return "";
@@ -69,33 +77,33 @@ async function startDeliveryFixture(
   };
 }
 
-it("delivers the public Main answer once and keeps the original reply destination on replay", async () => {
+it.each([slackDm, discordDm])("delivers the public Main answer once on $surface and keeps the original reply destination on replay", async (input) => {
   let ctx!: ExtensionContext;
   let posts!: string;
   const gateway = await startDurableTestGateway({
     startChannels(context, home) {
       ctx = context;
       posts = path.join(home, "posts.jsonl");
-      ctx.registerChannelOwnerResolver?.("slack", () => "local");
-      ctx.registerDeliverySink("slack", async ({ destination, text }) => {
+      ctx.registerChannelOwnerResolver?.(input.surface, () => "local");
+      ctx.registerDeliverySink(input.surface, async ({ destination, text }) => {
         await fs.appendFile(posts, JSON.stringify({ destination, text }) + "\n");
         return { receipt: "123.456" };
       });
     },
   });
   try {
-    expect(await ctx.submitChannelInput?.(slackDm)).toEqual({ status: "admitted", duplicate: false });
+    expect(await ctx.submitChannelInput?.(input)).toEqual({ status: "admitted", duplicate: false });
     await vi.waitFor(async () => {
-      expect(await fs.readFile(posts, "utf8")).toBe('{"destination":{"channel":"D-orchard"},"text":"The seedlings are ready."}\n');
+      expect(await fs.readFile(posts, "utf8")).toBe(JSON.stringify({ destination: input.route.destination, text: "The seedlings are ready." }) + "\n");
     }, 3500);
     await gateway.restart();
-    const replay = { ...slackDm, route: {
-      ...slackDm.route, destination: { channel: "D-nursery" }, ingress: { ...slackDm.route.ingress, channel: "D-nursery" },
+    const replay = { ...input, route: {
+      ...input.route, destination: { channel: "D-nursery" }, ingress: { ...input.route.ingress, channel: "D-nursery" },
     } };
     expect(await ctx.submitChannelInput?.(replay)).toEqual({ status: "admitted", duplicate: true });
     const window = await (await gateway.request("local", feed)).json();
     expect(window.items).toMatchObject([
-      { role: "user", sender: "Morgan", surface: "slack", text: "Check the seedlings." },
+      { role: "user", sender: "Morgan", surface: input.surface, text: "Check the seedlings." },
       { role: "assistant", text: "The seedlings are ready." },
     ]);
     expect(gateway.callCount()).toBe(1);
@@ -105,7 +113,7 @@ it("delivers the public Main answer once and keeps the original reply destinatio
   }
 }, 12_000);
 
-it("publishes an uncertain delivery to a connected feed and never reposts after restart", async () => {
+it.each([slackDm, discordDm])("publishes an uncertain delivery to a connected feed and never reposts after restart on $surface", async (input) => {
   let ctx!: ExtensionContext;
   let posts!: string;
   const reply = latch();
@@ -113,8 +121,8 @@ it("publishes an uncertain delivery to a connected feed and never reposts after 
     startChannels(context, home) {
       ctx = context;
       posts = path.join(home, "posts.jsonl");
-      ctx.registerChannelOwnerResolver?.("slack", () => "local");
-      ctx.registerDeliverySink("slack", async ({ text }) => {
+      ctx.registerChannelOwnerResolver?.(input.surface, () => "local");
+      ctx.registerDeliverySink(input.surface, async ({ text }) => {
         await fs.appendFile(posts, text + "\n");
         await reply.promise;
       });
@@ -124,11 +132,11 @@ it("publishes an uncertain delivery to a connected feed and never reposts after 
     const observer = await gateway.socket();
     observer.send({ type: "subscribeFeed", agentId: "pilot" });
     await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({ type: "feed_snapshot" })));
-    await ctx.submitChannelInput!(slackDm);
+    await ctx.submitChannelInput!(input);
     const sawDelivery = (state: string) => observer.events.some((event) => {
       const items = event.type === "feed_snapshot" ? event.items : event.type === "feed_delta" ? event.upsert : [];
       return items.some((item) => item.role === "assistant" && item.deliveries?.some(
-        (delivery) => delivery.surface === "slack" && delivery.state === state,
+        (delivery) => delivery.surface === input.surface && delivery.state === state,
       ));
     });
     await vi.waitFor(() => expect(sawDelivery("pending")).toBe(true));
@@ -137,7 +145,7 @@ it("publishes an uncertain delivery to a connected feed and never reposts after 
     await gateway.restart();
     expect(await (await gateway.request("local", metrics)).json()).toEqual({ queueAgeSeconds: 0, pending: 0, uncertain: 1 });
     const { items } = await (await gateway.request("local", feed)).json();
-    expect(items[1]).toMatchObject({ deliveries: [{ surface: "slack", state: "uncertain" }] });
+    expect(items[1]).toMatchObject({ deliveries: [{ surface: input.surface, state: "uncertain" }] });
     expect(await fs.readFile(posts, "utf8")).toBe("The seedlings are ready.\n");
   } finally {
     reply.resolve();
@@ -145,7 +153,7 @@ it("publishes an uncertain delivery to a connected feed and never reposts after 
   }
 });
 
-it("recovers a queued answer after closing before send, even with wakes suppressed", async () => {
+it.each([slackDm, discordDm])("recovers a queued answer after closing before send, even with wakes suppressed on $surface", async (input) => {
   let ctx!: ExtensionContext;
   let posts!: string;
   let pause = true;
@@ -162,18 +170,18 @@ it("recovers a queued answer after closing before send, even with wakes suppress
     startChannels(context, home) {
       ctx = context;
       posts = path.join(home, "posts.jsonl");
-      ctx.registerChannelOwnerResolver!("slack", () => "local");
-      ctx.registerDeliverySink("slack", async ({ text }) => {
+      ctx.registerChannelOwnerResolver!(input.surface, () => "local");
+      ctx.registerDeliverySink(input.surface, async ({ text }) => {
         await fs.appendFile(posts, text + "\n");
         return { receipt: "123.456" };
       });
     },
   });
   try {
-    await ctx.submitChannelInput!(slackDm);
+    await ctx.submitChannelInput!(input);
     await vi.waitFor(async () => {
       const { items } = await (await gateway.request("local", feed)).json();
-      expect(items[1]).toMatchObject({ deliveries: [{ surface: "slack", state: "pending" }] });
+      expect(items[1]).toMatchObject({ deliveries: [{ surface: input.surface, state: "pending" }] });
     });
     await vi.waitFor(() => expect(reached).toHaveBeenCalledOnce());
     await expect(fs.readFile(posts)).rejects.toMatchObject({ code: "ENOENT" });
@@ -187,14 +195,14 @@ it("recovers a queued answer after closing before send, even with wakes suppress
     expect(gateway.callCount()).toBe(1);
     await vi.waitFor(async () => {
       const { items } = await (await gateway.request("local", feed)).json();
-      expect(items[1]).toMatchObject({ deliveries: [{ surface: "slack", state: "sent" }] });
+      expect(items[1]).toMatchObject({ deliveries: [{ surface: input.surface, state: "sent" }] });
     });
   } finally {
     await gateway.close();
   }
 });
 
-it("recovers a committed send without an outcome as uncertain even if the sink acknowledged it", async () => {
+it.each([slackDm, discordDm])("recovers a committed send without an outcome as uncertain even if the sink acknowledged it on $surface", async (input) => {
   let ctx!: ExtensionContext;
   let posts!: string;
   const reached = vi.fn();
@@ -208,15 +216,15 @@ it("recovers a committed send without an outcome as uncertain even if the sink a
     startChannels(context, home) {
       ctx = context;
       posts = path.join(home, "posts.jsonl");
-      ctx.registerChannelOwnerResolver!("slack", () => "local");
-      ctx.registerDeliverySink("slack", async ({ text }) => {
+      ctx.registerChannelOwnerResolver!(input.surface, () => "local");
+      ctx.registerDeliverySink(input.surface, async ({ text }) => {
         await fs.appendFile(posts, text + "\n");
         return { receipt: "123.456" };
       });
     },
   });
   try {
-    await ctx.submitChannelInput!(slackDm);
+    await ctx.submitChannelInput!(input);
     await vi.waitFor(() => expect(reached).toHaveBeenCalledOnce());
     await gateway.restart();
     await vi.waitFor(async () => {
@@ -942,8 +950,8 @@ it("appends the grouped turn plan to one Slack reply", async () => {
   }
 }, 12000);
 
-it("reads a file-only Slack DM in Main and shows only filenames in the feed", async () => {
-  const gateway = await startDeliveryFixture();
+it.each([slackDm, discordDm])("reads a file-only $surface DM in Main and shows only filenames in the feed", async (dm) => {
+  const gateway = await startDeliveryFixture({}, undefined, dm);
   try {
     const inbound = path.join(gateway.home, "media", "inbound");
     await fs.mkdir(inbound, { recursive: true });
@@ -953,7 +961,7 @@ it("reads a file-only Slack DM in Main and shows only filenames in the feed", as
     await fs.writeFile(backup, "Fallback inventory: nine pear trees.");
     gateway.script({ tool: "read", args: { path: await fs.realpath(backup) } }, "Inventory checked.");
     const input = {
-      ...slackDm, text: "",
+      ...dm, text: "",
       attachments: [
         { path: notes, mimeType: "text/plain", filename: "orchard.txt" },
         { path: backup, mimeType: "application/octet-stream", filename: "backup.dat" },
@@ -971,7 +979,7 @@ it("reads a file-only Slack DM in Main and shows only filenames in the feed", as
       content: [expect.objectContaining({ text: expect.stringContaining("Fallback inventory: nine pear trees.") })],
     }));
     const { items } = await gateway.window();
-    expect(items[0]).toMatchObject({ role: "user", surface: "slack", text: "Attachments: orchard.txt, backup.dat" });
+    expect(items[0]).toMatchObject({ role: "user", surface: dm.surface, text: "Attachments: orchard.txt, backup.dat" });
     expect(JSON.stringify(items)).not.toContain("seventeen saplings");
     expect(JSON.stringify(items)).not.toContain("nine pear trees");
   } finally {
