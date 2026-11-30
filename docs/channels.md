@@ -139,7 +139,7 @@ Works with self-hosted Mattermost and Mattermost Cloud (tested on 12.0). The bot
 }
 ```
 
-Only the channels listed under `channels` are served; posts anywhere else are ignored. Each channel exchange is threaded, and each thread is one durable agent session. Configure a dedicated bot under `extensions.mattermost` in the agent's `agent.yaml`. The flat `channelIds` and `dmEnabled` fields also work in YAML.
+The bot serves the public and private channels listed under `channels`. An enabled DM route can also serve group DMs. Legacy channel replies go under the triggering post. Configure a dedicated bot under `extensions.mattermost` in the agent's `agent.yaml`. The flat `channelIds` and `dmEnabled` fields also work in YAML.
 
 The same bot URL and token also serve `yoplai notify --surface mattermost`. Configure the destination channel ID under `notifications.channels.<key>.mattermost`. Notify uses `extensions.mattermost` for the `--from` agent when configured and otherwise uses the root block. See [notification channels](configuration.md#notification-channels).
 
@@ -186,12 +186,58 @@ outside message threads. [Slack slash commands](https://docs.slack.dev/interacti
 conversation is continuous. Mattermost handles these commands as message text.
 `!pair` opens the account-linking flow.
 
-Allowed unbound senders, users with Durable mode off, group DMs, and channels
-use legacy routing. Eligible Durable replies return as one post through the
-receiving bot. Long Main replies link to the web feed when a base URL is
+Paired senders with Durable mode off use legacy routing. Eligible Durable
+replies return as one post through the receiving bot. Long Main replies link to the web feed when a base URL is
 configured. The feed shows an uncertain delivery when the gateway cannot
 confirm the post. These deliveries require manual checking and are never
 retried automatically.
+
+## Shared Durable conversations in Slack and Mattermost
+
+Active agents without a sandbox use one conversation per unpaired 1:1 DM
+sender, group DM, or served channel without a room binding. Personal Durable
+settings apply to paired DMs. A room binding takes precedence for channels.
+Shared turns use the agent's team credentials and their own memory and history.
+The web feed, thread list, search, and room routes omit shared conversations.
+
+- **Unpaired DMs** answer each allowed message in the same DM. After pairing,
+  the first DM eligible for Durable Main closes idle open children into the DM,
+  adds one digest line to Main, and archives the DM conversation. An active
+  turn or queued input defers the digest to the next eligible DM. Pairing
+  followed only by web chat leaves the digest pending. If the sender later
+  unpairs, their next DM starts a fresh shared conversation. A platform retry
+  across the pairing transition can be admitted once in each conversation.
+- **Group DMs and channels** answer on a bot mention. The first mention sets
+  the history floor and imports no history. Later mentions read up to 50
+  missed root posts or replies in the current thread. History stays in the
+  model input and reflects platform edits and deletions at read time. A
+  history error or timeout leaves the turn free to run. Slack uses its
+  channel routes for group DMs. Mattermost uses a configured channel route
+  or its DM route and sender allowlist. A group served only by the Mattermost
+  DM route is ignored when the agent is ineligible for Durable.
+- **Threads** answer in the original thread and leave a digest in their
+  shared parent after 24 hours idle. Later replies reopen the child. Closing a
+  group DM thread also writes one model-visible line in each current paired
+  participant's Main if they have agent access and Durable enabled.
+- **Commands and delivery** use the current place. Any participant can use
+  `!stop`. Slack's native `/stop` targets the group or channel parent.
+  `!new` and `/compact` acknowledge continuity. Replies go to the
+  original place through the receiving bot. A pending reply survives a
+  restart. An unconfirmed send is marked uncertain and requires manual checking.
+
+Slack bot scopes for `conversations.history` and `conversations.replies` are
+`channels:history`, `groups:history`, `im:history`, and `mpim:history`
+for the respective surfaces. Use the corresponding `:read` scopes for
+conversation and membership verification. Subscribe to `message.im` and
+`message.mpim` for DMs, `app_mention` for channel mentions, and
+`message.channels` and `message.groups` for channel text commands. Slack's
+native `/stop` uses the app's slash-command registration. [Slack history](https://docs.slack.dev/reference/methods/conversations.history/) · [Slack thread history](https://docs.slack.dev/reference/methods/conversations.replies/) · [Slack conversation membership](https://docs.slack.dev/reference/methods/conversations.members/) · [Slack events](https://docs.slack.dev/reference/events/)
+
+Mattermost uses the bot's `posted` WebSocket events, bot membership, and the
+`read_channel` permission for root and thread reads. Slack scopes and
+Mattermost permissions were checked against the provider references. The
+credential and event calls were exercised with local test peers. Installed
+workspace grants and live service responses remain unverified. [Mattermost API](https://docs.mattermost.com/api/)
 
 ## IRC
 

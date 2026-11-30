@@ -695,6 +695,157 @@ describe("Mattermost bot", () => {
     expect(ctx.runs).toHaveLength(1);
   });
 
+  it("shares only verified Mattermost DMs with a confirmed missing link and releases failed claims", async () => {
+    const ctx = await startComponent();
+    const config = ctx.getConfig();
+    ctx.getConfig = () => ({ ...config, extensions: { ...config.extensions, multiUser: { enabled: true, sessionSecret: "mattermost-pairing-test-secret" } } });
+    const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+    ctx.submitChannelInput = submit;
+    const alice = { ...ALICE, email: "alice@example.test" };
+    server.users.set(alice.id, alice);
+    server.channelMembers.set(DM_CHANNEL, new Set([BOT.id, ALICE.id]));
+    const channel = server.channels.get(DM_CHANNEL)!;
+    const links = { baseUrl: "https://gateway.example.test",
+      issue: vi.fn().mockResolvedValue("https://gateway.example.test/api/surface-links/pair/fixture"),
+      inspect: vi.fn(), redeem: vi.fn(), resolve: vi.fn(), unlink: vi.fn(), list: vi.fn(),
+    };
+    let unregister = registerSurfaceLinkService(links);
+    registerComponentBot(bot!);
+    const event = (post: ReturnType<typeof userPost>) => bot!.handleEvent({ event: "posted", data: {
+      post: JSON.stringify(post), channel_type: "D", sender_name: "@alice",
+    } });
+    const dmPost = (text = "Where are the pear trays?") => userPost(text, { channel_id: DM_CHANNEL });
+    try {
+      const first = dmPost();
+      await event(first);
+      expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+        kind: "dm", message: { id: first.id, timestamp: first.create_at }, requestId: `mm:${URL_}:${first.id}`,
+      }));
+      expect(ctx.runs).toHaveLength(0);
+
+      await event(dmPost("!pair"));
+      expect(links.issue).toHaveBeenCalledOnce();
+      expect(submit).toHaveBeenCalledTimes(1);
+
+      channel.type = "G";
+      await event(dmPost());
+      expect(ctx.runs).toHaveLength(1);
+      expect(submit).toHaveBeenCalledTimes(1);
+      channel.type = "D";
+
+      unregister();
+      await event(dmPost());
+      expect(ctx.runs).toHaveLength(2);
+      expect(submit).toHaveBeenCalledTimes(1);
+
+      unregister = registerSurfaceLinkService(links);
+      const failed = dmPost("Retry the peer check");
+      links.resolve.mockImplementationOnce(() => { throw new Error("Pairing lookup failed"); });
+      await expect(event(failed)).rejects.toThrow("Pairing lookup failed");
+      expect(ctx.runs).toHaveLength(2);
+      expect(submit).toHaveBeenCalledTimes(1);
+      await event(failed);
+      expect(submit).toHaveBeenCalledTimes(2);
+
+      submit.mockResolvedValueOnce({ status: "not_durable" });
+      await event(dmPost());
+      expect(submit).toHaveBeenCalledTimes(3);
+      expect(ctx.runs).toHaveLength(3);
+    } finally {
+      unregister();
+    }
+  });
+
+  it("uses the DM route for unconfigured groups across live and reconnect events", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+    try {
+      const ctx = await startComponent({}, { dm: { agent: "sales", allowFrom: [ALICE.id] } });
+      server.channels.get(CHANNEL)!.type = "G";
+      registerComponentBot(bot!);
+      const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+      const command = vi.fn().mockResolvedValue({ status: "stopped" });
+      ctx.submitChannelInput = submit;
+      ctx.submitChannelCommand = command;
+      const first = userPost("@yoplai first group mention");
+      sockets.last().posted(first, 1, { channel_type: "G" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+        kind: "group", agentId: "sales", text: "first group mention", mentioned: true,
+      }));
+
+      sockets.last().drop();
+      const denied = userPost("Do not import my message", { user_id: "unlisted-user", create_at: Date.now() + 100 });
+      const allowed = userPost("Use the blue canopy", { create_at: denied.create_at + 1 });
+      const missed = userPost("@yoplai recovered group mention", { create_at: denied.create_at + 2 });
+      await reconnect();
+      const live = userPost("@yoplai next live group mention", { create_at: missed.create_at + 1 });
+      sockets.last().posted(live, 2, { channel_type: "G" });
+      await vi.advanceTimersByTimeAsync(0);
+      const inputs = submit.mock.calls.map(([input]) => input);
+      expect(inputs.filter(({ mentioned }) => mentioned).map(({ kind, text }) => [kind, text])).toEqual([
+        ["group", "first group mention"], ["group", "recovered group mention"], ["group", "next live group mention"],
+      ]);
+      expect(await readMattermostChannelHistory({
+        agentId: "sales", kind: "group", ingress: inputs[0].route.ingress,
+        notBefore: first.create_at, after: { id: first.id, timestamp: first.create_at },
+        before: { id: missed.id, timestamp: missed.create_at }, limit: 50,
+      })).toEqual({ more: false, messages: [{ id: allowed.id, timestamp: allowed.create_at, author: "alice", text: "Use the blue canopy" }] });
+
+      const stop = userPost("!stop", { user_id: "unlisted-user", root_id: first.id });
+      sockets.last().posted(stop, 3, { channel_type: "G" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(command).toHaveBeenLastCalledWith(expect.objectContaining({
+        kind: "group", command: "stop", actor: expect.objectContaining({ id: "unlisted-user" }),
+        route: expect.objectContaining({ ingress: expect.objectContaining({ thread: first.id }) }),
+      }));
+      expect(server.created()).toEqual([{ channel_id: CHANNEL, root_id: first.id, message: "Stopped." }]);
+
+      submit.mockResolvedValueOnce({ status: "not_durable" });
+      sockets.last().posted(userPost("@yoplai no legacy fallback"), 4, { channel_type: "G" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ctx.runs).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checks current usernames when reading DM-served group history", async () => {
+    const ctx = await startComponent({}, { dm: { agent: "sales", allowFrom: ["@alice", "reid"] } });
+    server.channels.get(CHANNEL)!.type = "G";
+    const reid = { id: "reid-user", username: "reid" };
+    server.users.set(reid.id, reid);
+    ctx.submitChannelInput = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+    registerComponentBot(bot!);
+    const first = userPost("@yoplai start the group", { create_at: 1000 });
+    await bot!.handleEvent({ event: "posted", data: { post: JSON.stringify(first), sender_name: "@alice", channel_type: "G" } });
+    server.users.set(ALICE.id, { ...ALICE, username: "renamed" });
+    userPost("No longer allowed", { create_at: 1001 });
+    const missed = userPost("Reid's missed update", { create_at: 1002, user_id: reid.id });
+    const trigger = userPost("@yoplai catch me up", { create_at: 1003, user_id: reid.id });
+    expect(await readMattermostChannelHistory({
+      kind: "group", agentId: "sales", ingress: { surface: "mattermost", server: URL_, botKey: "component", channel: CHANNEL },
+      after: { id: first.id, timestamp: first.create_at }, notBefore: first.create_at,
+      before: { id: trigger.id, timestamp: trigger.create_at }, limit: 50,
+    })).toEqual({ more: false, messages: [{ id: missed.id, timestamp: 1002, text: "Reid's missed update", author: "reid" }] });
+  });
+
+  it("classifies a configured group first seen during reconnect catch-up", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+    try {
+      const ctx = await startComponent({ [CHANNEL]: { agent: "support" } });
+      server.channels.get(CHANNEL)!.type = "G";
+      const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+      ctx.submitChannelInput = submit;
+      sockets.last().drop();
+      userPost("@yoplai found in catch-up");
+      await reconnect();
+      expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: "group", agentId: "support", text: "found in catch-up" }));
+      expect(ctx.runs).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("catches up missed posts over REST after a reconnect the server could not resume", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
     try {

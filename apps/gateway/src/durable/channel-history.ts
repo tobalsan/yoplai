@@ -4,9 +4,9 @@ import type { GatewayExtensionContext } from "../extensions/context.js";
 export async function readChannelHistory(
   channels: GatewayExtensionContext, input: ChannelMessageInput, notBefore: number, after?: ChannelMessage,
 ) {
-  const { agentId, message: before, route: { ingress } } = input;
+  const { agentId, kind, message: before, route: { ingress } } = input;
   if ((!after && !ingress.thread) || (after && before.timestamp <= after.timestamp)) return;
-  return channels.readChannelHistory({ agentId, ingress, after, notBefore, before, limit: 50 });
+  return channels.readChannelHistory({ agentId, kind, ingress, after, notBefore, before, limit: 50 });
 }
 
 export function channelHistoryContext(

@@ -1,14 +1,17 @@
 import { readAgentChannelConfig } from "./config.js";
-import { getSurfaceLinkService, parseDurableChannelCommand, registerSurfaceIdentityProvider } from "@yoplai/shared";
+import { durableChannelCommandReply, getSurfaceLinkService, parseDurableChannelCommand, registerSurfaceIdentityProvider } from "@yoplai/shared";
 import type {
   AgentConfig,
   ChannelOwnerResolver,
   ChannelHistoryReader,
+  ChannelPlaceVerifier,
+  ChannelParticipants,
   ChannelVerifier,
   MattermostComponentConfig,
 } from "@yoplai/shared";
 import {
   MattermostRestClient,
+  MattermostApiError,
   type FetchLike,
   type MattermostPost,
 } from "./client.js";
@@ -19,6 +22,7 @@ import {
   isBotPost,
   mentionsBot,
   processPost,
+  stripBotMention,
   type BotIdentity,
   type InboundPost,
   type MattermostRoute,
@@ -41,6 +45,8 @@ export type MattermostBot = {
   identity: () => BotIdentity | undefined;
   resolveDmOwner: ChannelOwnerResolver;
   verifyChannel: ChannelVerifier;
+  verifyPlace: ChannelPlaceVerifier;
+  participants: ChannelParticipants;
   readChannelHistory: ChannelHistoryReader;
   start: () => Promise<void>;
   stop: () => Promise<void>;
@@ -120,7 +126,7 @@ function createBot(params: {
   token: string;
   resolveRoute: RouteResolver;
   dmFor: (agentId: string) => { enabled?: boolean; allowFrom?: string[] } | undefined;
-  /** Channels re-read after a gap: the configured ones plus DMs seen. */
+  /** Configured channels re-read after a gap. */
   watchedChannels: () => string[];
   options?: CreateBotOptions;
 }): MattermostBot {
@@ -131,7 +137,7 @@ function createBot(params: {
     params.options?.fetch
   );
   const seen = new RecentIds();
-  const dmChannels = new Set<string>();
+  const channelTypes = new Map<string, string>();
   const userNames = new Map<string, string>();
   let identity: BotIdentity | undefined;
   let socket: MattermostSocket | undefined;
@@ -177,7 +183,8 @@ function createBot(params: {
     if (!isChannel && ctx.isChannelBound?.(address)) return;
     const route = params.resolveRoute(post, inbound.channelType);
     if (!route) return;
-    if (route.isDm) dmChannels.add(post.channel_id);
+    const kind = isChannel ? "channel" : inbound.channelType === "G" ? "group" : undefined;
+    if (route.isDm || kind) channelTypes.set(post.channel_id, inbound.channelType);
 
     if (!inbound.senderName) {
       const cached = userNames.get(post.user_id);
@@ -197,24 +204,52 @@ function createBot(params: {
     }
 
     if (inbound.senderName) userNames.set(post.user_id, inbound.senderName);
-    if (isChannel) {
+    if (kind) {
       const { surface, workspace: server, channelId: channel } = address;
       const gate = processPost(inbound, route, identity);
+      const bound = ctx.isChannelBound?.(address);
+      const externallyShared = inbound.externallyShared || !!post.remote_id;
+      const ingress = { surface, server, botKey: params.botKey, channel, ...(post.root_id && { thread: post.root_id }) } as const;
+      const input = {
+        kind, agentId: route.agent.id, actor: { surface, server, id: post.user_id, name: inbound.senderName?.replace(/^@/, "") || post.user_id },
+        route: { sink: surface, destination: { channel }, ingress },
+      } as const;
+      const command = parseDurableChannelCommand(stripBotMention((post.message ?? "").trim(), identity));
+      if (command && ctx.submitChannelCommand && !bound && !externallyShared && !post.type && !isBotPost(post)) {
+        if (!seen.claim(post.id)) return;
+        try {
+          const reply = durableChannelCommandReply(await ctx.submitChannelCommand({ ...input, command }));
+          if (reply) {
+            await rest.createPost({ channel_id: channel, message: reply, ...(post.root_id && { root_id: post.root_id }) }).catch(() => {
+              ctx.logger.warn("Could not acknowledge Durable Mattermost command", { agentId: route.agent.id, channel });
+            });
+            return;
+          }
+        } catch (error) {
+          seen.release(post.id);
+          throw error;
+        }
+        seen.release(post.id);
+      }
       if (gate.text !== "!pair" || isBotPost(post)) {
         if (ctx.submitChannelInput && (gate.shouldReply || gate.reason === "mention_required" || gate.reason === "empty_message")) {
-          const ingress = { surface, server, botKey: params.botKey, channel, ...(post.root_id && { thread: post.root_id }) } as const;
-          const result = await ctx.submitChannelInput({
-            agentId: route.agent.id, surface, text: gate.text,
-            mentioned: mentionsBot(post, inbound.mentions, identity) && !/^![a-z]/i.test(gate.text) && !parseDurableChannelCommand(gate.text),
-            message: { id: post.id, timestamp: post.create_at }, requestId: `mm:${server}:${post.id}`,
-            externallyShared: inbound.externallyShared,
-            actor: { surface, server, id: post.user_id, name: inbound.senderName?.replace(/^@/, "") || post.user_id },
-            route: { sink: surface, destination: { channel }, ingress },
-          });
-          if (result.status !== "not_durable") return;
+          if (!bound && !seen.claim(post.id)) return;
+          try {
+            const result = await ctx.submitChannelInput({
+              ...input, surface, text: gate.text,
+              mentioned: mentionsBot(post, inbound.mentions, identity) && !/^![a-z]/i.test(gate.text) && !command,
+              message: { id: post.id, timestamp: post.create_at }, requestId: `mm:${server}:${post.id}`, externallyShared,
+            });
+            if (result.status !== "not_durable") return;
+          } catch (error) {
+            if (!bound) seen.release(post.id);
+            throw error;
+          }
+          if (!bound) seen.release(post.id);
         }
         if (ctx.isChannelBound?.(address)) return;
       }
+      if (route.sharedOnly) return;
     }
 
     let gate = processPost(inbound, route, identity, {
@@ -262,11 +297,16 @@ function createBot(params: {
     const maxCatchUp = params.options?.maxCatchUpMs ?? DEFAULT_MAX_CATCH_UP_MS;
     // A few seconds of overlap: posts are deduplicated anyway.
     const since = Math.max(disconnectedAt - 5_000, Date.now() - maxCatchUp);
-    const channels = new Set([...params.watchedChannels(), ...dmChannels]);
+    const channels = new Set([...params.watchedChannels(), ...channelTypes.keys()]);
     for (const channelId of channels) {
       let posts: MattermostPost[];
+      let channelType: string;
       try {
         posts = await rest.getChannelPostsSince(channelId, since);
+        if (!posts.length) continue;
+        channelType = channelTypes.get(channelId) ?? (getMattermostContext().submitChannelInput
+          ? (await rest.getChannel(channelId, AbortSignal.timeout(5_000), { singleAttempt: true })).type
+          : "O");
       } catch (err) {
         console.warn(
           `${logPrefix} Catch-up skipped for channel ${channelId}: ${err instanceof Error ? err.message : String(err)}`
@@ -275,7 +315,6 @@ function createBot(params: {
       }
       for (const post of posts) {
         if (post.delete_at || post.create_at < since) continue;
-        const channelType = dmChannels.has(channelId) ? "D" : "O";
         await handleInbound({ post, channelType, mentions: [] }).catch((err) =>
           console.error(`${logPrefix} Catch-up post failed:`, err)
         );
@@ -283,8 +322,8 @@ function createBot(params: {
     }
   };
 
-  const channelRoute = (channel_id: string, agentId: string) => {
-    const route = params.resolveRoute({ channel_id, id: "", user_id: "", create_at: 0, message: "" }, "O");
+  const channelRoute = (channel_id: string, agentId: string, type = "O") => {
+    const route = params.resolveRoute({ channel_id, id: "", user_id: "", create_at: 0, message: "" }, type);
     return route?.agent.id === agentId ? route : undefined;
   };
 
@@ -297,9 +336,66 @@ function createBot(params: {
           workspace !== rest.baseUrl || !channelRoute(channelId, agentId)) return false;
       return verifyChannel(rest, channelId, identity.id, owner);
     },
+    async verifyPlace({ agentId, ingress, actor, kind, command, unpaired }) {
+      if (stopped || !identity || actor.surface !== "mattermost" || ingress.surface !== "mattermost" ||
+          actor.server !== rest.baseUrl || ingress.server !== rest.baseUrl || ingress.botKey !== params.botKey ||
+          actor.id === identity.id) return false;
+      const botId = identity.id;
+      const type = kind === "dm" ? "D" : kind === "group" ? "G" : "O";
+      const route = channelRoute(ingress.channel, agentId, type);
+      if (!route) return false;
+      const allowFrom = kind === "dm" ? route.allowFrom : command ? undefined : route.users;
+      const checkPairing = kind === "dm" && unpaired;
+      const multiUser = checkPairing && getMattermostContext().getConfig().extensions?.multiUser?.enabled === true;
+      if (checkPairing && (multiUser ? !getSurfaceLinkService() : allowFrom?.length === 1)) return false;
+      const signal = AbortSignal.timeout(5_000);
+      try {
+        if (allowFrom?.length && !matchesUserAllowlist({ id: actor.id }, allowFrom)) {
+          const user = await rest.getUser(actor.id, signal);
+          if (user.is_bot || !matchesUserAllowlist(user, allowFrom)) return false;
+        }
+        const channel = await rest.getChannel(ingress.channel, signal, { singleAttempt: true });
+        if (channel.id !== ingress.channel || channel.shared || channel.delete_at ||
+            (type === "O" ? channel.type !== "O" && channel.type !== "P" : channel.type !== type)) return false;
+        if (kind === "dm") {
+          const members = await rest.getChannelMembers(channel.id, signal);
+          if (members.length !== 2 || !members.includes(botId) || !members.includes(actor.id)) return false;
+          const links = getSurfaceLinkService();
+          return !multiUser || (links !== undefined && links.resolve("mattermost", rest.baseUrl, actor.id) === undefined);
+        }
+        const botMember = await rest.getChannelMember(channel.id, botId, signal);
+        if (botMember.channel_id !== channel.id || botMember.user_id !== botId) return false;
+        if (!command) return true;
+        const actorMember = await rest.getChannelMember(channel.id, actor.id, signal);
+        return actorMember.channel_id === channel.id && actorMember.user_id === actor.id;
+      } catch (error) {
+        if (error instanceof MattermostApiError && (error.status === 403 || error.status === 404)) return false;
+        throw error;
+      }
+    },
+    async participants({ agentId, ingress }) {
+      if (stopped || !identity) throw new Error("Mattermost group bot is unavailable");
+      if (ingress.surface !== "mattermost" || ingress.server !== rest.baseUrl ||
+          ingress.botKey !== params.botKey || !channelRoute(ingress.channel, agentId, "G")) return [];
+      const signal = AbortSignal.timeout(5_000);
+      const channel = await rest.getChannel(ingress.channel, signal, { singleAttempt: true });
+      if (channel.id !== ingress.channel || channel.type !== "G" || channel.shared || channel.delete_at) return [];
+      const members = await rest.getChannelMembers(channel.id, signal);
+      if (!members.includes(identity.id)) return [];
+      const links = getSurfaceLinkService();
+      const multiUser = getMattermostContext().getConfig().extensions?.multiUser?.enabled === true;
+      if (multiUser && !links) throw new Error("Mattermost pairing is unavailable");
+      const allowFrom = params.dmFor(agentId)?.allowFrom;
+      return Promise.all(members.filter((id) => id !== identity?.id).map(async (id) => {
+        if (multiUser) return { id, owner: links?.resolve("mattermost", rest.baseUrl, id) };
+        if (allowFrom?.length !== 1) return { id };
+        const allowed = matchesUserAllowlist({ id }, allowFrom) || matchesUserAllowlist(await rest.getUser(id, signal), allowFrom);
+        return { id, ...(allowed && { owner: "local" }) };
+      }));
+    },
     async readChannelHistory(request) {
       const { ingress, agentId } = request;
-      const route = channelRoute(ingress.channel, agentId);
+      const route = channelRoute(ingress.channel, agentId, request.kind === "group" ? "G" : "O");
       if (stopped || !identity || !route || ingress.surface !== "mattermost" ||
           ingress.server !== rest.baseUrl || ingress.botKey !== params.botKey) return { messages: [], more: false };
       return readChannelHistory(rest, request, identity.id, route.users, userNames);
@@ -384,21 +480,23 @@ export function createMattermostBot(
   const settings = settingsFrom(config);
 
   const resolveRoute: RouteResolver = (post, channelType) => {
-    if (channelType === "D") {
+    const channel = config.channels?.[post.channel_id];
+    const sharedOnly = channelType === "G" && !channel;
+    if (channelType === "D" || sharedOnly) {
       if (config.dm?.enabled === false || !config.dm?.agent) return null;
       const agent = agentsById.get(config.dm.agent);
       if (!agent) return null;
       return {
         agent,
-        isDm: true,
-        requireMention: false,
+        isDm: !sharedOnly,
+        sharedOnly,
+        requireMention: sharedOnly,
         threadUnlock: false,
-        allowFrom: config.dm.allowFrom,
+        ...(sharedOnly ? { users: config.dm.allowFrom } : { allowFrom: config.dm.allowFrom }),
         ...settings,
         logPrefix: `[mattermost:${agent.id}]`,
       };
     }
-    const channel = config.channels?.[post.channel_id];
     if (!channel) return null;
     const agent = agentsById.get(channel.agent);
     if (!agent) return null;
@@ -435,20 +533,22 @@ export function createMattermostAgentBot(
   const settings = settingsFrom(config);
 
   const resolveRoute: RouteResolver = (post, channelType) => {
-    if (channelType === "D") {
+    const channel = config.channels?.[post.channel_id];
+    const sharedOnly = channelType === "G" && !channel;
+    if (channelType === "D" || sharedOnly) {
       // A per-agent bot answers DMs only when `dm` is configured.
       if (!config.dm || config.dm.enabled === false) return null;
       return {
         agent,
-        isDm: true,
-        requireMention: false,
+        isDm: !sharedOnly,
+        sharedOnly,
+        requireMention: sharedOnly,
         threadUnlock: false,
-        allowFrom: config.dm.allowFrom,
+        ...(sharedOnly ? { users: config.dm.allowFrom } : { allowFrom: config.dm.allowFrom }),
         ...settings,
         logPrefix: `[mattermost:${agent.id}]`,
       };
     }
-    const channel = config.channels?.[post.channel_id];
     if (!channel) return null;
     return {
       agent,

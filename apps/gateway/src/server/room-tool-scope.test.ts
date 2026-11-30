@@ -1,9 +1,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getCurrentTools } from "@earendil-works/pi-ai-durable";
+import { createSession } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { ChannelMessageInput, Extension, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
+import { ThreadMap } from "../durable/state.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -381,3 +386,116 @@ it("uses shared room files, team credentials, and room-only history from a chann
     await gateway.close();
   }
 }, 20_000);
+
+it("keeps a paired speaker's credentials, files, and Main history out of a shared group and thread", async () => {
+  const fixture = resourceFixture();
+  let ctx!: ExtensionContext;
+  let alice: string;
+  let replies = 0;
+  const gateway = await startDurableTestGateway({
+    multiUser: true, extraYaml: resourceYaml, fixtureExtensions: [fixture.extension, sessionHistoryExtension],
+    startChannels(context) {
+      ctx = context;
+      ctx.registerChannelPlaceVerifier?.("slack", () => true);
+      ctx.registerChannelOwnerResolver?.("slack", ({ actor }) => actor.id === "U-iris" ? alice : undefined);
+      ctx.registerChannelParticipants?.("slack", () => [{ id: "U-iris", owner: alice }]);
+      ctx.registerDeliverySink("slack", async () => ({ receipt: String(++replies) }));
+    },
+  });
+  try {
+    alice = gateway.accountId("alice");
+    await gateway.seedPersonalToken("alice", "orchard", "fixture-personal-token");
+    const personalFile = await gateway.seedConversationFile("alice", "report.txt", "Private marigold report.");
+    gateway.script({ tool: resourceTool }, "Private Main answer.");
+    expect((await gateway.send("alice", "My private report.", { clientSendId: "personal-report" })).status).toBe(202);
+    expect(fixture.executions[0]).toMatchObject({ userId: alice, token: "fixture-personal-token", report: "Private marigold report." });
+
+    const root = "1795910401.000001";
+    const input: ChannelMessageInput = {
+      kind: "group", agentId: "pilot", surface: "slack", text: "Read the group report.", mentioned: true,
+      requestId: "slack:T-garden:G-orchard:" + root, message: { id: root, timestamp: Number(root) * 1000 },
+      actor: { surface: "slack", team: "T-garden", id: "U-iris", name: "Iris" },
+      route: { sink: "slack", destination: { channel: "G-orchard" }, ingress: {
+        surface: "slack", team: "T-garden", botKey: "component", channel: "G-orchard",
+      } },
+    };
+    const index = gateway.callCount();
+    gateway.script({ tool: resourceTool }, { tool: "session_history", args: { action: "read", session: "durable-main" } }, "Group report checked.",
+      { tool: resourceTool }, "Thread report checked.");
+    expect(await ctx.submitChannelInput?.(input)).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(replies).toBe(1));
+    expect(gateway.offeredTools(index)).toContain(resourceTool);
+    expect(gateway.offeredTools(index).filter((tool) => ["bash", "read", "codemode"].includes(tool))).toEqual([]);
+    expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult")).toMatchObject([
+      { toolName: resourceTool, isError: false, content: [{ text: noReport }] },
+      { toolName: "session_history", isError: false, content: [{ text: "no such session: durable-main" }] },
+    ]);
+    expect(JSON.stringify(gateway.requests.at(-1)?.messages)).not.toContain("Private marigold report.");
+
+    const child = { ...input, requestId: "slack:T-garden:G-orchard:1795910402.000001", text: "Check the thread report.",
+      message: { id: "1795910402.000001", timestamp: 1795910402000.001 },
+      route: { ...input.route, ingress: { ...input.route.ingress, thread: root } },
+    };
+    expect(await ctx.submitChannelInput?.(child)).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(replies).toBe(2));
+    expect(fixture.executions.slice(1)).toMatchObject(Array.from({ length: 2 }, () => ({
+      userId: undefined, actorKind: "service", token: teamToken,
+      sessionId: "group:slack:T-garden:G-orchard", report: undefined,
+    })));
+    expect(fixture.executions[2].folder).toBe(fixture.executions[1].folder);
+    expect(fixture.executions[1].folder).not.toBe(path.dirname(personalFile));
+    const { path: room } = await createRoom(gateway, "alice", "An accessible room");
+    expect(await roomFeed(gateway, "alice", room)).toEqual([]);
+    const agentFeed = "/api/agents/pilot/feed";
+    expect(await (await gateway.request("alice", "/api/agents/pilot/threads")).json()).toEqual([]);
+    expect(await (await gateway.request("alice", agentFeed + "/search?q=group%20report")).json()).toEqual({ hits: [] });
+
+    const privateThread = await post(gateway, "alice", "/api/agents/pilot/threads", { title: "Private thread" }) as { id: string };
+    gateway.script("Private thread answer.");
+    expect((await gateway.send("alice", "Check my private thread.", {
+      clientSendId: "private-thread-control", sessionId: `thread:${privateThread.id}`,
+    })).status).toBe(202);
+    const privateFeed = await gateway.request("alice", agentFeed + "?thread=" + privateThread.id);
+    expect(privateFeed.status).toBe(200);
+    expect((await privateFeed.json() as FeedWindow).items).toContainEqual(
+      expect.objectContaining({ role: "assistant", text: "Private thread answer." }),
+    );
+
+    const parentKey = "group:slack:T-garden:G-orchard";
+    const session = createSession(await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot")));
+    let sharedThreadId: string;
+    try {
+      // Resolve the opaque ID from the fixture. Access is checked through the authenticated feed.
+      const map = await session.snapshot(ThreadMap, BACKGROUND_CONTEXT);
+      const entry = Object.entries(map?.threads ?? {}).find(([, thread]) => thread.parent?.key === parentKey);
+      if (!entry) throw new Error("Fixture group thread was not created");
+      [sharedThreadId] = entry;
+    } finally {
+      await session.close(BACKGROUND_CONTEXT);
+    }
+    for (const target of [parentKey, sharedThreadId]) {
+      expect((await gateway.request("alice", agentFeed + "?thread=" + encodeURIComponent(target))).status).toBe(404);
+      expect((await gateway.request("alice", "/api/rooms/" + encodeURIComponent(target) + "/feed")).status).toBe(404);
+    }
+
+    for (const [route, answer, replyCount] of [[input.route, "Group report checked.", 3], [child.route, "Thread report checked.", 4]] as const) {
+      const id = `179591040${replyCount}.000001`;
+      gateway.script({ tool: "session_history", args: { action: "read", role: "assistant" } }, "Shared history checked.");
+      expect(await ctx.submitChannelInput?.({
+        ...input, route, text: "Review this conversation's own history.",
+        requestId: "slack:T-garden:G-orchard:" + id, message: { id, timestamp: Number(id) * 1000 },
+      })).toEqual({ status: "admitted", duplicate: false });
+      await vi.waitFor(() => expect(replies).toBe(replyCount));
+      const history = gateway.requests.at(-1)?.messages
+        .flatMap((message) => message.role === "toolResult" ? message.content : [])
+        .find((block) => block.type === "text" && block.text.includes(answer));
+      expect(history?.type).toBe("text");
+      const entry = history?.type === "text" && history.text.match(/\[(m_\d+)\] asst/)?.[1];
+      expect(entry).toMatch(/^m_\d+$/);
+      expect((await gateway.request("alice", agentFeed + "/messages/" + entry)).status).toBe(404);
+      expect((await gateway.request("alice", room + "/feed/messages/" + entry)).status).toBe(404);
+    }
+  } finally {
+    await gateway.close();
+  }
+}, 12_000);

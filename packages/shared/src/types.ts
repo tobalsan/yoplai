@@ -1555,6 +1555,21 @@ export type ChannelOwnerRequest = {
   /** Recheck the DM with the provider before a stored reply leaves the gateway. */
   verifyDestination?: boolean;
 };
+export type ChannelPlaceKind = "dm" | "group" | "channel";
+export type ChannelPlaceRequest = Omit<ChannelOwnerRequest, "verifyDestination"> & {
+  kind: ChannelPlaceKind;
+  /** Also require a confirmed absence of a DM pairing. */
+  unpaired?: boolean;
+  /** Authorize a command by current membership, regardless of mention allowlists. */
+  command?: boolean;
+};
+export type ChannelParticipant = { id: string; owner?: string };
+export type ChannelParticipants = (input: {
+  agentId: string; ingress: ChannelIngress;
+}) => ChannelParticipant[] | Promise<ChannelParticipant[]>;
+
+export type ChannelPlaceVerifier = (input: ChannelPlaceRequest) => boolean | Promise<boolean>;
+
 export type ChannelOwnerResolver = (input: ChannelOwnerRequest) => string | undefined | Promise<string | undefined>;
 
 export type DmChannelInput = Pick<ChannelOwnerRequest, "agentId" | "actor"> & {
@@ -1572,6 +1587,7 @@ export type ChannelMessage = { id: string; timestamp: number };
 
 export type ChannelHistoryRequest = {
   agentId: string;
+  kind?: ChannelPlaceKind;
   ingress: ChannelIngress;
   after?: ChannelMessage;
   notBefore: number;
@@ -1584,8 +1600,9 @@ export type ChannelHistoryResult = {
 };
 export type ChannelHistoryReader = (request: ChannelHistoryRequest) => ChannelHistoryResult | Promise<ChannelHistoryResult>;
 
-export type ChannelMessageInput = Omit<DmChannelInput, "owner" | "attachments" | "attachmentPreview" | "threadRoot"> & {
+export type ChannelMessageInput = Omit<DmChannelInput, "owner"> & {
   owner?: never;
+  kind?: ChannelPlaceKind;
   message: ChannelMessage;
   mentioned: boolean;
   externallyShared?: boolean;
@@ -1630,9 +1647,10 @@ export type JobTickResult = { status: "done"; result: RunAgentResult } | { statu
 
 export type WebhookAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" };
 export type ChannelAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" | "ignored" };
-export type ChannelCommand = Pick<DmChannelInput, "agentId" | "owner" | "actor" | "route"> & {
-  command: "stop" | "ignored";
-};
+export type ChannelCommand = (
+  | Pick<DmChannelInput, "agentId" | "owner" | "actor" | "route"> & { kind?: never }
+  | Pick<ChannelMessageInput, "agentId" | "owner" | "actor" | "route"> & { kind: ChannelPlaceKind }
+) & { command: "stop" | "ignored" };
 export type ChannelCommandResult = DurableStopResult | { status: "ignored" | "not_durable" };
 
 /**
@@ -1876,6 +1894,8 @@ export interface ExtensionContext {
   registerDeliverySink(id: string, sink: DeliverySink, offer?: DeliveryOfferProvider): () => void;
   getDeliverySink(id: string): DeliverySink | undefined;
   registerChannelOwnerResolver?(surface: ChannelSurface, resolver: ChannelOwnerResolver): () => void;
+  registerChannelParticipants?(surface: ChannelSurface, lookup: ChannelParticipants): () => void;
+  registerChannelPlaceVerifier?(surface: ChannelSurface, verifier: ChannelPlaceVerifier): () => void;
   registerChannelVerifier?(surface: ChannelSurface, verifier: ChannelVerifier): () => void;
   registerChannelHistoryReader?(surface: ChannelSurface, reader: ChannelHistoryReader): () => void;
   isChannelBound?(address: ChannelAddress): boolean;

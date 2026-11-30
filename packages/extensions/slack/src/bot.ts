@@ -6,6 +6,8 @@ import type {
   ChannelIngress,
   ChannelHistoryReader,
   ChannelVerifier,
+  ChannelPlaceVerifier,
+  ChannelParticipants,
   ChannelOwnerResolver,
   ChannelConversationType,
   FileAttachment,
@@ -16,8 +18,8 @@ import type {
 } from "@yoplai/shared";
 import { classifyRunFailure, durableChannelCommandReply, parseDurableChannelCommand, runFailureMessage, DEFAULT_MAIN_KEY } from "@yoplai/shared";
 import { getSlackContext } from "./context.js";
-import { readChannelHistory, verifyChannel } from "./channel-access.js";
-import { resolveSlackDmOwner } from "./bot-registry.js";
+import { readChannelHistory, slackChannelMembers, verifyChannel } from "./channel-access.js";
+import { resolveSlackDmOwner, verifySlackPlace } from "./bot-registry.js";
 import {
   detectBangCommand,
   processMessage,
@@ -99,6 +101,8 @@ export type SlackBot = {
   matchesIngress: (ingress: ChannelIngress) => boolean;
   resolveDmOwner: ChannelOwnerResolver;
   verifyChannel: ChannelVerifier;
+  verifyPlace: ChannelPlaceVerifier;
+  participants: ChannelParticipants;
   readChannelHistory: ChannelHistoryReader;
   postDmReply: (channel: string, text: string, thread?: string) => Promise<string | undefined>;
 };
@@ -1638,25 +1642,75 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     const target = resolveMessageTarget({ channel, channel_type: "channel", ts: "", text: "" });
     return target?.agent.id === agentId ? target : undefined;
   };
+  const classifyPlace = async (channel: string, type?: string) => {
+    if (type === "mpim") return "group" as const;
+    // Slack private channels and MPIMs can both have G-prefixed IDs.
+    if (!type && channel.startsWith("G")) {
+      const result = await clientForDm().conversations.info({ channel });
+      if (result.channel?.id === channel && result.channel.is_mpim) return "group" as const;
+    }
+    return "channel" as const;
+  };
+  const sharedRoute = (agentId: string, team: string, channel: string, user: string, thread?: string) => {
+    const ingress = { surface: "slack", team, botKey: w.botKey, channel, ...(thread && { thread }) } as const;
+    return { agentId, actor: { surface: "slack", team, id: user, name: user } as const,
+      route: { sink: "slack", destination: { channel }, ingress } };
+  };
+
+  const verifyDirectMessage = async (id: string, user: string) => {
+    const { channel } = await clientForDm().conversations.info({ channel: id });
+    // Slack's Channel type omits the verified peer from its IM response.
+    return channel?.id === id && channel.is_im === true && !channel.is_mpim && !channel.is_ext_shared &&
+      !("is_ext_ws_shared" in channel && channel.is_ext_ws_shared === true) && "user" in channel && channel.user === user;
+  };
+  const verifyPlace: ChannelPlaceVerifier = async ({ agentId, ingress, actor, kind, command, unpaired }) => {
+    if (!matchesIngress(ingress) || !botUserId || actor.surface !== "slack" || actor.team !== getCachedSlackWorkspace(client) ||
+        actor.id === botUserId) return false;
+    if (kind === "dm") {
+      const dm = w.dmFor(agentId);
+      if (!dm || dm.enabled === false || !isDmUserAllowed(dm, actor.id)) return false;
+      if (!unpaired) return verifyDirectMessage(ingress.channel, actor.id);
+      const multiUser = getSlackContext().getConfig().extensions?.multiUser?.enabled === true;
+      if (multiUser ? !getSlackPairingService() : dm.allowFrom?.length === 1) return false;
+      if (!await verifyDirectMessage(ingress.channel, actor.id)) return false;
+      const pairing = getSlackPairingService();
+      return !multiUser || (pairing !== undefined && pairing.resolve(actor.team, actor.id) === undefined);
+    }
+    const target = channelTarget(ingress.channel, agentId);
+    if (!target || (!command && target.channelConfig?.users?.length && !matchesUserAllowlist(actor.id, target.channelConfig.users))) return false;
+    const { channel } = await clientForDm().conversations.info({ channel: ingress.channel });
+    if (channel?.id !== ingress.channel || channel.is_im || channel.is_archived || channel.is_ext_shared ||
+        ("is_ext_ws_shared" in channel && channel.is_ext_ws_shared === true)) return false;
+    if (kind === "group") {
+      if (!channel.is_mpim) return false;
+    } else if (channel.is_mpim || (!channel.is_channel && !channel.is_group) || channel.is_member !== true) return false;
+    if (!command && channel.is_member === true) return true;
+    const members = await slackChannelMembers(clientForDm(), ingress.channel);
+    return members.includes(botUserId) && (!command || members.includes(actor.id));
+  };
+
   const dmRoute = async (
     agentId: string, team: string, channel: string, user: string, thread?: string,
   ) => {
-    const ingress = { surface: "slack", team, botKey: w.botKey, channel, ...(thread && { thread }) } as const;
-    const actor = { surface: "slack", team, id: user, name: user } as const;
-    const owner = await resolveSlackDmOwner({ agentId, ingress, actor });
-    if (owner) return { agentId, owner, actor, route: { sink: "slack", destination: { channel }, ingress } };
+    const input = sharedRoute(agentId, team, channel, user, thread);
+    const request = { agentId, ingress: input.route.ingress, actor: input.actor };
+    const owner = await resolveSlackDmOwner(request);
+    if (owner) return { ...input, owner };
+    if (await verifySlackPlace({ ...request, kind: "dm", unpaired: true })) return { ...input, kind: "dm" as const };
   };
 
   const isBound = (team: string | undefined, channelId: string) => !!team &&
     getSlackContext().isChannelBound?.({ surface: "slack", workspace: team, channelId }) === true;
-  const submitRoomMessage = async (data: MessageData, target: SlackMessageTarget, body: unknown, eventClient: SlackWebClient) => {
+  const submitPlaceMessage = async (data: MessageData, target: SlackMessageTarget, body: unknown, eventClient: SlackWebClient) => {
     const { channel, user, ts } = data;
     const cachedTeam = getCachedSlackWorkspace(client);
     const event = toSlackEventIdentity(body, data);
     const team = event.team ?? cachedTeam;
     if (event.team && cachedTeam && event.team !== cachedTeam) return isBound(cachedTeam, channel) || isBound(event.team, channel);
     const bound = isBound(team, channel);
-    if (!user || data.channel_type === "im" || data.channel_type === "mpim") return bound;
+    if (!user || data.channel_type === "im") return bound;
+    const ctx = getSlackContext();
+    const externallyShared = data.externallyShared || asRecord(body).is_ext_shared_channel === true;
     const pair = async () => {
       if (!bound) return false;
       if (data.bot_id || data.user === botUserId || !claimSlackMessageEvent(deduper, body, data, target.logPrefix)) return true;
@@ -1670,21 +1724,41 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     };
     if (detectBangCommand(data.text.trim())?.command === "pair") return pair();
     const gate = processMessage(data, target.config, botUserId);
-    if (!gate.shouldReply && gate.reason !== "mention_required") return bound;
     const text = gate.normalizedContent;
-    if (gate.shouldReply && detectBangCommand(text)?.command === "pair") return pair();
-    const submit = getSlackContext().submitChannelInput;
-    if (!submit || !team) return bound;
-    const mentioned = mentionsSlackBot(data, botUserId) && !/^![a-z]/i.test(text) && !parseDurableChannelCommand(text);
     const thread = data.thread_ts !== ts ? data.thread_ts : undefined;
-    const ingress = { surface: "slack", team, botKey: w.botKey, channel, ...(thread && { thread }) } as const;
+    const command = parseDurableChannelCommand(text || data.text);
+    if (command && ctx.submitChannelCommand && team && !bound && !externallyShared && !data.bot_id && user !== botUserId) {
+      // The gateway verifies membership for commands, including senders outside the mention allowlist.
+      const kind = await classifyPlace(channel, data.channel_type);
+      const claimBody = { team_id: team };
+      if (!claimSlackMessageEvent(deduper, claimBody, data, target.logPrefix)) return true;
+      try {
+        const reply = durableChannelCommandReply(await ctx.submitChannelCommand({
+          ...sharedRoute(target.agent.id, team, channel, user, thread), kind, command,
+        }));
+        if (reply) {
+          await eventClient.chat.postMessage({ channel, text: reply, ...(thread && { thread_ts: thread }) }).catch(() => {
+            ctx.logger.warn("Could not acknowledge Durable Slack command", { agentId: target.agent.id, channel });
+          });
+          return true;
+        }
+      } catch (error) {
+        releaseSlackMessageEvent(deduper, claimBody, data);
+        throw error;
+      }
+      releaseSlackMessageEvent(deduper, claimBody, data);
+    }
+    if (!gate.shouldReply && gate.reason !== "mention_required") return bound;
+    if (gate.shouldReply && detectBangCommand(text)?.command === "pair") return pair();
+    if (!ctx.submitChannelInput || !team) return bound;
+    const mentioned = mentionsSlackBot(data, botUserId) && !/^![a-z]/i.test(text) && !command;
+    const kind = bound ? "channel" : await classifyPlace(channel, data.channel_type);
     const name = data.userName ?? (mentioned && bound ? await getSlackUserDisplayName(clientForDm(), user) : undefined);
-    const result = await submit({
-      agentId: target.agent.id, surface: "slack", text, mentioned, message: { id: ts, timestamp: Number(ts) * 1000 },
-      requestId: `slack:${team}:${channel}:${ts}`,
-      externallyShared: data.externallyShared || asRecord(body).is_ext_shared_channel === true,
-      actor: { surface: "slack", team, id: user, name: name ?? user },
-      route: { sink: "slack", destination: { channel }, ingress },
+    const input = sharedRoute(target.agent.id, team, channel, user, thread);
+    const result = await ctx.submitChannelInput({
+      ...input, kind, surface: "slack", text, mentioned, message: { id: ts, timestamp: Number(ts) * 1000 },
+      requestId: `slack:${team}:${channel}:${ts}`, externallyShared,
+      actor: { ...input.actor, name: name ?? user },
     });
     return result.status !== "not_durable" || isBound(team, channel);
   };
@@ -1694,7 +1768,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     const data = toMessageData(message);
     if (!data) return;
     const target = resolveMessageTarget(data);
-    if (!target || await submitRoomMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
+    if (!target || await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
     const threadUnlock =
       !target.dmConfig &&
       (target.channelConfig?.threadUnlock ?? target.config.threadUnlock) ===
@@ -1743,13 +1817,16 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
           getSlackUserDisplayName(clientForDm(), data.user),
           getThreadParent(eventClient as unknown as SlackWebClient, data.channel, thread, data.ts, team),
         ]);
-        const result = await ctx.submitChannelInput({
-          ...input, surface: "slack", actor: { ...input.actor, name: name ?? input.actor.name }, text,
-          attachments, attachmentPreview: contentSuffix || undefined,
-          threadRoot: parent?.content,
+        const message = {
+          agentId: input.agentId, route: input.route, surface: "slack" as const,
+          actor: { ...input.actor, name: name ?? input.actor.name }, text,
+          attachments, attachmentPreview: contentSuffix || undefined, threadRoot: parent?.content,
           requestId: `slack:${team}:${data.channel}:${event.eventId ?? data.ts}`,
-        });
-        return result.status === "admitted";
+        };
+        const result = await ctx.submitChannelInput("kind" in input
+          ? { ...message, kind: input.kind, message: { id: data.ts, timestamp: Number(data.ts) * 1000 }, mentioned: false }
+          : { ...message, owner: input.owner });
+        return result.status !== "not_durable";
       }
     );
   });
@@ -1759,7 +1836,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     const data = toMessageData(event, true);
     if (!data) return;
     const target = resolveMessageTarget(data);
-    if (!target || await submitRoomMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
+    if (!target || await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
     const threadUnlock =
       !target.dmConfig &&
       (target.channelConfig?.threadUnlock ?? target.config.threadUnlock) ===
@@ -1836,23 +1913,24 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
         user_id: command.user_id,
         text: command.text,
       });
-      if (!target) {
-        await respond({
-          text: "No agent is configured for this Slack route.",
-          response_type: "ephemeral",
-        });
-        return;
-      }
       const durableCommand = parseDurableChannelCommand(name);
       const team = getCachedSlackWorkspace(client);
       const ctx = getSlackContext();
-      if (target.isDm && durableCommand && ctx.submitChannelCommand && team && command.team_id === team) {
-        const input = await dmRoute(target.agent.id, team, command.channel_id, command.user_id);
+      if (durableCommand && ctx.submitChannelCommand && team && command.team_id === team) {
+        const { channel_id: channel, user_id: user } = command;
+        const served = !channel.startsWith("D") && resolveMessageTarget({ channel, channel_type: "channel", ts: "", text: "" });
+        const input = target?.isDm ? await dmRoute(target.agent.id, team, channel, user)
+          : served ? { ...sharedRoute(served.agent.id, team, channel, user), kind: await classifyPlace(channel) }
+            : undefined;
         const reply = input && durableChannelCommandReply(await ctx.submitChannelCommand({ ...input, command: durableCommand }));
         if (reply) {
           await respond({ text: reply, response_type: "ephemeral" });
           return;
         }
+      }
+      if (!target) {
+        await respond({ text: "No agent is configured for this Slack route.", response_type: "ephemeral" });
+        return;
       }
       await handler(
         {
@@ -1881,6 +1959,22 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
           workspace !== getCachedSlackWorkspace(client) || !channelTarget(channelId, agentId)) return false;
       return verifyChannel(clientForDm(), channelId, workspace, owner);
     },
+    verifyPlace,
+    async participants({ agentId, ingress }) {
+      if (!matchesIngress(ingress) || !botUserId || !channelTarget(ingress.channel, agentId)) return [];
+      const { channel } = await clientForDm().conversations.info({ channel: ingress.channel });
+      if (channel?.id !== ingress.channel || !channel.is_mpim || channel.is_ext_shared || channel.is_archived) return [];
+      const members = await slackChannelMembers(clientForDm(), ingress.channel);
+      if (!members.includes(botUserId)) return [];
+      const pairing = getSlackPairingService();
+      const multiUser = getSlackContext().getConfig().extensions?.multiUser?.enabled === true;
+      if (multiUser && !pairing) throw new Error("Slack pairing is unavailable");
+      const dm = w.dmFor(agentId);
+      const workspace = getCachedSlackWorkspace(client)!;
+      return members.filter((id) => id !== botUserId).map((id) => ({
+        id, owner: multiUser ? pairing?.resolve(workspace, id) : dm?.allowFrom?.length === 1 && isDmUserAllowed(dm, id) ? "local" : undefined,
+      }));
+    },
     async readChannelHistory(request) {
       const target = channelTarget(request.ingress.channel, request.agentId);
       if (!target || !matchesIngress(request.ingress)) return { messages: [], more: false };
@@ -1893,12 +1987,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
           !isDmUserAllowed(dm, actor.id)) return;
       const multiUser = getSlackContext().getConfig().extensions?.multiUser?.enabled === true;
       if (!multiUser && dm.allowFrom?.length !== 1) return;
-      if (verifyDestination) {
-        const { channel } = await clientForDm().conversations.info({ channel: ingress.channel });
-        // The SDK's Channel type omits the peer id from its DM response.
-        if (channel?.id !== ingress.channel || !channel.is_im || channel.is_mpim || channel.is_ext_shared ||
-            !("user" in channel) || channel.user !== actor.id) return;
-      }
+      if (verifyDestination && !await verifyDirectMessage(ingress.channel, actor.id)) return;
       return multiUser ? resolveSlackRequester(client, actor.id) : "local";
     },
     async postDmReply(channel, text, thread) {

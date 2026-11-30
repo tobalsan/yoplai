@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
+
 - Durable Memory learns from finished webhooks and jobs and from closed threads. Agents can resolve or drop topics, and the keeper keeps open loops ahead of decisions and digests.
 
 - Wake Durable Main or a private thread when a subagent started with `--report-back` finishes. Each attempt reports its status and a short output tail.
