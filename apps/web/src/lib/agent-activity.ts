@@ -4,6 +4,8 @@ import { API_BASE, apiFetch } from "../api/core";
 type Activity = {
   running: boolean;
   lastResponseAt: number;
+  /** Newest reply in Main alone; lastResponseAt also counts open threads. */
+  mainResponseAt?: number;
   excerpt: string;
   unread: boolean;
   workingThread?: string;

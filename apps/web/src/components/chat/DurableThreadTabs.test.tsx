@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DurableThread } from "../../api/durable";
+import { startAgentActivity } from "../../lib/agent-activity";
 import { setImpersonationStatus } from "../ImpersonationBanner";
 import { createDurableThreads, DurableThreadTabs, filterThreads, formatThreadAge } from "./DurableThreadTabs";
 
@@ -119,7 +120,7 @@ function mount(items: DurableThread[] = [first, second]) {
   const [active, select] = createSignal<string>();
   const [currentItems, setItems] = createSignal(items);
   const threads = {
-    items: currentItems, active, select,
+    items: currentItems, active, select, mainUnread: () => false,
     openTabs: () => currentItems().filter((item) => !item.closed),
     move: vi.fn(async () => {}),
     hasDraft: () => false, draftActive: () => false, openDraft: vi.fn(), closeDraft: vi.fn(),
@@ -389,6 +390,42 @@ it("shares an open tab’s end slot between unread status and its close control"
   expect(queryByRole(item, "img", { name: "Unread messages" })).toBeNull();
   close.click();
   expect(threads.close.mock.calls).toEqual([[thread]]);
+});
+
+it("marks Main unread when its reply lands while a thread is open, and clears it on return", async () => {
+  localStorage.clear();
+  const thread = { ...first, closed: false };
+  let mainResponseAt = 100;
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path === "/api/agents/studio/threads") return Response.json([thread]);
+    if (path === "/api/me/agent-activity") {
+      return Response.json({ agents: { studio: { running: false, lastResponseAt: mainResponseAt, mainResponseAt, excerpt: "", unread: false } } });
+    }
+    return new Response(null, { status: 500 });
+  }));
+  const activity = startAgentActivity(() => {});
+  const [active, select] = createSignal<string | undefined>("glaze");
+  dispose = render(() => {
+    const threads = createDurableThreads(() => "studio", active, select);
+    return <DurableThreadTabs agentId="studio" threads={threads} />;
+  }, document.body);
+  try {
+    const main = () => getByRole(document.body, "tab", { name: "Main" }).closest(".durable-thread-item") as HTMLElement;
+    await vi.waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
+    // An older Main reply seen for the first time on this device is not news.
+    expect(queryByRole(main(), "img", { name: "Unread messages" })).toBeNull();
+
+    mainResponseAt = 200;
+    await activity.refresh();
+    await vi.waitFor(() => expect(getByRole(main(), "img", { name: "Unread messages" })).toBeTruthy());
+
+    select(undefined);
+    await vi.waitFor(() => expect(queryByRole(main(), "img", { name: "Unread messages" })).toBeNull());
+    select("glaze");
+    expect(queryByRole(main(), "img", { name: "Unread messages" })).toBeNull();
+  } finally {
+    activity.stop();
+  }
 });
 
 it("filters titles only, trimming whitespace and ignoring case", () => {

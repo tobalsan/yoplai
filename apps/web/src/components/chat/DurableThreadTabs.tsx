@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, type Accessor } from "solid-js";
 import { closeThread, deleteThread, fetchThreads, reopenThread, saveThreadOrder, startThread, type DurableThread } from "../../api/durable";
-import { durableUnread, markDurableSeen } from "../../lib/durable-activity";
+import { agentActivity } from "../../lib/agent-activity";
+import { durableUnread, markDurableSeen, seedDurableSeen } from "../../lib/durable-activity";
 import { impersonationStatus } from "../ImpersonationBanner";
 
 export function createDurableThreads(
@@ -12,6 +13,7 @@ export function createDurableThreads(
   const [draft, setDraft] = createSignal<{ agent: string; selected: boolean; from?: string }>();
   const hasDraft = createMemo(() => !!draft() && draft()?.agent === agentId());
   const draftActive = createMemo(() => hasDraft() && !!draft()?.selected && (!active() || active() === draft()?.from));
+  const mainShown = () => active() === undefined && !draftActive();
   createEffect(on([agentId, active], ([agent, thread], previous) => {
     if (agent !== previous?.[0]) setDraft(undefined);
     else setDraft((current) => current?.selected ? { ...current, from: undefined, selected: !thread } : current);
@@ -55,6 +57,18 @@ export function createDurableThreads(
     const current = items().find(({ id }) => id === active());
     if (id && current) markDurableSeen(id, current.lastActivityAt, current.id);
   });
+  // Main's own reply time comes from the agent activity snapshot, which refreshes when Main's history changes.
+  const mainReplyAt = () => {
+    const id = agentId();
+    return id ? agentActivity(id)?.mainResponseAt : undefined;
+  };
+  createEffect(() => {
+    const id = agentId();
+    const at = mainReplyAt();
+    if (!id || at === undefined) return;
+    if (mainShown()) markDurableSeen(id, at);
+    else seedDurableSeen(id, at);
+  });
 
   async function change(action: (id: string) => Promise<DurableThread>, next?: (thread: DurableThread) => void, onError: (message: string) => void = setError) {
     const id = agentId();
@@ -81,6 +95,11 @@ export function createDurableThreads(
 
   return {
     items, active, select, error, busy, openTabs, hasDraft, draftActive, openDraft,
+    mainUnread: () => {
+      const id = agentId();
+      const at = mainReplyAt();
+      return !!id && !mainShown() && at !== undefined && durableUnread(id, at);
+    },
     closeDraft: () => setDraft(undefined),
     refresh: () => { if (agentId() && !savingOrder()) void refetch(); },
     async move(id: string, index: number) {
@@ -474,7 +493,7 @@ function ClosedThreadMenu(props: {
 export function DurableThreadTabs(props: {
   agentId: string;
   threads: Pick<ReturnType<typeof createDurableThreads>,
-    "items" | "active" | "select" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove">;
+    "items" | "active" | "select" | "mainUnread" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove">;
 }) {
   const { threads } = props;
   const mainId = createUniqueId();
@@ -536,12 +555,15 @@ export function DurableThreadTabs(props: {
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropIndex(undefined);
         }}>
-        <div class="durable-thread-item" role="presentation" classList={{ selected: mainActive() }}
+        <div class="durable-thread-item durable-thread-main" role="presentation" classList={{ selected: mainActive() }}
           onDragOver={() => setDropIndex(undefined)}>
           <button id={mainId} type="button" role="tab" class="durable-thread-tab" aria-selected={mainActive()}
             tabIndex={mainActive() ? 0 : -1} onClick={() => threads.select()} onKeyDown={navigateTabs}>
             <i class="fa-solid fa-thumbtack" aria-hidden="true" /> Main
           </button>
+          <Show when={threads.mainUnread()}>
+            <span class="durable-thread-dot durable-thread-main-dot" role="img" aria-label="Unread messages" />
+          </Show>
         </div>
         <For each={open().map(({ id }) => id)}>{(id, index) => {
           const thread = () => open().find((item) => item.id === id)!;

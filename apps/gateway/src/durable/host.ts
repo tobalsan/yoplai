@@ -2079,6 +2079,7 @@ export class DurableHost {
     return {
       running: mainActivity.running || workingThread !== undefined,
       lastResponseAt,
+      mainResponseAt: mainActivity.lastResponseAt,
       excerpt: mainActivity.excerpt,
       ...(mainActivity.ownExcerpt && { ownExcerpt: true as const }),
       ...(workingThread !== undefined && { workingThread }),

@@ -97,6 +97,17 @@
   display: grid;
   place-items: center;
 }
+/* Main has no close control; its unread dot sits in a widened right padding so it never shifts the tabs. */
+.durable-thread-main .durable-thread-tab {
+  padding-right: 20px;
+}
+.durable-thread-main-dot {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+}
 .durable-thread-dot {
   width: 6px;
   height: 6px;

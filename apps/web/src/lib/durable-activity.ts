@@ -15,6 +15,20 @@ export function durableUnread(agentId: string, timestamp: number, threadId?: str
   return timestamp > seen;
 }
 
+function storedMark(key: string) {
+  if (inMemory.has(key)) return true;
+  try { return localStorage.getItem(key) !== null; } catch { return false; }
+}
+
+/** First sighting on this device: take the current reply as seen, so old replies do not light up. */
+export function seedDurableSeen(agentId: string, timestamp: number, threadId?: string) {
+  const key = seenKey(agentId, threadId);
+  if (storedMark(key)) return;
+  inMemory.set(key, timestamp);
+  try { localStorage.setItem(key, String(timestamp)); } catch { /* Storage is optional. */ }
+  setRevision((value) => value + 1);
+}
+
 export function markDurableSeen(agentId: string, timestamp: number, threadId?: string) {
   if (!visible() || !durableUnread(agentId, timestamp, threadId)) return;
   const key = seenKey(agentId, threadId);
