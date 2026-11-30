@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { Extension, ExtensionAgentToolContext, ExtensionContext, FeedWindow, JobTickInput } from "@yoplai/shared";
-import { expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 function latch() {
@@ -22,10 +22,15 @@ const tick = {
 const teamTick = { ...tick, owner: undefined, team: true } satisfies JobTickInput;
 const teamRuns = "/api/agents/pilot/team-runs";
 
-it("seeds a tick from Main and publishes one digest after retries and restart", async () => {
+describe("Main job-tick continuity", () => {
   let ctx!: ExtensionContext;
-  const gateway = await startDurableTestGateway({ startChannels(context) { ctx = context; } });
-  try {
+  let gateway: Awaited<ReturnType<typeof startDurableTestGateway>>;
+  beforeAll(async () => {
+    gateway = await startDurableTestGateway({ startChannels(context) { ctx = context; } });
+    return () => gateway.close();
+  });
+
+  it("seeds a tick from Main and publishes one digest after retries and restart", async () => {
     const main = await gateway.send("local", "The green crates belong to the north orchard.", { clientSendId: "orchard-main" });
     expect(main.status).toBe(202);
     gateway.script("Three pear crates.");
@@ -48,9 +53,7 @@ it("seeds a tick from Main and publishes one digest after retries and restart", 
     ]);
     expect(JSON.stringify(window)).not.toContain(tick.prompt);
     expect(gateway.callCount()).toBe(2);
-  } finally {
-    await gateway.close();
-  }
+  });
 });
 
 it("dedupes team job ticks and seeds the next tick from the job parent", async () => {

@@ -1,6 +1,6 @@
 import type { ChannelCommand, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext } from "@yoplai/shared";
 import { once } from "node:events";
-import { expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 const feed = "/api/agents/pilot/feed";
@@ -36,9 +36,14 @@ async function startSharedGateway(options: Parameters<typeof startDurableTestGat
   return { ...gateway, posts, submit: (input: ChannelInput) => ctx.submitChannelInput!(input), command: (input: ChannelCommand) => ctx.submitChannelCommand!(input) };
 }
 
-it("keeps unpaired senders' model context and replies in their own DMs across restart", async () => {
-  const gateway = await startSharedGateway({ multiUser: true, enableDurableMode: false });
-  try {
+describe("Unpaired DM continuity", () => {
+  let gateway: Awaited<ReturnType<typeof startSharedGateway>>;
+  beforeAll(async () => {
+    gateway = await startSharedGateway({ multiUser: true, enableDurableMode: false });
+    return () => gateway.close();
+  });
+
+  it("keeps unpaired senders' model context and replies in their own DMs across restart", async () => {
     const iris = dm("U-iris", "My code word is buttercup.");
     const reid = dm("U-reid", "Is my parcel ready?");
     const bridged = dm("U-iris", "Please remind me on this bot.", "100.000002");
@@ -82,9 +87,7 @@ it("keeps unpaired senders' model context and replies in their own DMs across re
       expect(list.status).toBe(200);
       expect(await list.json()).toEqual([]);
     }
-  } finally {
-    await gateway.close();
-  }
+  });
 });
 
 it("answers an unpaired DM thread in place and digests it into the DM after 24 hours", async () => {
