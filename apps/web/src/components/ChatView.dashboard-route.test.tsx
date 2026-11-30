@@ -197,8 +197,7 @@ it("opens Durable Main beside a dashboard and follows memory references to Main 
     expect(requests).toContain("/api/agents/sage/feed?limit=50&around=m_1");
     expect(root.querySelector('[data-feed-message="m_1"].feed-flash')).not.toBeNull();
   });
-  const summaries = Array.from(root.querySelectorAll("summary")).find((element) => element.textContent?.trim() === "Summaries")!;
-  summaries.click();
+  getByText(root, "Summaries").click();
   getByRole(root, "button", { name: "Glaze results" }).click();
   getByRole(root, "button", { name: "Open thread for Glaze results" }).click();
   await vi.waitFor(() => expect(location.search).toBe("?thread=glaze"));

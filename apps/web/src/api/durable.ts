@@ -54,3 +54,13 @@ export const sendThreadMessage = (
   sessionId: "thread:" + threadId, clientSendId, message, ...(attachments?.length ? { attachments } : {}),
 }, 5 * 60_000);
 export const fetchMemory = (agentId: string) => request<AgentMemory>(agentId, "/memory");
+
+export async function dropMemoryTopic(agentId: string, topicId: string, title: string) {
+  const response = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(agentId)}/memory/topics/${encodeURIComponent(topicId)}/drop`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok && response.status !== 409) throw new Error("Couldn't mark this done.");
+}

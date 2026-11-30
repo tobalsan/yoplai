@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { FeedWindow } from "@yoplai/shared";
+import type { AgentMemory, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
@@ -11,6 +11,101 @@ import { claudeModel, piClaudeKey, seedPiClaudeLogin, stubMaintenanceProvider } 
 
 type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
 const feed = "/api/agents/pilot/feed";
+const memoryRoute = "/api/agents/pilot/memory";
+
+function dropTopic(gateway: Gateway, user: "alice" | "bob" | "local", id: string, title: string) {
+  return gateway.request(user, `${memoryRoute}/topics/${id}/drop`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
+  });
+}
+
+it("drops an open loop from the caller's memory and keeps it gone after restart", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true, keeper: { turns: 1 } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(
+    '{"topics":[{"kind":"open","title":"Lantern inspection","note":"The inspection is pending."}]}',
+  );
+  const memory = async (user: "alice" | "bob") => (await gateway.request(user, memoryRoute)).json();
+  try {
+    for (const user of ["alice", "bob"] as const) {
+      gateway.script("I'll keep the inspection on the list.");
+      expect((await gateway.send(user, "The lantern inspection is pending.", { clientSendId: user })).status).toBe(202);
+      await vi.waitFor(async () => expect(await memory(user)).toMatchObject({
+        topics: [{ id: "t_1", kind: "open", title: "Lantern inspection" }],
+      }));
+    }
+
+    expect((await dropTopic(gateway, "alice", "t_1", "Lantern inspection")).status).toBe(204);
+    expect(await memory("alice")).toMatchObject({ topics: [] });
+    await gateway.restart();
+    expect(await memory("alice")).toMatchObject({ topics: [] });
+    expect(await memory("bob")).toMatchObject({ topics: [{ id: "t_1", kind: "open", title: "Lantern inspection" }] });
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it("rejects an unknown topic and a stale confirmation for a reused topic ID", async () => {
+  const gateway = await startDurableTestGateway({ keeper: { turns: 1 } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockResolvedValueOnce('{"topics":[{"kind":"open","title":"Lantern inspection","note":"The inspection is pending."}]}')
+    .mockResolvedValueOnce('{"topics":[{"id":"t_1","dropped":true,"note":"Finished."},{"kind":"open","title":"Roof repair","note":"Waiting for parts."}]}');
+  const memory = async () => (await gateway.request("local", memoryRoute)).json();
+  try {
+    gateway.script("I'll keep the inspection on the list.", "I'll track the repair instead.");
+    expect((await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "inspection" })).status).toBe(202);
+    await vi.waitFor(async () => expect(await memory()).toMatchObject({
+      topics: [{ id: "t_1", title: "Lantern inspection" }],
+    }));
+    const plainText = await gateway.request("local", `${memoryRoute}/topics/t_1/drop`, {
+      method: "POST", headers: { "Content-Type": "text/plain" }, body: '{"title":"Lantern inspection"}',
+    });
+    expect(plainText.status).toBe(415);
+    expect(await memory()).toMatchObject({ topics: [{ id: "t_1", title: "Lantern inspection" }] });
+    expect((await dropTopic(gateway, "local", "unknown", "Lantern inspection")).status).toBe(409);
+
+    expect((await gateway.send("local", "The inspection is done. The roof needs repair.", { clientSendId: "repair" })).status).toBe(202);
+    await vi.waitFor(async () => expect(await memory()).toMatchObject({
+      topics: [{ id: "t_1", title: "Roof repair" }],
+    }));
+    const stale = await dropTopic(gateway, "local", "t_1", "Lantern inspection");
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: "Topic changed or gone" });
+    expect(await memory()).toMatchObject({ topics: [{ id: "t_1", title: "Roof repair" }] });
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it("keeps the loop dropped when an in-flight keeper batch tries to edit it", async () => {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({ keeper: { turns: 1, onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  let finishKeeper!: (reply: string) => void;
+  const pending = new Promise<string>((resolve) => { finishKeeper = resolve; });
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockResolvedValueOnce('{"topics":[{"kind":"open","title":"Lantern inspection","note":"The inspection is pending."}]}')
+    .mockReturnValueOnce(pending);
+  try {
+    gateway.script("I'll keep the inspection on the list.", "I have noted the delay.");
+    expect((await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "inspection" })).status).toBe(202);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
+    expect((await gateway.send("local", "The inspection may be delayed.", { clientSendId: "delay" })).status).toBe(202);
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
+
+    expect((await dropTopic(gateway, "local", "t_1", "Lantern inspection")).status).toBe(204);
+    finishKeeper('{"topics":[{"id":"t_1","note":"Delayed until tomorrow."}]}');
+    await vi.waitFor(() => expect(onBatch).toHaveBeenNthCalledWith(2, "committed"));
+    expect(await (await gateway.request("local", memoryRoute)).json()).toMatchObject({ topics: [] });
+  } finally {
+    finishKeeper('{"topics":[]}');
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
 
 it("commits and serves keeper topics for an agent signed in through Pi", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "durable-keeper-pi-"));
@@ -872,7 +967,7 @@ it("serves each account's own memory with public references, plan, and context g
     ] : [] });
   });
   const route = "/api/agents/pilot/memory";
-  const get = async (user: "alice" | "bob") => {
+  const get = async (user: "alice" | "bob"): Promise<AgentMemory> => {
     const response = await gateway.request(user, route);
     expect(response.status).toBe(200);
     return response.json();
@@ -917,6 +1012,10 @@ it("serves each account's own memory with public references, plan, and context g
       id: "th_" + thread.id, kind: "digest", threadId: thread.id, refs: [], updatedAt: null,
     }));
     expect((await get("bob")).topics).toEqual([]);
+    const digest = (await get("alice")).topics.find(({ kind }) => kind === "digest")!;
+    expect((await dropTopic(gateway, "alice", digest.id, "A stale title")).status).toBe(409);
+    expect((await dropTopic(gateway, "alice", digest.id, digest.title)).status).toBe(400);
+    expect((await get("alice")).topics).toContainEqual(digest);
 
     const setPublic = (isPublic: boolean) => gateway.request("alice", "/api/admin/forks/pilot/visibility", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ public: isPublic }),
@@ -925,10 +1024,16 @@ it("serves each account's own memory with public references, plan, and context g
     const denied = await gateway.request("bob", route);
     expect(denied.status).toBe(403);
     expect(await denied.json()).toEqual({ error: "Agent access denied" });
+    const deniedDrop = await dropTopic(gateway, "bob", "t_1", "Cedar rack");
+    expect(deniedDrop.status).toBe(403);
+    expect(await deniedDrop.json()).toEqual({ error: "Agent access denied" });
     expect((await setPublic(true)).status).toBe(200);
 
     await gateway.setDurableMode("bob", false);
     expect((await gateway.request("bob", route)).status).toBe(404);
+    const unavailable = await dropTopic(gateway, "bob", "t_1", "Cedar rack");
+    expect(unavailable.status).toBe(404);
+    expect(await unavailable.json()).toEqual({ error: "Agent not found" });
   } finally {
     await gateway.close();
     complete.mockRestore();

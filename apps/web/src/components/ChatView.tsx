@@ -13,7 +13,7 @@ import { ChatToolbarOverflow } from "./chat/ChatToolbarOverflow";
 import { ContextUsageRing } from "./chat/ContextUsageRing";
 import { durableModeVersion, getDurableMode, useDurableMode } from "../api/durable-mode";
 import { saveAgentFocus } from "../api/agent-focus";
-import { fetchMemory, sendThreadMessage } from "../api/durable";
+import { dropMemoryTopic, fetchMemory, sendThreadMessage } from "../api/durable";
 import { AgentGatewayUnavailableError, fetchAgentDashboards } from "../api/agents";
 import { MemoryPanel, memoryFraction } from "./chat/MemoryPanel";
 import { DurableThreadTabs, createDurableThreads } from "./chat/DurableThreadTabs";
@@ -335,6 +335,18 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   });
   const memory = () => memoryRead.latest?.id === params.agentId ? memoryRead.latest : undefined;
   const memoryShown = () => shell() && memoryOpen();
+  const dropTopic = async (id: string, title: string) => {
+    const agentId = params.agentId;
+    await dropMemoryTopic(agentId, id, title);
+    if (params.agentId !== agentId) return;
+    mutateMemory((current) => {
+      if (current?.id !== agentId || !current.data) return current;
+      const topics = current.data.topics.filter((topic) => topic.kind !== "open" || topic.id !== id || topic.title !== title);
+      return { ...current, data: { ...current.data, topics } };
+    });
+    // Let any same-tick resource refresh start before replacing it with a post-drop read.
+    queueMicrotask(() => { if (params.agentId === agentId && shell()) void refreshMemory(); });
+  };
   const threads = createDurableThreads(() => shell() ? params.agentId : undefined, threadId, switchThread, (removedId) => {
     mutateMemory((current) => {
       if (current?.id !== params.agentId || !current.data) return current;
@@ -1844,7 +1856,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
               close: () => { setMemoryOpen(false); setMemoryActive(false); },
               content: <MemoryPanel agentName={agent()?.name ?? "the agent"}
                 data={memory()?.data} fetchedAt={memory()?.fetchedAt} loading={memoryRead.loading} error={memory()?.error}
-                retry={() => void refreshMemory()} jump={jumpToMemoryRef} openThread={(id) => void threads.open(id)} />,
+                retry={() => void refreshMemory()} jump={jumpToMemoryRef} openThread={(id) => void threads.open(id)} dropTopic={dropTopic} />,
             } : undefined} />
         </ChatSidePanel>
       </Show>
