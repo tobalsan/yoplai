@@ -128,7 +128,7 @@ const GATEWAY_LINK_STYLES = `
   .gateway-link-card [role="alert"] { color: var(--tone-error, #e55); }
   .gateway-link-actions { display: flex; gap: 10px; margin: 18px 0; }
   .gateway-link-actions button { min-height: 40px; padding: 0 18px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-primary); color: var(--text-primary); font-weight: 600; cursor: pointer; }
-  .gateway-link-actions button:first-child { background: var(--accent, #3b82f6); border-color: transparent; color: #fff; }
+  .gateway-link-actions button:first-child { background: var(--accent); border-color: transparent; color: #fff; }
   .gateway-link-actions button:disabled { opacity: .55; cursor: default; }
   .gateway-link-meta { font-size: 13px; }
 `;

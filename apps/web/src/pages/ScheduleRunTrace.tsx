@@ -125,7 +125,7 @@ function TraceContent(props: { trace: RunTrace; scrollContainer: HTMLElement; fo
 const STYLES = `
 .schedule-run-trace { flex: 1; height: 100%; box-sizing: border-box; min-height: 0; overflow-y: auto; padding: 32px 24px; color: var(--text-primary); }
 .schedule-run-trace > * { max-width: 860px; margin-left: auto; margin-right: auto; }
-.schedule-run-trace > a { display: block; color: var(--accent, #1a73e8); font-size: 13px; }
+.schedule-run-trace > a { display: block; color: var(--accent); font-size: 13px; }
 .schedule-run-trace h1 { font-size: 22px; margin-top: 20px; }
 .schedule-run-trace h2 { font-size: 13px; color: var(--text-secondary); }
 .schedule-run-trace pre { white-space: pre-wrap; overflow-wrap: anywhere; }

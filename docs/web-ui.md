@@ -30,6 +30,27 @@ Main results show a message snippet, agent, role and relative date, newest first
 Session results retain title matches first. Use Up/Down and Enter, or click a result, to open the
 chat. Escape or clicking outside closes search.
 
+## Theming
+
+The gateway serves `$YOPLAI_HOME/theme.css` at `/api/theme.css`. The web UI
+loads it after the inline theme defaults in `apps/web/index.html`.
+
+Set `--accent` on `:root` to use the same accent in both modes. Add a
+`[data-theme="light"]` rule after it for a different light-mode accent:
+
+```css
+:root {
+  --accent: #7c3aed;
+}
+
+[data-theme="light"] {
+  --accent: #6d28d9;
+}
+```
+
+The light-mode default takes precedence over an `html` selector because
+`[data-theme="light"]` has higher specificity.
+
 ## Chat
 
 Core chat supports:

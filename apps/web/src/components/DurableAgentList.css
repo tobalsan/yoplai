@@ -1,6 +1,6 @@
 .durable-agent-list {
   min-height: 0;
-  --live: var(--accent, #3b82f6);
+  --live: var(--accent);
   --e1: var(--live);
   --e2: oklch(from var(--live) calc(l + .1) c calc(h + 155));
   --e3: oklch(from var(--live) calc(l + .04) c calc(h - 60));
@@ -452,7 +452,7 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 }
 
 :where(.durable-agent-list, .durable-agent-drag-card) {
-  --dnd-accent: var(--accent, #3b82f6);
+  --dnd-accent: var(--accent);
   --dnd-lift-bg: var(--bg-surface);
   --dnd-lift-shadow: 0 0 0 1px rgba(17, 24, 39, .06), 0 2px 4px rgba(17, 24, 39, .06), 0 14px 32px -8px rgba(17, 24, 39, .22);
   --ease-shift: cubic-bezier(.2, .8, .2, 1);
@@ -590,7 +590,7 @@ html.durable-agent-grabbing * {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--live, var(--accent, #3b82f6));
+  background: var(--live, var(--accent));
 }
 
 .durable-agent-list .durable-agent-row > .session-actions {

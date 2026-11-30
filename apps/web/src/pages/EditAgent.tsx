@@ -955,7 +955,7 @@ export function EditAgent() {
         }
 
         .edit-agent-tabs button[aria-selected="true"] {
-          border-bottom-color: var(--accent, #3b82f6);
+          border-bottom-color: var(--accent);
           color: var(--text-primary);
         }
 
@@ -1122,8 +1122,8 @@ export function EditAgent() {
         }
 
         .edit-agent-team-pill.selected {
-          background: color-mix(in oklab, var(--accent, #3b82f6) 14%, transparent);
-          border-color: color-mix(in oklab, var(--accent, #3b82f6) 45%, transparent);
+          background: color-mix(in oklab, var(--accent) 14%, transparent);
+          border-color: color-mix(in oklab, var(--accent) 45%, transparent);
           color: var(--text-primary);
         }
 
@@ -1171,7 +1171,7 @@ export function EditAgent() {
           padding: 4px 14px;
           border-radius: 999px;
           border: none;
-          background: var(--accent, #3b82f6);
+          background: var(--accent);
           color: #fff;
           font-size: 13px;
           font-weight: 500;

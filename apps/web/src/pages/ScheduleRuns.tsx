@@ -102,7 +102,7 @@ function RunHistory(props: { agentId: string; jobId: string; gateway?: string })
 
 const STYLES = `
 .schedule-runs { max-width: 860px; width: 100%; margin: 0 auto; padding: 32px 24px; box-sizing: border-box; color: var(--text-primary); }
-.schedule-runs > a { color: var(--accent, #1a73e8); font-size: 13px; }
+.schedule-runs > a { color: var(--accent); font-size: 13px; }
 .schedule-runs h1 { margin: 20px 0 6px; font-size: 22px; }
 .schedule-runs-job { margin: 0 0 18px; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .schedule-runs-refresh { padding: 7px 12px; border: 1px solid var(--border-default); border-radius: 7px; background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
@@ -110,10 +110,10 @@ const STYLES = `
 .schedule-run-list { display: grid; gap: 12px; margin: 18px 0 0; padding: 0; list-style: none; }
 .schedule-run { padding: 16px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); font-size: 13px; }
 .schedule-run-link { display: block; color: inherit; text-decoration: none; }
-.schedule-run:has(.schedule-run-link:hover), .schedule-run:has(.schedule-run-link:focus-visible) { border-color: var(--accent, #1a73e8); }
+.schedule-run:has(.schedule-run-link:hover), .schedule-run:has(.schedule-run-link:focus-visible) { border-color: var(--accent); }
 .schedule-run header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .schedule-run-status { border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; color: var(--text-secondary); background: color-mix(in srgb, var(--text-secondary) 12%, transparent); }
-.schedule-run[data-status="running"] .schedule-run-status { color: var(--accent, #1a73e8); background: color-mix(in srgb, var(--accent, #1a73e8) 12%, transparent); }
+.schedule-run[data-status="running"] .schedule-run-status { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .schedule-run[data-status="error"] { border-color: var(--tone-error, #dc2626); }
 .schedule-run[data-status="error"] .schedule-run-status { color: var(--tone-error, #dc2626); background: color-mix(in srgb, var(--tone-error, #dc2626) 12%, transparent); }
 .schedule-run[data-status="interrupted"] { border-color: var(--tone-warning, #b7791f); }

@@ -157,10 +157,10 @@ export function DashboardAccessDialog(props: {
         .share-general { padding-top: 4px; flex-wrap: wrap; }
         .share-select { padding: 7px 8px; font: inherit; font-size: 13px; color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 6px; }
         .share-select:hover:not(:disabled) { background: var(--bg-raised); }
-        .share-select:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 1px; }
+        .share-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         .share-remove { flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
         .share-remove:hover:not(:disabled) { background: var(--bg-raised); color: var(--text-primary); }
-        .share-remove:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 1px; }
+        .share-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         .share-note { display: flex; gap: 8px; margin: 20px 0 0; font-size: 12px; color: var(--text-secondary); }
         .share-note i { margin-top: 2px; }
       `}</style>

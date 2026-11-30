@@ -142,7 +142,7 @@ export function Dashboards() {
         .dashboards-page h2 { margin: 0 0 16px; font-size: 19px; }
         .dashboards-group + .dashboards-group { margin-top: 24px; }
         .dashboards-page h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-        .dashboards-group__avatar { display: inline-grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; overflow: hidden; border-radius: 999px; background: var(--accent-bg, rgba(59, 130, 246, 0.14)); color: var(--accent, #3b82f6); font-size: 11px; font-weight: 700; }
+        .dashboards-group__avatar { display: inline-grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; overflow: hidden; border-radius: 999px; background: var(--accent-bg, rgba(59, 130, 246, 0.14)); color: var(--accent); font-size: 11px; font-weight: 700; }
         .dashboards-group__avatar img { width: 100%; height: 100%; object-fit: cover; }
         .dashboards-page ul { list-style: none; padding: 0; margin: 0; }
         .dashboards-page .dashboards-list { padding: 0 16px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); }

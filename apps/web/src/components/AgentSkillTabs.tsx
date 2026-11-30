@@ -34,8 +34,8 @@ export function AgentSkillTabs(props: { rows: SkillRow[]; selected: string | und
       .skills-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; box-shadow: inset 0 -1px 0 var(--border-subtle); }
       .skills-tab { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: color 120ms, border-color 120ms; }
       .skills-tab:hover { color: var(--text-primary); }
-      .skills-tab:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; }
-      .skills-tab[aria-selected=true] { border-bottom-color: var(--accent, #3b82f6); color: var(--text-primary); }
+      .skills-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .skills-tab[aria-selected=true] { border-bottom-color: var(--accent); color: var(--text-primary); }
       .skills-tab-avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 999px; background: var(--bg-raised); color: var(--text-secondary); font-size: 12px; font-weight: 700; }
       .skills-tab-avatar img { width: 100%; height: 100%; object-fit: cover; }
       .skills-tab-count { color: var(--text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }

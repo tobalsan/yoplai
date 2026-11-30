@@ -1387,7 +1387,7 @@ export function Teams() {
           width: 16px;
           height: 16px;
           margin: 0;
-          accent-color: var(--accent, #3b82f6);
+          accent-color: var(--accent);
           cursor: inherit;
         }
 
@@ -1408,7 +1408,7 @@ export function Teams() {
         }
 
         .team-detail__remove:focus-visible {
-          outline: 2px solid var(--accent, #3b82f6);
+          outline: 2px solid var(--accent);
           outline-offset: 1px;
         }
 
