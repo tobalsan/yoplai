@@ -3616,6 +3616,44 @@ describe("ChatView abort handling", () => {
     expect(appRequests()).toEqual([endpoint, endpoint]);
   });
 
+  it("shows closed threads and background runs as quiet rows under day labels", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Pear agent", durable: true });
+    const day = (offset: number, hour: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + offset);
+      date.setHours(hour, 0, 0, 0);
+      return date.getTime();
+    };
+    const tail: FeedWindow = {
+      items: [
+        { id: "m_1", role: "user", sender: "Avery", text: "Count the pears", timestamp: day(-1, 9) },
+        { id: "m_2", role: "assistant", text: "Four pears", timestamp: day(-1, 9) + 1000, toolCallCount: 0 },
+        { id: "m_3", role: "event", kind: "thread-closed", title: "Pear audit", threadId: "t1", text: "Two crates were bruised", timestamp: day(0, 8) },
+        { id: "m_4", role: "event", kind: "background", name: "Morning count", surface: "job", status: "done", run: "job:count/1", text: "Sent 12 pears", timestamp: day(0, 9) },
+        { id: "m_5", role: "event", kind: "background", name: "Night count", surface: "job", status: "unanswered", run: "job:count/2", text: "", timestamp: day(0, 10) },
+      ],
+      hasBefore: false, hasAfter: false, live: null,
+    };
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/reopen")) return Response.json({ id: "t1", title: "Pear audit", closed: false });
+      return Response.json(String(url).includes("/feed?") ? tail : {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByText(container, "Pear audit")).not.toBeNull());
+    expect([...container.querySelectorAll(".feed-day")].map((row) => row.textContent)).toEqual(["Yesterday", "Today"]);
+    const [closed, done, failed] = [...container.querySelectorAll<HTMLElement>(".feed-event")];
+    expect(closed.querySelector(".feed-event-text")?.textContent).toBe("Thread Pear audit closed: Two crates were bruised");
+    expect(done.querySelector(".feed-event-text")?.textContent).toBe("Morning count: Sent 12 pears");
+    expect(done.querySelector("a")?.getAttribute("href")).toBe("/chat/agent-1?run=job%3Acount%2F1");
+    expect(failed.classList.contains("warn")).toBe(true);
+    expect(failed.querySelector(".feed-event-text")?.textContent).toBe("Night count failed");
+    expect(container.querySelectorAll(".message.user")).toHaveLength(1);
+    const reopen = queryByText(closed, "Reopen") as HTMLButtonElement;
+    fireEvent.click(reopen);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/threads/t1/reopen"))).toBe(true));
+  });
+
   it("opens Durable Main on feed rows and excludes the legacy compaction summary", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Pear agent", durable: true });
     fetchFullHistoryMock.mockResolvedValue({
@@ -3637,8 +3675,10 @@ describe("ChatView abort handling", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/agents/agent-1/feed?limit=50", expect.anything());
     expect(fetchFullHistoryMock).not.toHaveBeenCalled();
     expect(queryByText(container, "Private notes")).toBeNull();
-    const seam = queryByText(container, "Context compacted")!;
-    expect(seam.getAttribute("aria-description")).toBe("Threshold · 2 older requests carried");
+    const seam = container.querySelector<HTMLElement>(".feed-refresh")!;
+    expect(seam.textContent).toContain("Memory refreshed");
+    expect(container.querySelector(`#${seam.getAttribute("aria-describedby")}`)?.textContent).toContain("2 older requests indexed");
+    expect(queryByText(container, "Context compacted")).toBeNull();
     expect(seam.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
@@ -4070,8 +4110,8 @@ describe("ChatView abort handling", () => {
       });
       await waitFor(() => expect(messages.scrollTop).toBe(220));
       expect(queryByText(container, "Orchard request 1")).not.toBeNull();
-      const row = queryByText(container, "Context compacted")!;
-      expect(row.getAttribute("title")).toBe("Overflow · 1 older request carried");
+      const row = container.querySelector<HTMLElement>(".feed-refresh")!;
+      expect(row.textContent).toContain("1 older request indexed");
       expect(row.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     } finally {
       measure.mockRestore();

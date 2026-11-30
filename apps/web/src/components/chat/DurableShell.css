@@ -798,22 +798,23 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 12px;
-  margin-block-end: 6px;
-}
-
-.feed-plan-header strong {
-  color: var(--text-primary);
+  margin-block-end: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .feed-plan-note {
-  color: var(--text-secondary);
+  margin-block-start: 2px;
+  color: var(--text-muted);
   font-size: 12px;
+  font-weight: 400;
 }
 
 .feed-plan-box[data-status="attention"] {
-  color: var(--tone-warning, #b7791f);
-  border-radius: 50%;
-  font-size: 10px;
+  border-color: var(--tone-warning, #b7791f);
+  background: var(--tone-warning, #b7791f);
 }
 
 @media (hover: none) {

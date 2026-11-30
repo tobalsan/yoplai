@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show } from "solid-js";
+import { A } from "@solidjs/router";
 import type { FeedDetail, FeedItem, FeedLive, FeedToolCall, TurnPlan } from "@yoplai/shared/types";
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { fetchFeedDetail } from "../../api/feed";
@@ -187,11 +188,99 @@ function FeedActivity(props: TranscriptProps & {
   </>;
 }
 
-const reasons = { threshold: "Threshold", overflow: "Overflow", manual: "Manual" };
+const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const dayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" });
+const yearDayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
 
-function seamDescription(item: Extract<FeedItem, { role: "seam" }>) {
-  const count = item.carried.indexed;
-  return `${reasons[item.reason]} · ${count === 0 ? "No older requests" : `${count} older request${count === 1 ? "" : "s"}`} carried`;
+/** Rows show the time only; the day lives in the separator above them. */
+function FeedTime(props: { timestamp: number }) {
+  return <time datetime={new Date(props.timestamp).toISOString()} title={formatTimestamp(props.timestamp)}>
+    {timeFormatter.format(props.timestamp)}
+  </time>;
+}
+
+function startOfDay(timestamp: number) {
+  const date = new Date(timestamp);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+export function formatFeedDay(timestamp: number, now = Date.now()) {
+  const day = startOfDay(timestamp);
+  const today = startOfDay(now);
+  if (day === today) return "Today";
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === yesterday.getTime()) return "Yesterday";
+  const sameYear = new Date(day).getFullYear() === new Date(today).getFullYear();
+  return (sameYear ? dayFormatter : yearDayFormatter).format(day);
+}
+
+function MemoryRefreshed(props: { seam: Extract<FeedItem, { role: "seam" }> }) {
+  const [below, setBelow] = createSignal(false);
+  const place = (event: Event) => {
+    const row = event.currentTarget as HTMLElement;
+    const scroller = row.closest(".messages") ?? document.documentElement;
+    setBelow(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top < 200);
+  };
+  const indexed = () => props.seam.carried.indexed;
+  const time = () => timeFormatter.format(props.seam.timestamp);
+  return <div class="feed-refresh" tabIndex={0} onPointerEnter={place} onFocus={place}
+    aria-label={`Memory refreshed at ${time()}`} aria-describedby={`${props.seam.id}-tip`}>
+    <span class="feed-refresh-label"><i class="fa-solid fa-rotate" aria-hidden="true" />Memory refreshed · {time()}</span>
+    <div class="feed-refresh-tip" id={`${props.seam.id}-tip`} role="tooltip" classList={{ below: below() }}>
+      <b>Working memory tidied up</b>
+      Carried over:
+      <ul role="list">
+        <li><i class="fa-solid fa-check" aria-hidden="true" />Notes: open loops, decisions and the plan</li>
+        <li><i class="fa-solid fa-check" aria-hidden="true" />Recent messages, word for word</li>
+        <Show when={indexed() > 0}>
+          <li><i class="fa-solid fa-check" aria-hidden="true" />{indexed()} older request{indexed() === 1 ? "" : "s"} indexed to look up</li>
+        </Show>
+      </ul>
+      Nothing was deleted. Everything above is still here and can be looked up.
+    </div>
+  </div>;
+}
+
+type FeedEvent = Extract<FeedItem, { role: "event" }>;
+
+const surfaceNames = { slack: "Slack", mattermost: "Mattermost" } as const;
+
+function threadIcon(item: Extract<FeedEvent, { kind: "thread-closed" }>) {
+  return item.surface === "slack" ? "fa-brands fa-slack" : "fa-regular fa-comments";
+}
+
+function FeedEventRow(props: { agentId: string; item: FeedEvent; onReopenThread?: (id: string) => void; busy?: boolean }) {
+  const thread = () => props.item.kind === "thread-closed" ? props.item : undefined;
+  const run = () => props.item.kind === "background" ? props.item : undefined;
+  const outcome = () => props.item.text.trim();
+  return <div class="feed-event" data-kind={props.item.kind}
+    classList={{ warn: run()?.status === "unanswered" }}>
+    <Show when={thread()}>{(item) => <>
+      <i class={threadIcon(item())} aria-hidden="true" />
+      <span class="feed-event-text">
+        {item().group ? "Group DM thread " : item().surface && item().surface !== "web" ? `${surfaceNames[item().surface as keyof typeof surfaceNames]} thread ` : "Thread "}
+        <b>{item().title}</b> closed{outcome() ? ": " + outcome() : ""}
+      </span>
+      <FeedTime timestamp={item().timestamp} />
+      <Show when={item().threadId && props.onReopenThread}>
+        <button type="button" class="feed-event-link" disabled={props.busy}
+          onClick={() => props.onReopenThread?.(item().threadId!)}>Reopen</button>
+      </Show>
+    </>}</Show>
+    <Show when={run()}>{(item) => <>
+      <i class={item().surface === "webhook" ? "fa-solid fa-bolt" : "fa-regular fa-clock"}
+        role="img" aria-label={item().surface === "webhook" ? "Webhook" : "Scheduled job"} />
+      <span class="feed-event-text">
+        <b>{item().name}</b>
+        {item().status === "done" ? (outcome() ? ": " + outcome() : " finished")
+          : (item().status === "aborted" ? " stopped" : " failed") + (outcome() ? ": " + outcome() : "")}
+      </span>
+      <FeedTime timestamp={item().timestamp} />
+      <A class="feed-event-link" href={`/chat/${encodeURIComponent(props.agentId)}?run=${encodeURIComponent(item().run)}`}>Open run</A>
+    </>}</Show>
+  </div>;
 }
 
 const stepLabels = { pending: "Pending", in_progress: "In progress", completed: "Completed", attention: "Needs attention" };
@@ -199,15 +288,16 @@ const stepLabels = { pending: "Pending", in_progress: "In progress", completed: 
 function TurnChecklist(props: { plan: TurnPlan }) {
   return <div class="feed-plan">
     <div class="feed-plan-header">
-      <strong>Plan for this task</strong>
+      <span>Plan for this task</span>
       <span>{props.plan.steps.filter((step) => step.status === "completed").length} of {props.plan.steps.length} done</span>
     </div>
     <Show when={props.plan.explanation}>
       {(caption) => <div class="feed-plan-caption" title={caption()}>{caption()}</div>}
     </Show>
     <ul role="list" aria-label="Turn plan">
-      <Index each={props.plan.steps}>{(step) => <li>
+      <Index each={props.plan.steps}>{(step) => <li data-status={step().status}>
         <span class="feed-plan-box" role="img" aria-label={stepLabels[step().status]} data-status={step().status}>
+          <Show when={step().status === "completed"}><i class="fa-solid fa-check" aria-hidden="true" /></Show>
           <Show when={step().status === "attention"}><i class="fa-solid fa-exclamation" aria-hidden="true" /></Show>
         </span>
         <div>
@@ -226,6 +316,7 @@ export function FeedTranscript(props: TranscriptProps & {
   flashing?: string;
   showUserActions?: boolean;
   onStartThread?: (messageId: string) => void;
+  onReopenThread?: (threadId: string) => void;
   threadActionBusy?: boolean;
 }) {
   const live = createMemo(() => props.feed.detached() ? null : props.feed.live());
@@ -243,7 +334,16 @@ export function FeedTranscript(props: TranscriptProps & {
     }
     // The answer occupies the same slot before and after it gets a server ID.
     if (running() && !rows.has(turn)) rows.set(turn, undefined);
-    return { rows, running: running() ? turn : undefined };
+    // A day label sits above the first row of each local day.
+    const days = new Map<string, string>();
+    let previous: number | undefined;
+    for (const [key, item] of rows) {
+      if (!item) continue;
+      const day = startOfDay(item.timestamp);
+      if (day !== previous) days.set(key, formatFeedDay(item.timestamp));
+      previous = day;
+    }
+    return { rows, days, running: running() ? turn : undefined };
   });
   const visible = new Map<Element, (visible: boolean) => void>();
   const observer = typeof IntersectionObserver === "function"
@@ -324,6 +424,10 @@ export function FeedTranscript(props: TranscriptProps & {
         const current = item();
         return current?.role === "failure" ? current : undefined;
       };
+      const event = () => {
+        const current = item();
+        return current?.role === "event" ? current : undefined;
+      };
       const text = () => {
         const stored = assistant()?.text;
         const partial = activity()?.text;
@@ -331,12 +435,13 @@ export function FeedTranscript(props: TranscriptProps & {
       };
       const timestamp = Date.now();
       return <div ref={observe} class="feed-row" data-feed-message={item()?.id} classList={{ "feed-flash": !!item() && props.flashing === item()?.id }}>
+        <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <Show when={user()}>
           {(message) => <>
             <div class="message user no-anim">
               <div class="content">{message().text}</div>
               <div class="message-time">
-                {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · {formatTimestamp(message().timestamp)}
+                {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
               </div>
             </div>
             <Show when={props.showUserActions}>
@@ -360,7 +465,7 @@ export function FeedTranscript(props: TranscriptProps & {
               <Show when={plan()}>{(current) => <TurnChecklist plan={current()} />}</Show>
               <Show when={timedAssistant()}>
                 {(message) => <div class="message-time">
-                    {formatTimestamp(message().timestamp)}
+                    <FeedTime timestamp={message().timestamp} />
                     <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
                     <Show when={message().text}>
                       <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
@@ -371,9 +476,10 @@ export function FeedTranscript(props: TranscriptProps & {
             </div>
           </Show>
         </Show>
-        <Show when={seam()}>
-          {(marker) => <div class="feed-seam" tabIndex={0} title={seamDescription(marker())}
-            aria-description={seamDescription(marker())}>{marker().text}</div>}
+        <Show when={seam()}>{(marker) => <MemoryRefreshed seam={marker()} />}</Show>
+        <Show when={event()}>
+          {(current) => <FeedEventRow agentId={props.agentId} item={current()}
+            onReopenThread={props.onReopenThread} busy={props.threadActionBusy} />}
         </Show>
         <Show when={failure()}>
           {(notice) => <div class="message assistant system-message no-anim" role="status"
@@ -385,7 +491,7 @@ export function FeedTranscript(props: TranscriptProps & {
       <For each={props.feed.pendingSends()}>{(send) =>
         <div class="message user no-anim">
           <div class="content">{send.text}</div>
-          <div class="message-time">{formatTimestamp(send.timestamp)}</div>
+          <div class="message-time"><FeedTime timestamp={send.timestamp} /></div>
         </div>
       }</For>
       <Show when={showWorking()}><WorkingIndicator /></Show>

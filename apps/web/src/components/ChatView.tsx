@@ -1641,6 +1641,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
               feed={chat.feed} details={chat.details} appViews={appViews} flashing={flashing()} onUserMessage={handleViewMessage}
               sending={isStreaming()}
               showUserActions={shell()} onStartThread={shell() && !threadId() && !impersonationStatus()?.active ? threads.start : undefined}
+              onReopenThread={shell() && !threadId() && !impersonationStatus()?.active ? (id) => void threads.open(id) : undefined}
               threadActionBusy={threads.busy()} />}
           </Show>
           <Show when={agent()?.gateway}>
