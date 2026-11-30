@@ -1,9 +1,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getCurrentTools } from "@earendil-works/pi-ai-durable";
+import { createSession } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { ChannelMessageInput, Extension, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
+import { ThreadMap } from "../durable/state.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -444,7 +449,31 @@ it("keeps a paired speaker's credentials, files, and Main history out of a share
     const agentFeed = "/api/agents/pilot/feed";
     expect(await (await gateway.request("alice", "/api/agents/pilot/threads")).json()).toEqual([]);
     expect(await (await gateway.request("alice", agentFeed + "/search?q=group%20report")).json()).toEqual({ hits: [] });
-    for (const target of ["group:slack:T-garden:G-orchard", root]) {
+
+    const privateThread = await post(gateway, "alice", "/api/agents/pilot/threads", { title: "Private thread" }) as { id: string };
+    gateway.script("Private thread answer.");
+    expect((await gateway.send("alice", "Check my private thread.", {
+      clientSendId: "private-thread-control", sessionId: `thread:${privateThread.id}`,
+    })).status).toBe(202);
+    const privateFeed = await gateway.request("alice", agentFeed + "?thread=" + privateThread.id);
+    expect(privateFeed.status).toBe(200);
+    expect((await privateFeed.json() as FeedWindow).items).toContainEqual(
+      expect.objectContaining({ role: "assistant", text: "Private thread answer." }),
+    );
+
+    const parentKey = "group:slack:T-garden:G-orchard";
+    const session = createSession(await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot")));
+    let sharedThreadId: string;
+    try {
+      // Resolve the opaque ID from the fixture. Access is checked through the authenticated feed.
+      const map = await session.snapshot(ThreadMap, BACKGROUND_CONTEXT);
+      const entry = Object.entries(map?.threads ?? {}).find(([, thread]) => thread.parent?.key === parentKey);
+      if (!entry) throw new Error("Fixture group thread was not created");
+      [sharedThreadId] = entry;
+    } finally {
+      await session.close(BACKGROUND_CONTEXT);
+    }
+    for (const target of [parentKey, sharedThreadId]) {
       expect((await gateway.request("alice", agentFeed + "?thread=" + encodeURIComponent(target))).status).toBe(404);
       expect((await gateway.request("alice", "/api/rooms/" + encodeURIComponent(target) + "/feed")).status).toBe(404);
     }
