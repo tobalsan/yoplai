@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getByRole, queryByText } from "@testing-library/dom";
 import { render } from "solid-js/web";
-import { Route, Router, useParams } from "@solidjs/router";
+import { Route, Router, useParams, useSearchParams } from "@solidjs/router";
 import type { Agent } from "../api/types";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
 import { MainAgentHome } from "./MainAgentHome";
@@ -17,6 +17,9 @@ let hangPreference: boolean;
 let sessions: Array<{ agentId: string; lastActivity: number }>;
 let hangSave: boolean;
 let resolveHeldSave: ((response: Response) => void) | undefined;
+let durableEnabled: boolean;
+let lastFocus: { agentId: string | null; thread: string | null };
+let durableUser = 0;
 const requests: Array<{ path: string; method: string; body?: unknown }> = [];
 
 beforeEach(() => {
@@ -29,6 +32,8 @@ beforeEach(() => {
   sessions = [];
   hangSave = false;
   resolveHeldSave = undefined;
+  durableEnabled = false;
+  lastFocus = { agentId: null, thread: null };
   setCapabilitiesForTests({ multiUser: false });
   history.replaceState({}, "", "/");
   container = document.createElement("div");
@@ -58,6 +63,8 @@ beforeEach(() => {
       }
       return Response.json(preference);
     }
+    if (path === "/api/me/durable-mode") return Response.json({ enabled: durableEnabled });
+    if (path === "/api/me/agent-focus") return Response.json(lastFocus);
     if (path === "/api/agents") return Response.json(agents);
     if (path === "/api/agents/sessions") return Response.json({ items: sessions });
     return Response.json(null);
@@ -76,7 +83,10 @@ function renderHome() {
   dispose = render(() => (
     <Router>
       <Route path="/" component={MainAgentHome} />
-      <Route path="/chat/:agentId" component={() => <h1>Chat with {useParams().agentId}</h1>} />
+      <Route path="/chat/:agentId" component={() => {
+        const [search] = useSearchParams();
+        return <h1>Chat with {useParams().agentId}{search.thread ? ` in ${search.thread}` : ""}</h1>;
+      }} />
     </Router>
   ), container);
 }
@@ -288,5 +298,68 @@ describe("main agent home", () => {
     button("Make First my main agent").click();
     await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Chat with alpha"));
     expect(preference.mainAgentId).toBe("alpha");
+  });
+});
+
+describe("durable home", () => {
+  let frames: string[];
+  let observer: MutationObserver;
+
+  beforeEach(() => {
+    // Durable mode is cached per account, so each test uses a fresh one.
+    durableUser += 1;
+    setCapabilitiesForTests({ multiUser: true, user: { id: `durable-${durableUser}`, name: "Ada", role: "user" } });
+    durableEnabled = true;
+    agents = [{ id: "sage", name: "Sage" }, { id: "scout", name: "Scout" }];
+    frames = [];
+    observer = new MutationObserver(() => frames.push(container.textContent ?? ""));
+    observer.observe(container, { childList: true, subtree: true, characterData: true });
+  });
+
+  afterEach(() => observer.disconnect());
+
+  function expectNoIntermediatePage() {
+    expect(frames.filter((text) => text.includes("Agents") || text.includes("Opening your home"))).toEqual([]);
+  }
+
+  it("opens the last focused chat and tab without showing the catalog", async () => {
+    lastFocus = { agentId: "scout", thread: "orchard" };
+    preference = { mainAgentId: "sage", accessible: true, pickerDismissedAt: null };
+    renderHome();
+    await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Chat with scout in orchard"));
+    expect(location.pathname + location.search).toBe("/chat/scout?thread=orchard");
+    expect(requests.some(({ path }) => path === "/api/me/main-agent")).toBe(false);
+    expectNoIntermediatePage();
+  });
+
+  it("opens a linked agent's Main when it was focused last", async () => {
+    lastFocus = { agentId: "iris@studio", thread: null };
+    renderHome();
+    await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Chat with iris%40studio"));
+    expect(location.search).toBe("");
+    expectNoIntermediatePage();
+  });
+
+  it("falls back to the main agent without showing the catalog", async () => {
+    preference = { mainAgentId: "sage", accessible: true, pickerDismissedAt: null };
+    renderHome();
+    await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Chat with sage"));
+    expectNoIntermediatePage();
+  });
+
+  it("falls back to the main agent when the last focus lookup fails", async () => {
+    preference = { mainAgentId: "sage", accessible: true, pickerDismissedAt: null };
+    const respond = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input) === "/api/me/agent-focus"
+      ? Response.json({ error: "Unavailable" }, { status: 503 })
+      : respond(input, init));
+    renderHome();
+    await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Chat with sage"));
+  });
+
+  it("offers the picker when there is no last focus or main agent", async () => {
+    renderHome();
+    await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Pick your main agent"));
+    expect(container.querySelector("h1")?.textContent).toBe("Agents");
   });
 });

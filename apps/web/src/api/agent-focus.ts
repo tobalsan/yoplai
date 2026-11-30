@@ -35,3 +35,11 @@ export function saveAgentFocus(agentId: string, thread: string | null): void {
   writes.set(key, saved);
   void saved.then(() => { if (writes.get(key) === saved) writes.delete(key); });
 }
+
+export async function fetchLastAgentFocus(): Promise<{ agentId: string; thread: string | null } | null> {
+  const response = await apiFetch(focusUrl, { signal: AbortSignal.timeout(5_000) });
+  if (!response.ok) throw new Error("Unable to load last agent focus");
+  const { agentId, thread } = await response.json();
+  if (typeof agentId !== "string" || !agentId) return null;
+  return { agentId, thread: typeof thread === "string" && thread ? thread : null };
+}
