@@ -60,6 +60,15 @@ when any agent has new messages. Open Main or a thread to mark that agent read.
 With reduced motion, the orb is still and the row updates immediately. The chat
 sound toggle also controls the continuous-session finish chime.
 
+Use **+** or **Threads → New thread** to open a draft at the right of the tab
+bar. Sending the first message creates the thread. Closing the draft leaves
+the closed-threads list unchanged. Switching agents or reloading discards the
+draft.
+
+Reopened threads appear at the right. Drag a thread tab or press
+**Ctrl+Shift+Left/Right** on a focused tab to move it. Main stays pinned first.
+The agent's gateway saves the order for web and desktop, including linked agents.
+
 Main opens at the latest messages. Scroll up to read earlier pages. A Cmd+K
 message result opens its surrounding messages and briefly highlights the match.
 Share or bookmark the same position with `/chat/<agent>#m=<id>`. A missing

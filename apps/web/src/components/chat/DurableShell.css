@@ -37,6 +37,22 @@
   color: var(--text-primary);
   border-bottom-color: var(--accent, #3b82f6);
 }
+.durable-thread-drop-before::before,
+.durable-thread-drop-after::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.durable-thread-drop-before::before {
+  left: 0;
+}
+.durable-thread-drop-after::after {
+  right: 0;
+}
 .durable-thread-tab,
 .durable-thread-action {
   display: inline-flex;

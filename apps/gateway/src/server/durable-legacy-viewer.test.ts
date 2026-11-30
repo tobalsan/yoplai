@@ -201,7 +201,7 @@ it.each([false, true])("continues an archived chat in an owner-only thread with 
     const thread = await continued.json();
     expect(thread).toEqual({
       id: expect.any(String), title: "Tile samples", preview: "", createdAt: expect.any(Number),
-      lastActivityAt: thread.createdAt, closed: false, generation: 1,
+      lastActivityAt: thread.createdAt, order: thread.createdAt, closed: false, generation: 1,
     });
     expect(await (await gateway.request(user, agent + "/threads")).json()).toEqual([thread]);
     expect(gateway.requests).toHaveLength(firstThreadRequest);

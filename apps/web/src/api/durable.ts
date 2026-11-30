@@ -6,6 +6,7 @@ export type DurableThread = {
   title: string;
   preview: string;
   createdAt: number;
+  order: number;
   lastActivityAt: number;
   closed: boolean;
   generation: number;
@@ -31,6 +32,15 @@ export const closeThread = (agentId: string, { id, generation }: DurableThread) 
   request<DurableThread>(agentId, `/threads/${encodeURIComponent(id)}/close`, { generation });
 export const reopenThread = (agentId: string, id: string) =>
   request<DurableThread>(agentId, `/threads/${encodeURIComponent(id)}/reopen`, {});
+export async function saveThreadOrder(agentId: string, ids: string[]) {
+  const response = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(agentId)}/threads/order`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error("Could not save thread order.");
+}
 export async function deleteThread(agentId: string, id: string) {
   const response = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(agentId)}/threads/${encodeURIComponent(id)}`, {
     method: "DELETE",

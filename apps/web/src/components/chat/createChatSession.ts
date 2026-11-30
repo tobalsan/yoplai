@@ -107,6 +107,7 @@ type ChatSessionInput = {
   onRemoteReset: () => Promise<void>;
   preservePrependScroll: (prepend: () => void) => void;
   durableMainEnabled: Accessor<boolean>;
+  draftActive?: Accessor<boolean>;
   durableLive?: Accessor<{ runId?: string } | null | undefined>;
   durableThreadId?: Accessor<string | undefined>;
   onDurableEvent?: (type: "active_turn" | "history_updated", sessionId?: string) => void;
@@ -234,7 +235,7 @@ export function createChatSession(input: ChatSessionInput) {
     if (sessionId) onCleanup(registerViewedChat(input.agentId(), sessionId));
   });
   const sessionScope = (sessionId = explicitSessionId()) =>
-    `${input.agentId()}:${sessionKey()}:${sessionId ?? ""}`;
+    `${input.agentId()}:${sessionKey()}:${input.draftActive?.() ? "draft" : sessionId ?? ""}`;
   const currentSession = () => sessionScope();
   const ownsDisplayedDirectStream = () =>
     cleanup !== null && directStreamSession === currentSession();
@@ -836,7 +837,7 @@ export function createChatSession(input: ChatSessionInput) {
   // Do not track isStreaming here: reloading on stream end can wipe optimistic
   // user/error messages for failed runs before history is persisted.
   createEffect(
-    on([agent, viewMode, explicitSessionId, durableSession], ([currentAgent, mode, , durable], previous) => {
+    on([agent, viewMode, explicitSessionId, durableSession, () => input.draftActive?.()], ([currentAgent, mode, , durable, draft], previous) => {
       if (!currentAgent) return;
       const nextSession = currentSession();
       const followsReset = pendingResetSession === nextSession;
@@ -852,10 +853,10 @@ export function createChatSession(input: ChatSessionInput) {
       }
       if (followsReset) pendingResetSession = null;
       displayedSession = nextSession;
-      if (durable) {
+      if (durable || draft) {
         appSessionLookup?.abort();
         appSessionLookup = undefined;
-        setResolvedSessionId(durable);
+        setResolvedSessionId(draft ? undefined : durable);
         setAppSessionFailed(false);
         setLoading(false);
       } else {
@@ -896,10 +897,12 @@ export function createChatSession(input: ChatSessionInput) {
     const isOpenAgent = () => input.agentId() === agentId;
 
     subscriptionCleanup?.();
+    subscriptionCleanup = null;
     approvalAnswerers.clear();
     // The new subscription gets each approval that still waits.
     setDeviceApprovals([]);
     setDeviceConnectionLost(false);
+    if (input.draftActive?.()) return;
     subscriptionCleanup = subscribeToSession(
       agentId,
       key,
@@ -1082,6 +1085,8 @@ export function createChatSession(input: ChatSessionInput) {
     if (!agentId) return;
 
     statusCleanup?.();
+    statusCleanup = null;
+    if (input.draftActive?.()) return;
 
     // Initial streaming state is derived from the session-scoped history load
     // (res.isStreaming -> applyActiveTurn), so we must NOT use the agent-wide

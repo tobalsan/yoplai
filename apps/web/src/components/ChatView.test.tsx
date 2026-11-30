@@ -3243,6 +3243,102 @@ describe("ChatView abort handling", () => {
     visibility.mockRestore();
   });
 
+  it.each([
+    { agentId: "agent-1", gateway: undefined },
+    { agentId: "agent-1@studio", gateway: "studio" },
+  ])("isolates a draft and retries its first send with attachments for $agentId", async ({ agentId, gateway }) => {
+    await seedDurableMode(true);
+    fetchAgentMock.mockResolvedValue({ id: agentId, name: "Orchard", durable: true, gateway });
+    routeState.agentId = agentId;
+    navigateMock.mockImplementation((path: string) => {
+      routeState.thread = new URL(path, "http://localhost").searchParams.get("thread") ?? undefined;
+      setRouteVersion((version) => version + 1);
+    });
+    const socket = installFeedSocket();
+    const base = "/api/agents/" + encodeURIComponent(agentId);
+    const newThread = { id: "glaze", title: "Matte glaze", closed: false, generation: 1, createdAt: 1, order: 1, lastActivityAt: 1 };
+    const focus: unknown[] = [];
+    const calls: string[] = [];
+    const submitted: Record<string, unknown>[] = [];
+    const attachments = [{ path: "/media/inbound/tile.png", filename: "tile.png", mimeType: "image/png" }];
+    uploadFilesMock.mockResolvedValue(attachments);
+    let creates = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/relay/device-links") return Response.json([]);
+      if (url === "/api/me/agent-focus" && init?.method === "PUT") {
+        focus.push(JSON.parse(String(init.body)));
+        return Response.json({});
+      }
+      if (url === base + "/threads") {
+        if (init?.method !== "POST") return Response.json(creates === 2 ? [newThread] : []);
+        calls.push("create");
+        if (++creates === 1) return Response.json({ error: "Creation unavailable" }, { status: 503 });
+        return Response.json(newThread, { status: 201 });
+      }
+      if (url === base + "/messages" && init?.method === "POST") {
+        calls.push("send");
+        submitted.push(JSON.parse(String(init.body)));
+        return submitted.length === 1
+          ? Response.json({ error: "Send unavailable" }, { status: 503 })
+          : Response.json({ status: "accepted", submissionId: 2 }, { status: 202 });
+      }
+      return Response.json(feedWindow([feedMessage(1)]));
+    });
+    const { container } = renderView();
+    const composer = getByRole(container, "textbox") as HTMLTextAreaElement;
+    const tab = (name: string) => getByRole(container, "tab", { name });
+    const button = (name: string) => getByRole(container, "button", { name });
+    await waitFor(() => expect(tab("Main")).toBeTruthy());
+    await waitFor(() => expect(focus).toEqual([{ agentId, thread: null }]));
+    socket().frame({ type: "feed_snapshot", agentId, seq: 1, hasBefore: false, live: null, items: [feedMessage(1)] });
+    await waitFor(() => expect(queryByText(container, "Orchard request 1")).not.toBeNull());
+    fireEvent.input(composer, { target: { value: "Unsaved Main text" } });
+    pasteFiles(composer, [new File(["main"], "main.png", { type: "image/png" })]);
+    button("New thread").click();
+    expect(tab("Draft").getAttribute("aria-selected")).toBe("true");
+    expect(composer.value).toBe("");
+    expect(queryByRole(container, "button", { name: "Remove main.png" })).toBeNull();
+    expect(queryByText(container, "Orchard request 1")).toBeNull();
+    const mainSocket = socket();
+    await waitFor(() => expect(mainSocket.readyState).toBe(3));
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    fireEvent.input(composer, { target: { value: "/stop" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    fireEvent.input(composer, { target: { value: "/compact" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    expect(calls).toEqual([]);
+    expect(streamMessageMock).not.toHaveBeenCalled();
+
+    const message = "Check this glaze.";
+    fireEvent.input(composer, { target: { value: message } });
+    pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
+    button("Send message").click();
+    await waitFor(() => expect(queryByText(container, "Creation unavailable")).not.toBeNull());
+    expect(tab("Draft").getAttribute("aria-selected")).toBe("true");
+    expect(composer.value).toBe(message);
+    expect(button("Remove tile.png")).toBeTruthy();
+    expect(focus).toEqual([{ agentId, thread: null }]);
+
+    button("Send message").click();
+    await waitFor(() => expect(queryByText(container, "Send unavailable")).not.toBeNull());
+    expect(tab("Matte glaze").getAttribute("aria-selected")).toBe("true");
+    expect(queryByRole(container, "tab", { name: "Draft" })).toBeNull();
+    expect(composer.value).toBe(message);
+    expect(button("Remove tile.png")).toBeTruthy();
+    await waitFor(() => expect(focus).toEqual([{ agentId, thread: null }, { agentId, thread: "glaze" }]));
+    button("Send message").click();
+    await waitFor(() => expect(calls).toEqual(["create", "create", "send", "send"]));
+    expect(submitted).toEqual([
+      { sessionId: "thread:glaze", message, attachments, clientSendId: expect.any(String) },
+      { sessionId: "thread:glaze", message, attachments, clientSendId: submitted[0]?.clientSendId },
+    ]);
+    tab("Main").click();
+    expect(composer.value).toBe("Unsaved Main text");
+    expect(button("Remove main.png")).toBeTruthy();
+  });
+
   it("clears an offline notice only when the reopened thread can read its feed", async () => {
     const recovered = { id: "m_2", role: "assistant" as const, text: "The firing is complete.", timestamp: 2, toolCallCount: 0 };
     const read = vi.fn<() => Response | Promise<Response>>(() => Response.json(feedWindow([])));
@@ -3283,6 +3379,24 @@ describe("ChatView abort handling", () => {
     await vi.waitFor(() => expect(queryByText(container, recovered.text)).not.toBeNull());
     expect(queryByText(container, "gateway_offline")).toBeNull();
     expect(queryByText(container, "Could not load threads.")).toBeNull();
+  });
+
+  it("ignores an upload failure from a discarded draft", async () => {
+    const { container, composer } = await renderAttachmentThread();
+    const button = (name: string) => getByRole(container, "button", { name });
+    let failUpload!: (error: Error) => void;
+    uploadFilesMock.mockImplementationOnce(() => new Promise((_, reject) => { failUpload = reject; }));
+    button("New thread").click();
+    pasteFiles(composer, [new File(["tile"], "tile.png", { type: "image/png" })]);
+    button("Send message").click();
+    await waitFor(() => expect(queryByText(container, "Uploading...")).not.toBeNull());
+    button("Close draft").click();
+    button("New thread").click();
+    expect(button("Attach files").hasAttribute("disabled")).toBe(false);
+    failUpload(new Error("Upload unavailable"));
+    await tick();
+    expect(queryByText(container, "Upload unavailable")).toBeNull();
+    expect(queryByRole(container, "button", { name: "Remove tile.png" })).toBeNull();
   });
 
   it("keeps a timeout after a successful feed read and clears it on a thread switch", async () => {

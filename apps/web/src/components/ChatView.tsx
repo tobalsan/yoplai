@@ -295,13 +295,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   const viewMode = createMemo<HistoryViewMode>(() =>
     params.view === "full" && canUseFullView() ? "full" : "simple"
   );
-  const [input, setInput] = createSignal("");
-  const attachmentRuntime = createChatAttachmentRuntime();
-  const pendingFiles = attachmentRuntime.pendingFiles;
-  const uploadingFiles = attachmentRuntime.uploadingFiles;
-  const uploadError = attachmentRuntime.uploadError;
-  const setUploadingFiles = attachmentRuntime.setUploadingFiles;
-  const setUploadError = attachmentRuntime.setUploadError;
   const [durableSendNotice, setDurableSendNotice] = createSignal<{ scope: string; message: string }>();
   const [isFileDragActive, setIsFileDragActive] = createSignal(false);
   const [activeDropZone, setActiveDropZone] = createSignal<DropZone | null>(
@@ -318,7 +311,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   document.addEventListener("visibilitychange", updateFocusVisibility);
   onCleanup(() => document.removeEventListener("visibilitychange", updateFocusVisibility));
   createEffect(() => {
-    if (!durableMain() || !focusVisible() || impersonationStatus()?.active) return;
+    if (!durableMain() || threads.draftActive() || !focusVisible() || impersonationStatus()?.active) return;
     saveAgentFocus(params.agentId, threadId() ?? null);
   });
   const selectedSessionId = () => {
@@ -403,7 +396,33 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
     }
   );
 
-  const currentSession = () => `${params.agentId}:${sessionKey()}:${selectedSessionId() ?? ""}`;
+  const sessionPrefix = () => `${params.agentId}:${sessionKey()}:`;
+  const draftScope = () => sessionPrefix() + "draft";
+  const currentSession = () => threads.draftActive() ? draftScope() : sessionPrefix() + (selectedSessionId() ?? "");
+  const newComposer = () => {
+    const [text, setText] = createSignal("");
+    return { text, setText, files: createChatAttachmentRuntime() };
+  };
+  const [sendingDraft, setSendingDraft] = createSignal<ReturnType<typeof newComposer>>();
+  const composers = new Map<string, ReturnType<typeof newComposer>>();
+  const composer = createMemo(() => {
+    const scope = shell() ? currentSession() : "";
+    const current = composers.get(scope) ?? newComposer();
+    composers.set(scope, current);
+    return current;
+  });
+  const draftSending = () => sendingDraft() === composer();
+  const input = () => composer().text();
+  const setInput = (text: string) => composer().setText(text);
+  const pendingFiles = () => composer().files.pendingFiles();
+  const uploadingFiles = () => composer().files.uploadingFiles();
+  const uploadError = () => composer().files.uploadError();
+  const setUploadError = (message: string) => composer().files.setUploadError(message);
+  createEffect(on(() => threads.hasDraft() ? draftScope() : undefined, (_, previous) => {
+    if (!previous) return;
+    composers.get(previous)?.files.clearFiles();
+    composers.delete(previous);
+  }, { defer: true }));
   const durableSendError = () => {
     const notice = durableSendNotice();
     return notice?.scope === currentSession() ? notice.message : undefined;
@@ -429,7 +448,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
       return { session: scope, views, last: view };
     });
   }
-  const feedScope = createMemo(() => durableMain() ? params.agentId : undefined);
+  const feedScope = createMemo(() => durableMain() && !threads.draftActive() ? params.agentId : undefined);
   const feedChat = createMemo(on([feedScope, threadId], ([agentId, thread]) => {
     if (!agentId) return;
     const requests = new AbortController();
@@ -460,6 +479,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
 
   const session = createChatSession({
     durableMainEnabled: durableMain,
+    draftActive: threads.draftActive,
     durableLive: () => feed()?.live(),
     durableThreadId: threadId,
     onDurableEvent: (type, id) => {
@@ -528,9 +548,10 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
     compactStatusForCurrentSession,
   } = session;
   const [threadPosting, setThreadPosting] = createSignal<ReadonlySet<string>>(new Set());
-  const isStreaming = () => !!feed()?.live() || sessionStreaming() || threadPosting().has(currentSession());
-  const loading = () => feed() ? feed()?.status() === "loading" : sessionLoading();
+  const isStreaming = () => !threads.draftActive() && (!!feed()?.live() || sessionStreaming() || threadPosting().has(currentSession()));
+  const loading = () => !threads.draftActive() && (feed() ? feed()?.status() === "loading" : sessionLoading());
   const historyLoaded = () => {
+    if (threads.draftActive()) return;
     const window = feed();
     if (!window) return session.historyLoaded();
     const status = window.status();
@@ -554,6 +575,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   const [panelStorageReady, setPanelStorageReady] = createSignal(false);
   const initialPanelScope = currentSession();
   const appViews = createAppViews(session.appSessionId, () => {
+    if (threads.draftActive()) return [];
     const chat = feedChat();
     return chat ? feedAppViewCalls(chat.feed, chat.details) : chatAppViewCalls(session, viewMode());
   }, currentSession, {
@@ -628,6 +650,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   const viewMessageTimes = new Map<string, number[]>();
   createEffect(on(() => `${params.agentId}\n${session.appSessionId() ?? currentSession()}`, () => viewMessageTimes.clear()));
   const handleViewMessage = async (viewKey: string, text: string): Promise<void> => {
+    if (threads.draftActive()) throw new Error("Send the first message from the draft tab.");
     const trimmed = text.trim();
     if (!trimmed) throw new Error("Message is empty");
     if (trimmed.length > 4000) throw new Error("Message exceeds 4000 characters");
@@ -661,11 +684,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   // its centered hero position to the docked position once, smoothly.
   const heroEmpty = createMemo(
     () =>
-      !loading() &&
+      threads.draftActive() || (!loading() &&
       !isStreaming() &&
       (!linked() || historyLoaded()?.scope === currentSession()) &&
       (feed() ? historyLoaded()?.empty === true : simpleMessages().length === 0 && fullMessages().length === 0) &&
-      pendingQueuedMessages().length === 0
+      pendingQueuedMessages().length === 0)
   );
   const [hero, setHero] = createSignal<{ scope: string; phase: "hero" | "exiting" }>();
   const heroPhase = () => {
@@ -892,6 +915,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
     const maxHeight = lineHeight * 10;
     textareaRef.style.height = `${Math.min(textareaRef.scrollHeight, maxHeight)}px`;
   };
+  createEffect(on(composer, () => queueMicrotask(resizeTextarea), { defer: true }));
 
   const prefillSuggestion = (prompt: string) => {
     setInput(prompt);
@@ -901,11 +925,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
     });
   };
 
-  const clearPendingFiles = attachmentRuntime.clearFiles;
-  const addPendingFiles = attachmentRuntime.attachFiles;
-  const removePendingFile = attachmentRuntime.removeFile;
+  const clearPendingFiles = () => composer().files.clearFiles();
+  const addPendingFiles = (files: FileList | File[]) => composer().files.attachFiles(files);
+  const removePendingFile = (id: string) => composer().files.removeFile(id);
 
-  onCleanup(clearPendingFiles);
+  onCleanup(() => composers.forEach(({ files }) => files.clearFiles()));
 
   createEffect(() => {
     const window = feed();
@@ -1050,34 +1074,38 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   async function uploadPending(
     currentPendingFiles: readonly PendingFile[],
     { agentId, scope } = { agentId: params.agentId, scope: currentSession() },
+    keepFiles = false,
   ) {
-    setUploadingFiles(true);
-    setUploadError("");
+    const { files } = composer();
+    files.setUploadingFiles(true);
+    files.setUploadError("");
     try {
       const attachments = await uploadFiles(currentPendingFiles.map((item) => item.file), agentId);
       const inboundFiles = attachments.map((attachment, index) =>
         attachmentToFileBlock(attachment, currentPendingFiles[index])
       );
-      clearPendingFiles();
+      if (!keepFiles) currentPendingFiles.forEach(({ id }) => files.removeFile(id));
       return { attachments, inboundFiles };
     } catch (error) {
-      if (currentSession() === scope) {
-        setUploadError(error instanceof Error ? error.message : "File upload failed");
+      if (currentSession() === scope && composer().files === files) {
+        files.setUploadError(error instanceof Error ? error.message : "File upload failed");
       }
       return "failed" as const;
     } finally {
-      setUploadingFiles(false);
+      files.setUploadingFiles(false);
     }
   }
 
   let submittingDurableDraft = false;
   const handleSend = async () => {
     const main = durableMain();
+    const draft = threads.draftActive();
     session.flushFinished();
 
     if (impersonationStatus()?.active) return;
     const draftText = input();
     const text = draftText.trim();
+    if (draft && (draftSending() || threads.busy() || text === "/stop" || text === "/compact")) return;
     const stoppingMain = main && text === "/stop";
     if (!stoppingMain && ((main && submittingDurableDraft) || loading() || uploadingFiles())) return;
     const currentPendingFiles = pendingFiles();
@@ -1105,35 +1133,56 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
     }
 
     const message = annotations.compose(text);
-    const thread = threadId();
-    if (thread) {
-      const target = { agentId: params.agentId, thread, scope: currentSession() };
-      const { scope } = target;
+    const selectedThread = threadId();
+    if (selectedThread || draft) {
+      const agentId = params.agentId;
+      const prefix = sessionPrefix();
+      const scope = currentSession();
+      const sendingComposer = composer();
       if (threadPosting().has(scope)) return;
-      const uploaded = hasFiles ? await uploadPending(currentPendingFiles, target) : undefined;
-      if (uploaded === "failed") {
-        if (scope !== currentSession()) currentPendingFiles.forEach(({ id }) => removePendingFile(id));
-        return;
-      }
-      const files = uploaded && {
-        attachments: uploaded.attachments,
-        key: JSON.stringify(currentPendingFiles.map(({ file }) => [file.name, file.size, file.lastModified])),
-      };
-      if (input() === draftText) {
-        setInput("");
-        if (textareaRef) textareaRef.style.height = "auto";
-      }
+      if (draft) setSendingDraft(sendingComposer);
       try {
-        await postThread(target, message.text || "Attached file(s).", files);
-        if (scope === currentSession()) message.sent();
-      } catch {
-        if (scope === currentSession()) {
-          if (!input()) {
-            setInput(draftText);
-            resizeTextarea();
-          }
-          if (hasFiles) addPendingFiles(currentPendingFiles.map(({ file }) => file));
+        const uploaded = hasFiles ? await uploadPending(currentPendingFiles, { agentId, scope }, draft) : undefined;
+        if (uploaded === "failed") {
+          if (!draft && scope !== currentSession()) currentPendingFiles.forEach(({ id }) => sendingComposer.files.removeFile(id));
+          return;
         }
+        const files = uploaded && {
+          attachments: uploaded.attachments,
+          key: JSON.stringify(currentPendingFiles.map(({ file }) => [file.name, file.size, file.lastModified])),
+        };
+        let target = { agentId, thread: selectedThread!, scope };
+        if (draft) {
+          if (composers.get(scope) !== sendingComposer || params.agentId !== agentId || !threads.hasDraft()) return;
+          const created = await threads.createFromDraft((error) => {
+            if (scope === currentSession()) setDurableSendError(error);
+          });
+          if (!created) return;
+          target = { agentId, thread: created.id, scope: prefix + "thread:" + created.id };
+          composers.delete(scope);
+          composers.set(target.scope, sendingComposer);
+          currentPendingFiles.forEach(({ id }) => sendingComposer.files.removeFile(id));
+          if (params.agentId === agentId) {
+            await startTransition(() => {
+              if (threads.draftActive()) threads.select(created.id);
+            });
+            if (params.agentId === agentId) threads.closeDraft();
+          }
+        }
+        if (sendingComposer.text() === draftText) {
+          sendingComposer.setText("");
+          if (target.scope === currentSession() && textareaRef) textareaRef.style.height = "auto";
+        }
+        try {
+          await postThread(target, message.text || "Attached file(s).", files);
+          if (target.scope === currentSession()) message.sent();
+        } catch {
+          if (!sendingComposer.text()) sendingComposer.setText(draftText);
+          if (hasFiles) sendingComposer.files.attachFiles(currentPendingFiles.map(({ file }) => file));
+          if (target.scope === currentSession()) resizeTextarea();
+        }
+      } finally {
+        if (draft) setSendingDraft((current) => current === sendingComposer ? undefined : current);
       }
       return;
     }
@@ -1202,6 +1251,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   };
 
   const handleStop = async (unbound = false) => {
+    if (threads.draftActive()) return;
     const result = await session.stop(unbound || (!!threadId() && threadPosting().has(currentSession()) && !feed()?.live()));
     if (result.error) setUploadError(result.error);
     if (result.status === "already_finished") showToast("Run already finished.");
@@ -1263,6 +1313,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
     if (view?.resourceUri === "ui://yoplai/dashboard") return view.title ?? "this dashboard";
   };
   function jumpToMemoryRef(id: string) {
+    if (threads.draftActive()) threads.select();
     const query = new URLSearchParams(location.search);
     query.delete("thread");
     const target = location.pathname + (query.size ? `?${query}` : "") + `#m=${encodeURIComponent(id)}`;
@@ -1546,7 +1597,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
           }}
         >
           <Show when={feedChat()} keyed fallback={
-            <ChatTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} session={session} viewMode={viewMode} appViews={appViews} onUserMessage={handleViewMessage} />
+            <Show when={!threads.draftActive()}>
+              <ChatTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} session={session} viewMode={viewMode} appViews={appViews} onUserMessage={handleViewMessage} />
+            </Show>
           }>
             {(chat) => <FeedTranscript agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading} sessionId={threadId() ? selectedSessionId() : DURABLE_MAIN_SESSION_ID} mode={viewMode()}
               feed={chat.feed} details={chat.details} appViews={appViews} flashing={flashing()} onUserMessage={handleViewMessage}
@@ -1712,6 +1765,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
                 (!input().trim() && pendingFiles().length === 0 && annotations.notes().length === 0) ||
                 loading() ||
                 uploadingFiles() ||
+                (threads.draftActive() && (draftSending() || threads.busy())) ||
                 compactStatusForCurrentSession()?.state === "running"
               }
               aria-label="Send message"

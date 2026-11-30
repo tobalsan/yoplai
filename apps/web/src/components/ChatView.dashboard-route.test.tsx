@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getAllByRole, getByRole, getByText, getByTitle, queryByRole } from "@testing-library/dom";
+import { fireEvent, getAllByRole, getByRole, getByText, getByTitle, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { Suspense } from "solid-js";
 import { Route, Router } from "@solidjs/router";
@@ -235,6 +235,10 @@ it("starts an empty thread, reports a busy close, and reopens the thread from th
       thread = { ...thread!, closed: false, generation: 4 };
       return Response.json(thread);
     }
+    if (path === "/api/agents/sage/messages" && init?.method === "POST") {
+      expect(JSON.parse(String(init.body))).toMatchObject({ sessionId: "thread:crate", message: "Check the maple crate." });
+      return Response.json({ status: "accepted", submissionId: 1 }, { status: 202 });
+    }
     if (path.includes("/feed?")) return Response.json({ items: [], hasBefore: false, hasAfter: false, live: null });
     return fallback(input, init);
   });
@@ -244,6 +248,9 @@ it("starts an empty thread, reports a busy close, and reopens the thread from th
   await vi.waitFor(() => expect(getByRole(root, "tab", { name: "Main" })).toBeTruthy());
   expect(queryByRole(root, "button", { name: "Close Main" })).toBeNull();
   getByRole(root, "button", { name: "New thread" }).click();
+  expect(location.search).toBe("");
+  fireEvent.input(getByRole(root, "textbox"), { target: { value: "Check the maple crate." } });
+  getByRole(root, "button", { name: "Send message" }).click();
   await vi.waitFor(() => expect(location.search).toBe("?thread=crate"));
   const close = () => getByRole(root, "button", { name: "Close Maple crate" }).click();
   close();
@@ -258,4 +265,55 @@ it("starts an empty thread, reports a busy close, and reopens the thread from th
   getByRole(menu, "menuitem", { name: /^Maple crate/ }).click();
   await vi.waitFor(() => expect(location.search).toBe("?thread=crate"));
   expect(closes).toEqual(['{"generation":3}', '{"generation":3}']);
+});
+
+it("admits a second draft send while the first thread's message response is pending", async () => {
+  setCapabilitiesForTests({ multiUser: true, user: { id: "parallel-drafts" } });
+  history.replaceState({}, "", "/chat/sage");
+  const stub = vi.mocked(fetch);
+  const fallback = stub.getMockImplementation()!;
+  const threads: { id: string; title: string; closed: boolean; createdAt: number; order: number }[] = [];
+  const sent: unknown[] = [];
+  let finishFirst!: (response: Response) => void;
+  const firstResponse = new Promise<Response>((resolve) => { finishFirst = resolve; });
+  const accepted = () => Response.json({ status: "accepted", submissionId: 1 }, { status: 202 });
+  stub.mockImplementation(async (input, init) => {
+    const path = String(input);
+    if (path === "/api/me/durable-mode") return Response.json({ enabled: true });
+    if (path === "/api/agents/sage") return Response.json({ id: "sage", name: "Sage", durable: true });
+    if (path === "/api/agents/sage/threads") {
+      if (init?.method !== "POST") return Response.json(threads);
+      const title = threads.length ? "Second" : "First";
+      const thread = { id: title.toLowerCase(), title, closed: false, createdAt: threads.length + 1, order: threads.length + 1 };
+      threads.push(thread);
+      return Response.json(thread, { status: 201 });
+    }
+    if (path === "/api/agents/sage/messages" && init?.method === "POST") {
+      sent.push(JSON.parse(String(init.body)));
+      return sent.length === 1 ? firstResponse : accepted();
+    }
+    if (path.includes("/feed?")) return Response.json({ items: [], hasBefore: false, hasAfter: false, live: null });
+    return fallback(input, init);
+  });
+  dispose = render(() => <Router>
+    <Route path="/chat/:agentId" component={() => <Suspense><ToolbarOnlyShell><ChatView /></ToolbarOnlyShell></Suspense>} />
+  </Router>, root);
+  await vi.waitFor(() => expect(getByRole(root, "tab", { name: "Main" })).toBeTruthy());
+  const send = (message: string) => {
+    getByRole(root, "button", { name: "New thread" }).click();
+    fireEvent.input(getByRole(root, "textbox"), { target: { value: message } });
+    getByRole(root, "button", { name: "Send message" }).click();
+  };
+  try {
+    send("Check the crate.");
+    await vi.waitFor(() => expect(sent).toMatchObject([{ sessionId: "thread:first", message: "Check the crate." }]));
+    send("Count the tiles.");
+    await vi.waitFor(() => expect(sent).toMatchObject([
+      { sessionId: "thread:first", message: "Check the crate." },
+      { sessionId: "thread:second", message: "Count the tiles." },
+    ]));
+    expect(getByRole(root, "tab", { name: "Second" }).getAttribute("aria-selected")).toBe("true");
+  } finally {
+    finishFirst(accepted());
+  }
 });

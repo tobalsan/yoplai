@@ -49,7 +49,7 @@ import { emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemo
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
 import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink } from "./state.js";
-import { describeThread, firstLine, threadMessages, threadRef } from "./threads.js";
+import { describeThread, firstLine, threadMessages, threadOrder, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
 import { RoomConversations, type RoomDelivery } from "./rooms.js";
@@ -101,6 +101,15 @@ function surfaceThreadDue(thread: ThreadRecord, now: number) {
   return thread.closed
     ? thread.digestedGeneration !== thread.generation
     : thread.lastActivityAt !== undefined && now - thread.lastActivityAt >= SURFACE_THREAD_IDLE_MS;
+}
+
+function isOwnedThread(thread: ThreadRecord, owner: string) {
+  return thread.owner === owner && !thread.roomId && !thread.parent && thread.deletedAt === undefined;
+}
+
+function nextThreadOrder(threads: Record<string, ThreadRecord>, owner: string, now: number) {
+  return Object.values(threads).reduce((order, thread) =>
+    isOwnedThread(thread, owner) && !thread.closed ? Math.max(order, threadOrder(thread) + 1) : order, now);
 }
 export type DurableHostOptions = {
   createModels?: DurableModelsFactory;
@@ -830,12 +839,14 @@ export class DurableHost {
       ...(dashboardId !== undefined && { dashboardId }),
       ...(forkedAt !== undefined && { forkedAt, forkedFrom: messageId! }),
     };
+    let tabOrder = metadata.createdAt;
     const create: ConversationCreateOptions = {
       ownership: { kind: "ownerless" },
       init: async (tx, conversationId) => {
         if (seed === undefined) {
           const map = await tx.doc(ThreadMap);
-          map.threads[id] = { ...metadata, conversationId };
+          tabOrder = nextThreadOrder(map.threads, owner, metadata.createdAt);
+          map.threads[id] = { ...metadata, conversationId, tabOrder };
         }
         if (main) {
           const parent = await tx.doc(ReviewDoc, main.id);
@@ -858,10 +869,12 @@ export class DurableHost {
           type: "write", requestId: "thread-seed:" + id,
           entry: { kind: ThreadSeedEntry.kind, model: [{ role: "user", content: seed, timestamp: Date.now() }] },
         });
-        (await tx.doc(ThreadMap)).threads[id] = { ...thread, seeded: true };
+        const { threads } = await tx.doc(ThreadMap);
+        tabOrder = nextThreadOrder(threads, owner, metadata.createdAt);
+        threads[id] = { ...thread, tabOrder, seeded: true };
       }, context);
     }
-    return this.describeThread(id, thread);
+    return this.describeThread(id, { ...thread, tabOrder });
   }
 
   private async requireThread(owner: string, id: string) {
@@ -944,7 +957,7 @@ export class DurableHost {
 
   private async threadsFor(owner: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
-    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => thread.owner === owner && !thread.roomId && !thread.parent && thread.deletedAt === undefined));
+    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => isOwnedThread(thread, owner)));
   }
 
   private async describeThread(id: string, thread: ThreadRecord) {
@@ -958,6 +971,24 @@ export class DurableHost {
     const threads = await this.threadsFor(owner);
     const descriptions = await Promise.all(Object.entries(threads).map(([id, thread]) => this.describeThread(id, thread)));
     return descriptions.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  }
+
+  async reorderThreads(owner: string, ids: string[]) {
+    if (!await this.mayReadFeed(owner, owner)) throw new ThreadError(404, "Agent not found");
+    await this.harness.commit(async (tx) => {
+      const { threads } = await tx.doc(ThreadMap);
+      const ordered = [...new Set(ids)].flatMap((id) => {
+        const thread = threads[id];
+        return thread && isOwnedThread(thread, owner) && !thread.closed
+          ? [thread] : [];
+      });
+      const slots = ordered.map(threadOrder).sort((a, b) => a - b);
+      let previous = -Infinity;
+      for (const [index, thread] of ordered.entries()) {
+        previous = Math.max(slots[index]!, previous + 1);
+        thread.tabOrder = previous;
+      }
+    }, context);
   }
 
   async closeThread(owner: string, id: string, generation: number) {
@@ -981,14 +1012,17 @@ export class DurableHost {
       const closed = await this.finishThreadClose(id, thread, conversation);
       const generation = thread.generation + 1;
       const lastActivityAt = thread.surfaceKey ? this.now() : closed.lastActivityAt;
-      await conversation.commit(async (tx) => {
-        const stored = (await tx.doc(ThreadMap)).threads[id]!;
+      const order = await conversation.commit(async (tx) => {
+        const { threads } = await tx.doc(ThreadMap);
+        const stored = threads[id]!;
+        stored.tabOrder = nextThreadOrder(threads, owner, this.now());
         stored.closed = false;
         stored.generation = generation;
         if (stored.surfaceKey) stored.lastActivityAt = lastActivityAt;
+        return stored.tabOrder;
       }, context);
       this.nudgeActivity(conversation.id, owner);
-      return { ...closed, closed: false, generation, lastActivityAt };
+      return { ...closed, closed: false, generation, lastActivityAt, order };
     });
   }
 

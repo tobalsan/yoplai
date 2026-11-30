@@ -99,6 +99,7 @@ export type ThreadRecord = {
   conversationId: ConversationId;
   owner: string;
   createdAt: number;
+  tabOrder?: number;
   surfaceKey?: string;
   parent?: SharedParentRef;
   roomId?: string;
