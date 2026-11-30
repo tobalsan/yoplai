@@ -108,9 +108,10 @@ it("shows enabled destinations in the rail and keeps Admin out of navigation", (
     const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
     const links = rail.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/", "/projects", "/orchestrator", "/", "/agents", "/skills", "/dashboards", "/teams",
+      "/", "/projects", "/orchestrator", "/agents", "/skills", "/dashboards", "/teams",
     ]);
     expect(rail.getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(rail.getByRole("button", { name: "Chats" })).toBeTruthy();
     expect(rail.queryByRole("link", { name: "Admin" })).toBeNull();
   } finally {
     dispose();
@@ -127,9 +128,8 @@ it("labels Chats and Agents and marks the current page", async () => {
   history.set({ value: "/chat/x" });
   const dispose = mountShell(undefined, history);
   try {
-    const chats = rail().getByRole("link", { name: "Chats" });
+    const chats = rail().getByRole("button", { name: "Chats" });
     const agents = rail().getByRole("link", { name: "Agents" });
-    expect(chats.getAttribute("href")).toBe("/");
     expect(agents.getAttribute("href")).toBe("/agents");
     expect(chats.getAttribute("aria-current")).toBe("page");
     expect(agents.getAttribute("aria-current")).toBeNull();
@@ -148,7 +148,7 @@ it("shows the schedule alert dot on Agents, not Chats", async () => {
     await refreshScheduleAlerts();
     await vi.waitFor(() => expect(rail().getByRole("img", { name: "Jobs paused for credentials" })).toBeTruthy());
     expect(within(rail().getByRole("link", { name: "Agents" })).getByRole("img", { name: "Jobs paused for credentials" })).toBeTruthy();
-    expect(within(rail().getByRole("link", { name: "Chats" })).queryByRole("img")).toBeNull();
+    expect(within(rail().getByRole("button", { name: "Chats" })).queryByRole("img")).toBeNull();
   } finally {
     dispose();
   }
@@ -185,6 +185,32 @@ describe("Chats peek", () => {
       expect(sidebarCollapsed()).toBe(true);
       expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
       chats.click();
+      expect(chats.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      dispose();
+    }
+  });
+
+  it("switches a docked sidebar to auto-collapse and turns it into the overlay in place", async () => {
+    setCapabilitiesForTests({});
+    setSidebarCollapsedPersistent(false);
+    const history = createMemoryHistory();
+    history.set({ value: "/chat/x" });
+    const dispose = mountShell(undefined, history);
+    try {
+      const chats = rail().getByRole("button", { name: "Chats" });
+      expect(chats.getAttribute("aria-expanded")).toBe("false");
+      chats.click();
+      await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
+      expect(sidebarCollapsed()).toBe(true);
+      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
+      expect(slot().classList.contains("agent-sidebar-peek")).toBe(true);
+      expect(slot().classList.contains("agent-sidebar-peek-static")).toBe(true);
+      expect(history.get()).toBe("/chat/x");
+      vi.useFakeTimers();
+      pointerOver(slot());
+      pointerOver(document.body);
+      vi.advanceTimersByTime(251);
       expect(chats.getAttribute("aria-expanded")).toBe("false");
     } finally {
       dispose();
@@ -261,7 +287,7 @@ describe("Chats peek", () => {
     try {
       getByRole(document.body, "button", { name: "Toggle sidebar" }).click();
       await vi.waitFor(() => expect(sidebarCollapsed()).toBe(false));
-      expect(rail().getByRole("link", { name: "Chats" }).getAttribute("href")).toBe("/");
+      expect(rail().getByRole("button", { name: "Chats" }).getAttribute("aria-expanded")).toBe("false");
       expect(slot().classList.contains("agent-sidebar-hidden")).toBe(false);
       expect(slot().getAttribute("aria-hidden")).toBeNull();
     } finally {

@@ -21,6 +21,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
 - The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay when the sidebar is hidden (it slides away when the pointer leaves), without changing the saved sidebar state. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
+- The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay that slides away when the pointer leaves. If the sidebar is docked, the click first switches it to this auto-collapse mode, without a reload or losing a draft. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
 
 - Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
 

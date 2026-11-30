@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal, createUniqueId, on, onCleanup, onMount } from "solid-js";
+import { Show, batch, createEffect, createSignal, createUniqueId, on, onCleanup, onMount } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import type { Accessor, JSX } from "solid-js";
 import { PageToolbarSlot } from "./PageToolbar";
@@ -38,14 +38,16 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     if (isMobile()) setSidebarCollapsedPersistent(true);
   };
 
-  // Peek: with the agent sidebar hidden on desktop, the rail's Chats button shows the
-  // list as an overlay without touching the persisted collapsed state.
+  // Peek: on desktop the rail's Chats button shows the agent list as an overlay that slides
+  // away when the pointer leaves. With the sidebar docked, it first switches to the hidden
+  // (auto-collapse) mode and turns the docked list into the overlay in place.
   const slotId = createUniqueId();
   let slot!: HTMLDivElement;
   let chatsButton: HTMLButtonElement | undefined;
   const [peekOpen, setPeekOpen] = createSignal(false);
   const [peekClosing, setPeekClosing] = createSignal(false);
   const [instantDock, setInstantDock] = createSignal(false);
+  const [peekInPlace, setPeekInPlace] = createSignal(false);
   const peekEnabled = () => !isMobile() && sidebarCollapsed();
   const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +75,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     if (!sidebarCollapsed() || reducedMotion()) return;
     setPeekClosing(true);
     clearTimeout(closingTimer);
-    closingTimer = setTimeout(() => setPeekClosing(false), 160);
+    closingTimer = setTimeout(() => setPeekClosing(false), 100);
   }
 
   function scheduleClose() {
@@ -81,8 +83,9 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     closeTimer = setTimeout(() => (peekBusy() ? scheduleClose() : closePeek()), 250);
   }
 
-  function openPeek(viaKeyboard: boolean) {
+  function openPeek(viaKeyboard: boolean, inPlace = false) {
     clearTimeout(closingTimer);
+    setPeekInPlace(inPlace);
     setPeekClosing(false);
     setPeekOpen(true);
     // A click leaves the pointer on the Chats button, which is already part of the zone.
@@ -211,10 +214,20 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           >
             <Show when={!drawerClosed() || retainDrawer()}>
               <NavRail pendingLocation={props.pendingLocation} showUnread={!isMobile() && sidebarCollapsed()} peek={{
-                get enabled() { return peekEnabled(); },
+                get enabled() { return !isMobile(); },
                 get open() { return peekOpen(); },
                 controls: slotId,
-                toggle: (viaKeyboard) => (peekOpen() ? closePeek() : openPeek(viaKeyboard)),
+                toggle: (viaKeyboard) => {
+                  if (peekOpen()) return closePeek();
+                  if (!sidebarCollapsed()) {
+                    // Docked: switch to auto-collapse; the visible list becomes the overlay without sliding.
+                    return batch(() => {
+                      setSidebarCollapsedPersistent(true);
+                      openPeek(viaKeyboard, true);
+                    });
+                  }
+                  openPeek(viaKeyboard);
+                },
                 ref: (element) => { chatsButton = element; },
               }} />
               <div
@@ -226,6 +239,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
                   "agent-sidebar-peek": peekOpen() || peekClosing(),
                   "agent-sidebar-peek-closing": peekClosing(),
                   "agent-sidebar-instant": instantDock(),
+                  "agent-sidebar-peek-static": peekInPlace(),
                 }}
                 inert={sidebarCollapsed() && !peekOpen()}
                 aria-hidden={(sidebarCollapsed() && !peekOpen()) || undefined}
@@ -331,12 +345,13 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           background: var(--bg-base);
           /* Two layers of the theme shadow: a single --shadow-md layer is too faint in light mode to read as floating. */
           box-shadow: 2px 0 6px var(--shadow-md), 12px 0 32px var(--shadow-md);
-          animation: agent-sidebar-peek-in 200ms ease-out;
+          animation: agent-sidebar-peek-in 140ms ease-out;
         }
         .agent-sidebar-peek-closing > .agent-sidebar {
           transform: translateX(-100%);
-          animation: agent-sidebar-peek-out 160ms ease-in;
+          animation: agent-sidebar-peek-out 100ms ease-in;
         }
+        .agent-sidebar-peek-static:not(.agent-sidebar-peek-closing) > .agent-sidebar { animation: none; }
         @keyframes agent-sidebar-peek-in { from { transform: translateX(-100%); } }
         @keyframes agent-sidebar-peek-out { from { transform: none; } }
         .left-nav-main {

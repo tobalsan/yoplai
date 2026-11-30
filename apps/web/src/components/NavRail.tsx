@@ -24,7 +24,7 @@ const destinations = [
 const SidebarAccountPanel = lazy(() => import("../auth/SidebarAccountPanel"));
 
 export type ChatsPeek = {
-  /** Agent sidebar hidden on desktop: Chats opens the list as an overlay instead of navigating. */
+  /** Desktop: Chats toggles the agent list overlay (docked sidebar switches to auto-collapse). Mobile: a link. */
   enabled: boolean;
   open: boolean;
   controls: string;
@@ -161,7 +161,9 @@ export function NavRail(props: {
       </button>
       <For each={destinations.slice(0, 2)}>{(item) => destination(item)}</For>
       <Show when={props.peek?.enabled} fallback={
-        <a link href={withBase("/")} class="nav-rail-button"
+        // Mobile: the list is already in the drawer. On a chat, link to the current URL (a no-op that
+        // still closes the drawer) instead of "/", which would remount the chat and drop the draft.
+        <a link href={chatsCurrent() ? withBase(path()) + location.search : withBase("/")} class="nav-rail-button"
           aria-current={chatsCurrent() ? "page" : undefined}
           aria-label={unread() ? "Chats, New messages" : "Chats"}
           data-rail-tip="Chats">
