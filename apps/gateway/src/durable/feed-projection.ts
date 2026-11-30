@@ -43,14 +43,19 @@ export type PublicRecord =
 type FailureRecord = Extract<PublicRecord, { kind: "failure" }>;
 type UserRecord = { kind: "user"; id: string; sender: string; run?: string; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> };
 // Team-run feeds keep the digest as a user item; Main shows it as an event.
-type EventRecord = { kind: "event"; item: Extract<FeedItem, { role: "event" }>; digest?: UserRecord };
+type EventRecord = { kind: "event"; item: Extract<FeedItem, { role: "event" }>; digest?: UserRecord; threadKey?: string };
+
+export function threadNoteKey(entry: EntryRecord) {
+  if (ThreadNoteEntry.is(entry)) return entry.data?.threadKey ?? entry.data?.threadId;
+}
+
 
 function closedThreadEvent(entry: EntryRecord): EventRecord | undefined {
   if (!ThreadNoteEntry.is(entry)) return;
   const base = { id: "m_" + entry.id, role: "event", kind: "thread-closed" } as const;
   if (entry.data) {
-    const { timestamp, title, note, threadId, surface, group } = entry.data;
-    return { kind: "event", item: { ...base, timestamp, title, text: note, threadId, surface, group } };
+    const { timestamp, title, note, surface, group } = entry.data;
+    return { kind: "event", threadKey: threadNoteKey(entry), item: { ...base, timestamp, title, text: note, surface, group } };
   }
   const message = entry.model?.[0];
   if (message?.role !== "user" || typeof message.content !== "string") return;
@@ -377,7 +382,7 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
     const record = includeRuns && next.kind === "event" && next.digest ? next.digest : next;
     if (record.kind === "seam") {
       // Place the seam ahead of the whole answer and keep its existing anchor.
-      items.splice(items.length - (answer ? 1 : 0), 0, record.item);
+      items.splice(answer ? items.indexOf(answer) : items.length, 0, record.item);
       continue;
     }
     if (record.kind === "event") {

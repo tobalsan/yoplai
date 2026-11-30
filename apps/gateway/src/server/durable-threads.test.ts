@@ -564,6 +564,10 @@ it("keeps deleted thread digests in Memory without an open-thread link", async (
     const oldDigest = topics.find((topic: { title: string }) => topic.title === "Old glaze");
     expect(oldDigest).toMatchObject({ kind: "digest", note: "no conclusion" });
     expect(oldDigest).not.toHaveProperty("threadId");
+    const { items } = await feed(gateway);
+    const oldEvent = items.find((item) => item.role === "event" && item.kind === "thread-closed" && item.title === "Old glaze");
+    expect(oldEvent).toMatchObject({ text: "no conclusion" });
+    expect(oldEvent).not.toHaveProperty("threadId");
   } finally {
     await gateway.close();
   }
@@ -715,6 +719,30 @@ it("archives once per generation, restores the dashboard on reopen and rejects s
       expect.stringContaining("\nCompare departure times."),
       "Use the night train.\nBook two boxes.",
       expect.stringContaining("\nCompare with the ferry."),
+    ]);
+
+    gateway.script("First check.", "Second check.", "Third check.", "Both notes read.");
+    for (const text of ["First Main check.", "Second Main check.", "Third Main check."]) await send(gateway, text);
+    const observer = await gateway.socket();
+    observer.send({ type: "subscribeFeed", agentId: "pilot" });
+    await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
+      type: "feed_snapshot", items: expect.arrayContaining([items[0]]),
+    })));
+    observer.events.length = 0;
+    await close(gateway, reopened);
+    const latest = (await feed(gateway)).items.filter((item) => item.role === "event");
+    expect(latest).toMatchObject([{ kind: "thread-closed", threadId: thread.id, text: "Use the ferry." }]);
+    expect(latest[0]?.id).not.toBe(items[0]?.id);
+    await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
+      type: "feed_delta", dropBefore: items[1]?.id, upsert: latest,
+    })));
+    const firstId = items[0]!.id;
+    expect((await gateway.request("local", agent + "/feed?limit=1&around=" + firstId)).status).toBe(404);
+
+    await send(gateway, "Read both shipping notes.");
+    expect(requestText(gateway)?.filter((text) => text.startsWith('[thread "Shipping" closed]'))).toEqual([
+      '[thread "Shipping" closed] Use the night train.',
+      '[thread "Shipping" closed] Use the ferry.',
     ]);
   } finally {
     await gateway.close();

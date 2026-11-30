@@ -455,16 +455,27 @@ context resets. An assistant item groups consecutive answer and tool rounds.
 
 User items carry a `sender` and a `surface` of `web`, `slack`, `mattermost`,
 `webhook`, or `job`. Main stores closed-thread notes and background results as
-`role: "event"` items. Their `text` contains only the outcome. A closed-thread
-event does not split an answer. Search, session history, memory references,
-and sidebar activity ignore events.
+`role: "event"` items. Their `text` contains only the outcome. Search, session
+history, memory references, and sidebar activity ignore events.
 
-Add `run=<key>` to the window or message detail request to read a background
-run. The run owner must have Durable feed access. A missing or foreign key
-returns 404. Do not combine `run` with `thread`. Team-run feeds keep
-digests as user items with a `run` key (see Team runs). Run windows also return
+| Event kind | Fields in addition to `id`, `role`, `timestamp`, and `text` |
+| --- | --- |
+| `thread-closed` | `title`, optional `surface` (`web`, `slack`, or `mattermost`), optional `group`, optional `threadId` |
+| `background` | `name`, `surface` (`job` or `webhook`), `status` (`done`, `unanswered`, or `aborted`), `run` |
+
+A closed-thread event does not split an answer. The feed shows only the latest
+close for each known thread. Notes with no thread identity stay separate.
+If `threadId` is present, the caller can reopen the thread with
+`POST /api/agents/:id/threads/:threadId/reopen`.
+
+Use the background event's `run` field as the key in `run=<key>` on a window
+or message detail request. The run owner must have Durable feed access on the
+agent that owns the run. A missing or foreign key returns 404. Do not combine
+`run` with `thread`. Team-run feeds keep digests as user items with a
+`run` key (see Team runs). Run windows also return
 `run: { name, surface, startedAt, status? }`. The status is absent until the
 run settles.
+
 Assistant items with channel delivery include `deliveries`, an array of
 `{ surface, state }` entries. A delivery is `pending` while queued or sending,
 `sent` after a channel receipt, or `uncertain` when the post could not be

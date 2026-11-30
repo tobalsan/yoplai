@@ -86,6 +86,12 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
   };
 
   const show = (window: FeedWindow, preserve: "before" | "after" = "after") => {
+    const latestClose = new Map<string, FeedItem>();
+    for (const item of window.items) {
+      if (item.role === "event" && item.kind === "thread-closed" && item.threadId) latestClose.set(item.threadId, item);
+    }
+    window = { ...window, items: window.items.filter((item) => item.role !== "event" ||
+      item.kind !== "thread-closed" || !item.threadId || latestClose.get(item.threadId) === item) };
     if (window.items.length > WINDOW_LIMIT) {
       window = preserve === "before"
         ? { ...window, items: window.items.slice(0, WINDOW_LIMIT), hasAfter: true }

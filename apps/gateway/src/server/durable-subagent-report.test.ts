@@ -135,6 +135,7 @@ it("falls back when the target is deleted while the report's turn is being prepa
     hold.release();
     expect(await pending).toEqual({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("local")).items).toMatchObject([
+      { role: "event", kind: "thread-closed", text: "no conclusion" },
       { role: "user", sender: "Subagent Survey", text: `Thread ${threadId}:\nSix seedlings counted.` },
       { role: "assistant", text: "Received in Main." },
     ]);

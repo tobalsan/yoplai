@@ -1,9 +1,9 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
 import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
-import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText } from "./feed-projection.js";
+import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText, threadNoteKey, type PublicRecord } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
-import { AbortedRuns, ReviewDoc } from "./state.js";
+import { AbortedRuns, isPrivateThread, ReviewDoc, ThreadMap } from "./state.js";
 import type { DeliveryQueue } from "./outbox.js";
 
 export const emptyFeedWindow: FeedWindow = { items: [], hasBefore: false, hasAfter: false, live: null };
@@ -300,15 +300,50 @@ export class DurableFeed {
     };
   }
 
+  private async threadEvents(conversation: Conversation, records: PublicRecord[], last: EntryId | undefined, through: EntryId | null, owner?: string) {
+    const keys = new Set(records.flatMap((record) => record.kind === "event" && record.threadKey ? [record.threadKey] : []));
+    if (!keys.size) return records;
+    const newer = new Set<string>();
+    // Look past the page so an old close cannot return when the user pages back.
+    if (last !== undefined && through !== null && last < through) {
+      let cursor: Cursor | undefined;
+      do {
+        const page = await conversation.entries({ order: "ascending", minEntryId: last, maxEntryId: through }, 200, cursor, context);
+        for (const entry of page.items) {
+          if (entry.id <= last) continue;
+          const key = threadNoteKey(entry);
+          if (key && keys.has(key)) newer.add(key);
+        }
+        cursor = page.next;
+      } while (cursor !== undefined && newer.size < keys.size);
+    }
+    const map = owner === undefined ? undefined : await this.harness.snapshot(ThreadMap, context);
+    const visible: PublicRecord[] = [];
+    for (let index = records.length - 1; index >= 0; index--) {
+      const record = records[index]!;
+      if (record.kind !== "event" || record.item.kind !== "thread-closed" || !record.threadKey) {
+        visible.push(record);
+        continue;
+      }
+      const key = record.threadKey;
+      if (newer.has(key)) continue;
+      newer.add(key);
+      const thread = map?.threads[key];
+      visible.push(owner !== undefined && !record.item.group && isPrivateThread(thread, owner)
+        ? { ...record, item: { ...record.item, threadId: key } } : record);
+    }
+    return visible.reverse();
+  }
+
   async window(
     conversation: Conversation,
     limit: number,
-    { selector, observation, includePlan = true, includeRuns = false }: {
-      selector?: FeedSelector; observation?: FeedObservation; includePlan?: boolean; includeRuns?: boolean;
+    { selector, observation, includePlan = true, includeRuns = false, owner }: {
+      selector?: FeedSelector; observation?: FeedObservation; includePlan?: boolean; includeRuns?: boolean; owner?: string;
     } = {},
   ): Promise<FeedWindow | undefined> {
     const observed = observation ?? await this.observe(conversation);
-    const page = await this.itemPage(conversation, limit, { selector, observed, includePlan, includeDeliveries: true, includeRuns });
+    const page = await this.itemPage(conversation, limit, { selector, observed, includePlan, includeDeliveries: true, includeRuns, owner });
     if (!page) return;
     const { projection, ...window } = page;
     return { ...window, live: await this.live(conversation, observed, selector ? undefined : projection, includePlan) };
@@ -317,8 +352,8 @@ export class DurableFeed {
   private async itemPage(
     conversation: Conversation,
     limit: number,
-    { selector, observed, includePlan, includeDeliveries, includeRuns }: {
-      selector?: FeedSelector; observed: FeedObservation; includePlan: boolean; includeDeliveries: boolean; includeRuns?: boolean;
+    { selector, observed, includePlan, includeDeliveries, includeRuns, owner }: {
+      selector?: FeedSelector; observed: FeedObservation; includePlan: boolean; includeDeliveries: boolean; includeRuns?: boolean; owner?: string;
     },
   ) {
     const id = selector && entryId(selector.id);
@@ -326,7 +361,8 @@ export class DurableFeed {
     const projection = await this.read(conversation, { limit, id }, observed);
     // Forked threads inherit Main entries, but their feed has no turn checklist.
     const records = includePlan ? projection.records : projection.records.filter(({ kind }) => kind !== "plan");
-    const items = feedItems(records, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined, includeRuns);
+    const visible = await this.threadEvents(conversation, records, projection.entries.at(-1)?.id, observed.through, owner);
+    const items = feedItems(visible, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined, includeRuns);
     let start = Math.max(0, items.length - limit);
     let end = items.length;
     if (selector) {
