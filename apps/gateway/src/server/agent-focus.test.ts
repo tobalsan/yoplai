@@ -178,6 +178,37 @@ it("shares saved focus and open-thread replies only with trusted local-mode requ
   }
 }, 15_000);
 
+it("shares saved focus through a reverse proxy with a verified bearer and no browser credentials", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  const localFocus = focus + "?agentId=pilot";
+  try {
+    const key = await gateway.request("alice", "/api/auth/api-key/create", json("POST", { name: "linked device" }));
+    expect(key.status).toBe(200);
+    const { key: token } = await key.json();
+    const created = await gateway.request("alice", threads, json("POST", { title: "Orchard" }));
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const authorization = { Authorization: `Bearer ${token}` };
+    const save = json("PUT", { agentId: "pilot", thread: id });
+    const forwarded = { "X-Forwarded-For": "192.0.2.1" };
+    expect((await gateway.request("local", focus, { ...save, headers: { ...save.headers, ...forwarded, ...authorization } })).status).toBe(200);
+
+    const get = async (user: "local" | "alice", headers: Record<string, string>, query = "&local=1") => {
+      const response = await gateway.request(user, localFocus + query, { headers: { ...forwarded, ...headers } });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await get("local", authorization)).toEqual({ thread: id, replies: { main: 0, threads: { [id]: 0 } } });
+    expect(await get("local", { ...authorization, Origin: "https://untrusted.test" })).toEqual({ thread: id });
+    expect(await get("local", { ...authorization, "Sec-Fetch-Site": "same-origin" })).toEqual({ thread: id });
+    expect(await get("alice", authorization)).toEqual({ thread: id });
+    expect(await get("alice", {})).toEqual({ thread: id });
+    expect(await get("local", authorization, "")).toEqual({ thread: id });
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
+
 it("remembers a focused tab across restarts and saves Main explicitly", async () => {
   const gateway = await startDurableTestGateway();
   try {

@@ -2320,6 +2320,37 @@ describe("ChatView abort handling", () => {
     dispose();
   });
 
+  it("keeps the empty-chat avatar out while a saved linked thread loads its messages", async () => {
+    await seedDurableMode(true);
+    const linkedId = "cedar@desk";
+    const pending = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.startsWith("/api/agents/cedar%40desk/feed?")) return pending.promise;
+      if (path.endsWith("/threads")) return Response.json([{ id: "glaze", title: "Glaze", closed: false, generation: 1 }]);
+      if (path.endsWith("/relay/device-links")) return Response.json([]);
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    fetchAgentMock.mockImplementation(async (id: string) => id === linkedId
+      ? { id, name: "Cedar", avatar: "/cedar.webp", gateway: "desk", durable: true }
+      : { id, name: "Agent", avatar: "/agent.webp" });
+
+    const { container } = renderView();
+    const transcript = () => getByRole(container, "region", { name: "Chat transcript" });
+    await waitFor(() => expect(queryByRole(transcript(), "img", { name: "Agent" })).not.toBeNull());
+    routeState.thread = "glaze";
+    setRouteVersion((version) => version + 1);
+    routeState.agentId = linkedId;
+    setRouteAgentVersion((version) => version + 1);
+
+    await waitFor(() => expect(getByRole(container, "tab", { name: "Glaze" }).getAttribute("aria-selected")).toBe("true"));
+    expect(queryByRole(transcript(), "img", { name: "Cedar" })).toBeNull();
+    pending.resolve(Response.json(feedWindow([feedMessage(1)])));
+    await waitFor(() => expect(queryByText(transcript(), "Orchard request 1")).not.toBeNull());
+    expect(queryByRole(transcript(), "img", { name: "Cedar" })).toBeNull();
+  });
+
   it("refreshes suggestions for a new session with the same agent", async () => {
     fetchAgentSuggestionsMock
       .mockResolvedValueOnce([{ title: "First", prompt: "First prompt" }])

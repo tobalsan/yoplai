@@ -189,7 +189,7 @@ export function ChatView() {
     <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
       <Show when={legacy()} keyed fallback={
         <Show when={unavailable()} fallback={
-          <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} />
+          <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} />
         }>
           {(target) => <section class="page-loading">
             <h1>{target().name} · Main</h1>
@@ -206,11 +206,12 @@ export function ChatView() {
   );
 }
 
-function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
+function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   params: { agentId: string; view?: string };
   agent: Resource<Agent>;
   setAgent: (agent: Agent) => void;
   explicitSessionId: Accessor<string | undefined>;
+  linked: Accessor<boolean>;
 }) {
   const codeCopyTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   onCleanup(() => codeCopyTimers.forEach((timer) => clearTimeout(timer)));
@@ -661,12 +662,16 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
     () =>
       !loading() &&
       !isStreaming() &&
+      (!linked() || historyLoaded()?.scope === currentSession()) &&
       (feed() ? historyLoaded()?.empty === true : simpleMessages().length === 0 && fullMessages().length === 0) &&
       pendingQueuedMessages().length === 0
   );
-  const [heroPhase, setHeroPhase] = createSignal<"hero" | "exiting" | "off">(
-    "off"
-  );
+  const [hero, setHero] = createSignal<{ scope: string; phase: "hero" | "exiting" }>();
+  const heroPhase = () => {
+    const shown = hero();
+    // A linked chat shows its own empty state only after its transcript loads.
+    return shown && (!linked() || shown.scope === currentSession()) ? shown.phase : "off";
+  };
   const [heroGone, setHeroGone] = createSignal(false);
   let heroExitTimer: number | undefined;
   createEffect(() => {
@@ -677,16 +682,18 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
         heroExitTimer = undefined;
       }
       setHeroGone(false);
-      setHeroPhase("hero");
+      setHero({ scope: currentSession(), phase: "hero" });
       return;
     }
-    if (heroPhase() === "hero") {
-      setHeroPhase("exiting");
+    const phase = heroPhase();
+    if (phase === "off") setHero(undefined);
+    if (phase === "hero") {
+      setHero({ scope: currentSession(), phase: "exiting" });
       heroExitTimer = window.setTimeout(() => {
         heroExitTimer = undefined;
         if (!heroEmpty()) {
           setHeroGone(true);
-          setHeroPhase("off");
+          setHero(undefined);
         }
       }, 450);
     }
@@ -1486,7 +1493,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId }: {
 
       <div class="chat-body" role="region" aria-label="Chat transcript">
         <div class="hero-spacer hero-spacer-top" />
-        <div class="hero hero-collapsible" classList={{ gone: heroGone() }}>
+        <div class="hero hero-collapsible" classList={{ gone: heroGone() }} aria-hidden={linked() ? heroPhase() === "off" : undefined}>
           <Show
             when={agent()?.avatar}
             fallback={

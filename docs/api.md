@@ -333,6 +333,9 @@ open their target directly.
 
 For trusted link requests, `GET /api/me/agent-focus?agentId=<id>&local=1` returns
 the saved open thread or `null`, along with `replies: { main, threads }`.
+The owning gateway accepts the loopback relay guard or, through a reverse proxy,
+a bearer verified by multi-user authentication without `Origin`, `Sec-Fetch-Site`,
+or a cookie.
 `main` is the latest Main reply time in epoch milliseconds and `threads` maps
 open thread IDs to their latest reply times. A conversation with no reply has
 time `0`. The calling gateway uses its own read mark for the qualified ID to

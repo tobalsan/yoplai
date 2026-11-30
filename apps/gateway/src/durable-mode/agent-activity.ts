@@ -120,7 +120,8 @@ export function createAgentActivityRoutes(deps: {
     if (!agentId) return c.json({ error: saving ? "agentId and thread are required" : "agentId is required" }, 400);
 
     const agent = getAgent(agentId);
-    const trusted = isTrustedRequest(c.req.header("origin"), c.req.header("x-forwarded-for"));
+    const origin = c.req.header("origin");
+    const trusted = isTrustedRequest(origin, c.req.header("x-forwarded-for"));
     if (!agent) {
       const gateways = trusted ? getLinkedGateways() : [];
       const remote = resolveRemoteAgent(agentId, gateways);
@@ -147,8 +148,14 @@ export function createAgentActivityRoutes(deps: {
       return c.json({ ok: true });
     }
 
-    const web = (c.env as { durableWeb: DurableWeb }).durableWeb;
-    const shareReplies = trusted && c.req.query("local") === "1";
+    const { durableWeb: web, multiUserBearerVerified } = c.env as {
+      durableWeb: DurableWeb;
+      multiUserBearerVerified?: boolean;
+    };
+    // A reverse proxy adds the device's address even to an authenticated relay call.
+    const linkedBearer = multiUserBearerVerified === true && origin === undefined &&
+      c.req.header("sec-fetch-site") === undefined && !c.req.header("cookie");
+    const shareReplies = c.req.query("local") === "1" && (trusted || linkedBearer);
     const read = shareReplies ? undefined : await agentReadState(deps.dataDir, userId);
     const replies = await web.conversationReplies(agent, userId ?? "local");
     if (!replies) return c.json({ error: "Agent not found" }, 404);
