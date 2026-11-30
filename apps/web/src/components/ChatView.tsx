@@ -14,7 +14,7 @@ import { ContextUsageRing } from "./chat/ContextUsageRing";
 import { durableModeVersion, getDurableMode, useDurableMode } from "../api/durable-mode";
 import { saveAgentFocus } from "../api/agent-focus";
 import { fetchMemory, sendThreadMessage } from "../api/durable";
-import { fetchAgentDashboards } from "../api/agents";
+import { AgentGatewayUnavailableError, fetchAgentDashboards } from "../api/agents";
 import { MemoryPanel, memoryFraction } from "./chat/MemoryPanel";
 import { DurableThreadTabs, createDurableThreads } from "./chat/DurableThreadTabs";
 import { watchThreadFeed } from "./chat/thread-feed";
@@ -143,9 +143,27 @@ export function ChatView() {
     get agentId() { return decodeRouteParam(routeParams.agentId); },
     get view() { return routeParams.view; },
   };
-  const [agent, { mutate: setAgent, refetch: refetchAgent }] = createResource(() => params.agentId, fetchAgent);
+  const location = useLocation<{ linkedMain?: { id: string; name: string } }>();
+  const linkedMain = () => {
+    const target = location.state?.linkedMain;
+    return target?.id === params.agentId ? target : undefined;
+  };
+  const [agent, { mutate: setAgent, refetch: refetchAgent }] = createResource(() => params.agentId, (id) => {
+    if (!linkedMain()) return fetchAgent(id);
+    const signal = AbortSignal.timeout(2_000);
+    return fetchAgent(id, signal).catch((error) => {
+      if (signal.aborted) throw new AgentGatewayUnavailableError("Failed to fetch agent");
+      throw error;
+    });
+  });
   createEffect(on(durableModeVersion, () => { void refetchAgent(); }, { defer: true }));
   const [searchParams] = useSearchParams();
+  const unavailable = createMemo(() => {
+    const target = linkedMain();
+    if (!target) return;
+    if (agent.error instanceof AgentGatewayUnavailableError || agent.state === "pending" ||
+      (agent.state === "refreshing" && agent.latest?.id !== params.agentId)) return target;
+  });
   const explicitSessionId = () =>
     typeof searchParams.session === "string" && searchParams.session.trim()
       ? searchParams.session
@@ -170,7 +188,17 @@ export function ChatView() {
   return (
     <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
       <Show when={legacy()} keyed fallback={
-        <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} />
+        <Show when={unavailable()} fallback={
+          <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} />
+        }>
+          {(target) => <section class="page-loading">
+            <h1>{target().name} · Main</h1>
+            <p role="status">{agent.loading ? "Loading chat…" : "Connect to the gateway to load chat history."}</p>
+            <Show when={!agent.loading}>
+              <Button onClick={() => void refetchAgent()}>Retry connection</Button>
+            </Show>
+          </section>}
+        </Show>
       }>
         {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} />}
       </Show>

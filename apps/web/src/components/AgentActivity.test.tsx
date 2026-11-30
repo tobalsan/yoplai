@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getByRole, within } from "@testing-library/dom";
+import { getByRole, queryByRole, within } from "@testing-library/dom";
+import { ErrorBoundary } from "solid-js";
 import { render } from "solid-js/web";
 import { Route, Router } from "@solidjs/router";
 
@@ -412,6 +413,55 @@ it.each([
   await flush();
   expect(window.location.pathname + window.location.search).toBe(destination);
   expect(fetch).toHaveBeenCalledWith(focusUrl, expect.any(Object));
+});
+
+it.each(["offline", "stalled"])("opens linked Main while the peer is %s and loads chat after retry", async (peer) => {
+  const { ChatView } = await import("./ChatView");
+  const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    if (ms !== 2_000) return nativeTimeout(ms);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  let online = false;
+  const originalFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "/api/me/agent-focus?agentId=linked%40studio") return Response.json({ thread: null });
+    if (url === "/api/agents/linked%40studio") {
+      if (online) return Response.json({ id: "linked@studio", name: "Linked", gateway: "studio" });
+      if (peer === "offline") return Response.json({ error: "gateway_offline", gateway: "studio" }, { status: 502 });
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":'));
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+        },
+      }), { headers: { "Content-Type": "application/json" } });
+    }
+    if (url === "/api/relay/device-links") return Response.json([]);
+    return originalFetch(input, init);
+  }));
+  const view = document.body.appendChild(document.createElement("div"));
+  disposers.push(render(() => <Router root={(props) => <LeftNavShell>
+    <ErrorBoundary fallback={<p role="alert">Could not load this page.</p>}>{props.children}</ErrorBoundary>
+  </LeftNavShell>}>
+    <Route path="/agents" component={() => <h1>Agents</h1>} />
+    <Route path="/chat/:agentId" component={ChatView} />
+  </Router>, view));
+  await flush();
+
+  getByRole(view, "link", { name: /^Linked/ }).click();
+  await flush();
+  expect(window.location.pathname + window.location.search).toBe("/chat/linked%40studio");
+  expect(queryByRole(view, "alert")).toBeNull();
+  expect(getByRole(view, "heading", { name: "Linked · Main" })).toBeTruthy();
+
+  await vi.advanceTimersByTimeAsync(2_000);
+  online = true;
+  getByRole(view, "button", { name: "Retry connection" }).click();
+  await flush();
+  expect(getByRole(view, "region", { name: "Chat transcript" })).toBeTruthy();
 });
 
 it("waits for a pending focus save before looking up the same agent", async () => {

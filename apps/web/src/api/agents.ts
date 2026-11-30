@@ -28,12 +28,21 @@ export async function deleteAgent(agentId: string): Promise<void> {
   throw new Error(typeof detail?.message === "string" ? detail.message : "");
 }
 
-export async function fetchAgent(agentId: string): Promise<Agent> {
+export class AgentGatewayUnavailableError extends Error {}
+
+export async function fetchAgent(agentId: string, signal?: AbortSignal): Promise<Agent> {
   const url = `${API_BASE}/agents/${encodeURIComponent(agentId)}`;
   const pending = pendingDurableModeSave();
   // A chat opened during the write must load detail after the setting settles.
   const owner = getOwner();
-  const res = await (pending ? pending.then(() => runWithOwner(owner, () => fetch(url))) : fetch(url));
+  const read = () => fetch(url, signal ? { signal } : undefined);
+  const res = await (pending ? pending.then(() => runWithOwner(owner, read)) : read());
+  if (res?.status === 502 || res?.status === 504) {
+    const detail = await res.json().catch(() => null);
+    if (detail?.error === "gateway_offline" || detail?.error === "remote_timeout") {
+      throw new AgentGatewayUnavailableError("Failed to fetch agent");
+    }
+  }
   if (!res?.ok) throw new Error("Failed to fetch agent");
   return res.json();
 }

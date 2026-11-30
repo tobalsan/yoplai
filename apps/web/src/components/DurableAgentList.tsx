@@ -165,7 +165,7 @@ export function DurableAgentList(props: {
   useBeforeLeave(() => focusLookup?.abort());
   onCleanup(() => focusLookup?.abort());
 
-  async function openAgent(event: MouseEvent, id: string) {
+  async function openAgent(event: MouseEvent, id: string, linkedName?: string) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     focusLookup?.abort();
     if (id === props.selectedId) return;
@@ -177,7 +177,8 @@ export function DurableAgentList(props: {
     if (lookup.signal.aborted) return;
     focusLookup = undefined;
     const query = thread ? "?" + new URLSearchParams({ thread }) : "";
-    navigate(`/chat/${encodeURIComponent(id)}${query}`);
+    const state = !thread && linkedName ? { linkedMain: { id, name: linkedName } } : undefined;
+    navigate(`/chat/${encodeURIComponent(id)}${query}`, { state });
   }
 
   const saves = saverForViewer();
@@ -903,7 +904,7 @@ export function DurableAgentList(props: {
               event.stopPropagation();
               return;
             }
-            void openAgent(event, id);
+            void openAgent(event, id, agent()?.gateway ? name() : undefined);
           }}
           onContextMenu={(event) => {
             if (!tile || confirming(id)) return;
