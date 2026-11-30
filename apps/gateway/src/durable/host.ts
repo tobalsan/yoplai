@@ -45,7 +45,7 @@ import { durableInstructions } from "./prompt.js";
 import { turnPlanTools } from "./turn-plan.js";
 import { MemoryKeeper, type KeeperOptions } from "./keeper.js";
 import { createMemoryTools } from "./memory-tools.js";
-import { emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
+import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
 import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink } from "./state.js";
@@ -2015,6 +2015,18 @@ export class DurableHost {
         ceilingTokens: model ? compactionInputCeiling(model.contextWindow, model.maxTokens) : null,
       },
     };
+  }
+
+  async dropMemoryTopic(owner: string, id: string, title: string) {
+    if (!await this.mayReadFeed(owner, owner)) return "forbidden" as const;
+    return this.harness.commit(async (tx) => {
+      const doc = await tx.doc(MemoryDoc, "user:" + owner, null);
+      const topic = doc.topics.find((item) => item.id === id);
+      if (topic?.title !== title) return "stale" as const;
+      if (topic.kind !== "open") return "not_open" as const;
+      editTopic(doc, { id, action: "drop" });
+      return "dropped" as const;
+    }, context);
   }
 
   private async conversationActivity(owner: string) {

@@ -268,7 +268,10 @@ app.use("/api/agents/:id/*", async (c, next) => {
 
   const { requireAgentAccess } = await loadMultiUserMiddlewareModule();
   const denial = await requireAgentAccess("id")(c, next);
-  if (denial?.status === 403 && c.req.method === "GET" && /^\/api\/agents\/[^/]+\/memory$/.test(c.req.path)) {
+  if (denial?.status === 403 && (
+    (c.req.method === "GET" && /^\/api\/agents\/[^/]+\/memory$/.test(c.req.path)) ||
+    (c.req.method === "POST" && /^\/api\/agents\/[^/]+\/memory\/topics\/[^/]+\/drop$/.test(c.req.path))
+  )) {
     return c.json({ error: "Agent access denied" }, 403);
   }
   return denial;

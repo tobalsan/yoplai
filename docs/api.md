@@ -426,6 +426,13 @@ ineligible agents return 404. An empty memory returns 200 with empty lists.
   seam and `ceilingTokens` from the Main model's compaction ceiling, or
   `null` when the ceiling is unavailable.
 
+`POST /api/agents/:id/memory/topics/:topicId/drop` takes a JSON body with the
+displayed `title` and removes a matching open loop from the caller's memory.
+It returns 204 on success, 409 when the ID is missing or the title has changed,
+and 400 when the matching topic is a decision or summary. Send
+`Content-Type: application/json` to avoid a 415 response. The same access and
+eligibility checks apply as for the read route.
+
 A dashboard's `chatHref` for a caller with access to an eligible Durable
 agent is `/chat/<agentId>?dashboard=<id>`. This opens Main alongside the
 dashboard, including for legacy dashboards. The legacy session and new-chat

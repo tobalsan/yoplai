@@ -1774,6 +1774,18 @@ api.get("/agents/:id/memory", (c) => durableRoute(c, async (open, principal) => 
   return "forbidden" in memory ? c.json({ error: "Agent access denied" }, 403) : c.json(memory);
 }));
 
+api.post("/agents/:id/memory/topics/:topicId/drop", (c) => durableRoute(c, async (open, principal) => {
+  const mediaType = c.req.header("Content-Type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") return c.json({ error: "Expected an application/json body" }, 415);
+  const body = await c.req.json().catch(() => undefined);
+  if (typeof body?.title !== "string") return c.json({ error: "Supply the memory topic title" }, 400);
+  const result = await (await open()).dropMemoryTopic(principal, c.req.param("topicId"), body.title);
+  if (result === "forbidden") return c.json({ error: "Agent access denied" }, 403);
+  if (result === "stale") return c.json({ error: "Topic changed or gone" }, 409);
+  if (result === "not_open") return c.json({ error: "Memory topic is not open" }, 400);
+  return c.body(null, 204);
+}));
+
 async function teamRunsRoute(c: Context, read: (host: DurableHost | undefined) => Promise<Response>) {
   c.header("Cache-Control", "no-store");
   const agentId = c.req.param("id") ?? "";
