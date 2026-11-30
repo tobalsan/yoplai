@@ -4078,6 +4078,69 @@ describe("ChatView abort handling", () => {
     }
   });
 
+  it("keeps a pinned feed at the bottom when embedded views grow after the first scroll", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    installFeedSocket();
+    const resizeCallbacks: ResizeObserverCallback[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) { resizeCallbacks.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    const grow = () => resizeCallbacks.forEach((callback) => callback([], {} as ResizeObserver));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(feedWindow([feedMessage(1), feedMessage(2), feedMessage(3)]))));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByText(container, "Orchard request 3")).not.toBeNull());
+    await new Promise(requestAnimationFrame);
+    const messages = container.querySelector<HTMLDivElement>(".messages")!;
+    let contentHeight = 300;
+    Object.defineProperties(messages, {
+      clientHeight: { value: 100 },
+      scrollHeight: { get: () => contentHeight },
+    });
+    messages.scrollTop = 200;
+    fireEvent.scroll(messages);
+
+    contentHeight = 700;
+    grow();
+    expect(messages.scrollTop).toBe(700);
+    fireEvent.scroll(messages);
+
+    fireEvent.wheel(messages, { deltaY: -400 });
+    messages.scrollTop = 200;
+    fireEvent.scroll(messages);
+    contentHeight = 900;
+    grow();
+    expect(messages.scrollTop).toBe(200);
+  });
+
+  it("stays pinned when a layout clamp scroll lands before the queued bottom scroll", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(feedWindow([feedMessage(1), feedMessage(2), feedMessage(3)]))));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByText(container, "Orchard request 3")).not.toBeNull());
+    await new Promise(requestAnimationFrame);
+    const messages = container.querySelector<HTMLDivElement>(".messages")!;
+    Object.defineProperties(messages, {
+      clientHeight: { value: 100 },
+      scrollHeight: { get: () => messages.querySelectorAll("[data-feed-message]").length * 100 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    messages.scrollTop = 200;
+    fireEvent.scroll(messages);
+
+    socket().frame({
+      type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, live: null,
+      items: [feedMessage(1), feedMessage(2), feedMessage(3), feedMessage(4)],
+    });
+    await waitFor(() => expect(queryByText(container, "Orchard request 4")).not.toBeNull());
+    messages.scrollTop = 0;
+    fireEvent.scroll(messages);
+    await new Promise(requestAnimationFrame);
+    expect(messages.scrollTop).toBe(400);
+  });
+
   it.each(["observed", "early", "typed", "failed"] as const)("sends a %s Durable Main stop to the stop route", async (kind) => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", durable: true, model: { provider: "openai", model: "gpt-5" } });
     fetchFullHistoryMock.mockResolvedValue({ messages: [], sessionId: "durable-main", isStreaming: false, activeTurn: null });

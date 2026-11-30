@@ -129,6 +129,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Show device-tool approval prompts in linked Durable threads and use each thread’s device settings (ALG-865).
 
 - Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox (ALG-838).
+- Opening or switching to a chat lands on the latest message even when file previews, images or MCP app views finish sizing after the first scroll. Switching chats no longer sometimes lands at the top or mid-history.
 
 - Desktop OAuth popups send a standard Chrome user agent to improve sign-in compatibility (ALG-852).
 
