@@ -1,9 +1,9 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
+import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type Storage, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
 import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
-import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText, threadNoteKey, type PublicRecord } from "./feed-projection.js";
+import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText, closedThreadEvent, type PublicRecord } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
-import { AbortedRuns, isPrivateThread, ReviewDoc, ThreadMap } from "./state.js";
+import { AbortedRuns, isPrivateThread, ReviewDoc, ThreadMap, ThreadNoteEntry } from "./state.js";
 import type { DeliveryQueue } from "./outbox.js";
 
 export const emptyFeedWindow: FeedWindow = { items: [], hasBefore: false, hasAfter: false, live: null };
@@ -73,6 +73,7 @@ export class DurableFeed {
     private readonly invisibleNames: (selected: readonly string[]) => ReadonlySet<string>,
     private readonly viewFor: (conversation: Conversation, id: string) => unknown,
     private readonly deliveries: DeliveryQueue,
+    private readonly storage: Pick<Storage, "scanSubmissions">,
   ) {}
 
   private async scan(conversation: Conversation, query: Omit<EntryQuery, "conversationId">, boundaries?: number) {
@@ -109,13 +110,14 @@ export class DurableFeed {
     const extensions = selected ?? (await this.harness.snapshot(AgentDoc, conversation.id, context))?.extensions;
     const hiddenNames = this.invisibleNames(Array.isArray(extensions) ? extensions : []);
     const review = await this.harness.snapshot(ReviewDoc, conversation.id, context);
-    const project = (entries: EntryRecord[]) => projectRecords(entries, review?.byTask ?? {}, hiddenNames, this.agent.language ?? "en");
+    const project = (entries: EntryRecord[], legacy?: ReadonlyMap<EntryId, string>) =>
+      projectRecords(entries, review?.byTask ?? {}, hiddenNames, this.agent.language ?? "en", legacy);
     return { project, review, hiddenNames };
   }
 
-  private async project(conversation: Conversation, entries: EntryRecord[], selected?: readonly string[]) {
+  private async project(conversation: Conversation, entries: EntryRecord[], selected?: readonly string[], legacy?: ReadonlyMap<EntryId, string>) {
     const { project, review, hiddenNames } = await this.projectionRules(conversation, selected);
-    return { records: project(entries), review, hiddenNames };
+    return { records: project(entries, legacy), review, hiddenNames };
   }
 
   private async *memoryTurns(conversation: Conversation, min: EntryId | undefined, max: EntryId) {
@@ -187,7 +189,7 @@ export class DurableFeed {
     if (through !== undefined) yield { ...batch, through };
   }
 
-  async read(conversation: Conversation, window?: { limit: number; id?: EntryId }, observation?: FeedObservation) {
+  async read(conversation: Conversation, window?: { limit: number; id?: EntryId }, observation?: FeedObservation, legacy?: () => Promise<Map<EntryId, string>>) {
     // Watch entries supply a high-water mark only. Page the transcript at that
     // revision so a stored answer and its earlier partial cannot coexist.
     const through = observation?.through;
@@ -202,7 +204,8 @@ export class DurableFeed {
         if (entry.id !== window.id || entries.at(-1)?.id !== window.id) entries.push(entry);
       }
     }
-    return { ...await this.project(conversation, entries, observation?.selected), entries, contextUsage: activeDurableContextUsage(entries) };
+    const notes = legacy && entries.some((entry) => ThreadNoteEntry.is(entry) && !entry.data) ? await legacy() : undefined;
+    return { ...await this.project(conversation, entries, observation?.selected, notes), entries, contextUsage: activeDurableContextUsage(entries) };
   }
 
   private async answerProjection(conversation: Conversation, answerId: EntryId) {
@@ -300,8 +303,36 @@ export class DurableFeed {
     };
   }
 
-  private async threadEvents(conversation: Conversation, records: PublicRecord[], last: EntryId | undefined, through: EntryId | null, owner?: string) {
-    const keys = new Set(records.flatMap((record) => record.kind === "event" && record.threadKey ? [record.threadKey] : []));
+  private async legacyNoteKeys(conversation: Conversation) {
+    const keys = new Map<EntryId, string>();
+    let cursor: Cursor | undefined;
+    do {
+      const page = await this.storage.scanSubmissions({ conversationId: conversation.id, status: "done" }, 200, cursor, context);
+      for (const submission of page.items) {
+        if (submission.type !== "write" || submission.entry === undefined) continue;
+        const key = /^(?:thread-note:([^:]+):\d+|thread-note:(dm:\d+:\d+)|group-link:([^:]+):\d+:.+)$/.exec(submission.requestId ?? "");
+        const thread = key?.[1] ?? key?.[2] ?? key?.[3];
+        if (thread) keys.set(submission.entry, thread);
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return keys;
+  }
+
+  async closedThreadRow(conversation: Conversation, threadId: string) {
+    let cursor: Cursor | undefined;
+    do {
+      const page = await conversation.entries({ order: "descending" }, 200, cursor, context);
+      for (const entry of page.items) {
+        const event = closedThreadEvent(entry);
+        if (event?.threadKey === threadId) return event.item;
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+  }
+
+  private async threadEvents(conversation: Conversation, records: PublicRecord[], last: EntryId | undefined, through: EntryId | null, legacy: () => Promise<Map<EntryId, string>>, owner?: string) {
+    const keys = new Set(records.flatMap((record) => record.kind === "event" && record.item.kind === "thread-closed" && record.item.closeKey ? [record.item.closeKey] : []));
     if (!keys.size) return records;
     const newer = new Set<string>();
     // Look past the page so an old close cannot return when the user pages back.
@@ -311,7 +342,9 @@ export class DurableFeed {
         const page = await conversation.entries({ order: "ascending", minEntryId: last, maxEntryId: through }, 200, cursor, context);
         for (const entry of page.items) {
           if (entry.id <= last) continue;
-          const key = threadNoteKey(entry);
+          if (!ThreadNoteEntry.is(entry)) continue;
+          const event = closedThreadEvent(entry, entry.data ? undefined : (await legacy()).get(entry.id));
+          const key = event?.item.kind === "thread-closed" ? event.item.closeKey : undefined;
           if (key && keys.has(key)) newer.add(key);
         }
         cursor = page.next;
@@ -321,16 +354,17 @@ export class DurableFeed {
     const visible: PublicRecord[] = [];
     for (let index = records.length - 1; index >= 0; index--) {
       const record = records[index]!;
-      if (record.kind !== "event" || record.item.kind !== "thread-closed" || !record.threadKey) {
+      if (record.kind !== "event" || record.item.kind !== "thread-closed" || !record.item.closeKey) {
         visible.push(record);
         continue;
       }
-      const key = record.threadKey;
+      const key = record.item.closeKey;
       if (newer.has(key)) continue;
       newer.add(key);
-      const thread = map?.threads[key];
+      const id = record.threadKey;
+      const thread = id === undefined ? undefined : map?.threads[id];
       visible.push(owner !== undefined && !record.item.group && isPrivateThread(thread, owner)
-        ? { ...record, item: { ...record.item, threadId: key } } : record);
+        ? { ...record, item: { ...record.item, threadId: id } } : record);
     }
     return visible.reverse();
   }
@@ -358,10 +392,12 @@ export class DurableFeed {
   ) {
     const id = selector && entryId(selector.id);
     if (selector && id === undefined) return;
-    const projection = await this.read(conversation, { limit, id }, observed);
+    let notes: Promise<Map<EntryId, string>> | undefined;
+    const legacy = () => notes ??= this.legacyNoteKeys(conversation);
+    const projection = await this.read(conversation, { limit, id }, observed, legacy);
     // Forked threads inherit Main entries, but their feed has no turn checklist.
     const records = includePlan ? projection.records : projection.records.filter(({ kind }) => kind !== "plan");
-    const visible = await this.threadEvents(conversation, records, projection.entries.at(-1)?.id, observed.through, owner);
+    const visible = await this.threadEvents(conversation, records, projection.entries.at(-1)?.id, observed.through, legacy, owner);
     const items = feedItems(visible, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined, includeRuns);
     let start = Math.max(0, items.length - limit);
     let end = items.length;

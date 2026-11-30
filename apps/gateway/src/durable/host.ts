@@ -12,7 +12,7 @@ import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-searc
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
-  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, runFailureMessage, type AgentConfig, type AgentMemory, type FeedWindow, type FileAttachment, type FullHistoryMessage,
+  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
   type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
   type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
@@ -184,12 +184,13 @@ export class DurableHost {
   private readonly admissions = new Map<ConversationId, Promise<void>>();
   private readonly conversationMutations = new Map<ConversationId, Promise<void>>();
   private readonly listeners = new Map<string, Set<(event: WsServerMessage) => void>>();
-  private readonly feedListeners = new Map<ConversationId, Set<() => void>>();
+  private readonly feedListeners = new Map<ConversationId, Set<(row?: FeedItem) => void>>();
   private threadSweepTimer?: ReturnType<typeof setInterval>;
   private threadSweep?: Promise<void>;
 
   private constructor(
     private readonly harness: Harness,
+    storage: Awaited<ReturnType<typeof openNodeSqliteStorage>>,
     private readonly models: Awaited<ReturnType<DurableModelsFactory>>,
     private readonly agent: AgentConfig,
     private readonly runtime: ExtensionRuntime,
@@ -231,7 +232,7 @@ export class DurableHost {
       const owner = this.rooms?.sessionRef(conversation.id) ? undefined : this.owners.get(conversation.id);
       if (owner === undefined) return;
       return getMcpAppView({ agentId: agent.id, sessionId: this.sessionRef(conversation.id), userId: owner === "local" ? undefined : owner }, callId);
-    }, this.deliveries);
+    }, this.deliveries, storage);
     this.keeper = new MemoryKeeper(harness, this.feed, models, agent.id, options.keeper ?? {}, (key, id) =>
       this.threadIds.has(id) && this.rooms?.sessionRef(id) === key && this.rooms.mayRun(id) === true);
     if (roomStore) this.rooms = new RoomConversations(harness, roomStore, agent.id, {
@@ -364,7 +365,7 @@ export class DurableHost {
           };
         },
       }, context);
-      host = new DurableHost(harness, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, review, memoryTools, options, rooms, channels);
+      host = new DurableHost(harness, storage, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, review, memoryTools, options, rooms, channels);
       await host.resume();
       host.threadSweepTimer = setInterval(() => host?.wakeThreadSweep(), options.threadSweepIntervalMs ?? 60_000).unref();
       return host;
@@ -424,10 +425,10 @@ export class DurableHost {
   }
 
   /** A passive write fixture for entry kinds the HTTP interface cannot create. */
-  async writePassiveEntry(owner: string, entry: EntryDraft) {
+  async writePassiveEntry(owner: string, entry: EntryDraft, requestId?: string) {
     const conversation = await this.mainFor(owner);
     if (!conversation) throw new Error("Seed a Durable Main before writing an entry.");
-    await conversation.commit((tx) => conversation.submit(tx, { type: "write", entry }), context);
+    await conversation.commit((tx) => conversation.submit(tx, { type: "write", entry, requestId }), context);
   }
 
   async submitWeb(
@@ -1082,8 +1083,12 @@ export class DurableHost {
       this.threadIds.delete(conversation.id);
       this.owners.delete(conversation.id);
       if (provider) this.providerConversations.delete(provider.sessionId);
-      const main = await this.mainId(owner);
-      if (main !== undefined) for (const refresh of this.feedListeners.get(main) ?? []) refresh();
+      const main = await this.mainFor(owner);
+      const listeners = main && this.feedListeners.get(main.id);
+      if (main && listeners?.size) {
+        const row = await this.feed.closedThreadRow(main, id);
+        if (row) for (const refresh of listeners) refresh(row);
+      }
     });
   }
 
@@ -2219,7 +2224,7 @@ export class DurableHost {
 
   async watchFeed(
     owner: string, principal: string, limit: number, signal: AbortSignal,
-    publish: (window: FeedWindow, snapshot: boolean) => void,
+    publish: (window: FeedWindow, snapshot: boolean, cachedUpsert?: FeedItem) => void,
   ): Promise<"forbidden" | "unavailable"> {
     if (!await this.mayReadFeed(owner, principal)) return "forbidden";
     signal.throwIfAborted();
@@ -2233,18 +2238,18 @@ export class DurableHost {
     const watch = await main.watch(withAbortSignal(signal, context));
     let latest: ConversationView | undefined = watch.value;
     let refresh = Promise.resolve();
-    const read = async (value: ConversationView | undefined, snapshot: boolean) => {
+    const read = async (value: ConversationView | undefined, snapshot: boolean, cachedUpsert?: FeedItem) => {
       const window = await this.feed.window(main, limit, { observation: value && observeFeed(value), owner });
-      if (window && !signal.aborted) publish(window, snapshot);
+      if (window && !signal.aborted) publish(window, snapshot, cachedUpsert);
     };
-    const queueRead = (snapshot: boolean) => {
-      const next = refresh.then(() => read(latest, snapshot));
+    const queueRead = (snapshot: boolean, cachedUpsert?: FeedItem) => {
+      const next = refresh.then(() => read(latest, snapshot, cachedUpsert));
       refresh = next.catch(() => { /* The feed or harness may be closing. */ });
       return next;
     };
-    const listeners = this.feedListeners.get(main.id) ?? new Set<() => void>();
+    const listeners = this.feedListeners.get(main.id) ?? new Set<(row?: FeedItem) => void>();
     this.feedListeners.set(main.id, listeners);
-    const changed = () => { void queueRead(false).catch(() => undefined); };
+    const changed = (row?: FeedItem) => { void queueRead(false, row).catch(() => undefined); };
     listeners.add(changed);
     try {
       await queueRead(true);

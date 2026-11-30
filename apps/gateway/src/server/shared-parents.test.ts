@@ -475,6 +475,18 @@ it("digests group threads into the group and links only paired members' Mains", 
       }
     }
     expect(gateway.posts).toHaveLength(3);
+    const groupEvents = async () => {
+      const window = await (await gateway.request("alice", feed)).json() as import("@yoplai/shared").FeedWindow;
+      return window.items.filter((item) => item.role === "event" && item.kind === "thread-closed").filter((item) => item.group);
+    };
+    const [first] = await groupEvents();
+    expect(first?.closeKey).toEqual(expect.any(String));
+    now += 24 * 60 * 60 * 1000;
+    await vi.waitFor(async () => {
+      const events = await groupEvents();
+      expect(events).toMatchObject([{ closeKey: first?.closeKey, text: "The group can reopen." }]);
+      expect(events[0]).not.toHaveProperty("threadId");
+    });
   } finally {
     await gateway.close();
   }

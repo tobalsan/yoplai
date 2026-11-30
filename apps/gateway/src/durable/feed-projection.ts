@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { AssistantEntry, CompactionEntry, ToolResultEntry, type EntryId, type EntryRecord, type LiveState } from "@earendil-works/pi-durable";
 import {
   McpAppViewReferenceSchema, runFailureMessage, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedToolCall, type FullHistoryMessage,
@@ -45,17 +46,18 @@ type UserRecord = { kind: "user"; id: string; sender: string; run?: string; surf
 // Team-run feeds keep the digest as a user item; Main shows it as an event.
 type EventRecord = { kind: "event"; item: Extract<FeedItem, { role: "event" }>; digest?: UserRecord; threadKey?: string };
 
-export function threadNoteKey(entry: EntryRecord) {
-  if (ThreadNoteEntry.is(entry)) return entry.data?.threadKey ?? entry.data?.threadId;
+function closeKey(scope: string, value: string) {
+  return createHash("sha256").update(scope + ":" + value).digest("base64url");
 }
 
-
-function closedThreadEvent(entry: EntryRecord): EventRecord | undefined {
+export function closedThreadEvent(entry: EntryRecord, legacyKey?: string): EventRecord | undefined {
   if (!ThreadNoteEntry.is(entry)) return;
   const base = { id: "m_" + entry.id, role: "event", kind: "thread-closed" } as const;
   if (entry.data) {
     const { timestamp, title, note, surface, group } = entry.data;
-    return { kind: "event", threadKey: threadNoteKey(entry), item: { ...base, timestamp, title, text: note, surface, group } };
+    const threadKey = entry.data.threadKey ?? entry.data.threadId;
+    const key = threadKey ? closeKey("thread", threadKey) : closeKey(group ? "group-title" : "title", title);
+    return { kind: "event", threadKey, item: { ...base, timestamp, title, text: note, surface, group, closeKey: key } };
   }
   const message = entry.model?.[0];
   if (message?.role !== "user" || typeof message.content !== "string") return;
@@ -63,7 +65,10 @@ function closedThreadEvent(entry: EntryRecord): EventRecord | undefined {
   if (!match) return;
   try {
     const title: string = JSON.parse(match[2]);
-    return { kind: "event", item: { ...base, timestamp: message.timestamp, title, text: match[3], ...(match[1] && { group: true }) } };
+    return { kind: "event", item: {
+      ...base, timestamp: message.timestamp, title, text: match[3], ...(match[1] && { group: true }),
+      closeKey: legacyKey ? closeKey("thread", legacyKey) : closeKey(match[1] ? "group-title" : "title", title),
+    } };
   } catch {
     return;
   }
@@ -215,6 +220,7 @@ export function projectRecords(
   byTask: Readonly<Record<string, ReviewDecision>>,
   hiddenNames: ReadonlySet<string>,
   language: Parameters<typeof runFailureMessage>[1],
+  legacyNotes?: ReadonlyMap<EntryId, string>,
 ): PublicRecord[] {
   const records: PublicRecord[] = [];
   let anchor: string | undefined;
@@ -261,7 +267,7 @@ export function projectRecords(
   };
   for (const entry of entries) {
     if (ThreadNoteEntry.is(entry)) {
-      const note = closedThreadEvent(entry);
+      const note = closedThreadEvent(entry, legacyNotes?.get(entry.id));
       // Keep results with their tool round when a note arrives between them.
       if (note) (pending ? notes : records).push(note);
     } else if (ChildDigestEntry.is(entry)) {

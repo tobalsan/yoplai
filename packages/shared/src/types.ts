@@ -2865,7 +2865,8 @@ export type FeedItem = FeedMessage & (
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }
   // In Main, `text` contains only the outcome. `threadId` means the caller can reopen the thread.
-  | { role: "event"; kind: "thread-closed"; title: string; threadId?: string; surface?: "web" | ChannelSurface; group?: boolean }
+  // Use `closeKey` to match repeated closes. Older gateways can omit it.
+  | { role: "event"; kind: "thread-closed"; title: string; closeKey?: string; threadId?: string; surface?: "web" | ChannelSurface; group?: boolean }
   | { role: "event"; kind: "background"; name: string; surface: "job" | "webhook"; status: "done" | "unanswered" | "aborted"; run: string }
 );
 
@@ -2908,7 +2909,7 @@ export type FeedWindow = {
   roomRuns?: RoomRunStatus[];
 };
 
-type FeedFrame = Pick<FeedWindow, "hasBefore" | "live" | "roomRuns"> & { seq: number };
+type FeedFrame = Pick<FeedWindow, "hasBefore" | "live" | "roomRuns"> & { seq: number; cachedUpserts?: FeedItem[] };
 export type WsFeedMessage<Scope = { agentId: string }> = Scope & (
   | (FeedFrame & { type: "feed_snapshot"; items: FeedItem[] })
   | (FeedFrame & { type: "feed_delta"; upsert: FeedItem[]; dropBefore?: string })

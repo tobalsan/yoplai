@@ -30,14 +30,27 @@ describe("Durable feed window", () => {
     expect(feed.hasBefore()).toBe(false);
   });
 
-  it("replaces a loaded close when a delta carries a newer close for the same thread", async () => {
-    const first: FeedItem = { id: "m_2", role: "event", kind: "thread-closed", threadId: "orchard", title: "Orchard", text: "First note", timestamp: 2 };
+  it("replaces a group close with no reopen link when the next close arrives", async () => {
+    const first: FeedItem = { id: "m_2", role: "event", kind: "thread-closed", closeKey: "orchard-close", title: "Orchard", text: "First note", timestamp: 2 };
     const latest = { ...first, id: "m_10", text: "Latest note", timestamp: 21 };
     const feed = createFeedWindow(vi.fn().mockResolvedValue(windowOf([first, answer])));
     await feed.openTail();
     feed.onFrame(snapshot([answer], true));
     feed.onFrame({ type: "feed_delta", agentId: "pear-agent", seq: 2, hasBefore: true, live: null, upsert: [latest] });
     expect(feed.items()).toEqual([answer, latest]);
+  });
+
+  it.each([false, true])("applies a cached upsert without moving a historical row (detached: %s)", async (detached) => {
+    const row: FeedItem = { id: "m_2", role: "event", kind: "thread-closed", closeKey: "orchard-close", threadId: "orchard",
+      text: "Gate locked.", title: "Orchard", timestamp: 2 };
+    const feed = createFeedWindow(vi.fn().mockResolvedValue(windowOf([row, answer], false, detached)));
+    if (detached) await feed.openAround(row.id);
+    else await feed.openTail();
+    feed.onFrame(snapshot([answer], true));
+    feed.onFrame({ type: "feed_delta", agentId: "pear-agent", seq: 2, hasBefore: true, live: null, upsert: [],
+      cachedUpserts: [{ ...row, threadId: undefined }] });
+    expect(feed.items()).toEqual([{ ...row, threadId: undefined }, answer]);
+    expect(feed.detached()).toBe(detached);
   });
 });
 

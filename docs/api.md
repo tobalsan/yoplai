@@ -460,11 +460,13 @@ history, memory references, and sidebar activity ignore events.
 
 | Event kind | Fields in addition to `id`, `role`, `timestamp`, and `text` |
 | --- | --- |
-| `thread-closed` | `title`, optional `surface` (`web`, `slack`, or `mattermost`), optional `group`, optional `threadId` |
+| `thread-closed` | `title`, `closeKey`, optional `surface` (`web`, `slack`, or `mattermost`), optional `group`, optional `threadId` |
 | `background` | `name`, `surface` (`job` or `webhook`), `status` (`done`, `unanswered`, or `aborted`), `run` |
 
 A closed-thread event does not split an answer. The feed shows only the latest
-close for each known thread. Notes with no thread identity stay separate.
+close per `closeKey`. This key stays the same when the thread closes again,
+even if `threadId` is absent. For old notes, the server reads the original
+request ID. If no request ID exists, it uses the title and note format.
 If `threadId` is present, the caller can reopen the thread with
 `POST /api/agents/:id/threads/:threadId/reopen`.
 
@@ -526,6 +528,9 @@ Each subscription starts at sequence 1 with a `feed_snapshot`. A snapshot
 replaces the client window. For a `feed_delta`, update or append the listed
 items by ID and then discard all items before `dropBefore` when present.
 Both frames carry the latest `hasBefore` and `live` values and may include seams.
+A frame can include `cachedUpserts` for closed-thread rows that lost Reopen.
+Remove the action from any cached row with the same `closeKey`. Do not add a row
+to the tail from `cachedUpserts`.
 Reconnects, changes coalesced during a pending send, and reorderings such as
 inserting a seam ahead of a visible answer receive a fresh snapshot.
 While a run is live, `live.runId` and the compatibility `active_turn.runId`

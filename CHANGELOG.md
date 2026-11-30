@@ -23,6 +23,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay when the sidebar is hidden (it slides away when the pointer leaves), without changing the saved sidebar state. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
 - Durable Main feed events for closed threads, scheduled jobs, and webhooks.
 - Durable Main feed events for the latest close of each known thread, scheduled jobs, and webhooks.
+- Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main removes Reopen when a thread no longer exists.
 - A read-only view of scheduled jobs and webhook runs for their owners.
 - The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
 - Thread and Main tab dots now light up when the reply finishes, not when the run starts.

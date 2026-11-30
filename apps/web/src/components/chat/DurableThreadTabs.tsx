@@ -81,7 +81,7 @@ export function createDurableThreads(
     return !!id && !shown(threadId) && !!at && durableUnread(id, at, threadId);
   };
 
-  async function change(action: (id: string) => Promise<DurableThread>, next?: (thread: DurableThread) => void, onError: (message: string) => void = setError) {
+  async function change(action: (id: string) => Promise<DurableThread>, next?: (thread: DurableThread) => void, onError: (message: string) => void = setError, onMissing?: () => void) {
     const id = agentId();
     if (!id || busy() || impersonationStatus()?.active) return;
     setError("");
@@ -97,7 +97,10 @@ export function createDurableThreads(
       }
       return thread;
     } catch (error) {
-      if (agentId() === id) onError(error instanceof Error ? error.message : "The thread could not be updated.");
+      if (agentId() === id) {
+        if (error instanceof Error && "status" in error && error.status === 404) onMissing?.();
+        onError(error instanceof Error ? error.message : "The thread could not be updated.");
+      }
     } finally {
       if (agentId() === id) void refetch();
       setBusy(false);
@@ -142,10 +145,10 @@ export function createDurableThreads(
         setBusy(false);
       }
     },
-    open(id: string) {
+    open(id: string, onMissing?: () => void) {
       const thread = items().find((item) => item.id === id);
-      if (thread && !thread.closed) select(id);
-      else return change((agent) => reopenThread(agent, id), () => select(id));
+      if (!onMissing && thread && !thread.closed) select(id);
+      else return change((agent) => reopenThread(agent, id), () => select(id), setError, onMissing);
     },
   };
 }

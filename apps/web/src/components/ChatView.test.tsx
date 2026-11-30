@@ -3775,6 +3775,26 @@ describe("ChatView abort handling", () => {
     expect(seam.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it("removes Reopen after a 404 and stays in Main", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const row: FeedItem = { id: "m_2", role: "event", kind: "thread-closed", timestamp: 2,
+      title: "Gate", text: "The gate is locked.", threadId: "gate", closeKey: "gate-close" };
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith("/threads/gate/reopen")) return Response.json({ error: "Thread not found" }, { status: 404 });
+      if (String(url).includes("/feed?")) return Response.json(feedWindow([row]));
+      return Response.json(String(url).endsWith("/threads") ? [] : {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByRole(container, "button", { name: "Reopen" })).not.toBeNull());
+    getByRole(container, "button", { name: "Reopen" }).click();
+    await waitFor(() => expect(queryByText(container, "Thread not found")).not.toBeNull());
+    expect(queryByRole(container, "button", { name: "Reopen" })).toBeNull();
+    expect(queryByText(container, "Gate")).not.toBeNull();
+    expect(routeState.thread).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith("/api/agents/agent-1/threads/gate/reopen", expect.objectContaining({ method: "POST" }));
+  });
+
   it("opens a run bookmark with a read-only transcript and tool detail", async () => {
     history.replaceState(null, "", "/chat/agent-1?run=job%3Aorchard%3A1");
     const detail: FeedDetail = {
