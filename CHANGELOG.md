@@ -20,12 +20,10 @@ Breaking changes are marked **⚠ BREAKING**.
 - Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway (ALG-859).
 
 - Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
-- The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay when the sidebar is hidden (it slides away when the pointer leaves), without changing the saved sidebar state. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
-- Durable Main feed events for closed threads, scheduled jobs, and webhooks.
-- Durable Main feed events for the latest close of each known thread, scheduled jobs, and webhooks.
-- Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main removes Reopen when a thread no longer exists.
 - Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main checks the current thread list before it shows Reopen.
 - A read-only view of scheduled jobs and webhook runs for their owners.
+- Closing a thread before its first message adds no closed-thread row to Durable Main.
+- Closed Discord threads show as Discord rows in Durable Main.
 - The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
 - Thread and Main tab dots now light up when the reply finishes, not when the run starts.
 - The Durable Main feed shows day labels, a "Memory refreshed" divider that explains what was carried over, quiet rows for closed threads (with Reopen) and for job and webhook runs (with Open run), and a restyled task plan card. Message times show the time only; hover for the full date (ALG-672).

@@ -1192,10 +1192,13 @@ export class DurableHost {
       ? await this.threadConversation({ conversationId: thread.parent.id })
       : await this.openMain(thread.owner);
     const surface = thread.surfaceKey?.split(":")[1];
-    await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, {
-      threadKey: id, title: digest.title, note: digest.note,
-      ...(surface === "slack" || surface === "mattermost" ? { surface } : {}),
-    });
+    // A thread closed before its first user turn leaves no close note behind.
+    if (threadMessages(thread, items).some(({ role }) => role === "user")) {
+      await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, {
+        threadKey: id, title: digest.title, note: digest.note,
+        ...(surface === "slack" || surface === "mattermost" ? { surface } : {}),
+      });
+    }
     if (thread.digestedGeneration !== thread.generation) {
       await this.options.afterThreadNote?.();
       await commitDigest();

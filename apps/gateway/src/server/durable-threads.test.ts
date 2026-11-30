@@ -530,6 +530,30 @@ function toolText(gateway: Gateway, id: string) {
   return block.text;
 }
 
+it("leaves no Main close row for threads closed before their first user turn", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script("Pears are ripe.", "Use the cold room.", "Noted.");
+    await send(gateway, "Check the pears.");
+    await vi.waitFor(async () => expect((await feed(gateway)).live).toBeNull());
+    const answer = (await feed(gateway)).items.find(({ role }) => role === "assistant")!;
+    const empty = await close(gateway, await create(gateway, { dashboardId: "pears/board" }));
+    const fork = await close(gateway, await create(gateway, { messageId: answer.id }));
+    const used = await create(gateway, { title: "Storage" });
+    await send(gateway, "Where do they go?", used.id);
+    await idle(gateway, used.id);
+    await close(gateway, used);
+    expect([empty.closed, fork.closed]).toEqual([true, true]);
+
+    const closes = (await feed(gateway)).items.filter((item) => item.role === "event" && item.kind === "thread-closed");
+    expect(closes).toMatchObject([{ threadId: used.id, title: "Storage", text: "Use the cold room." }]);
+    await send(gateway, "Anything else?");
+    expect(requestText(gateway)?.filter((text) => text.includes(" closed] "))).toEqual(['[thread "Storage" closed] Use the cold room.']);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
 it("deletes a closed thread from the owner’s list", async () => {
   const gateway = await startDurableTestGateway();
   try {
@@ -552,8 +576,15 @@ it("deletes a closed thread from the owner’s list", async () => {
 it("keeps deleted thread digests in Memory without an open-thread link", async () => {
   const gateway = await startDurableTestGateway();
   try {
-    const removed = await close(gateway, await create(gateway, { title: "Old glaze" }));
-    const kept = await close(gateway, await create(gateway, { title: "Fresh glaze" }));
+    const used = async (title: string) => {
+      const thread = await create(gateway, { title });
+      await send(gateway, "Pick a glaze.", thread.id);
+      await idle(gateway, thread.id);
+      return close(gateway, thread);
+    };
+    gateway.script("Use the matte glaze.", "Use the gloss glaze.");
+    const removed = await used("Old glaze");
+    const kept = await used("Fresh glaze");
     const path = threads + "/" + removed.id;
     const before = (await feed(gateway)).items.find((item) => item.role === "event" && item.kind === "thread-closed" && item.threadId === removed.id);
     expect(before).toMatchObject({ closeKey: expect.any(String) });
@@ -572,11 +603,11 @@ it("keeps deleted thread digests in Memory without an open-thread link", async (
     const { topics } = await response.json();
     expect(topics).toContainEqual(expect.objectContaining({ kind: "digest", title: "Fresh glaze", threadId: kept.id }));
     const oldDigest = topics.find((topic: { title: string }) => topic.title === "Old glaze");
-    expect(oldDigest).toMatchObject({ kind: "digest", note: "no conclusion" });
+    expect(oldDigest).toMatchObject({ kind: "digest", note: "Use the matte glaze." });
     expect(oldDigest).not.toHaveProperty("threadId");
     const { items } = await feed(gateway);
     const oldEvent = items.find((item) => item.role === "event" && item.kind === "thread-closed" && item.title === "Old glaze");
-    expect(oldEvent).toMatchObject({ text: "no conclusion" });
+    expect(oldEvent).toMatchObject({ text: "Use the matte glaze." });
     expect(oldEvent).not.toHaveProperty("threadId");
   } finally {
     await gateway.close();
