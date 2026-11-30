@@ -569,7 +569,7 @@ export function DurableThreadTabs(props: {
           onDragOver={() => setDropIndex(undefined)}>
           <button id={mainId} type="button" role="tab" class="durable-thread-tab" aria-selected={mainActive()}
             tabIndex={mainActive() ? 0 : -1} onClick={() => threads.select()} onKeyDown={navigateTabs}>
-            <i class="fa-solid fa-thumbtack" aria-hidden="true" /> Main
+            Main
           </button>
           <Show when={threads.unread()}>
             <span class="durable-thread-dot durable-thread-main-dot" role="img" aria-label="Unread messages" />

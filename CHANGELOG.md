@@ -122,6 +122,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations (ALG-862).
 
+- The Durable Main tab drops its pin icon and tab styling. It reads as the conversation's name, followed by a divider, and stays in place while open threads scroll past it.
 - A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden (ALG-850).
 
 - Switching to a linked agent opens its newest unread reply or restores the last focused tab on its gateway, including links through an authenticated reverse proxy. Main uses the same loading transition as threads, and populated chats skip the empty-chat avatar. An offline gateway opens Main with a connection retry (ALG-854).
