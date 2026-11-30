@@ -136,7 +136,7 @@ export function DashboardListActions(props: {
         .dashboard-list-row__access { display: flex; }
         .dashboard-access-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-raised); color: var(--text-secondary); font-size: 11px; font-weight: 550; line-height: 1; white-space: nowrap; }
         .dashboard-access-pill i { font-size: 10px; }
-        .dashboard-access-pill--shared { border-color: color-mix(in srgb, var(--accent, #3b82f6) 35%, transparent); background: color-mix(in srgb, var(--accent, #3b82f6) 12%, transparent); color: color-mix(in srgb, var(--accent, #3b82f6) 75%, var(--text-primary)); }
+        .dashboard-access-pill--shared { border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: color-mix(in srgb, var(--accent) 75%, var(--text-primary)); }
         .dashboard-list-row__actions { display: flex; align-items: center; gap: 4px; }
         .dashboard-slot { display: flex; }
         .dashboard-slot--open, .dashboard-slot--chat { width: 72px; }
@@ -146,11 +146,11 @@ export function DashboardListActions(props: {
         .dashboard-action { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; cursor: pointer; }
         .dashboard-action i { font-size: 12px; }
         .dashboard-action:hover { background: var(--bg-raised); color: var(--text-primary); }
-        .dashboard-action:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 1px; }
+        .dashboard-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         .dashboard-action--danger { color: var(--color-danger, #dc2626); }
         .dashboard-action--danger:hover { color: var(--color-danger, #dc2626); background: color-mix(in srgb, var(--color-danger, #dc2626) 12%, transparent); }
         .dashboard-action--pin { justify-content: center; width: 40px; height: 40px; padding: 0; }
-        .dashboard-action--pin[aria-pressed="true"] { color: var(--accent, #3b82f6); background: var(--accent-bg, rgba(59, 130, 246, 0.14)); }
+        .dashboard-action--pin[aria-pressed="true"] { color: var(--accent); background: var(--accent-bg, rgba(59, 130, 246, 0.14)); }
         .dashboard-action--pin:active:not(:disabled) { background: var(--bg-raised); }
         .dashboard-action--pin:disabled { opacity: 0.5; cursor: wait; }
         @container (max-width: 640px) {

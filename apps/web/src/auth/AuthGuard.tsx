@@ -25,7 +25,7 @@ function GuardSplash(props: { message: string }) {
           place-items: center;
           padding: 24px;
           background:
-            radial-gradient(circle at top, color-mix(in srgb, var(--accent, #60a5fa) 16%, transparent), transparent 34%),
+            radial-gradient(circle at top, color-mix(in srgb, var(--accent) 16%, transparent), transparent 34%),
             var(--bg-primary);
         }
 
@@ -78,7 +78,7 @@ function PendingApproval() {
           place-items: center;
           padding: 24px;
           background:
-            radial-gradient(circle at top, color-mix(in srgb, var(--accent, #60a5fa) 16%, transparent), transparent 34%),
+            radial-gradient(circle at top, color-mix(in srgb, var(--accent) 16%, transparent), transparent 34%),
             var(--bg-primary);
         }
 

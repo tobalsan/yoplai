@@ -570,7 +570,7 @@ export function ExtensionConfigForm(props: {
           width: 16px;
           height: 16px;
           margin: 0;
-          accent-color: var(--accent, #3b82f6);
+          accent-color: var(--accent);
         }
         .ext-config-hint {
           font-size: 12px;
@@ -590,7 +590,7 @@ export function ExtensionConfigForm(props: {
           padding: 0;
           border: 0;
           background: transparent;
-          color: var(--accent, #3b82f6);
+          color: var(--accent);
           font-size: 13px;
           font-weight: 600;
           cursor: pointer;
@@ -616,7 +616,7 @@ export function ExtensionConfigForm(props: {
           padding: 8px 16px;
           border-radius: 6px;
           border: none;
-          background: var(--accent, #3b82f6);
+          background: var(--accent);
           color: #fff;
           font-size: 14px;
           font-weight: 500;

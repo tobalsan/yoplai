@@ -152,7 +152,7 @@ export const STATUS_PILL_STYLES = `
 `;
 
 const CREDENTIAL_SCOPE_TABS_STYLES = `
-.cred-tabs { --cred-accent: var(--accent, #1a73e8); --cred-radius: 14px; }
+.cred-tabs { --cred-accent: var(--accent); --cred-radius: 14px; }
 .cred-tabs-list { display: flex; gap: 4px; position: relative; z-index: 1; }
 .cred-tab {
   position: relative; display: flex; align-items: center; gap: 9px; flex: 0 1 auto; min-width: 0;

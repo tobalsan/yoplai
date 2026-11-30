@@ -76,7 +76,7 @@ export default function AdminLayout(props: {
           overflow: auto;
           padding: 28px;
           background:
-            radial-gradient(circle at top right, color-mix(in srgb, var(--accent, #60a5fa) 10%, transparent), transparent 24%),
+            radial-gradient(circle at top right, color-mix(in srgb, var(--accent) 10%, transparent), transparent 24%),
             var(--bg-primary);
         }
 
@@ -130,7 +130,7 @@ export default function AdminLayout(props: {
 
         .admin-tab.active {
           color: var(--text-primary);
-          border-bottom-color: var(--accent, #60a5fa);
+          border-bottom-color: var(--accent);
           font-weight: 600;
         }
 

@@ -2,7 +2,6 @@
         .chat-view,
         .chat-toolbar,
         .image-lightbox-backdrop {
-          --accent: #2563eb;
           --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
           --accent-glow: color-mix(in srgb, var(--accent) 18%, transparent);
           --drop-surface: color-mix(in srgb, var(--accent) 8%, transparent);

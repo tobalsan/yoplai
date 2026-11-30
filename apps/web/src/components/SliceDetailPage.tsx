@@ -1052,7 +1052,7 @@ export function SliceDetailPage(props: SliceDetailPageProps = {}) {
 
         .slice-detail-tab-btn.active {
           color: var(--text-primary);
-          border-bottom-color: var(--accent, #7c6aff);
+          border-bottom-color: var(--accent);
         }
 
         .slice-detail-tab-content {

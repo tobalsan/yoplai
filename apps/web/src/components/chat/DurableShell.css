@@ -35,7 +35,7 @@
 }
 .durable-thread-item.selected {
   color: var(--text-primary);
-  border-bottom-color: var(--accent, #3b82f6);
+  border-bottom-color: var(--accent);
 }
 .durable-thread-drop-before::before,
 .durable-thread-drop-after::after {
@@ -101,7 +101,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent, #3b82f6);
+  background: var(--accent);
   transition: opacity 120ms;
 }
 .durable-thread-close {
@@ -596,11 +596,11 @@
   }
 }
 .durable-thread-pop mark {
-  background: color-mix(in oklch, var(--accent, #3b82f6) 22%, transparent);
+  background: color-mix(in oklch, var(--accent) 22%, transparent);
   color: inherit;
   border-radius: 3px;
   box-shadow: 0 0 0 1px
-    color-mix(in oklch, var(--accent, #3b82f6) 22%, transparent);
+    color-mix(in oklch, var(--accent) 22%, transparent);
 }
 
 .durable-thread-pop-empty {

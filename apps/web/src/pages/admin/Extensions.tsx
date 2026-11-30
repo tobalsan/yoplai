@@ -282,7 +282,7 @@ export default function AdminExtensionsPage() {
         }
         .top-star.on { color: var(--warning, #f59e0b); }
         .top-system { border: 1px solid var(--border-default); border-radius: 6px; padding: 4px 8px; background: var(--bg-surface); color: var(--text-secondary); cursor: pointer; }
-        .top-system[aria-checked="true"] { background: var(--accent, #3b82f6); color: #fff; }
+        .top-system[aria-checked="true"] { background: var(--accent); color: #fff; }
         .top-empty { padding: 16px 18px; color: var(--text-secondary); }
         .top-error { color: var(--error, #ef4444); }
       `}</style>

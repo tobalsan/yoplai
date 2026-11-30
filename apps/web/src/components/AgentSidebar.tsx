@@ -1008,7 +1008,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           display: inline-grid;
           place-items: center;
           background: var(--accent-bg, rgba(59, 130, 246, 0.14));
-          color: var(--accent, #3b82f6);
+          color: var(--accent);
           font-size: 11px;
           font-weight: 700;
           flex-shrink: 0;
@@ -1031,7 +1031,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
           height: 6px;
           flex-shrink: 0;
           border-radius: 50%;
-          background: var(--accent, #3b82f6);
+          background: var(--accent);
         }
 
         .session-title {
@@ -1087,7 +1087,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
         }
 
         .session-tooltip b {
-          color: var(--accent, #3b82f6);
+          color: var(--accent);
           font-size: 10px;
         }
 

@@ -179,7 +179,7 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
       .admin-skills-table .admin-skills-skill { width: 42%; }
       .admin-skills-skill a { font-weight: 600; color: var(--text-primary); text-decoration: none; overflow-wrap: anywhere; }
       .admin-skills-skill a:hover { text-decoration: underline; }
-      .admin-skills-skill a:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; border-radius: 3px; }
+      .admin-skills-skill a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
       .admin-skills-skill p { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 72ch; }
       .admin-skills-flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
       .admin-skills-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-default); font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
@@ -203,9 +203,9 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
       .admin-skills-system-switch { display: inline-flex; align-items: center; gap: 8px; padding-left: 16px; border-left: 1px solid var(--border-subtle); font-size: 12.5px; color: var(--text-secondary); cursor: pointer; }
       .admin-skills-system-switch input { appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0; border: 1px solid var(--border-default); border-radius: 18px; background: var(--bg-raised); cursor: pointer; transition: background-color 150ms; }
       .admin-skills-system-switch input::before { content: ''; position: absolute; width: 12px; height: 12px; left: 2px; top: 2px; border-radius: 50%; background: var(--text-tertiary); transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms; }
-      .admin-skills-system-switch input:checked { background: var(--accent, #3b82f6); border-color: transparent; }
+      .admin-skills-system-switch input:checked { background: var(--accent); border-color: transparent; }
       .admin-skills-system-switch input:checked::before { background: white; transform: translateX(12px); }
-      .admin-skills-system-switch input:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; }
+      .admin-skills-system-switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .admin-skills-system-switch:has(input:disabled) { opacity: .5; cursor: default; }
       .admin-skills-agent-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
       .admin-skills-agent-actions .ui-button { padding: 5px 10px; }

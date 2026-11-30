@@ -206,7 +206,7 @@ export default function LoginPage() {
           place-items: center;
           padding: 24px;
           background:
-            radial-gradient(circle at top, color-mix(in srgb, var(--accent, #60a5fa) 18%, transparent), transparent 34%),
+            radial-gradient(circle at top, color-mix(in srgb, var(--accent) 18%, transparent), transparent 34%),
             linear-gradient(180deg, color-mix(in srgb, var(--bg-primary) 94%, transparent), var(--bg-primary));
         }
 
