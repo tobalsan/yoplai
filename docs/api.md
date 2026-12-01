@@ -29,6 +29,7 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET | `/api/me/agent-activity` | Read the caller's continuous-session sidebar activity |
 | PUT | `/api/me/agent-read` | Mark an agent's latest response as seen |
 | GET | `/api/me/agent-focus?agentId=<id>` | Resolve the tab to open on an agent switch |
+| GET | `/api/me/agent-focus` | Resolve the last focused agent and its tab (no `agentId`) |
 | PUT | `/api/me/agent-focus` | Save the caller's last focused tab |
 | GET | `/api/agents/:id/memory` | Read the caller's Durable topics, plan, and gauge |
 | WS     | `/ws`                      | Send/subscribe streaming protocol      |
@@ -318,7 +319,15 @@ its owner's changing activity and can refetch the summary.
 `PUT /api/me/agent-focus` accepts `{ agentId, thread }` and returns `{ ok: true }`.
 Use a thread ID or `null` for Main. The agent's own gateway saves the value per
 user and agent. A save for a qualified linked agent ID is forwarded to its gateway
-with the plain agent ID and returns HTTP 502 if the peer save fails.
+with the plain agent ID and returns HTTP 502 if the peer save fails. After a
+successful forward, the calling gateway also records the focus under the qualified
+ID. Each saved entry carries `at`, the save time in epoch milliseconds.
+
+`GET /api/me/agent-focus` without `agentId` returns `{ agentId, thread }` for the
+most recently focused agent, or both `null`. It skips deleted, hidden and
+non-Durable agents, and linked agents whose peer is unreachable or untrusted.
+`thread` is the saved open thread or `null` for Main. Entries saved before `at`
+existed are ignored here.
 
 `GET /api/me/agent-focus?agentId=<id>` returns `{ thread }`. It picks the conversation
 with the newest assistant reply newer than both the agent's read mark and the
