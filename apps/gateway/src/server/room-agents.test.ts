@@ -53,7 +53,7 @@ it("stores unmentioned context and publishes one answer to a room mention with D
   } finally {
     await gateway.close();
   }
-});
+}, 15_000); // Includes the first gateway import and startup for this file.
 
 function latch() {
   let resolve!: () => void;
