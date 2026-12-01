@@ -305,6 +305,10 @@ it("falls back to Main for closed, deleted and unknown saved threads", async () 
 
     expect((await save(id)).status).toBe(200);
     expect(await get()).toEqual({ thread: id });
+    gateway.script("The orchard has six trees.");
+    expect((await gateway.send("local", "Check the orchard.", {
+      sessionId: `thread:${id}`, clientSendId: "orchard",
+    })).status).toBe(202);
     expect((await gateway.request("local", threads + "/" + id + "/close", json("POST", { generation }))).status).toBe(200);
     expect(await get()).toEqual({ thread: null });
     expect((await gateway.request("local", threads + "/" + id, { method: "DELETE" })).ok).toBe(true);
