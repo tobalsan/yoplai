@@ -150,6 +150,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Keep long open-loop titles and both confirmation buttons inside the Memory panel without horizontal scrolling.
 - Show a ring-only Memory button below 480 px.
 - Keep the linked gateway and working indicator visible in narrow chat headers.
+- Remove the extra page scrollbar on Agents and chat.
 - Durable Main keeps paging past superseded thread closes.
 - Durable Main and its forks hide legacy closes for threads that never received a message.
 - Closing a Durable fork never uses an inherited reply as its conclusion.
