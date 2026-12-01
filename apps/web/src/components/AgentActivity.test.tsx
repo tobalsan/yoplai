@@ -136,22 +136,40 @@ it("shows pinned members in their group's summary while keeping their links on t
   expect(getByRole(view, "link", { name: /New.*Working/ })).toBeTruthy();
 });
 
-it("shows working Main and thread rows without any unread status or time", async () => {
+it("badges working rows on the avatar and keeps their time without any unread status", async () => {
   entries = {
     local: { running: true, lastResponseAt: responseAt, excerpt: "Local answer", unread: true },
     "linked@studio": { running: true, workingThread: "Orchard", lastResponseAt: responseAt, excerpt: "Linked answer", unread: true },
   };
   const view = mount();
   await flush();
-  const local = getByRole(view, "link", { name: /Local\s*Working…\s*, Working$/ });
+  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working\s*6m$/ });
   expect(within(local).getByText("Working…")).toBeTruthy();
   expect(within(local).queryByText("Local answer")).toBeNull();
-  expect(within(local).queryByText("6m")).toBeNull();
-  const linked = getByRole(view, "link", { name: /Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard$/ });
-  expect(within(linked).queryByText("6m")).toBeNull();
+  expect(within(local).getByText("6m")).toBeTruthy();
+  expect(local.querySelector(".durable-agent-avatar > .durable-agent-energy canvas")).not.toBeNull();
+  expect(local.querySelector(".durable-agent-meta .durable-agent-energy, .durable-agent-dot")).toBeNull();
+  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard\s*6m$/ });
+  expect(linked.querySelector(".durable-agent-avatar > .durable-agent-energy")).not.toBeNull();
   expect(within(view).queryByText(", New messages")).toBeNull();
   expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();
   expect(getByRole(view, "link", { name: /Description fallback/ })).toBeTruthy();
+});
+
+it("badges a working pinned tile on its avatar and drops the badge when the run ends", async () => {
+  pinned = ["local"];
+  entries = { local: { ...idle, running: true, lastResponseAt: responseAt } };
+  const view = mount();
+  await flush();
+  const tile = getByRole(view, "link", { name: /Local.*, Working/ });
+  expect(tile.closest(".durable-pinned-tile")).not.toBeNull();
+  expect(tile.querySelector(".durable-agent-avatar > .durable-agent-energy canvas")).not.toBeNull();
+  expect(tile.querySelector(".durable-agent-meta .durable-agent-energy")).toBeNull();
+
+  entries = { local: { ...idle, lastResponseAt: responseAt + 1 } };
+  Socket.instances.at(-1)?.nudge("local");
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(view.querySelector(".durable-agent-energy")).toBeNull();
 });
 
 it("holds the working subtitle until the finale releases unread and read rows", async () => {
@@ -178,7 +196,7 @@ it("holds the working subtitle until the finale releases unread and read rows", 
   expect(local().getByText("Working in")).toBeTruthy();
   expect(linked().getByText("Working…")).toBeTruthy();
   expect(local().queryByText(", New messages")).toBeNull();
-  expect(local().queryByText("6m")).toBeNull();
+  expect(local().getByText("6m")).toBeTruthy();
   await vi.advanceTimersByTimeAsync(20);
   expect(local().getByText("Orchard:")).toBeTruthy();
   expect(local().getByText("Six apples.")).toBeTruthy();

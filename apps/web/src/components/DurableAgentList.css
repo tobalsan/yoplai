@@ -621,13 +621,22 @@ html.durable-agent-grabbing * {
   }
 }
 
+/* Working badge: the Nova sits on the avatar's bottom-right edge in a ring cut from the row background. */
 .durable-agent-energy {
+  --bd: calc(var(--av) * .5);
+  --ring: calc(var(--bd) + 3px);
+  /* Center the ring on the avatar's edge at 45 degrees. */
+  --off: calc(var(--av) * .146 - var(--ring) / 2);
   position: absolute;
-  width: 24px;
-  height: 24px;
-  right: -3px;
-  top: 50%;
-  margin-top: -12px;
+  right: var(--off);
+  bottom: var(--off);
+  box-sizing: border-box;
+  width: var(--ring);
+  height: var(--ring);
+  padding: 1.5px;
+  border-radius: 50%;
+  background: var(--row-bg);
+  transition: background-color 120ms;
   pointer-events: none;
 }
 
@@ -637,12 +646,13 @@ html.durable-agent-grabbing * {
   height: 100%;
 }
 
-:is(.durable-group-status, .durable-pinned-tile .durable-agent-meta) .durable-agent-energy {
+.durable-group-status .durable-agent-energy {
   position: relative;
   inset: auto;
   width: 20px;
   height: 20px;
-  margin: 0;
+  padding: 0;
+  background: none;
 }
 
 .durable-agent-drag-card .durable-agent-energy {
@@ -653,11 +663,6 @@ html.durable-agent-grabbing * {
   transition: transform var(--t-close) cubic-bezier(.5, 0, .2, 1), opacity var(--t-fade) var(--ease-out);
   transform: scale(.5);
   opacity: 0;
-}
-
-.durable-agent-row.closing.to-unread .durable-agent-energy {
-  transform: translate(5px, 9px) scale(.34);
-  opacity: 1;
 }
 
 .durable-agent-row.released .durable-agent-description {

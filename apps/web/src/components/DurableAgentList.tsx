@@ -937,6 +937,11 @@ export function DurableAgentList(props: {
         >
           <span class="durable-agent-avatar" title={gatewayTitle()}>
             <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
+            <Show when={working()}>
+              <span class="durable-agent-energy" aria-hidden="true">
+                <canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} />
+              </span>
+            </Show>
           </span>
           <span class="durable-agent-copy">
             <span class="durable-agent-line">
@@ -955,15 +960,10 @@ export function DurableAgentList(props: {
           </span>
           <span class="durable-agent-sr-only">{status()}</span>
           <span class="durable-agent-meta">
-            <Show when={!working() && timestamp() > 0}>
+            <Show when={timestamp() > 0}>
               <time class="durable-agent-time" dateTime={new Date(timestamp()).toISOString()}>{props.relativeTime(timestamp(), props.now)}</time>
             </Show>
             <Show when={unread()}><span class="durable-agent-dot" aria-hidden="true" /></Show>
-            <Show when={working()}>
-              <span class="durable-agent-energy" aria-hidden="true">
-                <canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} />
-              </span>
-            </Show>
           </span>
         </A>
         <props.Menu label={`${name()} menu`} anchor={tile ? () => link : undefined}

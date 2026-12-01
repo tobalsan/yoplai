@@ -118,6 +118,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- One working indicator everywhere: the Nova is a badge on the bottom-right of the agent's avatar in sidebar rows, pinned tiles, and the chat header. Sidebar rows keep their time while the agent works. Collapsed groups keep their Nova beside the stacked faces.
+
 - The chat header shows the agent's identity on one line: avatar, name, the linked gateway, then the role. The role truncates first and hides in narrow windows, where hovering the name shows it.
 
 - The chat header shows the sidebar's animated Nova on the agent's avatar while the agent works, replacing the status dot, so the header and the sidebar always agree.

@@ -386,13 +386,21 @@
           flex-shrink: 0;
         }
 
-        /* Same Nova as the sidebar's pinned tiles, on the avatar's top-right corner, clear of the name. */
+        /* Same working badge as the sidebar avatars: Nova on the bottom-right edge, ring cut from the toolbar. */
         .agent-energy {
+          --av: 28px;
+          --bd: calc(var(--av) * .5);
+          --ring: calc(var(--bd) + 3px);
+          --off: calc(var(--av) * .146 - var(--ring) / 2);
           position: absolute;
-          top: -4px;
-          left: 19px;
-          width: 15px;
-          height: 15px;
+          right: var(--off);
+          bottom: var(--off);
+          box-sizing: border-box;
+          width: var(--ring);
+          height: var(--ring);
+          padding: 1.5px;
+          border-radius: 50%;
+          background: var(--bg-base);
           pointer-events: none;
         }
 
