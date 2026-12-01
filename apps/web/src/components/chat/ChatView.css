@@ -412,6 +412,7 @@
 
         .agent-working-sr {
           position: absolute;
+          inset: 0 auto auto 0;
           width: 1px;
           height: 1px;
           overflow: hidden;
@@ -1956,13 +1957,20 @@
         @container shell-toolbar (max-width: 510px) {
           .chat-toolbar { gap: 4px; padding-inline-end: 0; }
           .agent-info { gap: 4px; }
-          .agent-info-text > .remote-agent-mark { display: none; }
+          .agent-info-text { gap: 4px; }
+          .agent-info-text > .agent-name { flex-shrink: .45; }
           .chat-toolbar .back-btn { width: 30px; }
           .think-dropdown, .toggle-btn { padding-inline: 5px; }
         }
 
         @container shell-toolbar (max-width: 330px) {
-          .chat-toolbar .agent-avatar-wrap { display: none; }
+          .chat-toolbar { gap: 0; }
+          .chat-toolbar .back-btn { width: 24px; }
+          .agent-info-text { gap: 2px; }
+          .agent-info-text > .agent-name { flex-shrink: .8; }
+          .chat-toolbar .agent-avatar { display: none; }
+          .chat-toolbar .agent-avatar-wrap:not(:has(.agent-energy)) { display: none; }
+          .chat-toolbar .agent-energy { position: relative; inset: auto; display: block; }
         }
 
         @media (prefers-reduced-motion: reduce) {
