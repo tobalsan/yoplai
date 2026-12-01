@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 const focus = "/api/me/agent-focus";
@@ -378,6 +378,24 @@ it("returns the newest focused agent with its open thread, skipping unavailable 
     await gateway.close();
   }
 }, 15_000);
+
+it("orders focus saves made in the same millisecond by write", async () => {
+  const gateway = await startDurableTestGateway({ additionalAgents: [scout] });
+  const now = vi.spyOn(Date, "now");
+  try {
+    const save = async (agentId: string) => expect((await gateway.request("local", focus, json("PUT", { agentId, thread: null }))).status).toBe(200);
+    const last = async () => (await (await gateway.request("local", focus)).json()).agentId;
+    now.mockReturnValue(Date.UTC(2026, 10, 30, 12));
+    await save("scout");
+    await save("pilot");
+    expect(await last()).toBe("pilot");
+    await save("scout");
+    expect(await last()).toBe("scout");
+  } finally {
+    now.mockRestore();
+    await gateway.close();
+  }
+});
 
 it("keeps last focus separate per user and skips agents the user cannot see", async () => {
   const gateway = await startDurableTestGateway({ multiUser: true });

@@ -23,7 +23,9 @@ export function agentFocusState(dataDir: string, userId?: string, focus?: z.infe
     const state = saved === undefined ? {} : stateSchema.parse(JSON.parse(saved));
     if (focus) {
       const { agentId, thread } = focus;
-      await writeJsonAtomic(file, { ...state, [agentId]: { thread, at: Date.now() } });
+      // Strictly newest, so two saves in the same millisecond still order by write.
+      const at = Math.max(Date.now(), ...Object.values(state).map((tab) => (tab.at ?? 0) + 1));
+      await writeJsonAtomic(file, { ...state, [agentId]: { thread, at } });
     }
     return state;
   });
