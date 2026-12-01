@@ -306,7 +306,6 @@
         }
 
         .back-btn,
-        .notification-sound-btn,
         .taskboard-btn {
           width: 38px;
           height: 38px;
@@ -323,7 +322,6 @@
         }
 
         .back-btn:hover,
-        .notification-sound-btn:hover,
         .taskboard-btn:hover {
           background: var(--surface-1);
           border-color: var(--surface-2);
@@ -331,7 +329,6 @@
         }
 
         .back-btn:focus-visible,
-        .notification-sound-btn:focus-visible,
         .taskboard-btn:focus-visible,
         .new-chat-btn:focus-visible,
         .toggle-btn:focus-visible,
@@ -351,28 +348,94 @@
         .agent-info {
           display: flex;
           align-items: center;
-          gap: 10px;
+          gap: 8px;
           flex: 1;
           min-width: 0;
         }
 
+        /* One line: name, @gateway, role, project. The role gives way first, the name last. */
         .agent-info-text {
           display: flex;
-          flex-direction: column;
-          gap: 2px;
+          align-items: center;
+          min-width: 0;
+          white-space: nowrap;
+        }
+
+        .agent-identity {
           min-width: 0;
         }
 
+        .agent-identity-line {
+          display: flex;
+          flex-wrap: wrap;
+          align-content: start;
+          align-items: baseline;
+          column-gap: 8px;
+          line-height: 20px;
+          block-size: 20px;
+          overflow: hidden;
+        }
+
+        .agent-identity-line > .remote-agent-mark {
+          flex: none;
+          margin-inline-start: 0;
+          font-size: 12px;
+        }
+
+        .agent-info-text > .chat-project-chip {
+          flex: 0 5 auto;
+          margin-inline-start: 8px;
+          align-self: center;
+        }
+
         /* Keep header controls at their natural size; only the name block shrinks. */
-        .chat-toolbar > *:not(.agent-info),
-        .agent-info > .notification-sound-btn {
+        .chat-toolbar > *:not(.agent-info) {
           flex-shrink: 0;
         }
 
+        .agent-avatar-wrap {
+          position: relative;
+          flex-shrink: 0;
+        }
+
+        /* Same working badge as the sidebar avatars: Nova on the bottom-right edge, ring cut from the toolbar. */
+        .agent-energy {
+          --av: 28px;
+          --bd: calc(var(--av) * .5);
+          --ring: calc(var(--bd) + 3px);
+          --off: calc(var(--av) * .146 - var(--ring) / 2);
+          position: absolute;
+          right: var(--off);
+          bottom: var(--off);
+          box-sizing: border-box;
+          width: var(--ring);
+          height: var(--ring);
+          padding: 1.5px;
+          border-radius: 50%;
+          background: var(--bg-base);
+          pointer-events: none;
+        }
+
+        .agent-energy canvas {
+          display: block;
+          width: 100%;
+          height: 100%;
+        }
+
+        .agent-working-sr {
+          position: absolute;
+          inset: 0 auto auto 0;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+        }
+
         .agent-avatar {
-          width: 30px;
-          height: 30px;
-          border-radius: 9px;
+          width: 28px;
+          height: 28px;
+          border-radius: 8px;
           background: var(--surface-1);
           border: 1px solid color-mix(in srgb, var(--surface-2) 72%, transparent);
           display: flex;
@@ -383,7 +446,7 @@
         }
 
         .avatar-emoji {
-          font-size: 17px;
+          font-size: 16px;
           line-height: 1;
         }
 
@@ -393,19 +456,16 @@
           object-fit: cover;
         }
 
+        /* --text-muted, one step quieter than the @gateway mark (--text-secondary); both pass AA on --bg-base. */
         .agent-description-inline {
+          flex: 1 1 0%;
+          margin-inline-start: 8px;
+          min-width: 0;
           font-size: 12px;
           color: var(--text-muted);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-        }
-
-        .agent-title-row {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-          min-width: 0;
         }
 
         .chat-project-chip {
@@ -441,24 +501,9 @@
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+          flex: none;
           min-width: 0;
-        }
-
-        .status-dot {
-          width: 6px;
-          height: 6px;
-          background: color-mix(in srgb, var(--success) 78%, var(--text-muted));
-          border-radius: 50%;
-          flex-shrink: 0;
-        }
-
-        .status-dot.active {
-          background: var(--accent);
-          animation: pulse-dot 2s ease-in-out infinite;
-        }
-
-        @keyframes pulse-dot {
-          50% { opacity: 0.5; }
+          max-width: 100%;
         }
 
         .think-dropdown {
@@ -1918,23 +1963,32 @@
           .new-chat-btn { padding: 8px; }
         }
 
+        /* Below this the role would be squeezed under ~85px by the right-side controls; the name's title carries it. */
+        @container shell-toolbar (max-width: 720px) {
+          .agent-description-inline { display: none; }
+          .agent-identity-line { column-gap: 4px; }
+        }
+
         @container shell-toolbar (max-width: 510px) {
           .chat-toolbar { gap: 4px; padding-inline-end: 0; }
           .agent-info { gap: 4px; }
-          .agent-description-inline { display: none; }
-          .chat-toolbar :is(.back-btn, .notification-sound-btn) { width: 30px; }
+          .chat-toolbar .back-btn { width: 30px; }
           .think-dropdown, .toggle-btn { padding-inline: 5px; }
         }
 
         @container shell-toolbar (max-width: 330px) {
+          .chat-toolbar { gap: 0; }
+          .chat-toolbar .back-btn { width: 24px; }
           .chat-toolbar .agent-avatar { display: none; }
+          .chat-toolbar .agent-avatar-wrap:not(:has(.agent-energy)) { display: none; }
+          .chat-toolbar .agent-avatar-wrap { display: flex; align-items: center; }
+          .chat-toolbar .agent-energy { position: static; flex: none; }
         }
 
         @media (prefers-reduced-motion: reduce) {
           .message,
           .thinking-dots span,
           .active-tool.running .tool-icon,
-          .status-dot.active,
           .message.streaming .content::after,
           .message.streaming .block-text:last-child::after {
             animation: none;

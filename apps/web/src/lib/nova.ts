@@ -208,7 +208,10 @@ function refreshStillFrame() {
 export function registerNova(canvas: HTMLCanvasElement, list: HTMLElement) {
   if (renderer === undefined) renderer = createRenderer();
   const context = renderer && canvas.getContext("2d");
-  if (!context) return () => {};
+  if (!context) {
+    canvas.classList.add("nova-static");
+    return () => {};
+  }
   if (!targets.size) {
     motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     motion?.addEventListener?.("change", requestFrame);

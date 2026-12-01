@@ -145,19 +145,43 @@ it("keeps Arrow, Home, End, Escape and Tab navigation working in the regrouped m
   const settings = getByRole(container, "menuitem", { name: "Extensions and schedules" });
   const defaultAgent = getByRole(container, "menuitem", { name: "Set as default agent" });
   const share = getByRole(container, "menuitem", { name: "Share link" });
+  const sound = getByRole(container, "menuitemcheckbox", { name: "Reply sound" });
   expect(document.activeElement).toBe(settings);
   fireEvent.keyDown(settings, { key: "ArrowDown" });
   expect(document.activeElement).toBe(defaultAgent);
   fireEvent.keyDown(defaultAgent, { key: "End" });
+  expect(document.activeElement).toBe(sound);
+  fireEvent.keyDown(sound, { key: "ArrowUp" });
   expect(document.activeElement).toBe(share);
   fireEvent.keyDown(share, { key: "Home" });
   expect(document.activeElement).toBe(settings);
   fireEvent.keyDown(settings, { key: "ArrowUp" });
-  expect(document.activeElement).toBe(share);
-  fireEvent.keyDown(share, { key: "Escape" });
+  expect(document.activeElement).toBe(sound);
+  fireEvent.keyDown(sound, { key: "Escape" });
   expect(cog.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(cog);
   fireEvent.keyDown(cog, { key: "ArrowDown" });
   fireEvent.keyDown(document.activeElement!, { key: "Tab" });
   expect(cog.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("toggles the reply sound from the menu and reaches it by keyboard", async () => {
+  localStorage.removeItem("yoplai:notify-sound");
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  dispose = render(() => <Router>
+    <Route path="/chat/:agentId" component={() => <ChatSettingsMenu agentId="assistant" settingsAgentId="assistant" onPick={() => {}} />} />
+  </Router>, container);
+  const cog = await vi.waitFor(() => getByRole(container, "button", { name: "Chat settings" }));
+  fireEvent.keyDown(cog, { key: "ArrowDown" });
+  const item = () => getByRole(container, "menuitemcheckbox", { name: "Reply sound" });
+  fireEvent.keyDown(getByRole(container, "menu"), { key: "End" });
+  expect(document.activeElement).toBe(item());
+  expect(item().getAttribute("aria-checked")).toBe("true");
+  item().click();
+  expect(item().getAttribute("aria-checked")).toBe("false");
+  expect(localStorage.getItem("yoplai:notify-sound")).toBe("off");
+  expect(getByRole(container, "menu")).toBeTruthy();
+  item().click();
+  expect(item().getAttribute("aria-checked")).toBe("true");
 });

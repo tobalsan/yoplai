@@ -5,6 +5,7 @@ import { fetchMainAgentOptions, fetchMainAgentPreference } from "../api/main-age
 import { chatShare } from "../api/chat-shares";
 import type { Agent } from "../api/types";
 import { capabilities } from "../lib/capabilities";
+import { notificationSoundEnabled, toggleNotificationSound } from "../lib/chat-notifications";
 import { showToast } from "../lib/toast";
 import { MainAgentPicker } from "./MainAgentPicker";
 
@@ -89,7 +90,7 @@ export function ChatSettingsMenu(props: {
     });
   });
   const menuKeydown = (event: KeyboardEvent) => {
-    const items = [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    const items = [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
     const index = items.indexOf(document.activeElement as HTMLElement);
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
@@ -100,7 +101,7 @@ export function ChatSettingsMenu(props: {
     <Show when={!props.projectId || props.settingsAgentId || canShare()}>
       <div ref={root} class="chat-settings">
         <button ref={button} type="button" class="agent-settings-btn" aria-label="Chat settings" title="Chat settings" aria-haspopup="menu" aria-expanded={open()} onClick={() => setOpen(!open())} onKeyDown={(event) => {
-          if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); menu?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }
+          if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); menu?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus(); }
         }}><i class="fa-solid fa-gear" aria-hidden="true" /></button>
         <Show when={open()}>
           <div ref={menu} class="chat-settings-menu" role="menu" onKeyDown={menuKeydown}>
@@ -112,6 +113,7 @@ export function ChatSettingsMenu(props: {
               <button type="button" role="menuitem" disabled={sharing() || share.loading || !currentShare()} onClick={() => void shareAction(false)}><i class="fa-solid fa-link" aria-hidden="true" />{currentShare()?.shared ? "Copy link" : "Share link"}</button>
               <Show when={currentShare()?.shared}><button type="button" role="menuitem" disabled={sharing() || share.loading} onClick={() => void shareAction(true)}><i class="fa-solid fa-link-slash" aria-hidden="true" />Revoke link</button></Show>
             </Show>
+            <button type="button" role="menuitemcheckbox" aria-checked={notificationSoundEnabled()} title="A sound plays when an agent finishes a reply." onClick={toggleNotificationSound}><i class={notificationSoundEnabled() ? "fa-solid fa-bell" : "fa-solid fa-bell-slash"} aria-hidden="true" />Reply sound<Show when={notificationSoundEnabled()}><i class="fa-solid fa-check chat-settings-check" aria-hidden="true" /></Show></button>
           </div>
         </Show>
       </div>
@@ -131,6 +133,7 @@ export function ChatSettingsMenu(props: {
       .chat-settings-menu > :focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
       .chat-settings-menu i, .chat-settings-menu svg { flex: 0 0 16px; width: 16px; text-align: center; }
       .chat-settings-menu > :disabled { opacity: .5; cursor: wait; }
+      .chat-settings-menu .chat-settings-check { margin-left: auto; }
     `}</style>
   </>;
 }

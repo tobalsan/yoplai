@@ -6,10 +6,12 @@ import { fetchAgentFocus } from "../api/agent-focus";
 import { deleteAgent } from "../api/agents";
 import { fetchMainAgentPreference } from "../api/main-agent";
 import { capabilities } from "../lib/capabilities";
-import { agentActivity, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
+import { agentActivity, agentExitPhase, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
+import { gatewayInitials } from "../lib/gateway-initials";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 import "./DurableAgentList.css";
+import "./RemoteAgentMark.css";
 
 const orderUrl = API_BASE + "/me/sidebar-order";
 const orderLoadError = "Agent order could not be loaded.";
@@ -293,16 +295,16 @@ export function DurableAgentList(props: {
     const id = props.readingId;
     if (id && visible()) markAgentRead(id);
   });
+  document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("focus", onFocus);
   window.addEventListener("chat-projects-changed", refreshAgents);
   window.addEventListener("main-agent-changed", onMainAgentChanged);
-  document.addEventListener("visibilitychange", onVisibility);
   onCleanup(() => {
     orderRead++;
+    document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("chat-projects-changed", refreshAgents);
     window.removeEventListener("main-agent-changed", onMainAgentChanged);
-    document.removeEventListener("visibilitychange", onVisibility);
   });
 
   const rows = () => Array.from(list.querySelectorAll<HTMLElement>("[data-agent-id]"));
@@ -829,37 +831,13 @@ export function DurableAgentList(props: {
     const index = () => section(id).indexOf(id);
     const entry = () => agentActivity(id);
     const timestamp = () => entry()?.lastMessageAt ?? entry()?.lastResponseAt ?? 0;
-    const [phase, setPhase] = createSignal<"idle" | "working" | "closing" | "released">("idle");
-    const [thread, setThread] = createSignal<string>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const working = () => phase() === "working" || phase() === "closing";
-    const canShowUnread = () => !!entry()?.unread && !entry()?.running && props.readingId !== id;
-    const unread = () => !working() && canShowUnread();
-    createEffect(on(entry, (activity) => {
-      if (activity?.running) {
-        clearTimeout(timer);
-        setThread(activity.workingThread);
-        setPhase("working");
-      } else if (activity && phase() === "working") {
-        const styles = window.getComputedStyle(list);
-        const close = parseFloat(styles.getPropertyValue("--t-close"));
-        const fade = parseFloat(styles.getPropertyValue("--t-fade")) || 280;
-        if (close === 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-          setPhase("idle");
-        } else {
-          setPhase("closing");
-          timer = setTimeout(() => {
-            setPhase("released");
-            timer = setTimeout(() => setPhase("idle"), fade);
-          }, Number.isNaN(close) ? 240 : close);
-        }
-      } else if (!activity) {
-        clearTimeout(timer);
-        setPhase("idle");
-      }
-    }));
-    onCleanup(() => clearTimeout(timer));
-    const status = () => working() ? (thread() ? `, Working in ${thread()}` : ", Working")
+    const exit = () => agentExitPhase(id);
+    const closing = () => exit()?.closing === true;
+    const active = () => !!entry()?.running;
+    const working = () => active() || closing();
+    const thread = () => closing() ? exit()?.thread : entry()?.workingThread;
+    const unread = () => !working() && !!entry()?.unread && props.readingId !== id;
+    const status = () => active() ? (thread() ? `, Working in ${thread()}` : ", Working")
       : unread() ? ", New messages" : "";
     const subtitle = createMemo(() => {
       if (working()) return thread() ? { text: "Working in ", where: thread() } : { text: "Working…" };
@@ -880,8 +858,8 @@ export function DurableAgentList(props: {
     onCleanup(cancelHold);
     return (
       <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={id} classList={{
-          "durable-pinned-tile": tile, unread: unread(), closing: phase() === "closing", released: phase() === "released",
-          "to-unread": phase() === "closing" && canShowUnread(), "confirming-delete": confirming(id),
+          "durable-pinned-tile": tile, unread: unread(), closing: closing(), released: exit()?.closing === false,
+          "confirming-delete": confirming(id),
         }}
         onPointerDown={(event) => {
           if (confirming(id) || deletionBusy() || (event.target as Element).closest(".session-actions")) return;
@@ -935,14 +913,21 @@ export function DurableAgentList(props: {
         >
           <span class="durable-agent-avatar" title={gatewayTitle()}>
             <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
-            <Show when={gateway()}>
-              <span class="durable-agent-remote" aria-hidden="true"><i class="fa-solid fa-cloud" /></span>
+            <Show when={working()}>
+              <span class="durable-agent-energy" aria-hidden="true">
+                <canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} />
+              </span>
             </Show>
           </span>
           <span class="durable-agent-copy">
-            <span class="durable-agent-name" title={gatewayTitle()}>{name()}</span>
+            <span class="durable-agent-line">
+              <span class="durable-agent-name" title={gatewayTitle()}>{name()}</span>
+              <Show when={gateway()}>
+                {(host) => <span class="remote-agent-mark durable-agent-gateway" aria-hidden="true" title={gatewayTitle()}>@{tile ? gatewayInitials(host()) : host()}</span>}
+              </Show>
+            </span>
             <Show when={gateway()}>{(host) => <span class="durable-agent-sr-only">, on {host()}</span>}</Show>
-            <span class="durable-agent-description">
+            <span class="durable-agent-description" aria-hidden={closing() || undefined}>
               {subtitle().text}
               <Show when={subtitle().where}>{(where) => <span class="durable-agent-where">{where()}</span>}</Show>
               <Show when={subtitle().who}>{(who) => <span class="durable-agent-who">{who()}</span>}</Show>
@@ -951,15 +936,10 @@ export function DurableAgentList(props: {
           </span>
           <span class="durable-agent-sr-only">{status()}</span>
           <span class="durable-agent-meta">
-            <Show when={!working() && timestamp() > 0}>
+            <Show when={timestamp() > 0}>
               <time class="durable-agent-time" dateTime={new Date(timestamp()).toISOString()}>{props.relativeTime(timestamp(), props.now)}</time>
             </Show>
             <Show when={unread()}><span class="durable-agent-dot" aria-hidden="true" /></Show>
-            <Show when={working()}>
-              <span class="durable-agent-energy" aria-hidden="true">
-                <canvas ref={(canvas) => onCleanup(registerNova(canvas, list))} />
-              </span>
-            </Show>
           </span>
         </A>
         <props.Menu label={`${name()} menu`} anchor={tile ? () => link : undefined}
