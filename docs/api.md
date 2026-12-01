@@ -580,7 +580,7 @@ An unavailable agent or disabled Durable mode returns 404.
 | `POST /api/agents/:id/threads` | Optional `{ messageId?, title?, dashboardId? }` | 201 with the new thread |
 | `GET /api/agents/:id/threads` | | 200 with open and closed threads, newest activity first |
 | `POST /api/agents/:id/threads/order` | `{ ids: string[] }` in tab order | 204 with an empty body |
-| `POST /api/agents/:id/threads/:threadId/close` | `{ generation }` | 200 with the archived thread |
+| `POST /api/agents/:id/threads/:threadId/close` | `{ generation }` | 200 with the thread description (`closed: true`) |
 | `POST /api/agents/:id/threads/:threadId/reopen` | | 200 with the open thread |
 | `DELETE /api/agents/:id/threads/:threadId` | | 204 with an empty body |
 
@@ -591,7 +591,7 @@ Unix milliseconds. By default, the title comes from the first new user message
 comes from the latest new message (up to 120 characters), then the forked
 message, then an empty string. Activity starts at creation and follows the
 latest new message. `dashboardId` is a caller-provided string of 1–128
-characters and survives closing and reopening.
+characters and survives archiving and reopening.
 
 The gateway saves the caller's open-tab order for each agent, including linked
 agents on their owning gateway. Display open tabs in ascending `order`, with
@@ -608,14 +608,16 @@ settled assistant answer. A missing or inaccessible message returns 404
 agent memory in model context before the new input.
 
 Close requires the current generation. It starts at 1 and advances once per
-successful reopening. Retrying a close at the same generation completes any
-pending effects and returns the same archived thread. A mismatched generation
+successful reopening. Retrying a close for an archived thread at the same
+generation completes any pending effects and returns the same description. A mismatched generation
 returns 409 `Stale generation`. A live turn returns 409
 `Stop the thread before closing it`. Closing `main` or `durable-main` returns
 400 `Main cannot be closed`. Missing and other users' threads return 404
-`Thread not found`. A thread with no user turn of its own writes neither a
-Memory digest nor a Main note. Otherwise, each close replaces the thread's
-Memory digest and stores one model-visible note per generation, using only
+`Thread not found`. Closing a thread with no user turn of its own soft-deletes
+it. Inherited turns do not count. The thread leaves the list without writing a
+Memory digest or Main note, and subsequent requests by ID return 404. Each
+close of a thread with its own user turns replaces the thread's Memory digest
+and stores one model-visible note per generation, using only
 the thread's own turns for its conclusion. Main shows only the latest close
 row for that thread. Reopening finishes pending close effects and preserves
 the digest. Reopening an already open thread returns its current generation.

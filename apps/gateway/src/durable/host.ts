@@ -1039,7 +1039,7 @@ export class DurableHost {
       const thread = await this.requireThread(owner, id);
       if (thread.generation !== generation) throw new ThreadError(409, "Stale generation");
       if (!thread.closed) await this.archiveThread(conversation, id, false);
-      return this.finishThreadClose(id, { ...thread, closed: true }, conversation);
+      return this.finishThreadClose(id, { ...thread, closed: true }, conversation, true);
     });
   }
 
@@ -1072,20 +1072,24 @@ export class DurableHost {
     await this.mutateConversation(conversation.id, async () => {
       const thread = await this.requireThread(owner, id);
       if (!thread.closed) throw new ThreadError(409, "Close the thread before deleting it");
-      const provider = await this.harness.snapshot(ProviderDoc, conversation.id, context);
-      await conversation.commit(async (tx) => {
-        (await tx.doc(ThreadMap)).threads[id]!.deletedAt = this.now();
-      }, context);
-      this.threadIds.delete(conversation.id);
-      this.owners.delete(conversation.id);
-      if (provider) this.providerConversations.delete(provider.sessionId);
-      const main = await this.mainFor(owner);
-      const listeners = main && this.feedListeners.get(main.id);
-      if (main && listeners?.size) {
-        const key = closeKey(id);
-        for (const refresh of listeners) refresh(key);
-      }
+      await this.deleteClosedThread(owner, id, conversation);
     });
+  }
+
+  private async deleteClosedThread(owner: string, id: string, conversation: Conversation) {
+    const provider = await this.harness.snapshot(ProviderDoc, conversation.id, context);
+    await conversation.commit(async (tx) => {
+      (await tx.doc(ThreadMap)).threads[id]!.deletedAt = this.now();
+    }, context);
+    this.threadIds.delete(conversation.id);
+    this.owners.delete(conversation.id);
+    if (provider) this.providerConversations.delete(provider.sessionId);
+    const main = await this.mainFor(owner);
+    const listeners = main && this.feedListeners.get(main.id);
+    if (main && listeners?.size) {
+      const key = closeKey(id);
+      for (const refresh of listeners) refresh(key);
+    }
   }
 
   private async archiveThread(conversation: Conversation, id: string, onlyIfIdle: boolean) {
@@ -1143,11 +1147,15 @@ export class DurableHost {
     }
   }
 
-  private async finishThreadClose(id: string, thread: ThreadRecord, conversation: Conversation) {
+  private async finishThreadClose(id: string, thread: ThreadRecord, conversation: Conversation, deleteIfUnused = false) {
     const items = feedItems((await this.feed.read(conversation)).records);
     const description = describeThread(id, thread, items);
     // A thread closed before its first user turn leaves nothing behind: no close note, no Memory digest.
     if (!threadMessages(thread, items).some(({ role }) => role === "user")) {
+      if (deleteIfUnused) {
+        await this.deleteClosedThread(thread.owner, id, conversation);
+        return description;
+      }
       await this.harness.commit(async (tx) => {
         const stored = (await tx.doc(ThreadMap)).threads[id];
         if (stored) stored.digestedGeneration = thread.generation;

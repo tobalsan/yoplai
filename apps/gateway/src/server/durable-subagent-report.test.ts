@@ -81,7 +81,11 @@ it("falls back to Main when a thread is closed, deleted, or belongs to another o
     const deleted = await createThread(gateway, "alice");
     const foreign = await createThread(gateway, "bob");
     const close = { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"generation":1}' };
+    gateway.script("Inventory started.", "Inventory started.");
     for (const id of [closed, deleted]) {
+      expect((await gateway.send("alice", "Start inventory.", {
+        sessionId: `thread:${id}`, clientSendId: "start-inventory",
+      })).status).toBe(202);
       expect((await gateway.request("alice", `${threads}/${id}/close`, close)).status).toBe(200);
     }
     expect((await gateway.request("alice", `${threads}/${deleted}`, { method: "DELETE" })).status).toBe(204);
@@ -97,7 +101,10 @@ it("falls back to Main when a thread is closed, deleted, or belongs to another o
     expect(main.items.filter(({ role }) => role === "user").map(({ text }) => text)).toEqual(
       [closed, deleted, foreign].map((id) => `Thread ${id}:\nInventory finished.`),
     );
-    expect((await gateway.waitForIdle("alice", "thread:" + closed)).items).toEqual([]);
+    expect((await gateway.waitForIdle("alice", "thread:" + closed)).items).toMatchObject([
+      { role: "user", text: "Start inventory." },
+      { role: "assistant", text: "Inventory started." },
+    ]);
     expect((await gateway.waitForIdle("bob", "thread:" + foreign)).items).toEqual([]);
   } finally {
     await gateway.close();
@@ -131,7 +138,7 @@ it("falls back when the target is deleted while the report's turn is being prepa
     expect((await gateway.request("local", url + "/close", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: '{"generation":1}',
     })).status).toBe(200);
-    expect((await gateway.request("local", url, { method: "DELETE" })).status).toBe(204);
+    expect((await gateway.request("local", `${feedPath}?thread=${threadId}`)).status).toBe(404);
     hold.release();
     expect(await pending).toEqual({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("local")).items).toMatchObject([
