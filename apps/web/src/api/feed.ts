@@ -1,4 +1,6 @@
-import type { FeedDetail, FeedHit, FeedWindow, WsFeedMessage } from "@yoplai/shared/types";
+import type { FeedDetail, FeedHit, FeedWindow, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
+import { addGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import { normalizeRoomFeed, type RoomRef } from "./rooms";
 import { API_BASE, apiFetch } from "./core";
 import { subscribeToRealtime } from "./realtime-client";
 
@@ -53,8 +55,36 @@ export function subscribeToFeed(
     onReconnect,
     onEvent: (event) => {
       if (event.type === "feed_snapshot" || event.type === "feed_delta" || event.type === "feed_end") {
+        if (!("agentId" in event)) return;
         onFrame(event);
         if (event.type === "feed_end") stop();
+      }
+    },
+  });
+  return stop;
+}
+
+export function subscribeToRoomFeed(
+  room: RoomRef,
+  limit: number,
+  onFrame: (frame: WsRoomFeedMessage) => void,
+  onClose: () => void,
+  onRejected: () => void,
+) {
+  const roomId = room.gateway === undefined ? room.id : addGatewaySuffix(room.id, room.gateway);
+  const stop = subscribeToRealtime({
+    interests: [{ type: "room-feed", roomId, limit }],
+    onClose,
+    onEvent(event) {
+      if (event.type === "error") {
+        onRejected();
+        return;
+      }
+      if ("roomId" in event && (event.type === "feed_snapshot" || event.type === "feed_delta" || event.type === "feed_end")) {
+        if (event.type === "feed_end") {
+          onFrame(event);
+          stop();
+        } else onFrame(normalizeRoomFeed(event, room.gateway));
       }
     },
   });

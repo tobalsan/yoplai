@@ -1,8 +1,7 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import type { FeedDetail, FeedItem, FeedLive, FeedToolCall, TurnPlan } from "@yoplai/shared/types";
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
-import { fetchFeedDetail } from "../../api/feed";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
 import { CopyButton } from "../CopyButton";
@@ -12,7 +11,7 @@ import type { createFeedWindow } from "./feed-window";
 
 type Assistant = Extract<FeedItem, { role: "assistant" }>;
 
-export function createFeedDetails(agentId: string, beforeChange: () => void, threadId?: string) {
+export function createFeedDetails(loadDetail: (id: string, signal: AbortSignal) => Promise<FeedDetail>, beforeChange: () => void) {
   type Cached = { text: string; count: number; activity?: string; detail?: FeedDetail; loaded?: true; controller: AbortController };
   const cache = new Map<string, Cached>();
   const [revision, setRevision] = createSignal(0);
@@ -45,7 +44,7 @@ export function createFeedDetails(agentId: string, beforeChange: () => void, thr
       const controller = new AbortController();
       const entry = { text: item.text, count: item.toolCallCount, activity, controller, detail };
       cache.set(item.id, entry);
-      void fetchFeedDetail(agentId, item.id, controller.signal, threadId).then((detail) => {
+      void loadDetail(item.id, controller.signal).then((detail) => {
         if (controller.signal.aborted) return;
         beforeChange();
         cache.set(item.id, { ...entry, detail, loaded: true });
@@ -360,6 +359,9 @@ export function FeedTranscript(props: TranscriptProps & {
   onReopenThread?: (threadId: string) => void;
   reopenable?: (threadId: string) => boolean;
   threadActionBusy?: boolean;
+  userContent?: (item: Accessor<Extract<FeedItem, { role: "user" }>>) => JSX.Element;
+  userAvatar?: (item: Extract<FeedItem, { role: "user" }>) => JSX.Element;
+  showAssistantSender?: boolean;
 }) {
   const live = createMemo(() => props.feed.detached() ? null : props.feed.live());
   const running = createMemo(() => !!live());
@@ -496,8 +498,9 @@ export function FeedTranscript(props: TranscriptProps & {
         <Show when={user()}>
           {(message) => <>
             <div class="message user no-anim">
-              <div class="content">{message().text}</div>
+              <div class="content">{props.userContent ? props.userContent(message) : message().text}</div>
               <div class="message-time">
+                {props.userAvatar?.(message())}
                 {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
               </div>
             </div>
@@ -510,6 +513,9 @@ export function FeedTranscript(props: TranscriptProps & {
           </>}
         </Show>
         <Show when={key.startsWith("answer:")}>
+          <Show when={props.showAssistantSender && assistant()?.sender}>{(name) =>
+            <div class="room-assistant-attribution"><strong>{name()}</strong> <FeedTime timestamp={assistant()!.timestamp} /></div>
+          }</Show>
           <FeedActivity agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending} sessionId={props.sessionId} appViews={props.appViews}
             onUserMessage={props.onUserMessage} mode={props.mode} live={activity()}
             detail={detail()} settled={settledDetail()} timestamp={assistant()?.timestamp ?? timestamp}
@@ -523,7 +529,7 @@ export function FeedTranscript(props: TranscriptProps & {
                 settled={!isRunning() && !interrupted()} />}</Show>
               <Show when={timedAssistant()}>
                 {(message) => <div class="message-time">
-                    <FeedTime timestamp={message().timestamp} />
+                    <Show when={!props.showAssistantSender || !message().sender}><FeedTime timestamp={message().timestamp} /></Show>
                     <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
                     <Show when={message().text}>
                       <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />

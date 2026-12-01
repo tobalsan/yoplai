@@ -23,6 +23,7 @@ export function DashboardAccessDialog(props: {
    */
   reload?: () => Promise<DashboardShare[]>;
   platformReadOnly?: boolean;
+  modeLabels?: Record<Mode, string>;
   note?: string;
 }) {
   const requester = useRequester(() => props.gateway);
@@ -118,7 +119,7 @@ export function DashboardAccessDialog(props: {
               </span>
               <select class="share-select" aria-label={`Permission for ${name()}`} value={share.mode} disabled={busy()}
                 onChange={(event) => { const mode = event.currentTarget.value as Mode; setUserShares(userShares().map((entry, i) => i === index() ? { ...entry, mode } : entry)); }}>
-                <option value="read">Can view</option><option value="write">Can edit</option>
+                <option value="read">{props.modeLabels?.read ?? "Can view"}</option><option value="write">{props.modeLabels?.write ?? "Can edit"}</option>
               </select>
               <button type="button" class="share-remove" aria-label={`Remove ${name()}`} disabled={busy()}
                 onClick={() => setUserShares(userShares().filter((_, i) => i !== index()))}>
@@ -139,7 +140,7 @@ export function DashboardAccessDialog(props: {
         <Show when={everyoneMode()}>
           <select class="share-select" aria-label="Everyone permission" disabled={busy()} value={everyoneMode()!}
             onChange={(event) => setEveryoneMode(event.currentTarget.value as Mode)}>
-            <option value="read">Can view</option><Show when={!props.platformReadOnly}><option value="write">Can edit</option></Show>
+            <option value="read">{props.modeLabels?.read ?? "Can view"}</option><Show when={!props.platformReadOnly}><option value="write">{props.modeLabels?.write ?? "Can edit"}</option></Show>
           </select>
         </Show>
       </div>

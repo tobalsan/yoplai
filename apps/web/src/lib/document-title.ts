@@ -5,6 +5,7 @@ const sectionRoutes: Array<[RegExp, string]> = [
   [/^\/agents\/[^/]+\/extensions\/[^/]+$/, "Extension"],
   [/^\/agents\/[^/]+\/edit$/, "Edit Agent"],
   [/^\/agents$/, "Agents"],
+  [/^\/rooms\/[^/]+(?:\/[^/]+)?$/, "Rooms"],
   [/^\/dashboards(?:\/.*)?$/, "Dashboards"],
   [/^\/skills(?:\/.*)?$/, "Skills"],
   [/^\/admin\/skills$/, "Skills"],
@@ -33,6 +34,7 @@ export function documentTitle(options: {
   brandingName?: string | null;
   agentName?: string | null;
   devPrefix?: string;
+  roomName?: string;
 }): string {
   const path = stripBase(options.pathname);
   const agentName = /^\/chat\/[^/]+(?:\/[^/]+)?$/.test(path)
@@ -40,8 +42,11 @@ export function documentTitle(options: {
     : undefined;
   const title = buildTitle([
     agentName,
+    options.roomName,
     sectionForPath(path),
     options.brandingName,
   ]);
-  return `${options.devPrefix ?? ""}${title}`;
+  const devPrefix = import.meta.env.VITE_YOPLAI_DEV === "true" || import.meta.env.VITE_AIHUB_DEV === "true"
+    ? `[DEV :${import.meta.env.VITE_YOPLAI_UI_PORT ?? import.meta.env.VITE_AIHUB_UI_PORT ?? "?"}] ` : "";
+  return `${options.devPrefix ?? devPrefix}${title}`;
 }

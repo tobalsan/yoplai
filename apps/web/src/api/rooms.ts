@@ -1,0 +1,139 @@
+import type { FeedDetail, FeedItem, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
+import type { ChatProjectFile } from "./chat-projects";
+import type { DashboardRecipient, DashboardShare } from "./dashboards";
+import type { FeedSelector } from "./feed";
+import { apiFetch } from "./core";
+import { gatewayApiPath, rawAgentId, type GatewayName } from "./gateway";
+
+/** Room routes and composer tokens use raw IDs, scoped by a separate gateway name. */
+export type RoomRef = { id: string; gateway?: string };
+export type RoomRole = "owner" | "write" | "read";
+export type RoomSummary = { id: string; name: string; role: RoomRole; ownerUserId: string };
+export type RoomListRow = RoomSummary & { pinned: boolean; unread: boolean; working: boolean };
+
+export function roomHref({ id, gateway }: RoomRef) {
+  return `/rooms/${gateway === undefined ? "" : encodeURIComponent(gateway) + "/"}${encodeURIComponent(id)}`;
+}
+
+function roomPath(room: RoomRef, suffix: string) {
+  return gatewayApiPath(room.gateway, `/api/rooms/${encodeURIComponent(room.id)}${suffix}`);
+}
+
+async function roomRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await apiFetch(path, { signal: AbortSignal.timeout(15_000), ...init });
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined) as { error?: string; message?: string } | undefined;
+    throw Object.assign(new Error(body?.message ?? body?.error ?? `Room request failed (${response.status})`), { status: response.status });
+  }
+  return response.json();
+}
+
+export async function listRooms(gateway: GatewayName) {
+  const { items } = await roomRequest<{ items: RoomListRow[] }>(gatewayApiPath(gateway, "/api/rooms"));
+  if (!Array.isArray(items) || items.some((room) => typeof room?.id !== "string" || typeof room.name !== "string")) {
+    throw new Error("Invalid room list");
+  }
+  return gateway === undefined ? items : items.map((room) => ({ ...room, id: rawAgentId(room.id, gateway) }));
+}
+
+export function setRoomPin(room: RoomRef, pinned: boolean) {
+  return roomRequest<{ pinned: boolean }>(roomPath(room, "/pin"), { method: pinned ? "PUT" : "DELETE" });
+}
+
+export async function createRoom(gateway: GatewayName, name: string, agentIds: string[]) {
+  const room = await roomRequest<RoomSummary>(gatewayApiPath(gateway, "/api/rooms"), json("POST", { name, agentIds }));
+  return { ...room, id: rawAgentId(room.id, gateway) };
+}
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+export type RoomAgent = { id: string; name: string };
+export type RoomPerson = { id: string; name: string; image?: string | null };
+export type RoomDetail = RoomSummary & {
+  owner: RoomPerson;
+  people: RoomPerson[];
+  agents: RoomAgent[];
+  shares: DashboardShare[];
+};
+
+export async function fetchRoom(room: RoomRef, signal?: AbortSignal) {
+  const detail = await roomRequest<RoomDetail>(roomPath(room, ""), signal ? { signal } : undefined);
+  const gateway = room.gateway;
+  if (gateway === undefined) return detail;
+  return { ...detail, id: rawAgentId(detail.id, gateway),
+    agents: detail.agents.map((agent) => ({ ...agent, id: rawAgentId(agent.id, gateway) })) };
+}
+
+type RoomFeedPayload = Pick<FeedWindow, "roomRuns" | "roomQueued"> & ({ items: FeedItem[] } | { upsert: FeedItem[] });
+
+function rawRoomAgent<T extends { agentId: string }>(record: T, gateway: GatewayName): T {
+  return { ...record, agentId: rawAgentId(record.agentId, gateway) };
+}
+
+function normalizeRoomMessage<T extends FeedItem>(row: T, gateway: GatewayName): T {
+  return gateway !== undefined && row.role === "user" && row.mentions
+    ? { ...row, mentions: row.mentions.map((mention) => rawRoomAgent(mention, gateway)) } : row;
+}
+
+/** The relay qualifies agent IDs in snapshots and deltas, while message text contains raw @tokens. */
+export function normalizeRoomFeed<T extends RoomFeedPayload>(payload: T, gateway: GatewayName): T {
+  if (gateway === undefined) return payload;
+  const items = (rows: FeedItem[]) => rows.map((row) => normalizeRoomMessage(row, gateway));
+  const metadata = { ...payload, roomRuns: payload.roomRuns?.map((row) => rawRoomAgent(row, gateway)),
+    roomQueued: payload.roomQueued?.map((row) => rawRoomAgent(row, gateway)) };
+  return "items" in metadata ? { ...metadata, items: items(metadata.items) }
+    : { ...metadata, upsert: items(metadata.upsert) };
+}
+
+export async function fetchRoomFeed(room: RoomRef, selector: FeedSelector, limit: number, signal: AbortSignal) {
+  const query = new URLSearchParams({ limit: String(limit), ...selector });
+  const payload = await roomRequest<FeedWindow>(roomPath(room, "/feed?" + query), { signal });
+  return normalizeRoomFeed(payload, room.gateway);
+}
+export async function fetchRoomMessage(room: RoomRef, id: string, signal: AbortSignal) {
+  const item = await roomRequest<FeedDetail & FeedItem>(roomPath(room, "/feed/messages/" + encodeURIComponent(id)), { signal });
+  return normalizeRoomMessage(item, room.gateway);
+}
+export const markRoomRead = (room: RoomRef, seq: number) =>
+  roomRequest<{ ok: true }>(roomPath(room, "/read"), json("PUT", { seq }));
+export const postRoomMessage = (room: RoomRef, clientSendId: string, message: string) =>
+  roomRequest<{ id: string; seq: number; duplicate: boolean }>(roomPath(room, "/messages"), json("POST", { clientSendId, message }));
+export const fetchRoomRun = (room: RoomRef, agentId: string, signal: AbortSignal) =>
+  roomRequest<RoomRunTrace>(roomPath(room, `/agents/${encodeURIComponent(agentId)}/run`), { signal });
+export const stopRoomRun = (room: RoomRef, agentId: string, runId: string) =>
+  roomRequest<{ status: "stopped" | "already_finished" }>(
+    roomPath(room, `/agents/${encodeURIComponent(agentId)}/stop`), json("POST", { runId }),
+  );
+export const cancelRoomMention = (room: RoomRef, messageId: string, agentId: string) =>
+  roomRequest<{ ok: true }>(
+    roomPath(room, `/messages/${encodeURIComponent(messageId)}/mentions/${encodeURIComponent(agentId)}`), { method: "DELETE" },
+  );
+export const fetchRoomText = (room: RoomRef, section: "instructions" | "notes") =>
+  roomRequest<{ text: string }>(roomPath(room, "/" + section));
+export const saveRoomText = (room: RoomRef, section: "instructions" | "notes", text: string) =>
+  roomRequest<{ text: string }>(roomPath(room, "/" + section), json("PUT", { text }));
+export const fetchRoomFiles = (room: RoomRef) =>
+  roomRequest<{ items: ChatProjectFile[] }>(roomPath(room, "/files"));
+export const roomFileHref = (room: RoomRef, id: string) =>
+  roomPath(room, "/files/" + encodeURIComponent(id));
+export function uploadRoomFile(room: RoomRef, file: File) {
+  const data = new FormData();
+  data.append("file", file);
+  return roomRequest<ChatProjectFile>(roomPath(room, "/files"), { method: "POST", body: data });
+}
+export const deleteRoomFile = (room: RoomRef, id: string) =>
+  roomRequest<{ ok: true }>(roomFileHref(room, id), { method: "DELETE" });
+export const addRoomAgent = (room: RoomRef, agentId: string) =>
+  roomRequest<{ ok: true }>(roomPath(room, "/agents"), json("POST", { agentId }));
+export const removeRoomAgent = (room: RoomRef, agentId: string) =>
+  roomRequest<{ ok: true }>(roomPath(room, "/agents/" + encodeURIComponent(agentId)), { method: "DELETE" });
+export const deleteRoom = (room: RoomRef) =>
+  roomRequest<{ ok: true }>(roomPath(room, ""), { method: "DELETE" });
+export const leaveRoom = (room: RoomRef, userId: string) =>
+  roomRequest<{ ok: true }>(roomPath(room, "/members/" + encodeURIComponent(userId)), { method: "DELETE" });
+export const fetchRoomRecipients = (gateway: GatewayName) =>
+  roomRequest<{ users: DashboardRecipient[] }>(gatewayApiPath(gateway, "/api/rooms/recipients"));
+export const saveRoomSharing = (room: RoomRef, shares: DashboardShare[]) =>
+  roomRequest<{ shares: DashboardShare[] }>(roomPath(room, "/sharing"), json("PATCH", { shares }));

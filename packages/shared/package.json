@@ -85,6 +85,11 @@
       "import": "./dist/media-types.js",
       "types": "./dist/media-types.d.ts"
     },
+    "./room-mentions": {
+      "development": "./src/room-mentions.ts",
+      "import": "./dist/room-mentions.js",
+      "types": "./dist/room-mentions.d.ts"
+    },
     "./agent-id-wire": {
       "development": "./src/agent-id-wire.ts",
       "import": "./dist/agent-id-wire.js",

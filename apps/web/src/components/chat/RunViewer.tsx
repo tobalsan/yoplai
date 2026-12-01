@@ -2,9 +2,7 @@ import { A } from "@solidjs/router";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { FeedDetail, FeedItem } from "@yoplai/shared/types";
 import { fetchRunDetail, fetchRunWindow, type RunFeedWindow } from "../../api/feed";
-import { showToast } from "../../lib/toast";
-import { createAppViews } from "./appViews";
-import { FeedTranscript } from "./FeedTranscript";
+import { RunTranscript } from "./RunTranscript";
 import { createFeedWindow, FEED_PAGE_SIZE } from "./feed-window";
 import chatViewStyles from "./ChatView.css?inline";
 
@@ -42,19 +40,6 @@ export function RunViewer(props: { agentId: string; run: string }) {
       }, () => requested.delete(item.id));
     },
   };
-  const appViews = createAppViews(() => null, () => []);
-  const copyCode = async (event: MouseEvent) => {
-    if (!(event.target instanceof Element)) return;
-    const button = event.target.closest<HTMLButtonElement>("button[data-copy-code]");
-    if (!button?.dataset.copyCode) return;
-    try {
-      await navigator.clipboard.writeText(JSON.parse(button.dataset.copyCode));
-      showToast("Code copied", "success");
-    } catch {
-      showToast("Could not copy code. Try again.", "error");
-    }
-  };
-
   return <div class="chat-view hero-sent run-view">
     <style>{chatViewStyles}</style>
     <main class="chat-main">
@@ -70,14 +55,7 @@ export function RunViewer(props: { agentId: string; run: string }) {
           <i class="fa-solid fa-arrow-left" aria-hidden="true" />Back to Main
         </A>
       </header>
-      <div class="chat-body">
-        <div class="messages" onClick={(event) => void copyCode(event)}>
-          <Show when={feed.hasBefore()}><button type="button" onClick={() => void feed.loadBefore()}>Load earlier messages</button></Show>
-          <FeedTranscript agentId={props.agentId} feed={feed} details={detail} sending={false}
-            mode="simple" appViews={appViews} onUserMessage={async () => {}} showUserActions />
-          <Show when={feed.hasAfter()}><button type="button" onClick={() => void feed.loadAfter()}>Load later messages</button></Show>
-        </div>
-      </div>
+      <RunTranscript agentId={props.agentId} feed={feed} details={detail} showUserActions />
     </main>
     <style>{`
       .run-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px max(18px, calc((100% - var(--transcript-width)) / 2 + 18px)); border-bottom: 1px solid var(--surface-2); }

@@ -1,0 +1,321 @@
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from "solid-js";
+import { roomMentionTokens } from "@yoplai/shared/room-mentions";
+import type { FeedItem, FeedWindow, RoomMention, RoomRunStatus, RoomRunTrace } from "@yoplai/shared/types";
+import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomAgent, type RoomRef } from "../../api/rooms";
+import { registerNova } from "../../lib/nova";
+import { Button } from "../ui/Button";
+
+export type RoomRunSelection = { agentId: string; name: string; messageId: string } &
+  ({ runId: string; replyId?: undefined } | { replyId: string; runId?: undefined });
+
+export function watchRoomRun(room: RoomRef, agentId: string, runId: string, callbacks: {
+  onTrace: (trace: RoomRunTrace) => void;
+  onEnd?: () => void;
+  onError?: () => void;
+}) {
+  const lifetime = new AbortController();
+  let pending = false;
+  function end() {
+    clearInterval(interval);
+    callbacks.onEnd?.();
+  }
+  const refresh = async () => {
+    if (pending) return;
+    pending = true;
+    try {
+      const trace = await fetchRoomRun(room, agentId, AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]));
+      if (lifetime.signal.aborted) return;
+      if (trace.runId === runId) callbacks.onTrace(trace);
+      else end();
+    } catch (reason) {
+      if (lifetime.signal.aborted) return;
+      if (typeof reason === "object" && reason !== null && "status" in reason && reason.status === 404) end();
+      else callbacks.onError?.();
+    } finally { pending = false; }
+  };
+  const interval = setInterval(() => void refresh(), 3_000);
+  onCleanup(() => { lifetime.abort(); clearInterval(interval); });
+  void refresh();
+}
+
+const statusLabel = { received: "Received", working: "Working", replied: "Replied", ended: "Ended" };
+
+function MentionPill(props: {
+  room: RoomRef;
+  token: string;
+  name: string;
+  mention: RoomMention;
+  messageId: string;
+  run?: RoomRunStatus;
+  canStop: boolean;
+  canCancel: boolean;
+  onOpenRun: (selection: RoomRunSelection) => void;
+}) {
+  let pill!: HTMLButtonElement;
+  let group!: HTMLSpanElement;
+  let card: HTMLElement | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closing = false;
+  let pointerIsTouch = false;
+  const id = createUniqueId();
+  const [open, setOpen] = createSignal(false);
+  const [step, setStep] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const state = () => props.mention.state;
+  const runId = () => props.run?.runId;
+
+  function show() {
+    clearTimeout(timer);
+    if (!closing) setOpen(true);
+  }
+
+  function hide() {
+    clearTimeout(timer);
+    setOpen(false);
+  }
+
+  function scheduleClose() {
+    clearTimeout(timer);
+    timer = setTimeout(hide, 150);
+  }
+
+  function positionCard() {
+    if (!card || !open()) return;
+    const rect = pill.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - card.offsetWidth - 8));
+    const above = rect.bottom + card.offsetHeight + 8 > window.innerHeight && rect.top > card.offsetHeight + 8;
+    card.style.left = `${left}px`;
+    card.style.top = `${above ? rect.top - card.offsetHeight - 6 : rect.bottom + 6}px`;
+    card.classList.toggle("room-mention-card-above", above);
+  }
+
+  createEffect(() => {
+    if (!open()) return;
+    const reposition = () => positionCard();
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !group.contains(event.target)) hide();
+    };
+    document.addEventListener("pointerdown", outside);
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(reposition);
+    if (card) observer?.observe(card);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", outside);
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+      observer?.disconnect();
+    });
+  });
+  createEffect(() => {
+    const currentRun = runId();
+    setStep("");
+    if (!open() || state() !== "working" || !currentRun) return;
+    watchRoomRun(props.room, props.mention.agentId, currentRun, {
+      onTrace(trace) {
+        const last = trace.live ?? trace.items.at(-1);
+        const round = last?.toolCalls.length || last?.reasoning.length ? last : trace.items.at(-1);
+        const text = round?.reasoning.at(-1)?.trim().split(/\n+/).at(-1);
+        const tool = round?.toolCalls.at(-1);
+        setStep(tool?.name ?? text ?? "");
+      },
+    });
+  });
+  onCleanup(() => clearTimeout(timer));
+
+  async function endRequest() {
+    if (busy()) return;
+    const currentRun = runId();
+    const working = state() === "working";
+    if (working ? !props.canStop || !currentRun : state() !== "received" || !props.canCancel) return;
+    setError("");
+    setBusy(true);
+    try {
+      if (working && currentRun) await stopRoomRun(props.room, props.mention.agentId, currentRun);
+      else await cancelRoomMention(props.room, props.messageId, props.mention.agentId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not end the request.");
+    } finally { setBusy(false); }
+  }
+
+  function openRun() {
+    const base = { agentId: props.mention.agentId, name: props.name, messageId: props.messageId };
+    const active = runId();
+    const reply = props.mention.replyId;
+    if (state() === "working" && active) props.onOpenRun({ ...base, runId: active });
+    if (state() === "replied" && reply) props.onOpenRun({ ...base, replyId: reply });
+    hide();
+  }
+
+  function enter(event: PointerEvent) {
+    if (event.pointerType !== "touch") show();
+  }
+
+  function leave(event: PointerEvent) {
+    if (event.pointerType !== "touch" && !card?.contains(document.activeElement)) scheduleClose();
+  }
+
+  return <span ref={group} class="room-mention" onFocusOut={(event) => {
+      if (!(event.relatedTarget instanceof Node) || !group.contains(event.relatedTarget)) scheduleClose();
+    }} onKeyDown={(event) => {
+      if (event.key !== "Escape" || !open()) return;
+      event.stopPropagation();
+      event.preventDefault();
+      closing = true;
+      hide();
+      pill.focus();
+      closing = false;
+    }}>
+    <button ref={pill} type="button" class="room-mention-pill" data-state={state()}
+      aria-label={`${props.token}, ${statusLabel[state()]}`} aria-expanded={open()} aria-controls={open() ? id : undefined}
+      onPointerEnter={enter} onPointerLeave={leave}
+      onPointerDown={(event) => { pointerIsTouch = event.pointerType === "touch"; }}
+      onFocus={() => { if (!pointerIsTouch) show(); }}
+      onClick={() => { if (pointerIsTouch && open()) hide(); else show(); }}>
+      {props.token}
+      <Show when={state() !== "ended"}>
+        <span class="room-mention-badge" aria-hidden="true">
+          <Show when={state() === "working"}>
+            <canvas ref={(element) => onCleanup(registerNova(element, pill))} />
+          </Show>
+          <Show when={state() === "replied"}><i class="fa-solid fa-check" /></Show>
+        </span>
+      </Show>
+    </button>
+    <Show when={open()}>
+      <span class="room-mention-card" ref={(element) => { card = element; queueMicrotask(positionCard); }}
+        id={id} role="group" aria-label={props.name + " request"} onPointerEnter={enter} onPointerLeave={leave}>
+        <span class="room-mention-card-title"><strong>{props.name}</strong><span>{statusLabel[state()]}</span></span>
+        <Show when={state() === "received"}><span>Waiting to start</span></Show>
+        <Show when={state() === "working" && step()}><span class="room-mention-step">{step()}</span></Show>
+        <span class="room-mention-card-actions">
+          <Show when={(state() === "working" && runId()) || (state() === "replied" && props.mention.replyId)}>
+            <Button onClick={openRun}>Open run</Button>
+          </Show>
+          <Show when={state() === "received" && props.canCancel}>
+            <Button disabled={busy()} onClick={() => void endRequest()}>Cancel request</Button>
+          </Show>
+          <Show when={state() === "working" && props.run}>
+            <Show when={props.canStop} fallback={<span class="room-mention-lock">
+              <i class="fa-solid fa-lock" aria-hidden="true" /> Only {props.run?.startedBy.name} can stop it
+            </span>}>
+              <Button disabled={busy()} onClick={() => void endRequest()}>Stop</Button>
+            </Show>
+          </Show>
+        </span>
+        <Show when={error()}><span role="alert">{error()}</span></Show>
+      </span>
+    </Show>
+  </span>;
+}
+
+type UserMessage = Extract<FeedItem, { role: "user" }>;
+
+export function RoomMessageContent(props: {
+  room: RoomRef;
+  item: UserMessage;
+  agents: RoomAgent[];
+  status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
+  viewerId?: string;
+  owner: boolean;
+  onOpenRun: (selection: RoomRunSelection) => void;
+}) {
+  const [refreshed, setRefreshed] = createSignal<{ source: UserMessage; message: UserMessage; verified: Map<string, string> }>();
+  const currentRefresh = () => {
+    const current = refreshed();
+    return current?.source === props.item ? current : undefined;
+  };
+  const message = () => currentRefresh()?.message ?? props.item;
+  const mentions = createMemo(() => new Map(message().mentions?.map((mention) => [mention.agentId, mention])));
+  const activeRuns = createMemo(() => new Map(props.status.roomRuns?.map((run) => [run.agentId, run])));
+  const runIds = createMemo<Map<string, string>>((prior) => {
+    const next = new Map<string, string>();
+    for (const [agentId, mention] of mentions()) {
+      if (mention.state !== "working") continue;
+      const active = activeRuns().get(agentId);
+      // A joined request can be working on a run started by a different message.
+      // Keep that association until the mention changes state. A later run for
+      // the same agent is unrelated to an older row outside the live tail.
+      const starterRun = active?.messageId === props.item.id ? active?.runId : undefined;
+      const runId = prior.get(agentId) ?? currentRefresh()?.verified.get(agentId) ?? starterRun;
+      if (runId) next.set(agentId, runId);
+    }
+    return next;
+  }, new Map());
+  const runFor = (id: string) => {
+    const run = activeRuns().get(id);
+    return run?.runId === runIds().get(id) ? run : undefined;
+  };
+  const stale = createMemo(() => [...mentions().values()].filter((mention) =>
+    (mention.state === "working" && props.status.roomRuns && !runFor(mention.agentId)) ||
+    (mention.state === "received" && props.status.roomQueued &&
+      !props.status.roomQueued.some(({ messageId, agentId }) => messageId === props.item.id && agentId === mention.agentId)),
+  ).map(({ agentId, state }) => [agentId, state, activeRuns().get(agentId)?.runId].join(":")).join(","));
+  createEffect(() => {
+    const source = props.item;
+    if (!stale()) return;
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    onCleanup(() => { controller.abort(); clearTimeout(retry); });
+    const candidates = untrack(() => [...mentions().values()].flatMap(({ agentId, state }) => {
+      const active = activeRuns().get(agentId);
+      const starterIsEarlier = active && Number(active.messageId.slice(2)) < Number(source.id.slice(2));
+      return state === "working" && starterIsEarlier && !runIds().get(agentId) ? [active] : [];
+    }));
+    async function reconcile(tries: number) {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+      try {
+        // A joined request must still be Working in the same read as its candidate
+        // run. History pages may have been produced before the socket's latest run.
+        const page = candidates.length ? await fetchRoomFeed(props.room, { around: source.id }, 1, signal) : undefined;
+        const item = page ? page.items.find(({ id }) => id === source.id) : await fetchRoomMessage(props.room, source.id, signal);
+        if (controller.signal.aborted || item?.role !== "user") return;
+        const verified = new Map(candidates.flatMap(({ agentId, runId }) =>
+          item.mentions?.some((mention) => mention.agentId === agentId && mention.state === "working") &&
+          page?.roomRuns?.some((run) => run.agentId === agentId && run.runId === runId) &&
+          activeRuns().get(agentId)?.runId === runId ? [[agentId, runId] as const] : [],
+        ));
+        const before = mentions();
+        const changed = item.mentions?.some((mention) => {
+          const previous = before.get(mention.agentId);
+          return previous?.state !== mention.state || previous.replyId !== mention.replyId;
+        });
+        if (changed || verified.size) setRefreshed({ source, message: item, verified });
+        else if (tries > 1) retry = setTimeout(() => void reconcile(tries - 1), 300);
+      } catch { /* A later authoritative frame can still update the mention. */ }
+    }
+    void reconcile(3);
+  });
+  const text = () => props.item.text;
+  const tokens = createMemo(() => {
+    const keys = new Set(mentions().keys());
+    let last = 0;
+    const segments = roomMentionTokens(text(), [...keys]).flatMap(({ agentId, index }) => {
+      if (!keys.delete(agentId)) return [];
+      const literal = text().slice(index, index + agentId.length + 1);
+      const prefix = text().slice(last, index);
+      last = index + literal.length;
+      return [{ agentId, literal, prefix, index }];
+    });
+    return { segments, tail: text().slice(last) };
+  });
+  return <>
+    <For each={tokens().segments.map(({ index }) => index)}>{(index) => {
+      const token = () => tokens().segments.find((segment) => segment.index === index)!;
+      const run = () => runFor(token().agentId);
+      const mention = () => {
+        const current = mentions().get(token().agentId)!;
+        return current.state === "working" && runIds().get(current.agentId) && !run()
+          ? { ...current, state: "ended" as const } : current;
+      };
+      return <>{token().prefix}<MentionPill room={props.room} token={token().literal}
+        name={props.agents.find((agent) => agent.id === token().agentId)?.name ?? token().agentId}
+        mention={mention()} messageId={props.item.id} run={run()}
+        canStop={props.owner || (!!props.viewerId && props.viewerId === run()?.startedBy.id)}
+        canCancel={props.owner || (!!props.viewerId && props.viewerId === props.item.senderId)}
+        onOpenRun={props.onOpenRun} /></>;
+    }}</For>
+    {tokens().tail}
+  </>;
+}

@@ -1,5 +1,5 @@
 import { batch, createSignal } from "solid-js";
-import type { FeedItem, FeedWindow, WsFeedMessage } from "@yoplai/shared/types";
+import type { FeedItem, FeedWindow, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
 
 import type { FeedSelector } from "../../api/feed";
 export const FEED_PAGE_SIZE = 50;
@@ -29,6 +29,7 @@ function upsert(items: FeedItem[], updated: FeedItem[]): FeedItem[] {
 
 export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedWindow>, beforeChange?: () => void) {
   const [view, setView] = createSignal(empty);
+  const [roomStatus, setRoomStatus] = createSignal<Pick<FeedWindow, "roomRuns" | "roomQueued">>({});
   const [live, setLive] = createSignal<FeedWindow["live"]>(null);
   const [status, setStatus] = createSignal<"loading" | "ready" | "error" | "not-found">("loading");
   const [flash, setFlash] = createSignal<{ id: string }>();
@@ -84,6 +85,9 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
       if (remaining.length !== pendingSends().length) setPendingSends(remaining);
     }
     tail = window;
+    if (window.roomRuns || window.roomQueued) {
+      setRoomStatus({ roomRuns: window.roomRuns, roomQueued: window.roomQueued });
+    }
   };
 
   const revokedCloseKeys = new Set<string>();
@@ -241,7 +245,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     }
   };
 
-  const onFrame = (frame: WsFeedMessage) => {
+  const onFrame = (frame: WsFeedMessage | WsRoomFeedMessage) => {
     if (ended) return;
     if (frame.type === "feed_end") {
       ended = true;
@@ -269,7 +273,10 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
         const patched = current.items.map(clearReopen);
         if (patched.some((item, index) => item !== current.items[index])) show({ ...current, items: patched });
       }
-      setTail({ items: items.map(clearReopen), hasBefore: frame.hasBefore, hasAfter: false, live: frame.live });
+      setTail({
+        items: items.map(clearReopen), hasBefore: frame.hasBefore, hasAfter: false, live: frame.live,
+        roomRuns: frame.roomRuns, roomQueued: frame.roomQueued,
+      });
       setLive(frame.live);
       if (followNextTail) {
         followNextTail = false;
@@ -307,6 +314,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     hasAfter: () => view().hasAfter,
     detached: () => view().hasAfter,
     live,
+    roomStatus,
     // True once the socket ended the feed; a failed page read does not set it.
     lost,
     status,

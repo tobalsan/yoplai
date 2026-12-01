@@ -67,6 +67,7 @@ import { ToastHost } from "./lib/toast";
 import { releaseCatalogChanged } from "./api/release-catalog";
 import { isDesktopWindow } from "./lib/desktop-window";
 import { SetupGate } from "./desktop-setup/SetupGate";
+import { RoomRoute } from "./pages/Room";
 import { useScheduleAlerts } from "./lib/schedule-alerts";
 
 const LazyAuthGuard = lazy(() => import("./auth/AuthGuard"));
@@ -117,16 +118,10 @@ function Layout(props: { children?: JSX.Element }) {
   });
 
   createEffect(() => {
-    const devPrefix =
-      import.meta.env.VITE_YOPLAI_DEV === "true" ||
-      import.meta.env.VITE_AIHUB_DEV === "true"
-        ? `[DEV :${import.meta.env.VITE_YOPLAI_UI_PORT ?? import.meta.env.VITE_AIHUB_UI_PORT ?? "?"}] `
-        : undefined;
     document.title = documentTitle({
       pathname: location.pathname,
       brandingName: capabilities.branding?.name,
       agentName: chatAgentName(),
-      devPrefix,
     });
   });
 
@@ -318,6 +313,7 @@ export default function App() {
           path={["/agents/:agentId/extensions/:extensionId", "/agents/:agentId/extensions/:extensionId/config"]}
           component={() => <ExtensionDetails />}
         />
+        <Route path={["/rooms/:roomId", "/rooms/:gateway/:roomId"]} component={RoomRoute} />
         <Route path="/p/:id" component={ChatProject} />
         <Route path="/shared/:token" component={SharedChat} />
         <Route path="/chat/:agentId/:view?" component={ChatView} />

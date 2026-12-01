@@ -1,9 +1,10 @@
-import type { SubagentRunStatus, WebCompletion, WsFeedMessage } from "@yoplai/shared/types";
+import type { SubagentRunStatus, WebCompletion, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
 import { getWsUrl, type WsStreamEvent } from "./ws";
 
 export type RealtimeInterest =
   | { type: "session"; agentId: string; sessionKey: string; sessionId?: string; deviceChat?: string }
   | { type: "feed"; agentId: string; limit: number }
+  | { type: "room-feed"; roomId: string; limit: number }
   | { type: "status" }
   | { type: "project"; projectId?: string }
   | { type: "subagents" }
@@ -29,7 +30,8 @@ export type RealtimeEvent =
     }
   | { type: `orchestrator.${string}`; [key: string]: unknown }
   | WsStreamEvent
-  | WsFeedMessage;
+  | WsFeedMessage
+  | WsRoomFeedMessage;
 
 export type SubscribeToRealtimeOptions = {
   interests: RealtimeInterest[];
@@ -68,7 +70,9 @@ function shouldDeliver(
   event: RealtimeEvent
 ): boolean {
   if (event.type === "feed_snapshot" || event.type === "feed_delta" || event.type === "feed_end") {
-    return interests.some((interest) => interest.type === "feed" && interest.agentId === event.agentId);
+    return interests.some((interest) => "roomId" in event
+      ? interest.type === "room-feed" && interest.roomId === event.roomId
+      : interest.type === "feed" && interest.agentId === event.agentId);
   }
   if (event.type === "status" || event.type === "agent_activity") return hasInterest(interests, "status");
   if (event.type === "file_changed" || event.type === "agent_changed") {
@@ -131,6 +135,8 @@ export function subscribeToRealtime({
         );
       } else if (interest.type === "feed") {
         socket.send(JSON.stringify({ type: "subscribeFeed", agentId: interest.agentId, limit: interest.limit }));
+      } else if (interest.type === "room-feed") {
+        socket.send(JSON.stringify({ type: "subscribeRoomFeed", roomId: interest.roomId, limit: interest.limit }));
       } else if (interest.type === "status") {
         socket.send(JSON.stringify({ type: "subscribeStatus" }));
       }
