@@ -384,14 +384,49 @@ describe("AgentSidebar", () => {
       const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
       const remote = await sidebar.findByRole("link", { name: /Birch/ });
       const local = sidebar.getByRole("link", { name: /^Cedar\s*Planning$/ });
-      expect(remote.querySelector(".durable-agent-remote")?.getAttribute("aria-hidden")).toBe("true");
+      expect(remote.querySelector(".durable-agent-remote")).toBeNull();
+      expect(remote.querySelector(".fa-cloud")).toBeNull();
+      const label = remote.querySelector(".durable-agent-gateway");
+      expect(label?.textContent).toBe("@remote");
+      expect(label?.getAttribute("aria-hidden")).toBe("true");
+      expect(label?.getAttribute("title")).toBe("Runs on remote (linked gateway)");
+      expect(label?.previousElementSibling?.textContent).toBe("Birch");
       const name = within(remote).getByText("Birch");
       const avatar = within(remote).getByRole("presentation");
       expect(name.getAttribute("title")).toBe("Runs on remote (linked gateway)");
       expect(avatar.closest("[title]")?.getAttribute("title")).toBe("Runs on remote (linked gateway)");
       expect(sidebar.getByRole("link", { name: /^Birch\s*, on remote\s*Dock Coordinator$/ })).toBe(remote);
-      expect(local.querySelector(".durable-agent-remote")).toBeNull();
+      expect(local.querySelector(".durable-agent-remote, .fa-cloud, .durable-agent-gateway")).toBeNull();
       expect(within(local).queryByTitle(/linked gateway/)).toBeNull();
+    } finally {
+      dispose();
+      resetCapabilitiesForTests();
+      fetch.mockRestore();
+    }
+  });
+
+  it("shortens a pinned linked agent's gateway to initials on its tile", async () => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-tile-gateway-dummy" } });
+    fetchAgentsMock.mockResolvedValue([
+      { id: "pom@Mac-Studio", name: "Pom", gateway: "Mac-Studio", durable: true },
+    ]);
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/me/durable-mode")) return Response.json({ enabled: true });
+      if (String(input).endsWith("/me/sidebar-order")) return Response.json({ agentIds: ["pom@Mac-Studio"], pinned: ["pom@Mac-Studio"], groups: [] });
+      return Response.json({ items: [] });
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    try {
+      const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
+      const shelf = within(await sidebar.findByRole("region", { name: "Pinned agents" }));
+      const tile = (await shelf.findByRole("link", { name: /Pom/ })).closest(".durable-pinned-tile")!;
+      expect(tile).not.toBeNull();
+      const label = tile.querySelector(".durable-agent-gateway");
+      expect(label?.textContent).toBe("@MS");
+      expect(label?.previousElementSibling?.textContent).toBe("Pom");
+      expect(label?.getAttribute("title")).toBe("Runs on Mac-Studio (linked gateway)");
+      expect(tile.querySelector(".durable-agent-sr-only")?.textContent).toBe(", on Mac-Studio");
     } finally {
       dispose();
       resetCapabilitiesForTests();

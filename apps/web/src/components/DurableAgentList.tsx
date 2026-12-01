@@ -8,8 +8,10 @@ import { fetchMainAgentPreference } from "../api/main-agent";
 import { capabilities } from "../lib/capabilities";
 import { agentActivity, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
+import { gatewayInitials } from "../lib/gateway-initials";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 import "./DurableAgentList.css";
+import "./RemoteAgentMark.css";
 
 const orderUrl = API_BASE + "/me/sidebar-order";
 const orderLoadError = "Agent order could not be loaded.";
@@ -935,12 +937,14 @@ export function DurableAgentList(props: {
         >
           <span class="durable-agent-avatar" title={gatewayTitle()}>
             <span class="session-avatar"><AgentAvatarFill avatar={agent()?.avatar} agentId={id} draggable={false} /></span>
-            <Show when={gateway()}>
-              <span class="durable-agent-remote" aria-hidden="true"><i class="fa-solid fa-cloud" /></span>
-            </Show>
           </span>
           <span class="durable-agent-copy">
-            <span class="durable-agent-name" title={gatewayTitle()}>{name()}</span>
+            <span class="durable-agent-line">
+              <span class="durable-agent-name" title={gatewayTitle()}>{name()}</span>
+              <Show when={gateway()}>
+                {(host) => <span class="remote-agent-mark durable-agent-gateway" aria-hidden="true" title={gatewayTitle()}>@{tile ? gatewayInitials(host()) : host()}</span>}
+              </Show>
+            </span>
             <Show when={gateway()}>{(host) => <span class="durable-agent-sr-only">, on {host()}</span>}</Show>
             <span class="durable-agent-description">
               {subtitle().text}

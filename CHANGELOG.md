@@ -122,6 +122,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - The reply sound toggle moved from the chat header into the chat settings (gear) menu as "Reply sound", with a check when it is on.
 
+- Linked agents in the sidebar show their gateway as a quiet label after the name ("Connie @Mac-Studio"; pinned tiles show initials, "Pom@MS") instead of the cloud badge, which read as "thinking". The "@gateway" mark on other pages now has readable contrast.
+
 - Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations (ALG-862).
 
 - The Durable Main tab drops its pin icon and tab styling. It reads as the conversation's name, followed by a divider, and stays in place while open threads scroll past it.

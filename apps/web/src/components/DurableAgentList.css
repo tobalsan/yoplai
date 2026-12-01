@@ -177,6 +177,10 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-avatar { --av: 36px; }
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-copy { display: block; max-width: 100%; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line { justify-content: center; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line > .durable-agent-name { min-width: 0; }
+/* Tiles show "Pom@MS": the name truncates, the initials stay. */
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-gateway { flex: none; margin-left: 0; }
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-name {
   display: block;
   text-align: center;
@@ -380,35 +384,6 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   height: var(--av);
 }
 
-.durable-agent-remote {
-  --bd: 12px;
-  --ring: calc(var(--bd) + 3px);
-  /* Center the ring on the avatar's edge at 45 degrees. */
-  --off: calc(var(--av) * .146 - var(--ring) / 2);
-  position: absolute;
-  right: var(--off);
-  bottom: var(--off);
-  display: grid;
-  place-items: center;
-  width: var(--ring);
-  height: var(--ring);
-  border-radius: 50%;
-  background: var(--row-bg);
-  transition: background-color 120ms;
-}
-
-.durable-agent-remote > i {
-  display: grid;
-  place-items: center;
-  width: var(--bd);
-  height: var(--bd);
-  border-radius: 50%;
-  background: var(--text-tertiary);
-  color: var(--bg-surface);
-  font-size: calc(var(--bd) * .5);
-  line-height: 1;
-}
-
 .durable-agent-copy {
   display: grid;
   flex: 1;
@@ -421,6 +396,27 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.durable-agent-line {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.durable-agent-line > .durable-agent-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.durable-agent-gateway {
+  flex: 0 1000 auto;
+  min-width: 0;
+  margin-left: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .durable-agent-name {
