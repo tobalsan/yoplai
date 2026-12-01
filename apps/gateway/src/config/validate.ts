@@ -9,6 +9,8 @@ import { isEnvRef, resolveConfigSecrets, resolveEnvRefSync } from "./secrets.js"
 import { logError } from "../logging.js";
 import { extensionSecretFields, resolveExtensionTokenConfig } from "../credentials/extension-tokens.js";
 import { createModelRoutingCatalog, validateModelRouting } from "../model-routing/validate.js";
+import { collectAgentRuntimes, type ExtensionRuntime } from "../extensions/runtime.js";
+import { validateAgentRuntime } from "../sdk/runtime-features.js";
 
 function uniqueAgentIdValidation(config: GatewayConfig): ValidationResult {
   const seen = new Set<string>();
@@ -134,6 +136,7 @@ export async function prepareStartupConfig(
   extensions: Extension[],
   options?: {
     resolvedConfig?: GatewayConfig;
+    extensionRuntime?: ExtensionRuntime;
   }
 ): Promise<{
   resolvedConfig: GatewayConfig;
@@ -143,13 +146,24 @@ export async function prepareStartupConfig(
     options?.resolvedConfig ??
     (await resolveConfigSecrets(config));
 
+  const runtimes = options?.extensionRuntime?.getAgentRuntimes() ?? collectAgentRuntimes(extensions);
+  const routingAgents = resolvedConfig.agents.filter((agent) => {
+    const result = validateAgentRuntime(agent, agent.sdk === undefined ? undefined : runtimes.get(agent.sdk), resolvedConfig.extensions?.multiUser?.enabled === true);
+    if (!result.valid) {
+      for (const error of result.errors) {
+        logError("Runtime config invalid for agent", error, { agentId: agent.id, agentName: agent.name });
+      }
+    }
+    return result.valid;
+  });
+
   const checks = [
     uniqueAgentIdValidation(resolvedConfig),
     validateComponentConfigs(resolvedConfig, extensions),
     validateComponentAgentReferences(resolvedConfig),
   ];
   if (resolvedConfig.modelRouting && resolvedConfig.modelRouting.mode !== "off") {
-    checks.push(validateModelRouting(resolvedConfig, await createModelRoutingCatalog()));
+    checks.push(validateModelRouting({ ...resolvedConfig, agents: routingAgents }, await createModelRoutingCatalog()));
   }
 
   const errors = checks.flatMap((check) => check.errors);

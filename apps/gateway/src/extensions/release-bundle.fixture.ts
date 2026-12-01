@@ -21,7 +21,7 @@ export function packFixture(files: Record<string, string>, types: Record<string,
   return gzipSync(Buffer.concat([...chunks, Buffer.alloc(1024)]));
 }
 
-export function fixtureRelease(base: string, version: string, options: { id?: string; dependencies?: string[]; failStart?: boolean; failSecondStart?: boolean; readOnStop?: boolean; reportPagePrefix?: boolean; failConfig?: boolean; failStop?: boolean; failReload?: boolean; failRoutesOnMarker?: boolean; writeOnStart?: boolean; oauthTokenUrl?: string; providerId?: string } = {}) {
+export function fixtureRelease(base: string, version: string, options: { id?: string; dependencies?: string[]; failStart?: boolean; failSecondStart?: boolean; readOnStop?: boolean; reportPagePrefix?: boolean; failConfig?: boolean; failStop?: boolean; failReload?: boolean; failRoutesOnMarker?: boolean; writeOnStart?: boolean; oauthTokenUrl?: string; providerId?: string; runtimeId?: string } = {}) {
   const id = options.id ?? "sample";
   const metadata = { id, name: "Sample Extension", description: "A local fixture.", tagline: "Read a sample", category: "developer", version, minYoplai: "0.11.0" };
   const bundle = packFixture({
@@ -29,10 +29,16 @@ export function fixtureRelease(base: string, version: string, options: { id?: st
     "LICENSE": version,
     "index.js": `
       import assert from "node:assert/strict";
+      import { randomUUID } from "node:crypto";
       import { existsSync, readFileSync } from "node:fs";
       let starts = 0;
       let pagePrefix;
       let runningVersion;
+      const version = ${JSON.stringify(version)};
+      let gateReleased = false;
+      let releaseHandle;
+      const handles = new Map();
+      class BundledUserFacingError extends Error { userFacing = true; }
       export default {
         id: ${JSON.stringify(id)}, displayName: "Sample Extension", description: "A local fixture.", dependencies: ${JSON.stringify(options.dependencies ?? [])},
         routePrefixes: ["/api/sample"],
@@ -50,6 +56,69 @@ export function fixtureRelease(base: string, version: string, options: { id?: st
         ${options.oauthTokenUrl ? `oauthProviders: [{ id: ${JSON.stringify(options.providerId ?? "sampleProvider")}, displayName: "Sample", authorizeUrl: "https://example.test/authorize", tokenUrl: ${JSON.stringify(options.oauthTokenUrl)}, defaultScopes: [] }],` : ""}
         ${options.failReload ? 'onConfigReload: async () => { throw new Error("Reload rejected."); },' : ""}
         capabilities: () => [],
+        ${options.runtimeId ? `getChatCommands: () => [
+          ...(gateReleased ? [{
+            command: "deferred error",
+            run: () => { throw new BundledUserFacingError("Echo needs to be signed in"); },
+          }] : []),
+          ...(releaseHandle ? [{
+            command: "publish handle",
+            run: () => { releaseHandle(); return "Publishing"; },
+          }] : []),
+        ],
+        getRuntimes: () => [{
+          id: ${JSON.stringify(options.runtimeId)}, displayName: "Echo",
+          capabilities: { queueWhileStreaming: true, interrupt: true, toolEvents: false, fullHistory: false },
+          resolveDisplayModel: (agent) => agent.model,
+          queueMessage: async (key, message) => {
+            const handle = handles.get(key) ?? key;
+            assert.equal(handle?.version, version);
+            if (message === "reject queue") throw new BundledUserFacingError("Echo declined queued input");
+            handle.queued = version + " queued " + message;
+            if (message === "release") handle.release();
+          },
+          abort: async (key) => {
+            const handle = handles.get(key);
+            assert.equal(handle?.version, version);
+            handle.stopped = version + " stopped";
+            throw new Error("Fixture Stop hook rejected after marking the handle");
+          },
+          run: async ({ message, host, onEvent, onHistoryEvent, onSessionHandle, abortSignal }) => {
+            if (message === "runtime error") {
+              throw new BundledUserFacingError("Echo quota note: sign in first");
+            }
+            const handle = { version };
+            if (message === "delay handle") {
+              const gate = new Promise((resolve) => { releaseHandle = resolve; });
+              onEvent({ type: "text", data: "waiting to publish handle" });
+              await gate;
+              releaseHandle = undefined;
+              onSessionHandle(handle);
+            }
+            if (message === "hold" || message === "hold for stop") {
+              const key = message === "hold" ? 0 : "";
+              handles.set(key, handle);
+              const gate = new Promise((resolve) => { handle.release = resolve; });
+              abortSignal.addEventListener("abort", handle.release, { once: true });
+              onSessionHandle(key);
+              onEvent({ type: "text", data: version + " holding" });
+              await gate;
+              abortSignal.removeEventListener("abort", handle.release);
+              handles.delete(key);
+              gateReleased = true;
+            }
+            const previous = await host.sessionMeta.read("echo.native");
+            const native = previous ?? randomUUID();
+            if (!previous) await host.sessionMeta.write("echo.native", native);
+            const prefix = version + " " + (previous ? "resumed" : "new") + " " + native + ": ";
+            const body = [message, handle.queued, handle.stopped].filter(Boolean).join(" | ");
+            const text = prefix + body;
+            onEvent({ type: "text", data: prefix });
+            onEvent({ type: "text", data: body });
+            onHistoryEvent({ type: "assistant_text", text, timestamp: Date.now() });
+            return { text, aborted: abortSignal.aborted };
+          },
+        }],` : ""}
         start: async (ctx) => {
           pagePrefix = ctx.pageRoutePrefix;
           const sibling = readFileSync(new URL("LICENSE", import.meta.url), "utf8");

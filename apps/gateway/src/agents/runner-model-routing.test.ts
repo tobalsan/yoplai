@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
+import { z } from "zod";
+import { AgentConfigSchema, defineToolExtension, GatewayConfigSchema } from "@yoplai/shared";
 import type { ThinkLevel } from "@yoplai/shared";
 import { fauxAssistantMessage, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CONFIG_DIR, setLoadedConfig } from "../config/index.js";
@@ -14,7 +15,7 @@ import { getMediaInboundDir } from "../media/metadata.js";
 import { piAdapter } from "../sdk/pi/adapter.js";
 import * as containerAdapterModule from "../sdk/container/adapter.js";
 import type { SdkRunParams } from "../sdk/types.js";
-import * as registry from "../sdk/registry.js";
+import { getExtensionRuntime } from "../extensions/registry.js";
 import { agentEventBus, type AgentHistoryEvent } from "./events.js";
 import type { WorkRequestResult, CategoryResult } from "../model-routing/classifier.js";
 
@@ -467,24 +468,31 @@ describe("session model routing through runAgent", () => {
     expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toEqual(winner);
   });
 
-  it("keeps non-Pi SDK runs on the configured model", async () => {
-    const config = GatewayConfigSchema.parse({ agents: [agent], extensions: {}, modelRouting: routingConfig });
-    // Exercise the runtime guard even if an opted-in agent changes SDK.
-    config.agents[0].sdk = "test" as typeof agent.sdk;
-    setLoadedConfig(config);
-    const sdk = vi.spyOn(registry, "getSdkAdapter").mockReturnValue({
-      ...piAdapter,
-      run: async (params) => {
-        models.push((params.model ?? params.agent.model).model);
-        return { text: "non-Pi answer" };
-      },
+  it("refuses routing on an extension runtime until it declares support", async () => {
+    agent.sdk = "test-runtime";
+    configure();
+    const extensions = getExtensionRuntime();
+    const previous = extensions.getLoadedExtensions();
+    const extension = defineToolExtension({
+      id: "routing-fixture", displayName: "Routing fixture", description: "Test runtime",
+      configSchema: z.object({}), requiredSecrets: [], createTools: () => [],
     });
+    const runtime = {
+      id: "test-runtime",
+      displayName: "Test runtime",
+      capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
+      resolveDisplayModel: (config: typeof agent) => config.model,
+      run: async ({ model, agent: config }: Pick<SdkRunParams, "model" | "agent">) => ({ text: `answered by ${(model ?? config.model).model}` }),
+    };
     try {
-      await expect(send("Build a report")).resolves.toMatchObject({ payloads: [{ text: "non-Pi answer" }] });
-      expect(models).toEqual(["usual"]);
+      extensions.publish([{ ...extension, getRuntimes: () => [runtime] }]);
+      await expect(send("Build a report")).rejects.toThrow("modelRouting is not supported with sdk: test-runtime");
       expect(classifier.checkWorkRequest).not.toHaveBeenCalled();
       expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toBeUndefined();
-    } finally { sdk.mockRestore(); }
+      extensions.publish([{ ...extension, getRuntimes: () => [{ ...runtime, features: { modelRouting: true } }] }]);
+      await expect(send("Build a report")).resolves.toMatchObject({ payloads: [{ text: "answered by selected" }] });
+      expect(classifier.checkWorkRequest).toHaveBeenCalledOnce();
+    } finally { extensions.publish(previous); }
   });
   it("correlates the attempt with the persisted human timestamp and exposes routing on the first traced event", async () => {
     configure("shadow");

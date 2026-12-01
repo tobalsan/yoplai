@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { GatewayConfigSchema, getOAuthProvider } from "@yoplai/shared";
 import { getConfigPath, loadConfig, setLoadedConfig, CONFIG_DIR } from "../config/index.js";
 import { startGatewayHotReload } from "../config/hot-reload.js";
 import { listSettingsChanges } from "../audit/store.js";
+import { agentEventBus } from "../agents/events.js";
+import { abortAgentRun, runAgent } from "../agents/runner.js";
+import { getSimpleHistory, readSessionMeta } from "../history/store.js";
+import { prepareStartupConfig } from "../config/validate.js";
 import { app } from "../server/index.js";
 import { buildInnerApi } from "../server/api.core.js";
 import { getCurrentInnerApi, getExtensionRuntime, loadExtensions, setExtensionActivator, stopCurrentExtensions } from "./registry.js";
@@ -16,12 +21,13 @@ import { fixtureRelease, packFixture } from "./release-bundle.fixture.js";
 const base = "http://127.0.0.1:19143";
 const root = path.join(CONFIG_DIR, "extensions");
 const mode = process.argv[2];
+const runtimeChat = ["runtime-chat", "runtime-restart", "runtime-invalid", "runtime-update", "runtime-remove", "runtime-failures", "runtime-queue-failure"].includes(mode);
 const multiUser = mode === "fork-race" ? {
   enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "fixture-session-secret-at-least-32-characters",
 } : undefined;
 const agentYaml = path.join(CONFIG_DIR, "agent.yaml");
 const fixtureYaml = "id: fixture\nname: Fixture\nmodel:\n  provider: openai\n  model: fixture\n";
-const config = GatewayConfigSchema.parse({ version: 3, agents: [{ id: "fixture", name: "Fixture", workspace: CONFIG_DIR, ...(["selection", "double-rename"].includes(mode) ? { extensions: { retained: { enabled: true }, dependent: { enabled: true } } } : {}), model: { provider: "openai", model: "fixture" } }], extensionsPath: root,
+const config = GatewayConfigSchema.parse({ version: 3, agents: [{ id: "fixture", name: "Fixture", workspace: CONFIG_DIR, ...(["selection", "double-rename"].includes(mode) ? { extensions: { retained: { enabled: true }, dependent: { enabled: true } } } : {}), ...(runtimeChat ? { sdk: "echo" } : { model: { provider: "openai", model: "fixture" } }) }], extensionsPath: root,
   extensions: { sample: { enabled: true }, ...(["recovery-routes", "restart", "status-race"].includes(mode) ? { other: { enabled: true }, dependent: { enabled: true } } : {}), multiUser }, extensionCatalog: { url: `${base}/catalog.json` } });
 const scribeYaml = fixtureYaml.replace("fixture\nname: Fixture", "scribe\nname: Scribe");
 const scribeDir = path.join(CONFIG_DIR, "agents", "scribe");
@@ -52,7 +58,7 @@ setExtensionActivator(async (extension) => {
   }
 }, buildInnerApi, buildInnerApi(initial));
 
-let fixture = fixtureRelease(base, "1.0.0", { failStop: mode === "stop", readOnStop: mode === "success", failSecondStart: mode === "restart", reportPagePrefix: mode === "prefix", oauthTokenUrl: "https://example.test/v1" });
+let fixture = fixtureRelease(base, "1.0.0", { failStop: mode === "stop", readOnStop: mode === "success", failSecondStart: mode === "restart", reportPagePrefix: mode === "prefix", oauthTokenUrl: "https://example.test/v1", runtimeId: runtimeChat || mode === "runtime-conflicts" ? "echo" : undefined });
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => { resolve = done; });
@@ -103,8 +109,10 @@ const readRecord = () => fs.readFile(path.join(root, "sample", ".install.json"),
 await call("POST", `${collection}/sample/install`, 403, { Origin: "http://127.0.0.1:3999" });
 await call("GET", collection, 200);
 await call("GET", "/api/capabilities", 200);
-await answer(404);
-await install();
+if (mode !== "runtime-restart") {
+  await answer(404);
+  await install();
+}
 assert.equal(await answer(), "1.0.0");
 assert.equal(await call("GET", "/x/sample/info", 200), mode === "prefix" ? "/x/sample" : "1.0.0");
 assert.equal(await toolAnswer(), "1.0.0");
@@ -127,6 +135,181 @@ const audit = (action: string, before: string | null, after: string | null) => {
 };
 
 switch (mode) {
+  case "runtime-queue-failure": {
+    const params = { agentId: "fixture", sessionId: "late-handle", source: "web" };
+    const ready = gate();
+    const held = runAgent({ ...params, message: "delay handle", onEvent: (event) => {
+      if (event.type === "text" && event.data === "waiting to publish handle") ready.resolve();
+    } });
+    await Promise.race([ready.promise, held]);
+    const rejected = gate();
+    const errors: unknown[] = [];
+    const queued = await runAgent({ ...params, message: "reject queue", onEvent: (event) => {
+      if (event.type === "error") {
+        errors.push([event.kind, event.userMessage]);
+        rejected.resolve();
+      }
+    } });
+    assert.equal(queued.payloads[0]?.text, "Message queued for next run");
+    await runAgent({ ...params, message: "publish handle" });
+    await Promise.all([held, rejected.promise]);
+    assert.deepEqual(errors, [["generic", "Echo declined queued input"]]);
+    const next = await runAgent({ ...params, message: "next turn" });
+    assert.match(next.payloads[0]?.text ?? "", /^1\.0\.0 resumed [\da-f-]+: next turn$/);
+    break;
+  }
+  case "runtime-failures": {
+    const params = { agentId: "fixture", sessionId: "failures", source: "web" };
+    const errors: unknown[] = [];
+    const onEvent: Parameters<typeof runAgent>[0]["onEvent"] = (event) => {
+      if (event.type === "error") errors.push([event.kind, event.userMessage]);
+    };
+    await assert.rejects(runAgent({ ...params, message: "runtime error", turnId: randomUUID(), onEvent }), {
+      message: "Echo quota note: sign in first",
+    });
+    assert.deepEqual(errors, [["generic", "Echo quota note: sign in first"]]);
+
+    const ready = gate();
+    const held = runAgent({ ...params, message: "hold", onEvent: (event) => {
+      if (event.type === "text" && event.data === "1.0.0 holding") ready.resolve();
+    } });
+    await Promise.race([ready.promise, held]);
+    const queued = await runAgent({ ...params, message: "deferred error", turnId: randomUUID(), onEvent });
+    assert.equal(queued.payloads[0]?.text, "Message queued for next run");
+    assert.equal(await abortAgentRun(params.agentId, params.sessionId), true);
+    await held;
+    assert.deepEqual(errors, [
+      ["generic", "Echo quota note: sign in first"],
+      ["generic", "Echo needs to be signed in"],
+    ]);
+    break;
+  }
+  case "runtime-update":
+  case "runtime-remove": {
+    const removing = mode === "runtime-remove";
+    const params = { agentId: "fixture", sessionId: "reload-chat", source: "web" };
+    const holdTurn = async (sessionId: string, message: string) => {
+      const ready = gate();
+      const result = runAgent({
+        ...params, sessionId, message,
+        onEvent: (event) => {
+          if (event.type === "text" && event.data === "1.0.0 holding") ready.resolve();
+        },
+      });
+      await Promise.race([ready.promise, result]);
+      return { result };
+    };
+    const held = await holdTurn(params.sessionId, "hold");
+    const stopAfterRemoval = removing ? await holdTurn("stop-after-removal", "hold for stop") : undefined;
+    if (removing) {
+      await remove();
+    } else {
+      fixture = fixtureRelease(base, "2.0.0", { runtimeId: "echo" });
+      await refresh();
+      await install();
+    }
+
+    const joined = await runAgent({ ...params, message: removing ? "release" : "follow up" });
+    assert.equal(joined.payloads[0]?.text, "Message queued into current run");
+    if (!removing) assert.equal(await abortAgentRun(params.agentId, params.sessionId), true);
+    if (stopAfterRemoval) {
+      assert.equal(await abortAgentRun(params.agentId, "stop-after-removal"), true);
+      const stopped = await stopAfterRemoval.result;
+      assert.equal(stopped.meta.aborted, true);
+      assert.match(stopped.payloads[0]?.text ?? "", /^1\.0\.0 new [\da-f-]+: hold for stop \| 1\.0\.0 stopped$/);
+    }
+    const first = await held.result;
+    assert.match(first.payloads[0]?.text ?? "", removing
+      ? /^1\.0\.0 new [\da-f-]+: hold \| 1\.0\.0 queued release$/
+      : /^1\.0\.0 new [\da-f-]+: hold \| 1\.0\.0 queued follow up \| 1\.0\.0 stopped$/);
+    assert.equal(first.meta.aborted, !removing);
+    if (!removing) {
+      const next = await runAgent({ ...params, message: "next turn" });
+      assert.match(next.payloads[0]?.text ?? "", /^2\.0\.0 resumed [\da-f-]+: next turn$/);
+      setLoadedConfig({ ...config, agents: [{ ...config.agents[0], extensions: { sample: { enabled: false } } }] });
+    }
+    const message = "sdk: echo is not available: install and enable the extension that provides it";
+    const errors: unknown[] = [];
+    await assert.rejects(runAgent({ ...params, message: "unavailable turn", onEvent: (event) => {
+      if (event.type === "error") errors.push([event.kind, event.userMessage]);
+    } }), { message });
+    assert.deepEqual(errors, [["generic", message]]);
+    assert.equal(await abortAgentRun(params.agentId, params.sessionId), false);
+    break;
+  }
+  case "runtime-invalid": {
+    const badAgent = { ...config.agents[0], id: "bad", name: "Bad Echo", codemode: true };
+    const configWithBadAgent = { ...config, agents: [...config.agents, badAgent] };
+    const logs: string[] = [];
+    const errorLog = console.error;
+    console.error = (...args) => { logs.push(args.join(" ")); };
+    try {
+      const prepared = await prepareStartupConfig(configWithBadAgent, getExtensionRuntime().getLoadedExtensions());
+      assert.deepEqual(prepared.resolvedConfig.agents.map((agent) => agent.id), ["fixture", "bad"]);
+      setLoadedConfig(prepared.resolvedConfig);
+    } finally {
+      console.error = errorLog;
+    }
+    const message = "codemode is not supported with sdk: echo";
+    assert.ok(logs.some((entry) => entry.includes("Bad Echo") && entry.includes(message)), logs.join("\n"));
+    const errors: unknown[] = [];
+    await assert.rejects(runAgent({
+      agentId: "bad", sessionId: "blocked", message: "hello", source: "web",
+      onEvent: (event) => {
+        if (event.type === "error") errors.push([event.kind, event.userMessage]);
+      },
+    }), { message });
+    assert.deepEqual(errors, [["generic", message]]);
+    const good = await runAgent({ agentId: "fixture", sessionId: "working", message: "hello", source: "web" });
+    assert.match(good.payloads[0]?.text ?? "", /^1\.0\.0 new [\da-f-]+: hello$/);
+    break;
+  }
+  case "runtime-chat":
+  case "runtime-restart": {
+    const sessionId = "echo-chat";
+    const resumed = mode === "runtime-restart";
+    const previous = await readSessionMeta("fixture", sessionId, "echo.native");
+    if (resumed) assert.equal(typeof previous, "string");
+    else assert.equal(previous, undefined);
+    const chunks: string[] = [];
+    const unsubscribe = agentEventBus.onStreamEvent((event) => {
+      if (event.sessionId === sessionId && event.type === "text") chunks.push(event.data);
+    });
+    const message = resumed ? "second message" : "hello echo";
+    const response = await app.request("/api/agents/fixture/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message, sessionId }),
+    });
+    unsubscribe();
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    const native = await readSessionMeta("fixture", sessionId, "echo.native");
+    assert.equal(typeof native, "string");
+    if (resumed) assert.equal(native, previous);
+    const expected = `1.0.0 ${resumed ? "resumed" : "new"} ${native}: ${message}`;
+    assert.equal(result.payloads[0]?.text, expected);
+    assert.equal(chunks.length, 2);
+    assert.equal(chunks.join(""), expected);
+    const history = await getSimpleHistory("fixture", sessionId);
+    const replies = history.filter((entry) => entry.role === "assistant").map((entry) => entry.content);
+    assert.deepEqual(replies, resumed ? [`1.0.0 new ${native}: hello echo`, expected] : [expected]);
+    break;
+  }
+  case "runtime-conflicts": {
+    setLoadedConfig({ ...config, extensions: { ...config.extensions, other: { enabled: true } } });
+    for (const [id, owner] of [["echo", "sample"], ["pi", "core"], ["claude", "core"]]) {
+      fixture = fixtureRelease(base, "1.0.0", { id: "other", runtimeId: id });
+      await refresh();
+      const { error } = JSON.parse(await install(409, "other"));
+      assert.match(error, new RegExp(`"${id}"`));
+      assert.match(error, new RegExp(`"${owner}"`));
+      assert.match(error, /"other"/);
+      await assert.rejects(fs.stat(path.join(root, "other")), { code: "ENOENT" });
+      assert.equal(await answer(), "1.0.0");
+    }
+    break;
+  }
   case "prefix": break;
   case "restart": {
     for (const id of ["other", "dependent"]) {

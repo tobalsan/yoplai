@@ -94,6 +94,28 @@ enable the extension for the team.
 See [Configuration](configuration.md#extension-catalog) and the
 [catalog API](api.md#extension-catalog).
 
+### Agent runtimes
+
+An extension can return `AgentRuntime[]` from `getRuntimes()`. The gateway calls the hook while loading the extension, before it calls `start()`. An agent selects a runtime by ID in `agent.yaml`, for example `sdk: field-notes`. Runtime IDs use lowercase letters, digits and hyphens. The gateway rejects conflicting IDs at extension load and names both owners. Core reserves `pi`, `claude` and `openclaw`.
+
+Import `AgentRuntime`, `RuntimeRunParams`, `RuntimeHost`, `SdkRunResult` and `SdkCapabilities` from `@yoplai/shared`. A runtime supplies an ID, display name, capabilities, `resolveDisplayModel(agent)` and `run(params)`. Use `features` to opt in to `modelRouting`, `fallbackModel`, `codemode`, `toolDeferral` or `autoTitle`. Omitted flags default to false. Model routing can select `params.model` per turn, and auto-title runs a separate host completion. Web compaction, managed skill selection per turn and sandbox execution are Pi-only.
+
+Set `singleUserOnly: true` to restrict the runtime to a single-user gateway. An optional `validateAgentConfig(agent)` returns `{ valid, errors }`. Optional `status()` returns `RuntimeStatus` with `installed` and optional `version`, `signedIn` and `loginCommand`. Optional `listModels()` returns `RuntimeModel[]` with an `id` and optional `label` per model. The latter two hooks can reject. Gateway code can discover installed runtimes and their feature and hook flags through `listAgentRuntimes()`.
+
+#### Turn contract
+
+Each `run` owns one whole agentic turn and handles its model calls and tool results internally. The same contract serves the normal chat path and the planned Durable host. Runtime agents use normal chat until Durable runtime support ships.
+
+- Pass `message` through verbatim. It may include sender headers such as `[from Alex via web]` and attachment text. Durable can combine pending inputs in order, separated by a blank line, with each input's own header. Treat that whole string as one input. Append `nudge`, when provided, to model input after `message` and omit it from history.
+- Files reach the runtime by path. Add attachment lines only for `params.attachments`, after calling `host.normalizeAttachments(list)`. The host checks real paths against the inbound media directory. Durable inlines file paths and document text in `message`, for example `Image: sample.png\nPath: /path/to/sample.png`.
+- Use `host.sessionMeta.read(key)` and `write(key, value)` for session state such as a native session ID. Scope is the run's agent, opaque `sessionId` and opaque `sessionOwnerId`, where null is shared storage. A new session starts with no runtime metadata. The host chooses how to store it.
+- Treat the text from `await host.systemPrompt()` as opaque. In chat it joins the Yoplai preamble, system files, rendered context, first-run bootstrap and allowed workspace and global skills in that order. The prompt uses the agent's `skills.disabled` and `globalSkills` settings. It omits Pi's base prompt, extension contributions, self-improvement guidance and conversation-files tools. Use the separate `renderedContext` with `params.context` for the `system_context` history event.
+- Emit the reply once through `onEvent` as `text` stream chunks and through `onHistoryEvent` as `assistant_text`. Emit a `meta` history event with usage and stop reason. Return the same final text in `SdkRunResult.text` for HTTP and channel replies and silent-turn detection. Durable can use the returned answer and may ignore history events.
+- Stop on `abortSignal`, including when the host never calls `abort(handle)`. The optional `abort` and `queueMessage` hooks and the `queueWhileStreaming` and `fullHistory` capability flags serve normal chat. Durable delivers pending messages in a later `run` and never calls `queueMessage`.
+- Throw `UserFacingError` for messages safe to display in chat. Both hosts honor the `userFacing` brand across bundled copies of `@yoplai/shared`. Future additions to `RuntimeRunParams` and `host` will be optional.
+
+Catalog installs, updates and removals publish a new runtime set without restarting the gateway. A running turn keeps its original runtime, including native queue and Stop. Keep resources needed by in-flight turns alive through the extension's `stop()`; those turns finish on their own. The next turn uses the new version or shows the unavailable-runtime notice. See [agent runtime configuration](configuration.md#agent-runtimes).
+
 ### Browser pages and tool frames
 
 `registerPageRoutes(app)` optionally registers Hono routes relative to `/x/<extensionId>`. The host checks that the extension is enabled on every request. In multi-user mode it supplies `c.get("multiUserAuthContext")`; unauthenticated page GETs redirect to `/login?returnTo=...`, while other methods return 401. Cookie-authenticated writes remain read-only during impersonation. Single-user gateways pass through without an account.

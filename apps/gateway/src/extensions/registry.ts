@@ -6,7 +6,7 @@ import type { AgentConfig, Extension, GatewayConfig } from "@yoplai/shared";
 import { buildOAuthProviderState, discoverExternalExtensions, readEnv, replaceOAuthProviderState } from "@yoplai/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { logError, logWarn } from "../logging.js";
-import { ExtensionRuntime } from "./runtime.js";
+import { collectAgentRuntimes, ExtensionRuntime } from "./runtime.js";
 import { taskLifecycleExtension } from "../tasks/extension.js";
 import { capabilityDiscoveryExtension } from "../capabilities/extension.js";
 import { canvasExtension } from "../canvas/index.js";
@@ -634,8 +634,9 @@ export async function loadExtensions(
   config: GatewayConfig
 ): Promise<Extension[]> {
   const { extensions, homeExtensionId } = await deriveExtensionsToLoad(config);
+  const runtimes = collectAgentRuntimes(extensions);
   replaceOAuthProviderState(buildOAuthProviderState(extensions));
-  extensionRuntime.publish(extensions, homeExtensionId);
+  extensionRuntime.publish(extensions, homeExtensionId, runtimes);
   return extensionRuntime.getLoadedExtensions();
 }
 
@@ -652,6 +653,7 @@ export async function reconcileExternal(
   { fileChange, requiredExternalId }: { fileChange?: ExtensionFileChange; requiredExternalId?: string } = {}
 ): Promise<Extension[]> {
   const current = extensionRuntime.getLoadedExtensions();
+  const previousRuntimes = extensionRuntime.getAgentRuntimes();
   const previousHome = extensionRuntime.getHomeExtension();
   const previousApi = innerApi;
   let previousOAuth: ReturnType<typeof replaceOAuthProviderState> | undefined;
@@ -677,6 +679,7 @@ export async function reconcileExternal(
       await fileChange.apply();
     }
     const { extensions, homeExtensionId } = await deriveExtensionsToLoad(config, requiredExternalId);
+    const runtimes = collectAgentRuntimes(extensions);
     const wanted = new Set(extensions);
     const running = new Set(current.filter((extension) => !stopping.has(extension)));
     const added = extensions.filter((extension) => !running.has(extension));
@@ -695,7 +698,7 @@ export async function reconcileExternal(
         await start(extension);
       }
     }
-    extensionRuntime.publish(extensions, homeExtensionId);
+    extensionRuntime.publish(extensions, homeExtensionId, runtimes);
     innerApi = candidateApi;
     await notifyConfigReload(extensions);
   } catch (error) {
@@ -734,7 +737,8 @@ export async function reconcileExternal(
 
     const available = current.filter((extension) => !unavailable.has(extension.id));
     if (unavailable.size) replaceOAuthProviderState(buildOAuthProviderState(available));
-    extensionRuntime.publish(available, previousHome && !unavailable.has(previousHome) ? previousHome : undefined);
+    const availableRuntimes = new Map([...previousRuntimes].filter(([, entry]) => !unavailable.has(entry.extensionId)));
+    extensionRuntime.publish(available, previousHome && !unavailable.has(previousHome) ? previousHome : undefined, availableRuntimes);
     try { innerApi = unavailable.size ? buildApi?.(available) : previousApi; }
     catch (failure) {
       // Without an inner API, the server uses the core API.

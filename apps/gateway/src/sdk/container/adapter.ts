@@ -37,7 +37,6 @@ import {
 import type {
   HistoryEvent,
   SdkAdapter,
-  SdkId,
   SdkRunParams,
   SdkRunResult,
 } from "../types.js";
@@ -57,7 +56,7 @@ import {
   configuredModelSupportsImages,
   describeImage,
 } from "../../media/describe.js";
-import { formatImageDescriptionBlocks } from "@yoplai/shared";
+import { formatImageDescriptionBlocks, isPiSdk } from "@yoplai/shared";
 import { ContainerFileOutputAdapter, isFileOutputRejectedError } from "./file-output.js";
 import { ContainerProtocolDecoder, getMeaningfulStderr } from "./protocol.js";
 
@@ -275,7 +274,7 @@ function delay(ms: number): Promise<void> {
 
 export function getContainerAdapter(): SdkAdapter {
   return {
-    id: "container" as SdkId,
+    id: "container",
     displayName: "Container",
     capabilities: {
       queueWhileStreaming: true,
@@ -284,13 +283,13 @@ export function getContainerAdapter(): SdkAdapter {
       fullHistory: true,
     },
     resolveDisplayModel(agent: AgentConfig) {
-      const sdkId = (agent.sdk ?? getDefaultSdkId()) as SdkId;
+      const sdkId = agent.sdk ?? getDefaultSdkId();
       return getSdkAdapter(sdkId).resolveDisplayModel(agent);
     },
     async run(params: SdkRunParams) {
       const config = loadConfig();
       const skillContext = await getSkillContext();
-      const selectedSkills = (params.agent.sdk ?? getDefaultSdkId()) === "pi"
+      const selectedSkills = isPiSdk(params.agent.sdk)
         ? await resolveRunSkills(skillContext.store, { agentId: params.agentId, userId: params.userId, multiUser: skillContext.multiUser, policy: skillContext.policy })
         : { skills: [], diagnostics: [] };
       for (const collision of selectedSkills.diagnostics) logWarn("[skills] managed skill shadowed", collision);

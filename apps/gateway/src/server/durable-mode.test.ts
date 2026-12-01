@@ -173,6 +173,27 @@ it("uses the legacy sandbox runner when Durable mode is enabled", async () => {
   }
 });
 
+it("keeps implicit and explicit Pi eligible and routes an extension SDK through normal chat", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const detail = async () => {
+      const response = await gateway.request("local", "/api/agents/pilot");
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await detail()).toHaveProperty("durable", true);
+    await gateway.configure("fixture", "sdk: pi");
+    expect(await detail()).toHaveProperty("durable", true);
+    await gateway.configure("fixture", "sdk: echo");
+    expect(await detail()).not.toHaveProperty("durable");
+    const response = await gateway.send("local", "Hello", { clientSendId: "extension-sdk" });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "sdk: echo is not available: install and enable the extension that provides it" });
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("reopens Main for an opted-in account with an opted-out account's turn pending", async () => {
   const review = vi.fn(async (_draft: string) => ({ ok: true }) as const)
     .mockImplementationOnce(() => new Promise(() => {}));

@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Let extensions contribute agent runtimes selected by `sdk`. Catalog changes apply to new chat turns without a gateway restart (ALG-749).
+
 - Opt in to Pi CLI credentials on a single-user repo gateway with `externalLogins: ["pi"]` and see the default source with `yoplai auth status` (ALG-750).
 
 - Deliver files sent by Durable agents to the same Slack or Mattermost thread as the reply (ALG-864).

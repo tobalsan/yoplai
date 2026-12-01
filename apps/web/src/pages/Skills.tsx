@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import { A, useNavigate, useParams } from "@solidjs/router";
+import { isPiSdk } from "@yoplai/shared/types";
 import { fetchSkills, fetchSkill, uploadSkill, fetchSkillRecipients, saveSkillShares, deleteSkill, skillPath, skillsPath, SkillRequestError, type SkillRow, type SkillShare } from "../api/skills";
 import type { GatewayName } from "../api/gateway";
 import { missingGatewayText, useGatewayChoice } from "../lib/gateway-choice";
@@ -163,7 +164,7 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
     try {
       const options = await fetchMainAgentOptions();
       if (disposed) return;
-      const agents = options.agents.filter((agent) => (agent.sdk ?? "pi") === "pi");
+      const agents = options.agents.filter((agent) => isPiSdk(agent.sdk));
       if (options.preference.accessible && agents.some((agent) => agent.id === options.preference.mainAgentId)) createChat(options.preference.mainAgentId!);
       else setCreateAgents(agents);
     } catch (cause) { if (!disposed) setError(cause instanceof Error ? cause.message : "Unable to load agents."); }
