@@ -2,6 +2,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { FeedItem } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { ThreadNoteEntry } from "../durable/state.js";
+import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 const feed = "/api/agents/pilot/feed";
@@ -601,6 +602,87 @@ it("keeps only the latest turn plan on the grouped answer across a restart", asy
     }));
     await gateway.restart();
     expect(await (await gateway.request("local", feed)).json()).toEqual(tail);
+  } finally {
+    await gateway.close();
+  }
+}, 15000);
+
+it("reminds the model every five calls while keeping the feed and session history clear", async () => {
+  const gateway = await startDurableTestGateway({
+    extraYaml: "toolDeferral: { enabled: false }", fixtureExtensions: [sessionHistoryExtension],
+  });
+  try {
+    const path = await gateway.seedConversationFile("local", "packets.txt", "Six packets");
+    const reads = Array.from({ length: 10 }, (_, i) => ({ tool: "read", id: "packets-" + (i + 1), args: { path } }));
+    gateway.script(
+      { tool: "turn_plan", args: { steps: [{ id: "inventory", text: "Count the packets", status: "in_progress" }] } },
+      ...reads,
+      "The packets are counted.",
+    );
+    expect((await gateway.send("local", "Count the packets", { clientSendId: "count-packets" })).status).toBe(202);
+    const results = gateway.requests.at(-1)?.messages.flatMap((message) =>
+      message.role === "toolResult" && message.content.some((block) =>
+        block.type === "text" && block.text.includes("tool calls without a turn_plan update")) ? [message] : []);
+    expect(results?.map(({ toolCallId }) => toolCallId)).toEqual(["packets-5", "packets-10"]);
+    for (const result of results ?? []) {
+      expect(result.content.at(-1)).toMatchObject({
+        type: "text", text: expect.stringContaining("- [ ] inventory: Count the packets (in progress)"),
+      });
+    }
+
+    const tail = await (await gateway.request("local", feed)).json();
+    expect(JSON.stringify(tail)).not.toContain("without a turn_plan update");
+    const id = tail.items.at(-1).id;
+    const detail = await (await gateway.request("local", feed + "/messages/" + id)).json();
+    expect(detail.toolCalls).toContainEqual(expect.objectContaining({
+      id: "packets-5", result: { text: "Six packets" },
+    }));
+    expect(JSON.stringify(detail)).not.toContain("without a turn_plan update");
+
+    const laterReads = [...reads, reads[0]!].map((read, i) => ({ ...read, id: "history-read-" + (i + 1) }));
+    gateway.script({ tool: "session_history", id: "history", args: { action: "read", full: id } }, ...laterReads, "History checked.");
+    expect((await gateway.send("local", "Review the previous answer", { clientSendId: "review-packets" })).status).toBe(202);
+    const history = gateway.requests.at(-1)?.messages.find((message) =>
+      message.role === "toolResult" && message.toolCallId === "history");
+    expect(history).toMatchObject({ isError: false });
+    expect(JSON.stringify(history)).toContain("The packets are counted.");
+    expect(JSON.stringify(history)).not.toContain("without a turn_plan update");
+    const laterResults = gateway.requests.at(-1)?.messages.filter((message) =>
+      message.role === "toolResult" && message.toolCallId.startsWith("history"));
+    expect(laterResults).toHaveLength(12);
+    expect(JSON.stringify(laterResults)).not.toContain("without a turn_plan update");
+  } finally {
+    await gateway.close();
+  }
+}, 15000);
+
+it("resets the reminder on successful plan updates and stops when the checklist is complete", async () => {
+  const gateway = await startDurableTestGateway({ extraYaml: "toolDeferral: { enabled: false }" });
+  try {
+    const path = await gateway.seedConversationFile("local", "trays.txt", "Three trays");
+    const reads = Array.from({ length: 14 }, (_, i) => ({ tool: "read", id: "trays-" + (i + 1), args: { path } }));
+    const step = { id: "verify", text: "Verify the trays", status: "in_progress" };
+    gateway.script(
+      { tool: "turn_plan", args: { steps: [{ ...step, text: "Count the trays" }] } },
+      ...reads.slice(0, 4),
+      { tool: "turn_plan", args: { steps: [step] } },
+      ...reads.slice(4, 8),
+      { tool: "turn_plan", id: "invalid-plan", args: { steps: [] } },
+      reads[8]!,
+      { tool: "turn_plan", args: { steps: [{ ...step, status: "completed" }] } },
+      ...reads.slice(9),
+      "The trays are verified.",
+    );
+    expect((await gateway.send("local", "Verify the trays", { clientSendId: "verify-trays" })).status).toBe(202);
+    const messages = gateway.requests.at(-1)?.messages;
+    expect(messages).toContainEqual(expect.objectContaining({ toolCallId: "invalid-plan", isError: true }));
+    const reminders = messages?.flatMap((message) =>
+      message.role === "toolResult" && message.content.some((block) =>
+        block.type === "text" && block.text.includes("tool calls without a turn_plan update")) ? [message] : []);
+    expect(reminders?.map(({ toolCallId }) => toolCallId)).toEqual(["trays-9"]);
+    expect(reminders?.[0]?.content.at(-1)).toMatchObject({
+      text: expect.stringContaining("- [ ] verify: Verify the trays (in progress)"),
+    });
   } finally {
     await gateway.close();
   }

@@ -5,6 +5,7 @@ import type { AgentConfig } from "@yoplai/shared";
 import { messageText, messageToolCalls, oneLine } from "../history/condense.js";
 import { projectRecords } from "./feed-projection.js";
 import { ChildDigestEntry, InputEntry, ReviewDoc } from "./state.js";
+import { formatModelTurnPlan } from "./turn-plan.js";
 
 const KEEP_RECENT_TOKENS = 20_000;
 const SUMMARY_CHARS = 16_000;
@@ -13,6 +14,8 @@ export const COMPACTION_MEMORY_CHARS = SUMMARY_CHARS / 4 - MEMORY_HEADING.length
 const FRAME = "Older messages are stored outside this context. Answer the latest request. Return to an older topic only if the user does. Bracketed ids identify older requests. Open any bracketed request with session_history read, around: <id>. Lines marked (context) have no id.";
 const CONTEXT_MARK = "(context) ";
 const OMITTED_TOOLS = "Earlier tool calls in this run are not listed.";
+const PLAN_HEADING = "\nPlan for this turn (continue it, keep the step ids, do not start a new plan):\n";
+const PLAN_CHARS = SUMMARY_CHARS / 4 - PLAN_HEADING.length;
 
 export function compactionInputCeiling(contextWindow: number, maxOutputTokens: number): number {
   return Math.min(150_000, Math.floor(0.75 * Math.max(0, contextWindow - maxOutputTokens)));
@@ -71,6 +74,12 @@ export async function summarizeCompaction(
       const limit = SUMMARY_CHARS / 2;
       const heading = "\n\nRunning turn";
       running = heading;
+      for (let index = records.length - 1; index >= 0; index--) {
+        const record = records[index];
+        if (record.kind !== "plan") continue;
+        running += PLAN_HEADING + formatModelTurnPlan(record.plan, PLAN_CHARS);
+        break;
+      }
       for (const input of inputs) {
         if (running.length + input.length + 3 > limit - OMITTED_TOOLS.length - 1) break;
         running += "\n- " + input;
