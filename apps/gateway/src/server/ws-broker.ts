@@ -250,7 +250,7 @@ export class WsBroker {
     }
     const tagged = msg.type === "send" && msg.turnId !== undefined;
     if (!tagged && bridge.handle(raw)) {
-      if (msg.type === "subscribeFeed") this.feeds.get(ws)?.stop();
+      if (msg.type === "subscribeFeed" || msg.type === "subscribeRoomFeed") this.feeds.get(ws)?.stop();
       return;
     }
     const authContext = this.authContexts.get(ws) ?? null;
@@ -278,9 +278,9 @@ export class WsBroker {
         const { rooms } = this.options;
         const { roomId } = msg;
         void feed.start(async () => {
-          if (!rooms || typeof roomId !== "string" || !await canUseRooms(userId, authAdapter.isMultiUserEnabled()) || !await rooms.resolve(roomId, principal)) return;
+          if (!rooms || typeof roomId !== "string" || !canUseRooms(userId, authAdapter.isMultiUserEnabled()) || !await rooms.resolve(roomId, principal)) return;
           return {
-            mayRead: async () => await canUseRooms(userId, authAdapter.isMultiUserEnabled()) && rooms.mayAccess(roomId, principal),
+            mayRead: async () => canUseRooms(userId, authAdapter.isMultiUserEnabled()) && rooms.mayAccess(roomId, principal),
             watch: (signal, publish, forbid) => watchRoomFeed(rooms, roomId, principal, limit, signal, publish, forbid),
           };
         }, "Room not found");

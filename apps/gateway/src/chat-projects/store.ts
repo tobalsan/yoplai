@@ -84,17 +84,19 @@ export class ChatProjectStore {
     return project;
   }
 
-  async update(id: string, patch: string | { name?: string; instructions?: string }): Promise<ChatProject | null> {
+  async update(id: string, patch: string | { name?: string; instructions?: string }, mayWrite?: () => boolean): Promise<ChatProject | null> {
     const updates = typeof patch === "string" ? { name: patch } : {
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
     };
     if (updates.name !== undefined) updates.name = this.validateName(updates.name);
-    const project = await this.get(id);
-    if (!project) return null;
-    const updated = { ...project, ...updates, updatedAt: Date.now() };
-    await this.write(updated);
-    return updated;
+    return this.mutateFiles(id, async () => {
+      const project = await this.get(id);
+      if (!project || mayWrite?.() === false) return null;
+      const updated = { ...project, ...updates, updatedAt: Date.now() };
+      await this.write(updated);
+      return updated;
+    });
   }
 
   async delete(id: string): Promise<boolean> {
@@ -310,19 +312,27 @@ export class ChatProjectStore {
     await fs.rename(tmp, target);
   }
 
-  async putNotes(id: string, text: string): Promise<void> {
-    await this.mutateFiles(id, async () => {
-      if (!await this.get(id)) throw new Error("Project not found");
+  async putNotes(id: string, text: string, mayWrite?: () => boolean): Promise<boolean> {
+    return this.mutateFiles(id, async () => {
+      const project = await this.get(id);
+      if (mayWrite && (!project || !mayWrite())) return false;
+      if (!project) throw new Error("Project not found");
       await this.writeNotes(id, text);
+      return true;
     });
   }
 
-  async appendNotes(id: string, text: string): Promise<void> {
+  async appendNotes(id: string, text: string, author?: string, mayWrite?: () => boolean): Promise<void> {
     if (typeof text !== "string" || !text.trim()) throw new Error("Note text is required");
     await this.mutateFiles(id, async () => {
       if (!await this.get(id)) throw new Error("Project not found");
       const notes = await this.getNotes(id);
-      const bullet = "- [" + new Date().toISOString().slice(0, 10) + "] " + text.trim().replace(/\r?\n/g, "\n  ") + "\n";
+      if (mayWrite?.() === false) throw new Error("Room access changed");
+      const now = new Date();
+      const date = author
+        ? now.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + " · " + author.replace(/[\r\n\]]/g, " ")
+        : now.toISOString().slice(0, 10);
+      const bullet = "- [" + date + "] " + text.trim().replace(/\r?\n/g, "\n  ") + "\n";
       await this.writeNotes(id, notes + (notes && !notes.endsWith("\n") ? "\n" : "") + bullet);
     });
   }

@@ -2846,8 +2846,8 @@ export type TurnPlan = {
 };
 
 export type FeedItem = FeedMessage & (
-  | { role: "user"; sender: string; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string }
-  | { role: "assistant"; toolCallCount: number; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan }
+  | { role: "user"; sender: string; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string; senderId?: string; mentions?: RoomMention[] }
+  | { role: "assistant"; toolCallCount: number; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }
   // In Main, `text` contains only the outcome. `threadId` means the caller can reopen the thread.
@@ -2885,7 +2885,13 @@ export type FeedDetail = FeedMessage & { reasoning: string[]; toolCalls: FeedToo
 export type FeedHit = Pick<FeedMessage, "id" | "timestamp"> & { role: "user" | "assistant"; snippet: string };
 export type FeedLive = Pick<FeedDetail, "text" | "reasoning" | "toolCalls"> & { runId?: string; plan?: TurnPlan };
 
-export type RoomRunStatus = { agentId: string; messageId: string; runId: string };
+export type RoomRunStatus = { agentId: string; messageId: string; runId: string; startedBy: { id: string; name: string } };
+export type RoomMention = { agentId: string; state: "received" | "working" | "replied" | "ended"; replyId?: string };
+export type RoomRunTrace = {
+  runId: string;
+  items: (FeedDetail & { role: "assistant"; toolCallCount: number })[];
+  live: FeedLive;
+};
 
 export type FeedWindow = {
   items: FeedItem[];
@@ -2893,9 +2899,10 @@ export type FeedWindow = {
   hasAfter: boolean;
   live: FeedLive | null;
   roomRuns?: RoomRunStatus[];
+  roomQueued?: { agentId: string; messageId: string }[];
 };
 
-type FeedFrame = Pick<FeedWindow, "hasBefore" | "live" | "roomRuns"> & { seq: number; revokedCloseKeys?: string[] };
+type FeedFrame = Pick<FeedWindow, "hasBefore" | "live" | "roomRuns" | "roomQueued"> & { seq: number; revokedCloseKeys?: string[] };
 export type WsFeedMessage<Scope = { agentId: string }> = Scope & (
   | (FeedFrame & { type: "feed_snapshot"; items: FeedItem[] })
   | (FeedFrame & { type: "feed_delta"; upsert: FeedItem[]; dropBefore?: string })

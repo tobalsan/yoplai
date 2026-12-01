@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
 import { fixtureRelease } from "../extensions/release-bundle.fixture.js";
 import { createFileRemoteGatewayStore } from "./store.js";
 
@@ -298,6 +299,61 @@ async function startForwarder() {
 }
 
 describe("browser link between two real gateways", () => {
+  it("uses linked account access for room HTTP and WebSocket requests", async () => {
+    const guestCookie = await signUp("room-guest@example.test");
+    const { user: guest } = await json<{ user: { id: string } }>(await fetch(remoteBase + "/api/auth/get-session", {
+      headers: { Cookie: guestCookie },
+    }));
+    expect((await fetch(remoteBase + "/api/admin/users/" + guest.id, {
+      method: "PATCH", headers: { Cookie: cookie, "content-type": "application/json" },
+      body: JSON.stringify({ approved: true }),
+    })).status).toBe(200);
+    const response = await startLink("room-guest");
+    expect(response.status).toBe(201);
+    const attempt = await json<Attempt>(response);
+    expect(await browser(attempt.consentUrl, "approve", guestCookie)).toMatchObject({ body: { status: "linked" } });
+
+    const create = await fetch(remoteBase + "/api/rooms", {
+      method: "POST", headers: { Cookie: cookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Shared orchard" }),
+    });
+    expect(create.status).toBe(201);
+    const { id } = await json<{ id: string }>(create);
+    const raw = remoteBase + "/api/rooms/" + id;
+    const roomId = id + "@room-guest";
+    const linked = localBase + "/api/relay/gateways/room-guest/api/rooms/" + encodeURIComponent(roomId);
+    const share = (shares: object[]) => fetch(raw + "/sharing", {
+      method: "PATCH", headers: { Cookie: cookie, "content-type": "application/json" },
+      body: JSON.stringify({ shares }),
+    });
+    try {
+      expect((await fetch(linked)).status).toBe(404);
+      expect((await share([{ kind: "user", id: guest.id, mode: "read" }])).status).toBe(200);
+      expect(await json(await fetch(linked))).toMatchObject({ id: roomId, role: "read" });
+      expect((await fetch(linked + "/notes", {
+        method: "PUT", headers: { Origin: "http://127.0.0.1:" + (local.port + 1), "content-type": "application/json" },
+        body: JSON.stringify({ text: "Attempt" }),
+      })).status).toBe(403);
+
+      const ws = new WebSocket(localBase.replace("http:", "ws:") + "/ws");
+      try {
+        const frames: unknown[] = [];
+        ws.on("message", (data) => frames.push(JSON.parse(data.toString())));
+        await once(ws, "open");
+        ws.send(JSON.stringify({ type: "subscribeRoomFeed", roomId }));
+        await vi.waitFor(() => expect(frames).toContainEqual(expect.objectContaining({ type: "feed_snapshot", roomId })));
+        expect((await share([])).status).toBe(200);
+        await vi.waitFor(() => expect(frames).toContainEqual({ type: "feed_end", roomId, reason: "forbidden" }));
+        expect((await fetch(linked)).status).toBe(404);
+      } finally {
+        ws.close();
+      }
+    } finally {
+      await fetch(raw, { method: "DELETE", headers: { Cookie: cookie } });
+      createFileRemoteGatewayStore(localStorePath).remove("room-guest");
+    }
+  }, 20_000);
+
   it("advertises the link on both sides", async () => {
     expect(await json(await fetch(`${remoteBase}/api/capabilities`))).toMatchObject({ multiUser: true, gatewayLink: { version: 1, method: "loopback-pkce" } });
     expect(await json(await fetch(`${localBase}/api/capabilities`))).toMatchObject({ multiUser: false, relayLink: { available: true } });

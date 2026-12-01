@@ -1,11 +1,13 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { DURABLE_MAIN_SESSION_ID } from "@yoplai/shared";
+import { splitGatewaySuffix } from "@yoplai/shared/agent-id-wire";
 import { WebSocket } from "ws";
+import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent } from "../config/index.js";
 import { addGatewaySuffix } from "./agent-id.js";
 import { getDeviceApprovals, type ApprovalEvent } from "./device-approvals.js";
 import { getDeviceTurns, issueDeviceTurn, localChatName } from "./device-turns.js";
-import { remoteWsHeaders, remoteWsUrl } from "./remote.js";
+import { remoteWsHeaders, remoteWsUrl, suffixRoomFields } from "./remote.js";
 import { getLinkedGateways, isRelayEnabled, isTrustedRequest, resolveRemoteAgent } from "./state.js";
 import type { RemoteGateway } from "./store.js";
 
@@ -31,6 +33,7 @@ export class RelayWsBridge {
   /** The gateway of the active session subscription. Unset means a local agent or none. */
   private subscribedGateway: string | undefined;
   private feedGateway: string | undefined;
+  private feedRoomId: string | undefined;
   /** The remote agent and local chat name of the page subscription. Device approvals for them go to the page. */
   private subscription: { agentId: string; chat: string } | undefined;
   private readonly sendLinks = new Set<RemoteLink>();
@@ -97,14 +100,23 @@ export class RelayWsBridge {
     if (!this.trusted) return false;
     if (message.type === "unsubscribeFeed") {
       this.feedGateway = undefined;
+      this.feedRoomId = undefined;
       this.sendToOpenLinks(raw);
       return false;
     }
-    if (message.type === "subscribeRoomFeed") {
-      this.replaceFeed(undefined);
-      return false;
-    }
     const gateways = getLinkedGateways();
+    if (message.type === "subscribeRoomFeed") {
+      const target = typeof message.roomId === "string"
+        ? splitGatewaySuffix(message.roomId, gateways.map(({ name }) => name)) : undefined;
+      const gateway = gateways.find(({ name }) => name === target?.gateway);
+      if (!gateway || !target || !isSafeChatProjectId(target.agentId)) {
+        this.replaceFeed(undefined);
+        return false;
+      }
+      this.replaceFeed(gateway.name, target.agentId);
+      this.sendTo(gateway, { ...message, roomId: target.agentId }, false);
+      return true;
+    }
     if (gateways.length === 0 && message.type !== "subscribeFeed") return false;
 
     if (message.type === "subscribeStatus") {
@@ -203,9 +215,10 @@ export class RelayWsBridge {
     if (link) link.chat = false;
   }
 
-  private replaceFeed(gatewayName: string | undefined): void {
+  private replaceFeed(gatewayName: string | undefined, roomId?: string): void {
     const previous = this.feedGateway;
     this.feedGateway = gatewayName;
+    this.feedRoomId = roomId;
     if (previous === undefined || previous === gatewayName) return;
     const link = this.links.get(previous);
     if (link) this.deliver(link, JSON.stringify({ type: "unsubscribeFeed" }));
@@ -326,6 +339,12 @@ export class RelayWsBridge {
       const terminal = event.type === "error" || (event.type === "done" && (event.meta as { queued?: boolean } | undefined)?.queued !== true);
       if (terminal && turnToken !== undefined) getDeviceTurns().end(turnToken);
       if (!isRelayEnabled()) return terminal;
+      if (typeof event.roomId === "string") {
+        if (this.feedGateway === gatewayName && this.feedRoomId === event.roomId && this.page.readyState === WebSocket.OPEN) {
+          this.page.send(JSON.stringify(suffixRoomFields(event, gatewayName)));
+        }
+        return terminal;
+      }
       if (typeof event.agentId === "string") {
         event.agentId = addGatewaySuffix(event.agentId, gatewayName);
         if (getAgent(event.agentId)) return terminal;

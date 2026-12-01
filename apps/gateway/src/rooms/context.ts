@@ -12,10 +12,13 @@ function visibleTo(rows: RoomMessage[], agentId: string) {
 export function roomInput(rows: RoomMessage[], agentId: string, history?: ReadonlyMap<number, string>) {
   const events = visibleTo(rows, agentId);
   if (!events.length) return;
-  const anchor = events.find((row) => row.authorKind !== "agent" && row.authorKind !== "digest" && row.mentions?.includes(agentId));
+  const mentionIds = events.filter((row) => row.authorKind !== "agent" && row.authorKind !== "digest" &&
+    row.mentions?.includes(agentId) && !row.mentionStates?.some((mention) => mention.agentId === agentId && mention.state === "ended"))
+    .map(({ id }) => id);
   return {
     eventIds: events.map(({ id }) => id),
-    anchor: anchor?.id,
+    anchor: mentionIds[0],
+    mentionIds,
     content: events.map((row) =>
       "[from " + authorName(row).replace(/[\r\n[\]]/g, " ") + " via " + (row.surface ?? "web") + "]\n" + row.text +
       (history?.has(row.seq) ? "\n\n" + history.get(row.seq) : "")).join("\n\n"),

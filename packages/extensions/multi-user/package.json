@@ -19,6 +19,11 @@
       "development": "./src/middleware.ts",
       "import": "./dist/middleware.js",
       "types": "./dist/middleware.d.ts"
+    },
+    "./runtime-state": {
+      "development": "./src/runtime-state.ts",
+      "import": "./dist/runtime-state.js",
+      "types": "./dist/runtime-state.d.ts"
     }
   },
   "scripts": {

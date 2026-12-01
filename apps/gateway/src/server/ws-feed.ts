@@ -103,13 +103,15 @@ export class WsFeed {
     const delta = !snapshot && this.previous && feedDelta(this.previous.items, window.items);
     if (delta && !revokedCloseKeys.length && !delta.upsert.length && delta.dropBefore === undefined &&
         this.previous?.hasBefore === window.hasBefore && JSON.stringify(this.previous.live) === JSON.stringify(window.live) &&
-        JSON.stringify(this.previous.roomRuns) === JSON.stringify(window.roomRuns)) {
+        JSON.stringify(this.previous.roomRuns) === JSON.stringify(window.roomRuns) &&
+        JSON.stringify(this.previous.roomQueued) === JSON.stringify(window.roomQueued)) {
       this.busy = false;
       this.flush();
       return;
     }
 
-    const base = { ...this.scope, seq: ++this.seq, hasBefore: window.hasBefore, live: window.live, roomRuns: window.roomRuns,
+    const base = { ...this.scope, seq: ++this.seq, hasBefore: window.hasBefore, live: window.live,
+      roomRuns: window.roomRuns, roomQueued: window.roomQueued,
       ...(revokedCloseKeys.length && { revokedCloseKeys }) };
     const frame: FeedDataFrame = delta ? { ...base, type: "feed_delta", ...delta }
       : { ...base, type: "feed_snapshot", items: window.items };

@@ -2,38 +2,61 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import type { ChannelAddress, ChannelMessage, ChannelSurface, FeedDetail, FeedWindow, RoomRunStatus } from "@yoplai/shared";
+import { roomMentions, type ChannelAddress, type ChannelMessage, type ChannelSurface, type FeedDetail, type FeedWindow, type RoomMention, type RoomRunStatus } from "@yoplai/shared";
 import type { FeedSelector } from "../durable/feed.js";
 import type { RoomDeliveryRoute } from "../durable/delivery.js";
 import type { WebSender } from "../durable/contract.js";
 import { projectRoomMessage, type RoomMessage } from "./projection.js";
 import { ChatProjectStore, isSafeChatProjectId } from "../chat-projects/store.js";
-import { roomMentions } from "./mentions.js";
+import { canUseRooms } from "./access.js";
 
 export type RoomChannelBinding = ChannelAddress & { id: string; roomId: string; boundBy: string; createdAt: number };
 
 type Room = { id: string; ownerUserId: string };
-export type RoomSummary = Room & { name: string; role: "owner" | "member" };
+export type RoomAccessMode = "read" | "write";
+export type RoomShare = { kind: "user"; id: string; mode: RoomAccessMode } | { kind: "all"; mode: RoomAccessMode };
+export type RoomSummary = Room & { name: string; role: "owner" | RoomAccessMode };
+type RoomListItem = RoomSummary & { pinned: boolean; unread: boolean; working: boolean };
 export type RoomMembership = { roomId: string; ownerUserId: string; agentId: string; generation: number; joinSeq: number };
 
 type ChannelMention = { agentId: string; delivery: RoomDeliveryRoute; message: ChannelMessage; history?: string };
 
 type RoomAuthor =
   | { kind: "user"; mentions?: string[]; surface?: ChannelSurface; channel?: ChannelMention }
-  | { kind: "agent"; agentId: string; ref: NonNullable<RoomMessage["ref"]> }
+  | { kind: "agent"; agentId: string; ref: NonNullable<RoomMessage["ref"]>; replyTo?: string[] }
   | { kind: "digest" };
 
-type StoredMessage = Omit<RoomMessage, "mentions" | "ref"> & { mentions: string; ref: string | null };
+type StoredMessage = Omit<RoomMessage, "mentions" | "ref" | "mentionStates" | "replyTo"> & {
+  mentions: string;
+  ref: string | null;
+  mentionStates?: string;
+  replyTo?: string;
+};
+
+const projectedLog = `
+  SELECT room_log.*,
+    (SELECT json_group_array(json_object('agentId', agentId, 'state', state, 'replyId', replyId))
+     FROM room_mentions WHERE roomId = room_log.roomId AND messageId = room_log.id) AS mentionStates,
+    (SELECT json_group_array(messageId ORDER BY source.seq)
+     FROM room_mentions JOIN room_log AS source ON source.roomId = room_mentions.roomId AND source.id = messageId
+     WHERE room_mentions.roomId = room_log.roomId AND replyId = room_log.id) AS replyTo
+  FROM room_log
+`;
 
 export type RoomEvent =
   | { type: "appended"; roomId: string; row: RoomMessage }
-  | { type: "memberRemoved"; roomId: string; userId: string }
+  | { type: "accessChanged"; roomId: string; userId?: string }
   | { type: "agentAdded" | "agentRemoved"; roomId: string; agentId: string }
   | { type: "agentStatus"; roomId: string }
   | { type: "roomDeleted"; roomId: string };
 
-function decode(row: StoredMessage): RoomMessage {
-  return { ...row, mentions: JSON.parse(row.mentions), ref: row.ref === null ? null : JSON.parse(row.ref) };
+function decode({ mentions, ref, mentionStates, replyTo, ...row }: StoredMessage): RoomMessage {
+  const states = mentionStates ? JSON.parse(mentionStates) as RoomMention[] : undefined;
+  return {
+    ...row, mentions: JSON.parse(mentions), ref: ref === null ? null : JSON.parse(ref),
+    mentionStates: states?.map(({ agentId, state, replyId }) => ({ agentId, state, ...(replyId && { replyId }) })),
+    replyTo: replyTo ? JSON.parse(replyTo) : undefined,
+  };
 }
 
 function migrate(db: Database.Database) {
@@ -46,6 +69,10 @@ function migrate(db: Database.Database) {
       ALTER TABLE room_log ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';
     `);
     if (!logColumns.some(({ name }) => name === "surface")) db.exec("ALTER TABLE room_log ADD COLUMN surface TEXT");
+    const memberColumns = db.pragma("table_info(room_members)") as { name: string }[];
+    if (!memberColumns.some(({ name }) => name === "mode")) {
+      db.exec("ALTER TABLE room_members ADD COLUMN mode TEXT NOT NULL DEFAULT 'read'");
+    }
     const agentColumns = db.pragma("table_info(room_agents)") as { name: string }[];
     if (!agentColumns.some(({ name }) => name === "generation")) db.exec(`
       ALTER TABLE room_agents ADD COLUMN generation INTEGER NOT NULL DEFAULT 1;
@@ -90,6 +117,17 @@ export class RoomStore {
           PRIMARY KEY (roomId, userId)
         );
         CREATE INDEX IF NOT EXISTS room_members_by_user ON room_members(userId, roomId);
+        CREATE TABLE IF NOT EXISTS room_general_access (
+          roomId TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+          mode TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS room_user_state (
+          roomId TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+          userId TEXT NOT NULL,
+          pinned INTEGER NOT NULL DEFAULT 0,
+          readSeq INTEGER,
+          PRIMARY KEY (roomId, userId)
+        );
         CREATE TABLE IF NOT EXISTS room_agents (
           roomId TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
           agentId TEXT NOT NULL,
@@ -146,6 +184,19 @@ export class RoomStore {
           FOREIGN KEY (roomId, seq) REFERENCES room_log(roomId, seq) ON DELETE CASCADE,
           FOREIGN KEY (roomId, agentId) REFERENCES room_agents(roomId, agentId) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS room_mentions (
+          roomId TEXT NOT NULL,
+          messageId TEXT NOT NULL,
+          agentId TEXT NOT NULL,
+          state TEXT NOT NULL,
+          submissionId INTEGER,
+          replyId TEXT,
+          PRIMARY KEY (roomId, messageId, agentId),
+          FOREIGN KEY (roomId, messageId) REFERENCES room_log(roomId, id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS room_mentions_by_submission ON room_mentions(roomId, agentId, submissionId);
+        CREATE INDEX IF NOT EXISTS room_mentions_by_reply ON room_mentions(roomId, replyId) WHERE replyId IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS room_mentions_queued ON room_mentions(roomId, messageId, agentId) WHERE state = 'received';
       `);
       migrate(db);
       this.db = db;
@@ -183,10 +234,35 @@ export class RoomStore {
     this.open().prepare("INSERT OR IGNORE INTO rooms VALUES (?, ?, ?)").run(id, ownerUserId, createdAt);
   }
 
+  async create(ownerUserId: string, name: string, agentIds: string[]): Promise<RoomSummary> {
+    const projects = this.projects(ownerUserId);
+    const project = await projects.create(name);
+    try {
+      const db = this.open();
+      db.transaction(() => {
+        this.ensureRoom(project.id, ownerUserId, project.createdAt);
+        const insert = db.prepare("INSERT INTO room_agents (roomId, agentId, generation, joinSeq) VALUES (?, ?, 1, 0)");
+        for (const agentId of agentIds) insert.run(project.id, agentId);
+      }).immediate();
+    } catch (error) {
+      await projects.delete(project.id);
+      throw error;
+    }
+    for (const agentId of agentIds) this.emit({ type: "agentAdded", roomId: project.id, agentId });
+    return { id: project.id, name: project.name, role: "owner", ownerUserId };
+  }
+
   roleOf(id: string, userId: string): RoomSummary["role"] | undefined {
     if (this.room(id)?.ownerUserId === userId) return "owner";
-    const member = this.open().prepare("SELECT 1 FROM room_members WHERE roomId = ? AND userId = ?").get(id, userId);
-    if (member) return "member";
+    const db = this.open();
+    const explicit = db.prepare("SELECT mode FROM room_members WHERE roomId = ? AND userId = ?")
+      .pluck().get(id, userId) as RoomAccessMode | undefined;
+    const general = db.prepare("SELECT mode FROM room_general_access WHERE roomId = ?")
+      .pluck().get(id) as RoomAccessMode | undefined;
+    if (general && canUseRooms(userId === "local" ? undefined : userId)) {
+      return explicit === "write" ? explicit : general;
+    }
+    return explicit;
   }
 
   mayAccess(id: string, userId: string): boolean {
@@ -211,32 +287,86 @@ export class RoomStore {
     if (role) return { id, name: project.name, role, ownerUserId };
   }
 
-  async list(userId: string): Promise<RoomSummary[]> {
+  async list(userId: string): Promise<RoomListItem[]> {
     const rooms = this.open().prepare(`
       SELECT id FROM rooms
       WHERE ownerUserId = ? OR id IN (SELECT roomId FROM room_members WHERE userId = ?)
+        OR id IN (SELECT roomId FROM room_general_access)
       ORDER BY createdAt, id
     `).all(userId, userId) as Array<Pick<Room, "id">>;
     const summaries = await Promise.all(rooms.map(({ id }) => this.resolve(id, userId)));
-    return summaries.filter((room) => room !== undefined);
+    return summaries.flatMap((room) => {
+      if (!room || !this.mayAccess(room.id, userId)) return [];
+      const { id } = room;
+      const db = this.open();
+      db.prepare(`
+        INSERT INTO room_user_state (roomId, userId, readSeq) VALUES (?, ?, ?)
+        ON CONFLICT (roomId, userId) DO UPDATE SET readSeq = excluded.readSeq WHERE readSeq IS NULL
+      `).run(id, userId, this.lastSeq(id));
+      const state = db.prepare("SELECT pinned, readSeq FROM room_user_state WHERE roomId = ? AND userId = ?")
+        .get(id, userId) as { pinned: number; readSeq: number };
+      const working = this.runs.has(id);
+      const unread = !working && !!db.prepare(`
+        SELECT 1 FROM room_log WHERE roomId = ? AND seq > ?
+        AND (authorKind = 'agent' OR (authorKind = 'user' AND authorId != ?)) LIMIT 1
+      `).get(id, state.readSeq, userId);
+      return [{ ...room, pinned: !!state.pinned, unread, working }];
+    });
   }
 
-  participants(roomId: string) {
+  setPinned(roomId: string, userId: string, pinned: boolean) {
+    this.open().prepare(`
+      INSERT INTO room_user_state (roomId, userId, pinned) VALUES (?, ?, ?)
+      ON CONFLICT (roomId, userId) DO UPDATE SET pinned = excluded.pinned
+    `).run(roomId, userId, Number(pinned));
+  }
+
+  markRead(roomId: string, userId: string, seq: number) {
+    this.open().prepare(`
+      INSERT INTO room_user_state (roomId, userId, readSeq) VALUES (?, ?, ?)
+      ON CONFLICT (roomId, userId) DO UPDATE SET readSeq = MAX(COALESCE(readSeq, 0), excluded.readSeq)
+    `).run(roomId, userId, Math.min(seq, this.lastSeq(roomId)));
+  }
+
+  shares(roomId: string): RoomShare[] {
     const db = this.open();
-    return {
-      members: db.prepare("SELECT userId FROM room_members WHERE roomId = ? ORDER BY userId").pluck().all(roomId) as string[],
-      agents: db.prepare("SELECT agentId FROM room_agents WHERE roomId = ? ORDER BY agentId").pluck().all(roomId) as string[],
-    };
+    const members = db.prepare("SELECT userId AS id, mode FROM room_members WHERE roomId = ? ORDER BY userId")
+      .all(roomId) as { id: string; mode: RoomAccessMode }[];
+    const shares: RoomShare[] = members.map((member) => ({ kind: "user", ...member }));
+    const general = db.prepare("SELECT mode FROM room_general_access WHERE roomId = ?")
+      .pluck().get(roomId) as RoomAccessMode | undefined;
+    if (general) shares.push({ kind: "all", mode: general });
+    return shares;
   }
 
-  addMember(roomId: string, userId: string) {
+  replaceShares(roomId: string, shares: RoomShare[]) {
+    const db = this.open();
+    db.transaction(() => {
+      db.prepare("DELETE FROM room_members WHERE roomId = ?").run(roomId);
+      db.prepare("DELETE FROM room_general_access WHERE roomId = ?").run(roomId);
+      const addMember = db.prepare("INSERT INTO room_members (roomId, userId, mode) VALUES (?, ?, ?)");
+      const addGeneral = db.prepare("INSERT INTO room_general_access VALUES (?, ?)");
+      for (const share of shares) {
+        if (share.kind === "user") addMember.run(roomId, share.id, share.mode);
+        else addGeneral.run(roomId, share.mode);
+      }
+    }).immediate();
+    this.emit({ type: "accessChanged", roomId });
+  }
+
+  addMember(roomId: string, userId: string, mode: RoomAccessMode = "read") {
     if (this.roleOf(roomId, userId) === "owner") return;
-    this.open().prepare("INSERT OR IGNORE INTO room_members VALUES (?, ?)").run(roomId, userId);
+    this.open().prepare(`
+      INSERT INTO room_members (roomId, userId, mode) VALUES (?, ?, ?)
+      ON CONFLICT (roomId, userId) DO UPDATE SET mode = excluded.mode
+    `).run(roomId, userId, mode);
+    this.emit({ type: "accessChanged", roomId, userId });
   }
 
-  removeMember(roomId: string, userId: string) {
+  removeMember(roomId: string, userId: string): boolean {
     const { changes } = this.open().prepare("DELETE FROM room_members WHERE roomId = ? AND userId = ?").run(roomId, userId);
-    if (changes) this.emit({ type: "memberRemoved", roomId, userId });
+    if (changes) this.emit({ type: "accessChanged", roomId, userId });
+    return changes > 0;
   }
 
   addAgent(roomId: string, agentId: string) {
@@ -256,10 +386,13 @@ export class RoomStore {
           .get(roomId, agentId) as { generation: number } | undefined;
         if (!row) return false;
         db.prepare("INSERT OR REPLACE INTO room_agent_generations VALUES (?, ?, ?)").run(roomId, agentId, row.generation);
+        db.prepare("UPDATE room_mentions SET state = 'ended' WHERE roomId = ? AND agentId = ? AND state IN ('received', 'working')")
+          .run(roomId, agentId);
         return true;
       }).immediate();
       if (removed) {
         this.setRun(roomId, agentId);
+        this.emit({ type: "agentStatus", roomId });
         this.emit({ type: "agentRemoved", roomId, agentId });
       }
     });
@@ -373,6 +506,7 @@ export class RoomStore {
 
   append(roomId: string, producerId: string, author: WebSender, text: string, metadata: RoomAuthor = { kind: "user" }) {
     const db = this.open();
+    let mentionChanges = 0;
     const result = db.transaction(() => {
       const existing = db.prepare("SELECT * FROM room_log WHERE roomId = ? AND producerId = ?")
         .get(roomId, producerId) as StoredMessage | undefined;
@@ -393,6 +527,16 @@ export class RoomStore {
         INSERT INTO room_log (roomId, seq, id, producerId, authorId, authorName, audience, text, timestamp, authorKind, agentId, ref, mentions, surface)
         VALUES (@roomId, @seq, @id, @producerId, @authorId, @authorName, @audience, @text, @timestamp, @authorKind, @agentId, @ref, @mentions, @surface)
       `).run(row);
+      if (metadata.kind === "user") {
+        const insert = db.prepare("INSERT INTO room_mentions (roomId, messageId, agentId, state) VALUES (?, ?, ?, 'received')");
+        for (const agentId of new Set(JSON.parse(row.mentions) as string[])) mentionChanges += insert.run(roomId, row.id, agentId).changes;
+      } else if (metadata.kind === "agent" && metadata.replyTo?.length) {
+        const reply = db.prepare(`
+          UPDATE room_mentions SET state = 'replied', replyId = ?
+          WHERE roomId = ? AND messageId = ? AND agentId = ? AND state IN ('received', 'working')
+        `);
+        for (const messageId of metadata.replyTo) mentionChanges += reply.run(row.id, roomId, messageId, metadata.agentId).changes;
+      }
       if (metadata.kind === "user" && metadata.channel) {
         const { delivery, agentId, message, history } = metadata.channel;
         const { bindingId, generation } = delivery.room;
@@ -409,6 +553,7 @@ export class RoomStore {
       return { row: decode(row), duplicate: false };
     }).immediate();
     if (!result.duplicate) this.emit({ type: "appended", roomId, row: result.row });
+    if (mentionChanges) this.emit({ type: "agentStatus", roomId });
     return result;
   }
 
@@ -429,9 +574,62 @@ export class RoomStore {
   }
 
   events(roomId: string, after: number, through: number): RoomMessage[] {
-    const rows = this.open().prepare("SELECT * FROM room_log WHERE roomId = ? AND seq > ? AND seq <= ? ORDER BY seq")
+    const rows = this.open().prepare(projectedLog + " WHERE roomId = ? AND seq > ? AND seq <= ? ORDER BY seq")
       .all(roomId, after, through) as StoredMessage[];
     return rows.map(decode);
+  }
+
+  linkMentions(roomId: string, agentId: string, submissionId: number, messageIds: readonly string[]) {
+    if (!messageIds.length) return;
+    const db = this.open();
+    const link = db.prepare(`
+      UPDATE room_mentions SET submissionId = ?
+      WHERE roomId = ? AND messageId = ? AND agentId = ? AND submissionId IS NULL AND state = 'received'
+    `);
+    db.transaction(() => {
+      for (const messageId of messageIds) link.run(submissionId, roomId, messageId, agentId);
+    }).immediate();
+  }
+
+  updateSubmissionMentions(roomId: string, agentId: string, submissionId: number, state: "working" | "ended") {
+    const { changes } = this.open().prepare(`
+      UPDATE room_mentions SET state = @state WHERE roomId = @roomId AND agentId = @agentId
+      AND submissionId = @submissionId AND (state = 'received' OR (@state = 'ended' AND state = 'working'))
+    `).run({ roomId, agentId, submissionId, state });
+    if (changes) this.emit({ type: "agentStatus", roomId });
+  }
+
+  hasEndedMention(roomId: string, agentId: string, submissionId: number): boolean {
+    return !!this.open().prepare(`
+      SELECT 1 FROM room_mentions WHERE roomId = ? AND agentId = ? AND submissionId = ? AND state = 'ended' LIMIT 1
+    `).get(roomId, agentId, submissionId);
+  }
+
+  cancellableMention(roomId: string, messageId: string, agentId: string, userId: string) {
+    const role = this.roleOf(roomId, userId);
+    if (!role) return { status: "missing" } as const;
+    const mention = this.open().prepare("SELECT state, submissionId FROM room_mentions WHERE roomId = ? AND messageId = ? AND agentId = ?")
+      .get(roomId, messageId, agentId) as { state: RoomMention["state"]; submissionId: number | null } | undefined;
+    if (!mention) return { status: "missing" } as const;
+    const author = this.messageAuthor(roomId, messageId);
+    if (role !== "owner" && (!author || author.surface || author.id !== userId)) return { status: "forbidden" } as const;
+    if (mention.state !== "received") return { status: "conflict" } as const;
+    return { status: "received", submissionId: mention.submissionId } as const;
+  }
+
+  endUnsubmittedMention(roomId: string, messageId: string, agentId: string) {
+    const { changes } = this.open().prepare(`
+      UPDATE room_mentions SET state = 'ended'
+      WHERE roomId = ? AND messageId = ? AND agentId = ? AND state = 'received' AND submissionId IS NULL
+    `).run(roomId, messageId, agentId);
+    if (changes) this.emit({ type: "agentStatus", roomId });
+  }
+
+  messageAuthor(roomId: string, messageId: string) {
+    return this.open().prepare(`
+      SELECT authorId AS id, authorName AS name, surface FROM room_log
+      WHERE roomId = ? AND id = ? AND authorKind = 'user'
+    `).get(roomId, messageId) as (WebSender & { surface: ChannelSurface | null }) | undefined;
   }
 
   window(roomId: string, limit: number): FeedWindow;
@@ -460,14 +658,19 @@ export class RoomStore {
       }
     }
     const roomRuns = [...(this.runs.get(roomId)?.values() ?? [])].sort((a, b) => a.agentId.localeCompare(b.agentId));
+    const roomQueued = this.open().prepare(`
+      SELECT room_mentions.agentId, messageId FROM room_mentions JOIN room_log
+      ON room_log.roomId = room_mentions.roomId AND room_log.id = messageId
+      WHERE room_mentions.roomId = ? AND state = 'received' ORDER BY seq, room_mentions.agentId
+    `).all(roomId) as NonNullable<FeedWindow["roomQueued"]>;
     return {
       items: this.events(roomId, start, end).map(projectRoomMessage),
-      hasBefore: start > 0, hasAfter: end < last, live: null, roomRuns,
+      hasBefore: start > 0, hasAfter: end < last, live: null, roomRuns, roomQueued,
     };
   }
 
   get(roomId: string, id: string) {
-    const row = this.open().prepare("SELECT * FROM room_log WHERE roomId = ? AND id = ?")
+    const row = this.open().prepare(projectedLog + " WHERE roomId = ? AND id = ?")
       .get(roomId, id) as StoredMessage | undefined;
     if (!row) return;
     const message = decode(row);

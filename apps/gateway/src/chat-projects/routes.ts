@@ -114,45 +114,57 @@ export function createChatProjectRoutes(deps: {
     const id = c.req.param("id");
     if (!isSafeChatProjectId(id)) return c.json({ error: "Invalid project id" }, 400);
     const userId = await deps.getUserId(c);
-    const store = new ChatProjectStore(CONFIG_DIR, userId);
-    if (!await store.get(id)) {
-      await deps.deleteRoom?.(c, id, userId ?? "local");
-      return c.json({ error: "Project not found" }, 404);
-    }
-    const dir = getUserHistoryDir(userId, CONFIG_DIR);
-    const files = await fs.readdir(dir).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return [];
-      throw error;
-    });
-    for (const file of files) {
-      if (!file.endsWith(".jsonl")) continue;
-      const parsed = parseSessionFileName(file, deps.getAgentIds());
-      if (parsed && !isSafeSessionId(parsed.sessionId)) continue;
-      const raw = await fs.readFile(path.join(dir, file), "utf8");
-      let projectId: unknown = null;
-      for (const line of raw.split(/\r?\n/)) {
-        try {
-          const entry = JSON.parse(line);
-          if (entry.type === "meta" && entry.key === "project") projectId = entry.value;
-        } catch {
-          // Ignore malformed history lines, as session summaries do.
-        }
-      }
-      if (projectId !== id) continue;
-      if (parsed) {
-        await appendSessionMeta(parsed.agentId, parsed.sessionId, "project", null, userId);
-      } else {
-        // Removed agents still own histories that can reappear when restored.
-        await fs.appendFile(path.join(dir, file), JSON.stringify({ type: "meta", key: "project", value: null, timestamp: Date.now() }) + "\n", "utf8");
-      }
-    }
-    await store.delete(id);
-    await deps.deleteRoom?.(c, id, userId ?? "local");
+    const deleted = await deleteChatProject(id, userId, deps.getAgentIds(),
+      (projectId, ownerUserId) => deps.deleteRoom?.(c, projectId, ownerUserId));
+    if (!deleted) return c.json({ error: "Project not found" }, 404);
     return c.json({ ok: true });
   });
   return routes;
 }
 
-function validName(name: unknown): name is string {
+export function validName(name: unknown): name is string {
   return typeof name === "string" && name.trim().length > 0 && name.trim().length <= 200;
+}
+
+export async function deleteChatProject(
+  id: string,
+  userId: string | undefined,
+  agentIds: string[],
+  deleteRoom?: (id: string, ownerUserId: string) => void | Promise<void>,
+): Promise<boolean> {
+  const store = new ChatProjectStore(CONFIG_DIR, userId);
+  if (!await store.get(id)) {
+    await deleteRoom?.(id, userId ?? "local");
+    return false;
+  }
+  const dir = getUserHistoryDir(userId, CONFIG_DIR);
+  const files = await fs.readdir(dir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const file of files) {
+    if (!file.endsWith(".jsonl")) continue;
+    const parsed = parseSessionFileName(file, agentIds);
+    if (parsed && !isSafeSessionId(parsed.sessionId)) continue;
+    const raw = await fs.readFile(path.join(dir, file), "utf8");
+    let projectId: unknown = null;
+    for (const line of raw.split(/\r?\n/)) {
+      try {
+        const entry = JSON.parse(line);
+        if (entry.type === "meta" && entry.key === "project") projectId = entry.value;
+      } catch {
+        // Ignore malformed history lines, as session summaries do.
+      }
+    }
+    if (projectId !== id) continue;
+    if (parsed) {
+      await appendSessionMeta(parsed.agentId, parsed.sessionId, "project", null, userId);
+    } else {
+      // Removed agents still own histories that can reappear when restored.
+      await fs.appendFile(path.join(dir, file), JSON.stringify({ type: "meta", key: "project", value: null, timestamp: Date.now() }) + "\n", "utf8");
+    }
+  }
+  await store.delete(id);
+  await deleteRoom?.(id, userId ?? "local");
+  return true;
 }

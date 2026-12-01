@@ -33,3 +33,5 @@ export * from "./device-link.js";
 export * from "./channel-settings.js";
 export * from "./channel-bots.js";
 export * from "./channel-reply.js";
+
+export * from "./room-mentions.js";

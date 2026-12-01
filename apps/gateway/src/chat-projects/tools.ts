@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ContainerExtensionTool } from "@yoplai/shared";
-import { CONFIG_DIR } from "../config/index.js";
+import { CONFIG_DIR, getAgent } from "../config/index.js";
 import { resolveSessionProject } from "../history/store.js";
 import { ChatProjectStore } from "./store.js";
 
@@ -34,6 +34,6 @@ export async function executeProjectTool(
     return { id: reference.id, title: reference.title, description: reference.description };
   }
   const parsed = z.object({ text: z.string().trim().min(1) }).parse(args);
-  await store.appendNotes(context.projectId, parsed.text);
+  await store.appendNotes(context.projectId, parsed.text, getAgent(context.agentId)?.name ?? context.agentId);
   return { saved: true };
 }

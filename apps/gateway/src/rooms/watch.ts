@@ -26,7 +26,8 @@ export function watchRoomFeed(
     };
     const unsubscribe = rooms.onEvent((event) => {
       if (event.roomId !== roomId) return;
-      if (event.type === "roomDeleted" || (event.type === "memberRemoved" && event.userId === userId)) {
+      if (event.type === "roomDeleted" || (event.type === "accessChanged" &&
+          (event.userId === undefined || event.userId === userId) && !rooms.mayAccess(roomId, userId))) {
         forbid();
       } else if (event.type === "appended" || event.type === "agentStatus") {
         publishWindow(false);

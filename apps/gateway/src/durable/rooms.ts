@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import {
   AssistantEntry, defineDoc, defineEntry, InboxDoc, LiveDoc,
   type Conversation, type ConversationId, type EntryId, type Harness, type HarnessInspection,
-  type ConversationWatch, type Cursor, type InboxItem, type SettledSubmissionRecord, type SubmissionId, type Tx,
+  type ConversationWatch, type Cursor, type InboxItem, type LiveState, type SettledSubmissionRecord, type SubmissionId, type Tx,
 } from "@earendil-works/pi-durable";
 import type { DurableStopResult } from "@yoplai/shared";
 import { buildHandoff } from "../history/handoff.js";
@@ -28,7 +28,7 @@ const RoomProgress = defineDoc<{
   generation: number | null;
   delivered: number;
   published: EntryId | null;
-  pending: { id: SubmissionId; mentioned: boolean }[];
+  pending: { id: SubmissionId; mentioned: boolean; mentionIds?: string[] }[];
   continuation?: { first: EntryId; afterTask: number; messageId: string };
 }>({
   kind: "yoplai.room-progress",
@@ -110,7 +110,7 @@ export class RoomConversations {
     if (room && this.current(room) && this.host.active()) return this.harness.conversation(room.id, context);
   }
 
-  async stop(roomId: string, eligible: () => boolean, runId?: string): Promise<DurableStopResult | undefined> {
+  async stop(roomId: string, userId: string, eligible: () => boolean, runId?: string): Promise<DurableStopResult | { forbidden: true } | undefined> {
     const room = this.byRoom.get(roomId);
     if (!room) return eligible() ? { status: "already_finished" } : undefined;
     return this.host.mutate(room.id, async () => {
@@ -122,9 +122,15 @@ export class RoomConversations {
         const matches = run && (runId === undefined || runId === await runIdFor(this.harness, conversation, run));
         if (!eligible()) return;
         if (!matches) return { status: "already_finished" };
-        if (runId === undefined) {
-          await conversation.abort(context);
-          break;
+        const messageId = await this.runMessageId(room, conversation, run);
+        const author = messageId && this.store.messageAuthor(roomId, messageId);
+        if (!eligible()) return;
+        if (this.store.roleOf(roomId, userId) !== "owner" && (!author || author.surface || author.id !== userId)) {
+          // A task can turn over while its anchor is being read.
+          const current = (await this.harness.snapshot(LiveDoc, room.id, context))?.run;
+          if (!eligible()) return;
+          if (current?.taskId !== run.taskId) continue;
+          return { forbidden: true };
         }
         // The harness can hand work to a new task or start the next run
         // between the read and abort. Only retry while the public ID matches.
@@ -140,6 +146,62 @@ export class RoomConversations {
       }
       return { status: "stopped" };
     });
+  }
+
+  async cancelMention(roomId: string, agentId: string, messageId: string, userId: string) {
+    const authorize = () => this.store.cancellableMention(roomId, messageId, agentId, userId);
+    const cancel = async () => {
+      const request = authorize();
+      if (request.status !== "received") return request.status;
+      if (request.submissionId === null) {
+        this.store.endUnsubmittedMention(roomId, messageId, agentId);
+        return "cancelled";
+      }
+      if (!room) return "conflict";
+      const id = request.submissionId as SubmissionId;
+      const conversation = await this.conversation(room.id);
+      const result = await this.withdrawMention(conversation, id, authorize);
+      if (result === "cancelled") this.store.updateSubmissionMentions(roomId, agentId, id, "ended");
+      this.wake(roomId);
+      return result;
+    };
+    const room = this.byRoom.get(roomId);
+    return room ? this.host.mutate(room.id, cancel) : cancel();
+  }
+
+  private withdrawMention(conversation: Conversation, id: SubmissionId, authorize?: () => ReturnType<RoomStore["cancellableMention"]>) {
+    return conversation.commit(async (tx) => {
+      const submission = await tx.submission(id);
+      const inbox = await tx.doc(InboxDoc, conversation.id);
+      const { run } = await tx.doc(LiveDoc, conversation.id);
+      const current = authorize?.();
+      if (current && current.status !== "received") return current.status;
+      if (submission?.status !== "queued") return "conflict";
+      const index = inbox.items.findIndex((item) => item.id === id);
+      const input = inbox.items[index];
+      if (!input?.entry || input.mode === "write" || typeof input.content !== "string" ||
+          input.entry.kind !== RoomInput.kind) return "conflict";
+      const stored = input.entry.data;
+      if (!stored || typeof stored !== "object" || Array.isArray(stored)) return "conflict";
+      const data = { ...stored };
+      data.mentioned = false;
+      delete data.anchor;
+      const content = typeof data.publicText === "string" ? data.publicText : input.content;
+      delete data.publicText;
+      const entry = { ...input.entry, data, model: [{ role: "user" as const, content, timestamp: Date.now() }] };
+      inbox.items.splice(index, 1);
+      if (run && authorize) {
+        // A busy conversation applies this write at a boundary. Keep the cancelled batch's queue position.
+        await conversation.submit(tx, { type: "write", requestId: "room-cancel-context:" + id, entry });
+        inbox.items.splice(index, 0, inbox.items.pop()!);
+      } else {
+        // A write submission to an idle room can place other retained inputs and start a run.
+        // During recovery, append directly as well so scheduling stays paused.
+        await tx.appendEntry(conversation.id, entry);
+      }
+      tx.settleSubmission(id, { status: "unanswered", reason: "aborted" });
+      return "cancelled";
+    }, context);
   }
 
   historyAudience(id: ConversationId): ReadableConversation[] | undefined {
@@ -179,6 +241,14 @@ export class RoomConversations {
     }
     for (const room of this.byConversation.values()) {
       const conversation = await this.conversation(room.id);
+      if (this.current(room) && this.host.active()) {
+        const progress = await this.harness.snapshot(RoomProgress, room.id, context);
+        for (const { id } of progress?.pending ?? []) {
+          if (this.store.hasEndedMention(room.roomId, this.agentId, id)) {
+            await this.withdrawMention(conversation, id);
+          }
+        }
+      }
       if (this.current(room) && this.host.active() &&
           inspection.submissions.some((item) => item.conversationId === room.id && item.type !== "write")) {
         try {
@@ -294,20 +364,23 @@ export class RoomConversations {
     const watch = await conversation.watch(context, { min: 1, max: 1 });
     this.watches.set(room.id, watch);
     let previous: { taskId: number; first?: EntryId } | undefined;
+    let through: EntryId | null | undefined;
     const refresh = async (view: ConversationWatch["value"]) => {
-      const run = observeFeed(view).live?.run;
+      const observed = observeFeed(view);
+      const run = observed.live?.run;
+      if (through !== observed.through) {
+        through = observed.through;
+        this.wake(room.roomId);
+      }
       if (run?.taskId === previous?.taskId && run?.first === previous?.first && run) return;
       previous = run;
       try {
         const runId = run && await runIdFor(this.harness, conversation, run);
-        let messageId: string | undefined;
-        if (run?.first !== undefined) {
-          const continuation = (await this.harness.snapshot(RoomProgress, room.id, context))?.continuation;
-          messageId = continuation?.first === run.first && continuation.afterTask < run.taskId
-            ? continuation.messageId : await this.runAnchor(room, conversation, run.first);
-        }
+        const messageId = run && await this.runMessageId(room, conversation, run);
+        const author = messageId && this.store.messageAuthor(room.roomId, messageId);
         if (!this.shutdown.signal.aborted && room.generation === generation && this.current(room)) {
-          this.store.setRun(room.roomId, this.agentId, runId && messageId && this.host.active() ? { runId, messageId } : undefined);
+          this.store.setRun(room.roomId, this.agentId, runId && messageId && author && this.host.active()
+            ? { runId, messageId, startedBy: { id: author.id, name: author.name } } : undefined);
         }
       } catch (error) {
         this.report(error, room.roomId);
@@ -317,6 +390,13 @@ export class RoomConversations {
     watch.start(async (call) => {
       if (call.kind === "value") await refresh(call.value);
     });
+  }
+
+  private async runMessageId(room: RoomIdentity, conversation: Conversation, run: NonNullable<LiveState["run"]>) {
+    if (run.first === undefined) return;
+    const continuation = (await this.harness.snapshot(RoomProgress, room.id, context))?.continuation;
+    return continuation?.first === run.first && continuation.afterTask < run.taskId
+      ? continuation.messageId : this.runAnchor(room, conversation, run.first);
   }
 
   private async runAnchor(room: RoomIdentity, conversation: Conversation, first: EntryId) {
@@ -427,7 +507,7 @@ export class RoomConversations {
         progress.delivered = lastSeq;
         return;
       }
-      const { anchor, content, eventIds } = batch;
+      const { anchor, content, eventIds, mentionIds } = batch;
       const mentioned = anchor !== undefined;
       const { run } = await tx.doc(LiveDoc, room.id);
       if (run && (this.host.holdsReplies() || (run.afterRun && !mentioned))) return { idle: true } as const;
@@ -438,7 +518,8 @@ export class RoomConversations {
         await configure(tx);
       }
       if (!this.current(room)) return;
-      const channelInputs = this.store.channelInputs(membership, after, lastSeq);
+      const stagedInputs = this.store.channelInputs(membership, after, lastSeq);
+      const channelInputs = stagedInputs.filter(({ seq }) => mentionIds.includes("r_" + seq));
       const history = new Map(channelInputs.flatMap(({ seq, history }) => history === null ? [] : [[seq, history]]));
       const modelContent = history.size ? roomInput(rows, this.agentId, history)!.content : content;
       const data = { roomId: room.roomId, firstSeq: after + 1, lastSeq, eventIds, mentioned, ...(history.size ? { publicText: content } : {}), ...(anchor ? { anchor } : {}) };
@@ -451,13 +532,14 @@ export class RoomConversations {
       await this.host.beforeCommit?.({ roomId: room.roomId, agentId: this.agentId, lastSeq }, this.shutdown.signal);
       // SQLite cascades may remove staging while the Durable transaction is open.
       if (this.shutdown.signal.aborted || !this.current(room) || !this.host.active() ||
-          (channelInputs.length && channelInputs.length !== this.store.channelInputs(membership, after, lastSeq).length)) {
+          (channelInputs.length && stagedInputs.length !== this.store.channelInputs(membership, after, lastSeq).length)) {
         throw ROOM_BATCH_CHANGED;
       }
       if (channelInputs.length) releaseCommit = this.store.holdChannelCommit(room.roomId);
-      if (mentioned || run) progress.pending.push({ id, mentioned });
+      // Retain the targets in the Durable commit so a restart can repair a missed room-store link.
+      if (mentioned || run) progress.pending.push({ id, mentioned, mentionIds });
       progress.delivered = lastSeq;
-      return { id, lastSeq, membership, input: Boolean(mentioned || run), idle: Boolean(run?.afterRun) };
+      return { id, lastSeq, membership, mentionIds, input: Boolean(mentioned || run), idle: Boolean(run?.afterRun) };
     }, context).finally(() => {
       releaseCommit?.();
       releaseCommit = undefined;
@@ -473,9 +555,13 @@ export class RoomConversations {
       admitted = await admit();
     }
     if (admitted?.id !== undefined) {
+      this.store.linkMentions(room.roomId, this.agentId, admitted.id, admitted.mentionIds);
       this.store.consumeChannelInputs(admitted.membership, admitted.lastSeq);
       await this.host.afterCommit?.({ roomId: room.roomId, agentId: this.agentId, lastSeq: admitted.lastSeq }, this.shutdown.signal);
-      if (admitted.input) this.waitForSettlement(room, admitted.id);
+      if (admitted.input) {
+        this.waitForSettlement(room, admitted.id);
+        this.wake(room.roomId);
+      }
     }
     if (admitted?.idle) this.waitForIdle(room, conversation);
   }
@@ -488,15 +574,21 @@ export class RoomConversations {
       const inbox = await tx.doc(InboxDoc, id);
       const progress = await tx.doc(RoomProgress, id);
       const contextOnly = new Set(progress.pending.filter(({ mentioned }) => !mentioned).map(({ id }) => id));
-      const steers = inbox.items.filter((item) => item.mode !== "write");
-      if (!steers.length || steers.length !== inbox.items.length || !this.current(room) ||
-          steers.some((item) => item.mode !== "steer" || !contextOnly.has(item.id))) return;
+      if (!this.current(room) || !inbox.items.some((item) => item.mode === "steer") ||
+          inbox.items.some((item) => item.mode === "write"
+            ? item.entry.kind !== RoomInput.kind || item.entry.head !== undefined
+            : item.mode !== "steer" || !contextOnly.has(item.id))) return;
 
       // Pi consumes leftover steers at the final boundary and starts another
       // run. When none mentions the agent, retain their context at this safe
       // boundary, once, after the answer and before any later admission.
       const retained = new Set<SubmissionId>();
-      for (const item of steers) {
+      for (const item of inbox.items) {
+        if (item.mode === "write") {
+          const entry = await tx.appendEntry(id, { ...item.entry, kind: RoomInput.kind });
+          tx.placeSubmission(item.id, entry.id);
+          continue;
+        }
         if (!item.entry || typeof item.content !== "string") throw new Error("Invalid queued room entry.");
         await tx.appendEntry(id, {
           ...item.entry, model: [{ role: "user", content: item.content, timestamp: Date.now() }],
@@ -535,27 +627,41 @@ export class RoomConversations {
   private async publishSettlements(room: RoomIdentity, conversation: Conversation) {
     const progress = await this.harness.snapshot(RoomProgress, room.id, context);
     if (!progress?.pending.length) return;
-    const records = await conversation.commit((tx) => Promise.all(progress.pending.map(({ id }) => tx.submission(id))), context);
+    const records = await conversation.commit((tx) => Promise.all(progress.pending.map(async ({ id, mentionIds = [] }) =>
+      ({ record: await tx.submission(id), mentionIds }))), context);
     const finished = new Set<SubmissionId>();
+    const answers = new Map<EntryId, { submissions: SubmissionId[]; mentionIds: string[] }>();
     let published = progress.published;
-    for (const record of records) {
+    for (const { record, mentionIds } of records) {
       if (!record || !this.current(room) || this.shutdown.signal.aborted) return;
+      this.store.linkMentions(room.roomId, this.agentId, record.id, mentionIds);
       if (record.status === "queued" || record.status === "placed") {
+        if (record.status === "placed") this.store.updateSubmissionMentions(room.roomId, this.agentId, record.id, "working");
         this.waitForSettlement(room, record.id);
         continue;
       }
       finished.add(record.id);
       if (record.status === "unanswered") {
+        this.store.updateSubmissionMentions(room.roomId, this.agentId, record.id, "ended");
         if (record.reason !== "aborted") await this.host.failure(conversation, record.id, record);
         continue;
       }
       if (record.type === "write" || (published !== null && record.answer <= published)) continue;
-      const answer = await this.host.answer(conversation, record.answer);
-      published = record.answer;
-      if (answer?.text && this.current(room)) {
-        this.store.append(room.roomId, `agent:${this.agentId}:${room.id}:${record.answer}`,
+      const answer = answers.get(record.answer) ?? { submissions: [], mentionIds: [] };
+      answer.submissions.push(record.id);
+      answer.mentionIds.push(...mentionIds);
+      answers.set(record.answer, answer);
+    }
+    for (const [answerId, { submissions, mentionIds }] of [...answers].sort(([a], [b]) => a - b)) {
+      const answer = await this.host.answer(conversation, answerId);
+      if (!this.current(room) || this.shutdown.signal.aborted) return;
+      published = answerId;
+      if (answer?.text) {
+        this.store.append(room.roomId, `agent:${this.agentId}:${room.id}:${answerId}`,
           { id: this.agentId, name: this.host.name() }, answer.text,
-          { kind: "agent", agentId: this.agentId, ref: { conversationId: room.id, answerId: record.answer } });
+          { kind: "agent", agentId: this.agentId, ref: { conversationId: room.id, answerId }, replyTo: mentionIds });
+      } else {
+        for (const id of submissions) this.store.updateSubmissionMentions(room.roomId, this.agentId, id, "ended");
       }
     }
     if (finished.size) await conversation.commit(async (tx) => {
