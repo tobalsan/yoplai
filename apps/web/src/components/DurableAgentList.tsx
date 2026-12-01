@@ -836,7 +836,7 @@ export function DurableAgentList(props: {
     const active = () => !!entry()?.running;
     const working = () => active() || closing();
     const thread = () => closing() ? exit()?.thread : entry()?.workingThread;
-    const unread = () => !working() && !!entry()?.unread && props.readingId !== id;
+    const unread = () => !active() && !!entry()?.unread && props.readingId !== id;
     const status = () => active() ? (thread() ? `, Working in ${thread()}` : ", Working")
       : unread() ? ", New messages" : "";
     const subtitle = createMemo(() => {

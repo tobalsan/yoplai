@@ -524,13 +524,12 @@ describe("ChatView abort handling", () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", gateway: "Mac-Studio", role: "Release engineer" });
     const { container } = renderView();
     await waitFor(() => expect(queryByText(container, "Release engineer")).not.toBeNull());
-    const line = container.querySelector(".agent-info-text")!;
-    expect([...line.children].map((child) => child.className)).toEqual(["agent-name", "remote-agent-mark", "agent-description-inline"]);
-    expect([...line.children].map((child) => child.textContent)).toEqual(["Agent", "@Mac-Studio", "Release engineer"]);
-    expect(line.querySelector(".agent-name")?.getAttribute("title")).toBe("Release engineer");
-    expect(line.querySelector(".agent-description-inline")?.getAttribute("title")).toBe("Release engineer");
-    expect(container.querySelector(".agent-title-row")).toBeNull();
-    expect(line.textContent).not.toContain("·");
+    const name = queryAllByText(container, "Agent").find((text) => text.title === "Release engineer")!;
+    const gateway = getByText(container, "@Mac-Studio");
+    const role = getByText(container, "Release engineer");
+    expect(name.compareDocumentPosition(gateway) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(gateway.compareDocumentPosition(role) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(gateway.title).toBe("Runs on Mac-Studio (linked gateway)");
   });
 
   it("shows the role in the chat header when the agent also has a description", async () => {

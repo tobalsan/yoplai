@@ -1433,7 +1433,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           </div>
           <div class="agent-info-text">
             <div class="agent-name" title={agentSubtitle() || undefined}>{agent()?.name ?? "Loading..."}</div>
-            <RemoteAgentMark gateway={agent()?.gateway} />
+            <Show when={agent()?.gateway}>
+              {(gateway) => <span class="agent-gateway-slot"><RemoteAgentMark gateway={gateway()} /></span>}
+            </Show>
             <Show when={agentSubtitle()}>
               {(subtitle) => <span class="agent-description-inline" title={subtitle()}>{subtitle()}</span>}
             </Show>

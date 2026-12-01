@@ -362,13 +362,22 @@
           white-space: nowrap;
         }
 
-        .agent-info-text > .remote-agent-mark {
-          flex: 0 1 auto;
+        .agent-gateway-slot {
+          flex: 0 100 auto;
           min-width: 0;
-          margin-left: 0;
+          font-size: 12px;
+        }
+
+        .agent-gateway-slot > .remote-agent-mark {
+          display: block;
+          margin-inline-start: 0;
           overflow: hidden;
           text-overflow: ellipsis;
-          font-size: 12px;
+          font-size: inherit;
+        }
+
+        @container agent-gateway (width < calc(4ch + 4px)) {
+          .agent-gateway-slot > .remote-agent-mark { display: none; }
         }
 
         .agent-info-text > .chat-project-chip {
@@ -490,6 +499,7 @@
           white-space: nowrap;
           flex: 0 1 auto;
           min-width: 0;
+          max-width: 100%;
         }
 
         .think-dropdown {
@@ -1952,13 +1962,20 @@
         /* Below this the role would be squeezed under ~85px by the right-side controls; the name's title carries it. */
         @container shell-toolbar (max-width: 720px) {
           .agent-description-inline { display: none; }
+          .agent-info-text { flex: 1 1 0%; gap: 0; }
+          .agent-info-text > .agent-name { flex-shrink: 0; }
+          .agent-gateway-slot {
+            container: agent-gateway / inline-size;
+            flex: 0 1 100%;
+            max-width: 24ch;
+          }
+          .agent-gateway-slot > .remote-agent-mark,
+          .agent-info-text > .chat-project-chip { margin-inline-start: 4px; }
         }
 
         @container shell-toolbar (max-width: 510px) {
           .chat-toolbar { gap: 4px; padding-inline-end: 0; }
           .agent-info { gap: 4px; }
-          .agent-info-text { gap: 4px; }
-          .agent-info-text > .agent-name { flex-shrink: .45; }
           .chat-toolbar .back-btn { width: 30px; }
           .think-dropdown, .toggle-btn { padding-inline: 5px; }
         }
@@ -1966,8 +1983,6 @@
         @container shell-toolbar (max-width: 330px) {
           .chat-toolbar { gap: 0; }
           .chat-toolbar .back-btn { width: 24px; }
-          .agent-info-text { gap: 2px; }
-          .agent-info-text > .agent-name { flex-shrink: .8; }
           .chat-toolbar .agent-avatar { display: none; }
           .chat-toolbar .agent-avatar-wrap:not(:has(.agent-energy)) { display: none; }
           .chat-toolbar .agent-energy { position: relative; inset: auto; display: block; }

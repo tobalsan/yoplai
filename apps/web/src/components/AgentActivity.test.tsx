@@ -195,7 +195,7 @@ it("holds the working subtitle until the finale releases unread and read rows", 
   await vi.advanceTimersByTimeAsync(205);
   expect(local().getByText("Working in")).toBeTruthy();
   expect(linked().getByText("Working…")).toBeTruthy();
-  expect(local().queryByText(", New messages")).toBeNull();
+  expect(local().getByText(", New messages")).toBeTruthy();
   expect(local().getByText("6m")).toBeTruthy();
   await vi.advanceTimersByTimeAsync(20);
   expect(local().getByText("Orchard:")).toBeTruthy();
