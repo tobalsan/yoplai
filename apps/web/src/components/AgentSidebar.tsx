@@ -272,9 +272,13 @@ export function AgentSidebar(props: AgentSidebarProps) {
         trigger?.focus();
       }
     };
+    // Only a scroll that moves the trigger detaches the menu. The chat feed scrolls on its own
+    // while an agent streams; that must not close a menu opened in the sidebar.
     const handleScroll = (event: Event) => {
-      hideTooltip();
-      if (!(event.target instanceof Node && menuPanel?.contains(event.target))) closeMenu();
+      const target = event.target;
+      const movesAnchor = target === document || (target instanceof Node && !!menuAnchor && target.contains(menuAnchor));
+      if (target === document || (target instanceof Node && !!tooltip()?.row && target.contains(tooltip()!.row))) hideTooltip();
+      if (movesAnchor) closeMenu();
     };
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleEscape);
@@ -544,7 +548,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
             <DurableAgentList selectedId={selectedChat().agentId}
               readingId={readingId()}
               now={currentTime()} relativeTime={relativeTime} Menu={SidebarMenu} dismissMenu={closeMenu}
-              announceFinish={(text) => setFinishedAnnouncement({ text })} />
+              onSelect={props.onSelect} announceFinish={(text) => setFinishedAnnouncement({ text })} />
           </Show>
         </div>
         <Show when={showCreateProject()}>
