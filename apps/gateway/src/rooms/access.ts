@@ -1,4 +1,4 @@
-import { getEligibleAccount, getMultiUserRuntime } from "@yoplai/extension-multi-user";
+import { getEligibleAccount, getMultiUserRuntime } from "@yoplai/extension-multi-user/runtime-state";
 
 export function canUseRooms(userId: string | undefined, multiUser = !!getMultiUserRuntime()): boolean {
   if (!multiUser) return userId === undefined;
