@@ -117,6 +117,8 @@ Follow OAuth instructions printed in terminal. Credentials are stored under `$YO
 
 If a newly released model is missing from Yoplai's bundled catalog, run `pnpm yoplai models refresh` to update `$YOPLAI_HOME/models-store.json`, then restart the gateway.
 
+If you already signed in with Pi CLI, add `"externalLogins": ["pi"]` at the top level of `yoplai.json` on a single-user repo gateway. Pi agents prefer a Yoplai credential, then an eligible Pi CLI login, then an environment key. Set `model.source: pi` in `agent.yaml` to require the Pi login, and use `yoplai auth status` to see the default source. Yoplai reads `~/.pi/agent/auth.json` without writing or refreshing it.
+
 ### 6. Start Yoplai
 
 ```bash
