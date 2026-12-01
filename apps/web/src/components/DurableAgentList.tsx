@@ -1,5 +1,5 @@
 import { A, useBeforeLeave, useNavigate } from "@solidjs/router";
-import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { fetchAgents } from "../api";
 import { API_BASE, apiFetch } from "../api/core";
 import { fetchAgentFocus } from "../api/agent-focus";
@@ -832,11 +832,12 @@ export function DurableAgentList(props: {
     const entry = () => agentActivity(id);
     const timestamp = () => entry()?.lastMessageAt ?? entry()?.lastResponseAt ?? 0;
     const exit = () => agentExitPhase(id);
+    const initialExit = untrack(exit);
     const closing = () => exit()?.closing === true;
     const active = () => !!entry()?.running;
     const working = () => active() || closing();
     const thread = () => closing() ? exit()?.thread : entry()?.workingThread;
-    const unread = () => !active() && !!entry()?.unread && props.readingId !== id;
+    const unread = () => !active() && (!closing() || exit() === initialExit) && !!entry()?.unread && props.readingId !== id;
     const status = () => active() ? (thread() ? `, Working in ${thread()}` : ", Working")
       : unread() ? ", New messages" : "";
     const subtitle = createMemo(() => {

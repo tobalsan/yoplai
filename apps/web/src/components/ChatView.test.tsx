@@ -532,6 +532,14 @@ describe("ChatView abort handling", () => {
     expect(gateway.title).toBe("Runs on Mac-Studio (linked gateway)");
   });
 
+  it.each([320, 935])("names the linked identity at %i px", async (width) => {
+    vi.stubGlobal("innerWidth", width);
+    const name = "Alexandria Montgomery, Release Engineering";
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name, gateway: "Mac-Studio" });
+    const { container } = renderView();
+    await waitFor(() => expect(getByRole(container, "group", { name: name + " @Mac-Studio" })).toBeTruthy());
+  });
+
   it("shows the role in the chat header when the agent also has a description", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", role: "Graphics designer", description: "Creates accessible product graphics." });
     const { container } = renderView();

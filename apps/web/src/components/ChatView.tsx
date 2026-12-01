@@ -1432,10 +1432,13 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           </Show>
           </div>
           <div class="agent-info-text">
-            <div class="agent-name" title={agentSubtitle() || undefined}>{agent()?.name ?? "Loading..."}</div>
-            <Show when={agent()?.gateway}>
-              {(gateway) => <span class="agent-gateway-slot"><RemoteAgentMark gateway={gateway()} /></span>}
-            </Show>
+            <div class="agent-identity" role="group"
+              aria-label={agent()?.gateway ? `${agent()?.name} @${agent()?.gateway}` : agent()?.name}>
+              <span class="agent-identity-line">
+                <span class="agent-name" title={agentSubtitle() || undefined}>{agent()?.name ?? "Loading..."}</span>
+                <RemoteAgentMark gateway={agent()?.gateway} />
+              </span>
+            </div>
             <Show when={agentSubtitle()}>
               {(subtitle) => <span class="agent-description-inline" title={subtitle()}>{subtitle()}</span>}
             </Show>

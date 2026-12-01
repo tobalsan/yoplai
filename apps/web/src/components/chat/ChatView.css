@@ -356,32 +356,35 @@
         /* One line: name, @gateway, role, project. The role gives way first, the name last. */
         .agent-info-text {
           display: flex;
-          align-items: baseline;
-          gap: 8px;
+          align-items: center;
           min-width: 0;
           white-space: nowrap;
         }
 
-        .agent-gateway-slot {
-          flex: 0 100 auto;
+        .agent-identity {
           min-width: 0;
-          font-size: 12px;
         }
 
-        .agent-gateway-slot > .remote-agent-mark {
-          display: block;
-          margin-inline-start: 0;
+        .agent-identity-line {
+          display: flex;
+          flex-wrap: wrap;
+          align-content: start;
+          align-items: baseline;
+          column-gap: 8px;
+          line-height: 20px;
+          block-size: 20px;
           overflow: hidden;
-          text-overflow: ellipsis;
-          font-size: inherit;
         }
 
-        @container agent-gateway (width < calc(4ch + 4px)) {
-          .agent-gateway-slot > .remote-agent-mark { display: none; }
+        .agent-identity-line > .remote-agent-mark {
+          flex: none;
+          margin-inline-start: 0;
+          font-size: 12px;
         }
 
         .agent-info-text > .chat-project-chip {
           flex: 0 5 auto;
+          margin-inline-start: 8px;
           align-self: center;
         }
 
@@ -455,7 +458,8 @@
 
         /* --text-muted, one step quieter than the @gateway mark (--text-secondary); both pass AA on --bg-base. */
         .agent-description-inline {
-          flex: 0 1000 auto;
+          flex: 1 1 0%;
+          margin-inline-start: 8px;
           min-width: 0;
           font-size: 12px;
           color: var(--text-muted);
@@ -497,7 +501,7 @@
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          flex: 0 1 auto;
+          flex: none;
           min-width: 0;
           max-width: 100%;
         }
@@ -1962,15 +1966,7 @@
         /* Below this the role would be squeezed under ~85px by the right-side controls; the name's title carries it. */
         @container shell-toolbar (max-width: 720px) {
           .agent-description-inline { display: none; }
-          .agent-info-text { flex: 1 1 0%; gap: 0; }
-          .agent-info-text > .agent-name { flex-shrink: 0; }
-          .agent-gateway-slot {
-            container: agent-gateway / inline-size;
-            flex: 0 1 100%;
-            max-width: 24ch;
-          }
-          .agent-gateway-slot > .remote-agent-mark,
-          .agent-info-text > .chat-project-chip { margin-inline-start: 4px; }
+          .agent-identity-line { column-gap: 4px; }
         }
 
         @container shell-toolbar (max-width: 510px) {
@@ -1985,7 +1981,8 @@
           .chat-toolbar .back-btn { width: 24px; }
           .chat-toolbar .agent-avatar { display: none; }
           .chat-toolbar .agent-avatar-wrap:not(:has(.agent-energy)) { display: none; }
-          .chat-toolbar .agent-energy { position: relative; inset: auto; display: block; }
+          .chat-toolbar .agent-avatar-wrap { display: flex; align-items: center; }
+          .chat-toolbar .agent-energy { position: static; flex: none; }
         }
 
         @media (prefers-reduced-motion: reduce) {
