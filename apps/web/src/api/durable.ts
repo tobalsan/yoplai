@@ -21,7 +21,7 @@ async function request<T>(agentId: string, path: string, body?: object, timeout 
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(typeof error?.error === "string" ? error.error : "The request failed. Try again.");
+    throw Object.assign(new Error(typeof error?.error === "string" ? error.error : "The request failed. Try again."), { status: response.status });
   }
   return response.json();
 }

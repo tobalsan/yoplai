@@ -158,6 +158,7 @@ export function DurableAgentList(props: {
   relativeTime: (timestamp: number, now: number) => string;
   Menu: (props: SidebarMenuProps) => JSX.Element;
   dismissMenu: () => void;
+  onSelect?: () => void;
   announceFinish: (text: string) => void;
 }) {
   const navigate = useNavigate();
@@ -168,7 +169,10 @@ export function DurableAgentList(props: {
   async function openAgent(event: MouseEvent, id: string, linkedName?: string) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     focusLookup?.abort();
-    if (id === props.selectedId) return;
+    if (id === props.selectedId) {
+      props.onSelect?.();
+      return;
+    }
 
     event.preventDefault();
     const lookup = new AbortController();
@@ -183,6 +187,7 @@ export function DurableAgentList(props: {
       ? { linkedMain: { id, name: linkedName, deadline: Math.max(deadline, Date.now() + 100) } }
       : undefined;
     navigate(`/chat/${encodeURIComponent(id)}${query}`, { state });
+    props.onSelect?.();
   }
 
   const saves = saverForViewer();

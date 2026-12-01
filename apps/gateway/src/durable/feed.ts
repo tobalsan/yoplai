@@ -1,9 +1,9 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
+import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type Storage, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
 import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
-import { activeDurableContextUsage, feedBoundary, feedDetail, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText } from "./feed-projection.js";
+import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText, closedThreadEvent, type PublicRecord } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
-import { AbortedRuns, ReviewDoc } from "./state.js";
+import { AbortedRuns, ChildInputEntry, InputEntry, isPrivateThread, ReviewDoc, RoomInput, ThreadMap, ThreadNoteEntry } from "./state.js";
 import type { DeliveryQueue } from "./outbox.js";
 
 export const emptyFeedWindow: FeedWindow = { items: [], hasBefore: false, hasAfter: false, live: null };
@@ -65,6 +65,7 @@ export function observeFeed(view: ConversationView) {
 }
 
 type FeedObservation = ReturnType<typeof observeFeed>;
+type LegacyNoteKey = (entry: EntryRecord) => Promise<string | undefined>;
 
 export class DurableFeed {
   constructor(
@@ -73,6 +74,7 @@ export class DurableFeed {
     private readonly invisibleNames: (selected: readonly string[]) => ReadonlySet<string>,
     private readonly viewFor: (conversation: Conversation, id: string) => unknown,
     private readonly deliveries: DeliveryQueue,
+    private readonly storage: Pick<Storage, "scanSubmissions">,
   ) {}
 
   private async scan(conversation: Conversation, query: Omit<EntryQuery, "conversationId">, boundaries?: number) {
@@ -109,13 +111,14 @@ export class DurableFeed {
     const extensions = selected ?? (await this.harness.snapshot(AgentDoc, conversation.id, context))?.extensions;
     const hiddenNames = this.invisibleNames(Array.isArray(extensions) ? extensions : []);
     const review = await this.harness.snapshot(ReviewDoc, conversation.id, context);
-    const project = (entries: EntryRecord[]) => projectRecords(entries, review?.byTask ?? {}, hiddenNames, this.agent.language ?? "en");
+    const project = (entries: EntryRecord[], legacy?: ReadonlyMap<EntryId, string>) =>
+      projectRecords(entries, review?.byTask ?? {}, hiddenNames, this.agent.language ?? "en", legacy);
     return { project, review, hiddenNames };
   }
 
-  private async project(conversation: Conversation, entries: EntryRecord[], selected?: readonly string[]) {
+  private async project(conversation: Conversation, entries: EntryRecord[], selected?: readonly string[], legacy?: ReadonlyMap<EntryId, string>) {
     const { project, review, hiddenNames } = await this.projectionRules(conversation, selected);
-    return { records: project(entries), review, hiddenNames };
+    return { records: project(entries, legacy), review, hiddenNames };
   }
 
   private async *memoryTurns(conversation: Conversation, min: EntryId | undefined, max: EntryId) {
@@ -187,7 +190,7 @@ export class DurableFeed {
     if (through !== undefined) yield { ...batch, through };
   }
 
-  async read(conversation: Conversation, window?: { limit: number; id?: EntryId }, observation?: FeedObservation) {
+  async read(conversation: Conversation, window?: { limit: number; id?: EntryId }, observation?: FeedObservation, legacy?: LegacyNoteKey) {
     // Watch entries supply a high-water mark only. Page the transcript at that
     // revision so a stored answer and its earlier partial cannot coexist.
     const through = observation?.through;
@@ -202,7 +205,15 @@ export class DurableFeed {
         if (entry.id !== window.id || entries.at(-1)?.id !== window.id) entries.push(entry);
       }
     }
-    return { ...await this.project(conversation, entries, observation?.selected), entries, contextUsage: activeDurableContextUsage(entries) };
+    const notes = new Map<EntryId, string>();
+    if (legacy) {
+      for (const entry of entries) {
+        if (!ThreadNoteEntry.is(entry) || entry.data) continue;
+        const key = await legacy(entry);
+        if (key !== undefined) notes.set(entry.id, key);
+      }
+    }
+    return { ...await this.project(conversation, entries, observation?.selected, notes), entries, contextUsage: activeDurableContextUsage(entries) };
   }
 
   private async answerProjection(conversation: Conversation, answerId: EntryId) {
@@ -267,7 +278,7 @@ export class DurableFeed {
   }
 
   async activity(conversation: Conversation | undefined, forkedAt?: EntryId) {
-    if (!conversation) return { running: false, lastResponseAt: 0, excerpt: "" };
+    if (!conversation) return { running: false, lastResponseAt: 0, replyDoneAt: 0, excerpt: "" };
     const observation = await this.observe(conversation);
     const running = Boolean(observation.live?.run);
     let latest: Extract<FeedItem, { role: "user" | "assistant" }> | undefined;
@@ -284,13 +295,15 @@ export class DurableFeed {
       reply = own.find((item) => item.role === "assistant");
       // Once the page reaches inherited history, older pages cannot have an own reply.
       if (reply || !page.hasBefore || own.length < newestFirst.length) break;
-      remaining -= page.items.length;
+      remaining -= newestFirst.length;
       selector = { direction: "before", id: page.items[0].id };
     }
     const excerpt = latest ? activityExcerpt(latest.text) : "";
     return {
       running,
       lastResponseAt: reply?.timestamp ?? 0,
+      // A tab's unread dot wants the finished reply: 0 while a run may still be adding to it.
+      replyDoneAt: running || !reply ? 0 : answerEndedAt.get(reply) ?? reply.timestamp,
       excerpt,
       ownExcerpt: latest?.role === "user",
       lastMessageAt: latest?.timestamp,
@@ -298,15 +311,113 @@ export class DurableFeed {
     };
   }
 
+  private async legacyNoteKeys(conversationId: ConversationId) {
+    const keys = new Map<EntryId, string>();
+    let cursor: Cursor | undefined;
+    do {
+      const page = await this.storage.scanSubmissions({ conversationId, status: "done" }, 200, cursor, context);
+      for (const submission of page.items) {
+        if (submission.type !== "write" || submission.entry === undefined) continue;
+        const key = /^(?:thread-note:([^:]+):\d+|thread-note:(dm:\d+:\d+)|group-link:([^:]+):\d+:.+)$/.exec(submission.requestId ?? "");
+        const thread = key?.[1] ?? key?.[2] ?? key?.[3];
+        if (thread) keys.set(submission.entry, thread);
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return keys;
+  }
+
+  // Superseded closes stay in `all` so a cursor on one still pages; `hidden` lists the rows results omit.
+  private async threadEvents(conversation: Conversation, input: PublicRecord[], last: EntryId | undefined, through: EntryId | null, legacy: LegacyNoteKey, owner?: string) {
+    const records = await this.withoutUnusedLegacyCloses(input);
+    const hidden = new Set<string>();
+    const keys = new Set(records.flatMap((record) => record.kind === "event" && record.item.kind === "thread-closed" && record.item.closeKey ? [record.item.closeKey] : []));
+    if (!keys.size) return { records, hidden };
+    const newer = new Set<string>();
+    // Look past the page so an old close cannot return when the user pages back.
+    if (last !== undefined && through !== null && last < through) {
+      let cursor: Cursor | undefined;
+      do {
+        const page = await conversation.entries({ order: "ascending", minEntryId: last, maxEntryId: through }, 200, cursor, context);
+        for (const entry of page.items) {
+          if (entry.id <= last) continue;
+          if (!ThreadNoteEntry.is(entry)) continue;
+          const event = closedThreadEvent(entry, entry.data ? undefined : await legacy(entry));
+          const key = event?.item.kind === "thread-closed" ? event.item.closeKey : undefined;
+          if (key && keys.has(key)) newer.add(key);
+        }
+        cursor = page.next;
+      } while (cursor !== undefined && newer.size < keys.size);
+    }
+    const map = owner === undefined ? undefined : await this.harness.snapshot(ThreadMap, context);
+    const all: PublicRecord[] = [];
+    for (let index = records.length - 1; index >= 0; index--) {
+      const record = records[index]!;
+      if (record.kind !== "event" || record.item.kind !== "thread-closed" || !record.item.closeKey) {
+        all.push(record);
+        continue;
+      }
+      const key = record.item.closeKey;
+      if (newer.has(key)) {
+        hidden.add(record.item.id);
+        all.push(record);
+        continue;
+      }
+      newer.add(key);
+      const id = record.threadKey;
+      const thread = id === undefined ? undefined : map?.threads[id];
+      all.push(owner !== undefined && !record.item.group && isPrivateThread(thread, owner)
+        ? { ...record, item: { ...record.item, threadId: id } } : record);
+    }
+    return { records: all.reverse(), hidden };
+  }
+
+  private async hasOwnUserTurn(conversation: Conversation, forkedAt?: EntryId) {
+    const query = { order: "ascending" as const, minEntryId: forkedAt };
+    let cursor: Cursor | undefined;
+    do {
+      const page = await conversation.entries(query, 200, cursor, context);
+      if (page.items.some((entry) => (forkedAt === undefined || entry.id > forkedAt) &&
+        (InputEntry.is(entry) || ChildInputEntry.is(entry) || (RoomInput.is(entry) && entry.model?.[0]?.role === "user")))) return true;
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return false;
+  }
+
+  // Older gateways wrote a close note even for a thread that never had its own user turn.
+  private async withoutUnusedLegacyCloses(records: PublicRecord[]) {
+    if (!records.some((record) => record.kind === "event" && record.legacyThread)) return records;
+    const threads = (await this.harness.snapshot(ThreadMap, context))?.threads ?? {};
+    const unused = new Map<string, boolean>();
+    const isUnused = async (id: string) => {
+      const thread = threads[id];
+      if (!thread) return false;
+      let result = unused.get(id);
+      if (result === undefined) {
+        const conversation = await this.harness.conversation(thread.conversationId, context);
+        result = conversation !== undefined &&
+          !await this.hasOwnUserTurn(conversation, thread.forkedAt);
+        unused.set(id, result);
+      }
+      return result;
+    };
+    const kept: PublicRecord[] = [];
+    for (const record of records) {
+      if (record.kind === "event" && record.legacyThread && await isUnused(record.legacyThread)) continue;
+      kept.push(record);
+    }
+    return kept;
+  }
+
   async window(
     conversation: Conversation,
     limit: number,
-    { selector, observation, includePlan = true, includeRuns = false }: {
-      selector?: FeedSelector; observation?: FeedObservation; includePlan?: boolean; includeRuns?: boolean;
+    { selector, observation, includePlan = true, includeRuns = false, owner }: {
+      selector?: FeedSelector; observation?: FeedObservation; includePlan?: boolean; includeRuns?: boolean; owner?: string;
     } = {},
   ): Promise<FeedWindow | undefined> {
     const observed = observation ?? await this.observe(conversation);
-    const page = await this.itemPage(conversation, limit, { selector, observed, includePlan, includeDeliveries: true, includeRuns });
+    const page = await this.itemPage(conversation, limit, { selector, observed, includePlan, includeDeliveries: true, includeRuns, owner });
     if (!page) return;
     const { projection, ...window } = page;
     return { ...window, live: await this.live(conversation, observed, selector ? undefined : projection, includePlan) };
@@ -315,28 +426,44 @@ export class DurableFeed {
   private async itemPage(
     conversation: Conversation,
     limit: number,
-    { selector, observed, includePlan, includeDeliveries, includeRuns }: {
-      selector?: FeedSelector; observed: FeedObservation; includePlan: boolean; includeDeliveries: boolean; includeRuns?: boolean;
+    { selector, observed, includePlan, includeDeliveries, includeRuns, owner }: {
+      selector?: FeedSelector; observed: FeedObservation; includePlan: boolean; includeDeliveries: boolean; includeRuns?: boolean; owner?: string;
     },
   ) {
     const id = selector && entryId(selector.id);
     if (selector && id === undefined) return;
-    const projection = await this.read(conversation, { limit, id }, observed);
+    const notes = new Map<ConversationId, Promise<Map<EntryId, string>>>();
+    const legacy: LegacyNoteKey = async ({ id, conversationId }) => {
+      // Inherited entries retain the conversation that wrote their submission.
+      let keys = notes.get(conversationId);
+      if (!keys) {
+        keys = this.legacyNoteKeys(conversationId);
+        notes.set(conversationId, keys);
+      }
+      return (await keys).get(id);
+    };
+    const projection = await this.read(conversation, { limit, id }, observed, legacy);
     // Forked threads inherit Main entries, but their feed has no turn checklist.
     const records = includePlan ? projection.records : projection.records.filter(({ kind }) => kind !== "plan");
-    const items = feedItems(records, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined, includeRuns);
+    const { records: shown, hidden } = await this.threadEvents(conversation, records, projection.entries.at(-1)?.id, observed.through, legacy, owner);
+    const everything = feedItems(shown, includeDeliveries ? await this.deliveries.forFeed(conversation.id) : undefined, includeRuns);
+    const items = everything.filter(({ id }) => !hidden.has(id));
     let start = Math.max(0, items.length - limit);
     let end = items.length;
     if (selector) {
+      const found = everything.findIndex(({ id }) => id === selector.id);
+      if (found < 0) return undefined;
+      // A superseded close is a cursor position for before/after, never a result or an around target.
       const index = items.findIndex(({ id }) => id === selector.id);
-      if (index < 0) return undefined;
+      if (index < 0 && selector.direction === "around") return undefined;
+      const visibleBefore = everything.slice(0, found).filter(({ id }) => !hidden.has(id)).length;
       switch (selector.direction) {
         case "before":
-          end = index;
+          end = visibleBefore;
           start = Math.max(0, end - limit);
           break;
         case "after":
-          start = index + 1;
+          start = visibleBefore + (index < 0 ? 0 : 1);
           end = Math.min(items.length, start + limit);
           break;
         case "around":
@@ -366,7 +493,8 @@ export class DurableFeed {
     if (includePlan && first !== undefined && source) {
       for (let index = source.records.length - 1; index >= 0; index--) {
         const record = source.records[index]!;
-        if (record.kind === "user" || record.kind === "failure") break;
+        if (record.kind === "user" || record.kind === "failure" ||
+          (record.kind === "event" && record.item.kind === "background")) break;
         if (record.kind === "plan" && record.entryId >= first) {
           plan = record.plan;
           break;

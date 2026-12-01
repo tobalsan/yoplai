@@ -122,12 +122,14 @@ it("isolates verified unpaired DMs and digests each into its linked Main only on
     expect(bobPrompt).toContain("Plant the irises after the frost.");
     expect(bobPrompt).not.toContain("Save the scarlet tulips.");
     expect(await main("alice")).toMatchObject({ items: [
+      { role: "event", kind: "thread-closed", surface: "discord", title: "Which flowers should I save?", text: "Save the scarlet tulips." },
       { role: "user", surface: "discord", text: "What should I count?" },
       { role: "assistant", text: "Count the tulips." },
     ] });
     expect(await main("bob")).toMatchObject({ items: [
       { role: "user", surface: "discord", text: "Keep going while the other turn runs." },
       { role: "assistant", text: "Keep the current plan." },
+      { role: "event", kind: "thread-closed", surface: "discord", title: "Which bulbs should I plant?", text: "Plant the irises after the frost." },
       { role: "user", surface: "discord", text: "What should I water?" },
       { role: "assistant", text: "Water the irises." },
     ] });

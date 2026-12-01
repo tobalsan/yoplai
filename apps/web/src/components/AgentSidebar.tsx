@@ -17,7 +17,7 @@ import { DurableAgentList, type SidebarMenuProps } from "./DurableAgentList";
 import { capabilities } from "../lib/capabilities";
 import { openConnectPrompt } from "./connect-prompt-state";
 import { EMPTY_TOP_EXTENSIONS, fetchTopExtensions } from "../api/top-extensions";
-import { chatRouteSession, stripBase } from "../lib/path";
+import { chatRouteSession, mainChatReadingAgentId, stripBase } from "../lib/path";
 import {
   deleteAgentSession,
   fetchAgentSessions,
@@ -272,9 +272,13 @@ export function AgentSidebar(props: AgentSidebarProps) {
         trigger?.focus();
       }
     };
+    // Only a scroll that moves the trigger detaches the menu. The chat feed scrolls on its own
+    // while an agent streams; that must not close a menu opened in the sidebar.
     const handleScroll = (event: Event) => {
-      hideTooltip();
-      if (!(event.target instanceof Node && menuPanel?.contains(event.target))) closeMenu();
+      const target = event.target;
+      const movesAnchor = target === document || (target instanceof Node && !!menuAnchor && target.contains(menuAnchor));
+      if (target === document || (target instanceof Node && !!tooltip()?.row && target.contains(tooltip()!.row))) hideTooltip();
+      if (movesAnchor) closeMenu();
     };
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleEscape);
@@ -296,7 +300,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
     sessionsInSection(pinned).filter((session) => groupLabel(session.lastActivity, currentTime()) === label);
 
   const currentChat = () => chatRouteSession(location.pathname, location.search);
-  const readingId = () => currentChat().sessionId ? undefined : currentChat().agentId;
+  const readingId = () => mainChatReadingAgentId(location.pathname, location.search);
   const selectSession = (session: SessionSummary) => {
     navigate(`/chat/${encodeURIComponent(session.agentId)}?session=${encodeURIComponent(session.sessionId)}`);
     props.onSelect?.();
@@ -544,7 +548,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
             <DurableAgentList selectedId={selectedChat().agentId}
               readingId={readingId()}
               now={currentTime()} relativeTime={relativeTime} Menu={SidebarMenu} dismissMenu={closeMenu}
-              announceFinish={(text) => setFinishedAnnouncement({ text })} />
+              onSelect={props.onSelect} announceFinish={(text) => setFinishedAnnouncement({ text })} />
           </Show>
         </div>
         <Show when={showCreateProject()}>

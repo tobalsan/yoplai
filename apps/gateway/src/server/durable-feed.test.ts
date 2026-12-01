@@ -1,6 +1,7 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { FeedItem } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
+import { ThreadNoteEntry } from "../durable/state.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 const feed = "/api/agents/pilot/feed";
@@ -486,6 +487,48 @@ it("keeps a whole answer when it spans more entries than the Durable watch windo
     await gateway.close();
   }
 }, 12000);
+
+it("pages an entire answer when a thread closes between its rounds", async () => {
+  const inTool = latch();
+  const finish = latch();
+  const gateway = await startDurableTestGateway({
+    fixture: { extension: defineExtension({
+      name: "orchard-round",
+      tools: [defineTool({
+        name: "count_tree", description: "Count fruit", parameters: { type: "object" },
+        async execute() {
+          inTool.resolve();
+          await finish.promise;
+          return { output: [{ type: "text", text: "One fruit." }] };
+        },
+      })],
+    }) },
+  });
+  try {
+    gateway.script(["First part.", { tool: "count_tree", id: "count-round", args: {} }], "Last part.");
+    const sent = gateway.send("local", "Count fruit.", { clientSendId: "count-fruit" });
+    await inTool.promise;
+    await gateway.writePassiveEntry("local", {
+      kind: ThreadNoteEntry.kind,
+      data: { timestamp: Date.now(), threadId: "fixture", title: "Gate", note: "Gate locked." },
+      model: [{ role: "user", timestamp: Date.now(), content: '[thread "Gate" closed] Gate locked.' }],
+    });
+    finish.resolve();
+    expect((await sent).status).toBe(202);
+    const read = async (query: string) => (await gateway.request("local", feed + query)).json();
+    const tail = await read("?limit=1");
+    expect(tail).toMatchObject({ items: [{ role: "event", kind: "thread-closed", text: "Gate locked." }], hasBefore: true });
+    const before = await read("?limit=1&before=" + tail.items[0].id);
+    expect(before).toMatchObject({
+      items: [{ role: "assistant", text: "First part.\nLast part.", toolCallCount: 1 }], hasBefore: true, hasAfter: true,
+    });
+    const detail = await read("/messages/" + before.items[0].id);
+    expect(detail).toMatchObject({ toolCalls: [{ id: "count-round", status: "done", result: { text: "One fruit." } }] });
+  } finally {
+    finish.resolve();
+    await gateway.close();
+  }
+});
 
 it("closes a feed socket when its cookie session signs out", async () => {
   const gateway = await startDurableTestGateway({ multiUser: true, recheckMs: 40 });

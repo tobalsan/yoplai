@@ -72,6 +72,7 @@ export const ChildInputEntry = defineEntry<{
 export const ChildDigestEntry = defineEntry<{
   timestamp: number;
   text: string;
+  excerpt?: string;
   surface: "job" | "webhook";
   name: string;
   key: string;
@@ -125,6 +126,10 @@ export type ThreadRecord = {
   digestedGeneration?: number;
 };
 
+export function isPrivateThread(thread: ThreadRecord | undefined, owner: string): thread is ThreadRecord {
+  return thread?.owner === owner && !thread.roomId && !thread.parent && thread.deletedAt === undefined;
+}
+
 export type GroupDigestLink = {
   ingress: ChannelIngress;
   threadId: string;
@@ -146,4 +151,14 @@ export const ThreadMap = defineDoc<{
 });
 
 export const ThreadSeedEntry = defineEntry("yoplai.thread-seed");
-export const ThreadNoteEntry = defineEntry("yoplai.thread-note");
+export type ThreadNoteData = {
+  timestamp: number;
+  threadKey?: string;
+  threadId?: string;
+  title: string;
+  note: string;
+  surface?: ChannelActor["surface"];
+  group?: boolean;
+};
+
+export const ThreadNoteEntry = defineEntry<ThreadNoteData>("yoplai.thread-note");

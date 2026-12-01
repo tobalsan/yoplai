@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, type Accessor } from "solid-js";
 import { closeThread, deleteThread, fetchThreads, reopenThread, saveThreadOrder, startThread, type DurableThread } from "../../api/durable";
-import { durableUnread, markDurableSeen } from "../../lib/durable-activity";
+import { agentActivity } from "../../lib/agent-activity";
+import { durableUnread, markDurableSeen, seedDurableSeen } from "../../lib/durable-activity";
 import { impersonationStatus } from "../ImpersonationBanner";
 
 export function createDurableThreads(
@@ -12,6 +13,7 @@ export function createDurableThreads(
   const [draft, setDraft] = createSignal<{ agent: string; selected: boolean; from?: string }>();
   const hasDraft = createMemo(() => !!draft() && draft()?.agent === agentId());
   const draftActive = createMemo(() => hasDraft() && !!draft()?.selected && (!active() || active() === draft()?.from));
+  const shown = (threadId?: string) => active() === threadId && !draftActive();
   createEffect(on([agentId, active], ([agent, thread], previous) => {
     if (agent !== previous?.[0]) setDraft(undefined);
     else setDraft((current) => current?.selected ? { ...current, from: undefined, selected: !thread } : current);
@@ -50,13 +52,36 @@ export function createDurableThreads(
     setError("");
   });
 
+  // Finished-reply times come from the agent activity snapshot, refreshed whenever a run starts or ends.
+  // They stay 0 while a run is going, so a tab lights up when its reply lands, not when the run starts.
+  const replies = () => {
+    const id = agentId();
+    return id ? agentActivity(id)?.replies : undefined;
+  };
+  const replyAt = (threadId?: string) => {
+    const known = replies();
+    return threadId === undefined ? known?.main : known?.threads[threadId];
+  };
   createEffect(() => {
     const id = agentId();
-    const current = items().find(({ id }) => id === active());
-    if (id && current) markDurableSeen(id, current.lastActivityAt, current.id);
+    const known = replies();
+    if (!id || !known) return;
+    const current = active();
+    // The open tab always gets a mark, even before its first reply, so that reply can light it up later.
+    if (!draftActive()) seedDurableSeen(id, replyAt(current) ?? 0, current);
+    // A background tab with no reply still needs a baseline for its first reply.
+    for (const [threadId, at] of [[undefined, known.main] as const, ...Object.entries(known.threads)]) {
+      if (shown(threadId)) markDurableSeen(id, at, threadId);
+      else seedDurableSeen(id, at, threadId);
+    }
   });
+  const unread = (threadId?: string) => {
+    const id = agentId();
+    const at = replyAt(threadId);
+    return !!id && !shown(threadId) && !!at && durableUnread(id, at, threadId);
+  };
 
-  async function change(action: (id: string) => Promise<DurableThread>, next?: (thread: DurableThread) => void, onError: (message: string) => void = setError) {
+  async function change(action: (id: string) => Promise<DurableThread>, next?: (thread: DurableThread) => void, onError: (message: string) => void = setError, onMissing?: () => void) {
     const id = agentId();
     if (!id || busy() || impersonationStatus()?.active) return;
     setError("");
@@ -72,7 +97,10 @@ export function createDurableThreads(
       }
       return thread;
     } catch (error) {
-      if (agentId() === id) onError(error instanceof Error ? error.message : "The thread could not be updated.");
+      if (agentId() === id) {
+        if (error instanceof Error && "status" in error && error.status === 404) onMissing?.();
+        onError(error instanceof Error ? error.message : "The thread could not be updated.");
+      }
     } finally {
       if (agentId() === id) void refetch();
       setBusy(false);
@@ -81,6 +109,7 @@ export function createDurableThreads(
 
   return {
     items, active, select, error, busy, openTabs, hasDraft, draftActive, openDraft,
+    unread,
     closeDraft: () => setDraft(undefined),
     refresh: () => { if (agentId() && !savingOrder()) void refetch(); },
     async move(id: string, index: number) {
@@ -116,10 +145,10 @@ export function createDurableThreads(
         setBusy(false);
       }
     },
-    open(id: string) {
+    open(id: string, onMissing?: () => void) {
       const thread = items().find((item) => item.id === id);
-      if (thread && !thread.closed) select(id);
-      else return change((agent) => reopenThread(agent, id), () => select(id));
+      if (!onMissing && thread && !thread.closed) select(id);
+      else return change((agent) => reopenThread(agent, id), () => select(id), setError, onMissing);
     },
   };
 }
@@ -350,7 +379,6 @@ function ClosedThreadMenu(props: {
     <button type="button" class="durable-thread-trigger" ref={trigger} aria-haspopup="menu" aria-expanded={open()}
       aria-controls={menuId} onKeyDown={triggerKey} onClick={() => open() ? closePopup() : setOpen(true)}>
       {"Threads "}
-      <Show when={props.items().length}><span class="durable-thread-count">{props.items().length}</span></Show>
       <i class="fa-solid fa-chevron-down" aria-hidden="true" />
     </button>
     <Show when={open()}>
@@ -475,7 +503,7 @@ function ClosedThreadMenu(props: {
 export function DurableThreadTabs(props: {
   agentId: string;
   threads: Pick<ReturnType<typeof createDurableThreads>,
-    "items" | "active" | "select" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove">;
+    "items" | "active" | "select" | "unread" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove">;
 }) {
   const { threads } = props;
   const mainId = createUniqueId();
@@ -537,12 +565,15 @@ export function DurableThreadTabs(props: {
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropIndex(undefined);
         }}>
-        <div class="durable-thread-item" role="presentation" classList={{ selected: mainActive() }}
+        <div class="durable-thread-item durable-thread-main" role="presentation" classList={{ selected: mainActive() }}
           onDragOver={() => setDropIndex(undefined)}>
           <button id={mainId} type="button" role="tab" class="durable-thread-tab" aria-selected={mainActive()}
             tabIndex={mainActive() ? 0 : -1} onClick={() => threads.select()} onKeyDown={navigateTabs}>
-            <i class="fa-solid fa-thumbtack" aria-hidden="true" /> Main
+            Main
           </button>
+          <Show when={threads.unread()}>
+            <span class="durable-thread-dot durable-thread-main-dot" role="img" aria-label="Unread messages" />
+          </Show>
         </div>
         <For each={open().map(({ id }) => id)}>{(id, index) => {
           const thread = () => open().find((item) => item.id === id)!;
@@ -582,7 +613,7 @@ export function DurableThreadTabs(props: {
               <span class="durable-thread-label">{thread().title}</span>
             </button>
             <span class="durable-thread-end">
-              <Show when={!active() && durableUnread(props.agentId, thread().lastActivityAt, id)}>
+              <Show when={threads.unread(id)}>
                 <span class="durable-thread-dot" role="img" aria-label="Unread messages" />
               </Show>
               <button type="button" class="durable-thread-close" title="Close thread" tabIndex={active() ? 0 : -1}

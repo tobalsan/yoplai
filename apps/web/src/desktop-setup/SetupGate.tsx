@@ -60,7 +60,11 @@ export function SetupGate(props: { children: JSX.Element }) {
   const show = () => enabled()
     ? !state.loading && !!state() && (onSetup() || state()?.wizardExited === true || pendingChat())
     : !onSetup();
-  return <Setup.Provider value={{ state: () => enabled() ? state() : undefined, models: () => exited() ? models() : undefined,
+  // Pages read models inside their own Suspense. A pending read there joins the
+  // page's route transition; when models load outside it, Solid leaves that
+  // Suspense on its fallback. Hand pages only settled models.
+  const settledModels = () => exited() && models.state !== "pending" ? models.latest : undefined;
+  return <Setup.Provider value={{ state: () => enabled() ? state() : undefined, models: settledModels,
     save: (update, when) => enqueue(async () => {
       if (!when || when()) mutate(await saveSetup(update));
     }),

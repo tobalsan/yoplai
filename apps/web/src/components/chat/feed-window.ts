@@ -37,6 +37,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
   const echoAlternatives = new WeakMap<PendingSend, PendingSend[]>();
   let tail: FeedWindow | undefined;
   let receivedSnapshot = false;
+  const [lost, setLost] = createSignal(false);
   let ended = false;
   let tailCurrent = false;
   let generation = 0;
@@ -85,7 +86,23 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     tail = window;
   };
 
+  const revokedCloseKeys = new Set<string>();
+  const revokedThreadIds = new Set<string>();
+  const closeKey = (item: FeedItem) => item.role === "event" && item.kind === "thread-closed" ? item.closeKey ?? item.id : undefined;
+  const clearReopen = (item: FeedItem): FeedItem => item.role === "event" && item.kind === "thread-closed" && item.threadId &&
+    (revokedThreadIds.has(item.threadId) || revokedCloseKeys.has(closeKey(item)!))
+    ? { ...item, threadId: undefined } : item;
+
   const show = (window: FeedWindow, preserve: "before" | "after" = "after") => {
+    const latestClose = new Map<string, FeedItem>();
+    for (const item of window.items) {
+      const key = closeKey(item);
+      if (key !== undefined) latestClose.set(key, item);
+    }
+    window = { ...window, items: window.items.filter((item) => {
+      const key = closeKey(item);
+      return key === undefined || latestClose.get(key) === item;
+    }).map(clearReopen) };
     if (window.items.length > WINDOW_LIMIT) {
       window = preserve === "before"
         ? { ...window, items: window.items.slice(0, WINDOW_LIMIT), hasAfter: true }
@@ -231,6 +248,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
       finishTailRead();
       batch(() => {
         setLive(null);
+        setLost(true);
         setStatus("error");
       });
       return;
@@ -245,7 +263,13 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     if (frame.type === "feed_snapshot") receivedSnapshot = true;
 
     batch(() => {
-      setTail({ items, hasBefore: frame.hasBefore, hasAfter: false, live: frame.live });
+      if (frame.revokedCloseKeys?.length) {
+        for (const key of frame.revokedCloseKeys) revokedCloseKeys.add(key);
+        const current = view();
+        const patched = current.items.map(clearReopen);
+        if (patched.some((item, index) => item !== current.items[index])) show({ ...current, items: patched });
+      }
+      setTail({ items: items.map(clearReopen), hasBefore: frame.hasBefore, hasAfter: false, live: frame.live });
       setLive(frame.live);
       if (followNextTail) {
         followNextTail = false;
@@ -283,6 +307,8 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     hasAfter: () => view().hasAfter,
     detached: () => view().hasAfter,
     live,
+    // True once the socket ended the feed; a failed page read does not set it.
+    lost,
     status,
     flash,
     newCount,
@@ -294,6 +320,11 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     loadBefore: () => load("before"),
     loadAfter: () => load("after"),
     onFrame,
+    revokeReopen(id: string) {
+      revokedThreadIds.add(id);
+      if (tail) tail = { ...tail, items: tail.items.map(clearReopen) };
+      show(view());
+    },
     disconnected: () => { tailCurrent = false; },
     dispose: () => {
       ended = true;

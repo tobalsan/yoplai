@@ -72,13 +72,14 @@ it("counts a stored Main reply as unread only once its turn settles", async () =
     const working = await vi.waitFor(async () => {
       const current = await activity();
       expect(current.lastResponseAt).toBeGreaterThan(0);
-      expect(current).toMatchObject({ running: true, unread: false });
+      expect(current).toMatchObject({ running: true, unread: false, replies: { main: 0 } });
       return current;
     });
     release();
     await vi.waitFor(async () => expect(await activity()).toMatchObject({
       running: false, lastResponseAt: working.lastResponseAt, unread: true,
     }));
+    expect((await activity()).replies.main).toBeGreaterThanOrEqual(working.lastResponseAt);
   } finally {
     release();
     await gateway.close();
@@ -99,20 +100,21 @@ it("shows live Main and its reply to the owner, and keeps the read mark across r
   try {
     expect((await gateway.request("local", route)).status).toBe(401);
     expect((await mark(0)).status).toBe(200);
-    expect(await activity()).toEqual({ running: false, lastResponseAt: 0, excerpt: "", unread: false });
+    expect(await activity()).toEqual({ running: false, lastResponseAt: 0, replies: { main: 0, threads: {} }, excerpt: "", unread: false });
     gateway.script({ tool: "bash", id: "count", args: { command: "sleep 0.8; echo 2" } }, "Two   basil plants.\nWater daily.");
     const send = gateway.send("alice", "Count the basil plants", { clientSendId: "count-basil" });
     await vi.waitFor(async () => expect(await activity()).toMatchObject({ running: true }));
     expect((await send).status).toBe(202);
     const result = await activity();
-    expect(result).toEqual({ running: false, lastResponseAt: expect.any(Number), lastMessageAt: expect.any(Number), excerpt: "Two basil plants. Water daily.", unread: true });
+    expect(result).toEqual({ running: false, lastResponseAt: expect.any(Number), replies: { main: expect.any(Number), threads: {} }, lastMessageAt: expect.any(Number), excerpt: "Two basil plants. Water daily.", unread: true });
     expect(result.lastResponseAt).toBeGreaterThan(0);
+    expect(result.replies.main).toBeGreaterThanOrEqual(result.lastResponseAt);
     expect((await mark(result.lastResponseAt)).status).toBe(200);
     expect((await mark(0)).status).toBe(200);
     await gateway.restart();
     expect(await activity()).toEqual({ ...result, unread: false });
     expect(await (await gateway.request("bob", route)).json()).toEqual({
-      agents: { pilot: { running: false, lastResponseAt: 0, excerpt: "", unread: false } },
+      agents: { pilot: { running: false, lastResponseAt: 0, replies: { main: 0, threads: {} }, excerpt: "", unread: false } },
     });
   } finally {
     await gateway.close();
@@ -205,7 +207,11 @@ it("observes channel and private-thread turns, then removes a closed thread from
     const turn = gateway.send("local", "Count the apples.", { sessionId: "thread:" + thread.id, clientSendId: "count-apples" });
     await vi.waitFor(async () => {
       expect(nudges()).toContainEqual({ type: "agent_activity", agentId: "pilot" });
-      expect(await activity()).toMatchObject({ running: true, workingThread: "Apples", excerpt: "Four pears. The count is final." });
+      expect(await activity()).toMatchObject({
+        running: true, workingThread: "Apples", excerpt: "Four pears. The count is final.",
+        // A running thread reports no finished reply, so its tab cannot light up when the run starts.
+        replies: { main: main.replies.main, threads: expect.objectContaining({ [thread.id]: 0 }) },
+      });
     });
     const inFlight = nudges().length;
     releaseThread("Six apples.");
@@ -215,6 +221,8 @@ it("observes channel and private-thread turns, then removes a closed thread from
       const summary = await activity();
       expect(summary).toMatchObject({ running: false, excerpt: "Four pears. The count is final." });
       expect(summary.lastResponseAt).toBeGreaterThan(main.lastResponseAt);
+      expect(summary.replies.main).toBe(main.replies.main);
+      expect(summary.replies.threads[thread.id]).toBeGreaterThanOrEqual(summary.threadReply.at);
       expect(summary.threadReply).toEqual({ thread: "Apples", text: "Six apples.", at: summary.lastResponseAt });
       expect(summary.lastMessageAt).toBe(summary.threadReply.at);
     });
@@ -284,6 +292,7 @@ it("finds the last reply behind unanswered inputs and leaves pre-upgrade replies
       excerpt: "Latest unanswered input " + "x".repeat(96),
       ownExcerpt: true,
       lastResponseAt: initial.lastResponseAt,
+      replies: { main: initial.replies.main, threads: {} },
       lastMessageAt: expect.any(Number),
       unread: false,
     });
@@ -312,36 +321,42 @@ it.each(["", "Attached file(s)."])("shows a file-only Main input (%j) as a sent 
   }
 }, 15_000);
 
-it("keeps a background job out of the running state and reply timestamp", async () => {
+it("keeps background jobs out of sidebar activity even past the message budget", async () => {
   let channels!: ExtensionContext;
   const gateway = await startDurableTestGateway({ startChannels(ctx) { channels = ctx; } });
   let release!: (answer: string) => void;
   const answer = new Promise<string>((resolve) => { release = resolve; });
   try {
+    const activity = async () => (await (await gateway.request("local", route)).json()).agents.pilot;
+    expect(await activity()).toEqual({ running: false, excerpt: "", lastResponseAt: 0, replies: { main: 0, threads: {} }, unread: false });
+    gateway.script("The green crates are empty.", () => answer, ...Array<string>(200).fill("Three pear crates."));
+    expect((await gateway.send("local", "Check the green crates.", { clientSendId: "green-crates" })).status).toBe(202);
+    const before = await activity();
+    expect(before).toMatchObject({ running: false, excerpt: "The green crates are empty.", lastResponseAt: expect.any(Number) });
     const status = await gateway.socket();
     status.send({ type: "subscribeStatus" });
     await status.flush();
-    const activity = async () => (await (await gateway.request("local", route)).json()).agents.pilot;
-    expect(await activity()).toEqual({ running: false, excerpt: "", lastResponseAt: 0, unread: false });
-    gateway.script(() => answer);
-    const tick = channels.runJobTick!({
+    const runTick = (offset: number) => channels.runJobTick!({
       agentId: "pilot", owner: "local", jobId: "orchard", jobName: "Orchard inventory",
-      tickTime: 1_790_000_000_000, prompt: "Count the pear crates.", signal: new AbortController().signal,
+      tickTime: 1_790_000_000_000 + offset, prompt: "Count the pear crates.", signal: new AbortController().signal,
     });
-    await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
-    expect(await activity()).toEqual({ running: false, excerpt: "", lastResponseAt: 0, unread: false });
+    const tick = runTick(0);
+    await vi.waitFor(() => expect(gateway.callCount()).toBe(2));
+    expect(await activity()).toEqual(before);
     await status.flush();
     expect(status.events).not.toContainEqual({ type: "agent_activity", agentId: "pilot" });
     release("Three pear crates.");
     expect(await tick).toMatchObject({ status: "done" });
-    await vi.waitFor(async () => expect(await activity()).toEqual({
-      running: false, excerpt: "Orchard inventory completed: Three pear crates.", ownExcerpt: true, lastResponseAt: 0, lastMessageAt: expect.any(Number), unread: false,
-    }));
+    expect(await activity()).toEqual(before);
+    for (let i = 1; i <= 200; i++) {
+      expect(await runTick(i)).toMatchObject({ status: "done" });
+    }
+    expect(await activity()).toEqual(before);
   } finally {
     release("Released.");
     await gateway.close();
   }
-}, 15_000);
+}, 45_000);
 
 it("persists read marks even for an agent ID that is also a JavaScript property name", async () => {
   const gateway = await startDurableTestGateway({

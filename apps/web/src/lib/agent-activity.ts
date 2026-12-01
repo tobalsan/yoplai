@@ -4,6 +4,8 @@ import { API_BASE, apiFetch } from "../api/core";
 type Activity = {
   running: boolean;
   lastResponseAt: number;
+  /** When Main's and each open thread's newest reply finished; 0 while it runs or has no reply. */
+  replies?: { main: number; threads: Record<string, number> };
   excerpt: string;
   unread: boolean;
   workingThread?: string;

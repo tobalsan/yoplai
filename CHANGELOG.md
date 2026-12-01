@@ -20,6 +20,14 @@ Breaking changes are marked **⚠ BREAKING**.
 - Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway (ALG-859).
 
 - Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
+- Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main checks the current thread list before it shows Reopen.
+- A read-only view of scheduled jobs and webhook runs for their owners.
+- Closing a thread before its first message leaves nothing behind: no closed-thread row in Durable Main and no Memory digest.
+- Closed Discord threads show as Discord rows in Durable Main.
+- The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
+- Thread and Main tab dots now light up when the reply finishes, not when the run starts.
+- The Durable Main feed shows day labels, a "Memory refreshed" divider that explains what was carried over, quiet rows for closed threads (with Reopen) and for job and webhook runs (with Open run), and a restyled task plan card. Message times show the time only; hover for the full date (ALG-672).
+- The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay that slides away when the pointer leaves. If the sidebar is docked, the click first switches it to this auto-collapse mode, without a reload or losing a draft. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
 
 - Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
 
@@ -106,11 +114,13 @@ Breaking changes are marked **⚠ BREAKING**.
 - Run `pnpm --filter @yoplai/desktop dist` on an Apple Silicon Mac to build an ad-hoc-signed `Yoplai.app` and a `.dmg` without notarization in `apps/desktop/release`. The app needs no repo, no pnpm, and no Node. It runs a bundled gateway and serves the web UI itself. Data lives in `~/Library/Application Support/Yoplai/home` (`YOPLAI_HOME` overrides it). A second launch shows the first window. The app picks three free ports.
 - `YOPLAI_GATEWAY_PORT`, `YOPLAI_UI_PORT`, and the new `YOPLAI_APPS_PORT` now set the ports of the gateway, the UI, and the MCP Apps listener, in the config too. `YOPLAI_WEB_DIST` makes the gateway serve a built web UI on the UI port. That port answers only a loopback Host name of the port, as Vite does. `YOPLAI_TEMPLATES_DIR` sets the folder of the agent template files. The port variables take 1 to 65535. With `YOPLAI_WEB_DIST` set, the gateway exits when the MCP Apps port cannot bind, and the app shows its error page with Restart. `YOPLAI_HOME=~/x` expands `~` in the app. A new app home also gets a random `OAUTH_ENCRYPTION_KEY` in its `.env` (mode 0600), so Connect works for local agents.
 - An agent with no avatar now shows one of ten default images on the Agents page, the sidebar, the chat header, and the other agent lists. The same agent always gets the same image.
+- With Durable mode on, `/` reopens the last focused chat, local or linked, on its last focused tab (Main or a thread), without showing the Agents page first. It falls back to the main agent, then to the main agent picker. `GET /api/me/agent-focus` without `agentId` returns that chat as `{ agentId, thread }`.
 
 ### Changed
 
 - Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations (ALG-862).
 
+- The Durable Main tab drops its pin icon and tab styling. It reads as the conversation's name, followed by a divider, and stays in place while open threads scroll past it.
 - A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden (ALG-850).
 
 - Switching to a linked agent opens its newest unread reply or restores the last focused tab on its gateway, including links through an authenticated reverse proxy. Main uses the same loading transition as threads, and populated chats skip the empty-chat avatar. An offline gateway opens Main with a connection retry (ALG-854).
@@ -125,9 +135,28 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable Main keeps paging past superseded thread closes.
+- Durable Main and its forks hide legacy closes for threads that never received a message.
+- Closing a Durable fork never uses an inherited reply as its conclusion.
+- Durable compaction keeps background outcomes as context without advertising unusable session-history links, including when it carries outcomes forward from older checkpoints.
+- Durable sidebar excerpts and unread indicators survive long stretches of background activity.
+- A Durable checklist stays visible when its live feed ends before the answer is stored.
+- A failed history-page request no longer leaves a finished Durable checklist stuck in progress.
+- Opening a run keeps the Durable Main draft and attachments in the right chat.
+- Opening a run no longer marks unseen chat replies read.
+- Older linked gateways that cannot open runs show an error instead of Main history.
+- Home waits for recent focus saves so it restores the latest chat across linked and local gateways.
+- The first reply in a background Durable tab lights its unread dot.
+- Selecting the current agent closes the Chats overlay without changing the saved dock preference.
+
 - Show device-tool approval prompts in linked Durable threads and use each thread’s device settings (ALG-865).
 
 - Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox (ALG-838).
+- The desktop app no longer stays on "Loading…" after startup when Durable mode opens the last focused chat.
+
+- The task plan card stops spinning when the turn ends. A step the agent left in progress shows as "Not finished"; it keeps spinning if the feed connection drops mid-run.
+
+- Opening or switching to a chat lands on the latest message even when file previews, images or MCP app views finish sizing after the first scroll. Switching chats no longer sometimes lands at the top or mid-history.
 
 - Desktop OAuth popups send a standard Chrome user agent to improve sign-in compatibility (ALG-852).
 

@@ -1818,7 +1818,10 @@ api.get("/agents/:id/team-runs/feed", (c) => teamRunsRoute(c, async (host) => {
 api.get("/agents/:id/feed", (c) => durableRoute(c, async (open, principal) => {
   const query = feedWindowQuery(c.req);
   if ("error" in query) return c.json(query, 400);
-  const result = await (await open()).feedWindow(principal, principal, query.limit, query.selector, c.req.query("thread"));
+  const run = c.req.query("run");
+  const thread = c.req.query("thread");
+  if (run !== undefined && thread !== undefined) return c.json({ error: "Specify a run or a thread, not both" }, 400);
+  const result = await (await open()).feedWindow(principal, principal, query.limit, query.selector, thread, run);
   if (result.forbidden) return c.json({ error: "Agent access denied" }, 403);
   return result.window ? c.json(result.window) : c.json({ error: "Message not found" }, 404);
 }));
@@ -1833,7 +1836,10 @@ api.get("/agents/:id/feed/search", (c) => durableRoute(c, async (open, principal
 }));
 
 api.get("/agents/:id/feed/messages/:messageId", (c) => durableRoute(c, async (open, principal) => {
-  const result = await (await open()).feedDetail(principal, principal, c.req.param("messageId"), c.req.query("thread"));
+  const run = c.req.query("run");
+  const thread = c.req.query("thread");
+  if (run !== undefined && thread !== undefined) return c.json({ error: "Specify a run or a thread, not both" }, 400);
+  const result = await (await open()).feedDetail(principal, principal, c.req.param("messageId"), thread, run);
   if (result.forbidden) return c.json({ error: "Agent access denied" }, 403);
   return result.detail ? c.json(result.detail) : c.json({ error: "Message not found" }, 404);
 }));

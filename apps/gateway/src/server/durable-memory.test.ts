@@ -174,6 +174,10 @@ it("lets the agent resolve and drop topics by id through the memory tool", async
     await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
     const threads = "/api/agents/pilot/threads";
     const thread = await (await post(threads, { title: "Delivery notes" })).json();
+    // Only a thread with a user turn leaves a digest when it closes.
+    gateway.script("Leave them at the gate.");
+    expect((await gateway.send("local", "Where do deliveries go?", { clientSendId: "delivery", sessionId: "thread:" + thread.id })).status).toBe(202);
+    await vi.waitFor(async () => expect((await (await gateway.request("local", "/api/agents/pilot/feed?thread=" + thread.id)).json()).live).toBeNull());
     expect((await post(`${threads}/${thread.id}/close`, { generation: thread.generation })).status).toBe(200);
 
     gateway.script({ tool: "topics_update", id: "resolve", args: { id: "t_1", action: "resolve", note: "x".repeat(650) } }, "Resolved.");

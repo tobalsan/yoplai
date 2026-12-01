@@ -75,6 +75,14 @@ export async function originalFallbackInput(harness: Harness, conversation: Conv
   return state?.attempts[id]?.inputs[0];
 }
 
+export async function readFallbackStatus(harness: Harness, conversation: Conversation, id: SubmissionId) {
+  const state = await harness.snapshot(FallbackDoc, conversation.id, context);
+  const attempt = Object.values(state?.attempts ?? {}).find(({ inputs }) => inputs.includes(id));
+  if (!attempt) return;
+  const submission = await harness.submission(attempt.submissionId, context);
+  return submission?.status(context);
+}
+
 export async function abortWithoutFallback(conversation: Conversation) {
   try {
     await conversation.commit(async (tx) => {

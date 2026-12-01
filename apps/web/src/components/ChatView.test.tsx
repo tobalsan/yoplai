@@ -14,6 +14,7 @@ import type { FullHistoryMessage } from "../api/types";
 import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from "@yoplai/shared/types";
 import type { WsDeviceApprovalRequest } from "@yoplai/shared";
 import { ToastHost } from "../lib/toast";
+import { formatFeedDay } from "./chat/FeedTranscript";
 import { defaultAvatarUrl } from "../lib/default-avatar";
 import { defaultAvatarSources } from "../lib/default-avatar.fixture";
 import {
@@ -109,6 +110,7 @@ vi.mock("@solidjs/router", () => ({
       get dashboard() { routeVersion(); return routeState.dashboard; },
       get new() { routeVersion(); return routeState.new; },
       get thread() { routeVersion(); return routeState.thread; },
+      get run() { routeVersion(); return new URLSearchParams(window.location.search).get("run") ?? undefined; },
       get session() {
         routeVersion();
         return routeState.session;
@@ -355,6 +357,7 @@ describe("ChatView abort handling", () => {
     streamMessageMock.mockImplementation(() => () => {});
     subscribeToSessionMock.mockImplementation(() => () => {});
     subscribeToRealtimeMock.mockImplementation(() => () => {});
+    installFeedSocket();
     uploadFilesMock.mockResolvedValue([]);
     archiveAgentSessionMock.mockResolvedValue(undefined);
     routeState.view = undefined;
@@ -3616,6 +3619,98 @@ describe("ChatView abort handling", () => {
     expect(appRequests()).toEqual([endpoint, endpoint]);
   });
 
+  it.each([true, false])("shows closed threads and background runs as quiet rows under day labels (reopen ok: %s)", async (reopens) => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Pear agent", durable: true });
+    const day = (offset: number, hour: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + offset);
+      date.setHours(hour, 0, 0, 0);
+      return date.getTime();
+    };
+    const tail: FeedWindow = {
+      items: [
+        { id: "m_1", role: "user", sender: "Avery", text: "Count the pears", timestamp: day(-1, 9) },
+        { id: "m_2", role: "assistant", text: "Four pears", timestamp: day(-1, 9) + 1000, toolCallCount: 0 },
+        { id: "m_3", role: "event", kind: "thread-closed", title: "Pear audit", threadId: "t1", text: "Two crates were bruised", timestamp: day(0, 8) },
+        { id: "m_4", role: "event", kind: "background", name: "Morning count", surface: "job", status: "done", run: "job:count/1", text: "Sent 12 pears", timestamp: day(0, 9) },
+        { id: "m_5", role: "event", kind: "background", name: "Night count", surface: "job", status: "unanswered", run: "job:count/2", text: "", timestamp: day(0, 10) },
+      ],
+      hasBefore: false, hasAfter: false, live: null,
+    };
+    const thread = { id: "t1", title: "Pear audit", closed: false, createdAt: day(-1, 9), lastActivityAt: day(0, 11) };
+    let reopened = false;
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/reopen")) {
+        if (!reopens) return Response.json({ error: "nope" }, { status: 500 });
+        reopened = true;
+        return Response.json(thread);
+      }
+      // Reopen only shows for threads the live list holds as closed.
+      if (String(url).endsWith("/threads")) return Response.json([{ ...thread, closed: !reopened }]);
+      return Response.json(String(url).includes("/feed?") ? tail : {});
+    });
+    await seedDurableMode(true);
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = await renderView();
+    await waitFor(() => expect(queryByText(container, "Pear audit")).not.toBeNull());
+    expect([...container.querySelectorAll(".feed-day")].map((row) => row.textContent)).toEqual(["Yesterday", "Today"]);
+    const [closed, done, failed] = [...container.querySelectorAll<HTMLElement>(".feed-event")];
+    expect(closed.querySelector(".feed-event-text")?.textContent).toBe("Thread Pear audit closed: Two crates were bruised");
+    expect(done.querySelector(".feed-event-text")?.textContent).toBe("Morning count: Sent 12 pears");
+    expect(done.querySelector("a")?.getAttribute("href")).toBe("/chat/agent-1?run=job%3Acount%2F1");
+    expect(failed.classList.contains("warn")).toBe(true);
+    expect(failed.querySelector(".feed-event-text")?.textContent).toBe("Night count failed");
+    expect(container.querySelectorAll(".message.user")).toHaveLength(1);
+    await waitFor(() => expect(queryByText(closed, "Reopen")).not.toBeNull());
+    const reopen = queryByText(closed, "Reopen") as HTMLButtonElement;
+    fireEvent.click(reopen);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/threads/t1/reopen"))).toBe(true));
+    if (reopens) {
+      await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/chat/agent-1?thread=t1", { scroll: false }));
+      await waitFor(() => expect(queryByRole(container, "tab", { name: /Pear audit/ })).not.toBeNull());
+    } else {
+      await waitFor(() => expect(reopen.disabled).toBe(false));
+      expect(navigateMock).not.toHaveBeenCalledWith(expect.stringContaining("thread=t1"), expect.anything());
+      expect(getByRole(container, "tab", { name: /Main/ }).getAttribute("aria-selected")).toBe("true");
+    }
+    expect(done.querySelector("time")?.getAttribute("title")).toContain(String(new Date(day(0, 9)).getFullYear()));
+  });
+
+  it("keeps day labels right for pending sends, live answers and a tab left open past midnight", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const yesterday = Date.now() - 86_400_000;
+    const old = { ...feedMessage(1), timestamp: yesterday };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(feedWindow([old]))));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByText(container, "Orchard request 1")).not.toBeNull());
+    const labels = () => [...container.querySelectorAll(".feed-day")].map((row) => row.textContent);
+    expect(labels()).toEqual(["Yesterday"]);
+
+    const composer = getByRole(container, "textbox");
+    fireEvent.input(composer, { target: { value: "Weigh these pears" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    expect(labels()).toEqual(["Yesterday", "Today"]);
+
+    const sent = { ...feedMessage(2), text: "Weigh these pears", timestamp: Date.now() };
+    socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, items: [old, sent], live: null });
+    socket().frame({
+      type: "feed_delta", agentId: "agent-1", seq: 2, hasBefore: false, upsert: [],
+      live: { runId: "pears", text: "Weighing", reasoning: [], toolCalls: [] },
+    });
+    expect(labels()).toEqual(["Yesterday", "Today"]);
+
+    const realNow = Date.now;
+    const tomorrow = realNow() + 86_400_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => tomorrow);
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(labels()).toEqual([formatFeedDay(yesterday, tomorrow), "Yesterday", "Today"]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("opens Durable Main on feed rows and excludes the legacy compaction summary", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Pear agent", durable: true });
     fetchFullHistoryMock.mockResolvedValue({
@@ -3637,9 +3732,344 @@ describe("ChatView abort handling", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/agents/agent-1/feed?limit=50", expect.anything());
     expect(fetchFullHistoryMock).not.toHaveBeenCalled();
     expect(queryByText(container, "Private notes")).toBeNull();
-    const seam = queryByText(container, "Context compacted")!;
-    expect(seam.getAttribute("aria-description")).toBe("Threshold · 2 older requests carried");
+    const seam = getByRole(container, "button", { name: /Memory refreshed/ });
+    const divider = seam.closest<HTMLElement>(".feed-refresh")!;
+    expect(container.querySelector(`#${seam.getAttribute("aria-describedby")}`)?.textContent).toContain("2 older requests indexed");
+    const isOpen = () => divider.classList.contains("open");
+    const pointer = (type: string, pointerType: string) => {
+      const event = new MouseEvent(type);
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      divider.dispatchEvent(event);
+    };
+    seam.focus();
+    expect(isOpen()).toBe(true);
+    fireEvent.keyDown(seam, { key: "Escape" });
+    expect(isOpen()).toBe(false);
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(true);
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(false);
+    seam.blur();
+    pointer("pointerenter", "mouse");
+    expect(isOpen()).toBe(true);
+    pointer("pointerleave", "mouse");
+    expect(isOpen()).toBe(false);
+    pointer("pointerenter", "touch");
+    expect(isOpen()).toBe(false);
+    // A tap focuses, then clicks: it opens once instead of opening and closing.
+    pointer("pointerleave", "mouse");
+    const tap = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(tap, "pointerType", { value: "touch" });
+    seam.dispatchEvent(tap);
+    seam.focus();
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(true);
+    seam.blur();
+    expect(isOpen()).toBe(false);
+    // A mouse click after hovering keeps the tooltip open instead of toggling it shut.
+    pointer("pointerenter", "mouse");
+    const press = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(press, "pointerType", { value: "mouse" });
+    seam.dispatchEvent(press);
+    fireEvent.click(seam);
+    expect(isOpen()).toBe(true);
+    expect(queryByText(container, "Context compacted")).toBeNull();
     expect(seam.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it.each(["reconnect", "404"] as const)("removes Reopen without leaving Main: %s", async (mode) => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const row: FeedItem = { id: "m_2", role: "event", kind: "thread-closed", timestamp: 2,
+      title: "Gate", text: "The gate is locked.", threadId: "gate", closeKey: "gate-close" };
+    const latest: FeedItem = { id: "m_3", role: "assistant", timestamp: 3, text: "Ready.", toolCallCount: 0 };
+    const closed = { id: "gate", title: "Gate", closed: true, preview: "", createdAt: 1, lastActivityAt: 2, generation: 1 };
+    let deleted = false;
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith("/threads/gate/reopen")) return Response.json({ error: "Thread not found" }, { status: 404 });
+      if (String(url).includes("/feed?")) return Response.json(feedWindow([row, latest]));
+      return Response.json(String(url).endsWith("/threads") ? deleted ? [] : [closed] : {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const socket = installFeedSocket();
+    await seedDurableMode(true);
+    const { container } = renderView();
+    await waitFor(() => expect(queryByRole(container, "button", { name: "Reopen" })).not.toBeNull());
+    const route = "/api/agents/agent-1/threads/gate/reopen";
+    if (mode === "404") {
+      getByRole(container, "button", { name: "Reopen" }).click();
+      await waitFor(() => expect(queryByText(container, "Thread not found")).not.toBeNull());
+      expect(fetchMock).toHaveBeenCalledWith(route, expect.objectContaining({ method: "POST" }));
+    } else {
+      const first = socket();
+      first.close();
+      deleted = true;
+      await vi.waitFor(() => expect(socket()).not.toBe(first), { timeout: 2_500 });
+      socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, items: [latest], hasBefore: true, live: null });
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Reopen" })).toBeNull());
+      expect(fetchMock.mock.calls.some(([url]) => url === route)).toBe(false);
+    }
+    expect(queryByRole(container, "button", { name: "Reopen" })).toBeNull();
+    expect(queryByText(container, "The gate is locked.", { exact: false })).not.toBeNull();
+    expect(routeState.thread).toBeUndefined();
+  });
+
+  it("opens a run bookmark with a read-only transcript and tool detail", async () => {
+    history.replaceState(null, "", "/chat/agent-1?run=job%3Aorchard%3A1");
+    const detail: FeedDetail = {
+      id: "m_2", timestamp: 2, text: "Three pears.", reasoning: [],
+      toolCalls: [
+        { id: "inventory", name: "inventory", status: "done", isError: false },
+        { id: "count", parentToolCallId: "inventory", name: "count_pears", status: "done", isError: false, result: { text: "Three tagged pears in bin 4" } },
+      ],
+    };
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/feed/messages/")) return Response.json(detail);
+      if (String(url).includes("/feed?")) return Response.json({
+        ...feedWindow([
+          { id: "m_1", role: "user", sender: "Orchard inventory", text: "Count pears.", timestamp: 1 },
+          { id: "m_2", role: "assistant", text: "Three pears.", timestamp: 2, toolCallCount: 2 },
+        ]),
+        run: { name: "Orchard inventory", surface: "job", startedAt: 1, status: "done" },
+      });
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    observeFeedRows();
+    const { container } = renderView();
+    await waitFor(() => expect(queryByText(container, "Three pears.")).not.toBeNull());
+    expect(queryByText(container, /Scheduled run.*read-only/)).not.toBeNull();
+    expect(getByRole(container, "link", { name: "Back to Main" }).getAttribute("href")).toBe("/chat/agent-1");
+    expect(queryByRole(container, "textbox")).toBeNull();
+    expect(queryByRole(container, "button", { name: "Send" })).toBeNull();
+    expect(queryByRole(container, "button", { name: "Start a thread from here" })).toBeNull();
+    expect(queryByRole(container, "button", { name: "Copy reply" })).not.toBeNull();
+    expect(subscribeToRealtimeMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(queryByRole(container, "button", { name: /Worked.*2 tool calls/ })).not.toBeNull());
+    expect(fetchMock).toHaveBeenCalledWith("/api/agents/agent-1/feed/messages/m_2?run=job%3Aorchard%3A1", expect.anything());
+    fireEvent.click(getByRole(container, "button", { name: /Worked.*2 tool calls/ }));
+    fireEvent.click(getByRole(container, "button", { name: "Called tools" }));
+    fireEvent.click(getByText(container, "1 nested tool call"));
+    fireEvent.click(getByRole(container, "button", { name: /count[ _]pears/i }));
+    expect(getByText(container, "Three tagged pears in bin 4")).not.toBeNull();
+  });
+
+  it.each([
+    ["bare Main route", ""],
+    ["explicit durable-main selector", "?session=durable-main"],
+  ])("keeps the Main draft and attachment through a run visit from the %s and releases the file when the chat route ends", async (_name, search) => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const run = { name: "Orchard inventory", surface: "job", startedAt: 1, status: "done" };
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith("/threads")) return Response.json([]);
+      if (String(url).includes("/feed?")) {
+        return Response.json(window.location.search.includes("run=") ? { ...feedWindow([]), run } : feedWindow([]));
+      }
+      return Response.json({});
+    }));
+    await seedDurableMode(true);
+    routeState.session = search ? "durable-main" : undefined;
+    history.replaceState(null, "", `/chat/agent-1${search}`);
+    const { container, dispose } = renderView();
+    try {
+      await tick();
+      const textbox = () => getByRole(container, "textbox") as HTMLTextAreaElement;
+      fireEvent.input(textbox(), { target: { value: "Remember the pears" } });
+      textbox().dispatchEvent(createFileDragEvent("drop", [new File(["x"], "pears.png", { type: "image/png" })]));
+      expect(queryByRole(container, "button", { name: "Remove pears.png" })).not.toBeNull();
+
+      routeState.session = undefined;
+      history.replaceState(null, "", "/chat/agent-1?run=job%3Aorchard%3A1");
+      setRouteVersion((value) => value + 1);
+      await waitFor(() => expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull());
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+
+      history.replaceState(null, "", "/chat/agent-1");
+      setRouteVersion((value) => value + 1);
+      await waitFor(() => expect(queryByRole(container, "textbox")).not.toBeNull());
+      expect(textbox().value).toBe("Remember the pears");
+      expect(queryByRole(container, "button", { name: "Remove pears.png" })).not.toBeNull();
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
+  });
+
+  it("releases an unsent Draft tab composer when the Draft is gone after a run visit", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const run = { name: "Orchard inventory", surface: "job", startedAt: 1, status: "done" };
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith("/threads")) return Response.json([]);
+      if (String(url).includes("/feed?")) {
+        return Response.json(window.location.search.includes("run=") ? { ...feedWindow([]), run } : feedWindow([]));
+      }
+      return Response.json({});
+    }));
+    await seedDurableMode(true);
+    routeState.session = undefined;
+    history.replaceState(null, "", "/chat/agent-1");
+    const { container, dispose } = renderView();
+    try {
+      await tick();
+      const button = (name: string) => getByRole(container, "button", { name });
+      const textbox = () => getByRole(container, "textbox") as HTMLTextAreaElement;
+      button("New thread").click();
+      fireEvent.input(textbox(), { target: { value: "Unsent draft" } });
+      textbox().dispatchEvent(createFileDragEvent("drop", [new File(["x"], "draft.png", { type: "image/png" })]));
+      expect(queryByRole(container, "button", { name: "Remove draft.png" })).not.toBeNull();
+      fireEvent.click(getByRole(container, "tab", { name: "Main" }));
+      expect(queryByRole(container, "tab", { name: "Draft", selected: false })).not.toBeNull();
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+
+      history.replaceState(null, "", "/chat/agent-1?run=job%3Aorchard%3A1");
+      setRouteVersion((value) => value + 1);
+      await waitFor(() => expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull());
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
+      history.replaceState(null, "", "/chat/agent-1");
+      setRouteVersion((value) => value + 1);
+      await waitFor(() => expect(queryByRole(container, "textbox")).not.toBeNull());
+      button("New thread").click();
+      expect(textbox().value).toBe("");
+      expect(queryByRole(container, "button", { name: "Remove draft.png" })).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("keeps a second Draft composer when the first Draft's thread creation finishes after a run visit", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const run = { name: "Orchard inventory", surface: "job", startedAt: 1, status: "done" };
+    const newThread = { id: "glaze", title: "Glaze", closed: false, generation: 1, createdAt: 1, order: 1, lastActivityAt: 1 };
+    let finishCreate!: (response: Response) => void;
+    const posts: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith("/threads")) {
+        if (init?.method !== "POST") return Response.json([]);
+        return new Promise<Response>((resolve) => { finishCreate = resolve; });
+      }
+      if (path.endsWith("/messages") && init?.method === "POST") {
+        posts.push(path);
+        return Response.json({ status: "accepted", submissionId: 1 }, { status: 202 });
+      }
+      if (path.includes("/feed?")) {
+        return Response.json(window.location.search.includes("run=") ? { ...feedWindow([]), run } : feedWindow([]));
+      }
+      return Response.json({});
+    }));
+    await seedDurableMode(true);
+    routeState.session = undefined;
+    history.replaceState(null, "", "/chat/agent-1");
+    const { container, dispose } = renderView();
+    try {
+      await tick();
+      const button = (name: string) => getByRole(container, "button", { name });
+      const tab = (name: string) => getByRole(container, "tab", { name });
+      const textbox = () => getByRole(container, "textbox") as HTMLTextAreaElement;
+      const visit = async (search: string) => {
+        history.replaceState(null, "", "/chat/agent-1" + search);
+        setRouteVersion((value) => value + 1);
+        await tick();
+      };
+      button("New thread").click();
+      fireEvent.input(textbox(), { target: { value: "First message" } });
+      button("Send message").click();
+      await waitFor(() => expect(finishCreate).toBeTypeOf("function"));
+      fireEvent.click(tab("Main"));
+      await visit("?run=job%3Aorchard%3A1");
+      await waitFor(() => expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull());
+      await visit("");
+      await waitFor(() => expect(queryByRole(container, "textbox")).not.toBeNull());
+      button("New thread").click();
+      fireEvent.input(textbox(), { target: { value: "Second draft" } });
+      textbox().dispatchEvent(createFileDragEvent("drop", [new File(["x"], "second.png", { type: "image/png" })]));
+      expect(queryByRole(container, "button", { name: "Remove second.png" })).not.toBeNull();
+
+      finishCreate(Response.json(newThread, { status: 201 }));
+      await waitFor(() => expect(posts).toHaveLength(1));
+      await tick();
+      fireEvent.click(tab("Main"));
+      fireEvent.click(tab("Draft"));
+      expect(textbox().value).toBe("Second draft");
+      expect(queryByRole(container, "button", { name: "Remove second.png" })).not.toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("does not carry a non-Durable draft and attachment into another agent after a run visit", async () => {
+    fetchAgentMock.mockImplementation(async (id: string) => ({ id, name: id, durable: id === "agent-b" }));
+    const run = { name: "Orchard inventory", surface: "job", startedAt: 1, status: "done" };
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/feed?")) {
+        return Response.json(window.location.search.includes("run=") ? { ...feedWindow([]), run } : feedWindow([]));
+      }
+      return Response.json({});
+    }));
+    const { container } = renderView();
+    const go = async (agentId: string, search = "") => {
+      routeState.agentId = agentId;
+      history.replaceState(null, "", `/chat/${agentId}${search}`);
+      setRouteAgentVersion((value) => value + 1);
+      setRouteVersion((value) => value + 1);
+      await tick();
+    };
+    const textbox = () => getByRole(container, "textbox") as HTMLTextAreaElement;
+    await waitFor(() => expect(queryByRole(container, "textbox")).not.toBeNull());
+    fireEvent.input(textbox(), { target: { value: "Only for A" } });
+    await tick();
+    pasteFiles(textbox(), [new File(["x"], "a.png", { type: "image/png" })]);
+    await waitFor(() => expect(queryByRole(container, "button", { name: "Remove a.png" })).not.toBeNull());
+
+    await go("agent-b", "?run=job%3Aorchard%3A1");
+    await waitFor(() => expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull());
+    await go("agent-c");
+    await waitFor(() => expect(queryByRole(container, "textbox")).not.toBeNull());
+    expect(textbox().value).toBe("");
+    expect(queryByRole(container, "button", { name: "Remove a.png" })).toBeNull();
+  });
+
+  it("rejects a run page without run metadata from an older linked gateway", async () => {
+    history.replaceState(null, "", "/chat/agent-1?run=job%3Aorchard%3A1");
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes("/feed?")) return Response.json(feedWindow([
+        { id: "m_1", role: "assistant", text: "Main answer.", timestamp: 1, toolCallCount: 1 },
+      ]));
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    observeFeedRows();
+    const { container } = renderView();
+    await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+    expect(queryByText(container, "Main answer.")).toBeNull();
+    expect(queryByText(container, "Run, read-only")).not.toBeNull();
+    expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/feed/messages/"))).toBe(false);
+  });
+
+  it.each(["missing", "timeout"])("keeps Back to Main available when the run read fails: %s", async (failure) => {
+    history.replaceState(null, "", "/chat/agent-1?run=unknown");
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    try {
+      vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        if (failure === "missing") return new Response(null, { status: 404 });
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      }));
+      const { container } = renderView();
+      expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull();
+      if (failure === "timeout") {
+        await waitFor(() => expect(timeout).toHaveBeenCalledWith(15_000));
+        deadline.abort(new DOMException("Timeout", "TimeoutError"));
+      }
+      await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+      expect(queryByRole(container, "textbox")).toBeNull();
+      expect(queryByRole(container, "link", { name: "Back to Main" })).not.toBeNull();
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it.each([
@@ -3897,18 +4327,21 @@ describe("ChatView abort handling", () => {
     frame(1, [user], { ...live, reasoning: ["Check the weight first."] });
     const trace = getByRole(container, "button", { name: "Working" });
 
-    frame(2, [user, answer], { ...live, toolCalls: [first] });
+    // Event rows can land mid-turn, before and after the stored answer; neither may split it.
+    const before: FeedItem = { id: "m_e1", role: "event", kind: "thread-closed", title: "Crate check", text: "", timestamp: 2 };
+    const after: FeedItem = { id: "m_e2", role: "event", kind: "thread-closed", title: "Label check", text: "", timestamp: 3 };
+    frame(2, [user, before, answer], { ...live, toolCalls: [first] });
     await waitFor(() => expect(readAnswer).toHaveBeenCalled());
     expect(getByRole(container, "button", { name: "Working · 1 tool call" })).toBe(trace);
     trace.click();
-    frame(3, [user, answer], live);
+    frame(3, [user, before, answer], live);
     expect(queryByRole(container, "button", { name: "Calling tools" })).toBeNull();
     expect(getByRole(container, "button", { name: "Working · 1 tool call" })).toBe(trace);
     trace.click();
     getByRole(container, "button", { name: "Calling tools" }).click();
     expect(queryByRole(container, "button", { name: /weigh[ _]pears/i })).not.toBeNull();
 
-    frame(4, [user, { ...answer, toolCallCount: 2 }], { ...live, toolCalls: [second] });
+    frame(4, [user, before, { ...answer, toolCallCount: 2 }, after], { ...live, toolCalls: [second] });
     const expectRunningTrace = () => {
       expect(queryAllByRole(container, "button", { name: /^Working|^Worked/ })).toEqual([trace]);
       expect(getByRole(container, "button", { name: "Working · 2 tool calls" })).toBe(trace);
@@ -3925,10 +4358,12 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(queryByText(container, "Six kilograms")).not.toBeNull());
     expectRunningTrace();
 
-    frame(5, [user, { ...answer, text: "The pears are ready.", toolCallCount: 2 }], null);
+    frame(5, [user, before, { ...answer, text: "The pears are ready.", toolCallCount: 2 }, after], null);
     const settled = getByRole(container, "button", { name: "Worked · 2 tool calls" });
     expect(settled).toBe(trace);
     expect(settled.compareDocumentPosition(getByText(container, "The pears are ready.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(queryAllByText(container, "The pears are ready.")).toHaveLength(1);
+    expect(getByText(container, "Label check").compareDocumentPosition(getByText(container, "The pears are ready."))).toBe(Node.DOCUMENT_POSITION_PRECEDING);
   });
 
   it("uses the persisted tool list for the settled trace after showing nested live activity", async () => {
@@ -4008,6 +4443,95 @@ describe("ChatView abort handling", () => {
     expect(queryByText(container, "The pears weighed six kilograms.")).not.toBeNull();
   });
 
+  it("stops a step the agent left in progress once the turn ends", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const plan = { steps: [
+      { id: "pick", text: "Pick the pears", status: "completed" as const },
+      { id: "pack", text: "Pack the pears", status: "in_progress" as const },
+    ] };
+    const answer: Extract<FeedItem, { role: "assistant" }> = { id: "m_2", role: "assistant", timestamp: 2, text: "", toolCallCount: 1, plan };
+    const user = feedMessage(1);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feedWindow([user, answer]), live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan },
+    })));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
+    socket().frame({
+      type: "feed_delta", agentId: "agent-1", seq: 2, hasBefore: false, live: null,
+      upsert: [{ ...answer, text: "Packed." }],
+    });
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).toBeNull());
+    const stopped = getByRole(container, "img", { name: "Not finished" });
+    expect(stopped.getAttribute("data-status")).toBe("stopped");
+    expect(stopped.parentElement?.textContent).toBe("Pack the pears");
+    expect(queryByText(container, "1 of 2 done")).not.toBeNull();
+  });
+
+  it("keeps only the live plan in progress when the feed is lost mid-run", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const earlier = { steps: [{ id: "pick", text: "Pick the pears", status: "in_progress" as const }] };
+    const plan = { steps: [{ id: "pack", text: "Pack the pears", status: "in_progress" as const }] };
+    const settled: Extract<FeedItem, { role: "assistant" }> = { id: "m_2", role: "assistant", timestamp: 2, text: "Picked.", toolCallCount: 1, plan: earlier };
+    // The running answer has no stored plan yet: it only lives in live.plan.
+    const answer: Extract<FeedItem, { role: "assistant" }> = { id: "m_4", role: "assistant", timestamp: 4, text: "", toolCallCount: 1 };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feedWindow([feedMessage(1), settled, feedMessage(3), answer]),
+      live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan },
+    })));
+    const { container } = await renderDurableView();
+    const stateOf = (text: string) => queryByText(container, text)?.parentElement?.parentElement
+      ?.querySelector(".feed-plan-box")?.getAttribute("aria-label");
+    await waitFor(() => expect(stateOf("Pack the pears")).toBe("In progress"));
+    expect(stateOf("Pick the pears")).toBe("Not finished");
+    socket().frame({ type: "feed_end", agentId: "agent-1", reason: "unavailable" });
+    await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+    expect(stateOf("Pack the pears")).toBe("In progress");
+    expect(stateOf("Pick the pears")).toBe("Not finished");
+  });
+
+  it("keeps a plan shown before any stored answer when the feed is lost", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const plan = { steps: [{ id: "pack", text: "Pack the pears", status: "in_progress" as const }] };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feedWindow([feedMessage(1)]),
+      live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan },
+    })));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
+    socket().frame({ type: "feed_end", agentId: "agent-1", reason: "unavailable" });
+    await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+    expect(queryByText(container, "Pack the pears")).not.toBeNull();
+    expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull();
+  });
+
+  it("settles a plan from the stored answer after a failed page read", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const plan = { steps: [{ id: "pack", text: "Pack the pears", status: "in_progress" as const }] };
+    const answer: Extract<FeedItem, { role: "assistant" }> = { id: "m_2", role: "assistant", timestamp: 2, text: "", toolCallCount: 1, plan };
+    let failPages = false;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (failPages) return new Response("nope", { status: 500 });
+      return Response.json({ ...feedWindow([feedMessage(1), answer]), hasBefore: true,
+        live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [], plan } });
+    }));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).not.toBeNull());
+    failPages = true;
+    const messages = container.querySelector<HTMLDivElement>(".messages")!;
+    messages.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, bubbles: true }));
+    await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+    socket().frame({
+      type: "feed_delta", agentId: "agent-1", seq: 2, hasBefore: true, live: null,
+      upsert: [{ ...answer, text: "Packed." }],
+    });
+    await waitFor(() => expect(queryByRole(container, "img", { name: "In progress" })).toBeNull());
+    expect(queryByRole(container, "img", { name: "Not finished" })).not.toBeNull();
+  });
+
   it("restores the saved Durable app tab when its visible reply detail arrives", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
     installFeedSocket();
@@ -4070,12 +4594,83 @@ describe("ChatView abort handling", () => {
       });
       await waitFor(() => expect(messages.scrollTop).toBe(220));
       expect(queryByText(container, "Orchard request 1")).not.toBeNull();
-      const row = queryByText(container, "Context compacted")!;
-      expect(row.getAttribute("title")).toBe("Overflow · 1 older request carried");
+      const row = container.querySelector<HTMLElement>(".feed-refresh")!;
+      expect(row.textContent).toContain("1 older request indexed");
       expect(row.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     } finally {
       measure.mockRestore();
     }
+  });
+
+  it("keeps a pinned feed at the bottom when embedded views grow after the first scroll", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    installFeedSocket();
+    const observed = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly targets = new Set<Element>();
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.targets.add(target);
+        observed.set(target, () => this.callback([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver));
+      }
+      disconnect() {
+        for (const target of this.targets) observed.delete(target);
+        this.targets.clear();
+      }
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(feedWindow([feedMessage(1), feedMessage(2), feedMessage(3)]))));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByText(container, "Orchard request 3")).not.toBeNull());
+    await new Promise(requestAnimationFrame);
+    const messages = container.querySelector<HTMLDivElement>(".messages")!;
+    const row = getByText(messages, "Orchard request 3").closest("[data-feed-message]")!;
+    const grow = () => observed.get(row)?.();
+    let contentHeight = 300;
+    Object.defineProperties(messages, {
+      clientHeight: { value: 100 },
+      scrollHeight: { get: () => contentHeight },
+    });
+    messages.scrollTop = 200;
+    fireEvent.scroll(messages);
+
+    contentHeight = 700;
+    grow();
+    expect(messages.scrollTop).toBe(700);
+    fireEvent.scroll(messages);
+
+    fireEvent.wheel(messages, { deltaY: -400 });
+    messages.scrollTop = 200;
+    fireEvent.scroll(messages);
+    contentHeight = 900;
+    grow();
+    expect(messages.scrollTop).toBe(200);
+  });
+
+  it("stays pinned when a layout clamp scroll lands before the queued bottom scroll", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(feedWindow([feedMessage(1), feedMessage(2), feedMessage(3)]))));
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByText(container, "Orchard request 3")).not.toBeNull());
+    await new Promise(requestAnimationFrame);
+    const messages = container.querySelector<HTMLDivElement>(".messages")!;
+    Object.defineProperties(messages, {
+      clientHeight: { value: 100 },
+      scrollHeight: { get: () => messages.querySelectorAll("[data-feed-message]").length * 100 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    messages.scrollTop = 200;
+    fireEvent.scroll(messages);
+
+    socket().frame({
+      type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, live: null,
+      items: [feedMessage(1), feedMessage(2), feedMessage(3), feedMessage(4)],
+    });
+    await waitFor(() => expect(queryByText(container, "Orchard request 4")).not.toBeNull());
+    messages.scrollTop = 0;
+    fireEvent.scroll(messages);
+    await new Promise(requestAnimationFrame);
+    expect(messages.scrollTop).toBe(400);
   });
 
   it.each(["observed", "early", "typed", "failed"] as const)("sends a %s Durable Main stop to the stop route", async (kind) => {

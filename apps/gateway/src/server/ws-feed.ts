@@ -9,7 +9,7 @@ type FeedEndReason = "forbidden" | "unavailable";
 export type FeedWatch = {
   mayRead: () => boolean | Promise<boolean>;
   watch: (
-    signal: AbortSignal, publish: (window: FeedWindow, snapshot: boolean) => void, forbid: () => void,
+    signal: AbortSignal, publish: (window: FeedWindow, snapshot: boolean, revokedCloseKey?: string) => void, forbid: () => void,
   ) => Promise<FeedEndReason>;
 };
 
@@ -17,7 +17,7 @@ export class WsFeed {
   private readonly controller = new AbortController();
   private source?: FeedWatch;
   private previous?: FeedWindow;
-  private pending?: { window: FeedWindow; snapshot: boolean };
+  private pending?: { window: FeedWindow; snapshot: boolean; revokedCloseKeys: string[] };
   private busy = false;
   private sending = false;
   private seq = 0;
@@ -42,8 +42,10 @@ export class WsFeed {
         return;
       }
       if (!await this.recheck()) return;
-      const reason = await this.source.watch(this.controller.signal, (window, snapshot) => {
-        this.pending = { window, snapshot: snapshot || this.sending || this.pending?.snapshot === true };
+      const reason = await this.source.watch(this.controller.signal, (window, snapshot, revokedCloseKey) => {
+        const revokedCloseKeys = this.pending?.revokedCloseKeys ?? [];
+        if (revokedCloseKey) revokedCloseKeys.push(revokedCloseKey);
+        this.pending = { window, snapshot: snapshot || this.sending || this.pending?.snapshot === true, revokedCloseKeys };
         this.flush();
       }, () => this.end("forbidden"));
       if (reason === "forbidden" || await this.recheck()) this.end(reason);
@@ -96,10 +98,10 @@ export class WsFeed {
       this.stop();
       return;
     }
-    const { window, snapshot } = this.pending;
+    const { window, snapshot, revokedCloseKeys } = this.pending;
     this.pending = undefined;
     const delta = !snapshot && this.previous && feedDelta(this.previous.items, window.items);
-    if (delta && !delta.upsert.length && delta.dropBefore === undefined &&
+    if (delta && !revokedCloseKeys.length && !delta.upsert.length && delta.dropBefore === undefined &&
         this.previous?.hasBefore === window.hasBefore && JSON.stringify(this.previous.live) === JSON.stringify(window.live) &&
         JSON.stringify(this.previous.roomRuns) === JSON.stringify(window.roomRuns)) {
       this.busy = false;
@@ -107,7 +109,8 @@ export class WsFeed {
       return;
     }
 
-    const base = { ...this.scope, seq: ++this.seq, hasBefore: window.hasBefore, live: window.live, roomRuns: window.roomRuns };
+    const base = { ...this.scope, seq: ++this.seq, hasBefore: window.hasBefore, live: window.live, roomRuns: window.roomRuns,
+      ...(revokedCloseKeys.length && { revokedCloseKeys }) };
     const frame: FeedDataFrame = delta ? { ...base, type: "feed_delta", ...delta }
       : { ...base, type: "feed_snapshot", items: window.items };
     this.previous = window;

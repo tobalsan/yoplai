@@ -1,7 +1,9 @@
 import { once } from "node:events";
+import fs from "node:fs/promises";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, it } from "vitest";
+import path from "node:path";
+import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 const focus = "/api/me/agent-focus";
@@ -332,4 +334,102 @@ it("requires an authenticated caller in multi-user mode and a visible Durable ag
   } finally {
     await gateway.close();
   }
+}, 15_000);
+
+const scout = { id: "scout", model: { provider: "faux", model: "fixture" } };
+
+it("loads focus files saved before timestamps and ignores them for last focus", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    await fs.writeFile(path.join(gateway.home, "agent-focus.json"), JSON.stringify({ pilot: { thread: "old" } }));
+    expect(await (await gateway.request("local", focus + "?agentId=pilot")).json()).toEqual({ thread: null });
+    expect(await (await gateway.request("local", focus)).json()).toEqual({ agentId: null, thread: null });
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
+
+it("returns the newest focused agent with its open thread, skipping unavailable agents", async () => {
+  const gateway = await startDurableTestGateway({ additionalAgents: [scout] });
+  try {
+    const created = await gateway.request("local", threads, json("POST", { title: "Orchard" }));
+    const { id, generation } = await created.json();
+    const save = (agentId: string, thread: string | null) => gateway.request("local", focus, json("PUT", { agentId, thread }));
+    const last = async () => (await gateway.request("local", focus)).json();
+    expect(await last()).toEqual({ agentId: null, thread: null });
+
+    expect((await save("scout", null)).status).toBe(200);
+    expect((await save("pilot", id)).status).toBe(200);
+    expect(await last()).toEqual({ agentId: "pilot", thread: id });
+    expect((await gateway.request("local", threads + "/" + id + "/close", json("POST", { generation }))).status).toBe(200);
+    expect(await last()).toEqual({ agentId: "pilot", thread: null });
+
+    const file = path.join(gateway.home, "agent-focus.json");
+    const saved = JSON.parse(await fs.readFile(file, "utf8"));
+    await fs.writeFile(file, JSON.stringify({ ...saved, ghost: { thread: null, at: Date.now() + 10_000 } }));
+    expect(await last()).toEqual({ agentId: "pilot", thread: null });
+
+    await fs.writeFile(file, JSON.stringify({ ...saved, pilot: { thread: null, at: 1 } }));
+    expect(await last()).toEqual({ agentId: "scout", thread: null });
+
+    await gateway.setDurableMode("local", false);
+    expect(await last()).toEqual({ agentId: null, thread: null });
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
+
+it("orders focus saves made in the same millisecond by write", async () => {
+  const gateway = await startDurableTestGateway({ additionalAgents: [scout] });
+  const now = vi.spyOn(Date, "now");
+  try {
+    const save = async (agentId: string) => expect((await gateway.request("local", focus, json("PUT", { agentId, thread: null }))).status).toBe(200);
+    const last = async () => (await (await gateway.request("local", focus)).json()).agentId;
+    now.mockReturnValue(Date.UTC(2026, 10, 30, 12));
+    await save("scout");
+    await save("pilot");
+    expect(await last()).toBe("pilot");
+    await save("scout");
+    expect(await last()).toBe("scout");
+  } finally {
+    now.mockRestore();
+    await gateway.close();
+  }
+});
+
+it("keeps last focus separate per user and skips agents the user cannot see", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const last = (user: "local" | "alice" | "bob" | "carol") => gateway.request(user, focus);
+    expect((await last("local")).status).toBe(401);
+    expect((await gateway.request("alice", focus, json("PUT", { agentId: "pilot", thread: null }))).status).toBe(200);
+    expect(await (await last("alice")).json()).toEqual({ agentId: "pilot", thread: null });
+    expect(await (await last("bob")).json()).toEqual({ agentId: null, thread: null });
+    expect(await (await last("carol")).json()).toEqual({ agentId: null, thread: null });
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
+
+it("remembers a linked agent as the last focus and reads its open thread from the peer", async () => {
+  let peerFocus: { thread: string; replies: { main: number; threads: Record<string, number> } } =
+    { thread: "orchard", replies: { main: 0, threads: { orchard: 0 } } };
+  await withFocusPeer(async (request, response) => {
+    if (request.method === "PUT") {
+      response.writeHead(200).end();
+    } else if (request.url === focus + "?agentId=pilot&local=1") {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(peerFocus));
+    } else {
+      response.writeHead(404).end();
+    }
+  }, async (gateway) => {
+    const last = async () => (await gateway.request("local", focus)).json();
+    expect(await last()).toEqual({ agentId: null, thread: null });
+    expect((await gateway.request("local", focus, json("PUT", { agentId: linkedAgent, thread: "orchard" }))).status).toBe(200);
+    expect(await last()).toEqual({ agentId: linkedAgent, thread: "orchard" });
+    peerFocus = { thread: "orchard", replies: { main: 0, threads: {} } };
+    expect(await last()).toEqual({ agentId: linkedAgent, thread: null });
+    const untrusted = await gateway.request("local", focus, { headers: { Origin: "https://untrusted.test" } });
+    expect(await untrusted.json()).toEqual({ agentId: null, thread: null });
+  });
 }, 15_000);

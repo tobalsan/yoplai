@@ -3,14 +3,15 @@ import { CompactionEntry, LiveDoc, type CompactionHooks, type Cursor, type Entry
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import type { AgentConfig } from "@yoplai/shared";
 import { messageText, messageToolCalls, oneLine } from "../history/condense.js";
-import { compactionIndexLines, projectRecords } from "./feed-projection.js";
+import { projectRecords } from "./feed-projection.js";
 import { ChildDigestEntry, InputEntry, ReviewDoc } from "./state.js";
 
 const KEEP_RECENT_TOKENS = 20_000;
 const SUMMARY_CHARS = 16_000;
 const MEMORY_HEADING = "\n\nMemory\n";
 export const COMPACTION_MEMORY_CHARS = SUMMARY_CHARS / 4 - MEMORY_HEADING.length;
-const FRAME = "Older messages are stored outside this context. Answer the latest request. Return to an older topic only if the user does. Bracketed ids identify older requests. Open any bracketed request with session_history read, around: <id>.";
+const FRAME = "Older messages are stored outside this context. Answer the latest request. Return to an older topic only if the user does. Bracketed ids identify older requests. Open any bracketed request with session_history read, around: <id>. Lines marked (context) have no id.";
+const CONTEXT_MARK = "(context) ";
 const OMITTED_TOOLS = "Earlier tool calls in this run are not listed.";
 
 export function compactionInputCeiling(contextWindow: number, maxOutputTokens: number): number {
@@ -38,7 +39,7 @@ export function createMainCompactionSettings(models: Models) {
 
 export async function summarizeCompaction(
   { entries, firstKept }: Pick<Parameters<CompactionHooks["beforeCompact"]>[0], "entries" | "firstKept">,
-  api: Pick<HookApi, "conversationId" | "entries" | "snapshot">,
+  api: Pick<HookApi, "conversationId" | "entries" | "entry" | "snapshot">,
   context: Context,
   hiddenTools: () => Promise<ReadonlySet<string>>,
   readMemory?: () => Promise<string | undefined>,
@@ -109,22 +110,34 @@ export async function summarizeCompaction(
     do {
       const page = await api.entries(query, 100, cursor, context);
       for (const entry of page.items) {
-        const digest = ChildDigestEntry.is(entry);
-        if (!digest && !InputEntry.is(entry)) continue;
+        if (ChildDigestEntry.is(entry)) {
+          const { timestamp, name, surface, text } = entry.data;
+          const date = new Date(timestamp).toISOString().slice(0, 10);
+          const sender = oneLine(name).replaceAll(" · ", " / ");
+          lines.push({ text: `${CONTEXT_MARK}${date} · ${sender} · ${surface} · ${oneLine(text).slice(0, 100)}`, digest: true });
+          continue;
+        }
+        if (!InputEntry.is(entry)) continue;
         const [record] = projectRecords([entry], {}, new Set(), "en");
         if (record?.kind !== "user") continue;
         const date = new Date(record.message.timestamp).toISOString().slice(0, 10);
         const sender = oneLine(record.sender).replaceAll(" · ", " / ");
-        const excerpt = oneLine(messageText(record.message)).slice(0, digest ? 100 : 200);
-        lines.push({ text: `[${record.id}] ${date} · ${sender} · ${record.surface} · ${excerpt}`, digest });
+        const excerpt = oneLine(messageText(record.message)).slice(0, 200);
+        lines.push({ text: `[${record.id}] ${date} · ${sender} · ${record.surface} · ${excerpt}`, digest: false });
       }
       cursor = page.next;
     } while (cursor !== undefined);
     if (previousCut) {
       // The previous checkpoint already indexed the prefix before its retained tail.
-      for (const line of compactionIndexLines(previousCut)) {
-        const surface = line.split(" · ", 4)[2];
-        lines.push({ text: line, digest: surface === "job" || surface === "webhook" });
+      for (const line of carriedIndexLines(previousCut)) {
+        const id = /^\[m_(\d+)\] /.exec(line)?.[1];
+        let digest = line.startsWith(CONTEXT_MARK);
+        if (id !== undefined) {
+          // The stored entry kind, not the line text, says whether this id is a user request.
+          const entryId = Number(id) as EntryId;
+          digest = await api.entry(ChildDigestEntry, entryId, context) !== undefined;
+        }
+        lines.push({ text: digest ? CONTEXT_MARK + line.replace(/^(?:\[m_\d+\] |\(context\) )/, "") : line, digest });
       }
     }
     let remaining = SUMMARY_CHARS - heading.length;
@@ -144,4 +157,12 @@ export async function summarizeCompaction(
   } catch {
     return { summary: FRAME };
   }
+}
+
+function carriedIndexLines(cut: EntryRecord): string[] {
+  const summary = cut.model?.[0];
+  if (summary?.role !== "user") return [];
+  const text = typeof summary.content === "string" ? summary.content
+    : summary.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
+  return text.match(/^(?:\[m_\d+\]|\(context\)) .+$/gm) ?? [];
 }

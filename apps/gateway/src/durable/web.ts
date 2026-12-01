@@ -265,7 +265,7 @@ export class DurableWeb {
 
   async activity(agent: AgentConfig, owner: string) {
     const host = await this.existingHost(agent);
-    return host ? host.activity(owner) : { running: false, lastResponseAt: 0, excerpt: "" };
+    return host ? host.activity(owner) : { running: false, lastResponseAt: 0, replies: { main: 0, threads: {} }, excerpt: "" };
   }
 
   async conversationReplies(agent: AgentConfig, owner: string) {

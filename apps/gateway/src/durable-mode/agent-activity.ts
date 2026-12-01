@@ -52,6 +52,7 @@ async function readLinkedFocus(gateway: RemoteGateway, agentId: string) {
 const activitySchema = z.object({
   running: z.boolean(),
   lastResponseAt: timestamp,
+  replies: z.object({ main: timestamp, threads: z.record(z.string(), timestamp) }).optional(),
   excerpt: z.string(),
   workingThread: z.string().optional(),
   threadReply: z.object({ thread: z.string(), text: z.string(), at: timestamp }).optional(),
@@ -84,6 +85,34 @@ export function createAgentActivityRoutes(deps: {
   getVisibleAgentIds(c: Context): Promise<string[]>;
 }): Hono {
   const routes = new Hono();
+  async function lastFocus(c: Context, userId: string | undefined) {
+    const none = { agentId: null, thread: null };
+    if (!await durableModeEnabledFor(userId)) return none;
+    const saved = Object.entries(await agentFocusState(deps.dataDir, userId))
+      .flatMap(([id, tab]) => tab.at === undefined ? [] : [{ id, thread: tab.thread, at: tab.at }])
+      .sort((a, b) => b.at - a.at);
+    const web = (c.env as { durableWeb: DurableWeb }).durableWeb;
+    const trusted = isTrustedRequest(c.req.header("origin"), c.req.header("x-forwarded-for"));
+    let visible: string[] | undefined;
+    for (const { id, thread } of saved) {
+      const agent = getAgent(id);
+      if (agent) {
+        visible ??= await deps.getVisibleAgentIds(c);
+        if (!visible.includes(id) || !await durableModeFor(userId, agent)) continue;
+        const replies = await web.conversationReplies(agent, userId ?? "local");
+        if (replies) return { agentId: id, thread: openSavedThread(replies, thread) };
+        continue;
+      }
+      if (!trusted) continue;
+      const gateways = getLinkedGateways();
+      const remote = resolveRemoteAgent(id, gateways);
+      const gateway = gateways.find(({ name }) => name === remote.gateway);
+      if (!gateway) continue;
+      const linked = await readLinkedFocus(gateway, remote.agentId);
+      if (linked) return { agentId: id, thread: openSavedThread(linked.replies, linked.thread) };
+    }
+    return none;
+  }
   routes.get("/me/agent-activity", async (c) => {
     const userId = await deps.getUserId(c);
     if (deps.isMultiUser() && (!userId || userId === "local")) return c.json({ error: "Unauthorized" }, 401);
@@ -117,6 +146,7 @@ export function createAgentActivityRoutes(deps: {
     const saving = c.req.method === "PUT";
     const focus = saving ? agentFocusSchema.safeParse(await c.req.json().catch(() => null)).data : undefined;
     const agentId = saving ? focus?.agentId : c.req.query("agentId");
+    if (!agentId && !saving) return c.json(await lastFocus(c, userId));
     if (!agentId) return c.json({ error: saving ? "agentId and thread are required" : "agentId is required" }, 400);
 
     const agent = getAgent(agentId);
@@ -135,6 +165,7 @@ export function createAgentActivityRoutes(deps: {
       }
       try {
         await writeLinkedSetting(gateway, linkedFocusPath, { ...focus, agentId: remote.agentId }, AbortSignal.timeout(3_000));
+        await agentFocusState(deps.dataDir, userId, focus);
         return c.json({ ok: true });
       } catch {
         return c.json({ error: "Could not save linked agent focus" }, 502);

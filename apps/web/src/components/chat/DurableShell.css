@@ -15,6 +15,8 @@
   align-items: stretch;
   min-width: 0;
   overflow-x: auto;
+  /* Keeps a focused thread clear of the sticky Main label when focus scrolls it into view. */
+  scroll-padding-inline-start: 64px; /* Main label + divider is 59px */
 }
 
 .durable-thread-item {
@@ -96,6 +98,46 @@
   margin-right: 6px;
   display: grid;
   place-items: center;
+}
+/* Main is the conversation itself, not a tab: a place name with no box, underline or
+   icon, a hairline divider after it, and it stays put while threads scroll beneath it. */
+.durable-thread-item.durable-thread-main {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-bottom-color: transparent;
+  background: var(--bg-base);
+  color: var(--text-muted); /* 4.9:1 light, 5.7:1 dark; --text-tertiary misses AA in light */
+}
+.durable-thread-item.durable-thread-main:hover {
+  background: var(--bg-base);
+  color: var(--text-secondary);
+}
+.durable-thread-item.durable-thread-main.selected {
+  color: var(--text-primary);
+}
+.durable-thread-main .durable-thread-tab {
+  padding: 0 8px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.durable-thread-main.selected .durable-thread-tab {
+  cursor: default;
+}
+.durable-thread-main::after {
+  content: "";
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 8px 0 6px;
+  background: var(--border-default);
+}
+.durable-thread-main-dot {
+  position: absolute;
+  top: 10px;
+  right: 15px;
+  pointer-events: none;
 }
 .durable-thread-dot {
   width: 6px;
@@ -220,7 +262,6 @@
     background-color 120ms,
     color 120ms;
 }
-.durable-thread-trigger .durable-thread-count,
 .memory-group .durable-thread-count {
   font-variant-numeric: tabular-nums;
   color: var(--text-tertiary);
@@ -781,29 +822,6 @@
 
 .feed-branch-button:disabled {
   opacity: .5;
-}
-
-.feed-plan-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin-block-end: 6px;
-}
-
-.feed-plan-header strong {
-  color: var(--text-primary);
-}
-
-.feed-plan-note {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.feed-plan-box[data-status="attention"] {
-  color: var(--tone-warning, #b7791f);
-  border-radius: 50%;
-  font-size: 10px;
 }
 
 @media (hover: none) {

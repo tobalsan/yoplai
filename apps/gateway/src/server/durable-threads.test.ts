@@ -7,7 +7,7 @@ import { createSession, defineExtension, defineTool } from "@earendil-works/pi-d
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { DmChannelInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
-import { ThreadMap } from "../durable/state.js";
+import { ThreadMap, ThreadNoteEntry } from "../durable/state.js";
 import { durableStorePath } from "../durable/store-path.js";
 import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -530,6 +530,32 @@ function toolText(gateway: Gateway, id: string) {
   return block.text;
 }
 
+it("leaves no Main close row or Memory digest for threads closed before their first user turn", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script("Pears are ripe.", "Use the cold room.", "Noted.");
+    await send(gateway, "Check the pears.");
+    await vi.waitFor(async () => expect((await feed(gateway)).live).toBeNull());
+    const answer = (await feed(gateway)).items.find(({ role }) => role === "assistant")!;
+    const empty = await close(gateway, await create(gateway, { dashboardId: "pears/board" }));
+    const fork = await close(gateway, await create(gateway, { messageId: answer.id }));
+    const used = await create(gateway, { title: "Storage" });
+    await send(gateway, "Where do they go?", used.id);
+    await idle(gateway, used.id);
+    await close(gateway, used);
+    expect([empty.closed, fork.closed]).toEqual([true, true]);
+
+    const closes = (await feed(gateway)).items.filter((item) => item.role === "event" && item.kind === "thread-closed");
+    expect(closes).toMatchObject([{ threadId: used.id, title: "Storage", text: "Use the cold room." }]);
+    await send(gateway, "Anything else?");
+    expect(requestText(gateway)?.filter((text) => text.includes(" closed] "))).toEqual(['[thread "Storage" closed] Use the cold room.']);
+    const { topics } = await (await gateway.request("local", agent + "/memory")).json();
+    expect(topics.filter((topic: { kind: string }) => topic.kind === "digest").map((topic: { threadId?: string }) => topic.threadId)).toEqual([used.id]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
 it("deletes a closed thread from the owner’s list", async () => {
   const gateway = await startDurableTestGateway();
   try {
@@ -552,18 +578,40 @@ it("deletes a closed thread from the owner’s list", async () => {
 it("keeps deleted thread digests in Memory without an open-thread link", async () => {
   const gateway = await startDurableTestGateway();
   try {
-    const removed = await close(gateway, await create(gateway, { title: "Old glaze" }));
-    const kept = await close(gateway, await create(gateway, { title: "Fresh glaze" }));
+    const used = async (title: string) => {
+      const thread = await create(gateway, { title });
+      await send(gateway, "Pick a glaze.", thread.id);
+      await idle(gateway, thread.id);
+      return close(gateway, thread);
+    };
+    gateway.script("Use the matte glaze.", "Use the gloss glaze.");
+    const removed = await used("Old glaze");
+    const kept = await used("Fresh glaze");
     const path = threads + "/" + removed.id;
+    const before = (await feed(gateway)).items.find((item) => item.role === "event" && item.kind === "thread-closed" && item.threadId === removed.id);
+    expect(before).toMatchObject({ closeKey: expect.any(String) });
+    if (before?.role !== "event" || before.kind !== "thread-closed") throw new Error("Missing close row");
+    const observer = await gateway.socket();
+    observer.send({ type: "subscribeFeed", agentId: "pilot", limit: 1 });
+    await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
+      type: "feed_snapshot", items: [expect.objectContaining({ threadId: kept.id })],
+    })));
     expect((await gateway.request("local", path, { method: "DELETE" })).status).toBe(204);
+    await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
+      type: "feed_delta", upsert: [], revokedCloseKeys: [before.closeKey],
+    })));
 
     const response = await gateway.request("local", agent + "/memory");
     expect(response.status).toBe(200);
     const { topics } = await response.json();
     expect(topics).toContainEqual(expect.objectContaining({ kind: "digest", title: "Fresh glaze", threadId: kept.id }));
     const oldDigest = topics.find((topic: { title: string }) => topic.title === "Old glaze");
-    expect(oldDigest).toMatchObject({ kind: "digest", note: "no conclusion" });
+    expect(oldDigest).toMatchObject({ kind: "digest", note: "Use the matte glaze." });
     expect(oldDigest).not.toHaveProperty("threadId");
+    const { items } = await feed(gateway);
+    const oldEvent = items.find((item) => item.role === "event" && item.kind === "thread-closed" && item.title === "Old glaze");
+    expect(oldEvent).toMatchObject({ text: "Use the matte glaze." });
+    expect(oldEvent).not.toHaveProperty("threadId");
   } finally {
     await gateway.close();
   }
@@ -693,7 +741,16 @@ it("archives once per generation, restores the dashboard on reopen and rejects s
     expect(JSON.parse(toolText(gateway, "shipping"))).toMatchObject({ topics: [
       { id: "th_" + thread.id, kind: "digest", title: "Shipping", note: "Use the night train." },
     ] });
-    expect((await feed(gateway)).items.map(({ text }) => text)).toEqual(["Read the shipping decision.", "Topic read."]);
+    const { items } = await feed(gateway);
+    expect(items).toMatchObject([
+      { role: "event", kind: "thread-closed", threadId: thread.id, title: "Shipping", text: "Use the night train." },
+      { role: "user", text: "Read the shipping decision." },
+      { role: "assistant", text: "Topic read." },
+    ]);
+    expect(await (await gateway.request("local", agent + "/feed?limit=1&around=" + items[0]!.id)).json()).toMatchObject({
+      items: [items[0]], hasBefore: false, hasAfter: true,
+    });
+    expect(await (await gateway.request("local", agent + "/feed/search?q=night+train")).json()).toEqual({ hits: [] });
 
     const reopened = await reopen(gateway, thread.id);
     expect(reopened).toEqual({ ...closed, closed: false, generation: 2, order: expect.any(Number) });
@@ -707,6 +764,68 @@ it("archives once per generation, restores the dashboard on reopen and rejects s
       "Use the night train.\nBook two boxes.",
       expect.stringContaining("\nCompare with the ferry."),
     ]);
+
+    gateway.script("First check.", "Second check.", "Third check.", "Both notes read.");
+    for (const text of ["First Main check.", "Second Main check.", "Third Main check."]) await send(gateway, text);
+    const observer = await gateway.socket();
+    observer.send({ type: "subscribeFeed", agentId: "pilot" });
+    await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
+      type: "feed_snapshot", items: expect.arrayContaining([items[0]]),
+    })));
+    observer.events.length = 0;
+    await close(gateway, reopened);
+    const latest = (await feed(gateway)).items.filter((item) => item.role === "event");
+    expect(latest).toMatchObject([{ kind: "thread-closed", threadId: thread.id, text: "Use the ferry." }]);
+    expect(latest[0]?.id).not.toBe(items[0]?.id);
+    expect(latest[0]).toMatchObject({ closeKey: expect.any(String) });
+    expect(latest[0]).toMatchObject({ closeKey: "closeKey" in items[0]! ? items[0].closeKey : undefined });
+    await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({
+      type: "feed_delta", dropBefore: items[1]?.id, upsert: latest,
+    })));
+    const firstId = items[0]!.id;
+    expect((await gateway.request("local", agent + "/feed?limit=1&around=" + firstId)).status).toBe(404);
+
+    await send(gateway, "Read both shipping notes.");
+    expect(requestText(gateway)?.filter((text) => text.startsWith('[thread "Shipping" closed]'))).toEqual([
+      '[thread "Shipping" closed] Use the night train.',
+      '[thread "Shipping" closed] Use the ferry.',
+    ]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it.each(["group", "legacy", "legacy without request IDs"] as const)("dedupes %s closes only with a stored identity", async (kind) => {
+  const gateway = await startDurableTestGateway();
+  try {
+    await send(gateway, "Open Main.");
+    const group = kind === "group";
+    const note = (generation: number, title: string, text: string) => gateway.writePassiveEntry("local", {
+      kind: ThreadNoteEntry.kind,
+      ...(group && { data: { timestamp: Date.now(), title, note: text, group: true, surface: "slack", threadKey: "fixture" } }),
+      model: [{ role: "user", timestamp: Date.now(), content: `[${group ? "group DM " : ""}thread "${title}" closed] ${text}` }],
+    }, kind === "legacy without request IDs" ? undefined : group ? `group-link:fixture:${generation}:local` : `thread-note:fixture:${generation}`);
+    const events = async () => (await feed(gateway)).items.filter((row) => row.role === "event");
+    await note(1, "Gate", "First close.");
+    const [first] = await events();
+    expect(first).not.toHaveProperty("threadId");
+    const hasIdentity = kind !== "legacy without request IDs";
+    if (hasIdentity) expect(first).toMatchObject({ closeKey: expect.any(String) });
+    else expect(first).not.toHaveProperty("closeKey");
+    for (const text of ["First check.", "Second check.", "Third check."]) await send(gateway, text);
+    await note(2, kind === "legacy" ? "New title" : "Gate", "Second close.");
+    const latest = await events();
+    if (hasIdentity) {
+      expect(latest).toMatchObject([{
+        title: kind === "legacy" ? "New title" : "Gate", text: "Second close.",
+        closeKey: first && "closeKey" in first ? first.closeKey : undefined,
+      }]);
+      expect(latest[0]).not.toHaveProperty("threadId");
+    } else {
+      expect(latest).toMatchObject([{ title: "Gate", text: "First close." }, { title: "Gate", text: "Second close." }]);
+      expect(latest[1]).not.toHaveProperty("closeKey");
+    }
+    expect((await gateway.request("local", agent + "/feed?limit=1&around=" + first!.id)).status).toBe(hasIdentity ? 404 : 200);
   } finally {
     await gateway.close();
   }
@@ -1257,3 +1376,98 @@ it("stops publishing a running thread to an owner who loses agent access", async
     resetSessionAutoTitleDepsForTests();
   }
 }, 20_000);
+
+it("pages from a superseded close in both directions but still rejects it as an around target", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script("Opening answer.", "Use the night train.", "Second answer.", "Third answer.", "Fourth answer.", "Use the ferry.");
+    await send(gateway, "Open Main.");
+    const thread = await create(gateway, { title: "Shipping" });
+    await send(gateway, "Compare departure times.", thread.id);
+    await idle(gateway, thread.id);
+    const closed = await close(gateway, thread);
+    const [, , oldClose] = (await feed(gateway)).items;
+    expect(oldClose).toMatchObject({ role: "event", kind: "thread-closed" });
+    for (const text of ["Second.", "Third.", "Fourth."]) await send(gateway, text);
+    const reopened = await reopen(gateway, closed.id);
+    await send(gateway, "Compare ferries.", thread.id);
+    await idle(gateway, thread.id);
+    await close(gateway, reopened);
+    const page = async (query: string) => {
+      const response = await gateway.request("local", agent + "/feed?limit=2&" + query);
+      return { status: response.status, body: await response.json() as FeedWindow };
+    };
+    const all = (await feed(gateway)).items;
+    expect(all.map(({ id }) => id)).not.toContain(oldClose!.id);
+    const after = await page("after=" + oldClose!.id);
+    expect(after.status).toBe(200);
+    expect(after.body.items.map(({ text }) => text)).toEqual(["Second.", "Second answer."]);
+    expect(after.body.hasBefore).toBe(true);
+    const before = await page("before=" + oldClose!.id);
+    expect(before.status).toBe(200);
+    expect(before.body.items.map(({ text }) => text)).toEqual(["Open Main.", "Opening answer."]);
+    expect(before.body.items).not.toContainEqual(expect.objectContaining({ id: oldClose!.id }));
+    expect((await page("around=" + oldClose!.id)).status).toBe(404);
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
+
+it("does not publish Main's answer as the conclusion of a fork whose first turn failed", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script("Main's parent answer.", { errorMessage: "Provider is not configured: faux" });
+    await send(gateway, "Plan the garden.");
+    const answer = (await feed(gateway)).items.at(-1)!;
+    const fork = await create(gateway, { messageId: answer.id });
+    await send(gateway, "Continue in the fork.", fork.id);
+    await idle(gateway, fork.id);
+    await close(gateway, fork);
+    const events = (await feed(gateway)).items.filter((item) => item.role === "event");
+    expect(events).toMatchObject([{ kind: "thread-closed", text: "no conclusion" }]);
+    const memory = await gateway.request("local", agent + "/memory");
+    expect(memory.status).toBe(200);
+    expect((await memory.json()).topics).toContainEqual(expect.objectContaining({
+      kind: "digest", threadId: fork.id, note: "no conclusion",
+    }));
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
+
+it("hides legacy close notes of threads that never had an own user turn and keeps the rest", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script("Main reply.", { errorMessage: "Provider is not configured: faux" }, "Later Main reply.");
+    await send(gateway, "Open Main.");
+    const empty = await create(gateway, { title: "Unused", messageId: (await feed(gateway)).items.at(-1)!.id });
+    await close(gateway, empty);
+    const failed = await create(gateway, { title: "Failed" });
+    await send(gateway, "Try this.", failed.id);
+    await idle(gateway, failed.id);
+    const legacy = (thread: Thread, title: string, text: string) => gateway.writePassiveEntry("local", {
+      kind: ThreadNoteEntry.kind,
+      model: [{ role: "user", timestamp: Date.now(), content: `[thread "${title}" closed] ${text}` }],
+    }, `thread-note:${thread.id}:1`);
+    await legacy(empty, "Unused", "no conclusion");
+    await legacy(failed, "Failed", "no conclusion");
+    await gateway.writePassiveEntry("local", {
+      kind: ThreadNoteEntry.kind,
+      model: [{ role: "user", timestamp: Date.now(), content: '[thread "Orphan" closed] kept' }],
+    }, "thread-note:unknown-thread:1");
+    await send(gateway, "Continue Main.");
+    const main = await feed(gateway);
+    const answer = main.items.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant", text: "Later Main reply." });
+    const fork = await create(gateway, { messageId: answer.id });
+    const closes = ({ items }: FeedWindow) => items.filter((item) => item.role === "event" && item.kind === "thread-closed");
+    const expected = [
+      expect.objectContaining({ title: "Failed", text: "no conclusion", closeKey: expect.any(String) }),
+      expect.objectContaining({ title: "Orphan", text: "kept" }),
+    ];
+    expect(closes(main)).toEqual(expected);
+    expect(closes(await feed(gateway, fork.id))).toEqual(expected);
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
