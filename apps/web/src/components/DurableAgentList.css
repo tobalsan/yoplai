@@ -6,11 +6,11 @@
   --e3: oklch(from var(--live) calc(l + .04) c calc(h - 60));
   --t-close: 240ms;
   --t-fade: 280ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
 }
 
 .durable-agent-list {
   min-height: 0;
-  --ease-out: cubic-bezier(.2, .8, .2, 1);
 }
 
 .durable-agent-list .sessions-list {
@@ -617,7 +617,7 @@ html.durable-agent-grabbing * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .durable-agent-list {
+  :is(.durable-agent-list, .chat-toolbar) {
     --t-close: 0ms;
     --t-fade: 0ms;
   }
@@ -668,7 +668,7 @@ html.durable-agent-grabbing * {
 
 .durable-agent-row.closing .durable-agent-energy,
 .agent-energy.closing {
-  transition: transform var(--t-close) cubic-bezier(.5, 0, .2, 1), opacity var(--t-fade) var(--ease-out);
+  transition: transform var(--t-close) cubic-bezier(.5, 0, .2, 1), opacity var(--t-close) var(--ease-out);
   transform: scale(.5);
   opacity: 0;
 }
