@@ -51,7 +51,7 @@ it("shows the default source and the Pi entry type without exposing keys", async
   expect(output).toContain("openai (api_key) [usable] — default: Yoplai credential");
   expect(output).toContain("anthropic (api_key) [usable] — default: Pi CLI login");
   expect(output).not.toContain("fake-");
-});
+}, 10000); // Allow the CLI subprocess's 8-second timeout to fire first.
 
 it("calculates expiry using only entries the runtime can use for their provider", async () => {
   await configure({ externalLogins: ["pi"] });
