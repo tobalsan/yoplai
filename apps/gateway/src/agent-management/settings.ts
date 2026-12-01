@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ThinkLevelSchema, type AgentConfig } from "@yoplai/shared";
+import { isPiSdk, ThinkLevelSchema, type AgentConfig } from "@yoplai/shared";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -62,7 +62,7 @@ async function readInstructions(directory: string) {
 }
 
 async function workspaceSkills(agent: AgentConfig, actor: SkillActor, multiUser: boolean) {
-  if (agent.sdk && agent.sdk !== "pi") return [];
+  if (!isPiSdk(agent.sdk)) return [];
   const { store } = await getSkillContext();
   const hidden = new Set(multiUser && actor.role !== "superadmin" ? await store.systemAgentSkills() : []);
   return (await readWorkspaceSkills({

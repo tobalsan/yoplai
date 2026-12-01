@@ -1,4 +1,6 @@
 import {
+  getUserFacingErrorMessage,
+  runFailureMessage,
   sanitizeForStorage,
   type ContainerDeliveryContext,
   type FileAttachment,
@@ -20,6 +22,7 @@ import {
   setSessionHandle,
   setSessionStreaming,
   shiftPendingUserMessage,
+  type ActiveSessionSdk,
   type PendingMessage,
 } from "./sessions.js";
 import {
@@ -33,6 +36,7 @@ import type {
   SdkCapabilities,
 } from "../sdk/types.js";
 import { isRunSettledError } from "../sdk/run-settled.js";
+import { logError } from "../logging.js";
 import {
   backfillFromPiSession,
   appendRunFailureNotice,
@@ -58,6 +62,7 @@ type LifecycleContext = {
   deviceTurnToken?: string;
   turnId?: string;
   source?: string;
+  language?: "en" | "fr";
   slackDelivery?: ContainerDeliveryContext["slack"];
   background?: boolean;
   trace?: AgentStreamEvent["trace"];
@@ -66,8 +71,9 @@ type LifecycleContext = {
 
 type QueuePolicy = {
   queueMode?: "queue" | "interrupt";
-  capabilities: SdkCapabilities;
-  adapter: SdkAdapter;
+  capabilities?: SdkCapabilities;
+  adapter?: SdkAdapter;
+  deferRouting?: boolean;
   message: string;
   sender?: RunAgentParams["sender"];
   params?: RunAgentParams;
@@ -173,27 +179,24 @@ export class SessionRunLifecycle {
   }
 
   async abortActiveRun(
-    adapter: SdkAdapter,
-    capabilities: SdkCapabilities
+    adapter?: SdkAdapter,
+    capabilities?: SdkCapabilities,
   ): Promise<boolean> {
     const { agentId, sessionId } = this.context;
     const session = getSession(agentId, sessionId);
     const controller = session?.abortController;
     if (!session?.isStreaming || !controller) return false;
+    adapter = session.runSdk?.adapter ?? adapter;
+    capabilities = session.runSdk?.capabilities ?? capabilities;
     const settled = session.settled;
     const stillStreaming = () => {
       const current = getSession(agentId, sessionId);
       return current === session && current.settled === settled && current.isStreaming;
     };
 
-    if (capabilities.interrupt && adapter.abort) {
-      const handle = getSessionHandle(
-        this.context.agentId,
-        this.context.sessionId
-      );
-      if (handle) {
-        adapter.abort(handle);
-      }
+    if (capabilities?.interrupt && adapter?.abort) {
+      const handle = getSessionHandle(agentId, sessionId);
+      if (handle !== undefined) void this.requestAdapterAbort(adapter, handle);
     }
     controller.abort();
 
@@ -208,33 +211,35 @@ export class SessionRunLifecycle {
     if (!this.isStreaming()) return { handled: false };
 
     const active = getSession(this.context.agentId, this.context.sessionId);
+    const adapter = active?.runSdk?.adapter ?? policy.adapter;
+    const capabilities = active?.runSdk?.capabilities ?? policy.capabilities;
     const differentTurn = active?.deviceTurnToken !== this.context.deviceTurnToken || active?.turnId !== this.context.turnId;
     const differentRequester = active?.requesterId !== this.context.requesterId;
     if (policy.queueMode === "queue" || differentRequester) {
       let deliveredToCurrentRun = false;
       if (
-        policy.capabilities.queueWhileStreaming &&
-        policy.adapter.queueMessage &&
+        capabilities?.queueWhileStreaming &&
+        !policy.deferRouting &&
+        adapter?.queueMessage &&
         !differentRequester &&
         !differentTurn
       ) {
-        const session = getSession(this.context.agentId, this.context.sessionId);
-        const ownerId = session?.storageOwnerId;
+        const ownerId = active?.storageOwnerId;
+        const settled = active?.settled;
+        const stillActive = () => {
+          const current = getSession(this.context.agentId, this.context.sessionId);
+          return current === active && current?.isStreaming === true && current.settled === settled;
+        };
         const stillOwned = () => {
           policy.checkAccess?.();
           return getSession(this.context.agentId, this.context.sessionId)?.storageOwnerId === ownerId;
         };
-        enqueuePendingUserMessage(
-          this.context.agentId,
-          this.context.sessionId,
-          policy.message,
-          Date.now()
-        );
-        const existingHandle = await this.waitForSessionHandle();
-        if (!stillOwned()) return { handled: false };
-        if (existingHandle) {
+        const existingHandle = await this.waitForSessionHandle(stillActive);
+        if (!stillOwned() || !stillActive()) return { handled: false };
+        enqueuePendingUserMessage(this.context.agentId, this.context.sessionId, policy.message, Date.now());
+        if (existingHandle !== undefined) {
           try {
-            await policy.adapter.queueMessage(
+            await adapter.queueMessage(
               existingHandle,
               policy.message,
               this.buildDeliveryContext()
@@ -247,6 +252,7 @@ export class SessionRunLifecycle {
             if (!isRunSettledError(error)) throw error;
           }
           if (!stillOwned()) return { handled: false };
+          if (!deliveredToCurrentRun && !stillActive()) return { handled: false };
         }
       }
 
@@ -273,7 +279,7 @@ export class SessionRunLifecycle {
     return { handled: false };
   }
 
-  beginRun(): AbortController {
+  beginRun(runSdk?: ActiveSessionSdk): AbortController {
     const abortController = new AbortController();
     setSessionStreaming(
       this.context.agentId,
@@ -285,6 +291,7 @@ export class SessionRunLifecycle {
     );
     const session = getSession(this.context.agentId, this.context.sessionId);
     if (session) {
+      session.runSdk = runSdk;
       session.requesterId = this.context.requesterId;
       session.deviceTurnToken = this.context.deviceTurnToken;
       session.turnId = this.context.turnId;
@@ -306,6 +313,7 @@ export class SessionRunLifecycle {
     if (!this.ownsLiveState()) return;
     setSessionHandle(this.context.agentId, this.context.sessionId, handle);
     if (capabilities.queueWhileStreaming && adapter.queueMessage) {
+      const queueMessage = adapter.queueMessage.bind(adapter);
       const buffered = popPendingMessages(
         this.context.agentId,
         this.context.sessionId
@@ -316,7 +324,35 @@ export class SessionRunLifecycle {
           bufferPendingMessage(this.context.agentId, this.context.sessionId, pending.message, pending.sender, pending.params);
           continue;
         }
-        adapter.queueMessage(handle, pending.message, this.buildDeliveryContext());
+        void this.deliverBufferedMessage(queueMessage, handle, pending);
+      }
+    }
+  }
+
+  private async requestAdapterAbort(adapter: SdkAdapter, handle: unknown): Promise<void> {
+    try {
+      await adapter.abort?.(handle);
+    } catch (error) {
+      logError("[agent] runtime abort hook failed", error, { agentId: this.context.agentId, sessionId: this.context.sessionId });
+    }
+  }
+
+  private async deliverBufferedMessage(
+    queueMessage: NonNullable<SdkAdapter["queueMessage"]>,
+    handle: unknown,
+    pending: PendingMessage,
+  ): Promise<void> {
+    try {
+      await queueMessage(handle, pending.message, this.buildDeliveryContext());
+    } catch (error) {
+      const { agentId, sessionId, language } = this.context;
+      logError("[agent] buffered message delivery failed", error, { agentId, sessionId });
+      const userMessage = getUserFacingErrorMessage(error) ?? runFailureMessage("generic", language ?? "en");
+      try {
+        pending.params?.onEvent?.(sanitizeForStorage({ type: "error", kind: "generic", message: userMessage, userMessage }));
+        await pending.params?.onDeferredResult?.({ error });
+      } catch (notificationError) {
+        logError("[agent] buffered message failure notification failed", notificationError, { agentId, sessionId });
       }
     }
   }
@@ -571,14 +607,14 @@ export class SessionRunLifecycle {
     setSessionStreaming(this.context.agentId, this.context.sessionId, false);
   }
 
-  private async waitForSessionHandle(): Promise<unknown | undefined> {
+  private async waitForSessionHandle(stillActive: () => boolean): Promise<unknown | undefined> {
     const deadline = Date.now() + QUEUE_WAIT_MS;
-    while (Date.now() < deadline) {
+    while (stillActive() && Date.now() < deadline) {
       const handle = getSessionHandle(
         this.context.agentId,
         this.context.sessionId
       );
-      if (handle) return handle;
+      if (handle !== undefined) return handle;
       await new Promise((resolve) => setTimeout(resolve, QUEUE_POLL_MS));
     }
     return undefined;

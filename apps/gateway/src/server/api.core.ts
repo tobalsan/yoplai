@@ -19,7 +19,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { resolveDefaultProjectManager, resolveHomeDir } from "@yoplai/shared";
+import { isPiSdk, resolveDefaultProjectManager, resolveHomeDir } from "@yoplai/shared";
 import { eligibleMainAgents } from "@yoplai/shared/main-agent";
 import { readMcpServerSources } from "../capabilities/catalog.js";
 import { aggregateMcpCandidates, readMcpIconCache, readSharedMcpServerSources, readTopExtensions, sanitizeTopExtensions, writeTopExtensions } from "../extensions/top-extensions.js";
@@ -636,7 +636,7 @@ api.route("/", createSkillRoutes({
   getContext: getSkillContext,
   tokens: new ImportTokenStore(CONFIG_DIR),
   getActor: async (c) => resolveSkillActor((c.get("multiUserAuthContext") as import("@yoplai/extension-multi-user").RequestAuthContext | undefined)?.user.id),
-  getAgents: async (c) => (await getVisibleAgents(c)).filter((agent) => !agent.sdk || agent.sdk === "pi").map((agent) => ({ id: agent.id, name: agent.name, directory: path.join(resolveWorkspaceDir(agent.workspace), "skills") })),
+  getAgents: async (c) => (await getVisibleAgents(c)).filter((agent) => isPiSdk(agent.sdk)).map((agent) => ({ id: agent.id, name: agent.name, directory: path.join(resolveWorkspaceDir(agent.workspace), "skills") })),
   getOwnerName: skillOwnerName,
   getRecipients: listSkillRecipients,
   publicBaseUrl: () => {

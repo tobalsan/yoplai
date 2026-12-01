@@ -7,7 +7,7 @@ import type {
   FullHistoryMessage,
   ModelMeta,
 } from "@yoplai/shared";
-import { sanitizeForStorage } from "@yoplai/shared";
+import { isPiSdk, sanitizeForStorage } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent } from "../config/index.js";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 import { getFullSessionHistory, runAgent } from "./runner.js";
@@ -16,7 +16,6 @@ import { getSessionCreatedAt } from "../sessions/store.js";
 import { resolveSessionDataFile } from "../sessions/files.js";
 import { isStreaming } from "./sessions.js";
 import { activateCompaction } from "./compaction-activation.js";
-import { getDefaultSdkId } from "../sdk/registry.js";
 
 const RECENT_COMPACT_MESSAGES = 16;
 const COMPACT_SUMMARY_PREFIX = "[COMPACTED CONTEXT SUMMARY]";
@@ -311,7 +310,7 @@ async function runCompactAgentSession(params: {
   context?: AgentContext;
 }): Promise<CompactResult> {
   const agent = getAgent(params.agentId);
-  if (!agent || (agent.sdk ?? getDefaultSdkId()) !== "pi") {
+  if (!agent || !isPiSdk(agent.sdk)) {
     throw new Error("Web compaction is supported only for Pi sessions");
   }
   if (isStreaming(params.agentId, params.sessionId)) {

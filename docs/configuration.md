@@ -114,7 +114,7 @@ Common fields:
 | `id`                                  | Unique id; must match workspace folder                      |
 | `name`                                | Display name                                                |
 | `system_files`                        | Ordered prompt files; `AGENTS.md` is prepended when present |
-| `sdk`                                 | `pi` (default)                                            |
+| `sdk`                                 | `pi` (default) or the ID of an enabled [extension runtime](extensions.md#agent-runtimes) |
 | `role`                                | Optional one-line title shown below the agent name          |
 | `description`                         | Display fallback when Role is absent. Seeds instructions on creation from the web UI. |
 | `avatar`                              | Optional avatar                                             |
@@ -149,11 +149,21 @@ The top-level `mattermost`, `slack`, `telegram`, `discord`, and `irc` blocks are
 
 Pi turns that fail on a transient provider error (rate limit, 5xx, queue/backpressure hint, connection reset) are retried in place, on the host and inside the sandbox alike. Retry delays double after each attempt unless the provider supplies a `Retry-After` hint. Eligibility is per turn, not per run: only the failed assistant turn is dropped from the model context, then the run resumes in place, so tool calls and results from earlier turns are preserved and the user message is never re-sent. Partial text streamed by the failed turn is discarded with it. The dropped turn stays in the session transcript for history.
 
+### Agent runtimes
+
+An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires a `model` block. An extension runtime with no `model` uses `{ provider: <sdk>, model: "default" }` and can require a named model through its own validation.
+
+- An unloaded runtime or its providing extension disabled for this agent gives `sdk: <id> is not available: install and enable the extension that provides it`.
+- Enabled `modelRouting`, `fallback_model`, enabled `codemode`, `codemodeLimits` and enabled `toolDeferral` require support from the selected runtime. The error reads `<field> is not supported with sdk: <id>`. The same error applies to `sandbox.enabled: true` for any extension runtime.
+- A single-user-only runtime on a multi-user gateway reports the agent name and runtime ID. A runtime can also report its own configuration errors.
+- The gateway logs runtime configuration errors with the agent name at startup. The agent stays listed and its turns show the error. Other agents continue to run.
+- The removed IDs `openclaw` and `claude` still fail schema validation with `<id> SDK was removed, use pi`.
+
 ### Durable mode
 
 Open **Account settings** from the sidebar in web or desktop and turn on
-**Durable mode** to use Pi Durable for your web chats with non-sandboxed
-agents. The setting starts off. Each account has its own setting on a
+**Durable mode** to use Pi Durable for web chats with Pi agents outside a sandbox.
+Extension runtime agents continue through normal chat. The setting starts off. Each account has its own setting on a
 multi-user gateway. On a single-user gateway the setting applies gateway-wide.
 Linked agents use the linked account's setting on their gateway.
 

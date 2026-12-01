@@ -50,7 +50,7 @@ export async function startGatewayCommand(
   const { resolvedConfig: config, summary } = await prepareStartupConfig(
     rawConfig,
     extensions,
-    { resolvedConfig: resolvedStartupConfig }
+    { resolvedConfig: resolvedStartupConfig, extensionRuntime }
   );
   logComponentSummary(summary);
   setLoadedConfig(config);

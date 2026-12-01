@@ -630,7 +630,7 @@ program
       const { resolvedConfig: config } = await prepareStartupConfig(
         rawConfig,
         extensions,
-        { resolvedConfig: resolvedStartupConfig }
+        { resolvedConfig: resolvedStartupConfig, extensionRuntime }
       );
       setLoadedConfig(config);
 

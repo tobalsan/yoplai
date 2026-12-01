@@ -168,6 +168,19 @@ describe("ScheduleSchema", () => {
 });
 
 describe.each([AgentConfigSchema, AgentYamlConfigSchema])("agent SDK validation", (schema) => {
+  it("uses the runtime's default model when an extension SDK has no model", () => {
+    const agent = {
+      id: "local-agent",
+      name: "Local agent",
+      workspace: "~/agents/local",
+      sdk: "local-echo2",
+    };
+
+    expect(schema.parse(agent).model).toEqual({ provider: "local-echo2", model: "default" });
+    expect(schema.safeParse({ ...agent, sdk: undefined }).success).toBe(false);
+    expect(schema.safeParse({ ...agent, sdk: "Echo!" }).success).toBe(false);
+  });
+
   it.each(["openclaw", "claude"])("rejects the removed %s SDK with migration guidance", (sdk) => {
     const result = schema.safeParse({
       id: "stale",

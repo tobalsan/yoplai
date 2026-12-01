@@ -2,11 +2,18 @@ import { agentEventBus } from "./events.js";
 import { reportSessionTurns } from "./active-turns.js";
 import type { RunAgentParams, WebCompletion } from "@yoplai/shared";
 import type { TurnBuffer } from "../history/store.js";
+import type { SdkAdapter, SdkCapabilities } from "../sdk/types.js";
 
 export type PendingMessage = {
   message: string;
   sender?: RunAgentParams["sender"];
   params?: RunAgentParams;
+};
+
+export type ActiveSessionSdk = {
+  adapter: SdkAdapter;
+  capabilities: SdkCapabilities;
+  modelRouting: boolean;
 };
 
 export type AgentSession = {
@@ -18,6 +25,7 @@ export type AgentSession = {
   lastActivity: number;
   abortController?: AbortController;
   sessionHandle?: unknown; // SDK-agnostic session handle
+  runSdk?: ActiveSessionSdk;
   pendingMessages: PendingMessage[];
   pendingUserMessages: Array<{ text: string; timestamp: number }>;
   currentTurn?: TurnBuffer | null;
@@ -164,7 +172,10 @@ export function setSessionStreaming(
     }
   }
   if (streaming && !wasSessionStreaming) session.streamStartedAt = Date.now();
-  if (!streaming) session.streamStartedAt = undefined;
+  if (!streaming) {
+    session.streamStartedAt = undefined;
+    session.runSdk = undefined;
+  }
   session.background = streaming && background;
   session.lastActivity = Date.now();
   session.abortController = streaming ? abortController : undefined;

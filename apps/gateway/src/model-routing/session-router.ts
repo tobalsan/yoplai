@@ -7,11 +7,13 @@ import { buildRoutingAttempt, readRoutingAttempt, type RoutingAttempt } from "./
 import { createRoutingClassifier, type WorkRequestResult, type CategoryResult } from "./classifier.js";
 import { readRoutingQuota, type RoutingQuota, type QuotaFacts } from "./quota-reader.js";
 import { selectPool, type Pool } from "./pool.js";
+import { agentSupports } from "../sdk/runtime-features.js";
 
 type RoutingContext = {
   agent: AgentConfig;
   config?: ModelRoutingConfig;
   sdk: string;
+  supportsModelRouting?: boolean;
   sessionId: string;
   sessionOwnerId?: string;
   message: string;
@@ -50,7 +52,8 @@ const chatSources = new Set(["web", "slack", "discord", "telegram", "mattermost"
 
 function eligible(context: RoutingContext): boolean {
   return (context.config?.mode === "enforce" || context.config?.mode === "shadow")
-    && context.agent.modelRouting?.enabled === true && context.sdk === "pi"
+    && context.agent.modelRouting?.enabled === true
+    && (context.supportsModelRouting ?? agentSupports({ sdk: context.sdk }, "modelRouting"))
     && chatSources.has(context.source ?? "") && context.sender === undefined
     && !context.background && !context.model && !!context.message.trim()
     && !/^(compact:|scheduler|dream:)/.test(context.sessionId);

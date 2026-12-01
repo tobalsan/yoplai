@@ -1,5 +1,6 @@
 import type {
   AgentConfig,
+  AgentRuntime,
   Extension,
   ExtensionAgentTool,
   ExtensionAgentToolContext,
@@ -11,7 +12,7 @@ import type {
   OAuthRequirement,
   ResolvedOAuth,
 } from "@yoplai/shared";
-import { oauthConnectionRefusal, requestCredentialConnectLink, resolveExtensionOAuth, extensionConfigFieldNames, registerOAuthProviders } from "@yoplai/shared";
+import { oauthConnectionRefusal, requestCredentialConnectLink, resolveExtensionOAuth, extensionConfigFieldNames, registerOAuthProviders, SdkIdSchema, isPiSdk } from "@yoplai/shared";
 import { resolveAgentEnv } from "../config/index.js";
 import { getOAuthService } from "../oauth/service.js";
 import { extensionSecretFields, resolveExtensionTokenConfig } from "../credentials/extension-tokens.js";
@@ -116,6 +117,26 @@ export type LoadedExtensionAgentTool = ExtensionAgentTool & {
 
 export type LoadedReplyReviewer = { extensionId: string; reviewer: ExtensionReplyReviewer };
 
+export type LoadedAgentRuntime = { extensionId: string; runtime: AgentRuntime };
+
+export function collectAgentRuntimes(extensions: Extension[]): ReadonlyMap<string, LoadedAgentRuntime> {
+  const runtimes = new Map<string, LoadedAgentRuntime>();
+  for (const extension of extensions) {
+    for (const runtime of extension.getRuntimes?.() ?? []) {
+      const { id } = runtime;
+      const owner = runtimes.get(id)?.extensionId;
+      if (isPiSdk(id) || id === "openclaw" || id === "claude" || owner) {
+        throw new Error(`Runtime id "${id}" from extension "${extension.id}" conflicts with "${owner ?? "core"}"`);
+      }
+      if (!SdkIdSchema.safeParse(id).success) {
+        throw new Error(`Invalid runtime id "${id}" from extension "${extension.id}"`);
+      }
+      runtimes.set(id, { extensionId: extension.id, runtime });
+    }
+  }
+  return runtimes;
+}
+
 export type ExtensionRouteMetadata = {
   id: string;
   routePrefixes: string[];
@@ -201,6 +222,7 @@ export function registerExtensionOAuthProviders(extensions: Extension[]): void {
 
 export class ExtensionRuntime {
   #extensions: Extension[] = [];
+  #agentRuntimes: ReadonlyMap<string, LoadedAgentRuntime> = new Map();
   #extensionIds = new Set<string>();
   #homeExtensionId: string | undefined;
   #routeMatchers: ExtensionRouteMatcher[];
@@ -216,7 +238,7 @@ export class ExtensionRuntime {
     return this.publish(extensions, homeExtensionId);
   }
 
-  publish(extensions: Extension[], homeExtensionId?: string): Extension[] {
+  publish(extensions: Extension[], homeExtensionId?: string, runtimes = collectAgentRuntimes(extensions)): Extension[] {
     this.#routeMatchers = [...this.#staticRouteMatchers];
     this.#mergeRouteMetadata(
       extensions.map((extension) => ({
@@ -225,6 +247,7 @@ export class ExtensionRuntime {
       }))
     );
     this.#extensions = [...extensions];
+    this.#agentRuntimes = runtimes;
     this.#extensionIds = new Set(extensions.map((extension) => extension.id));
     this.#homeExtensionId = homeExtensionId;
     return this.getLoadedExtensions();
@@ -235,6 +258,7 @@ export class ExtensionRuntime {
       await extension.stop();
     }
     this.#extensions = [];
+    this.#agentRuntimes = new Map();
     this.#extensionIds = new Set();
     this.#homeExtensionId = undefined;
   }
@@ -249,6 +273,10 @@ export class ExtensionRuntime {
 
   getLoadedExtensions(): Extension[] {
     return [...this.#extensions];
+  }
+
+  getAgentRuntimes(): ReadonlyMap<string, LoadedAgentRuntime> {
+    return this.#agentRuntimes;
   }
 
   isEnabled(extensionId: string, config?: GatewayConfig): boolean {

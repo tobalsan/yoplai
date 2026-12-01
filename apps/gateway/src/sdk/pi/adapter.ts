@@ -1,7 +1,5 @@
-import { filterDisabledWorkspaceSkills } from "@yoplai/shared/node/skills";
 import { createModelAuth } from "../../desktop/model-auth.js";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { renderToolSignature } from "@earendil-works/pi-codemode";
@@ -27,7 +25,6 @@ import {
   isInvalidRequestError,
   isSafetyRefusal,
   modelSupportsImages,
-  renderAgentContext,
   resumeAfterFailedTurn,
   runTurnWithProviderRetry,
 } from "@yoplai/shared";
@@ -41,12 +38,9 @@ import { CONFIG_DIR, loadConfig, resolveAgentEnv } from "../../config/index.js";
 import { logError, logInfo, logWarn } from "../../logging.js";
 import { captureClaudeQuota } from "../../model-quota/runtime.js";
 import { buildOnecliEnv } from "../../config/onecli.js";
-import { resolveSystemFiles } from "@yoplai/shared/node/system-files";
 import { createRuntimeSessionFile } from "@yoplai/shared/node/sanitize-session";
-import {
-  FIRST_RUN_BOOTSTRAP_PROMPT,
-  ensureWorkspaceFiles,
-} from "../../agents/workspace.js";
+import { ensureWorkspaceFiles } from "../../agents/workspace.js";
+import { agentPromptAdditions, filterAgentPromptSkills, loadAgentSystemFiles } from "../system-prompt.js";
 import { selfImprovementPrompt } from "../../agents/self-improvement.js";
 import { getSessionCreatedAt } from "../../sessions/store.js";
 import { resolveSessionDataFile } from "../../sessions/files.js";
@@ -487,11 +481,7 @@ export const piAdapter: SdkAdapter = {
       await requireModelAuth(model);
 
       // Load configured system files
-      const systemFiles = await resolveSystemFiles({
-        workspaceDir: params.workspaceDir,
-        systemFiles: agent.system_files,
-        warn: (message) => logWarn(message),
-      });
+      const systemFiles = await loadAgentSystemFiles(agent, params.workspaceDir);
       const contextFiles = systemFiles.map((file) => ({
         path: file.path,
         content: file.content,
@@ -553,11 +543,9 @@ export const piAdapter: SdkAdapter = {
         params.userId,
         params
       );
-      const renderedContext = params.context
-        ? renderAgentContext(params.context)
-        : "";
+      const { renderedContext, bootstrap } = agentPromptAdditions(params.context, isFirstRun);
       const allAppendedPrompts = [
-        isFirstRun ? FIRST_RUN_BOOTSTRAP_PROMPT : undefined,
+        bootstrap,
         ...extensionPrompts,
         selfImprovementPrompt(agent),
         renderedContext || undefined,
@@ -569,9 +557,6 @@ export const piAdapter: SdkAdapter = {
         params.workspaceDir,
         CONFIG_DIR
       );
-      const globalSkillsDir = path.join(os.homedir(), ".agents", "skills");
-      const includeGlobalSkills = agent.globalSkills === true;
-
       const workspaceSkillsDir = path.join(params.workspaceDir, "skills");
       const skillContext = await getSkillContext();
       const selectedSkills = await resolveRunSkills(skillContext.store, {
@@ -622,11 +607,7 @@ export const piAdapter: SdkAdapter = {
         agentsFilesOverride: () => ({ agentsFiles: contextFiles }),
         skillsOverride: (result) => ({
           ...result,
-          skills: filterDisabledWorkspaceSkills(
-            includeGlobalSkills ? result.skills : result.skills.filter((skill) => !skill.filePath.startsWith(globalSkillsDir)),
-            workspaceSkillsDir,
-            agent.skills?.disabled,
-          ),
+          skills: filterAgentPromptSkills(result.skills, agent, workspaceSkillsDir),
         }),
       });
       await resourceLoader.reload();

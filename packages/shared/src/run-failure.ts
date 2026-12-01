@@ -1,6 +1,17 @@
 import { z } from "zod";
 import { getErrorStatus } from "./provider-retry.js";
 
+export class UserFacingError extends Error {
+  readonly userFacing = true;
+  override name = "UserFacingError";
+}
+
+export function getUserFacingErrorMessage(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const record = error as Record<string, unknown>;
+  return record.userFacing === true && typeof record.message === "string" ? record.message : undefined;
+}
+
 export const RunFailureKindSchema = z.enum([
   "rate_limit",
   "quota",

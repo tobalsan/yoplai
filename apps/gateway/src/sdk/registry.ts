@@ -1,16 +1,48 @@
+import { isPiSdk, UserFacingError, type AgentRuntime } from "@yoplai/shared";
+import { getExtensionRuntime } from "../extensions/registry.js";
 import type { SdkAdapter, SdkId } from "./types.js";
 import { piAdapter } from "./pi/adapter.js";
+import { createRuntimeHost } from "./runtime-host.js";
+import { getRuntimeFeatures, runtimeUnavailableMessage } from "./runtime-features.js";
 
-const adapters: Record<SdkId, SdkAdapter> = {
-  pi: piAdapter,
-};
+export function listAgentRuntimes() {
+  const runtimes: Pick<AgentRuntime, "id" | "displayName" | "singleUserOnly" | "status" | "listModels">[] = [
+    piAdapter,
+    ...Array.from(getExtensionRuntime().getAgentRuntimes().values(), ({ runtime }) => runtime),
+  ];
+  return runtimes.map(({ id, displayName, singleUserOnly, status, listModels }) => ({
+    id,
+    displayName,
+    features: getRuntimeFeatures(id),
+    singleUserOnly: singleUserOnly === true,
+    hasStatus: typeof status === "function",
+    hasListModels: typeof listModels === "function",
+  }));
+}
 
 export function getSdkAdapter(id: SdkId): SdkAdapter {
-  const adapter = adapters[id];
-  if (!adapter) {
-    throw new Error(`Unknown SDK: ${id}`);
+  if (isPiSdk(id)) return piAdapter;
+  const runtime = getExtensionRuntime().getAgentRuntimes().get(id)?.runtime;
+  if (!runtime) {
+    return {
+      id,
+      displayName: id,
+      capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
+      resolveDisplayModel: ({ model }) => ({ provider: model.provider, model: model.model }),
+      async run() { throw new UserFacingError(runtimeUnavailableMessage(id)); },
+    };
   }
-  return adapter;
+  return {
+    id,
+    displayName: runtime.displayName,
+    capabilities: { ...runtime.capabilities },
+    resolveDisplayModel: runtime.resolveDisplayModel.bind(runtime),
+    abort: runtime.abort?.bind(runtime),
+    queueMessage: runtime.queueMessage?.bind(runtime),
+    run({ extensionRuntime: _extensionRuntime, ...params }) {
+      return runtime.run({ ...params, host: createRuntimeHost(params, runtime.displayName) });
+    },
+  };
 }
 
 export function getDefaultSdkId(): SdkId {

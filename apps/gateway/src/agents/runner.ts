@@ -4,7 +4,7 @@ import * as viewContext from "../mcp-apps/view-context.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { classifyRunFailure, isSafetyRefusal, runFailureMessage } from "@yoplai/shared";
+import { classifyRunFailure, getUserFacingErrorMessage, isPiSdk, isSafetyRefusal, runFailureMessage, UserFacingError } from "@yoplai/shared";
 import type {
   RunAgentParams as SharedRunAgentParams,
   RunAgentResult as SharedRunAgentResult,
@@ -45,7 +45,8 @@ import {
 } from "./loop-guard.js";
 import { getContainerAdapter } from "../sdk/container/adapter.js";
 import { getSdkAdapter, getDefaultSdkId } from "../sdk/registry.js";
-import type { SdkId, HistoryEvent } from "../sdk/types.js";
+import { getRuntimeFeatures, validateAgentRuntime } from "../sdk/runtime-features.js";
+import type { HistoryEvent } from "../sdk/types.js";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 import { requireActorExecution, resolveRunActor } from "../extensions/runtime.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
@@ -116,12 +117,13 @@ function resolveAgentThinkLevel(agent: { reasoning?: ThinkLevel; thinkLevel?: Th
 export async function abortAgentRun(agentId: string, sessionId: string): Promise<boolean> {
   const session = getSession(agentId, sessionId);
   if (!session?.isStreaming || !session.abortController) return false;
+  const lifecycle = new SessionRunLifecycle({ agentId, sessionId });
+  if (session.runSdk) return lifecycle.abortActiveRun();
   const agent = getAgent(agentId);
-  if (!agent) throw new Error(`Agent not found: ${agentId}`);
-  const adapter = agent.sandbox?.enabled
-    ? getContainerAdapter()
-    : getSdkAdapter((agent.sdk ?? getDefaultSdkId()) as SdkId);
-  return new SessionRunLifecycle({ agentId, sessionId }).abortActiveRun(adapter, adapter.capabilities);
+  const adapter = agent && isPiSdk(agent.sdk)
+    ? agent.sandbox?.enabled ? getContainerAdapter() : getSdkAdapter(getDefaultSdkId())
+    : undefined;
+  return lifecycle.abortActiveRun(adapter, adapter?.capabilities);
 }
 
 export async function pauseAgentRuns(agentId: string): Promise<() => void> {
@@ -163,15 +165,7 @@ export async function runAgent(
     }
   };
 
-  // Resolve SDK adapter
-  const sdkId = (agent.sdk ?? getDefaultSdkId()) as SdkId;
   const extensionRuntime = params.extensionRuntime ?? getExtensionRuntime();
-  const adapter = agent.sandbox?.enabled
-    ? getContainerAdapter()
-    : getSdkAdapter(sdkId);
-  const capabilities = adapter.capabilities;
-  // Reply review state belongs to one turn; follow-ups must wait for their own review.
-  const queueCapabilities = extensionRuntime?.reviewsReplies(agent, actorConfig) ? { ...capabilities, queueWhileStreaming: false } : capabilities;
 
   // Handle /abort command early - do NOT create new sessions or forward to model
   if (isAbortTrigger(params.message)) {
@@ -281,6 +275,7 @@ export async function runAgent(
     deviceTurnToken: params.deviceTurnToken,
     turnId: params.turnId,
     source: params.source,
+    language: agent.language,
     slackDelivery: params.slackDelivery,
     trace: params.trace,
     onEvent: params.onEvent,
@@ -428,14 +423,14 @@ export async function runAgent(
   // durably active. It remains a conversational follow-up until the agent
   // explicitly changes the task through its lifecycle tools.
   const activeTask = await getTask(params.agentId, sessionId, sessionOwnerId);
-  const routingContext = () => ({
+  const sdkId = agent.sdk ?? getDefaultSdkId();
+  const routingContext = (supportsModelRouting?: boolean) => ({
     agent, config: loadConfig().modelRouting, sdk: sdkId, sessionId, sessionOwnerId,
+    supportsModelRouting,
     message, source: params.source, sender: params.sender, background: params.background, model: params.model,
   });
   const joinPolicy = {
     queueMode: activeTask?.status === "active" ? "queue" : agent.queueMode ?? "queue",
-    capabilities: queueCapabilities,
-    adapter,
     message,
     sender: params.sender,
     params: { ...params, message, thinkLevel: params.thinkLevel ?? directiveThinkLevel, sessionOwnerId: sessionOwnerId ?? null },
@@ -444,24 +439,33 @@ export async function runAgent(
 
   await ensureSessionsDir();
 
-  let abortController: AbortController | undefined;
-  while (!abortController) {
+  const beginRun = () => {
+    if (getSession(params.agentId, sessionId)?.resetting) throw new Error("Session is being reset. Retry once the reset completes.");
+    if (suspendedAgents.has(agent.id) || !getAgent(agent.id)) throw new Error("The agent is unavailable.");
+    if (lifecycle.isStreaming()) return undefined;
+    const runtime = isPiSdk(sdkId) ? undefined : getExtensionRuntime().getAgentRuntimes().get(sdkId);
+    const features = getRuntimeFeatures(sdkId);
+    const adapter = isPiSdk(sdkId) && agent.sandbox?.enabled ? getContainerAdapter() : getSdkAdapter(sdkId);
+    // Reply review state belongs to one turn; follow-ups must wait for their own review.
+    const queueCapabilities = extensionRuntime?.reviewsReplies(agent, actorConfig)
+      ? { ...adapter.capabilities, queueWhileStreaming: false }
+      : adapter.capabilities;
+    const abortController = lifecycle.beginRun({ adapter, capabilities: queueCapabilities, modelRouting: features.modelRouting });
+    return { abortController, adapter, queueCapabilities, runtime, features };
+  };
+  let run: ReturnType<typeof beginRun>;
+  while (!run) {
     // Check and reserve synchronously after all asynchronous setup. Two senders
     // arriving at an idle thread must not both activate it.
-    abortController = await waitForCompactionActivation(params.agentId, sessionId, sessionOwnerId, () =>
-      {
-        if (getSession(params.agentId, sessionId)?.resetting) throw new Error("Session is being reset. Retry once the reset completes.");
-        if (suspendedAgents.has(agent.id) || !getAgent(agent.id)) throw new Error("The agent is unavailable.");
-        return lifecycle.isStreaming() ? undefined : lifecycle.beginRun();
-      }
-    );
-    if (abortController) break;
-    const deferRouting = await shouldDeferRouting(routingContext());
+    run = await waitForCompactionActivation(params.agentId, sessionId, sessionOwnerId, beginRun);
+    if (run) break;
+    const active = getSession(params.agentId, sessionId);
+    const settled = active?.settled;
+    const deferRouting = await shouldDeferRouting(routingContext(active?.runSdk?.modelRouting));
     checkLiveSessionOwner(sessionId);
-    const join = await lifecycle.handleJoin({
-      ...joinPolicy,
-      capabilities: deferRouting ? { ...queueCapabilities, queueWhileStreaming: false } : queueCapabilities,
-    });
+    const current = getSession(params.agentId, sessionId);
+    if (active !== current || settled !== current?.settled) continue;
+    const join = await lifecycle.handleJoin({ ...joinPolicy, deferRouting });
     if (join.handled) {
       lifecycle.emitQueuedAck(message, join.result.text, join.result.deferred);
       return {
@@ -471,6 +475,7 @@ export async function runAgent(
     }
   }
 
+  const { abortController, adapter, queueCapabilities, runtime, features } = run;
   let acceptsAbort = true;
   // Wire external abort signal (e.g. scheduler timeout) into the session abort path.
   if (params.signal?.aborted) {
@@ -505,7 +510,11 @@ export async function runAgent(
       );
     }
 
-    const route = await routeSession({ ...routingContext(), userMessageAt, onTraceMetadata: (metadata) => lifecycle.setTraceMetadata(metadata), signal: abortController.signal }, params.routingDependencies);
+    if (!isPiSdk(sdkId)) {
+      const validation = validateAgentRuntime(agent, runtime, actorConfig.extensions?.multiUser?.enabled === true);
+      if (!validation.valid) throw new UserFacingError(validation.errors.join("\n"));
+    }
+    const route = await routeSession({ ...routingContext(features.modelRouting), userMessageAt, onTraceMetadata: (metadata) => lifecycle.setTraceMetadata(metadata), signal: abortController.signal }, params.routingDependencies);
     effectiveModel = route.model ?? params.model;
     resolvedThinkLevel = params.thinkLevel ?? directiveThinkLevel ?? route.effort ?? resolveAgentThinkLevel(agent);
     if (resolvedThinkLevel) lifecycle.setTraceMetadata({ thinkingLevel: resolvedThinkLevel });
@@ -601,7 +610,7 @@ export async function runAgent(
         } catch (err) {
           lastError = err;
           // Only retry if no content emitted yet and it's a thinking level error
-          if (!hasEmittedContent && isThinkingLevelError(err)) {
+          if (!hasEmittedContent && getUserFacingErrorMessage(err) === undefined && isThinkingLevelError(err)) {
             continue;
           }
           throw err;
@@ -657,7 +666,7 @@ export async function runAgent(
 
     const durationMs = Date.now() - started;
     emit({ type: "done", meta: { durationMs, aborted } });
-    if (!aborted && sdkId === "pi") {
+    if (!aborted && features.autoTitle) {
       maybeAutoTitleSession({
         agentId: params.agentId,
         sessionId,
@@ -677,8 +686,9 @@ export async function runAgent(
     heldReply?.flushText(emit);
     heldReply?.release().forEach((event) => lifecycle.acceptHistoryEvent(event));
     if (!aborted && !abortController.signal.aborted && !(err instanceof Error && err.name === "AbortError")) {
-      const kind = classifyRunFailure(err, errMessage);
-      const text = isUnavailableModelSourceMessage(errMessage) ? errMessage : runFailureMessage(kind, agent.language ?? "en");
+      const userMessage = getUserFacingErrorMessage(err);
+      const kind = userMessage === undefined ? classifyRunFailure(err, errMessage) : "generic";
+      const text = userMessage ?? (isUnavailableModelSourceMessage(errMessage) ? errMessage : runFailureMessage(kind, agent.language ?? "en"));
       await lifecycle.writeFailureNotice({ kind, text });
       answerPersisted = true;
       emit({ type: "error", message: params.turnId ? text : errMessage, kind, userMessage: text });
@@ -745,7 +755,12 @@ export async function runAgent(
           } catch (error) {
             if (!pending.params?.turnId) logRunFailure("[agent] queued turn failed", error, { agentId: params.agentId, sessionId });
             outcome = { error };
-            if (!terminalEventSent) onDeferredEvent({ type: "error", message: pending.params?.turnId ? runFailureMessage("generic", agent.language ?? "en") : error instanceof Error ? error.message : String(error) });
+            if (!terminalEventSent) {
+              const userMessage = getUserFacingErrorMessage(error);
+              onDeferredEvent(userMessage === undefined
+                ? { type: "error", message: pending.params?.turnId ? runFailureMessage("generic", agent.language ?? "en") : error instanceof Error ? error.message : String(error) }
+                : { type: "error", message: userMessage, kind: "generic", userMessage });
+            }
           }
           try {
             await pending.params?.onDeferredResult?.(outcome);

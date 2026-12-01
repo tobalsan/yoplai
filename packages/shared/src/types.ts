@@ -226,14 +226,16 @@ export const DreamGatewayConfigSchema = z.object({
 export type DreamGatewayConfig = z.infer<typeof DreamGatewayConfigSchema>;
 
 // SDK types
-export const SdkIdSchema = z.enum(["pi"], {
-  errorMap: (_issue, ctx) => ({
-    message: ctx.data === "openclaw" || ctx.data === "claude"
-      ? `${ctx.data} SDK was removed, use pi`
-      : ctx.defaultError,
-  }),
+export const SdkIdSchema = z.string().regex(/^[a-z0-9-]+$/).superRefine((id, ctx) => {
+  if (id === "openclaw" || id === "claude") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${id} SDK was removed, use pi` });
+  }
 });
 export type SdkId = z.infer<typeof SdkIdSchema>;
+
+export function isPiSdk(id?: SdkId): id is "pi" | undefined {
+  return id === undefined || id === "pi";
+}
 
 // Agent auth config
 export const AgentAuthConfigSchema = z.object({
@@ -375,26 +377,23 @@ const AgentConfigBaseSchema = z.object({
   onecliToken: z.string().optional(), // Per-agent OneCLI proxy token
   sandbox: AgentSandboxConfigSchema.optional(),
 });
-export const AgentConfigSchema = AgentConfigBaseSchema.superRefine(
-  (value, ctx) => {
-    if (value.modelRouting?.enabled && value.sdk && value.sdk !== "pi") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "modelRouting is only supported by the Pi SDK", path: ["modelRouting", "enabled"] });
-    }
-    if (!value.model) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "model is required",
-        path: ["model"],
-      });
-    }
+function resolveAgentModel<T extends { sdk?: SdkId; model?: AgentModelConfig }>(
+  value: T,
+  ctx: z.RefinementCtx
+): T & { model: AgentModelConfig } {
+  if (value.model) return { ...value, model: value.model };
+  if (value.sdk && !isPiSdk(value.sdk)) {
+    return { ...value, model: { provider: value.sdk, model: "default" } };
   }
-).transform(
-  (value): Omit<typeof value, "model" | "language"> & {
+  ctx.addIssue({ code: z.ZodIssueCode.custom, message: "model is required", path: ["model"] });
+  return z.NEVER;
+}
+
+export const AgentConfigSchema = AgentConfigBaseSchema.transform(
+  (value, ctx): Omit<typeof value, "model" | "language"> & {
     model: AgentModelConfig;
     language?: "en" | "fr";
-  } => {
-    return value as Omit<typeof value, "model"> & { model: AgentModelConfig };
-  }
+  } => resolveAgentModel(value, ctx)
 );
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;
 
@@ -411,24 +410,7 @@ const AgentYamlConfigBaseSchema = AgentConfigBaseSchema.omit({
   workspaceDir: true,
   legacyChannelExtensions: true,
 }).extend(LegacyAgentChannelsSchema.shape);
-export const AgentYamlConfigSchema = AgentYamlConfigBaseSchema.superRefine(
-  (value, ctx) => {
-    if (value.modelRouting?.enabled && value.sdk && value.sdk !== "pi") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "modelRouting is only supported by the Pi SDK", path: ["modelRouting", "enabled"] });
-    }
-    if (!value.model) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "model is required",
-        path: ["model"],
-      });
-    }
-  }
-).transform(
-  (value): Omit<typeof value, "model"> & { model: AgentModelConfig } => {
-    return value as Omit<typeof value, "model"> & { model: AgentModelConfig };
-  }
-);
+export const AgentYamlConfigSchema = AgentYamlConfigBaseSchema.transform(resolveAgentModel);
 export type AgentYamlConfig = z.infer<typeof AgentYamlConfigSchema>;
 
 // Schedule types
@@ -2147,6 +2129,8 @@ export interface Extension {
   /** Called after each config reload, for every loaded extension. */
   onConfigReload?(): void | Promise<void>;
   capabilities(): string[];
+  /** Called while loading extensions, before start. */
+  getRuntimes?(): import("./extensions/runtime.js").AgentRuntime[];
   getSystemPromptContributions?(
     agent: AgentConfig,
     context?: ExtensionHookContext
@@ -2242,6 +2226,7 @@ export const ExtensionDefinitionSchema = z.object({
   start: z.function().args(z.unknown()).returns(z.promise(z.void())),
   stop: z.function().args().returns(z.promise(z.void())),
   capabilities: z.function().args().returns(z.array(z.string())),
+  getRuntimes: z.function().optional(),
   getSystemPromptContributions: z.function().optional(),
   getAgentTools: z.function().optional(),
   getChatCommands: z.function().optional(),

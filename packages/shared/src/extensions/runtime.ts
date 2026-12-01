@@ -1,0 +1,100 @@
+import type {
+  AgentConfig,
+  AgentContext,
+  ContainerDeliveryContext,
+  FileAttachment,
+  HistoryEvent,
+  RequiredModelConfig,
+  RunOrigin,
+  SdkId,
+  StreamEvent,
+  ThinkLevel,
+  ValidationResult,
+} from "../types.js";
+
+export type SdkCapabilities = {
+  queueWhileStreaming: boolean;
+  interrupt: boolean;
+  toolEvents: boolean;
+  fullHistory: boolean;
+};
+
+export type SdkRunResult = {
+  text: string;
+  aborted?: boolean;
+};
+
+export type RuntimeHost = {
+  sessionMeta: {
+    read(key: string): Promise<unknown>;
+    write(key: string, value: unknown): Promise<void>;
+  };
+  systemPrompt(): Promise<{ text: string; renderedContext?: string }>;
+  normalizeAttachments(list: FileAttachment[]): Promise<FileAttachment[]>;
+};
+
+export type RuntimeRunParams = {
+  agentId: string;
+  agent: AgentConfig;
+  userId?: string;
+  actorUserId?: string;
+  actorKind?: "user" | "service" | "local" | "eval";
+  sessionOwnerId?: string | null;
+  requesterId?: string;
+  origin?: RunOrigin;
+  sessionId: string;
+  sessionKey?: string;
+  message: string;
+  source?: string;
+  sender?: { kind: string };
+  background?: boolean;
+  requiresDevice?: boolean;
+  deviceTurnToken?: string;
+  /** Extra model input appended after message and omitted from history. */
+  nudge?: string;
+  attachments?: FileAttachment[];
+  workspaceDir: string;
+  thinkLevel?: ThinkLevel;
+  model?: RequiredModelConfig;
+  context?: AgentContext;
+  onEvent: (event: StreamEvent) => void;
+  onHistoryEvent: (event: HistoryEvent) => void;
+  onSessionHandle?: (handle: unknown) => void;
+  abortSignal: AbortSignal;
+  host: RuntimeHost;
+};
+
+export type RuntimeFeatures = {
+  modelRouting: boolean;
+  fallbackModel: boolean;
+  codemode: boolean;
+  toolDeferral: boolean;
+  autoTitle: boolean;
+};
+
+export type RuntimeStatus = {
+  installed: boolean;
+  version?: string;
+  signedIn?: boolean;
+  loginCommand?: string;
+};
+
+export type RuntimeModel = {
+  id: string;
+  label?: string;
+};
+
+export type AgentRuntime = {
+  id: SdkId;
+  displayName: string;
+  capabilities: SdkCapabilities;
+  features?: Partial<RuntimeFeatures>;
+  singleUserOnly?: boolean;
+  validateAgentConfig?(agent: AgentConfig): ValidationResult;
+  status?(): Promise<RuntimeStatus>;
+  listModels?(): Promise<RuntimeModel[]>;
+  resolveDisplayModel(agent: AgentConfig): { provider?: string; model?: string };
+  run(params: RuntimeRunParams): Promise<SdkRunResult>;
+  queueMessage?(handle: unknown, message: string, context?: ContainerDeliveryContext): Promise<void>;
+  abort?(handle: unknown): void;
+};
