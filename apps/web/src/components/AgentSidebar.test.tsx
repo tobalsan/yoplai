@@ -404,6 +404,99 @@ describe("AgentSidebar", () => {
     }
   });
 
+  it("lists linked rooms above Agents and pins them without writing agent order", async () => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: "room-sidebar-dummy" } });
+    fetchAgentsMock.mockResolvedValue([{ id: "cedar", name: "Cedar" }]);
+    let pinned = false;
+    const stalled = Promise.withResolvers<Response>();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
+      if (url === "/api/me/sidebar-order") return Response.json({ agentIds: ["cedar"], pinned: ["cedar"] });
+      if (url === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac-Studio" }, { name: "Offline" }] });
+      if (url === "/api/relay/gateways/Offline/api/rooms") return stalled.promise;
+      if (url === "/api/relay/gateways/Mac-Studio/api/rooms/orchard/pin") {
+        pinned = init?.method === "PUT";
+        return Response.json({ pinned });
+      }
+      if (url === "/api/relay/gateways/Mac-Studio/api/rooms") return Response.json({ items: [
+        { id: "orchard@Mac-Studio", name: "Orchard", role: "owner", ownerUserId: "owner", pinned, unread: true, working: false },
+        { id: "grove@Mac-Studio", name: "Grove", role: "read", ownerUserId: "owner", pinned: false, unread: true, working: true },
+      ] });
+      return Response.json({ items: [] });
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    try {
+      const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
+      const orchard = await sidebar.findByRole("link", { name: /#\s*Orchard.*@MS/ });
+      stalled.resolve(Response.json({ items: [] }));
+      expect(orchard.getAttribute("href")).toBe("/rooms/Mac-Studio/orchard");
+      expect(sidebar.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Pinned", "Rooms", "Agents"]);
+      expect(sidebar.getByRole("button", { name: "New room" })).toBeTruthy();
+      expect(within(orchard).getByLabelText("Unread")).toBeTruthy();
+      expect(within(sidebar.getByRole("link", { name: /#\s*Grove/ })).queryByLabelText("Unread")).toBeNull();
+      sidebar.getByLabelText("Orchard menu").click();
+      (await within(document.body).findByRole("button", { name: "Pin" })).click();
+      const shelf = within(sidebar.getByRole("region", { name: "Pinned agents" }));
+      await vi.waitFor(() => expect(shelf.getAllByRole("link").map((link) => link.getAttribute("href")))
+        .toEqual(["/chat/cedar", "/rooms/Mac-Studio/orchard"]));
+      shelf.getByLabelText("Orchard menu").click();
+      (await within(document.body).findByRole("button", { name: "Unpin" })).click();
+      await vi.waitFor(() => expect(shelf.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/chat/cedar"]));
+      expect(fetch.mock.calls.some(([url, opts]) => String(url).endsWith("/me/sidebar-order") && opts?.method === "PUT")).toBe(false);
+    } finally {
+      stalled.resolve(Response.json({ items: [] }));
+      dispose();
+      container.remove();
+      resetCapabilitiesForTests();
+      fetch.mockRestore();
+    }
+  });
+
+  it("defaults a new room to a linked multi-user gateway and allows zero agents", async () => {
+    setCapabilitiesForTests({ multiUser: false });
+    fetchAgentsMock.mockResolvedValue([
+      { id: "cedar", name: "Cedar" },
+      { id: "pilot@Mac-Studio", name: "Pilot", gateway: "Mac-Studio" },
+    ]);
+    const create = vi.fn<(body: unknown) => void>();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
+      if (url === "/api/me/sidebar-order") return Response.json({ agentIds: [] });
+      if (url === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Laptop" }, { name: "Mac-Studio" }] });
+      if (url.endsWith("/api/capabilities")) return Response.json({ multiUser: url.includes("Mac-Studio") });
+      if (url === "/api/relay/gateways/Mac-Studio/api/rooms" && init?.method === "POST") {
+        create(JSON.parse(String(init.body)));
+        return Response.json({ id: "orchard@Mac-Studio", name: "Orchard" }, { status: 201 });
+      }
+      return Response.json({ items: [] });
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    try {
+      (await within(container).findByRole("button", { name: "New room" })).click();
+      const dialog = within(await within(document.body).findByRole("dialog", { name: "New room" }));
+      const gateway = await dialog.findByLabelText<HTMLSelectElement>("Where it lives");
+      await vi.waitFor(() => expect(gateway.value).toBe("Mac-Studio"));
+      expect(dialog.getByRole("checkbox", { name: "Pilot" })).toBeTruthy();
+      fireEvent.change(gateway, { target: { value: "" } });
+      expect(dialog.getByRole("checkbox", { name: "Cedar" })).toBeTruthy();
+      expect(dialog.queryByRole("checkbox", { name: "Pilot" })).toBeNull();
+      fireEvent.change(gateway, { target: { value: "Mac-Studio" } });
+      fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "Orchard" } });
+      dialog.getByRole("button", { name: "Create room" }).click();
+      await vi.waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/rooms/Mac-Studio/orchard"));
+      expect(create).toHaveBeenCalledWith({ name: "Orchard", agentIds: [] });
+    } finally {
+      dispose();
+      container.remove();
+      resetCapabilitiesForTests();
+      fetch.mockRestore();
+    }
+  });
+
   it("shortens a pinned linked agent's gateway to initials on its tile", async () => {
     setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-tile-gateway-dummy" } });
     fetchAgentsMock.mockResolvedValue([

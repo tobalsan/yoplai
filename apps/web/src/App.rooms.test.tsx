@@ -1,0 +1,374 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { render } from "solid-js/web";
+import App from "./App";
+import { saveDurableMode } from "./api/durable-mode";
+import { resetCapabilitiesForTests } from "./lib/capabilities";
+
+let root: HTMLElement;
+let dispose: (() => void) | undefined;
+const path = "/api/rooms/orchard";
+const room = { id: "orchard", name: "Orchard", role: "owner", ownerUserId: "local",
+  owner: { id: "local", name: "You" }, people: [], shares: [], agents: [{ id: "pilot", name: "Pilot" }] };
+const feed = { items: [], hasBefore: false, hasAfter: false, live: null, roomRuns: [], roomQueued: [] };
+
+class Socket {
+  static OPEN = 1;
+  static CONNECTING = 0;
+  static sockets: Socket[] = [];
+  readyState = 0;
+  requests: unknown[] = [];
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  constructor() {
+    Socket.sockets.push(this);
+    queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+  }
+  send(data: string) { this.requests.push(JSON.parse(data)); }
+  close() { this.readyState = 3; }
+  frame(frame: object) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+}
+
+function routes(handler?: (url: string, init?: RequestInit) => Response | Promise<Response> | undefined) {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const custom = handler?.(url, init);
+    if (custom) return custom;
+    if (url === "/api/capabilities") return Response.json({ multiUser: false, extensions: {}, agents: [], version: 2 });
+    if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
+    if (url === "/api/me/sidebar-order") return Response.json({ agentIds: [] });
+    if (url === "/api/me/agent-activity") return Response.json({ agents: {} });
+    if (url === "/api/relay/gateways") return Response.json({ gateways: [] });
+    if (url === "/api/rooms") return Response.json({ items: [{ ...room, pinned: false, unread: false, working: false }] });
+    if (url === path) return Response.json(room);
+    if (url.startsWith(path + "/feed?")) return Response.json(feed);
+    return Response.json([]);
+  }));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  Socket.sockets = [];
+  vi.stubGlobal("WebSocket", Socket);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("scrollTo", vi.fn());
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener() {}, removeEventListener() {} });
+  history.replaceState({}, "", "/rooms/orchard");
+  root = document.body.appendChild(document.createElement("div"));
+});
+
+afterEach(() => {
+  dispose?.();
+  root.remove();
+  resetCapabilitiesForTests();
+  vi.unstubAllGlobals();
+});
+
+it("waits for the Durable preference before redirecting an opted-out deep link", async () => {
+  const preference = Promise.withResolvers<Response>();
+  routes((url, init) => {
+    if (url === "/api/me/durable-mode" && init?.method !== "PUT") return preference.promise;
+  });
+  history.replaceState({}, "", "/rooms/Mac-Studio/orchard");
+  dispose = render(() => <App />, root);
+  try {
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/me/durable-mode", expect.anything()));
+    expect(location.pathname).toBe("/rooms/Mac-Studio/orchard");
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringMatching(/\/api\/rooms/), expect.anything());
+    preference.resolve(Response.json({ enabled: false }));
+    await waitFor(() => expect(location.pathname).toBe("/"));
+  } finally {
+    await saveDurableMode(true);
+  }
+});
+
+it("opens the empty Durable room and starts a mention from its agent chip", async () => {
+  routes();
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  expect(page.queryByRole("button", { name: "Share" })).toBeNull();
+  expect(await page.findByRole("button", { name: "Write instructions" })).toBeTruthy();
+  expect(page.getByRole("button", { name: "Add files" })).toBeTruthy();
+  fireEvent.click(page.getByRole("button", { name: "@pilot" }));
+  const composer = page.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+  expect(composer.value).toBe("@pilot ");
+  fireEvent.input(composer, { target: { value: "@" } });
+  await waitFor(() => expect(page.getByRole("button", { name: "Pilot" })).toBeTruthy());
+});
+
+it("tracks a mention through receipt, work, and reply and reads message sequence numbers", async () => {
+  const request = { id: "r_7", role: "user", sender: "Morgan", senderId: "local", timestamp: Date.now(), text: "@pilot check this, @pilot" };
+  const writes: unknown[] = [];
+  routes((url, init) => {
+    if (url === path + "/read" && init?.method === "PUT") {
+      writes.push(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    }
+    if (url === path + "/agents/pilot/run") return Response.json({
+      runId: "run-1", items: [], live: { text: "", reasoning: ["Reading the ledger"], toolCalls: [] },
+    });
+    if (url === path + "/feed/messages/r_8") return Response.json({
+      id: "r_8", role: "assistant", timestamp: request.timestamp, text: "Ledger traced to the last receipt.", reasoning: [], toolCalls: [],
+    });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  const expected = { type: "subscribeRoomFeed", roomId: "orchard", limit: 50 };
+  const socket = () => Socket.sockets.find((socket) => socket.requests.some((request) => JSON.stringify(request) === JSON.stringify(expected)));
+  await waitFor(() => expect(socket()).toBeTruthy());
+  socket()!.frame({ ...feed, type: "feed_snapshot", roomId: "orchard", seq: 1,
+    items: [{ ...request, mentions: [{ agentId: "pilot", state: "received" }] }] });
+  const pill = await page.findByRole("button", { name: "@pilot, Received" });
+  expect(page.getAllByRole("button", { name: /@pilot/ })).toHaveLength(1);
+  pill.focus();
+  expect(await page.findByText("Waiting to start")).toBeTruthy();
+  expect(page.getByRole("button", { name: "Cancel request" })).toBeTruthy();
+  expect(page.queryByRole("button", { name: "Open run" })).toBeNull();
+  socket()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 2,
+    roomRuns: [{ agentId: "pilot", messageId: "r_7", runId: "run-1", startedBy: { id: "local", name: "Morgan" } }],
+    upsert: [{ ...request, mentions: [{ agentId: "pilot", state: "working" }] }] });
+  expect(await page.findByText("Reading the ledger")).toBeTruthy();
+  expect(page.getByRole("button", { name: "Stop" })).toBeTruthy();
+  fireEvent.keyDown(page.getByRole("button", { name: "Open run" }), { key: "Escape" });
+  expect(page.queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(document.activeElement).toBe(pill);
+  fireEvent.pointerEnter(pill);
+  fireEvent.click(page.getByRole("button", { name: "Open run" }));
+  const trace = within(await page.findByRole("complementary", { name: "Run" }));
+  expect(await trace.findByRole("button", { name: "Working" })).toBeTruthy();
+  socket()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 3,
+    upsert: [{ ...request, mentions: [{ agentId: "pilot", state: "replied", replyId: "r_8" }] },
+      { id: "r_8", role: "assistant", sender: "Pilot", timestamp: Date.now(), text: "Ledger checked.", toolCallCount: 0 }] });
+  expect(await page.findByRole("button", { name: "@pilot, Replied" })).toBe(pill);
+  expect(page.getByText("Ledger checked.")).toBeTruthy();
+  expect(page.getByText("Pilot")).toBeTruthy();
+  expect(await page.findByText("Ledger traced to the last receipt.")).toBeTruthy();
+  expect(page.queryByRole("button", { name: "Working" })).toBeNull();
+  await waitFor(() => expect(writes).toEqual([{ seq: 7 }, { seq: 8 }]));
+});
+
+it("keeps an instruction draft after a failed save and allows cancel and retry", async () => {
+  let saved = "Read the orchard logs.";
+  let reject = true;
+  routes((url, init) => {
+    if (url === path + "/instructions") {
+      if (init?.method === "PUT") {
+        if (reject) return Response.json({ error: "Could not save your edit." }, { status: 503 });
+        saved = JSON.parse(String(init.body)).text;
+      }
+      return Response.json({ text: saved });
+    }
+    if (url === path + "/notes") return Response.json({ text: "- [Dec 1 · Ray] Picked the pears.\n- [2025-11-30] Watered the trees." });
+    if (url === path + "/files") return Response.json({ items: [] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  fireEvent.click(await page.findByRole("button", { name: "Write instructions" }));
+  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  const instructions = within(await panel.findByRole("region", { name: "Instructions" }));
+  const draft = await instructions.findByRole<HTMLTextAreaElement>("textbox", { name: "Instructions" });
+  expect(draft.value).toBe("Read the orchard logs.");
+  fireEvent.input(draft, { target: { value: "Count the pear trees." } });
+  fireEvent.click(instructions.getByRole("button", { name: "Save" }));
+  expect(await instructions.findByRole("alert")).toHaveProperty("textContent", "Could not save your edit.");
+  expect(draft.value).toBe("Count the pear trees.");
+  fireEvent.click(instructions.getByRole("button", { name: "Cancel" }));
+  expect(instructions.getByText("Read the orchard logs.")).toBeTruthy();
+  fireEvent.click(instructions.getByRole("button", { name: "Edit instructions" }));
+  fireEvent.input(instructions.getByRole("textbox", { name: "Instructions" }), { target: { value: "Count the pear trees." } });
+  reject = false;
+  fireEvent.click(instructions.getByRole("button", { name: "Save" }));
+  expect(await instructions.findByText("Count the pear trees.")).toBeTruthy();
+  expect(panel.queryByRole("region", { name: "People" })).toBeNull();
+  expect(panel.getByText("Picked the pears.")).toBeTruthy();
+  expect(panel.getByText(/Ray ·/)).toBeTruthy();
+  expect(panel.getByText("Watered the trees.")).toBeTruthy();
+});
+
+it("opens the finished trace of a replied mention even when the feed has no tool count", async () => {
+  const timestamp = Date.now();
+  const items = [
+    { id: "r_7", role: "user", sender: "Morgan", timestamp, text: "@pilot check this", mentions: [{ agentId: "pilot", state: "replied", replyId: "r_8" }] },
+    { id: "r_8", role: "assistant", sender: "Pilot", timestamp, text: "Ledger checked.", toolCallCount: 0 },
+  ];
+  routes((url) => {
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items });
+    if (url === path + "/feed/messages/r_8") return Response.json({
+      id: "r_8", timestamp, text: "Ledger checked.", reasoning: ["Counted the receipts."], toolCalls: [],
+    });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  (await page.findByRole("button", { name: "@pilot, Replied" })).focus();
+  fireEvent.click(await page.findByRole("button", { name: "Open run" }));
+  const panel = within(await page.findByRole("complementary", { name: "Run" }));
+  expect(await panel.findByText("Ledger checked.")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith(path + "/feed/messages/r_8", expect.anything());
+});
+
+it("reopens a linked room feed after a downgrade and returns to the sidebar when access is lost", async () => {
+  const linked = "/api/relay/gateways/Mac%20Studio/api";
+  const url = linked + path.slice(4);
+  const remoteRef = "orchard@Mac Studio";
+  let role: "write" | "read" | undefined = "write";
+  routes((request) => {
+    if (request === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac Studio" }] });
+    if (request === linked + "/capabilities") return Response.json({ multiUser: true, user: { id: "editor", name: "Morgan" } });
+    if (request === linked + "/rooms") return Response.json({ items: role ? [{ ...room, id: remoteRef, role, pinned: false, unread: false, working: false }] : [] });
+    if (request === url) return role ? Response.json({ ...room, id: remoteRef, role, ownerUserId: "owner", agents: [{ id: "pilot@Mac Studio", name: "Pilot" }],
+      owner: { id: "owner", name: "Audrey" }, people: [{ id: "editor", name: "Morgan" }],
+      shares: [{ kind: "user", id: "editor", mode: role }] }) : new Response(null, { status: 404 });
+    if (request.startsWith(url + "/feed?")) return Response.json(feed);
+    if (request === url + "/files") return Response.json({ items: [] });
+    if (request === url + "/instructions" || request === url + "/notes") return Response.json({ text: "" });
+    if (request === "/api/rooms") return Response.json({ items: [{ ...room, id: "garden", name: "Garden", pinned: true }] });
+    if (request === "/api/rooms/garden") return Response.json({ ...room, id: "garden", name: "Garden" });
+    if (request.startsWith("/api/rooms/garden/feed?")) return Response.json(feed);
+  });
+  history.replaceState({}, "", "/rooms/Mac%20Studio/orchard");
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  fireEvent.click(page.getByRole("button", { name: "Room" }));
+  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  expect(await panel.findByText("Can edit")).toBeTruthy();
+  expect(panel.queryByRole("button", { name: "Share" })).toBeNull();
+  const watches = () => Socket.sockets.filter((socket) => socket.requests.some((request) =>
+    (request as { roomId?: string }).roomId === remoteRef));
+  await waitFor(() => expect(watches()).toHaveLength(1));
+  fireEvent.click(await page.findByRole("button", { name: "@pilot" }));
+  expect(page.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("@pilot ");
+  watches()[0]!.frame({ ...feed, type: "feed_snapshot", roomId: remoteRef, seq: 1,
+    roomRuns: [{ agentId: "pilot@Mac Studio", messageId: "r_3", runId: "linked-run", startedBy: { id: "owner", name: "Audrey" } }],
+    items: [{ id: "r_3", role: "user", sender: "Morgan", senderId: "editor", timestamp: Date.now(),
+      text: "@pilot check this", mentions: [{ agentId: "pilot@Mac Studio", state: "working" }] }],
+  });
+  (await page.findByRole("button", { name: "@pilot, Working" })).focus();
+  expect(await page.findByText("Only Audrey can stop it")).toBeTruthy();
+  expect(page.queryByRole("button", { name: "Stop" })).toBeNull();
+
+  role = "read";
+  watches()[0]!.frame({ type: "feed_end", reason: "forbidden", roomId: remoteRef });
+  await waitFor(() => expect(watches()).toHaveLength(2));
+  expect(await panel.findByText("Can chat")).toBeTruthy();
+  expect(panel.getAllByText("View only")).toHaveLength(2);
+  expect(location.pathname).toBe("/rooms/Mac%20Studio/orchard");
+  role = undefined;
+  watches()[1]!.frame({ type: "feed_end", reason: "forbidden", roomId: remoteRef });
+  await waitFor(() => expect(location.pathname).toBe("/rooms/garden"));
+  expect(await within(document.body).findByText("You no longer have access to this room.")).toBeTruthy();
+});
+
+it("keeps a mouse card open across its bridge and toggles it on touch", async () => {
+  routes((url) => {
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [{
+      id: "r_1", role: "user", sender: "Morgan", timestamp: Date.now(), text: "@pilot count pears",
+      mentions: [{ agentId: "pilot", state: "received" }],
+    }] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  const pill = await page.findByRole("button", { name: "@pilot, Received" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerEnter(pill);
+    const card = page.getByRole("group", { name: "Pilot request" });
+    fireEvent.pointerLeave(pill);
+    vi.advanceTimersByTime(110);
+    fireEvent.pointerEnter(card);
+    vi.advanceTimersByTime(100);
+    expect(page.getByRole("group", { name: "Pilot request" })).toBe(card);
+    fireEvent.pointerLeave(card);
+    vi.advanceTimersByTime(160);
+    expect(page.queryByRole("group", { name: "Pilot request" })).toBeNull();
+    function tap() {
+      fireEvent(pill, Object.assign(new MouseEvent("pointerdown", { bubbles: true }), { pointerType: "touch" }));
+      fireEvent.click(pill);
+    }
+    tap();
+    expect(page.getByRole("group", { name: "Pilot request" })).toBeTruthy();
+    tap();
+    expect(page.queryByRole("group", { name: "Pilot request" })).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it("refreshes an older working mention without offering controls for the next run", async () => {
+  const request = { id: "r_7", role: "user", sender: "Morgan", timestamp: Date.now(), text: "@pilot count pears" };
+  const working = { ...request, mentions: [{ agentId: "pilot", state: "working" }] };
+  const replied = { ...request, mentions: [{ agentId: "pilot", state: "replied", replyId: "r_8" }] };
+  const starter = { id: "local", name: "Morgan" };
+  const original = { agentId: "pilot", runId: "original", messageId: "r_3", startedBy: starter };
+  routes((url) => {
+    if (url.startsWith(path + "/feed?") && new URLSearchParams(url.split("?")[1]).get("around") === "r_7") {
+      return Response.json({ ...feed, items: [working], roomRuns: [original] });
+    }
+    if (url === path + "/feed/messages/r_7") return Response.json({ ...replied, reasoning: [], toolCalls: [] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  const watch = () => Socket.sockets.find((socket) => socket.requests.some((request) =>
+    (request as { roomId?: string }).roomId === "orchard"));
+  await waitFor(() => expect(watch()).toBeTruthy());
+  watch()!.frame({ ...feed, type: "feed_snapshot", roomId: "orchard", seq: 1,
+    items: [working], roomRuns: [original] });
+  (await page.findByRole("button", { name: "@pilot, Working" })).focus();
+  expect(await page.findByRole("button", { name: "Stop" })).toBeTruthy();
+  watch()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 2, upsert: [],
+    roomRuns: [{ agentId: "pilot", runId: "next", messageId: "r_10", startedBy: starter }] });
+  expect(page.queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(await page.findByRole("button", { name: "@pilot, Replied" })).toBeTruthy();
+  expect(page.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+it("offers the starter's run when metadata arrives after a joined mention starts working", async () => {
+  const request = { id: "r_7", role: "user", sender: "Morgan", timestamp: Date.now(), text: "@pilot count pears",
+    mentions: [{ agentId: "pilot", state: "working" }] };
+  const run = { agentId: "pilot", runId: "joined-run", messageId: "r_3", startedBy: { id: "local", name: "Morgan" } };
+  routes((url) => {
+    if (url.startsWith(path + "/feed?") && new URLSearchParams(url.split("?")[1]).get("around") === "r_7") {
+      return Response.json({ ...feed, items: [request], roomRuns: [run] });
+    }
+    if (url === path + "/feed/messages/r_7") return Response.json({ ...request, reasoning: [], toolCalls: [] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  const watch = () => Socket.sockets.find((socket) => socket.requests.some((request) =>
+    (request as { roomId?: string }).roomId === "orchard"));
+  await waitFor(() => expect(watch()).toBeTruthy());
+  watch()!.frame({ ...feed, type: "feed_snapshot", roomId: "orchard", seq: 1, items: [request] });
+  (await page.findByRole("button", { name: "@pilot, Working" })).focus();
+  expect(page.queryByRole("button", { name: "Stop" })).toBeNull();
+  watch()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 2, upsert: [], roomRuns: [run] });
+  expect(await page.findByRole("button", { name: "Stop" })).toBeTruthy();
+});
+
+it("does not offer a later run when an older page arrives with a stale working row", async () => {
+  const request = { id: "r_7", role: "user", sender: "Morgan", timestamp: Date.now(), text: "@pilot count pears" };
+  const working = { ...request, mentions: [{ agentId: "pilot", state: "working" }] };
+  const refreshed = Promise.withResolvers<Response>();
+  routes((url) => {
+    if (url === path + "/feed/messages/r_7") return refreshed.promise;
+    if (url.startsWith(path + "/feed?")) {
+      const cursor = new URLSearchParams(url.split("?")[1]);
+      if (cursor.has("before")) return Response.json({ ...feed, items: [working], hasAfter: true });
+      return Response.json({ ...feed, hasBefore: true,
+        items: [{ ...request, id: "r_10", text: "Later request" }],
+        roomRuns: [{ agentId: "pilot", runId: "next", messageId: "r_10", startedBy: { id: "local", name: "Morgan" } }],
+      });
+    }
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  try {
+    fireEvent.click(await page.findByRole("button", { name: "Load earlier messages" }));
+    (await page.findByRole("button", { name: "@pilot, Working" })).focus();
+    expect(page.queryByRole("button", { name: "Open run" })).toBeNull();
+    expect(page.queryByRole("button", { name: "Stop" })).toBeNull();
+  } finally { refreshed.resolve(Response.json({ ...request, mentions: [{ agentId: "pilot", state: "ended" }] })); }
+});

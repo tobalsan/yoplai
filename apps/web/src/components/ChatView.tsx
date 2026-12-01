@@ -19,7 +19,7 @@ import { MemoryPanel, memoryFraction } from "./chat/MemoryPanel";
 import { DurableThreadTabs, createDurableThreads } from "./chat/DurableThreadTabs";
 import { watchThreadFeed } from "./chat/thread-feed";
 import "./chat/DurableShell.css";
-import { fetchFeedWindow, subscribeToFeed } from "../api/feed";
+import { fetchFeedDetail, fetchFeedWindow, subscribeToFeed } from "../api/feed";
 import { createFeedWindow, FEED_PAGE_SIZE } from "./chat/feed-window";
 import { FeedTranscript, createFeedDetails, feedAppViewCalls } from "./chat/FeedTranscript";
 import { isExtensionFrameView } from "./chat/chat-history";
@@ -491,7 +491,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     const read = (selector = {}) => fetchFeedWindow(agentId, selector, FEED_PAGE_SIZE,
       AbortSignal.any([requests.signal, AbortSignal.timeout(15_000)]), thread);
     const feed = createFeedWindow(read, preserveFeedScroll);
-    const details = createFeedDetails(agentId, preserveFeedScroll, thread);
+    const details = createFeedDetails((id, signal) => fetchFeedDetail(agentId, id, signal, thread), preserveFeedScroll);
     const scope = currentSession();
     let offlineNotice: ReturnType<typeof durableSendNotice>;
     const watch = thread ? watchThreadFeed(agentId, () => {

@@ -701,3 +701,114 @@ html.durable-agent-grabbing * {
 @keyframes durable-agent-dot-pop {
   from { transform: scale(.3); }
 }
+
+.durable-room-link {
+  display: flex;
+  gap: 6px;
+  min-height: 34px;
+  align-items: center;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.durable-room-row .durable-agent-name { min-width: 0; }
+.durable-room-line { display: flex; min-width: 0; align-items: baseline; gap: 4px; }
+
+.durable-agent-list .durable-room-row.durable-pinned-tile .durable-room-link {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 64px;
+  padding: 5px 3px;
+  gap: 3px;
+}
+
+.durable-pinned-tile .durable-room-hash {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
+
+.durable-pinned-tile .durable-room-line { max-width: 100%; }
+.durable-pinned-tile .durable-room-unread { position: absolute; top: 8px; right: 8px; }
+.durable-pinned-tile.durable-room-row > .session-actions {
+  display: flex;
+  bottom: auto;
+  padding: 0;
+  background: var(--bg-raised);
+  border-radius: 6px;
+}
+
+.durable-room-hash {
+  color: var(--text-secondary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.durable-room-unread {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.durable-room-add {
+  position: absolute;
+  right: 2px;
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.durable-room-add:is(:hover, :focus-visible) {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.new-room-form,
+.new-room-form > label {
+  display: grid;
+  gap: 8px;
+}
+
+.new-room-form { gap: 16px; }
+.new-room-form label { color: var(--text-primary); }
+.new-room-form :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.new-room-form fieldset {
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+}
+
+.new-room-agent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+
+.new-room-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

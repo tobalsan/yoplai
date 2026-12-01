@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Open rooms from the Durable sidebar on local and linked gateways, with live agent mentions, run traces, shared files, and room access controls (ALG-767).
+
 - Let extensions contribute agent runtimes selected by `sdk`. Catalog changes apply to new chat turns without a gateway restart (ALG-749).
 
 - **⚠ BREAKING** Expand the Rooms gateway API with sharing, project context, live mention and run status, and relay support. Room detail exposes `shares` and named agents, and room roles are `owner`, `read`, and `write` (ALG-882).

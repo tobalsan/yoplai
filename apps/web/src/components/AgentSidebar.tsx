@@ -545,7 +545,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
             </div>
           </section>
           }>
-            <DurableAgentList selectedId={selectedChat().agentId}
+            <DurableAgentList selectedId={selectedChat().agentId} selectedPath={selectedPath()} visible={!props.collapsed()}
               readingId={readingId()}
               now={currentTime()} relativeTime={relativeTime} Menu={SidebarMenu} dismissMenu={closeMenu}
               onSelect={props.onSelect} announceFinish={(text) => setFinishedAnnouncement({ text })} />

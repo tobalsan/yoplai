@@ -10,6 +10,10 @@ import { agentActivity, agentExitPhase, finishedAgentTurns } from "../lib/agent-
 import { registerNova } from "../lib/nova";
 import { gatewayInitials } from "../lib/gateway-initials";
 import { AgentAvatarFill } from "./AgentAvatarFill";
+import { roomHref, setRoomPin } from "../api/rooms";
+import { refreshRooms, sidebarRooms, watchSidebarRooms, type SidebarRoom } from "../lib/rooms";
+import { showToast } from "../lib/toast";
+import { NewRoomDialog } from "./NewRoomDialog";
 import "./DurableAgentList.css";
 import "./RemoteAgentMark.css";
 
@@ -155,6 +159,8 @@ function saverForViewer() {
 
 export function DurableAgentList(props: {
   selectedId?: string;
+  selectedPath: string;
+  visible: boolean;
   readingId?: string;
   now: number;
   relativeTime: (timestamp: number, now: number) => string;
@@ -164,6 +170,44 @@ export function DurableAgentList(props: {
   announceFinish: (text: string) => void;
 }) {
   const navigate = useNavigate();
+  const [creatingRoom, setCreatingRoom] = createSignal(false);
+  watchSidebarRooms(() => props.visible);
+  const rooms = createMemo(() => new Map(sidebarRooms().map((room) => [roomHref(room), room])));
+  const roomPaths = (pinned: boolean) => [...rooms()].filter(([, room]) => room.pinned === pinned).map(([path]) => path);
+  const pinnedRooms = () => roomPaths(true);
+
+  function renderRoom(href: string, tile = false) {
+    const room = createMemo((previous: SidebarRoom) => rooms().get(href) ?? previous, rooms().get(href)!);
+    return (
+      <div class="session-row-wrap durable-room-row" classList={{ "durable-pinned-tile": tile }}>
+        <A href={href} class="session-row durable-room-link" draggable={false}
+          classList={{ active: props.selectedPath === href }} onClick={() => props.onSelect?.()}>
+          <span class="durable-room-hash">#</span>
+          <span class="durable-room-line">
+            <span class="durable-agent-name">{room().name}</span>
+            <Show when={room().gateway}>{(gateway) =>
+              <span class="remote-agent-mark" title={`Runs on ${gateway()} (linked gateway)`}>@{gatewayInitials(gateway())}</span>
+            }</Show>
+          </span>
+          <Show when={room().unread && !room().working}>
+            <span class="durable-room-unread" role="img" aria-label="Unread" />
+          </Show>
+        </A>
+        <props.Menu label={room().name + " menu"}>
+          <button type="button" class="session-action" onClick={async () => {
+            const target = room();
+            props.dismissMenu();
+            try {
+              await setRoomPin(target, !target.pinned);
+              await refreshRooms();
+            } catch {
+              showToast("Room pin could not be updated.", "error");
+            }
+          }}>{room().pinned ? "Unpin" : "Pin"}</button>
+        </props.Menu>
+      </div>
+    );
+  }
   let focusLookup: AbortController | undefined;
   useBeforeLeave(() => focusLookup?.abort());
   onCleanup(() => focusLookup?.abort());
@@ -1076,18 +1120,6 @@ export function DurableAgentList(props: {
 
   return (
     <section class="sidebar-sessions durable-agent-list" aria-label="Your agents" aria-busy={agents.loading}>
-      <div class="durable-agent-heading">
-        <h2>Agents</h2>
-        <props.Menu label="New agent or group" trigger={<i class="fa-solid fa-plus" aria-hidden="true" />}>
-          <A class="session-action" href="/agents/new"><i class="fa-solid fa-user-plus" aria-hidden="true" />New agent</A>
-          <button class="session-action" type="button" disabled={!ready()} onClick={() => addGroup()}>
-            <i class="fa-solid fa-folder-plus" aria-hidden="true" />New group
-          </button>
-        </props.Menu>
-      </div>
-      <Show when={saveError() || error()}>{(message) =>
-        <div role="alert" class="durable-agent-error">{message()}</div>
-      }</Show>
       <span class="durable-agent-sr-only" id={hintId}>Drag an agent, or press Option and the up or down arrow, to reorder.</span>
       <span class="durable-agent-sr-only" role="status" aria-live="polite">{announcement()}</span>
       <Show when={dragging() && shownPins().length === 0}>
@@ -1097,7 +1129,8 @@ export function DurableAgentList(props: {
       </Show>
       <div class="sessions-list" classList={{ "is-dragging": dragging() }}
         role="list" aria-describedby={hintId} aria-busy={pendingSaves() > 0} ref={list}>
-        <Show when={shownPins().length > 0}>
+        <Show when={shownPins().length > 0 || pinnedRooms().length > 0}>
+          <div class="durable-agent-heading"><h2>Pinned</h2></div>
           <section class="durable-pinned-shelf" aria-label="Pinned agents" ref={pinShelf}>
             <For each={shownPins()}>{(id, index) => <>
               {renderAgent(id, true)}
@@ -1112,8 +1145,28 @@ export function DurableAgentList(props: {
                 </Show>
               )}</Show>
             </>}</For>
+            <For each={pinnedRooms()}>{(room) => renderRoom(room, true)}</For>
           </section>
         </Show>
+        <div class="durable-agent-heading">
+          <h2>Rooms</h2>
+          <button class="durable-room-add" type="button" aria-label="New room" onClick={() => setCreatingRoom(true)}>
+            <i class="fa-solid fa-plus" aria-hidden="true" />
+          </button>
+        </div>
+        <For each={roomPaths(false)}>{(room) => renderRoom(room)}</For>
+        <div class="durable-agent-heading">
+          <h2>Agents</h2>
+          <props.Menu label="New agent or group" trigger={<i class="fa-solid fa-plus" aria-hidden="true" />}>
+            <A class="session-action" href="/agents/new"><i class="fa-solid fa-user-plus" aria-hidden="true" />New agent</A>
+            <button class="session-action" type="button" disabled={!ready()} onClick={() => addGroup()}>
+              <i class="fa-solid fa-folder-plus" aria-hidden="true" />New group
+            </button>
+          </props.Menu>
+        </div>
+        <Show when={saveError() || error()}>{(message) =>
+          <div role="alert" class="durable-agent-error">{message()}</div>
+        }</Show>
         <For each={ungrouped()}>{(id) => renderAgent(id)}</For>
         <For each={groups().map((group) => group.id)}>{renderGroup}</For>
         <Show when={(() => { const target = drop(); return target?.kind === "row" && target.line; })()}>{(line) => (
@@ -1121,6 +1174,14 @@ export function DurableAgentList(props: {
             style={{ left: `${line().x}px`, top: `${line().y}px`, width: `${line().width}px`, height: `${line().height}px` }} />
         )}</Show>
       </div>
+      <Show when={creatingRoom()}>
+        <NewRoomDialog agents={agents.latest} onClose={() => setCreatingRoom(false)} onCreate={(room) => {
+          setCreatingRoom(false);
+          void refreshRooms();
+          navigate(roomHref(room));
+          props.onSelect?.();
+        }} />
+      </Show>
     </section>
   );
 }

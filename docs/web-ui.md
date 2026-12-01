@@ -129,6 +129,12 @@ Failed previews fall back to the card. SVG, other formats, inbound uploads and
 older files stored with a generic MIME type keep their existing presentation.
 All previews and downloads use the existing authenticated media route.
 
+### Rooms
+
+The Durable sidebar lists rooms above Agents. Use **+** beside Rooms to create one and choose its gateway. If a linked multi-user gateway is available, it is selected by default. Pin a room from its row menu to keep it near the top.
+
+Mention a room agent in the composer to request a reply. Open the mention pill to check its status or view the run. The **Room** button opens people, agents, instructions, shared files, and notes. Owners can share rooms on multi-user gateways. Owners and editors can edit instructions and notes.
+
 ## Dashboards in chat
 
 Successful `dashboard_create` and `dashboard_update` calls show the dashboard
