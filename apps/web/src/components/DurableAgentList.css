@@ -4,12 +4,12 @@
   --e1: var(--live);
   --e2: oklch(from var(--live) calc(l + .1) c calc(h + 155));
   --e3: oklch(from var(--live) calc(l + .04) c calc(h - 60));
+  --t-close: 240ms;
+  --t-fade: 280ms;
 }
 
 .durable-agent-list {
   min-height: 0;
-  --t-close: 240ms;
-  --t-fade: 280ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
 }
 
@@ -659,7 +659,13 @@ html.durable-agent-grabbing * {
   display: none;
 }
 
-.durable-agent-row.closing .durable-agent-energy {
+.nova-static {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, var(--accent) 15%, var(--accent-solid) 70%);
+}
+
+.durable-agent-row.closing .durable-agent-energy,
+.agent-energy.closing {
   transition: transform var(--t-close) cubic-bezier(.5, 0, .2, 1), opacity var(--t-fade) var(--ease-out);
   transform: scale(.5);
   opacity: 0;

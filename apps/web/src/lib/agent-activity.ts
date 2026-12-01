@@ -4,6 +4,7 @@ import { API_BASE, apiFetch } from "../api/core";
 type Activity = {
   running: boolean;
   lastResponseAt: number;
+  settledResponseAt?: number;
   /** When Main's and each open thread's newest reply finished; 0 while it runs or has no reply. */
   replies?: { main: number; threads: Record<string, number> };
   excerpt: string;
@@ -14,12 +15,16 @@ type Activity = {
   ownExcerpt?: true;
 };
 type Activities = Record<string, Activity>;
+const readableAt = (entry: Activity) => entry.settledResponseAt ?? entry.lastResponseAt;
 
 const [snapshot, setSnapshot] = createSignal<Activities>({});
 const [finishedAgentTurns, setFinishedAgentTurns] = createSignal<{ id: string; unread: boolean }[]>([]);
+type Exit = { closing: boolean; thread?: string };
+const [exits, setExits] = createSignal(new Map<string, Exit>());
+export const agentExitPhase = (id: string) => exits().get(id);
 export { finishedAgentTurns };
 export const hasUnreadAgent = (readingId?: string) => Object.entries(snapshot()).some(([id, entry]) =>
-  id !== readingId && !entry.running && entry.unread);
+  id !== readingId && entry.unread);
 export const agentActivity = (id: string) => Object.hasOwn(snapshot(), id) ? snapshot()[id] : undefined;
 let saveRead: ((id: string, entry: Activity) => void) | undefined;
 
@@ -33,6 +38,35 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
   const marks = new Map<string, number>();
   const pending = new Map<string, number>();
   let previous: Activities | undefined;
+  const exitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const setExit = (id: string, exit?: Exit) => setExits((current) => {
+    const next = new Map(current);
+    if (exit) next.set(id, exit);
+    else next.delete(id);
+    return next;
+  });
+  const updateExits = (next: Activities) => {
+    for (const [id, timer] of exitTimers) {
+      if (!Object.hasOwn(next, id) || next[id].running) {
+        clearTimeout(timer);
+        exitTimers.delete(id);
+        setExit(id);
+      }
+    }
+    if (!previous || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    for (const [id, entry] of Object.entries(next)) {
+      if (entry.running || !Object.hasOwn(previous, id) || !previous[id].running) continue;
+      const thread = previous[id].workingThread;
+      setExit(id, { closing: true, thread });
+      exitTimers.set(id, setTimeout(() => {
+        setExit(id, { closing: false });
+        exitTimers.set(id, setTimeout(() => {
+          exitTimers.delete(id);
+          setExit(id);
+        }, 280));
+      }, 240));
+    }
+  };
   let fetching = false;
   let queued = false;
   let burst: ReturnType<typeof setTimeout> | undefined;
@@ -52,13 +86,14 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
       if (controller.signal.aborted) return;
       onSnapshot(agents);
       const next = Object.fromEntries(Object.entries(agents).map(([id, entry]) => [
-        id, entry.lastResponseAt <= (marks.get(id) ?? 0) ? { ...entry, unread: false } : entry,
+        id, readableAt(entry) <= (marks.get(id) ?? 0) ? { ...entry, unread: false } : entry,
       ]));
       const finished = Object.entries(next)
         .filter(([id, entry]) => previous?.[id]?.running && !entry.running)
         .map(([id, { unread }]) => ({ id, unread }));
-      previous = next;
       batch(() => {
+        updateExits(next);
+        previous = next;
         setSnapshot(next);
         if (finished.length) setFinishedAgentTurns(finished);
       });
@@ -74,7 +109,7 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
   };
 
   const mark = (id: string, entry: Activity) => {
-    const seenAt = entry.lastResponseAt;
+    const seenAt = readableAt(entry);
     if (seenAt <= (pending.get(id) ?? 0)) return;
     pending.set(id, seenAt);
     void (async () => {
@@ -88,7 +123,7 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
         marks.set(id, saved);
         setSnapshot((current) => {
           const latest = agentActivity(id);
-          return latest?.unread && latest.lastResponseAt <= saved
+          return latest?.unread && readableAt(latest) <= saved
             ? { ...current, [id]: { ...latest, unread: false } }
             : current;
         });
@@ -126,14 +161,19 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
     stop() {
       controller.abort();
       clearTimeout(burst);
+      for (const timer of exitTimers.values()) clearTimeout(timer);
+      exitTimers.clear();
       window.clearInterval(poll);
       window.removeEventListener("focus", update);
       window.removeEventListener("durable-history-updated", update);
       document.removeEventListener("visibilitychange", update);
       if (saveRead === mark) {
         saveRead = undefined;
-        setSnapshot({});
-        setFinishedAgentTurns([]);
+        batch(() => {
+          setSnapshot({});
+          setExits(new Map());
+          setFinishedAgentTurns([]);
+        });
       }
     },
   };

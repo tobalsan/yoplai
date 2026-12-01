@@ -792,8 +792,10 @@ describe("ChatView abort handling", () => {
 
       agents = { "agent-1": { running: false, lastResponseAt: 2, excerpt: "", unread: false } };
       await activity.refresh();
-      await waitFor(() => expect(avatar()?.querySelector(".agent-energy")).toBeNull());
       expect(avatar()?.textContent).not.toContain("is working");
+      expect(avatar()?.querySelector(".agent-energy")).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 260));
+      expect(avatar()?.querySelector(".agent-energy")).toBeNull();
     } finally {
       agents = {};
       await activity.refresh();
@@ -801,14 +803,15 @@ describe("ChatView abort handling", () => {
     }
   });
 
-  it("falls back to the streaming chat for the toolbar Nova without Durable activity", async () => {
+  it.each([false, true])("uses chat streaming for the Nova only outside Durable mode (Durable: %s)", async (durable) => {
+    await seedDurableMode(durable);
     fetchSimpleHistoryMock.mockResolvedValue({ messages: [], sessionId: "session-main", isStreaming: true,
       activeTurn: { userText: "Question", userTimestamp: 1, startedAt: 2, text: "", thinking: "", toolCalls: [] } });
     fetchFullHistoryMock.mockResolvedValue({ messages: [], sessionId: "session-main", isStreaming: true,
       activeTurn: { userText: "Question", userTimestamp: 1, startedAt: 2, text: "", thinking: "", toolCalls: [] } });
     const { container } = renderView();
-    await waitFor(() => expect(container.querySelector(".agent-avatar-wrap .agent-energy")).not.toBeNull());
-    expect(container.querySelector(".agent-avatar-wrap")?.textContent).toContain("Agent is working");
+    await waitFor(() => expect(getByRole(container, "button", { name: "Stop agent" })).toBeTruthy());
+    expect(queryByText(container, "Agent is working") !== null).toBe(!durable);
   });
 
   it("reads its resolved chat without a session URL and stops reading on navigation", async () => {

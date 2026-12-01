@@ -2078,6 +2078,7 @@ export class DurableHost {
     let workingThread: string | undefined;
     let workingAt = -Infinity;
     let lastResponseAt = mainActivity.lastResponseAt;
+    let settledResponseAt = mainActivity.settledResponseAt ?? 0;
     let threadReply: { thread: string; text: string; at: number } | undefined;
     for (const { thread, activity } of threadActivities) {
       const name = thread.title ?? "New thread";
@@ -2087,15 +2088,18 @@ export class DurableHost {
         workingAt = activityAt;
       }
       lastResponseAt = Math.max(lastResponseAt, activity.lastResponseAt);
+      settledResponseAt = Math.max(settledResponseAt, activity.settledResponseAt ?? 0);
       if (activity.replyExcerpt !== undefined &&
           activity.lastResponseAt > (threadReply?.at ?? mainActivity.lastMessageAt ?? 0)) {
         threadReply = { thread: name, text: activity.replyExcerpt, at: activity.lastResponseAt };
       }
     }
     const lastMessageAt = threadReply?.at ?? mainActivity.lastMessageAt;
+    const running = mainActivity.running || workingThread !== undefined;
     return {
-      running: mainActivity.running || workingThread !== undefined,
+      running,
       lastResponseAt,
+      ...(running && { settledResponseAt }),
       replies: {
         main: mainActivity.replyDoneAt ?? 0,
         threads: Object.fromEntries(threadActivities.map(({ id, activity }) => [id, activity.replyDoneAt ?? 0])),

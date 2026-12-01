@@ -136,22 +136,20 @@ it("shows pinned members in their group's summary while keeping their links on t
   expect(getByRole(view, "link", { name: /New.*Working/ })).toBeTruthy();
 });
 
-it("badges working rows on the avatar and keeps their time without any unread status", async () => {
+it("keeps time and unread status while the agent works", async () => {
   entries = {
     local: { running: true, lastResponseAt: responseAt, excerpt: "Local answer", unread: true },
     "linked@studio": { running: true, workingThread: "Orchard", lastResponseAt: responseAt, excerpt: "Linked answer", unread: true },
   };
   const view = mount();
   await flush();
-  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working\s*6m$/ });
+  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working, New messages\s*6m$/ });
   expect(within(local).getByText("Working…")).toBeTruthy();
   expect(within(local).queryByText("Local answer")).toBeNull();
   expect(within(local).getByText("6m")).toBeTruthy();
   expect(local.querySelector(".durable-agent-avatar > .durable-agent-energy canvas")).not.toBeNull();
-  expect(local.querySelector(".durable-agent-meta .durable-agent-energy, .durable-agent-dot")).toBeNull();
-  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard\s*6m$/ });
+  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard, New messages\s*6m$/ });
   expect(linked.querySelector(".durable-agent-avatar > .durable-agent-energy")).not.toBeNull();
-  expect(within(view).queryByText(", New messages")).toBeNull();
   expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();
   expect(getByRole(view, "link", { name: /Description fallback/ })).toBeTruthy();
 });

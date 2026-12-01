@@ -42,9 +42,9 @@ it("preserves sidebar fields from linked gateways and still accepts older peers"
   }
 }, 15_000);
 
-it("counts a stored Main reply as unread only once its turn settles", async () => {
+it("keeps the previous unread reply until the new turn settles", async () => {
   let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  let held = new Promise<void>((resolve) => { release = resolve; });
   const task = defineTask<null, { phase: "waiting" }, null>({
     name: "pause-after-reply", version: 1,
     initial: () => ({ phase: "waiting" }),
@@ -80,6 +80,15 @@ it("counts a stored Main reply as unread only once its turn settles", async () =
       running: false, lastResponseAt: working.lastResponseAt, unread: true,
     }));
     expect((await activity()).replies.main).toBeGreaterThanOrEqual(working.lastResponseAt);
+
+    held = new Promise<void>((resolve) => { release = resolve; });
+    gateway.script("The nursery now has four beds.");
+    expect((await gateway.postMessage("local", "Count again", { clientSendId: "nursery-again" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const current = await activity();
+      expect(current.lastResponseAt).toBeGreaterThan(working.lastResponseAt);
+      expect(current).toMatchObject({ running: true, settledResponseAt: working.lastResponseAt, unread: true });
+    });
   } finally {
     release();
     await gateway.close();
@@ -208,7 +217,7 @@ it("observes channel and private-thread turns, then removes a closed thread from
     await vi.waitFor(async () => {
       expect(nudges()).toContainEqual({ type: "agent_activity", agentId: "pilot" });
       expect(await activity()).toMatchObject({
-        running: true, workingThread: "Apples", excerpt: "Four pears. The count is final.",
+        running: true, workingThread: "Apples", excerpt: "Four pears. The count is final.", unread: true,
         // A running thread reports no finished reply, so its tab cannot light up when the run starts.
         replies: { main: main.replies.main, threads: expect.objectContaining({ [thread.id]: 0 }) },
       });

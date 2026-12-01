@@ -122,7 +122,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - The chat header shows the agent's identity on one line: avatar, name, the linked gateway, then the role. The role truncates first and hides in narrow windows, where hovering the name shows it.
 
-- The chat header shows the sidebar's animated Nova on the agent's avatar while the agent works, replacing the status dot, so the header and the sidebar always agree.
+- The chat header shows Nova on the agent avatar while the agent works.
 
 - The reply sound toggle moved from the chat header into the chat settings (gear) menu as "Reply sound", with a check when it is on.
 
@@ -145,6 +145,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Keep the time and unread dot visible in the sidebar while the agent works.
+- Match Nova timing in the chat header and sidebar. Show a static badge if WebGL is not available.
 - Durable Main keeps paging past superseded thread closes.
 - Durable Main and its forks hide legacy closes for threads that never received a message.
 - Closing a Durable fork never uses an inherited reply as its conclusion.

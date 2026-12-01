@@ -86,7 +86,7 @@ import { SuggestionCards } from "./SuggestionCards";
 import { showToast } from "../lib/toast";
 import { ChatSettingsMenu } from "./ChatSettingsMenu";
 import { Button } from "./ui/Button";
-import { agentActivity } from "../lib/agent-activity";
+import { agentActivity, agentExitPhase } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
 import { defaultAvatarUrl } from "../lib/default-avatar";
 
@@ -1384,11 +1384,8 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     prefillSuggestion(message);
   });
 
-  // Same agent-level source as the sidebar, so both agree; legacy chats have no activity feed.
-  const agentWorking = () => {
-    const activity = modeEnabled() ? agentActivity(params.agentId) : undefined;
-    return activity ? activity.running : isStreaming();
-  };
+  const agentClosing = () => modeEnabled() && agentExitPhase(params.agentId)?.closing === true;
+  const agentWorking = () => modeEnabled() ? !!agentActivity(params.agentId)?.running : isStreaming();
   const agentSubtitle = () => agent()?.role?.trim() || agent()?.description;
   let toolbarRef!: HTMLDivElement;
   const toolbar = () => (
@@ -1425,10 +1422,12 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               )}
             </Show>
           </div>
-          <Show when={agentWorking()}>
-            <span class="agent-energy" aria-hidden="true">
+          <Show when={agentWorking() || agentClosing()}>
+            <span class="agent-energy" classList={{ closing: agentClosing() }} aria-hidden="true">
               <canvas ref={(canvas) => onCleanup(registerNova(canvas, toolbarRef))} />
             </span>
+          </Show>
+          <Show when={agentWorking()}>
             <span class="agent-working-sr">{agent()?.name ?? "Agent"} is working</span>
           </Show>
           </div>

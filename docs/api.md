@@ -290,14 +290,15 @@ in surviving groups and preserves those agents' pin slots.
 
 `GET /api/me/agent-activity` returns `{ agents: { [id]: { running, lastResponseAt, excerpt, unread } } }`
 for visible continuous-session agents. Running and the latest assistant timestamp
-cover the caller's Main and open threads. A reply is unread only while the agent
-is idle and its `lastResponseAt` is newer than both the read mark and the baseline.
+cover the caller's Main and open threads. A settled reply is unread if its timestamp
+is newer than both the read mark and the baseline.
 
 The last Main message supplies `excerpt`, a plain-text snippet of up to 120
 characters with whitespace collapsed. A file-only message appears as `Sent <file>`.
 Feed events do not count toward the sidebar's message scan limit.
 Entries also include these optional fields when applicable:
 
+- `settledResponseAt` gives the newest settled reply timestamp while the agent works, or `0` if no reply settled.
 - `workingThread` names the most recently active running thread when Main is idle.
 - `threadReply` is `{ thread, text, at }` for the newest reply in an open thread
   when it is newer than the last Main message. Inherited fork history is excluded.

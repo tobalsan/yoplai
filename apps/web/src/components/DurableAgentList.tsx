@@ -6,7 +6,7 @@ import { fetchAgentFocus } from "../api/agent-focus";
 import { deleteAgent } from "../api/agents";
 import { fetchMainAgentPreference } from "../api/main-agent";
 import { capabilities } from "../lib/capabilities";
-import { agentActivity, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
+import { agentActivity, agentExitPhase, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
 import { gatewayInitials } from "../lib/gateway-initials";
 import { AgentAvatarFill } from "./AgentAvatarFill";
@@ -831,38 +831,16 @@ export function DurableAgentList(props: {
     const index = () => section(id).indexOf(id);
     const entry = () => agentActivity(id);
     const timestamp = () => entry()?.lastMessageAt ?? entry()?.lastResponseAt ?? 0;
-    const [phase, setPhase] = createSignal<"idle" | "working" | "closing" | "released">("idle");
-    const [thread, setThread] = createSignal<string>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const working = () => phase() === "working" || phase() === "closing";
-    const canShowUnread = () => !!entry()?.unread && !entry()?.running && props.readingId !== id;
-    const unread = () => !working() && canShowUnread();
-    createEffect(on(entry, (activity) => {
-      if (activity?.running) {
-        clearTimeout(timer);
-        setThread(activity.workingThread);
-        setPhase("working");
-      } else if (activity && phase() === "working") {
-        const styles = window.getComputedStyle(list);
-        const close = parseFloat(styles.getPropertyValue("--t-close"));
-        const fade = parseFloat(styles.getPropertyValue("--t-fade")) || 280;
-        if (close === 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-          setPhase("idle");
-        } else {
-          setPhase("closing");
-          timer = setTimeout(() => {
-            setPhase("released");
-            timer = setTimeout(() => setPhase("idle"), fade);
-          }, Number.isNaN(close) ? 240 : close);
-        }
-      } else if (!activity) {
-        clearTimeout(timer);
-        setPhase("idle");
-      }
-    }));
-    onCleanup(() => clearTimeout(timer));
-    const status = () => working() ? (thread() ? `, Working in ${thread()}` : ", Working")
-      : unread() ? ", New messages" : "";
+    const exit = () => agentExitPhase(id);
+    const closing = () => exit()?.closing === true;
+    const active = () => !!entry()?.running;
+    const working = () => active() || closing();
+    const thread = () => closing() ? exit()?.thread : entry()?.workingThread;
+    const unread = () => !!entry()?.unread && props.readingId !== id && !closing();
+    const status = () => [
+      active() ? (thread() ? `, Working in ${thread()}` : ", Working") : "",
+      unread() ? ", New messages" : "",
+    ].join("");
     const subtitle = createMemo(() => {
       if (working()) return thread() ? { text: "Working in ", where: thread() } : { text: "Working…" };
       const activity = entry();
@@ -882,8 +860,8 @@ export function DurableAgentList(props: {
     onCleanup(cancelHold);
     return (
       <div class="session-row-wrap durable-agent-row" role="listitem" data-agent-id={id} classList={{
-          "durable-pinned-tile": tile, unread: unread(), closing: phase() === "closing", released: phase() === "released",
-          "to-unread": phase() === "closing" && canShowUnread(), "confirming-delete": confirming(id),
+          "durable-pinned-tile": tile, unread: unread(), closing: closing(), released: exit()?.closing === false,
+          "confirming-delete": confirming(id),
         }}
         onPointerDown={(event) => {
           if (confirming(id) || deletionBusy() || (event.target as Element).closest(".session-actions")) return;
@@ -951,7 +929,7 @@ export function DurableAgentList(props: {
               </Show>
             </span>
             <Show when={gateway()}>{(host) => <span class="durable-agent-sr-only">, on {host()}</span>}</Show>
-            <span class="durable-agent-description">
+            <span class="durable-agent-description" aria-hidden={closing() || undefined}>
               {subtitle().text}
               <Show when={subtitle().where}>{(where) => <span class="durable-agent-where">{where()}</span>}</Show>
               <Show when={subtitle().who}>{(who) => <span class="durable-agent-who">{who()}</span>}</Show>
@@ -1033,7 +1011,7 @@ export function DurableAgentList(props: {
     const working = () => members().some((member) => agentActivity(member)?.running);
     const news = () => members().filter((member) => {
       const activity = agentActivity(member);
-      return member !== props.readingId && activity?.unread && !activity.running;
+      return member !== props.readingId && activity?.unread;
     }).length;
     const bodyId = createUniqueId();
     const chevron = () => <i class="fa-solid fa-chevron-down durable-group-chevron" aria-hidden="true" />;
