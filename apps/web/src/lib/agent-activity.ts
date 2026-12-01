@@ -1,9 +1,12 @@
 import { batch, createSignal } from "solid-js";
+import type { FeedItem } from "@yoplai/shared/types";
 import { API_BASE, apiFetch } from "../api/core";
 
 type Activity = {
   running: boolean;
   lastResponseAt: number;
+  /** Thread that owns `lastResponseAt`, or null for Main. Older gateways omit it. */
+  lastResponseThread?: string | null;
   /** When Main's and each open thread's newest reply finished; 0 while it runs or has no reply. */
   replies?: { main: number; threads: Record<string, number> };
   excerpt: string;
@@ -26,9 +29,11 @@ export const hasUnreadAgent = (readingId?: string) => Object.entries(snapshot())
 export const agentActivity = (id: string) => Object.hasOwn(snapshot(), id) ? snapshot()[id] : undefined;
 let saveRead: ((id: string, entry: Activity) => void) | undefined;
 
-export function markAgentRead(id: string) {
+/** Acknowledge the newest reply only when the displayed conversation owns and shows it. */
+export function markAgentRead(id: string, items: readonly FeedItem[], thread?: string) {
   const entry = agentActivity(id);
-  if (entry?.unread) saveRead?.(id, entry);
+  if (!entry?.unread || entry.lastResponseThread !== (thread ?? null)) return;
+  if (items.some((item) => item.role === "assistant" && item.timestamp === entry.lastResponseAt)) saveRead?.(id, entry);
 }
 
 export function startAgentActivity(onSnapshot: (entries: Activities) => void) {

@@ -86,7 +86,7 @@ import { SuggestionCards } from "./SuggestionCards";
 import { showToast } from "../lib/toast";
 import { ChatSettingsMenu } from "./ChatSettingsMenu";
 import { Button } from "./ui/Button";
-import { agentActivity, agentExitPhase } from "../lib/agent-activity";
+import { agentActivity, agentExitPhase, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
 import { defaultAvatarUrl } from "../lib/default-avatar";
 
@@ -327,6 +327,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   createEffect(() => {
     if (!durableMain() || threads.draftActive() || !focusVisible() || impersonationStatus()?.active) return;
     saveAgentFocus(params.agentId, threadId() ?? null);
+  });
+  createEffect(() => {
+    if (!durableMain() || threads.draftActive() || !focusVisible() || impersonationStatus()?.active) return;
+    const current = feed();
+    if (current?.status() === "ready" && !current.live()) markAgentRead(params.agentId, current.items(), threadId());
   });
   const selectedSessionId = () => {
     const thread = threadId();

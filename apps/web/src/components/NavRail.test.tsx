@@ -7,6 +7,7 @@ import { render } from "solid-js/web";
 window.matchMedia = () => ({ matches: false }) as MediaQueryList;
 
 const { LeftNavShell } = await import("./LeftNavShell");
+const { ChatView } = await import("./ChatView");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../lib/capabilities");
 const { setSidebarCollapsedPersistent, sidebarCollapsed } = await import("../lib/layout");
 const { startAgentActivity } = await import("../lib/agent-activity");
@@ -114,15 +115,21 @@ it.each([
     if (path.endsWith("/top-extensions")) return Response.json({ extensions: [], mcp: [] });
     if (path.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
     if (path.endsWith("/me/sidebar-order")) return Response.json({ agentIds: ["sage"] });
+    if (path.endsWith("/threads") || path.endsWith("/links")) return Response.json([]);
+    if (path.endsWith("/agents/sage")) return Response.json({ id: "sage", name: "Sage", durable: true });
     if (path.endsWith("/agents")) return Response.json([{ id: "sage", name: "Sage" }]);
     if (path.endsWith("/me/agent-activity")) return Response.json({
-      agents: { sage: { running: false, unread: true, lastResponseAt: 5, excerpt: "Ready." } },
+      agents: { sage: { running: false, unread: true, lastResponseAt: 5, lastResponseThread: null, excerpt: "Ready." } },
+    });
+    if (path.split("?")[0].endsWith("/feed")) return Response.json({
+      items: [{ id: "reply", role: "assistant", text: "Ready.", timestamp: 5, toolCallCount: 0 }],
+      hasBefore: false, hasAfter: false, live: null,
     });
     return Response.json({ items: [] });
   });
   const dispose = render(() => (
-    <MemoryRouter history={history}>
-      <Route path="*" component={() => <LeftNavShell />} />
+    <MemoryRouter history={history} root={(props) => <LeftNavShell>{props.children}</LeftNavShell>}>
+      <Route path="/chat/:agentId" component={ChatView} />
     </MemoryRouter>
   ), document.body);
   const activity = startAgentActivity(() => {});

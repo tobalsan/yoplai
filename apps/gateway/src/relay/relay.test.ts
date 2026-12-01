@@ -1940,7 +1940,7 @@ describe("desktop relay: chat relay", () => {
 
   it("aggregates linked activity and delivers qualified status nudges for supported, unshadowed IDs", async () => {
     const oldReply = { running: false, lastResponseAt: 1, excerpt: "Old linked answer", unread: true };
-    let linkedReply = oldReply;
+    let linkedReply: typeof oldReply & { lastResponseThread?: string } = oldReply;
     let stall = false;
     const peer = await startFakeGateway((req, res) => {
       if (stall && req.url?.startsWith("/api/me/agent-activity")) return;
@@ -1984,7 +1984,7 @@ describe("desktop relay: chat relay", () => {
       await waitFor(() => events.some(({ agentId }) => agentId === "twin@loc"));
       expect(events).toContainEqual({ type: "agent_activity", agentId: "twin@loc" });
       expect(events).not.toContainEqual({ type: "agent_activity", agentId: "pom@loc" });
-      linkedReply = { ...oldReply, lastResponseAt: 4_102_444_800_000, unread: false };
+      linkedReply = { ...oldReply, lastResponseAt: 4_102_444_800_000, lastResponseThread: "orchard", unread: false };
       expect((await get())["twin@loc"]).toEqual({ ...linkedReply, unread: true });
       expect((await fetch(localBase + "/api/me/agent-read", {
         method: "PUT", headers: { "content-type": "application/json" },
