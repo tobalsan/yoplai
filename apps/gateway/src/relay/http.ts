@@ -19,6 +19,7 @@ import {
   UnsafeRemoteRedirectError,
   suffixAgentIds,
   suffixAvatarUrl,
+  suffixRoomFields,
 } from "./remote.js";
 import { configurationRedirect, isResponse, relayConfiguration } from "./configuration.js";
 import { issueDeviceTurn } from "./device-turns.js";
@@ -32,7 +33,7 @@ const SEARCH_LIMIT = 50;
 // The linked RPC route has a 30-second deadline. Allow time for transport too.
 const MCP_APP_RESOURCE_TIMEOUT_MS = 32_000;
 const AGGREGATE_SEGMENTS = new Set(["status", "sessions"]);
-const DROPPED_REQUEST_HEADERS = ["connection", "content-length", "accept-encoding"];
+const DROPPED_REQUEST_HEADERS = ["connection", "content-length", "transfer-encoding", "accept-encoding"];
 const DROPPED_RESPONSE_HEADERS = ["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"];
 
 function suffixAgent(agent: RemoteAgent, gateway: string): RemoteAgent {
@@ -170,13 +171,17 @@ async function forward(
   for (const name of DROPPED_RESPONSE_HEADERS) responseHeaders.delete(name);
   const hasNoBody =
     request.method === "HEAD" || [204, 205, 304].includes(response.status);
-  if (hasNoBody || !(response.headers.get("content-type") ?? "").includes("application/json")) {
+  const pathname = pathAndQuery.split("?")[0];
+  const roomFile = response.ok && request.method === "GET" && /^\/api\/rooms\/[^/]+\/files\/[^/]+$/.test(pathname);
+  if (hasNoBody || roomFile || !(response.headers.get("content-type") ?? "").includes("application/json")) {
     return new Response(hasNoBody ? null : response.body, { status: response.status, headers: responseHeaders });
   }
   let rawBody: unknown;
   try { rawBody = await response.json(); }
   catch { return Response.json({ error: "invalid_remote_response", gateway: gateway.name }, { status: 502 }); }
-  let body = suffixAgentIds(rawBody, gateway.name);
+  const roomRoute = pathname === "/api/rooms" || pathname.startsWith("/api/rooms/");
+  const roomSummary = pathname === "/api/rooms" || /^\/api\/rooms\/(?!recipients$)[^/]+$/.test(pathname);
+  let body = roomRoute ? suffixRoomFields(rawBody, gateway.name, roomSummary) : suffixAgentIds(rawBody, gateway.name);
   if (response.ok && request.method === "GET" && pathAndQuery.split("?")[0] === "/api/agents" && Array.isArray(body)) {
     body = (rawBody as RemoteAgent[]).filter(isRelayedAgent).map((agent) => suffixAgent(agent, gateway.name));
   }

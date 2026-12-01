@@ -1,3 +1,5 @@
+import path from "node:path";
+import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -28,13 +30,14 @@ it("keeps an existing project private and opens its room for the local owner", a
     const detail = await gateway.request("local", room);
     expect(detail.status).toBe(200);
     expect(await detail.json()).toEqual({
-      id: project.id, name: "Orchard", ownerUserId: "local", role: "owner", members: [], agents: [],
+      id: project.id, name: "Orchard", ownerUserId: "local", role: "owner",
+      owner: { id: "local", name: "Local user" }, shares: [], people: [{ id: "local", name: "Local user", image: null }], agents: [],
     });
     expect(await list()).toEqual({ items: [
-      { id: project.id, name: "Orchard", ownerUserId: "local", role: "owner" },
+      { id: project.id, name: "Orchard", ownerUserId: "local", role: "owner", pinned: false, unread: false, working: false },
     ] });
     expect(await (await gateway.request("local", room + "/feed")).json()).toEqual({
-      items: [], hasBefore: false, hasAfter: false, live: null, roomRuns: [],
+      items: [], hasBefore: false, hasAfter: false, live: null, roomRuns: [], roomQueued: [],
     });
     expect((await gateway.request("local", "/api/chat-projects/" + project.id)).status).toBe(200);
   } finally {
@@ -67,10 +70,10 @@ it("persists each valid local send once, including concurrent retries and retrie
       { id: "r_1", seq: 1, duplicate: true },
     ]));
     const item = {
-      id: "r_1", role: "user", sender: "Local user", surface: "web", text: "Pick pears", timestamp: expect.any(Number),
+      id: "r_1", role: "user", sender: "Local user", senderId: "local", surface: "web", text: "Pick pears", timestamp: expect.any(Number),
     };
     expect(await (await gateway.request("local", room + "/feed")).json()).toEqual({
-      items: [item], hasBefore: false, hasAfter: false, live: null, roomRuns: [],
+      items: [item], hasBefore: false, hasAfter: false, live: null, roomRuns: [], roomQueued: [],
     });
 
     await gateway.restart();
@@ -114,9 +117,11 @@ it("admits only current members, lets them catch up, and reserves management for
     expect((await add(bobId)).status).toBe(200);
     expect((await add(bobId)).status).toBe(200);
 
-    const summary = { id: project.id, name: "Orchard", role: "member", ownerUserId: gateway.accountId("alice") };
-    expect(await (await gateway.request("bob", "/api/rooms")).json()).toEqual({ items: [summary] });
-    expect(await (await gateway.request("bob", room)).json()).toEqual({ ...summary, members: [bobId], agents: [] });
+    const summary = { id: project.id, name: "Orchard", role: "read", ownerUserId: gateway.accountId("alice") };
+    expect(await (await gateway.request("bob", "/api/rooms")).json()).toEqual({ items: [
+      { ...summary, pinned: false, unread: false, working: false },
+    ] });
+    expect(await (await gateway.request("bob", room)).json()).toMatchObject({ ...summary, shares: [{ kind: "user", id: bobId, mode: "read" }], agents: [] });
     expect((await gateway.request("bob", "/api/chat-projects/" + project.id)).status).toBe(404);
     expect(await (await gateway.request("bob", room + "/feed")).json()).toMatchObject({
       items: [{ id: "r_1", sender: "alice" }, { id: "r_2", sender: "alice" }],
@@ -146,7 +151,7 @@ it("admits only current members, lets them catch up, and reserves management for
 
     const mutations = [
       ["/members", jsonPost({ userId: carolId })],
-      ["/members/" + bobId, { method: "DELETE" }],
+      ["/members/" + carolId, { method: "DELETE" }],
       ["/agents", jsonPost({ agentId: "pilot" })],
       ["/agents/pilot", { method: "DELETE" }],
     ] as const;
@@ -156,7 +161,7 @@ it("admits only current members, lets them catch up, and reserves management for
     expect((await gateway.request("alice", room + "/members/" + gateway.accountId("alice"), { method: "DELETE" })).status).toBe(400);
     expect((await gateway.request("alice", room + "/agents", jsonPost({ agentId: "missing" }))).status).toBe(400);
     expect((await gateway.request("alice", room + "/agents", jsonPost({ agentId: "pilot" }))).status).toBe(200);
-    expect(await (await gateway.request("bob", room)).json()).toMatchObject({ agents: ["pilot"] });
+    expect(await (await gateway.request("bob", room)).json()).toMatchObject({ agents: [{ id: "pilot", name: "pilot" }] });
     expect((await gateway.request("alice", room + "/agents/pilot", { method: "DELETE" })).status).toBe(200);
     expect(await (await gateway.request("bob", room)).json()).toMatchObject({ agents: [] });
 
@@ -207,7 +212,7 @@ it("streams room messages only to current members and rejects excluded reconnect
     watcher.send(subscribe);
     owner.send(subscribe);
     const snapshot = {
-      type: "feed_snapshot", roomId: id, seq: 1, items: [], hasBefore: false, live: null, roomRuns: [],
+      type: "feed_snapshot", roomId: id, seq: 1, items: [], hasBefore: false, live: null, roomRuns: [], roomQueued: [],
     };
     await vi.waitFor(() => {
       expect(watcher.events).toEqual([snapshot]);
@@ -216,8 +221,8 @@ it("streams room messages only to current members and rejects excluded reconnect
     const first = jsonPost({ clientSendId: "pear", message: "Pear trees" });
     expect((await gateway.request("alice", room + "/messages", first)).status).toBe(200);
     const delta = {
-      type: "feed_delta", roomId: id, seq: 2, hasBefore: false, live: null, roomRuns: [],
-      upsert: [{ id: "r_1", role: "user", sender: "alice", surface: "web", text: "Pear trees", timestamp: expect.any(Number) }],
+      type: "feed_delta", roomId: id, seq: 2, hasBefore: false, live: null, roomRuns: [], roomQueued: [],
+      upsert: [{ id: "r_1", role: "user", sender: "alice", senderId: gateway.accountId("alice"), surface: "web", text: "Pear trees", timestamp: expect.any(Number) }],
     };
     await vi.waitFor(() => expect(watcher.events).toEqual([snapshot, delta]));
     expect(await (await gateway.request("alice", room + "/messages", first)).json()).toMatchObject({ duplicate: true });
@@ -291,13 +296,13 @@ it("stops an open room feed when the member's account loses access", async () =>
     const watcher = await gateway.socket("bob");
     const subscribe = { type: "subscribeRoomFeed", roomId: id } as const;
     watcher.send(subscribe);
-    const snapshot = { type: "feed_snapshot", roomId: id, seq: 1, items: [], hasBefore: false, live: null, roomRuns: [] };
+    const snapshot = { type: "feed_snapshot", roomId: id, seq: 1, items: [], hasBefore: false, live: null, roomRuns: [], roomQueued: [] };
     await vi.waitFor(() => expect(watcher.events).toEqual([snapshot]));
 
     expect((await gateway.request("alice", "/api/admin/users/" + userId, {
       ...jsonPost({ approved: false }), method: "PATCH",
     })).status).toBe(200);
-    expect(await (await gateway.request("alice", room)).json()).toMatchObject({ members: [userId] });
+    expect(await (await gateway.request("alice", room)).json()).toMatchObject({ shares: [{ kind: "user", id: userId, mode: "read" }] });
     expect((await gateway.request("alice", room + "/messages", jsonPost({
       clientSendId: "pear", message: "Pear trees",
     }))).status).toBe(200);
@@ -306,6 +311,155 @@ it("stops an open room feed when the member's account loses access", async () =>
     expect((await gateway.request("bob", room + "/feed")).status).toBe(403);
     watcher.send(subscribe);
     await vi.waitFor(() => expect(watcher.events).toEqual([snapshot, ended, { type: "error", message: "Room not found" }]));
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("creates rooms before any message and rejects invalid initial agents without creating a project", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const create = (body: object) => gateway.request("local", "/api/rooms", jsonPost(body));
+    for (const agentIds of [["missing"], ["pilot", "pilot"]]) {
+      expect((await create({ name: "Rejected", agentIds })).status).toBe(400);
+    }
+    expect(await (await gateway.request("local", "/api/chat-projects")).json()).toEqual({ items: [] });
+    const empty = await create({ name: "Empty" });
+    expect(empty.status).toBe(201);
+    const { id: emptyId } = await empty.json();
+    const staffed = await create({ name: "Staffed", agentIds: ["pilot"] });
+    expect(staffed.status).toBe(201);
+    const { id: staffedId } = await staffed.json();
+    expect(await (await gateway.request("local", "/api/rooms")).json()).toEqual({ items: expect.arrayContaining([
+      expect.objectContaining({ id: emptyId, name: "Empty", role: "owner" }),
+      expect.objectContaining({ id: staffedId, name: "Staffed", role: "owner" }),
+    ]) });
+    expect(await (await gateway.request("local", "/api/rooms/" + staffedId)).json()).toMatchObject({
+      agents: [{ id: "pilot" }],
+    });
+    expect((await gateway.request("local", "/api/rooms/" + staffedId, { method: "DELETE" })).status).toBe(200);
+    expect((await gateway.request("local", "/api/chat-projects/" + staffedId)).status).toBe(404);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("manages room shares and only ends a watch when effective access is lost", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { id } = await createProject(gateway, "alice", "Orchard");
+    const room = "/api/rooms/" + id;
+    const aliceId = gateway.accountId("alice");
+    const bobId = gateway.accountId("bob");
+    const carolId = gateway.accountId("carol");
+    const bob = { kind: "user", id: bobId, mode: "write" };
+    const carol = { kind: "user", id: carolId, mode: "read" };
+    const all = { kind: "all", mode: "read" };
+    const share = (shares: object[], user: "alice" | "bob" = "alice") =>
+      gateway.request(user, room + "/sharing", { ...jsonPost({ shares }), method: "PATCH" });
+    expect(await (await gateway.request("alice", "/api/rooms/recipients")).json()).toMatchObject({
+      users: expect.arrayContaining([{ id: bobId, name: "bob", email: "bob@example.test", image: null }]),
+    });
+    expect((await gateway.request("alice", room)).status).toBe(200);
+    for (const shares of [[bob, bob], [{ ...bob, extra: true }], [{ ...bob, id: "missing" }]]) {
+      const bad = await share(shares);
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "invalid_shares" });
+    }
+    expect((await share([bob, carol])).status).toBe(200);
+    expect((await share([], "bob")).status).toBe(403);
+    expect((await gateway.request("dave", room)).status).toBe(404);
+    expect(await (await gateway.request("bob", room)).json()).toEqual({
+      id, name: "Orchard", role: "write", ownerUserId: aliceId, owner: { id: aliceId, name: "alice" },
+      shares: expect.arrayContaining([bob, carol]),
+      people: expect.arrayContaining([
+        { id: aliceId, name: "alice", image: null }, { id: bobId, name: "bob", image: null }, { id: carolId, name: "carol", image: null },
+      ]),
+      agents: [],
+    });
+
+    const watcher = await gateway.socket("bob");
+    watcher.send({ type: "subscribeRoomFeed", roomId: id });
+    await vi.waitFor(() => expect(watcher.events[0]).toMatchObject({ type: "feed_snapshot" }));
+
+    expect((await share([{ ...bob, mode: "read" }, carol])).status).toBe(200);
+    expect((await gateway.request("alice", room + "/messages", jsonPost({ clientSendId: "downgraded", message: "Pear trees" }))).status).toBe(200);
+    await vi.waitFor(() => expect(watcher.events[1]).toMatchObject({ type: "feed_delta", upsert: [{ text: "Pear trees" }] }));
+
+    expect((await share([all, carol])).status).toBe(200);
+    expect(await (await gateway.request("dave", "/api/rooms")).json()).toMatchObject({ items: [{ id, role: "read" }] });
+    expect(await (await gateway.request("bob", room)).json()).toMatchObject({ role: "read", shares: [carol, all] });
+    expect((await gateway.request("bob", room + "/members/" + bobId, { method: "DELETE" })).status).toBe(400);
+    expect((await gateway.request("alice", room + "/messages", jsonPost({ clientSendId: "general", message: "Plum trees" }))).status).toBe(200);
+    await vi.waitFor(() => expect(watcher.events[2]).toMatchObject({ type: "feed_delta", upsert: [{ text: "Plum trees" }] }));
+
+    expect((await share([carol])).status).toBe(200);
+    await vi.waitFor(() => expect(watcher.events[3]).toEqual({ type: "feed_end", roomId: id, reason: "forbidden" }));
+    expect((await gateway.request("bob", room)).status).toBe(404);
+    expect((await gateway.request("carol", room + "/members/" + carolId, { method: "DELETE" })).status).toBe(200);
+    expect((await gateway.request("carol", room)).status).toBe(404);
+    expect((await share([{ ...all, mode: "write" }, carol])).status).toBe(200);
+    expect(await (await gateway.request("carol", room)).json()).toMatchObject({ role: "write" });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("tracks pins and unread messages independently for each room member", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { id } = await createProject(gateway, "alice", "Orchard");
+    const room = "/api/rooms/" + id;
+    const send = async (user: "alice" | "bob", message: string, clientSendId: string) =>
+      expect((await gateway.request(user, room + "/messages", jsonPost({ message, clientSendId }))).status).toBe(200);
+    const list = async (user: "alice" | "bob", pinned: boolean, unread: boolean) =>
+      expect(await (await gateway.request(user, "/api/rooms")).json()).toMatchObject({
+        items: [{ id, pinned, unread, working: false }],
+      });
+    const read = async (seq: number) =>
+      expect((await gateway.request("bob", room + "/read", { ...jsonPost({ seq }), method: "PUT" })).status).toBe(200);
+
+    await send("alice", "Old pears", "old");
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob") }))).status).toBe(200);
+    await list("bob", false, false);
+    await list("alice", false, false);
+    expect((await gateway.request("bob", room + "/pin", { method: "PUT" })).status).toBe(200);
+    await send("bob", "My pears", "mine");
+    await list("bob", true, false);
+    await list("alice", false, true);
+    await send("alice", "New pears", "new");
+    await list("bob", true, true);
+    await read(3);
+    await read(2);
+    await gateway.restart();
+    await list("bob", true, false);
+    expect((await gateway.request("bob", room + "/pin", { method: "DELETE" })).status).toBe(200);
+    await list("bob", false, false);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("keeps a legacy explicit member in the room with read access after restart", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true, enableDurableMode: false });
+  try {
+    const { id } = await createProject(gateway, "alice", "Orchard");
+    const room = "/api/rooms/" + id;
+    expect((await gateway.request("alice", room)).status).toBe(200);
+    const userId = gateway.accountId("bob");
+    const db = new Database(path.join(gateway.home, "rooms.sqlite"));
+    try {
+      const columns = db.pragma("table_info(room_members)") as { name: string }[];
+      if (columns.some(({ name }) => name === "mode")) db.exec("ALTER TABLE room_members DROP COLUMN mode");
+      db.prepare("INSERT INTO room_members (roomId, userId) VALUES (?, ?)").run(id, userId);
+    } finally {
+      db.close();
+    }
+    await gateway.restart();
+    expect(await (await gateway.request("bob", room)).json()).toMatchObject({
+      role: "read", shares: [{ kind: "user", id: userId, mode: "read" }],
+    });
+    expect((await gateway.request("bob", room + "/notes", { ...jsonPost({ text: "Attempt" }), method: "PUT" })).status).toBe(403);
   } finally {
     await gateway.close();
   }

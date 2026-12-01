@@ -71,12 +71,14 @@ function say(gateway: Gateway, user: User, path: string, clientSendId: string, m
   return post(gateway, user, path + "/messages", { clientSendId, message });
 }
 
-it("keeps a last-round steer as passive context when there is no next mention", async () => {
+it.each([false, true])("keeps last-round passive context with a cancelled mention=%s", async (cancelled) => {
   const release = latch();
   const delivered = latch();
+  const queued = latch();
   const gateway = await startDurableTestGateway({
     afterRoomCommit({ lastSeq }) {
-      if (lastSeq === 2) delivered.resolve();
+      if (lastSeq === 2) queued.resolve();
+      if (lastSeq === (cancelled ? 3 : 2)) delivered.resolve();
     },
   });
   try {
@@ -88,8 +90,15 @@ it("keeps a last-round steer as passive context when there is no next mention", 
     }, "Set the irrigation timer.");
     await say(gateway, "local", room.path, "first", "@pilot What goes in bed one?");
     await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
+    if (cancelled) {
+      await say(gateway, "local", room.path, "cancel", "@pilot Wait for the irrigation.");
+      await queued.promise;
+    }
     await say(gateway, "local", room.path, "late", "The irrigation is on.");
     await delivered.promise;
+    if (cancelled) {
+      expect((await gateway.request("local", room.path + "/messages/r_2/mentions/pilot", { method: "DELETE" })).status).toBe(200);
+    }
     release.resolve();
     await vi.waitFor(async () => expect((await feed(gateway, "local", room.path)).at(-1)).toMatchObject({ text: "Plant pears." }));
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -98,6 +107,7 @@ it("keeps a last-round steer as passive context when there is no next mention", 
     await vi.waitFor(async () => expect((await feed(gateway, "local", room.path)).at(-1)).toMatchObject({ text: "Set the irrigation timer." }));
     expect(modelInputs(gateway, 1)).toEqual([
       "[from Local user via web]\n@pilot What goes in bed one?",
+      ...(cancelled ? ["[from Local user via web]\n@pilot Wait for the irrigation."] : []),
       "[from Local user via web]\nThe irrigation is on.",
       "[from Local user via web]\n@pilot Check the water.",
     ]);
@@ -362,6 +372,51 @@ it("lets a held reply finish review and its rewrite before later room input", as
   }
 }, 12_000);
 
+it("cancels a mention stored during reply review, even outside the loaded feed window", async () => {
+  const held = latch();
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    reviewer: {
+      begin() {}, end() {},
+      async review(text) {
+        if (text === "Three pear trees.") {
+          held.resolve();
+          await release.promise;
+        }
+        return { ok: true };
+      },
+    },
+  });
+  try {
+    const room = await roomFor(gateway, "local");
+    await post(gateway, "local", room.path + "/agents", { agentId: "pilot" });
+    gateway.script("Three pear trees.", "Two need stakes.");
+    await say(gateway, "local", room.path, "count", "@pilot Give the stock count.");
+    await held.promise;
+    await say(gateway, "local", room.path, "cancel", "@pilot Check the south bed.");
+    await say(gateway, "local", room.path, "context", "The south bed is dry.");
+    const watch = await gateway.socket();
+    watch.send({ type: "subscribeRoomFeed", roomId: room.id, limit: 1 });
+    await vi.waitFor(() => expect(watch.events[0]).toMatchObject({
+      type: "feed_snapshot", items: [{ id: "r_3" }], roomQueued: [{ agentId: "pilot", messageId: "r_2" }],
+    }));
+    expect((await gateway.request("local", room.path + "/messages/r_2/mentions/pilot", { method: "DELETE" })).status).toBe(200);
+    await vi.waitFor(() => expect(watch.events[1]).toMatchObject({ type: "feed_delta", upsert: [], roomQueued: [] }));
+    expect(gateway.callCount()).toBe(1);
+    release.resolve();
+    await vi.waitFor(async () => expect((await feed(gateway, "local", room.path)).at(-1)).toMatchObject({ text: "Three pear trees." }));
+    expect(gateway.callCount()).toBe(1);
+    await say(gateway, "local", room.path, "next", "@pilot Which trees need stakes?");
+    await vi.waitFor(async () => expect((await feed(gateway, "local", room.path)).at(-1)).toMatchObject({
+      text: "Two need stakes.", replyTo: ["r_5"],
+    }));
+    expect(modelInputs(gateway, 1)?.join(" ")).toContain("Check the south bed.");
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+}, 12_000);
+
 it("replays a settled public answer when the gateway stopped before publishing it", async () => {
   const committed = latch();
   const settled = latch();
@@ -546,13 +601,15 @@ it("shows a room run beside its first mention and clears it when the answer sett
         .toContainEqual(expect.objectContaining({ id: "r_3" }));
     });
     delivery.resolve();
-    const expected = [{ agentId: "pilot", messageId: "r_3", runId: expect.stringMatching(/^\S+$/) }];
+    const expected = [{ agentId: "pilot", messageId: "r_3", runId: expect.stringMatching(/^\S+$/),
+      startedBy: { id: "local", name: "Local user" },
+    }];
     await vi.waitFor(async () => {
       const window = await (await gateway.request("local", room.path + "/feed")).json();
       expect(window.roomRuns).toEqual(expected);
     });
     await vi.waitFor(() => expect(watcher.events).toContainEqual(expect.objectContaining({
-      type: "feed_delta", upsert: [], live: null, roomRuns: expected,
+      type: "feed_delta", live: null, roomRuns: expected,
     })));
     await vi.waitFor(() => expect(modelInputs(gateway, 0)?.at(-1)).toBe(
       "[from Local user via web]\nThe east bed is dry.\n\n[from Local user via web]\n@pilot Check the beds.",
@@ -615,7 +672,7 @@ it("returns each room answer's public trace to current room members", async () =
   }
 }, 15_000);
 
-it.each([true, false])("lets a member stop a run with kept mention=%s", async (mentioned) => {
+it.each([true, false])("lets the starter stop a run with kept mention=%s", async (mentioned) => {
   const release = latch();
   const followUp = latch();
   const queued = latch();
@@ -630,9 +687,10 @@ it.each([true, false])("lets a member stop a run with kept mention=%s", async (m
     const room = await roomFor(gateway, "alice");
     await post(gateway, "alice", room.path + "/members", { userId: gateway.accountId("bob") });
     await post(gateway, "alice", room.path + "/agents", { agentId: "pilot" });
+    await post(gateway, "alice", room.path + "/members", { userId: gateway.accountId("dave") });
     const bob = await gateway.socket("bob");
     bob.send({ type: "subscribeRoomFeed", roomId: room.id });
-    gateway.script({ tool: "hold_orchard" }, async () => {
+    gateway.script(...(mentioned ? [{ tool: "room_files_list", id: "original-inventory" }] : []), { tool: "hold_orchard" }, async () => {
       await followUp.promise;
       return "The pears are ready.";
     });
@@ -649,7 +707,9 @@ it.each([true, false])("lets a member stop a run with kept mention=%s", async (m
     await vi.waitFor(() => expect(tool.executions()).toBe(1));
     const [original] = await vi.waitFor(async () => {
       const runs = await getRuns("bob");
-      expect(runs).toEqual([{ agentId: "pilot", messageId: "r_1", runId: expect.any(String) }]);
+      expect(runs).toEqual([{ agentId: "pilot", messageId: "r_1", runId: expect.any(String),
+        startedBy: { id: gateway.accountId("bob"), name: "bob" },
+      }]);
       return runs!;
     });
     await vi.waitFor(() => expect(bob.events).toContainEqual(expect.objectContaining({ roomRuns: [original] })));
@@ -661,8 +721,11 @@ it.each([true, false])("lets a member stop a run with kept mention=%s", async (m
     expect((await stop("carol", { runId: original!.runId })).status).toBe(404);
 
     const pending = mentioned ? "@pilot Check the pears." : "The east bed is dry.";
-    await say(gateway, "alice", room.path, "kept", pending);
+    await say(gateway, "dave", room.path, "kept", pending);
     await queued.promise;
+    expect((await stop("dave")).status).toBe(403);
+    expect(await (await stop("dave", { runId: "stale" })).json()).toEqual({ status: "already_finished" });
+    expect((await getRuns("bob"))?.[0]?.startedBy).toEqual({ id: gateway.accountId("bob"), name: "bob" });
     expect((await stop("bob", { runId: "" })).status).toBe(400);
     const stopped = await stop("bob", { runId: original!.runId });
     expect(stopped.status).toBe(200);
@@ -681,16 +744,24 @@ it.each([true, false])("lets a member stop a run with kept mention=%s", async (m
       expect(gateway.callCount()).toBe(1);
       await say(gateway, "alice", room.path, "new", "@pilot Check the pears.");
     }
-    await vi.waitFor(() => expect(gateway.callCount()).toBe(2));
+    const nextCall = mentioned ? 2 : 1;
+    await vi.waitFor(() => expect(gateway.callCount()).toBe(nextCall + 1));
     await vi.waitFor(async () => expect(await getRuns("alice")).toEqual([
-      { agentId: "pilot", messageId: mentioned ? "r_2" : "r_3", runId: expect.any(String) },
+      { agentId: "pilot", messageId: mentioned ? "r_2" : "r_3", runId: expect.any(String),
+        startedBy: { id: gateway.accountId(mentioned ? "dave" : "alice"), name: mentioned ? "dave" : "alice" },
+      },
     ]));
     expect((await getRuns("alice"))?.[0]?.runId).not.toBe(original!.runId);
     expect(await (await stop("alice", { runId: original!.runId })).json()).toEqual({ status: "already_finished" });
-    expect(modelInputs(gateway, 1)?.slice(1)).toEqual([
-      "[from alice via web]\n" + pending,
+    expect(modelInputs(gateway, nextCall)?.slice(1)).toEqual([
+      "[from dave via web]\n" + pending,
       ...(!mentioned ? ["[from alice via web]\n@pilot Check the pears."] : []),
     ]);
+    if (mentioned) {
+      const trace = await gateway.request("alice", room.path + "/agents/pilot/run");
+      expect(trace.status).toBe(200);
+      expect(await trace.json()).toMatchObject({ runId: (await getRuns("alice"))?.[0]?.runId, items: [] });
+    }
     followUp.resolve();
     await vi.waitFor(async () => expect((await feed(gateway, "alice", room.path)).filter(({ role }) => role === "assistant"))
       .toEqual([expect.objectContaining({ text: "The pears are ready." })]));
@@ -788,3 +859,227 @@ it("keeps a plan and keeper topics in the agent's room across restart", async ()
     complete.mockRestore();
   }
 }, 20_000);
+
+it("tracks queued, cancelled, working and replied mentions through the room feed", async () => {
+  const release = latch();
+  const next = latch();
+  const delivered = latch();
+  const tool = blockedTool(release);
+  const gateway = await startDurableTestGateway({
+    multiUser: true, fixture: tool.fixture,
+    afterRoomCommit({ lastSeq }) { if (lastSeq === 2) delivered.resolve(); },
+  });
+  const reply = { agentId: "pilot", state: "replied", replyId: "r_4" };
+  try {
+    const room = await roomFor(gateway, "alice");
+    await post(gateway, "alice", room.path + "/members", { userId: gateway.accountId("bob") });
+    await post(gateway, "alice", room.path + "/members", { userId: gateway.accountId("carol") });
+    await post(gateway, "alice", room.path + "/agents", { agentId: "pilot" });
+    const watcher = await gateway.socket("bob");
+    watcher.send({ type: "subscribeRoomFeed", roomId: room.id, limit: 1 });
+    await vi.waitFor(() => expect(watcher.events[0]).toMatchObject({ type: "feed_snapshot" }));
+
+    gateway.script({ tool: "hold_orchard" }, async () => {
+      await next.promise;
+      return "Plant pears now.";
+    });
+    await say(gateway, "bob", room.path, "first", "@pilot Hold the first run.");
+    await vi.waitFor(async () => expect(await feed(gateway, "bob", room.path)).toMatchObject([
+      { id: "r_1", senderId: gateway.accountId("bob"), mentions: [{ agentId: "pilot", state: "working" }] },
+    ]));
+
+    await say(gateway, "carol", room.path, "cancel", "@pilot Record the east bed as context.");
+    await delivered.promise;
+    await vi.waitFor(() => expect(watcher.events).toContainEqual(expect.objectContaining({
+      roomQueued: [{ agentId: "pilot", messageId: "r_2" }],
+      upsert: [expect.objectContaining({ id: "r_2", mentions: [{ agentId: "pilot", state: "received" }] })],
+    })));
+    const cancel = (user: User, id: string) => gateway.request(user, room.path + "/messages/" + id + "/mentions/pilot", { method: "DELETE" });
+    expect((await cancel("bob", "r_2")).status).toBe(403);
+    expect((await cancel("carol", "r_2")).status).toBe(200);
+    expect((await cancel("carol", "r_2")).status).toBe(409);
+    expect((await cancel("bob", "r_1")).status).toBe(409);
+    await vi.waitFor(() => expect(watcher.events.at(-1)).toMatchObject({
+      roomQueued: [],
+      upsert: [{ id: "r_2", mentions: [{ agentId: "pilot", state: "ended" }] }],
+    }));
+
+    await say(gateway, "carol", room.path, "next", "@pilot Plant the pears.");
+    await vi.waitFor(() => expect(watcher.events.at(-1)).toMatchObject({
+      roomQueued: [{ agentId: "pilot", messageId: "r_3" }],
+    }));
+    expect((await gateway.request("alice", room.path + "/agents/pilot/stop", { method: "POST" })).status).toBe(200);
+    await vi.waitFor(() => expect(watcher.events.at(-1)).toMatchObject({
+      roomQueued: [],
+      upsert: [{ id: "r_3", mentions: [{ agentId: "pilot", state: "working" }] }],
+    }));
+    next.resolve();
+    await vi.waitFor(async () => expect(await feed(gateway, "bob", room.path)).toMatchObject([
+      { id: "r_1", mentions: [{ agentId: "pilot", state: "ended" }] },
+      { id: "r_2", mentions: [{ agentId: "pilot", state: "ended" }] },
+      { id: "r_3", mentions: [reply] },
+      { id: "r_4", text: "Plant pears now.", replyTo: ["r_3"] },
+    ]));
+    expect(modelInputs(gateway, 1)?.join(" ")).toContain("Record the east bed as context.");
+    await gateway.restart();
+    expect((await feed(gateway, "bob", room.path)).slice(2)).toMatchObject([
+      { mentions: [reply] }, { replyTo: ["r_3"] },
+    ]);
+  } finally {
+    release.resolve();
+    next.resolve();
+    await gateway.close();
+  }
+}, 15_000);
+
+it.each([false, true])("keeps the failed room idle when a queued mention is cancelled, inactive=%s", async (inactive) => {
+  const release = latch();
+  const second = latch();
+  const third = latch();
+  const gateway = await startDurableTestGateway({
+    additionalAgents: [{ id: "scout", model: { provider: "faux", model: "fixture" } }],
+    afterRoomCommit({ lastSeq }) {
+      if (lastSeq === 2) second.resolve();
+      if (lastSeq === 3) third.resolve();
+    },
+  });
+  try {
+    const room = await roomFor(gateway, "local");
+    await post(gateway, "local", room.path + "/agents", { agentId: "pilot" });
+    gateway.script(async () => {
+      await release.promise;
+      throw new Error("Orchard fixture response failed.");
+    }, "The trees are ready.");
+    await say(gateway, "local", room.path, "first", "@pilot Check the orchard.");
+    await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
+    await say(gateway, "local", room.path, "cancel", "@pilot Check the east bed.");
+    await second.promise;
+    await say(gateway, "local", room.path, "retained", "@pilot Check the west bed.");
+    await third.promise;
+    release.resolve();
+    await vi.waitFor(async () => expect(await feed(gateway, "local", room.path)).toMatchObject([
+      { mentions: [{ state: "ended" }] }, { mentions: [{ state: "received" }] }, { mentions: [{ state: "received" }] },
+    ]));
+    if (inactive) {
+      gateway.setSingleAgentMode("scout");
+      await gateway.restart();
+    }
+    expect((await gateway.request("local", room.path + "/messages/r_2/mentions/pilot", { method: "DELETE" })).status).toBe(200);
+    expect(await feed(gateway, "local", room.path)).toMatchObject([
+      { mentions: [{ state: "ended" }] }, { mentions: [{ state: "ended" }] }, { mentions: [{ state: "received" }] },
+    ]);
+    expect(gateway.callCount()).toBe(1);
+    if (inactive) {
+      gateway.setSingleAgentMode(null);
+      await gateway.restart();
+    }
+    await say(gateway, "local", room.path, "retry", "@pilot Check the beds now.");
+    await vi.waitFor(async () => expect((await feed(gateway, "local", room.path)).at(-1)).toMatchObject({
+      text: "The trees are ready.", replyTo: ["r_3", "r_4"],
+    }));
+    expect(gateway.callCount()).toBe(2);
+    expect(modelInputs(gateway, 1)?.join(" ")).toContain("Check the east bed.");
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+}, 12_000);
+
+it("tracks multiple agents mentioned in the same message and suppresses unread while either works", async () => {
+  const release = latch();
+  const tool = blockedTool(release);
+  const gateway = await startDurableTestGateway({
+    multiUser: true, fixture: tool.fixture,
+    additionalAgents: [{ id: "scout", model: { provider: "faux", model: "fixture" } }],
+  });
+  try {
+    const room = await roomFor(gateway, "alice");
+    await post(gateway, "alice", room.path + "/members", { userId: gateway.accountId("bob") });
+    for (const agentId of ["pilot", "scout"]) await post(gateway, "alice", room.path + "/agents", { agentId });
+    const list = async () => (await (await gateway.request("bob", "/api/rooms")).json()).items;
+    expect(await list()).toMatchObject([{ id: room.id, unread: false, working: false }]);
+    gateway.script({ tool: "hold_orchard" }, { tool: "hold_orchard" }, "The trees are ready.");
+    await say(gateway, "alice", room.path, "both", "@pilot @scout Check the trees.");
+    await vi.waitFor(async () => expect(await feed(gateway, "bob", room.path)).toMatchObject([{
+      id: "r_1", mentions: [{ agentId: "pilot", state: "working" }, { agentId: "scout", state: "working" }],
+    }]));
+    expect(await list()).toMatchObject([{ id: room.id, unread: false, working: true }]);
+    expect((await gateway.request("alice", room.path + "/agents/scout/stop", { method: "POST" })).status).toBe(200);
+    await vi.waitFor(async () => expect(await feed(gateway, "bob", room.path)).toMatchObject([{
+      mentions: [{ agentId: "pilot", state: "working" }, { agentId: "scout", state: "ended" }],
+    }]));
+    expect(await list()).toMatchObject([{ id: room.id, unread: false, working: true }]);
+    release.resolve();
+    await vi.waitFor(async () => {
+      expect(await feed(gateway, "bob", room.path)).toMatchObject([
+        { mentions: [{ agentId: "pilot", state: "replied", replyId: "r_2" }, { agentId: "scout", state: "ended" }] },
+        { id: "r_2", text: "The trees are ready.", replyTo: ["r_1"] },
+      ]);
+      expect(await list()).toMatchObject([{ id: room.id, unread: true, working: false }]);
+    });
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+}, 12_000);
+
+it("lets members inspect completed public rounds and the current step of a room run", async () => {
+  const release = latch();
+  const tool = blockedTool(release);
+  const extension = defineExtension({
+    name: "room-trace",
+    tools: [
+      ...tool.fixture.extension.tools ?? [],
+      defineTool({
+        name: "private_room_probe", description: "Private tool result for the trace fixture.", parameters: { type: "object" },
+        async execute() {
+          return { output: [{ type: "text", text: "Private result" }], details: { hidden: true } };
+        },
+      }),
+    ],
+  });
+  const gateway = await startDurableTestGateway({ multiUser: true, fixture: { extension, invisibleTools: ["private_room_probe"] } });
+  try {
+    const room = await roomFor(gateway, "alice");
+    await post(gateway, "alice", room.path + "/members", { userId: gateway.accountId("bob") });
+    await post(gateway, "alice", room.path + "/agents", { agentId: "pilot" });
+    const put = (text: string) => ({
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }),
+    });
+    expect((await gateway.request("alice", room.path + "/instructions", put("Count only pears."))).status).toBe(200);
+    expect((await gateway.request("alice", room.path + "/notes", put("East bed has pears."))).status).toBe(200);
+    const trace = room.path + "/agents/pilot/run";
+    expect((await gateway.request("bob", trace)).status).toBe(404);
+    gateway.script(
+      [{ thinking: "Check the room inventory." }, { tool: "room_files_list", id: "inventory" },
+        { tool: "private_room_probe", id: "private" }],
+      [{ thinking: "Hold for the orchard check." }, { tool: "hold_orchard", id: "hold" }],
+      "The orchard is ready.",
+    );
+    await say(gateway, "alice", room.path, "trace", "@pilot Is the orchard ready?");
+    await vi.waitFor(() => expect(tool.executions()).toBe(1));
+    expect((await gateway.request("dave", trace)).status).toBe(404);
+    const response = await gateway.request("bob", trace);
+    expect(response.status).toBe(200);
+    const run = await response.json();
+    expect(run).toMatchObject({
+      runId: expect.any(String),
+      items: [{
+        role: "assistant", reasoning: ["Check the room inventory."],
+        toolCalls: [{ id: "inventory", name: "room_files_list", status: "done", result: { text: '{"items":[]}' } }],
+      }],
+      live: { reasoning: ["Hold for the orchard check."], toolCalls: [{ id: "hold", name: "hold_orchard", status: "running" }] },
+    });
+    expect(JSON.stringify(run)).not.toMatch(/private_room_probe|Private result/);
+    expect((await gateway.request("alice", room.path + "/instructions", put("Count only quinces."))).status).toBe(200);
+    expect((await gateway.request("alice", room.path + "/notes", put("East bed has quinces."))).status).toBe(200);
+    release.resolve();
+    await vi.waitFor(async () => expect((await gateway.request("bob", trace)).status).toBe(404));
+    expect(gateway.prompt(2)).toContain("Count only pears.");
+    expect(gateway.prompt(2)).toContain("East bed has pears.");
+    expect(gateway.prompt(2)).not.toContain("quinces");
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});

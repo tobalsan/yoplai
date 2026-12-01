@@ -1,4 +1,6 @@
 import fs from "node:fs/promises";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { SubmissionId } from "@earendil-works/pi-durable";
 import { channelWorkspace, type AgentConfig, type ChannelAddress, type ChannelAdmission, type ChannelCommand, type ChannelMessageInput } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
@@ -14,7 +16,7 @@ import type { RoomEvent, RoomStore } from "../rooms/store.js";
 
 export class DurableWeb {
   private readonly hosts = new Map<string, ReturnType<typeof import("./host.js").DurableHost.open>>();
-  private readonly suspendedAgents = new Set<string>();
+  private readonly suspendedAgents = new Map<string, Promise<void>>();
   private readonly activityListeners = new Set<(agentId: string, owner: string) => void>();
   private readonly channelAdmissions = new Map<string, Promise<ChannelAdmission>>();
   private closing?: Promise<void>;
@@ -175,7 +177,7 @@ export class DurableWeb {
   }
 
   private onRoomEvent(event: RoomEvent) {
-    if (!this.rooms || this.closing || event.type === "memberRemoved" || event.type === "agentStatus") return;
+    if (!this.rooms || this.closing || event.type === "accessChanged" || event.type === "agentStatus") return;
     const { roomId } = event;
     const wake = (agentId: string, host: ReturnType<DurableWeb["host"]> | undefined) => {
       void host?.then((opened) => opened.wakeRoom(roomId)).catch((error: unknown) => {
@@ -193,14 +195,20 @@ export class DurableWeb {
     const agentIds = event.type === "agentAdded" ? [event.agentId] : this.rooms.agentsForRoom(roomId);
     for (const agentId of agentIds) {
       const agent = getAgent(agentId);
-      if (durableAgentEligible(agent)) wake(agentId, this.host(agent));
+      if (durableAgentEligible(agent) && !this.suspendedAgents.has(agentId)) wake(agentId, this.host(agent));
     }
   }
 
   async roomDetail(roomId: string, agentId: string, ref: { conversationId: number; answerId: number }) {
-    if (!this.rooms?.membership(roomId, agentId) || this.closing) return;
+    if (!this.rooms?.membership(roomId, agentId) || this.closing || this.suspendedAgents.has(agentId)) return;
     const agent = getAgent(agentId);
     if (durableAgentEligible(agent)) return (await this.host(agent)).roomDetail(roomId, ref);
+  }
+
+  async roomRun(roomId: string, agentId: string) {
+    if (!this.rooms?.membership(roomId, agentId) || this.closing || this.suspendedAgents.has(agentId)) return;
+    const agent = getAgent(agentId);
+    if (durableAgentEligible(agent)) return (await this.host(agent)).roomRun(roomId);
   }
 
   async stopRoom(roomId: string, agentId: string, userId: string, runId?: string) {
@@ -210,8 +218,53 @@ export class DurableWeb {
       this.rooms.mayAccess(roomId, userId);
     if (!eligible()) return;
     const agent = getAgent(agentId);
-    if (this.closing || !durableAgentEligible(agent)) return { status: "already_finished" as const };
-    return (await this.host(agent)).stopRoom(roomId, eligible, runId);
+    if (this.closing || this.suspendedAgents.has(agentId) || !durableAgentEligible(agent)) return { status: "already_finished" as const };
+    return (await this.host(agent)).stopRoom(roomId, userId, eligible, runId);
+  }
+
+  async cancelRoomMention(roomId: string, agentId: string, messageId: string, userId: string) {
+    const { rooms } = this;
+    if (!rooms || this.closing) return "missing";
+    const findHost = () => {
+      if (this.closing || this.suspendedAgents.has(agentId)) return;
+      const current = getAgent(agentId);
+      return this.hosts.get(agentId) ?? (durableAgentEligible(current) && rooms.membership(roomId, agentId) ? this.host(current) : undefined);
+    };
+    const host = findHost();
+    if (host) return (await host).cancelRoomMention(roomId, agentId, messageId, userId);
+    const request = rooms.cancellableMention(roomId, messageId, agentId, userId);
+    if (request.status !== "received") return request.status;
+    const id = request.submissionId as SubmissionId | null;
+    if (id === null) {
+      rooms.endUnsubmittedMention(roomId, messageId, agentId);
+      return "cancelled";
+    }
+
+    // An inactive agent can have a persisted input. Read its status without starting its scheduler.
+    await this.suspendedAgents.get(agentId);
+    const filename = durableStorePath(CONFIG_DIR, agentId);
+    const file = await fs.stat(filename).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    let status: string | undefined;
+    if (file?.isFile()) {
+      const { openNodeSqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite/node");
+      const storage = await openNodeSqliteStorage(filename);
+      try {
+        status = (await storage.submission(id, BACKGROUND_CONTEXT))?.status;
+      } finally {
+        await storage.close(BACKGROUND_CONTEXT);
+      }
+    }
+    const opened = findHost();
+    if (opened) return (await opened).cancelRoomMention(roomId, agentId, messageId, userId);
+    if (this.closing) return "missing";
+    const current = rooms.cancellableMention(roomId, messageId, agentId, userId);
+    if (current.status !== "received") return current.status;
+    if (current.submissionId !== id || (status && status !== "queued")) return "conflict";
+    // Recovery withdraws this batch before it lets the agent resume.
+    rooms.updateSubmissionMentions(roomId, agentId, id, "ended");
+    return "cancelled";
   }
 
   private async backgroundAgent(agentId: string, owner?: string, team?: true) {
@@ -313,13 +366,13 @@ export class DurableWeb {
   }
 
   async closeAgent(id: string): Promise<() => void> {
-    this.suspendedAgents.add(id);
     const release = () => { this.suspendedAgents.delete(id); };
     const opening = this.hosts.get(id);
     this.hosts.delete(id);
+    const closed = Promise.resolve(opening).catch(() => undefined).then(async (host) => { await host?.close(); });
+    this.suspendedAgents.set(id, closed);
     try {
-      const host = await opening?.catch(() => undefined);
-      await host?.close();
+      await closed;
       return release;
     } catch (error) {
       release();

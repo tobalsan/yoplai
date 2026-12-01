@@ -96,28 +96,48 @@ async function roomRound(gateway: Gateway, sender: User, room: string, clientSen
   });
 }
 
-it("includes shared files in the prompt for each new room round", async () => {
+it("refreshes shared room instructions, notes and files for each new run", async () => {
   const gateway = await startDurableTestGateway({ multiUser: true });
   try {
     const { room, project } = await createRoom(gateway, "alice", "Orchard");
     const files = room + "/files";
-    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob") }))).status).toBe(200);
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob"), mode: "write" }))).status).toBe(200);
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("carol") }))).status).toBe(200);
     await addPilot(gateway, "alice", room);
     const brief = await uploadText(gateway, "bob", files, "brief.txt", "Pear forecast.");
     const ledger = await uploadText(gateway, "bob", files, "ledger.txt", "x".repeat(4001));
     expect((await gateway.request("alice", project, { ...jsonPost({ instructions: "Private pruning instructions." }), method: "PATCH" })).status).toBe(200);
+
+    const put = (text: string) => ({ ...jsonPost({ text }), method: "PUT" });
+    for (const [section, text] of [
+      ["instructions", "Shared pruning instructions."],
+      ["notes", "Obsolete note. " + "x".repeat(4_000) + " Latest notes."],
+    ]) {
+      expect((await gateway.request("dave", room + "/" + section)).status).toBe(404);
+      expect((await gateway.request("carol", room + "/" + section, put(text))).status).toBe(403);
+      const written = await gateway.request("bob", room + "/" + section, put(text));
+      expect(written.status).toBe(200);
+      expect(await written.json()).toEqual({ text });
+      expect(await (await gateway.request("carol", room + "/" + section)).json()).toEqual({ text });
+    }
 
     gateway.script("Orchard checked.");
     await roomRound(gateway, "bob", room, "first", "Orchard checked.");
     expect(gateway.prompt(0)).toContain(`## Room files\n${brief.name} (${brief.id}, 14 bytes)\nPear forecast.`);
     expect(gateway.prompt(0)).toContain(`ledger.txt (${ledger.id}, 4001 bytes)`);
     expect(gateway.prompt(0)).not.toContain("x".repeat(4001));
-    expect(gateway.prompt(0)).not.toMatch(/Project files \(read-only\)|Private pruning instructions\./);
+    expect(gateway.prompt(0)).toContain("## Room instructions\nShared pruning instructions.");
+    expect(gateway.prompt(0)).toContain("## Room notes\n" + "x".repeat(3_986) + " Latest notes.");
+    expect(gateway.prompt(0)).not.toMatch(/Project files \(read-only\)|Private pruning instructions\.|Obsolete note/);
+    expect((await gateway.request("bob", room + "/instructions", put("Revised pruning."))).status).toBe(200);
+    expect((await gateway.request("bob", room + "/notes", put("Revised notes."))).status).toBe(200);
 
     const forecast = await uploadText(gateway, "alice", files, "forecast.txt", "Quince forecast.");
     const next = gateway.callCount();
     gateway.script("Orchard rechecked.");
     await roomRound(gateway, "alice", room, "second", "Orchard rechecked.");
+    expect(gateway.prompt(next)).toContain("## Room instructions\nRevised pruning.");
+    expect(gateway.prompt(next)).toContain("## Room notes\nRevised notes.");
     expect(gateway.prompt(next)).toContain(`forecast.txt (${forecast.id}, 16 bytes)\nQuince forecast.`);
   } finally {
     await gateway.close();
@@ -300,3 +320,18 @@ it.each([
     await gateway.close();
   }
 }, 20_000);
+
+it("appends an agent-attributed note to the room project", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room, project } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    gateway.script({ tool: "room_notes_append", args: { text: "Quinces are ripe." } }, "Notes updated.");
+    await roomRound(gateway, "local", room, "notes", "Notes updated.");
+    expect(await (await gateway.request("local", project + "/notes")).json()).toEqual({
+      text: expect.stringMatching(/^- \[(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [1-9]\d? · pilot\] Quinces are ripe\.\n$/),
+    });
+  } finally {
+    await gateway.close();
+  }
+});

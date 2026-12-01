@@ -8,6 +8,12 @@ import { formatProjectFiles } from "./file-context.js";
 export const PROJECT_NOTES_CONTEXT_LIMIT = 4_000;
 export const PROJECT_REFERENCES_CONTEXT_LIMIT = 4_000;
 
+export function projectNotesTail(text: string): string {
+  const tail = text.slice(-PROJECT_NOTES_CONTEXT_LIMIT);
+  return tail.length < text.length && tail.charCodeAt(0) >= 0xdc00 && tail.charCodeAt(0) <= 0xdfff
+    ? tail.slice(1) : tail;
+}
+
 export class ProjectContextResolver {
   async resolve(params: {
     agentId: string;
@@ -41,9 +47,7 @@ export class ProjectContextResolver {
       if (references.length + entry.length + 1 > PROJECT_REFERENCES_CONTEXT_LIMIT) break;
       references += (references ? "\n" : "") + entry;
     }
-    const allNotes = await store.getNotes(id);
-    let notes = allNotes.slice(-PROJECT_NOTES_CONTEXT_LIMIT);
-    if (notes.length < allNotes.length && notes.charCodeAt(0) >= 0xdc00 && notes.charCodeAt(0) <= 0xdfff) notes = notes.slice(1);
+    const notes = projectNotesTail(await store.getNotes(id));
     return { ...(context ?? { kind: "web" }), project: { id, instructions: project.instructions ?? "", filesPath, files, references, notes, ...(params.sessionHistory ? { sessionHistory: true } : {}) } };
   }
 }

@@ -4,7 +4,7 @@ const { membership, get, addReference, appendNotes, constructors } = vi.hoisted(
   membership: vi.fn(), get: vi.fn(), addReference: vi.fn(), appendNotes: vi.fn(), constructors: vi.fn(),
 }));
 vi.mock("../history/store.js", () => ({ resolveSessionProject: membership }));
-vi.mock("../config/index.js", () => ({ CONFIG_DIR: "/tmp/project-tools" }));
+vi.mock("../config/index.js", () => ({ CONFIG_DIR: "/tmp/project-tools", getAgent: () => ({ name: "Sally" }) }));
 vi.mock("./store.js", () => ({
   ChatProjectStore: class {
     constructor(...args: unknown[]) { constructors(...args); }
@@ -41,7 +41,7 @@ describe("project memory tools", () => {
 
   it("appends notes to the trusted run project", async () => {
     expect(await executeProjectTool("project_notes_append", { text: "Shared finding" }, context)).toEqual({ saved: true });
-    expect(appendNotes).toHaveBeenCalledWith("research", "Shared finding");
+    expect(appendNotes).toHaveBeenCalledWith("research", "Shared finding", "Sally");
   });
 
   it("refuses outside project chats even with forged project arguments", async () => {

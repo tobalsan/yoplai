@@ -664,42 +664,81 @@ unavailable in Durable mode return 404. Agent access denial returns 403.
 
 ## Rooms
 
-A room uses an existing chat project ID. The owner's first request for that
-room creates its record. The owner and current members can read the full message
-history and share the owner's project files through the room. Project notes,
-instructions, and the `/api/chat-projects` routes remain owner-only.
-Single-user mode uses `local` as the owner. Rooms are available independently of
-the Durable mode preference.
+A room uses the owner's chat project ID. Create a room directly to list it
+before the first message, or open a room for an existing project as its owner.
+The `/api/chat-projects` routes require project ownership. Room routes use the
+effective room role. Single-user mode uses `local` as the owner. Rooms are
+available independently of the Durable mode preference.
 
 | Request | Body | Success (200) |
 | --- | --- | --- |
-| `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId }] }` |
-| `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, members, agents }` |
+| `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId, pinned, unread, working }] }` |
+| `POST /api/rooms` | `{ name, agentIds? }` | `{ id, name, role, ownerUserId }` (201) |
+| `GET /api/rooms/recipients` | | `{ users: [{ id, name, email, image }] }` |
+| `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, owner, shares, people, agents }` |
+| `DELETE /api/rooms/:roomId` | | `{ ok: true }` |
+| `PATCH /api/rooms/:roomId/sharing` | `{ shares }` | `{ shares }` |
+| `GET /api/rooms/:roomId/{instructions,notes}` | | `{ text }` |
+| `PUT /api/rooms/:roomId/{instructions,notes}` | `{ text }` | `{ text }` |
+| `PUT\|DELETE /api/rooms/:roomId/pin` | | `{ ok: true, pinned }` |
+| `PUT /api/rooms/:roomId/read` | `{ seq }` | `{ ok: true }` |
 | `GET /api/rooms/:roomId/files` | | `{ items: [...] }` with file metadata and an `extracted` boolean |
 | `GET /api/rooms/:roomId/files/:fileId` | | Original file bytes as an attachment |
 | `POST /api/rooms/:roomId/files` | Multipart `file` | File metadata (201) |
 | `DELETE /api/rooms/:roomId/files/:fileId` | | `{ ok: true }` |
-| `POST /api/rooms/:roomId/members` | `{ userId }` | `{ ok: true }` |
+| `POST /api/rooms/:roomId/members` | `{ userId, mode? }` | `{ ok: true }` |
 | `DELETE /api/rooms/:roomId/members/:userId` | | `{ ok: true }` |
 | `POST /api/rooms/:roomId/agents` | `{ agentId }` | `{ ok: true }` |
 | `DELETE /api/rooms/:roomId/agents/:agentId` | | `{ ok: true }` |
 | `POST /api/rooms/:roomId/agents/:agentId/stop` | Optional `{ runId }` | `{ status: "stopped" \| "already_finished" }` |
+| `GET /api/rooms/:roomId/agents/:agentId/run` | | `{ runId, items, live }` |
 | `GET /api/rooms/:roomId/channels` | | `{ items: ChannelBinding[] }` |
 | `PUT /api/rooms/:roomId/channels` | `{ surface, workspace, channelId }` | `ChannelBinding` |
 | `DELETE /api/rooms/:roomId/channels/:bindingId` | | `{ ok: true }` |
 | `POST /api/rooms/:roomId/messages` | `{ clientSendId, message }` | `{ id, seq, duplicate }` |
+| `DELETE /api/rooms/:roomId/messages/:messageId/mentions/:agentId` | | `{ ok: true }` |
 | `GET /api/rooms/:roomId/feed` | | `FeedWindow` |
 | `GET /api/rooms/:roomId/feed/messages/:messageId` | | `FeedDetail` |
 
-Lists include rooms with records. Names come from the owner's project. The
-caller role is `owner` or `member`. The detail lists member user IDs and agent
-IDs. Missing and inaccessible rooms return 404. Management is owner-only and
-returns 403 for members. Adding an ineligible user, adding a member in
-single-user mode, removing the owner, and adding an unavailable agent return
-400. An owner can remove a registered agent after losing access to it.
+Lists include owned rooms, explicit shares and general-access rooms. The room
+owner has the `owner` role. Everyone else uses the higher of their explicit share
+and the general-access share. General access applies to eligible platform users.
+A `read` member can read, send messages, mention agents, and manage shared files.
+A `write` member can also edit instructions and notes. Sharing, agent registration,
+channel management and deletion require `owner`. Missing or inaccessible rooms
+return 404. An accessible route that requires a higher role returns 403.
 
-A channel binding includes `id`, `roomId`, `surface` (`slack` or `mattermost`),
-`workspace` (Slack team ID or Mattermost server URL), `channelId`, `boundBy`,
+Shares have shape `{ kind: "user", id, mode }` or `{ kind: "all", mode }`, where
+`mode` is `read` or `write`. PATCH replaces the whole list. Extra fields,
+duplicate shares, and users outside the eligible recipients list return 400
+`invalid_shares`. Recipients use the dashboard picker and are empty in single-user
+mode. Detail includes an `owner` with `id` and `name`, `people` with `id`, `name`
+and nullable `image` for the owner and explicit recipients, and `agents` with
+`id` and `name` for registered agents. The `all` share appears only in `shares`.
+
+The members POST defaults to `read` and existing members migrate to `read`.
+Owners can remove explicit members. A member can leave by deleting their own
+explicit share. Owners and members with general access alone receive 400 when
+they try to leave. Adding an ineligible user returns 400.
+
+Room names use 1–200 characters after trimming. Creation with an inaccessible
+or duplicate agent ID returns 400 and creates nothing. Room deletion also
+deletes the project and withdraws agent work. An owner can remove a registered
+agent after losing access to it.
+
+Pins and read marks are per user on the room's gateway. The first list that
+includes a room initializes the read mark to its latest sequence. Read marks
+only advance. `working` is true while any room agent has a run. `unread` is true
+when another author has sent a message after the read mark and the room is idle.
+
+Each new room run reads the shared instructions and the last 4,000 characters
+of notes. A running turn keeps the text it started with. The append tools
+`room_notes_append` and `project_notes_append` write plain-text bullets in
+`- [Dec 1 · Ray] text` format with an English month and day and the agent's
+display name. Older bullets can also use `- [2026-12-01] text` without an author.
+
+A channel binding includes `id`, `roomId`, `surface` (`slack`, `mattermost` or `discord`),
+`workspace` (Slack team ID, Mattermost server URL or Discord guild ID), `channelId`, `boundBy`,
 and `createdAt` (epoch milliseconds). Members can list bindings. Only the
 owner can create or delete them. Binding the same channel again returns
 the existing binding. A channel in another room returns 409. An invalid
@@ -729,24 +768,39 @@ messages. Removing an agent withdraws its queued room inputs and aborts its run.
 Room turns use Durable for active, non-sandboxed agents regardless of account
 preferences.
 
-Any current member can stop an agent registered in the room. Supply the
-`runId` from `roomRuns` to target that specific run. An absent or different
-active run returns `already_finished`. An invalid body or empty `runId` returns
-400. A missing registration or inaccessible room returns 404. Kept mentions
-start a continuation after stop. Kept unmentioned context waits for the next
-mention.
+The run starter or room owner can stop a run. Channel-origin runs can be stopped
+by the room owner. Supply the `runId` from `roomRuns` to target a specific run
+or use an empty request for the current one. An absent or different active run
+returns `already_finished` before checking who started it. Stopping another
+member's active run returns 403. An invalid body or empty `runId` returns 400.
+A missing registration or inaccessible room returns 404. Kept mentions start
+a continuation after stop. Kept unmentioned context waits for the next mention.
+
+The mention author or room owner can cancel a `received` mention. The message
+stays in room context. Cancelling an admitted queued batch ends all its mentions.
+A working or terminal mention returns 409. An absent mention returns 404.
+
+Any member can inspect the working run via `GET .../run`. Its `items` contain
+the finished assistant rounds and their public reasoning, tool calls and
+results. `live` contains the current round as `FeedLive`. The route returns
+404 after the run ends.
 
 Feed windows are ordered by increasing sequence. The default limit is 50 and the
 allowed range is 1–200. Supply at most one of `before`, `after`, or `around`
 with an `r_<seq>` anchor. A missing anchor or detail ID returns 404. All items
 have `id`, `text`, and `timestamp` (Unix milliseconds). Member messages have
-`role: "user"`, the display name in `sender`, and `surface: "web"`. Public agent
-answers appear once with `role: "assistant"`, the agent name in `sender`, and
-`toolCallCount: 0`. Thread digests have `role: "user"` and
+`role: "user"`, the display name in `sender`, the author ID in `senderId`, and
+`surface: "web"`. An item can include `mentions: [{ agentId, state, replyId? }]`.
+`received` means queued or waiting for delivery. `working` means placed in a run.
+`replied` includes the public answer ID. `ended` covers stop, failure, cancellation
+and agent removal. Public agent answers appear once with `role: "assistant"`,
+the agent name in `sender`, `toolCallCount: 0`, and optional `replyTo` with
+the IDs of mention messages they answer. Thread digests have `role: "user"` and
 `sender: "Thread digest"`. Window `live` is null. The room-only `roomRuns`
-array contains `{ agentId, messageId, runId }` for each working agent.
+array contains `{ agentId, messageId, runId, startedBy: { id, name } }` for each working agent.
 `messageId` is the `r_<seq>` ID of the first mention in that run's inputs.
-The array is empty when the room has no active runs.
+The array is empty when the room has no active runs. `roomQueued` contains
+`{ agentId, messageId }` for every received mention across the entire room.
 
 Agent message detail keeps the room message ID, timestamp, and text, and includes
 the answer's public `reasoning` and `toolCalls`, including public results. A placed
@@ -757,11 +811,12 @@ trace arrays.
 Send `{ "type": "subscribeRoomFeed", "roomId": "orchard", "limit": 50 }` to
 `/ws`. The subscription uses the same snapshot and delta rules as the agent
 feed, with `roomId` as the feed identifier. Snapshots and deltas carry the
-current `roomRuns` array, including when only run status changes. Subscribing
+current `roomRuns` and `roomQueued` arrays, including when only status changes. Subscribing
 replaces the current feed subscription. Send `unsubscribeFeed` to stop. An inaccessible room returns
-a WebSocket `error`. Removing a member or deleting a project ends the affected
-watches with `feed_end` and `reason: "forbidden"`. Project deletion also
-removes its room data.
+a WebSocket `error`. Losing effective access through share changes, leaving,
+or room deletion ends the watch with `feed_end` and `reason: "forbidden"`.
+A role change that preserves access keeps the watch open. See
+[linked room transport](relay-configuration.md#rooms-on-linked-gateways).
 
 ## Authentication
 
