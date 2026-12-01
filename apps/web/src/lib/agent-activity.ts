@@ -4,7 +4,6 @@ import { API_BASE, apiFetch } from "../api/core";
 type Activity = {
   running: boolean;
   lastResponseAt: number;
-  settledResponseAt?: number;
   /** When Main's and each open thread's newest reply finished; 0 while it runs or has no reply. */
   replies?: { main: number; threads: Record<string, number> };
   excerpt: string;
@@ -15,7 +14,6 @@ type Activity = {
   ownExcerpt?: true;
 };
 type Activities = Record<string, Activity>;
-const readableAt = (entry: Activity) => entry.settledResponseAt ?? entry.lastResponseAt;
 
 const [snapshot, setSnapshot] = createSignal<Activities>({});
 const [finishedAgentTurns, setFinishedAgentTurns] = createSignal<{ id: string; unread: boolean }[]>([]);
@@ -24,22 +22,13 @@ const [exits, setExits] = createSignal(new Map<string, Exit>());
 export const agentExitPhase = (id: string) => exits().get(id);
 export { finishedAgentTurns };
 export const hasUnreadAgent = (readingId?: string) => Object.entries(snapshot()).some(([id, entry]) =>
-  id !== readingId && entry.unread);
+  id !== readingId && !entry.running && entry.unread);
 export const agentActivity = (id: string) => Object.hasOwn(snapshot(), id) ? snapshot()[id] : undefined;
 let saveRead: ((id: string, entry: Activity) => void) | undefined;
 
-export function markAgentRead(id: string, thread: string | null) {
+export function markAgentRead(id: string) {
   const entry = agentActivity(id);
-  if (!entry?.unread) return;
-  if (entry.replies) {
-    const shownAt = thread
-      ? (Object.hasOwn(entry.replies.threads, thread) ? entry.replies.threads[thread] : 0)
-      : entry.replies.main;
-    if (!shownAt || shownAt < readableAt(entry)) return;
-  } else if (entry.threadReply) {
-    return;
-  }
-  saveRead?.(id, entry);
+  if (entry?.unread) saveRead?.(id, entry);
 }
 
 export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
@@ -95,7 +84,7 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
       if (controller.signal.aborted) return;
       onSnapshot(agents);
       const next = Object.fromEntries(Object.entries(agents).map(([id, entry]) => [
-        id, readableAt(entry) <= (marks.get(id) ?? 0) ? { ...entry, unread: false } : entry,
+        id, entry.lastResponseAt <= (marks.get(id) ?? 0) ? { ...entry, unread: false } : entry,
       ]));
       const finished = Object.entries(next)
         .filter(([id, entry]) => previous?.[id]?.running && !entry.running)
@@ -118,7 +107,7 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
   };
 
   const mark = (id: string, entry: Activity) => {
-    const seenAt = readableAt(entry);
+    const seenAt = entry.lastResponseAt;
     if (seenAt <= (pending.get(id) ?? 0)) return;
     pending.set(id, seenAt);
     void (async () => {
@@ -132,7 +121,7 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
         marks.set(id, saved);
         setSnapshot((current) => {
           const latest = agentActivity(id);
-          return latest?.unread && readableAt(latest) <= saved
+          return latest?.unread && latest.lastResponseAt <= saved
             ? { ...current, [id]: { ...latest, unread: false } }
             : current;
         });

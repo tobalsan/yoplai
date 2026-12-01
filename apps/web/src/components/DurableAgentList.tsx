@@ -6,7 +6,7 @@ import { fetchAgentFocus } from "../api/agent-focus";
 import { deleteAgent } from "../api/agents";
 import { fetchMainAgentPreference } from "../api/main-agent";
 import { capabilities } from "../lib/capabilities";
-import { agentActivity, agentExitPhase, finishedAgentTurns } from "../lib/agent-activity";
+import { agentActivity, agentExitPhase, finishedAgentTurns, markAgentRead } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
 import { gatewayInitials } from "../lib/gateway-initials";
 import { AgentAvatarFill } from "./AgentAvatarFill";
@@ -225,6 +225,7 @@ export function DurableAgentList(props: {
   const [editing, setEditing] = createSignal<{ id: string; fresh?: SidebarGroup }>();
   let savedLayout = emptyLayout;
   const [ready, setReady] = createSignal(initialSave.pending > 0);
+  const [visible, setVisible] = createSignal(document.visibilityState === "visible");
   const [dragging, setDragging] = createSignal(false);
   const [drop, setDrop] = createSignal<DropTarget>();
   let list!: HTMLDivElement;
@@ -289,11 +290,18 @@ export function DurableAgentList(props: {
   const refreshAgents = () => { if (!deletionBusy()) void refetch(); };
   const onMainAgentChanged = () => { void refreshMainAgent(); };
   const onFocus = () => { refreshAgents(); void refreshOrder(); onMainAgentChanged(); };
+  const onVisibility = () => setVisible(document.visibilityState === "visible");
+  createEffect(() => {
+    const id = props.readingId;
+    if (id && visible()) markAgentRead(id);
+  });
+  document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("focus", onFocus);
   window.addEventListener("chat-projects-changed", refreshAgents);
   window.addEventListener("main-agent-changed", onMainAgentChanged);
   onCleanup(() => {
     orderRead++;
+    document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("chat-projects-changed", refreshAgents);
     window.removeEventListener("main-agent-changed", onMainAgentChanged);
@@ -828,11 +836,9 @@ export function DurableAgentList(props: {
     const active = () => !!entry()?.running;
     const working = () => active() || closing();
     const thread = () => closing() ? exit()?.thread : entry()?.workingThread;
-    const unread = () => !!entry()?.unread && props.readingId !== id;
-    const status = () => [
-      active() ? (thread() ? `, Working in ${thread()}` : ", Working") : "",
-      unread() ? ", New messages" : "",
-    ].join("");
+    const unread = () => !working() && !!entry()?.unread && props.readingId !== id;
+    const status = () => active() ? (thread() ? `, Working in ${thread()}` : ", Working")
+      : unread() ? ", New messages" : "";
     const subtitle = createMemo(() => {
       if (working()) return thread() ? { text: "Working in ", where: thread() } : { text: "Working…" };
       const activity = entry();
@@ -1003,7 +1009,7 @@ export function DurableAgentList(props: {
     const working = () => members().some((member) => agentActivity(member)?.running);
     const news = () => members().filter((member) => {
       const activity = agentActivity(member);
-      return member !== props.readingId && activity?.unread;
+      return member !== props.readingId && activity?.unread && !activity.running;
     }).length;
     const bodyId = createUniqueId();
     const chevron = () => <i class="fa-solid fa-chevron-down durable-group-chevron" aria-hidden="true" />;

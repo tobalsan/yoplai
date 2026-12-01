@@ -52,7 +52,6 @@ async function readLinkedFocus(gateway: RemoteGateway, agentId: string) {
 const activitySchema = z.object({
   running: z.boolean(),
   lastResponseAt: timestamp,
-  settledResponseAt: timestamp.optional(),
   replies: z.object({ main: timestamp, threads: z.record(z.string(), timestamp) }).optional(),
   excerpt: z.string(),
   workingThread: z.string().optional(),
@@ -126,12 +125,10 @@ export function createAgentActivityRoutes(deps: {
       Promise.all(local.map(async (agent) => [agent.id, await web.activity(agent, userId ?? "local")] as const)),
       trusted && c.req.query("local") !== "1" ? remoteActivity() : [],
     ]);
-    const agents = Object.fromEntries([...entries, ...remote].flatMap(([id, activity]) => {
-      if (!activity) return [];
-      const settled = "settledResponseAt" in activity ? activity.settledResponseAt : undefined;
-      const readableAt = settled ?? (activity.running ? 0 : activity.lastResponseAt);
-      return [[id, { ...activity, unread: readableAt > agentSeenAt(read, id) }]];
-    }));
+    const agents = Object.fromEntries([...entries, ...remote].flatMap(([id, activity]) => activity ? [[id, {
+      ...activity,
+      unread: !activity.running && activity.lastResponseAt > agentSeenAt(read, id),
+    }]] : []));
     return c.json({ agents });
   });
   routes.put("/me/agent-read", async (c) => {

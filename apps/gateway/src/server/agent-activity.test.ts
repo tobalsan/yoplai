@@ -42,9 +42,9 @@ it("preserves sidebar fields from linked gateways and still accepts older peers"
   }
 }, 15_000);
 
-it("keeps the previous unread reply until the new turn settles", async () => {
+it("counts a stored Main reply as unread only once its turn settles", async () => {
   let release!: () => void;
-  let held = new Promise<void>((resolve) => { release = resolve; });
+  const held = new Promise<void>((resolve) => { release = resolve; });
   const task = defineTask<null, { phase: "waiting" }, null>({
     name: "pause-after-reply", version: 1,
     initial: () => ({ phase: "waiting" }),
@@ -80,35 +80,6 @@ it("keeps the previous unread reply until the new turn settles", async () => {
       running: false, lastResponseAt: working.lastResponseAt, unread: true,
     }));
     expect((await activity()).replies.main).toBeGreaterThanOrEqual(working.lastResponseAt);
-
-    const threads = "/api/agents/pilot/threads";
-    const created = await gateway.request("local", threads, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Orchard" }),
-    });
-    expect(created.status).toBe(201);
-    const orchard = await created.json();
-    gateway.script("The orchard has six trees.");
-    expect((await gateway.send("local", "Check the orchard", {
-      sessionId: "thread:" + orchard.id, clientSendId: "orchard",
-    })).status).toBe(202);
-    const orchardAt = (await activity()).lastResponseAt;
-    expect(orchardAt).toBeGreaterThan(working.lastResponseAt);
-
-    held = new Promise<void>((resolve) => { release = resolve; });
-    gateway.script("The nursery now has four beds.");
-    expect((await gateway.postMessage("local", "Count again", { clientSendId: "nursery-again" })).status).toBe(202);
-    await vi.waitFor(async () => {
-      const current = await activity();
-      expect(current.lastResponseAt).toBeGreaterThan(orchardAt);
-      expect(current).toMatchObject({ running: true, settledResponseAt: orchardAt, unread: true });
-    });
-
-    const focus = "/api/me/agent-focus?agentId=pilot";
-    expect(await (await gateway.request("local", focus)).json()).toEqual({ thread: orchard.id });
-    expect(await (await gateway.request("local", focus + "&local=1")).json()).toMatchObject({
-      replies: { main: working.lastResponseAt, threads: { [orchard.id]: orchardAt } },
-    });
-    expect(await activity()).toMatchObject({ unread: true, settledResponseAt: orchardAt });
   } finally {
     release();
     await gateway.close();
@@ -237,7 +208,7 @@ it("observes channel and private-thread turns, then removes a closed thread from
     await vi.waitFor(async () => {
       expect(nudges()).toContainEqual({ type: "agent_activity", agentId: "pilot" });
       expect(await activity()).toMatchObject({
-        running: true, workingThread: "Apples", excerpt: "Four pears. The count is final.", unread: true,
+        running: true, workingThread: "Apples", excerpt: "Four pears. The count is final.",
         // A running thread reports no finished reply, so its tab cannot light up when the run starts.
         replies: { main: main.replies.main, threads: expect.objectContaining({ [thread.id]: 0 }) },
       });

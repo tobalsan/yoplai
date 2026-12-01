@@ -280,11 +280,9 @@ export class DurableFeed {
   async activity(conversation: Conversation | undefined, forkedAt?: EntryId) {
     if (!conversation) return { running: false, lastResponseAt: 0, replyDoneAt: 0, excerpt: "" };
     const observation = await this.observe(conversation);
-    const run = observation.live?.run;
-    const running = Boolean(run);
+    const running = Boolean(observation.live?.run);
     let latest: Extract<FeedItem, { role: "user" | "assistant" }> | undefined;
     let reply: Extract<FeedItem, { role: "assistant" }> | undefined;
-    let settledResponseAt: number | undefined;
     let selector: FeedSelector | undefined;
     for (let remaining = 200; remaining > 0;) {
       const page = await this.itemPage(conversation, Math.min(remaining, 20), {
@@ -294,11 +292,9 @@ export class DurableFeed {
       const newestFirst = page.items.slice().reverse().filter(isFeedMessage);
       const own = forkedAt === undefined ? newestFirst : newestFirst.filter((item) => (entryId(item.id) ?? 0) > forkedAt);
       latest ??= own[0];
-      reply ??= own.find((item) => item.role === "assistant");
-      settledResponseAt = own.find((item) => item.role === "assistant" &&
-        (run?.first === undefined || (entryId(item.id) ?? Infinity) < run.first))?.timestamp;
+      reply = own.find((item) => item.role === "assistant");
       // Once the page reaches inherited history, older pages cannot have an own reply.
-      if (settledResponseAt !== undefined || !page.hasBefore || own.length < newestFirst.length) break;
+      if (reply || !page.hasBefore || own.length < newestFirst.length) break;
       remaining -= newestFirst.length;
       selector = { direction: "before", id: page.items[0].id };
     }
@@ -306,7 +302,6 @@ export class DurableFeed {
     return {
       running,
       lastResponseAt: reply?.timestamp ?? 0,
-      settledResponseAt: settledResponseAt ?? 0,
       // A tab's unread dot wants the finished reply: 0 while a run may still be adding to it.
       replyDoneAt: running || !reply ? 0 : answerEndedAt.get(reply) ?? reply.timestamp,
       excerpt,

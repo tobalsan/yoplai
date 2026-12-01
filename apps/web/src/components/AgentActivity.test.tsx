@@ -30,7 +30,6 @@ const idle = { running: false, lastResponseAt: 0, excerpt: "", unread: false };
 let entries: Record<string, typeof idle & {
   workingThread?: string; threadReply?: { thread: string; text: string; at: number };
   lastMessageAt?: number; ownExcerpt?: true;
-  settledResponseAt?: number; replies?: { main: number; threads: Record<string, number> };
 }>;
 let reads: { agentId: string; seenAt: number }[];
 let fetches: number;
@@ -137,20 +136,22 @@ it("shows pinned members in their group's summary while keeping their links on t
   expect(getByRole(view, "link", { name: /New.*Working/ })).toBeTruthy();
 });
 
-it("keeps time and unread status while the agent works", async () => {
+it("badges working rows on the avatar and keeps their time without any unread status", async () => {
   entries = {
     local: { running: true, lastResponseAt: responseAt, excerpt: "Local answer", unread: true },
     "linked@studio": { running: true, workingThread: "Orchard", lastResponseAt: responseAt, excerpt: "Linked answer", unread: true },
   };
   const view = mount();
   await flush();
-  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working, New messages\s*6m$/ });
+  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working\s*6m$/ });
   expect(within(local).getByText("Working…")).toBeTruthy();
   expect(within(local).queryByText("Local answer")).toBeNull();
   expect(within(local).getByText("6m")).toBeTruthy();
   expect(local.querySelector(".durable-agent-avatar > .durable-agent-energy canvas")).not.toBeNull();
-  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard, New messages\s*6m$/ });
+  expect(local.querySelector(".durable-agent-meta .durable-agent-energy, .durable-agent-dot")).toBeNull();
+  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard\s*6m$/ });
   expect(linked.querySelector(".durable-agent-avatar > .durable-agent-energy")).not.toBeNull();
+  expect(within(view).queryByText(", New messages")).toBeNull();
   expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();
   expect(getByRole(view, "link", { name: /Description fallback/ })).toBeTruthy();
 });
@@ -174,14 +175,13 @@ it("badges a working pinned tile on its avatar and drops the badge when the run 
 it("holds the working subtitle until the finale releases unread and read rows", async () => {
   window.history.replaceState(null, "", "/chat/linked%40studio");
   entries = {
-    local: { ...idle, running: true, workingThread: "Orchard", lastResponseAt: responseAt, unread: true },
+    local: { ...idle, running: true, workingThread: "Orchard" },
     "linked@studio": { ...idle, running: true },
   };
   const view = mount();
   await flush();
   const local = () => within(getByRole(view, "link", { name: /^Local/ }));
   const linked = () => within(getByRole(view, "link", { name: /^Linked/ }));
-  expect(local().getByText(", Working in Orchard, New messages")).toBeTruthy();
   entries = {
     local: { ...idle, lastResponseAt: responseAt, unread: true,
       threadReply: { thread: "Orchard", text: "Six apples.", at: responseAt } },
@@ -195,7 +195,7 @@ it("holds the working subtitle until the finale releases unread and read rows", 
   await vi.advanceTimersByTimeAsync(205);
   expect(local().getByText("Working in")).toBeTruthy();
   expect(linked().getByText("Working…")).toBeTruthy();
-  expect(local().getByText(", New messages")).toBeTruthy();
+  expect(local().queryByText(", New messages")).toBeNull();
   expect(local().getByText("6m")).toBeTruthy();
   await vi.advanceTimersByTimeAsync(20);
   expect(local().getByText("Orchard:")).toBeTruthy();
@@ -330,30 +330,17 @@ it("makes no activity requests in classic mode even with a status socket", async
   expect(reads).toEqual([]);
 });
 
-it("marks a visible thread read with the mobile drawer closed", async () => {
-  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === "(max-width: 768px)" }) as MediaQueryList);
+it("marks a thread's agent read when its tab becomes visible", async () => {
   window.history.replaceState(null, "", "/chat/linked%40studio?thread=orchard");
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  entries = { "linked@studio": { ...idle, lastResponseAt: responseAt, unread: true,
-    replies: { main: 0, threads: { orchard: responseAt } } } };
-  const view = mount();
-  await vi.advanceTimersByTimeAsync(500);
-  expect(queryByRole(view, "region", { name: "Your agents" })).toBeNull();
+  entries = { "linked@studio": { ...idle, lastResponseAt: responseAt, unread: true } };
+  mount();
+  await flush();
   expect(reads).toEqual([]);
   visibility.mockReturnValue("visible");
   document.dispatchEvent(new Event("visibilitychange"));
   await flush();
   expect(reads).toEqual([{ agentId: "linked@studio", seenAt: responseAt }]);
-});
-
-it("does not mark an unseen thread read from Main", async () => {
-  window.history.replaceState(null, "", "/chat/local");
-  entries = { local: { ...idle, running: true, lastResponseAt: responseAt + 1,
-    settledResponseAt: responseAt, unread: true,
-    replies: { main: 0, threads: { orchard: responseAt } } } };
-  mount();
-  await flush();
-  expect(reads).toEqual([]);
 });
 
 it("waits for focus before opening an unread agent in its thread", async () => {
