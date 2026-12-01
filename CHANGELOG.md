@@ -124,6 +124,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Durable automatic compaction keeps deferred tools called in the retained tail and returns the others to `tool_search` (ALG-883).
+
 - The chat header shows the agent's avatar, name, linked gateway, and role on one line. The role gives way first; the gateway label appears whole or is hidden but stays in the accessible name. The working Nova sits on the avatar or beside the name when the avatar is hidden.
 
 - Sidebar rows and pinned tiles show the working Nova on the avatar. Rows keep their timestamps, and collapsed groups show Nova beside the stacked avatars. The sidebar and header fade Nova out together and use a static badge when WebGL is unavailable.

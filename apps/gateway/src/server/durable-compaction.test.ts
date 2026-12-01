@@ -1,9 +1,104 @@
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
 import type { FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 const feed = "/api/agents/pilot/feed";
+
+it("keeps tail-used and base tools through a threshold cut and reloads a dropped tool with one search", async () => {
+  const gateway = await startDurableTestGateway({
+    fixture: { extension: defineExtension({
+      name: "orchard-fixture",
+      tools: [defineTool({
+        name: "inspect_row", description: "Inspect an orchard row", deferred: true, parameters: { type: "object" },
+        async execute() {
+          return { output: [{ type: "text", text: "Orchard row inspected. " + "apple ".repeat(165) }] };
+        },
+      }), defineTool({
+        name: "record_shipment", description: "Record an orchard shipment", deferred: true, parameters: { type: "object" },
+        async execute() {
+          return { output: [{ type: "text", text: "Shipment recorded. " + "crate ".repeat(950) }] };
+        },
+      })],
+    }) },
+  });
+  try {
+    gateway.script(
+      { tool: "tool_search", args: { query: "orchard", limit: 2 } },
+      [{ tool: "inspect_row", id: "early-inspection" }, { tool: "record_shipment", id: "early-shipment" }],
+      { content: { tool: "inspect_row", id: "tail-inspection" }, usage: { input: 5300 } },
+      { tool: "inspect_row", id: "continued-inspection" },
+      { tool: "tool_search", id: "reload-shipment", args: { query: "record_shipment", limit: 1 } },
+      { tool: "record_shipment", id: "continued-shipment" },
+      "The orchard report is complete.",
+    );
+    expect((await gateway.send("local", "Inspect rows and record shipments.", { clientSendId: "orchard-tools" })).status).toBe(202);
+    expect(gateway.offeredTools(0)).not.toContain("inspect_row");
+    expect(gateway.offeredTools(0)).not.toContain("record_shipment");
+    expect(gateway.offeredTools(1)).toEqual(expect.arrayContaining(["inspect_row", "record_shipment"]));
+    const afterCut = gateway.requests[3]!.messages;
+    expect(JSON.stringify(afterCut)).toContain("Answer the latest request");
+    expect(afterCut).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "tail-inspection" }));
+    expect(afterCut).not.toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "early-shipment" }));
+    expect(gateway.offeredTools(3)).toEqual([...gateway.offeredTools(0), "inspect_row"]);
+    expect(gateway.requests[4]?.messages).toContainEqual(expect.objectContaining({
+      role: "toolResult", toolCallId: "continued-inspection", isError: false,
+      content: [expect.objectContaining({ text: expect.stringContaining("Orchard row inspected.") })],
+    }));
+    expect(gateway.offeredTools(5)).toEqual([...gateway.offeredTools(0), "inspect_row", "record_shipment"]);
+    expect(gateway.requests[6]?.messages).toContainEqual(expect.objectContaining({
+      role: "toolResult", toolCallId: "continued-shipment", isError: false,
+      content: [expect.objectContaining({ text: expect.stringContaining("Shipment recorded.") })],
+    }));
+  } finally {
+    await gateway.close();
+  }
+}, 20000);
+
+it("places the summary and continues the run when the prune commit fails", async () => {
+  let failPruneCommit: () => void;
+  const open = Harness.open;
+  const openSpy = vi.spyOn(Harness, "open").mockImplementationOnce(async (...args) => {
+    const harness = await open(...args);
+    const commit = vi.spyOn(harness, "commit");
+    failPruneCommit = () => { commit.mockRejectedValueOnce(new Error("prune storage unavailable")); };
+    return harness;
+  });
+  const gateway = await startDurableTestGateway({
+    fixture: { extension: defineExtension({
+      name: "shipments-fixture",
+      tools: [defineTool({
+        name: "record_shipment", description: "Record a shipment", deferred: true, parameters: { type: "object" },
+        async execute() {
+          return { output: [{ type: "text", text: "crate ".repeat(950) }] };
+        },
+      }), defineTool({
+        name: "finish_report", description: "Finish the report", parameters: { type: "object" },
+        async execute() {
+          failPruneCommit();
+          return { output: [{ type: "text", text: "Ready." }] };
+        },
+      })],
+    }) },
+  });
+  try {
+    gateway.script(
+      { tool: "tool_search", args: { query: "record_shipment", limit: 1 } },
+      { tool: "record_shipment" },
+      { content: { tool: "finish_report", id: "finish" }, usage: { input: 5300 } },
+      "The shipment report is complete.",
+    );
+    expect((await gateway.send("local", "Open the shipment report.", { clientSendId: "shipment-fault" })).status).toBe(202);
+    expect(gateway.offeredTools(1)).toContain("record_shipment");
+    const result: FeedWindow = await (await gateway.request("local", feed)).json();
+    expect(result.items).toContainEqual(expect.objectContaining({ role: "seam", reason: "threshold" }));
+    expect(result.items).toContainEqual(expect.objectContaining({ role: "assistant", text: "The shipment report is complete." }));
+    expect(gateway.offeredTools(3)).toContain("record_shipment");
+  } finally {
+    openSpy.mockRestore();
+    await gateway.close();
+  }
+}, 20000);
 
 it("continues a tool-heavy run after a native cut with complete retained tool pairs", async () => {
   const steps: number[] = [];
