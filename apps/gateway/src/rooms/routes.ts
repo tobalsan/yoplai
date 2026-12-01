@@ -1,11 +1,22 @@
 import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { listDashboardRecipients } from "../canvas/http-auth.js";
 import { fileListItem, uploadProjectFile } from "../chat-projects/file-http.js";
+import { deleteChatProject, validName } from "../chat-projects/routes.js";
+import { getAgent, getAgents } from "../config/index.js";
 import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { parseDurableWebSend, type WebSender } from "../durable/contract.js";
 import type { DurableWeb } from "../durable/web.js";
 import { feedWindowQuery } from "../server/feed-query.js";
-import { canUseRooms } from "./access.js";
+import { canUseRooms, roomPerson } from "./access.js";
 import type { RoomStore, RoomSummary } from "./store.js";
+
+const accessMode = z.enum(["read", "write"]);
+const sharing = z.object({ shares: z.array(z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("user"), id: z.string().min(1), mode: accessMode }).strict(),
+  z.object({ kind: z.literal("all"), mode: accessMode }).strict(),
+])) }).strict();
+const roleRank = { read: 1, write: 2, owner: 3 } as const;
 
 export function createRoomRoutes(deps: {
   getUserId: (c: Context) => Promise<string | undefined>;
@@ -19,7 +30,7 @@ export function createRoomRoutes(deps: {
 
   async function principal(c: Context) {
     const userId = await deps.getUserId(c);
-    if (await canUseRooms(userId, deps.isMultiUser())) return userId ?? "local";
+    if (canUseRooms(userId, deps.isMultiUser())) return userId ?? "local";
   }
 
   routes.get("/rooms", async (c) => {
@@ -28,9 +39,25 @@ export function createRoomRoutes(deps: {
     return c.json({ items: await deps.getRooms(c).list(userId) });
   });
 
+  routes.post("/rooms", async (c) => {
+    const userId = await principal(c);
+    if (userId === undefined) return c.json({ error: "forbidden" }, 403);
+    const body = await c.req.json().catch(() => null);
+    if (!validName(body?.name)) return c.json({ error: "Invalid room name" }, 400);
+    const agentIds: unknown = body.agentIds === undefined ? [] : body.agentIds;
+    if (!Array.isArray(agentIds) || new Set(agentIds).size !== agentIds.length ||
+        !agentIds.every((id): id is string => typeof id === "string")) {
+      return c.json({ error: "Unique accessible agents required" }, 400);
+    }
+    for (const agentId of agentIds) {
+      if (!await deps.canAccessAgent(c, agentId)) return c.json({ error: "Accessible agent required" }, 400);
+    }
+    return c.json(await deps.getRooms(c).create(userId, body.name, agentIds), 201);
+  });
+
   function roomRoute(
     action: (c: Context, rooms: RoomStore, room: RoomSummary, userId: string) => Response | Promise<Response>,
-    ownerOnly = false,
+    minimumRole: RoomSummary["role"] = "read",
   ) {
     return async (c: Context) => {
       const rooms = deps.getRooms(c);
@@ -38,13 +65,83 @@ export function createRoomRoutes(deps: {
       if (userId === undefined) return c.json({ error: "forbidden" }, 403);
       const room = await rooms.resolve(c.req.param("roomId") ?? "", userId);
       if (!room) return notFound(c);
-      if (ownerOnly && room.role !== "owner") return c.json({ error: "Room owner required" }, 403);
+      if (roleRank[room.role] < roleRank[minimumRole]) return c.json({ error: "Insufficient room access" }, 403);
       return action(c, rooms, room, userId);
     };
   }
 
-  routes.get("/rooms/:roomId", roomRoute((c, rooms, room) =>
-    c.json({ ...room, ...rooms.participants(room.id) })));
+  routes.get("/rooms/recipients", async (c) => {
+    if (await principal(c) === undefined) return c.json({ error: "forbidden" }, 403);
+    return c.json({ users: await listDashboardRecipients() });
+  });
+
+  routes.get("/rooms/:roomId", roomRoute((c, rooms, room) => {
+    const shares = rooms.shares(room.id);
+    const owner = roomPerson(room.ownerUserId);
+    const people = [owner, ...shares.flatMap((share) =>
+      share.kind === "user" && share.id !== owner.id ? [roomPerson(share.id)] : [])];
+    const agents = rooms.agentsForRoom(room.id).map((id) => ({ id, name: getAgent(id)?.name ?? id }));
+    return c.json({ ...room, owner: { id: owner.id, name: owner.name }, shares, people, agents });
+  }));
+
+  routes.patch("/rooms/:roomId/sharing", roomRoute(async (c, rooms, room, userId) => {
+    const parsed = sharing.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_shares" }, 400);
+    const recipients = new Set((await listDashboardRecipients()).map(({ id }) => id));
+    const keys = new Set<string>();
+    for (const share of parsed.data.shares) {
+      const key = share.kind === "all" ? "all" : "user:" + share.id;
+      if (keys.has(key) || (share.kind === "user" && !recipients.has(share.id))) {
+        return c.json({ error: "invalid_shares" }, 400);
+      }
+      keys.add(key);
+    }
+    if (rooms.roleOf(room.id, userId) !== "owner") return notFound(c);
+    rooms.replaceShares(room.id, parsed.data.shares);
+    return c.json({ shares: rooms.shares(room.id) });
+  }, "owner"));
+
+  routes.delete("/rooms/:roomId", roomRoute(async (c, rooms, room, userId) => {
+    const deleted = await deleteChatProject(room.id, deps.isMultiUser() ? userId : undefined,
+      getAgents().map((agent) => agent.id), (id, owner) => rooms.deleteRoom(id, owner));
+    return deleted ? c.json({ ok: true }) : notFound(c);
+  }, "owner"));
+
+  for (const section of ["instructions", "notes"] as const) {
+    routes.get("/rooms/:roomId/" + section, roomRoute(async (c, rooms, room, userId) => {
+      const store = rooms.projects(room.ownerUserId);
+      const text = section === "notes" ? await store.getNotes(room.id) : (await store.get(room.id))?.instructions ?? "";
+      return rooms.mayAccess(room.id, userId) ? c.json({ text }) : notFound(c);
+    }));
+    routes.put("/rooms/:roomId/" + section, roomRoute(async (c, rooms, room, userId) => {
+      const body = await c.req.json().catch(() => null);
+      if (typeof body?.text !== "string") return c.json({ error: "Text must be a string" }, 400);
+      const mayWrite = () => {
+        const role = rooms.roleOf(room.id, userId);
+        return role === "owner" || role === "write";
+      };
+      const store = rooms.projects(room.ownerUserId);
+      const saved = section === "notes"
+        ? await store.putNotes(room.id, body.text, mayWrite)
+        : await store.update(room.id, { instructions: body.text }, mayWrite);
+      if (saved) return c.json({ text: body.text });
+      if (rooms.roleOf(room.id, userId) === "read") return c.json({ error: "Insufficient room access" }, 403);
+      return notFound(c);
+    }, "write"));
+  }
+
+  routes.on(["PUT", "DELETE"], "/rooms/:roomId/pin", roomRoute((c, rooms, room, userId) => {
+    const pinned = c.req.method === "PUT";
+    rooms.setPinned(room.id, userId, pinned);
+    return c.json({ ok: true, pinned });
+  }));
+  routes.put("/rooms/:roomId/read", roomRoute(async (c, rooms, room, userId) => {
+    const body = await c.req.json().catch(() => null);
+    if (!Number.isSafeInteger(body?.seq) || body.seq < 0) return c.json({ error: "Invalid room sequence" }, 400);
+    if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+    rooms.markRead(room.id, userId, body.seq);
+    return c.json({ ok: true });
+  }));
 
   routes.get("/rooms/:roomId/channels", roomRoute((c, rooms, room) =>
     c.json({ items: rooms.channelBindings(room.id) })));
@@ -68,11 +165,11 @@ export function createRoomRoutes(deps: {
     if (rooms.roleOf(room.id, userId) !== "owner") return notFound(c);
     const binding = rooms.bindChannel(room.id, userId, address, durable.now());
     return binding.roomId === room.id ? c.json(binding) : conflict();
-  }, true));
+  }, "owner"));
 
   routes.delete("/rooms/:roomId/channels/:bindingId", roomRoute(async (c, rooms, room) =>
     await rooms.unbindChannel(room.id, c.req.param("bindingId") ?? "")
-      ? c.json({ ok: true }) : c.json({ error: "Binding not found" }, 404), true));
+      ? c.json({ ok: true }) : c.json({ error: "Binding not found" }, 404), "owner"));
 
   routes.get("/rooms/:roomId/files", roomRoute(async (c, rooms, room, userId) => {
     const files = await rooms.projects(room.ownerUserId).listFiles(room.id);
@@ -105,20 +202,24 @@ export function createRoomRoutes(deps: {
 
   routes.post("/rooms/:roomId/members", roomRoute(async (c, rooms, room, userId) => {
     const body = await c.req.json().catch(() => null);
-    if (typeof body?.userId !== "string" || !await canUseRooms(body.userId, deps.isMultiUser())) {
+    const mode = accessMode.safeParse(body?.mode === undefined ? "read" : body.mode);
+    if (!mode.success || typeof body?.userId !== "string" || !canUseRooms(body.userId, deps.isMultiUser())) {
       return c.json({ error: "Eligible user required" }, 400);
     }
     if (rooms.roleOf(room.id, userId) !== "owner") return notFound(c);
-    rooms.addMember(room.id, body.userId);
+    rooms.addMember(room.id, body.userId, mode.data);
     return c.json({ ok: true });
-  }, true));
+  }, "owner"));
 
-  routes.delete("/rooms/:roomId/members/:userId", roomRoute((c, rooms, room) => {
+  routes.delete("/rooms/:roomId/members/:userId", roomRoute((c, rooms, room, userId) => {
     const target = c.req.param("userId") ?? "";
+    if (room.role !== "owner" && target !== userId) return c.json({ error: "Room owner required" }, 403);
     if (target === room.ownerUserId) return c.json({ error: "Cannot remove the room owner" }, 400);
-    rooms.removeMember(room.id, target);
+    if (!rooms.removeMember(room.id, target) && target === userId) {
+      return c.json({ error: "No personal room share" }, 400);
+    }
     return c.json({ ok: true });
-  }, true));
+  }));
 
   async function changeAgent(c: Context, rooms: RoomStore, room: RoomSummary, agentId: unknown, add: boolean) {
     if (typeof agentId !== "string" || (add && !await deps.canAccessAgent(c, agentId))) {
@@ -133,10 +234,10 @@ export function createRoomRoutes(deps: {
   routes.post("/rooms/:roomId/agents", roomRoute(async (c, rooms, room) => {
     const body = await c.req.json().catch(() => null);
     return changeAgent(c, rooms, room, body?.agentId, true);
-  }, true));
+  }, "owner"));
 
   routes.delete("/rooms/:roomId/agents/:agentId", roomRoute((c, rooms, room) =>
-    changeAgent(c, rooms, room, c.req.param("agentId"), false), true));
+    changeAgent(c, rooms, room, c.req.param("agentId"), false), "owner"));
 
   routes.post("/rooms/:roomId/agents/:agentId/stop", roomRoute(async (c, rooms, room, userId) => {
     const agentId = c.req.param("agentId") ?? "";
@@ -153,7 +254,13 @@ export function createRoomRoutes(deps: {
       return c.json({ error: "Supply a valid runId or omit it" }, 400);
     }
     const result = await deps.getDurableWeb(c).stopRoom(room.id, agentId, userId, body.runId);
+    if (result && "forbidden" in result) return c.json({ error: "Only the run starter or room owner can stop this run" }, 403);
     return result ? c.json(result) : notFound(c);
+  }));
+
+  routes.get("/rooms/:roomId/agents/:agentId/run", roomRoute(async (c, rooms, room, userId) => {
+    const run = await deps.getDurableWeb(c).roomRun(room.id, c.req.param("agentId") ?? "");
+    return run && rooms.mayAccess(room.id, userId) ? c.json(run) : notFound(c);
   }));
 
   routes.post("/rooms/:roomId/messages", roomRoute(async (c, rooms, room, userId) => {
@@ -167,6 +274,16 @@ export function createRoomRoutes(deps: {
     const { clientSendId, message } = parsed.input;
     const { row, duplicate } = rooms.append(room.id, "web:" + author.id + ":" + clientSendId, author, message);
     return c.json({ id: row.id, seq: row.seq, duplicate });
+  }));
+
+  routes.delete("/rooms/:roomId/messages/:messageId/mentions/:agentId", roomRoute(async (c, _rooms, room, userId) => {
+    const result = await deps.getDurableWeb(c).cancelRoomMention(
+      room.id, c.req.param("agentId") ?? "", c.req.param("messageId") ?? "", userId,
+    );
+    if (result === "cancelled") return c.json({ ok: true });
+    if (result === "forbidden") return c.json({ error: "Only the message author or room owner can cancel this request" }, 403);
+    if (result === "conflict") return c.json({ error: "Mention is no longer queued" }, 409);
+    return notFound(c);
   }));
 
   routes.get("/rooms/:roomId/feed", roomRoute((c, rooms, room) => {

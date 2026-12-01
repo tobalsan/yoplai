@@ -1,17 +1,20 @@
 import { allowsCatalogWriteOrigin, ownsExtensionCatalogPath } from "../server/extension-catalog-policy.js";
 import { OAuthAuthorizationStartSchema } from "@yoplai/shared";
+import { isSupportedRemoteAgentId, splitGatewaySuffix } from "@yoplai/shared/agent-id-wire";
 import { decodeSkillId } from "@yoplai/shared/skill-id-wire";
+import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent } from "../config/index.js";
+import { MAX_UPLOAD_SIZE_BYTES } from "../media/upload.js";
 import { allowedCorsOrigins } from "../server/origins.js";
 import { isLoopbackForwardedFor, isRelayEnabled, isTrustedRequest, resolveRemoteAgent } from "./state.js";
 import { fetchRemote, isSafeRemotePath, remoteHttpUrl } from "./remote.js";
 import type { RemoteGateway } from "./store.js";
 
 /**
- * `multipart` marks a skill upload. The relay counts the whole envelope against `SKILL_UPLOAD_LIMIT` before it parses or
- * forwards it. `bodyless` marks a write that must carry no body.
+ * `multipart` bounds the whole envelope before parsing or forwarding, with the skills limit as the default.
+ * `bodyless` marks a write that must carry no body.
  * `json` marks a global write whose JSON body the relay reads within the 1 MiB bound before it forwards. */
-type Rule = { methods: string[]; path: RegExp; agent?: "path" | "query" | "body"; json?: boolean; multipart?: boolean; bodyless?: boolean };
+type Rule = { methods: string[]; path: RegExp; agent?: "path" | "query" | "body"; json?: true | "optional"; multipart?: true | number; bodyless?: boolean };
 const rules: Rule[] = [
   { methods: ["GET"], path: /^\/api\/agent-management\/(?:permissions|models)$/ },
   { methods: ["POST"], path: /^\/api\/agent-management\/agents$/, json: true, multipart: true },
@@ -83,6 +86,17 @@ const rules: Rule[] = [
   { methods: ["PATCH"], path: /^\/api\/dashboards\/[^/]+\/sharing$/ },
   { methods: ["POST"], path: /^\/api\/dashboards\/[^/]+\/claim$/ },
   { methods: ["DELETE"], path: /^\/api\/dashboards\/[^/]+$/ },
+  { methods: ["GET"], path: /^\/api\/rooms(?:\/[^/]+)?$/ },
+  { methods: ["POST"], path: /^\/api\/rooms$/, json: true },
+  { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/(?:instructions|notes|channels|files|feed)$/ },
+  { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/(?:files\/[^/]+|feed\/messages\/[^/]+|agents\/[^/]+\/run)$/ },
+  { methods: ["PUT"], path: /^\/api\/rooms\/[^/]+\/(?:instructions|notes|channels|read)$/, json: true },
+  { methods: ["PATCH"], path: /^\/api\/rooms\/[^/]+\/sharing$/, json: true },
+  { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/(?:members|agents|messages)$/, json: true },
+  { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/files$/, multipart: MAX_UPLOAD_SIZE_BYTES + 64 * 1024 },
+  { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/agents\/[^/]+\/stop$/, json: "optional" },
+  { methods: ["PUT", "DELETE"], path: /^\/api\/rooms\/[^/]+\/pin$/, bodyless: true },
+  { methods: ["DELETE"], path: /^\/api\/rooms\/[^/]+(?:\/(?:channels|members|agents|files)\/[^/]+|\/messages\/[^/]+\/mentions\/[^/]+)?$/, bodyless: true },
   { methods: ["PUT"], path: /^\/api\/admin\/forks\/[^/]+\/teams$/ },
   { methods: ["PATCH"], path: /^\/api\/admin\/forks\/[^/]+\/visibility$/ },
   { methods: ["DELETE"], path: /^\/api\/admin\/teams\/[^/]+\/agents\/[^/]+$/ },
@@ -156,7 +170,9 @@ async function hasBodyBytes(request: Request): Promise<boolean> {
   }
 }
 
-async function jsonBody(request: Pick<Request, "body" | "signal">): Promise<Record<string, unknown> | Response> {
+function jsonBody(request: Pick<Request, "body" | "signal">): Promise<Record<string, unknown> | Response>;
+function jsonBody(request: Pick<Request, "body" | "signal">, allowEmpty: boolean): Promise<Record<string, unknown> | Response | undefined>;
+async function jsonBody(request: Pick<Request, "body" | "signal">, allowEmpty = false): Promise<Record<string, unknown> | Response | undefined> {
   const reader = request.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -183,6 +199,7 @@ async function jsonBody(request: Pick<Request, "body" | "signal">): Promise<Reco
     request.signal.removeEventListener("abort", cancel);
     reader?.releaseLock();
   }
+  if (!size && allowEmpty) return;
   try {
     const value: unknown = JSON.parse(Buffer.concat(chunks).toString());
     return isRecord(value) ? value : fail("invalid_configuration_body");
@@ -200,14 +217,14 @@ const MULTIPART_TYPE = /^multipart\/form-data;\s*boundary=(?:"([^"\r\n]{1,70})"|
  * limit. A bad length, a body that is not multipart, a read that fails, and an abort all end before the remote sees a byte.
  * The returned request keeps the original content type, so the boundary of the header and the body stay equal.
  */
-async function skillUpload(request: Request): Promise<Request | Response> {
+async function multipartUpload(request: Request, limit: number, family: "room" | "skill"): Promise<Request | Response> {
   const type = request.headers.get("content-type") ?? "";
   const match = MULTIPART_TYPE.exec(type.trim());
   if (!match) return fail("multipart_required", 415);
   const boundary = match[1] ?? match[2];
   const declared = request.headers.get("content-length");
   if (declared !== null && !/^\d+$/.test(declared)) return fail("invalid_content_length");
-  if (declared !== null && Number(declared) > SKILL_UPLOAD_LIMIT) return fail("skill_upload_too_large", 413);
+  if (declared !== null && Number(declared) > limit) return fail(family + "_upload_too_large", 413);
   const reader = request.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -221,15 +238,15 @@ async function skillUpload(request: Request): Promise<Request | Response> {
       request.signal.throwIfAborted();
       if (done) break;
       size += value.byteLength;
-      if (size > SKILL_UPLOAD_LIMIT) {
+      if (size > limit) {
         cancel();
-        return fail("skill_upload_too_large", 413);
+        return fail(family + "_upload_too_large", 413);
       }
       if (value.byteLength) chunks.push(value);
     }
   } catch {
     cancel();
-    return fail("skill_upload_read_failed");
+    return fail(family + "_upload_read_failed");
   } finally {
     request.signal.removeEventListener("abort", cancel);
     reader?.releaseLock();
@@ -424,25 +441,72 @@ export async function relayConfiguration(request: Request, gateways: RemoteGatew
   }
   if (agentKind === "query") url.searchParams.set("agent", agent!);
   if (agentKind === "body") request = withJson(request, { ...body, agentId: agent });
+  const roomRoute = path === "/api/rooms" || path.startsWith("/api/rooms/");
+  const gatewayName = gateway.name;
+  const gatewayNames = gateways.map(({ name }) => name);
+  const roomAgent = (id: string) => {
+    const target = splitGatewaySuffix(id, gatewayNames);
+    if ((!target.gateway || target.gateway === gatewayName) && isSupportedRemoteAgentId(target.agentId)) return target.agentId;
+  };
+  if (roomRoute && path !== "/api/rooms/recipients") {
+    const segments = path.split("/");
+    if (segments[3]) {
+      const target = splitGatewaySuffix(decodeURIComponent(segments[3]), gatewayNames);
+      if ((target.gateway && target.gateway !== gateway.name) || !isSafeChatProjectId(target.agentId)) {
+        return fail("invalid_remote_room");
+      }
+      segments[3] = target.agentId;
+    }
+    const agentIndex = segments[4] === "agents" ? 5 : segments[6] === "mentions" ? 7 : undefined;
+    if (agentIndex !== undefined && segments[agentIndex]) {
+      const id = roomAgent(decodeURIComponent(segments[agentIndex]));
+      if (!id) return fail("invalid_remote_agent");
+      segments[agentIndex] = encodeURIComponent(id);
+    }
+    remotePath = segments.join("/");
+  }
   const multipart = rule?.multipart && (!rule.json || /^multipart\/form-data\s*;/i.test(request.headers.get("content-type") ?? ""));
   if (rule?.json && !multipart) {
-    // Same strict start checks as the MCP add: a trusted Origin and a JSON body inside the 1 MiB bound.
-    const denied = browserStartError(request);
-    if (denied) return denied;
-    const input = await jsonBody(request);
+    const optional = rule.json === "optional";
+    if (!optional) {
+      const denied = browserStartError(request);
+      if (denied) return denied;
+    }
+    const input = await jsonBody(request, optional);
     if (isResponse(input)) return input;
-    request = withJson(request, input);
+    if (!input) {
+      request = new Request(request.url, { method: request.method, headers: request.headers, signal: request.signal });
+    } else {
+      if (optional) {
+        const denied = browserStartError(request);
+        if (denied) return denied;
+      }
+      if (roomRoute) {
+        if (typeof input.agentId === "string") {
+          const id = roomAgent(input.agentId);
+          if (!id) return fail("invalid_remote_agent");
+          input.agentId = id;
+        }
+        if (Array.isArray(input.agentIds)) {
+          const ids = input.agentIds.map((id: unknown) => typeof id === "string" ? roomAgent(id) : undefined);
+          if (ids.some((id) => !id)) return fail("invalid_remote_agent");
+          input.agentIds = ids;
+        }
+      }
+      request = withJson(request, input);
+    }
   }
   if (multipart) {
     const denied = originError(request);
     if (denied) return denied;
-    const upload = await skillUpload(request);
+    const limit = typeof rule?.multipart === "number" ? rule.multipart : SKILL_UPLOAD_LIMIT;
+    const upload = await multipartUpload(request, limit, roomRoute ? "room" : "skill");
     if (isResponse(upload)) return upload;
     request = upload;
   }
   if (rule?.bodyless) {
     if (request.headers.has("transfer-encoding") || (request.headers.get("content-length") ?? "0") !== "0") return fail("body_not_allowed");
-    if (ownsExtensionCatalogPath(path) && request.body) {
+    if ((ownsExtensionCatalogPath(path) || roomRoute) && request.body) {
       // The Node adapter supplies a stream even for a write with no body.
       if (await hasBodyBytes(request)) return fail("body_not_allowed");
       request = new Request(request.url, { method: request.method, headers: request.headers, signal: request.signal });

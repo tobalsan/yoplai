@@ -8,7 +8,7 @@ it("exposes only the public fields of a room message", () => {
     text: "Pick the pears", timestamp: 1234, privateNote: "internal",
   };
   expect(projectRoomMessage(row)).toEqual({
-    id: "r_3", role: "user", text: "Pick the pears", timestamp: 1234, sender: "Alice", surface: "web",
+    id: "r_3", role: "user", text: "Pick the pears", timestamp: 1234, sender: "Alice", senderId: "fixture", surface: "web",
   });
 });
 
@@ -17,5 +17,5 @@ it.each(["slack", "mattermost"] as const)("projects a public %s mention with its
     id: "r_4", roomId: "orchard", seq: 4, producerId: "platform:fixture:mention",
     authorId: "fixture", authorName: "Morgan", audience: "room:orchard",
     text: "Water the pears", timestamp: 1234, surface,
-  })).toEqual({ id: "r_4", role: "user", sender: "Morgan", text: "Water the pears", timestamp: 1234, surface });
+  })).toEqual({ id: "r_4", role: "user", sender: "Morgan", senderId: "fixture", text: "Water the pears", timestamp: 1234, surface });
 });

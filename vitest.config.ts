@@ -40,6 +40,7 @@ export default defineConfig({
       { find: "@yoplai/extension-webhooks", replacement: extSrc("webhooks") },
       { find: /^@yoplai\/extension-multi-user\/isolation$/, replacement: extSrc("multi-user", "isolation.ts") },
       { find: /^@yoplai\/extension-multi-user\/middleware$/, replacement: extSrc("multi-user", "middleware.ts") },
+      { find: /^@yoplai\/extension-multi-user\/runtime-state$/, replacement: extSrc("multi-user", "runtime-state.ts") },
       { find: "@yoplai/extension-multi-user", replacement: extSrc("multi-user") },
       { find: /^@yoplai\/extension-projects\/profiles\/resolver$/, replacement: extSrc("projects", "profiles/resolver.ts") },
       { find: "@yoplai/extension-projects", replacement: extSrc("projects") },

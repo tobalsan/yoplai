@@ -52,6 +52,7 @@ Existing chat and media routes keep their contracts.
 | PATCH | `/dashboards/:id/sharing` | Gateway prefix |
 | POST | `/dashboards/:id/claim` | Gateway prefix |
 | DELETE | `/dashboards/:id` | Gateway prefix |
+| GET, POST, PUT, PATCH, DELETE | [Room routes](#rooms-on-linked-gateways) | Gateway prefix |
 | GET | `/teams`, `/admin/forks` | Gateway prefix |
 | PUT | `/admin/forks/:poolId/teams` | Gateway prefix |
 | PATCH | `/admin/forks/:poolId/visibility` | Gateway prefix |
@@ -78,6 +79,25 @@ Remote fetches use manual redirects and a 30-second deadline for response header
 Streams can continue after that deadline.
 An ordinary redirect stays inside the selected gateway and the allowed GET routes, or the relay returns `unsafe_remote_redirect`.
 The relay returns `gateway_offline` with status 502 when the remote fetch fails.
+
+## Rooms on linked gateways
+
+The [Rooms API](api.md#rooms) is available under
+`/api/relay/gateways/:name/api/rooms`. Use the room ID from the list, create,
+or detail response for later HTTP calls and `subscribeRoomFeed`. Each remote
+room ID is `<roomId>@<name>`. Registered agent IDs in details, runs, queued
+mentions and feed items use `<agentId>@<name>`. Text mentions in room messages
+use the raw agent ID. The relay removes the gateway suffix from room and agent
+path parameters and from the `agentId` and `agentIds` request fields.
+
+The remote gateway evaluates every request and subscription with the linked
+bearer's room access. Live frames and `feed_end` carry the qualified room ID.
+Switching between a local and linked room replaces the previous watch.
+
+Use JSON for room writes that take a body. The stop route accepts an empty
+request or JSON with `runId`. Pins and deletes use empty requests.
+Room uploads use multipart with a 25 MiB file limit and 64 KiB of envelope
+space. Room downloads preserve attachment bytes and MIME type, including JSON.
 
 ## Remote requester context
 

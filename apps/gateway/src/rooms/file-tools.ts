@@ -32,6 +32,21 @@ export const roomFileTools = [
   },
 ];
 
+export const roomNotesTool = {
+  name: "room_notes_append",
+  description: "Append a note for the people and agents in this room.",
+  parameters: { type: "object", properties: { text }, required: ["text"] },
+};
+
+export async function appendRoomNote(
+  args: unknown, { id, store }: { id: string; store: ChatProjectStore }, author: string, mayWrite: () => boolean,
+) {
+  const text = (args as { text?: unknown } | undefined)?.text;
+  if (typeof text !== "string" || !text.trim()) return failure("Note text is required.");
+  await store.appendNotes(id, text, author, mayWrite);
+  return { saved: true };
+}
+
 function failure(error: string) {
   return { isError: true, error };
 }

@@ -445,6 +445,10 @@ export function feedDetail(records: readonly PublicRecord[], id: string): FeedDe
   const item = feedItems(records).find((item) => item.id === id);
   if (item?.role !== "assistant") return;
   const { timestamp, text } = item;
+  return { id, timestamp, text, ...assistantTrace(records, id) };
+}
+
+function assistantTrace(records: readonly PublicRecord[], id: string) {
   const toolCalls: FeedToolCall[] = [];
   const reasoning: string[] = [];
   const round = new Map<string, FeedToolCall>();
@@ -477,7 +481,23 @@ export function feedDetail(records: readonly PublicRecord[], id: string): FeedDe
       round.clear();
     }
   }
-  return { id, timestamp, text, reasoning, toolCalls };
+  return { reasoning, toolCalls };
+}
+
+export function projectRunRounds(records: readonly PublicRecord[]) {
+  const items = [];
+  for (let index = 0; index < records.length; index++) {
+    const round = records[index];
+    if (round.kind !== "assistant") continue;
+    const start = index;
+    while (index + 1 < records.length && records[index + 1].kind === "result") index++;
+    const detail = assistantTrace(records.slice(start, index + 1), round.id);
+    items.push({
+      id: "m_" + round.entryId, role: "assistant" as const, timestamp: round.message.timestamp,
+      text: publicText(round.message.content), toolCallCount: detail.toolCalls.length, ...detail,
+    });
+  }
+  return items;
 }
 
 type FeedMessageItem = Extract<FeedItem, { role: "user" | "assistant" }>;

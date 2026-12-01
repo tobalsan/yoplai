@@ -9,6 +9,8 @@ import type { MembershipStore } from "./membership.js";
 import type { ConnectPromptStore } from "./connect-prompt.js";
 import type { TeamStore } from "./teams.js";
 
+export { getEligibleAccount } from "./users.js";
+
 export type MultiUserRuntime = {
   auth: MultiUserAuth;
   db: Database.Database;

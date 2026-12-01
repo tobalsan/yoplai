@@ -10,7 +10,7 @@ import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
-import { executeRoomFileTool, roomFileTools } from "../rooms/file-tools.js";
+import { appendRoomNote, executeRoomFileTool, roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
@@ -69,7 +69,7 @@ export function createDurableTools(
     const descriptors = await getExtensionAgentTools(agent, config, runtime, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) });
     const names = new Set(["read", "write", "edit", "bash", "tool_search", "codemode", "topics_get", "topics_update", "plan_get", "plan_update", TURN_PLAN]);
     const all: Array<Omit<ExtensionAgentTool, "execute"> & { extensionId: string; extensionDescription?: string; kind: "extension" | "core" | "room" }> = [
-      ...(roomProject ? roomFileTools : []).map((tool) => ({ ...tool, kind: "room" as const, extensionId: "roomFiles" })),
+      ...(roomProject ? [...roomFileTools, roomNotesTool] : []).map((tool) => ({ ...tool, kind: "room" as const, extensionId: "roomFiles" })),
       ...descriptors.filter(({ extensionId }) =>
         !(shared && extensionId === "deviceTools") &&
         runtime.isEnabled(extensionId, config) && agent.extensions?.[extensionId]?.enabled !== false)
@@ -135,8 +135,10 @@ export function createDurableTools(
           if (kind === "room") {
             if (!roomProject) return { isError: true, error: "Tool is no longer available." };
             context.abortSignal?.throwIfAborted();
-            return executeRoomFileTool(canonicalName, args, roomProject, () =>
-              roomMembership(api.conversationId) === true && !context.abortSignal?.aborted);
+            const mayWrite = () => roomMembership(api.conversationId) === true && !context.abortSignal?.aborted;
+            return canonicalName === roomNotesTool.name
+              ? appendRoomNote(args, roomProject, agent.name, mayWrite)
+              : executeRoomFileTool(canonicalName, args, roomProject, mayWrite);
           }
           if (kind === "core") {
             if (canonicalName === "legacy_history" && !legacyHistoryEnabled) {

@@ -18,6 +18,7 @@ import {
 } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import { formatProjectFiles } from "../chat-projects/file-context.js";
+import { projectNotesTail } from "../chat-projects/context-resolver.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { messageText, oneLine } from "../history/condense.js";
@@ -254,8 +255,14 @@ export class DurableHost {
       },
       restore: async (conversation) => {
         const { change } = await this.configureFor(conversation.id);
-        const current = await this.harness.snapshot(AgentDoc, conversation.id, context);
-        await conversation.configure({ ...change, model: current?.model ?? change.model }, context);
+        const [current, live] = await Promise.all([
+          this.harness.snapshot(AgentDoc, conversation.id, context),
+          this.harness.snapshot(LiveDoc, conversation.id, context),
+        ]);
+        await conversation.configure({
+          ...change, model: current?.model ?? change.model,
+          instructions: live?.run ? current?.instructions ?? change.instructions : change.instructions,
+        }, context);
       },
       answer: (conversation, id) => this.publicAnswer(conversation, id),
       failure: (conversation, id, result) => this.recordFailure(conversation, id, result),
@@ -403,6 +410,13 @@ export class DurableHost {
     const detail = await this.feed.answerDetail(conversation, ref.answerId as EntryId);
     // Removal or a config change can occur while the transcript is read.
     if (this.rooms?.mayRun(conversation.id)) return detail;
+  }
+
+  async roomRun(roomId: string) {
+    const conversation = await this.rooms?.conversationFor(roomId);
+    if (!conversation) return;
+    const run = await this.feed.roomRun(conversation);
+    if (this.rooms?.mayRun(conversation.id)) return run;
   }
 
   wakeRoom(roomId: string) {
@@ -1449,10 +1463,16 @@ export class DurableHost {
     const { installed, summary } = await this.tools.extensions(id);
     const provider = agent.model.provider;
     if (!provider) throw new Error("Durable requires model.provider to be set.");
-    const roomFiles = roomProject && formatProjectFiles(
-      await roomProject.store.listFiles(roomProject.id),
-      "Additional files omitted from context. Use room_files_list to see every room file.",
-    );
+    let room: Parameters<typeof durableInstructions>[6];
+    if (roomProject) {
+      const { id, store } = roomProject;
+      const [project, notes, files] = await Promise.all([store.get(id), store.getNotes(id), store.listFiles(id)]);
+      room = {
+        instructions: project?.instructions,
+        notes: projectNotesTail(notes),
+        files: formatProjectFiles(files, "Additional files omitted from context. Use room_files_list to see every room file."),
+      };
+    }
     const change: AgentChange = {
       model: { provider, modelId: agent.model.model },
       thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
@@ -1464,7 +1484,7 @@ export class DurableHost {
         ...(agent.codemode ? [this.codemode] : []),
         ...(agent.toolDeferral?.enabled !== false ? [toolSearch] : []),
       ],
-      instructions: await durableInstructions(agent, config, principal, this.runtime, shared, summary, roomFiles),
+      instructions: await durableInstructions(agent, config, principal, this.runtime, shared, summary, room),
     };
     const fallback = agent.fallback_model;
     return {
@@ -1948,8 +1968,12 @@ export class DurableHost {
     return this.stopConversation(conversation, principal, () => this.mayReadFeed(principal, principal), runId);
   }
 
-  stopRoom(roomId: string, eligible: () => boolean, runId?: string) {
-    return this.rooms?.stop(roomId, eligible, runId);
+  stopRoom(roomId: string, userId: string, eligible: () => boolean, runId?: string) {
+    return this.rooms?.stop(roomId, userId, eligible, runId);
+  }
+
+  cancelRoomMention(roomId: string, agentId: string, messageId: string, userId: string) {
+    return this.rooms?.cancelMention(roomId, agentId, messageId, userId);
   }
 
   async stopChannel({ owner, route: { ingress } }: Extract<ChannelCommand, { owner: string }>, eligible: () => Promise<boolean>): Promise<ChannelCommandResult> {

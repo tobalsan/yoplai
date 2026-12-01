@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
-import type { WsFeedMessage } from "@yoplai/shared";
+import type { WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 import { connectRemoteGateway } from "../cli/connect.js";
 import { createFileRemoteGatewayStore } from "./store.js";
@@ -2030,4 +2030,87 @@ describe("desktop relay: chat relay", () => {
       await durableSetting(remoteBase, { enabled: false }, "?local=1");
     }
   }, 15_000);
+
+  it("carries qualified room IDs across the relay and preserves room file downloads", async () => {
+    const remote = await startRemoteGateway(path.join(tmpDir, "rooms"), path.join(tmpDir, "room-turn-gate"));
+    saveGateway({ name: "orchard", url: "http://127.0.0.1:" + remote.port });
+    const origin = "http://localhost:3000";
+    const relay = localBase + "/api/relay/gateways/orchard";
+    const json = (body: object) => ({
+      method: "POST", headers: { "content-type": "application/json", Origin: origin }, body: JSON.stringify(body),
+    });
+    let page: WebSocket | undefined;
+    try {
+      const created = await fetch(relay + "/api/rooms", json({ name: "Remote orchard", agentIds: ["pom@orchard"] }));
+      expect(created.status).toBe(201);
+      const { id } = await created.json() as { id: string };
+      expect(id).toMatch(/@orchard$/);
+      const localId = id.slice(0, -"@orchard".length);
+      const localRoom = localBase + "/api/rooms/" + localId;
+      // Seed an existing local project with the same raw ID as the remote room.
+      const projectDir = path.join(tmpDir, "local", ".yoplai", "chat-projects", localId);
+      await fs.mkdir(projectDir, { recursive: true });
+      await fs.writeFile(path.join(projectDir, "project.json"),
+        JSON.stringify({ id: localId, name: "Local orchard", createdAt: 1, updatedAt: 1 }));
+      expect((await fetch(localRoom)).status).toBe(200);
+      const localList = await (await fetch(localBase + "/api/rooms")).json();
+      expect(localList.items).toContainEqual(expect.objectContaining({ id: localId, name: "Local orchard" }));
+      const remoteList = await (await fetch(relay + "/api/rooms")).json();
+      expect(remoteList.items).toContainEqual(expect.objectContaining({ id, name: "Remote orchard" }));
+      const listed = remoteList.items.find((item: { id: string }) => item.id === id);
+      const remoteRoom = relay + "/api/rooms/" + encodeURIComponent(listed.id);
+      const detail = await (await fetch(remoteRoom)).json();
+      expect(detail).toMatchObject({ id, agents: [{ id: "pom@orchard", name: "pom" }] });
+
+      page = await openPage(localBase);
+      const frames: WsRoomFeedMessage[] = [];
+      page.on("message", (raw) => frames.push(JSON.parse(raw.toString()) as WsRoomFeedMessage));
+      page.send(JSON.stringify({ type: "subscribeRoomFeed", roomId: localId }));
+      await waitFor(() => frames.some((item) => item.type === "feed_snapshot" && item.roomId === localId));
+      page.send(JSON.stringify({ type: "subscribeRoomFeed", roomId: detail.id }));
+      await waitFor(() => frames.some((item) => item.type === "feed_snapshot" && item.roomId === id));
+      expect((await fetch(localRoom + "/messages", json({ clientSendId: "local", message: "Local pears only" }))).status).toBe(200);
+      const send = (clientSendId: string) => fetch(remoteRoom + "/messages", json({
+        clientSendId, message: "@pom Check the remote crates.",
+      }));
+      expect((await send("remote-first")).status).toBe(200);
+      const working = await vi.waitFor(() => {
+        const candidate = frames.find((frame) => frame.type === "feed_delta" && frame.roomRuns?.length);
+        expect(candidate).toMatchObject({ roomId: id, roomRuns: [{ agentId: detail.agents[0].id, messageId: "r_1" }] });
+        if (candidate?.type === "feed_delta") return candidate.roomRuns![0];
+        throw new Error("Missing working frame");
+      });
+      const stop = remoteRoom + "/agents/" + encodeURIComponent(working.agentId) + "/stop";
+      expect(await (await fetch(stop, json({ runId: working.runId }))).json()).toEqual({ status: "stopped" });
+      expect((await send("remote-second")).status).toBe(200);
+      await vi.waitFor(() => expect(frames).toContainEqual(expect.objectContaining({
+        roomRuns: [expect.objectContaining({ messageId: "r_2" })],
+      })));
+      expect(await (await fetch(stop, { method: "POST", headers: { Origin: origin } })).json()).toEqual({ status: "stopped" });
+
+      for (const [filename, type, bytes] of [
+        ["payload.json", "application/json", new TextEncoder().encode('{ "agentId": "pom", "items": [] }\n')],
+        ["pixels.png", "image/png", Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x00, 0xff)],
+        ["max.txt", "text/plain", new Uint8Array(25 * 1024 * 1024).fill(0x61)],
+      ] as const) {
+        const body = new FormData();
+        body.set("file", new Blob([bytes], { type }), filename);
+        const upload = await fetch(remoteRoom + "/files", { method: "POST", headers: { Origin: origin }, body });
+        expect(upload.status).toBe(201);
+        const { id: fileId } = await upload.json() as { id: string };
+        const download = await fetch(remoteRoom + "/files/" + fileId);
+        expect(download.status).toBe(200);
+        expect(download.headers.get("content-disposition")).toContain(filename);
+        expect(Buffer.from(await download.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+      }
+      expect(frames.filter((item) => item.roomId === localId)).toHaveLength(1);
+      expect((await fetch(remoteRoom, { method: "DELETE", headers: { Origin: origin } })).status).toBe(200);
+      await waitFor(() => frames.some((item) => item.type === "feed_end" && item.roomId === id && item.reason === "forbidden"));
+      expect((await fetch(localRoom)).status).toBe(200);
+    } finally {
+      page?.close();
+      removeGateway("orchard");
+      if (remote.child.pid) process.kill(-remote.child.pid, "SIGTERM");
+    }
+  }, 30_000);
 });

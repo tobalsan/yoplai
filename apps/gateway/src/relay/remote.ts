@@ -187,6 +187,20 @@ export function suffixAgentIds(value: unknown, gatewayName: string): unknown {
   return record;
 }
 
+export function suffixRoomFields(value: unknown, gatewayName: string, summary = false): unknown {
+  if (Array.isArray(value)) return value.map((item) => suffixRoomFields(item, gatewayName, summary));
+  if (!value || typeof value !== "object") return value;
+  const record = { ...value as Record<string, unknown> };
+  if (summary && typeof record.id === "string") record.id = addGatewaySuffix(record.id, gatewayName);
+  if (typeof record.roomId === "string") record.roomId = addGatewaySuffix(record.roomId, gatewayName);
+  if (typeof record.agentId === "string") record.agentId = addGatewaySuffix(record.agentId, gatewayName);
+  if (summary && Array.isArray(record.agents)) record.agents = suffixRoomFields(record.agents, gatewayName, true);
+  for (const key of ["items", "upsert", "roomRuns", "roomQueued", "mentions"]) {
+    if (Array.isArray(record[key])) record[key] = suffixRoomFields(record[key], gatewayName, key === "items" && summary);
+  }
+  return record;
+}
+
 /** Avatar files live on the remote gateway, so the URL names the suffixed agent. */
 export function suffixAvatarUrl(avatar: string, gatewayName: string): string {
   return avatar.replace(

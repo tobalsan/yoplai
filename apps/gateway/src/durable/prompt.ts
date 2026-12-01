@@ -22,7 +22,7 @@ export async function durableInstructions(
   runtime: ExtensionRuntime,
   shared: boolean,
   deferralSummary?: string,
-  roomFiles?: string,
+  room?: { files: string; instructions?: string; notes: string },
 ) {
   const workspaceDir = resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
   const firstRun = await ensureWorkspaceFiles(workspaceDir);
@@ -37,7 +37,9 @@ export async function durableInstructions(
     ...contributions,
     selfImprovementPrompt(agent),
     `Conversation files: ${principal.conversationFiles.runtimePath}. Download and edit files here; use send_file to share the result with the user.`,
-    roomFiles && `## Room files\n${roomFiles}`,
+    room?.instructions && `## Room instructions\n${room.instructions}`,
+    room?.notes && `## Room notes\n${room.notes}`,
+    room?.files && `## Room files\n${room.files}`,
     agent.codemode && codemodeGuidance(),
     deferralSummary,
     principal.sessionId === DURABLE_MAIN_SESSION_ID && turnPlanInstructions,
