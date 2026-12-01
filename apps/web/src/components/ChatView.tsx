@@ -773,6 +773,8 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
 
   const handleScroll = () => {
     const window = feed();
+    // A pinned bottom scroll is already queued: this event is layout fallout (e.g. a feed swap clamping to 0).
+    if (autoScrollFrame !== undefined && autoScrollPinned()) return;
     if (performance.now() < programmaticScrollUntil &&
       (!window || Math.abs((messagesContainerRef?.scrollTop ?? 0) - programmaticTop) < 1)) return;
     const atBottom = checkIsAtBottom();
@@ -803,6 +805,28 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
       recordProgrammaticScroll();
     });
   };
+
+  // Embedded views (iframes, images, file previews) size after the first scroll and do not emit scroll events.
+  onMount(() => {
+    const container = messagesContainerRef;
+    if (!container || typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(() => {
+      if (!autoScrollPinned() || feed()?.detached()) return;
+      container.scrollTop = container.scrollHeight;
+      recordProgrammaticScroll();
+    });
+    const observe = () => {
+      resize.disconnect();
+      for (const element of [container, ...container.children]) resize.observe(element);
+    };
+    const children = new MutationObserver(observe);
+    observe();
+    children.observe(container, { childList: true });
+    onCleanup(() => {
+      children.disconnect();
+      resize.disconnect();
+    });
+  });
 
   let feedScrollFrame: number | undefined;
   let flashTimer: ReturnType<typeof setTimeout> | undefined;

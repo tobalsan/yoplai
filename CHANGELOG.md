@@ -133,6 +133,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox (ALG-838).
 - The desktop app no longer stays on "Loading…" after startup when Durable mode opens the last focused chat.
 
+- Opening or switching to a chat lands on the latest message even when file previews, images or MCP app views finish sizing after the first scroll. Switching chats no longer sometimes lands at the top or mid-history.
+
 - Desktop OAuth popups send a standard Chrome user agent to improve sign-in compatibility (ALG-852).
 
 - Collapsed Durable sidebar groups include pinned members in their faces and activity summary. Groups with only pinned members no longer show the empty-group hint (ALG-850).
