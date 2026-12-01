@@ -1335,6 +1335,7 @@ const GatewayCommonFields = {
   agentManagement: z.union([z.boolean(), z.enum(["admin", "anyone", "superadmin"])]).optional(),
   modelQuota: z.object({ enabled: z.boolean().default(false) }).optional(),
   modelRouting: ModelRoutingConfigSchema.optional().default({}),
+  externalLogins: z.array(z.enum(["pi"])).optional(),
   apps: z.object({
     origin: z.string().optional(),
     port: z.number().int().min(0).max(65535).optional(),

@@ -153,6 +153,9 @@ export async function prepareStartupConfig(
   }
 
   const errors = checks.flatMap((check) => check.errors);
+  if (resolvedConfig.externalLogins?.length && resolvedConfig.extensions?.multiUser?.enabled) {
+    errors.push("externalLogins cannot be used in multi-user mode.");
+  }
   if (errors.length > 0) {
     throw new Error(errors.join("\n"));
   }

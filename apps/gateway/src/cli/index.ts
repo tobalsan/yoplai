@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import {
   loadConfig,
+  getConfigPath,
   getAgents,
   getAgent,
   CONFIG_DIR,
@@ -861,7 +862,8 @@ authCmd
         "@earendil-works/pi-coding-agent"
       );
       const authPath = path.join(CONFIG_DIR, "auth.json");
-      const runtime = await ModelRuntime.create({ authPath });
+      const config = fs.existsSync(getConfigPath()) ? loadConfig() : undefined;
+      const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(CONFIG_DIR, "models.json"), refreshOnCreate: false });
       const providers = (await runtime.listCredentials()).map(
         (info) => info.providerId
       );
@@ -870,10 +872,10 @@ authCmd
         console.log(
           "No providers authenticated. Run 'yoplai auth login' to authenticate."
         );
-        return;
+      } else {
+        console.log("Authenticated providers:");
       }
 
-      console.log("Authenticated providers:");
       for (const provider of providers) {
         const cred = readStoredCredential(provider, authPath);
         if (!cred) continue;
@@ -886,6 +888,31 @@ authCmd
         } else {
           console.log(`  - ${provider} (${cred.type})`);
         }
+      }
+
+      if (!config?.externalLogins?.includes("pi")) return;
+      if (config.extensions?.multiUser?.enabled) {
+        console.log("externalLogins is ignored in multi-user mode.");
+        return;
+      }
+
+      const { createRepoPiSources, isTrustedExternalOAuthModel } = await import("../desktop/external-sources.js");
+      const [pi] = await createRepoPiSources(CONFIG_DIR).status({
+        includeProvider(provider, type) {
+          const auth = runtime.getProvider(provider)?.auth;
+          if (type === "api_key") return Boolean(auth?.apiKey);
+          return Boolean(auth?.oauth) && (provider !== "openai-codex" || runtime.getModels(provider).some(isTrustedExternalOAuthModel));
+        },
+      });
+      if (!pi.detected) {
+        console.log("Pi CLI login: not found");
+        return;
+      }
+      console.log("Pi CLI login:");
+      for (const row of pi.providers) {
+        const source = providers.includes(row.provider) ? "Yoplai credential" : row.available ? "Pi CLI login" : "neither";
+        const availability = row.available ? "usable" : "unavailable";
+        console.log(`  - ${row.provider} (${row.type}) [${availability}] — default: ${source}${row.message ? `. ${row.message}` : ""}`);
       }
     } catch (err) {
       logError("Error", err);

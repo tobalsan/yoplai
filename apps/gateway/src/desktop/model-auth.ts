@@ -5,10 +5,10 @@ import type { AnyModel, Api, AssistantMessage, AuthResult, Model } from "@earend
 import type { ModelRuntime, ModelRuntimeAuthOverrides } from "@earendil-works/pi-coding-agent";
 import { getProviderErrorCategory, isRetryableProviderError, type ModelSource } from "@yoplai/shared";
 import { classifyRunFailure } from "@yoplai/shared/run-failure";
-import { CONFIG_DIR } from "../config/index.js";
+import { CONFIG_DIR, getLoadedConfig } from "../config/index.js";
 import { desktopEnabled } from "./guard.js";
 import { isRelayEnabled } from "../relay/state.js";
-import { CLAUDE_LOGIN_UNAVAILABLE, getExternalSources, type ExternalSource } from "./external-sources.js";
+import { CLAUDE_LOGIN_UNAVAILABLE, createRepoPiSources, getExternalSources, type ExternalSource } from "./external-sources.js";
 import { modelReadiness } from "./model-picker.js";
 import { CODEX_EXPIRED, isLiteralKey } from "./literal-key.js";
 export { isLiteralKey } from "./literal-key.js";
@@ -83,11 +83,28 @@ export async function createModelAuth(options: {
   const { ModelRuntime, readStoredCredential } = await import("@earendil-works/pi-coding-agent");
   const { getEnvApiKey } = await import("@earendil-works/pi-ai/compat");
   const home = options.home ?? CONFIG_DIR;
-  const externalAvailable = () => options.allowExternal !== false && canReadExternal();
+  const repoConfigAllowsPi = () => {
+    const config = getLoadedConfig();
+    return !desktopEnabled() && options.allowExternal !== false && config?.externalLogins?.includes("pi") === true &&
+      !config.extensions?.multiUser?.enabled;
+  };
+  // The registry can reach model auth through extensions. Load it after module initialization.
+  const registry = repoConfigAllowsPi() ? await import("../extensions/registry.js") : undefined;
+  const repoLoginsOn = () => registry !== undefined && repoConfigAllowsPi() && !registry.isExtensionLoaded("multiUser");
+  const repoReader = registry && createRepoPiSources(home);
+  const externalAvailable = () => options.allowExternal !== false && (canReadExternal() || repoLoginsOn());
   const readExternal: ReadExternal = async (provider, model, mode, onlySource) => {
-    if (!externalAvailable()) return undefined;
-    const credential = await (options.readExternal ?? getExternalSources(home).resolve)(provider, model, mode, onlySource);
-    return externalAvailable() ? credential : undefined;
+    if (options.allowExternal === false) return undefined;
+    if (canReadExternal()) {
+      const credential = await (options.readExternal ?? getExternalSources(home).resolve)(provider, model, mode, onlySource);
+      return canReadExternal() ? credential : undefined;
+    }
+    if (!repoReader || !repoLoginsOn()) return undefined;
+    const auth = runtime.getProvider(provider)?.auth;
+    const eligibleMode = mode ?? (!auth?.apiKey ? "oauth" : !auth.oauth ? "api_key" : undefined);
+    if ((eligibleMode === "api_key" && !auth?.apiKey) || (eligibleMode === "oauth" && !auth?.oauth)) return undefined;
+    const credential = await repoReader.resolve(provider, model, eligibleMode, onlySource);
+    return repoLoginsOn() ? credential : undefined;
   };
   const authPath = path.join(home, "auth.json");
   const modelsPath = path.join(home, "models.json");
@@ -230,7 +247,7 @@ export async function createModelAuth(options: {
       return;
     }
     const mode = provider === options.primaryProvider ? options.mode : undefined;
-    if (!desktopEnabled() && mode === "api_key") {
+    if (!desktopEnabled() && !repoLoginsOn() && mode === "api_key") {
       const stored = readStoredCredential(provider, authPath);
       const key = (stored?.type === "api_key" && stored.key) || getEnvApiKey(provider);
       if (key) {
@@ -254,7 +271,7 @@ export async function createModelAuth(options: {
     }
     throw new Error(`No API key for provider: ${provider}`);
   }
-  if (!desktopEnabled() && !options.submitted && !options.primarySource) return { runtime, resolveModelAuth, requireModelAuth };
+  if (!desktopEnabled() && !repoLoginsOn() && !options.submitted && !options.primarySource) return { runtime, resolveModelAuth, requireModelAuth };
   runtime.getAuth = resolveModelAuth;
   if (!options.submitted) {
     const nativeCheck = runtime.checkAuth.bind(runtime);
@@ -301,7 +318,7 @@ export async function createModelAuth(options: {
       return clean;
     }
     function remember(message: AssistantMessage) {
-      if ((!desktopEnabled() && !options.primarySource) || !scope.source || message.stopReason === "aborted") return;
+      if ((!desktopEnabled() && !repoLoginsOn() && !options.primarySource) || !scope.source || message.stopReason === "aborted") return;
       const ok = message.stopReason !== "error" && message.content.some((part) => part.type === "text" && part.text.trim());
       modelReadiness.record(scope.source, message.provider, message.model, ok);
     }

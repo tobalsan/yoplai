@@ -70,6 +70,7 @@ const systemKeychain: Keychain = {
 };
 
 type Entry = { provider: string; type: ExternalCredential["type"]; key?: string; expires?: number; supported: boolean; message?: string };
+type IncludeProvider = (provider: string, type: Entry["type"]) => boolean;
 function readOpenCodeKey(file: string): Entry | undefined {
   try {
     const db = new Database(file, { readonly: true, fileMustExist: true, timeout: 100 });
@@ -197,10 +198,16 @@ export function isExternalSource(value: string): value is ExternalSource {
   return EXTERNAL_SOURCES.some((source) => source === value);
 }
 
-export function createExternalSources(home: string, deps: { userHome?: () => string; keychain?: Keychain } = {}) {
+export function createExternalSources(home: string, deps: {
+  userHome?: () => string;
+  keychain?: Keychain;
+  fixedConsent?: Consent;
+  sources?: readonly ExternalSource[];
+} = {}) {
   const file = path.join(home, "desktop-model-sources.json");
   const keychain = deps.keychain ?? systemKeychain;
   const userHome = deps.userHome ?? os.homedir;
+  const sources = deps.sources ?? EXTERNAL_SOURCES;
   const externalPath = (source: Exclude<ExternalSource, "claude-code">) => path.join(userHome(), sourcePaths[source]);
   const openCodePath = () => path.join(userHome(), openCodeDatabase);
   const exists = (file: string) => fs.access(file).then(() => true, () => false);
@@ -209,6 +216,7 @@ export function createExternalSources(home: string, deps: { userHome?: () => str
   let keychainRead: Promise<string> | undefined;
 
   async function consent(): Promise<Consent> {
+    if (deps.fixedConsent) return deps.fixedConsent;
     try {
       const data = object(JSON.parse(await fs.readFile(file, "utf8")));
       return Object.fromEntries(EXTERNAL_SOURCES.flatMap((source) => {
@@ -239,6 +247,7 @@ export function createExternalSources(home: string, deps: { userHome?: () => str
   }
 
   async function read(source: ExternalSource, enabled: Consent): Promise<Entry[]> {
+    if (!sources.includes(source)) return [];
     const state = enabled[source];
     if (state !== "enabled" && state !== "warning-accepted") return [];
     if (source !== "claude-code") {
@@ -256,7 +265,7 @@ export function createExternalSources(home: string, deps: { userHome?: () => str
     } catch {
       if (!keychainDenied) {
         keychainDenied = true;
-        await update(source, () => "denied").catch(() => undefined);
+        if (!deps.fixedConsent) await update(source, () => "denied").catch(() => undefined);
       }
       return [];
     }
@@ -265,11 +274,12 @@ export function createExternalSources(home: string, deps: { userHome?: () => str
     } catch { return []; }
   }
 
-  async function statusOf(source: ExternalSource, enabled: Consent) {
+  async function statusOf(source: ExternalSource, enabled: Consent, includeProvider?: IncludeProvider) {
     const detected = source === "claude-code"
       ? await keychain.exists()
       : await exists(externalPath(source)) || (source === "opencode" && await exists(openCodePath()));
-    const providers = detected ? await read(source, enabled) : [];
+    const entries = detected ? await read(source, enabled) : [];
+    const providers = includeProvider ? entries.filter(({ provider, type }) => includeProvider(provider, type)) : entries;
     const denied = enabled[source] === "denied" || (source === "claude-code" && keychainDenied);
     const credentials = providers.map((entry) => {
       const usable = available(entry);
@@ -302,14 +312,15 @@ export function createExternalSources(home: string, deps: { userHome?: () => str
   }
 
   return {
-    async status({ includeVersion = false } = {}) {
+    async status({ includeVersion = false, includeProvider }: { includeVersion?: boolean; includeProvider?: IncludeProvider } = {}) {
       const enabled = await consent();
-      return Promise.all(EXTERNAL_SOURCES.map(async (source) => {
-        const [status, version] = await Promise.all([statusOf(source, enabled), includeVersion ? versionOf(source) : undefined]);
+      return Promise.all(sources.map(async (source) => {
+        const [status, version] = await Promise.all([statusOf(source, enabled, includeProvider), includeVersion ? versionOf(source) : undefined]);
         return { ...status, ...(version && { version }) };
       }));
     },
     async enable(source: ExternalSource, enabled: boolean, warningAccepted = false) {
+      if (deps.fixedConsent || !sources.includes(source)) throw new Error("This login source cannot be configured here.");
       if (enabled && source === "claude-code" && !warningAccepted) return { warningRequired: true } as const;
       if (source === "claude-code") keychainDenied = false;
       let warningRequired = false;
@@ -346,6 +357,10 @@ export function createExternalSources(home: string, deps: { userHome?: () => str
       return undefined;
     },
   };
+}
+
+export function createRepoPiSources(home: string) {
+  return createExternalSources(home, { fixedConsent: { pi: "enabled" }, sources: ["pi"] });
 }
 
 let sharedHome: string | undefined;

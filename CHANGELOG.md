@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Opt in to Pi CLI credentials on a single-user repo gateway with `externalLogins: ["pi"]` and see the default source with `yoplai auth status` (ALG-750).
+
 - Deliver files sent by Durable agents to the same Slack or Mattermost thread as the reply (ALG-864).
 
 - Mark open loops done from the Durable Memory panel with inline confirmation and counts for Open loops, Decisions, and Summaries (ALG-863).

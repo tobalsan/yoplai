@@ -449,6 +449,10 @@ export function setLoadedConfig(config: GatewayConfig): void {
   cachedConfig = config;
 }
 
+export function getLoadedConfig(): GatewayConfig | null {
+  return cachedConfig;
+}
+
 export function clearConfigCacheForTests(): void {
   cachedConfig = null;
   rawLoadedConfig = null;
