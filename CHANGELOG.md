@@ -148,7 +148,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Match the Nova timing and fade in the chat header and sidebar. Show a static badge if WebGL is not available.
 - Keep long open-loop titles and both confirmation buttons inside the Memory panel without horizontal scrolling.
 - Show a ring-only Memory button below 480 px.
-- Show the full gateway label or hide it from view. Keep it in the accessible agent name.
+- Show the full gateway label or hide it in the chat header and unpinned sidebar rows. Keep it in the accessible agent name.
 - Center Nova beside the name when the header hides the avatar.
 - Remove the extra page scrollbar on Agents and chat.
 - Durable Main keeps paging past superseded thread closes.

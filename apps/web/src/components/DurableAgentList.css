@@ -419,6 +419,19 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   line-height: 16px;
 }
 
+:is(.durable-agent-row, .durable-agent-drag-card):not(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line {
+  flex-wrap: wrap;
+  align-content: start;
+  block-size: 16px;
+  overflow: hidden;
+}
+
+:is(.durable-agent-row, .durable-agent-drag-card):not(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line > :is(.durable-agent-name, .durable-agent-gateway) {
+  flex: none;
+}
+
+.durable-agent-line > .durable-agent-name { max-width: 100%; }
+
 .durable-agent-name {
   font-weight: 600;
   font-size: 13px;

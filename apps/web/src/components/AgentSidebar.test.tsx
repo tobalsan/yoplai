@@ -368,10 +368,11 @@ describe("AgentSidebar", () => {
   });
 
   it("identifies a linked agent's gateway in the durable sidebar", async () => {
+    const linkedName = "Alexandria Montgomery, Release Engineering";
     setCapabilitiesForTests({ multiUser: true, user: { id: "sidebar-gateway-dummy" } });
     fetchAgentsMock.mockResolvedValue([
       { id: "cedar", name: "Cedar", description: "Planning", durable: true },
-      { id: "birch@remote", name: "Birch", role: "Dock Coordinator", gateway: "remote", durable: true },
+      { id: "birch@remote", name: linkedName, role: "Dock Coordinator", gateway: "remote", durable: true },
     ]);
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       if (String(input).endsWith("/me/durable-mode")) return Response.json({ enabled: true });
@@ -382,7 +383,7 @@ describe("AgentSidebar", () => {
     const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
     try {
       const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
-      const remote = await sidebar.findByRole("link", { name: /Birch/ });
+      const remote = await sidebar.findByRole("link", { name: /^Alexandria Montgomery, Release Engineering\s*, on remote\s*Dock Coordinator$/ });
       const local = sidebar.getByRole("link", { name: /^Cedar\s*Planning$/ });
       expect(remote.querySelector(".durable-agent-remote")).toBeNull();
       expect(remote.querySelector(".fa-cloud")).toBeNull();
@@ -390,12 +391,10 @@ describe("AgentSidebar", () => {
       expect(label?.textContent).toBe("@remote");
       expect(label?.getAttribute("aria-hidden")).toBe("true");
       expect(label?.getAttribute("title")).toBe("Runs on remote (linked gateway)");
-      expect(label?.previousElementSibling?.textContent).toBe("Birch");
-      const name = within(remote).getByText("Birch");
+      const name = within(remote).getByText(linkedName);
       const avatar = within(remote).getByRole("presentation");
       expect(name.getAttribute("title")).toBe("Runs on remote (linked gateway)");
       expect(avatar.closest("[title]")?.getAttribute("title")).toBe("Runs on remote (linked gateway)");
-      expect(sidebar.getByRole("link", { name: /^Birch\s*, on remote\s*Dock Coordinator$/ })).toBe(remote);
       expect(local.querySelector(".durable-agent-remote, .fa-cloud, .durable-agent-gateway")).toBeNull();
       expect(within(local).queryByTitle(/linked gateway/)).toBeNull();
     } finally {
