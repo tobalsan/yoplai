@@ -2066,8 +2066,8 @@ export class DurableHost {
     const activity = await this.conversationActivity(owner);
     if (!activity) return;
     return {
-      main: activity.mainActivity.lastResponseAt,
-      threads: Object.fromEntries(activity.threadActivities.map(({ id, activity }) => [id, activity.lastResponseAt])),
+      main: activity.mainActivity.settledResponseAt ?? 0,
+      threads: Object.fromEntries(activity.threadActivities.map(({ id, activity }) => [id, activity.settledResponseAt ?? 0])),
     };
   }
 

@@ -81,14 +81,34 @@ it("keeps the previous unread reply until the new turn settles", async () => {
     }));
     expect((await activity()).replies.main).toBeGreaterThanOrEqual(working.lastResponseAt);
 
+    const threads = "/api/agents/pilot/threads";
+    const created = await gateway.request("local", threads, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Orchard" }),
+    });
+    expect(created.status).toBe(201);
+    const orchard = await created.json();
+    gateway.script("The orchard has six trees.");
+    expect((await gateway.send("local", "Check the orchard", {
+      sessionId: "thread:" + orchard.id, clientSendId: "orchard",
+    })).status).toBe(202);
+    const orchardAt = (await activity()).lastResponseAt;
+    expect(orchardAt).toBeGreaterThan(working.lastResponseAt);
+
     held = new Promise<void>((resolve) => { release = resolve; });
     gateway.script("The nursery now has four beds.");
     expect((await gateway.postMessage("local", "Count again", { clientSendId: "nursery-again" })).status).toBe(202);
     await vi.waitFor(async () => {
       const current = await activity();
-      expect(current.lastResponseAt).toBeGreaterThan(working.lastResponseAt);
-      expect(current).toMatchObject({ running: true, settledResponseAt: working.lastResponseAt, unread: true });
+      expect(current.lastResponseAt).toBeGreaterThan(orchardAt);
+      expect(current).toMatchObject({ running: true, settledResponseAt: orchardAt, unread: true });
     });
+
+    const focus = "/api/me/agent-focus?agentId=pilot";
+    expect(await (await gateway.request("local", focus)).json()).toEqual({ thread: orchard.id });
+    expect(await (await gateway.request("local", focus + "&local=1")).json()).toMatchObject({
+      replies: { main: working.lastResponseAt, threads: { [orchard.id]: orchardAt } },
+    });
+    expect(await activity()).toMatchObject({ unread: true, settledResponseAt: orchardAt });
   } finally {
     release();
     await gateway.close();

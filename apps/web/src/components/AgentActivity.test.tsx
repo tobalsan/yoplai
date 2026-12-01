@@ -30,6 +30,7 @@ const idle = { running: false, lastResponseAt: 0, excerpt: "", unread: false };
 let entries: Record<string, typeof idle & {
   workingThread?: string; threadReply?: { thread: string; text: string; at: number };
   lastMessageAt?: number; ownExcerpt?: true;
+  settledResponseAt?: number; replies?: { main: number; threads: Record<string, number> };
 }>;
 let reads: { agentId: string; seenAt: number }[];
 let fetches: number;
@@ -173,13 +174,14 @@ it("badges a working pinned tile on its avatar and drops the badge when the run 
 it("holds the working subtitle until the finale releases unread and read rows", async () => {
   window.history.replaceState(null, "", "/chat/linked%40studio");
   entries = {
-    local: { ...idle, running: true, workingThread: "Orchard" },
+    local: { ...idle, running: true, workingThread: "Orchard", lastResponseAt: responseAt, unread: true },
     "linked@studio": { ...idle, running: true },
   };
   const view = mount();
   await flush();
   const local = () => within(getByRole(view, "link", { name: /^Local/ }));
   const linked = () => within(getByRole(view, "link", { name: /^Linked/ }));
+  expect(local().getByText(", Working in Orchard, New messages")).toBeTruthy();
   entries = {
     local: { ...idle, lastResponseAt: responseAt, unread: true,
       threadReply: { thread: "Orchard", text: "Six apples.", at: responseAt } },
@@ -193,7 +195,7 @@ it("holds the working subtitle until the finale releases unread and read rows", 
   await vi.advanceTimersByTimeAsync(205);
   expect(local().getByText("Working in")).toBeTruthy();
   expect(linked().getByText("Working…")).toBeTruthy();
-  expect(local().queryByText(", New messages")).toBeNull();
+  expect(local().getByText(", New messages")).toBeTruthy();
   expect(local().getByText("6m")).toBeTruthy();
   await vi.advanceTimersByTimeAsync(20);
   expect(local().getByText("Orchard:")).toBeTruthy();
@@ -328,17 +330,30 @@ it("makes no activity requests in classic mode even with a status socket", async
   expect(reads).toEqual([]);
 });
 
-it("marks a thread's agent read when its tab becomes visible", async () => {
+it("marks a visible thread read with the mobile drawer closed", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === "(max-width: 768px)" }) as MediaQueryList);
   window.history.replaceState(null, "", "/chat/linked%40studio?thread=orchard");
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  entries = { "linked@studio": { ...idle, lastResponseAt: responseAt, unread: true } };
-  mount();
-  await flush();
+  entries = { "linked@studio": { ...idle, lastResponseAt: responseAt, unread: true,
+    replies: { main: 0, threads: { orchard: responseAt } } } };
+  const view = mount();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(queryByRole(view, "region", { name: "Your agents" })).toBeNull();
   expect(reads).toEqual([]);
   visibility.mockReturnValue("visible");
   document.dispatchEvent(new Event("visibilitychange"));
   await flush();
   expect(reads).toEqual([{ agentId: "linked@studio", seenAt: responseAt }]);
+});
+
+it("does not mark an unseen thread read from Main", async () => {
+  window.history.replaceState(null, "", "/chat/local");
+  entries = { local: { ...idle, running: true, lastResponseAt: responseAt + 1,
+    settledResponseAt: responseAt, unread: true,
+    replies: { main: 0, threads: { orchard: responseAt } } } };
+  mount();
+  await flush();
+  expect(reads).toEqual([]);
 });
 
 it("waits for focus before opening an unread agent in its thread", async () => {

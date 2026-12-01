@@ -28,9 +28,18 @@ export const hasUnreadAgent = (readingId?: string) => Object.entries(snapshot())
 export const agentActivity = (id: string) => Object.hasOwn(snapshot(), id) ? snapshot()[id] : undefined;
 let saveRead: ((id: string, entry: Activity) => void) | undefined;
 
-export function markAgentRead(id: string) {
+export function markAgentRead(id: string, thread: string | null) {
   const entry = agentActivity(id);
-  if (entry?.unread) saveRead?.(id, entry);
+  if (!entry?.unread) return;
+  if (entry.replies) {
+    const shownAt = thread
+      ? (Object.hasOwn(entry.replies.threads, thread) ? entry.replies.threads[thread] : 0)
+      : entry.replies.main;
+    if (!shownAt || shownAt < readableAt(entry)) return;
+  } else if (entry.threadReply) {
+    return;
+  }
+  saveRead?.(id, entry);
 }
 
 export function startAgentActivity(onSnapshot: (entries: Activities) => void) {

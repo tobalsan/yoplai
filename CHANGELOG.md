@@ -145,6 +145,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Restore the tab with the newest settled unread reply without changing the read mark.
+- Mark the visible reply read even when the sidebar drawer is closed.
+- Keep unread dots visible during the Nova exit. Match the fade in the header and sidebar.
+
 - Keep the time and unread dot visible in the sidebar while the agent works.
 - Match Nova timing in the chat header and sidebar. Show a static badge if WebGL is not available.
 - Keep long open-loop titles and both confirmation buttons inside the Memory panel without horizontal scrolling.

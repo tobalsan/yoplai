@@ -4,6 +4,8 @@ import type { Accessor, JSX } from "solid-js";
 import { PageToolbarSlot } from "./PageToolbar";
 import { AgentSidebar } from "./AgentSidebar";
 import { NavRail } from "./NavRail";
+import { markAgentRead } from "../lib/agent-activity";
+import { mainChatReadingAgentId } from "../lib/path";
 import {
   sidebarCollapsed,
   setSidebarCollapsedPersistent,
@@ -16,6 +18,14 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
   const [isMobile, setIsMobile] = createSignal(false);
   const [retainDrawer, setRetainDrawer] = createSignal(false);
   let main!: HTMLDivElement;
+  const [visible, setVisible] = createSignal(document.visibilityState === "visible");
+  const onVisibility = () => setVisible(document.visibilityState === "visible");
+  document.addEventListener("visibilitychange", onVisibility);
+  onCleanup(() => document.removeEventListener("visibilitychange", onVisibility));
+  createEffect(() => {
+    const id = mainChatReadingAgentId(location.pathname, location.search);
+    if (id && visible()) markAgentRead(id, new URLSearchParams(location.search).get("thread"));
+  });
 
   onMount(() => {
     const media = window.matchMedia("(max-width: 768px)");
