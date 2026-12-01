@@ -40,6 +40,17 @@ export function createMainCompactionSettings(models: Models) {
   };
 }
 
+export function keptLoadedTools(add: readonly string[], tailEntries: readonly EntryRecord[]): string[] {
+  const called = new Set<string>();
+  for (const entry of tailEntries) {
+    for (const message of entry.model ?? []) {
+      if (message.role !== "assistant") continue;
+      for (const call of messageToolCalls(message)) called.add(call.name);
+    }
+  }
+  return [...new Set(add)].filter((name) => called.has(name));
+}
+
 export async function summarizeCompaction(
   { entries, firstKept }: Pick<Parameters<CompactionHooks["beforeCompact"]>[0], "entries" | "firstKept">,
   api: Pick<HookApi, "conversationId" | "entries" | "entry" | "snapshot">,

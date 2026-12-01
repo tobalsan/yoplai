@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
 import {
   AgentDoc, CompactionTask, configure, createRegistry, defineExtension, GenerationTask, Harness, hook, InboxDoc, LiveDoc, ProviderDoc,
-  type AgentChange, type Conversation, type ConversationCreateOptions, type ConversationId, type ConversationView, type EntryDraft, type EntryId, type Extension, type LiveState, type SettledSubmissionRecord, type Submission, type SubmissionId, type TaskId, type Tx,
+  type AgentChange, type Conversation, type ConversationCreateOptions, type ConversationId, type ConversationView, type Cursor, type EntryDraft, type EntryId, type EntryRecord, type Extension, type HookApi, type LiveState, type SettledSubmissionRecord, type Submission, type SubmissionId, type TaskId, type Tx,
 } from "@earendil-works/pi-durable";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
@@ -31,7 +31,7 @@ import { logError, logWarn } from "../logging.js";
 import type { OpsMetrics } from "../server/ops-metrics.js";
 import { appendAttachmentContext, buildDocumentAttachmentContext, getAttachmentFilename, isImageAttachment, normalizeInboundAttachment, normalizeInboundAttachments } from "../sdk/attachments.js";
 import { createDurableModels, type DurableModelsFactory } from "./models.js";
-import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSettings, summarizeCompaction } from "./compaction.js";
+import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSettings, keptLoadedTools, summarizeCompaction } from "./compaction.js";
 
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
@@ -323,8 +323,8 @@ export class DurableHost {
           return undefined;
         },
       }), hook(CompactionTask, {
-        beforeCompact(compaction, api, context) {
-          return summarizeCompaction(compaction, api, context, async () => {
+        async beforeCompact(compaction, api, context) {
+          const summary = await summarizeCompaction(compaction, api, context, async () => {
             const selected = (await api.snapshot(AgentDoc, api.conversationId, context))?.extensions;
             const names = tools.invisibleNames(Array.isArray(selected) ? selected : []);
             for (const name of options.fixture?.invisibleTools ?? []) names.add(name);
@@ -335,6 +335,17 @@ export class DurableHost {
             const memory = await api.snapshot(MemoryDoc, key, context);
             return memory && renderMemory(memory, COMPACTION_MEMORY_CHARS);
           });
+          if (compaction.reason === "threshold" || compaction.reason === "overflow") {
+            try {
+              await host?.pruneLoadedTools(compaction.firstKept, api, context);
+            } catch (error) {
+              logWarn("Durable compaction tool prune failed", {
+                agentId: agent.id, conversationId: api.conversationId, reason: compaction.reason,
+                error: error instanceof Error ? error.message : String(error),
+              });
+            }
+          }
+          return summary;
         },
       })],
     });
@@ -1504,6 +1515,30 @@ export class DurableHost {
       await configure(tx, id, change);
       await setModelPolicy(tx, id, primary, fallback);
     }, context);
+  }
+
+  async pruneLoadedTools(firstKept: EntryId, api: Pick<HookApi, "conversationId" | "entries">, taskContext: Context) {
+    const { conversationId } = api;
+    const filter = (await this.harness.snapshot(AgentDoc, conversationId, taskContext))?.modelTools;
+    if (!filter || Array.isArray(filter) || !filter.add?.length) return;
+
+    const tail: EntryRecord[] = [];
+    const query = { order: "ascending" as const, minEntryId: firstKept };
+    let cursor: Cursor | undefined;
+    do {
+      const page = await api.entries(query, 100, cursor, taskContext);
+      tail.push(...page.items);
+      cursor = page.next;
+    } while (cursor !== undefined);
+
+    if (keptLoadedTools(filter.add, tail).length === filter.add.length) return;
+    await this.harness.commit(async (tx) => {
+      const state = await tx.doc(AgentDoc, conversationId);
+      const current = state.modelTools;
+      if (!current || Array.isArray(current) || !current.add?.length) return;
+      const add = keptLoadedTools(current.add, tail);
+      if (add.length !== current.add.length) state.modelTools = { ...current, add };
+    }, taskContext);
   }
 
   private async continueKeptInputs(conversation: Conversation, user: string) {

@@ -3,7 +3,7 @@ import { AssistantEntry, CompactionEntry, LiveDoc, ToolResultEntry, type Convers
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai-durable/providers/faux";
 import type { TurnPlan } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
-import { summarizeCompaction } from "./compaction.js";
+import { keptLoadedTools, summarizeCompaction } from "./compaction.js";
 import { emptyMemory, renderMemory } from "./memory.js";
 import { ChildDigestEntry, InputEntry, ReviewDoc } from "./state.js";
 
@@ -34,6 +34,19 @@ function toolRound(id: number, name: string, args: Record<string, string>, isErr
     }] }),
   ];
 }
+
+it("keeps distinct loaded tools with direct calls in the retained tail, in load order", () => {
+  const loaded = ["inspect_row", "check_crate", "inspect_row", "record_shipment", "list_stock"];
+  const tail = [
+    ...toolRound(10, "check_crate", { crate: "pears" }),
+    ...toolRound(12, "inspect_row", { row: "east" }),
+    ...toolRound(14, "inspect_row", { row: "west" }),
+    ...toolRound(16, "unknown_tool", {}),
+    ...toolRound(18, "codemode", { code: "await tools.record_shipment({})" }),
+  ];
+  expect(keptLoadedTools(loaded, tail)).toEqual(["inspect_row", "check_crate"]);
+  expect(keptLoadedTools(loaded, [])).toEqual([]);
+});
 
 function history(entries: EntryRecord[], first?: number) {
   return {
