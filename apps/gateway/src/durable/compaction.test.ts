@@ -1,6 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AssistantEntry, CompactionEntry, LiveDoc, ToolResultEntry, type ConversationId, type EntryId, type EntryRecord, type HookApi, type TaskId } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai-durable/providers/faux";
+import type { TurnPlan } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { summarizeCompaction } from "./compaction.js";
 import { emptyMemory, renderMemory } from "./memory.js";
@@ -20,7 +21,7 @@ function input(id: number, text: string) {
   } });
 }
 
-function toolRound(id: number, name: string, args: Record<string, string>, isError = false) {
+function toolRound(id: number, name: string, args: Record<string, string>, isError = false, plan?: TurnPlan) {
   const callId = "call-" + id;
   return [
     entry(id, AssistantEntry.kind, {
@@ -29,15 +30,16 @@ function toolRound(id: number, name: string, args: Record<string, string>, isErr
     entry(id + 1, ToolResultEntry.kind, { model: [{
       role: "toolResult", timestamp: date, toolCallId: callId, toolName: name, isError,
       content: [{ type: "text", text: "private output body" }],
+      ...(plan && { details: { hidden: true, plan } }),
     }] }),
   ];
 }
 
-function history(entries: EntryRecord[], first: number) {
+function history(entries: EntryRecord[], first?: number) {
   return {
     conversationId,
     snapshot: vi.fn().mockImplementation((doc) => {
-      if (doc === LiveDoc) return { run: { first, taskId } };
+      if (doc === LiveDoc) return first === undefined ? {} : { run: { first, taskId } };
       if (doc === ReviewDoc) return { byTask: { [taskId]: { state: "held", hiddenTools: ["internal_probe"] } } };
     }),
     entry: vi.fn().mockImplementation(async (token, id) => {
@@ -75,6 +77,59 @@ it("builds the running turn from before the active slice using only public input
   ]);
   expect(index).toContain("[m_10] 2026-08-12 · Casey · web · Check the greenhouse.");
   expect(summary).not.toMatch(/internal_probe|hidden args|withheld draft|private output body/);
+});
+
+it("preserves the latest running plan from before the cut and drops it when the run finishes", async () => {
+  const opening = input(20, "Sort the seed shipment.");
+  const earlier = toolRound(21, "turn_plan", {}, false, {
+    steps: [{ id: "count", text: "Count the unsorted packets", status: "in_progress" }],
+  });
+  const current = toolRound(23, "turn_plan", {}, false, {
+    explanation: "Seed shipment checklist",
+    steps: [
+      { id: "count", text: "Count the packets", status: "completed" },
+      { id: "sort", text: "Sort by crop", status: "in_progress" },
+      { id: "verify", text: "Verify the totals", status: "pending" },
+      { id: "set-aside", text: "Check damaged packets", status: "attention", note: "Two torn packets." },
+    ],
+  });
+  const recent = toolRound(25, "check_crate", { crate: "peas" });
+  const all = [opening, ...earlier, ...current, ...recent];
+  const cut = { entries: recent, firstKept: 27 as EntryId };
+  const noHiddenTools = async () => new Set<string>();
+  const { summary } = await summarizeCompaction(cut, history(all, 20), BACKGROUND_CONTEXT, noHiddenTools);
+  expect(summary).toContain([
+    "Running turn",
+    "Plan for this turn (continue it, keep the step ids, do not start a new plan):",
+    "Seed shipment checklist",
+    "- [x] count: Count the packets",
+    "- [ ] sort: Sort by crop (in progress)",
+    "- [ ] verify: Verify the totals",
+    "- [ ] set-aside: Check damaged packets (needs attention)",
+    "  Two torn packets.",
+    "- Sort the seed shipment.",
+  ].join("\n"));
+  expect(summary).not.toContain("Count the unsorted packets");
+  expect((await summarizeCompaction(cut, history(all), BACKGROUND_CONTEXT, noHiddenTools)).summary)
+    .not.toMatch(/Plan for this turn|Seed shipment checklist/);
+});
+
+it("shortens an oversized running plan while preserving all twenty step ids", async () => {
+  const steps = Array.from({ length: 20 }, (_, i) => ({
+    id: "packet-" + (i + 1),
+    text: "Sort the packets by variety. ".repeat(6) + "Tail beyond clipped text.",
+    status: "pending" as const,
+    note: "Long note about seed packets. ".repeat(6),
+  }));
+  const opening = input(20, "Sort the seed shipment.");
+  const dropped = [opening, ...toolRound(21, "turn_plan", {}, false, { steps })];
+  const { summary } = await summarizeCompaction({ entries: dropped, firstKept: 23 as EntryId },
+    history(dropped, 20), BACKGROUND_CONTEXT, async () => new Set());
+  const plan = summary.split("Running turn\n")[1]?.split("\n- Sort the seed shipment.")[0];
+  expect(plan?.length).toBeLessThanOrEqual(4_000);
+  expect(Array.from(plan?.matchAll(/^- \[ \] (packet-\d+): Sort the packets by variety\./gm) ?? [], (match) => match[1]))
+    .toEqual(steps.map(({ id }) => id));
+  expect(plan).not.toMatch(/Long note|Tail beyond clipped text/);
 });
 
 it("keeps the latest completed calls and older request ids within the summary budgets", async () => {

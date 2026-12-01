@@ -3,7 +3,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { AgentDoc, defineExtension, hook, ToolTask, type ConversationId, type HookApi, type Registry, type TaskId, type ToolNamespace } from "@earendil-works/pi-durable";
 import { renderToolSignature } from "@earendil-works/pi-codemode";
 import { createToolDeferralCatalog } from "@yoplai/shared/tool-deferral";
-import type { ExtensionAgentTool, McpAppViewReference } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, type ExtensionAgentTool, type McpAppViewReference } from "@yoplai/shared";
 import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent, loadConfig } from "../config/index.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
@@ -16,7 +16,7 @@ import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
 import { mainPrincipal } from "./principal.js";
 import { claimToolDescriptor, defineGatewayTool } from "./tool-definition.js";
-import { TURN_PLAN } from "./turn-plan.js";
+import { TURN_PLAN, turnPlanNudge } from "./turn-plan.js";
 
 export class DurableAccessDenied extends Error {
   constructor() { super("Agent access denied"); }
@@ -207,7 +207,7 @@ export function createDurableTools(
         }
         const nested = nestedViews.get(api.taskId);
         nestedViews.delete(api.taskId);
-        const projected = !call.parent && (descriptor || nested?.size) ? {
+        let projected = !call.parent && (descriptor || nested?.size) ? {
           ...result,
           details: {
             kind: "yoplai.tool", result: result.details ?? null,
@@ -216,6 +216,10 @@ export function createDurableTools(
             ...(nested?.size ? { nested: [...nested.values()] } : {}),
           },
         } : result;
+        if (!call.parent && call.name !== TURN_PLAN && sessionRef(api.conversationId) === DURABLE_MAIN_SESSION_ID) {
+          const nudge = await turnPlanNudge(api, context);
+          if (nudge) projected = { ...projected, diagnostics: [...(projected.diagnostics ?? []), nudge] };
+        }
         if (!unloaded && call.name !== "codemode") return projected === result ? undefined : projected;
         const catalog = createToolDeferralCatalog(descriptors.filter(({ deferred }) => deferred));
         const message = {
@@ -226,7 +230,7 @@ export function createDurableTools(
           const tool = descriptors.find((item) => item.name === name);
           if (tool) return renderToolSignature({ name, inputSchema: tool.parameters, outputSchema: tool.outputSchema });
         });
-        if (hinted) return { ...projected, output: hinted.content, diagnostics: result.diagnostics?.filter(({ code }) => code !== "tool_unavailable") };
+        if (hinted) return { ...projected, output: hinted.content, diagnostics: projected.diagnostics?.filter(({ code }) => code !== "tool_unavailable") };
         return projected === result ? undefined : projected;
       },
     })],

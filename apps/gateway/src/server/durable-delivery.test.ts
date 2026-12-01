@@ -1025,9 +1025,10 @@ it("rechecks ownership for a DM waiting behind a reviewed turn", async () => {
   }
 });
 
-it("appends the grouped turn plan to one Slack reply", async () => {
-  const gateway = await startDeliveryFixture();
+it("appends the grouped turn plan to one Slack reply without the model reminder", async () => {
+  const gateway = await startDeliveryFixture({ extraYaml: "toolDeferral: { enabled: false }" });
   try {
+    const path = await gateway.seedConversationFile("local", "nursery.txt", "Four trays");
     gateway.script(
       { tool: "turn_plan", args: {
         steps: [{ id: "inspect", text: "Superseded seedling check", status: "pending" }],
@@ -1040,6 +1041,7 @@ it("appends the grouped turn plan to one Slack reply", async () => {
           { id: "move", text: "Move them outside", status: "attention", note: "Check for frost first." },
         ],
       } },
+      ...Array.from({ length: 5 }, (_, i) => ({ tool: "read", id: "nursery-" + (i + 1), args: { path } })),
       "The seedlings are ready.",
     );
     expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: false });
@@ -1050,7 +1052,7 @@ it("appends the grouped turn plan to one Slack reply", async () => {
     await vi.waitFor(async () => {
       const answer = (await gateway.window()).items.at(-1);
       expect(answer).toMatchObject({
-        role: "assistant", text: "The seedlings are ready.", toolCallCount: 0,
+        role: "assistant", text: "The seedlings are ready.", toolCallCount: 5,
         plan: { steps: [
           { status: "completed" }, { status: "in_progress" }, { status: "attention", note: "Check for frost first." },
         ] },
@@ -1058,6 +1060,10 @@ it("appends the grouped turn plan to one Slack reply", async () => {
       });
       expect(await gateway.posts()).toEqual([{ ingress: slackDm.route.ingress, text }]);
     }, { timeout: 4000 });
+    expect(gateway.requests.at(-1)?.messages).toContainEqual(expect.objectContaining({
+      toolCallId: "nursery-5",
+      content: expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("5 tool calls without a turn_plan update") })]),
+    }));
     expect(await (await gateway.request("local", feed + "/search?q=Nursery")).json()).toEqual({ hits: [] });
     await gateway.restart();
     expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: true });
