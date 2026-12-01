@@ -520,6 +520,19 @@ describe("ChatView abort handling", () => {
     expect(container.querySelector(".agent-avatar-wrap")?.textContent).not.toContain("is working");
   });
 
+  it("shows the header identity on one line: name, @gateway, then the role", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", gateway: "Mac-Studio", role: "Release engineer" });
+    const { container } = renderView();
+    await waitFor(() => expect(queryByText(container, "Release engineer")).not.toBeNull());
+    const line = container.querySelector(".agent-info-text")!;
+    expect([...line.children].map((child) => child.className)).toEqual(["agent-name", "remote-agent-mark", "agent-description-inline"]);
+    expect([...line.children].map((child) => child.textContent)).toEqual(["Agent", "@Mac-Studio", "Release engineer"]);
+    expect(line.querySelector(".agent-name")?.getAttribute("title")).toBe("Release engineer");
+    expect(line.querySelector(".agent-description-inline")?.getAttribute("title")).toBe("Release engineer");
+    expect(container.querySelector(".agent-title-row")).toBeNull();
+    expect(line.textContent).not.toContain("·");
+  });
+
   it("shows the role in the chat header when the agent also has a description", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", role: "Graphics designer", description: "Creates accessible product graphics." });
     const { container } = renderView();

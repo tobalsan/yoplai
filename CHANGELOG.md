@@ -118,6 +118,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- The chat header shows the agent's identity on one line: avatar, name, the linked gateway, then the role. The role truncates first and hides in narrow windows, where hovering the name shows it.
+
 - The chat header shows the sidebar's animated Nova on the agent's avatar while the agent works, replacing the status dot, so the header and the sidebar always agree.
 
 - The reply sound toggle moved from the chat header into the chat settings (gear) menu as "Reply sound", with a check when it is on.

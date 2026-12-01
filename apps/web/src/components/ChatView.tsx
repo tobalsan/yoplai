@@ -1389,6 +1389,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     const activity = modeEnabled() ? agentActivity(params.agentId) : undefined;
     return activity ? activity.running : isStreaming();
   };
+  const agentSubtitle = () => agent()?.role?.trim() || agent()?.description;
   let toolbarRef!: HTMLDivElement;
   const toolbar = () => (
       <div class="chat-toolbar" ref={toolbarRef}>
@@ -1432,19 +1433,18 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           </Show>
           </div>
           <div class="agent-info-text">
-            <div class="agent-title-row">
-              <div class="agent-name">{agent()?.name ?? "Loading..."}<RemoteAgentMark gateway={agent()?.gateway} /></div>
-              <Show when={project()}>
-                {(proj) => (
-                  <A href={`/p/${projectId()}`} class="chat-project-chip">
-                    <i class="fa-solid fa-folder" />
-                    <span>{proj().name}</span>
-                  </A>
-                )}
-              </Show>
-            </div>
-            <Show when={agent()?.role?.trim() || agent()?.description}>
-              {(subtitle) => <span class="agent-description-inline">{subtitle()}</span>}
+            <div class="agent-name" title={agentSubtitle() || undefined}>{agent()?.name ?? "Loading..."}</div>
+            <RemoteAgentMark gateway={agent()?.gateway} />
+            <Show when={agentSubtitle()}>
+              {(subtitle) => <span class="agent-description-inline" title={subtitle()}>{subtitle()}</span>}
+            </Show>
+            <Show when={project()}>
+              {(proj) => (
+                <A href={`/p/${projectId()}`} class="chat-project-chip">
+                  <i class="fa-solid fa-folder" />
+                  <span>{proj().name}</span>
+                </A>
+              )}
             </Show>
           </div>
         </div>
