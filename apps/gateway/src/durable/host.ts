@@ -35,7 +35,7 @@ import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSe
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
-import { feedDetail, feedItems, feedSearch, isFeedMessage } from "./feed-projection.js";
+import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage } from "./feed-projection.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
@@ -48,7 +48,7 @@ import { createMemoryTools } from "./memory-tools.js";
 import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
-import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData } from "./state.js";
 import { describeThread, firstLine, threadMessages, threadOrder, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
@@ -105,13 +105,9 @@ function surfaceThreadDue(thread: ThreadRecord, now: number) {
     : thread.lastActivityAt !== undefined && now - thread.lastActivityAt >= SURFACE_THREAD_IDLE_MS;
 }
 
-function isOwnedThread(thread: ThreadRecord, owner: string) {
-  return thread.owner === owner && !thread.roomId && !thread.parent && thread.deletedAt === undefined;
-}
-
 function nextThreadOrder(threads: Record<string, ThreadRecord>, owner: string, now: number) {
   return Object.values(threads).reduce((order, thread) =>
-    isOwnedThread(thread, owner) && !thread.closed ? Math.max(order, threadOrder(thread) + 1) : order, now);
+    isPrivateThread(thread, owner) && !thread.closed ? Math.max(order, threadOrder(thread) + 1) : order, now);
 }
 export type DurableHostOptions = {
   createModels?: DurableModelsFactory;
@@ -184,12 +180,13 @@ export class DurableHost {
   private readonly admissions = new Map<ConversationId, Promise<void>>();
   private readonly conversationMutations = new Map<ConversationId, Promise<void>>();
   private readonly listeners = new Map<string, Set<(event: WsServerMessage) => void>>();
-  private readonly feedListeners = new Map<ConversationId, Set<() => void>>();
+  private readonly feedListeners = new Map<ConversationId, Set<(revokedCloseKey?: string) => void>>();
   private threadSweepTimer?: ReturnType<typeof setInterval>;
   private threadSweep?: Promise<void>;
 
   private constructor(
     private readonly harness: Harness,
+    storage: Awaited<ReturnType<typeof openNodeSqliteStorage>>,
     private readonly models: Awaited<ReturnType<DurableModelsFactory>>,
     private readonly agent: AgentConfig,
     private readonly runtime: ExtensionRuntime,
@@ -231,7 +228,7 @@ export class DurableHost {
       const owner = this.rooms?.sessionRef(conversation.id) ? undefined : this.owners.get(conversation.id);
       if (owner === undefined) return;
       return getMcpAppView({ agentId: agent.id, sessionId: this.sessionRef(conversation.id), userId: owner === "local" ? undefined : owner }, callId);
-    }, this.deliveries);
+    }, this.deliveries, storage);
     this.keeper = new MemoryKeeper(harness, this.feed, models, agent.id, options.keeper ?? {}, (key, id) =>
       this.threadIds.has(id) && this.rooms?.sessionRef(id) === key && this.rooms.mayRun(id) === true);
     if (roomStore) this.rooms = new RoomConversations(harness, roomStore, agent.id, {
@@ -364,7 +361,7 @@ export class DurableHost {
           };
         },
       }, context);
-      host = new DurableHost(harness, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, review, memoryTools, options, rooms, channels);
+      host = new DurableHost(harness, storage, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, review, memoryTools, options, rooms, channels);
       await host.resume();
       host.threadSweepTimer = setInterval(() => host?.wakeThreadSweep(), options.threadSweepIntervalMs ?? 60_000).unref();
       return host;
@@ -424,10 +421,10 @@ export class DurableHost {
   }
 
   /** A passive write fixture for entry kinds the HTTP interface cannot create. */
-  async writePassiveEntry(owner: string, entry: EntryDraft) {
+  async writePassiveEntry(owner: string, entry: EntryDraft, requestId?: string) {
     const conversation = await this.mainFor(owner);
     if (!conversation) throw new Error("Seed a Durable Main before writing an entry.");
-    await conversation.commit((tx) => conversation.submit(tx, { type: "write", entry }), context);
+    await conversation.commit((tx) => conversation.submit(tx, { type: "write", entry, requestId }), context);
   }
 
   async submitWeb(
@@ -617,7 +614,7 @@ export class DurableHost {
       if (stored?.id !== parent.id || stored.archived || await hasWork(tx, parent.id)) return false;
       const { threads } = await tx.doc(ThreadMap);
       if (Object.values(threads).some((child) => child.parent?.id === parent.id && child.digestedGeneration !== child.generation)) return false;
-      await main.submit(tx, threadNote(`thread-note:${id}`, { threadId: id, title: digest.title, note: digest.note, surface: parent.ingress.surface }));
+      await main.submit(tx, threadNote(`thread-note:${id}`, { threadKey: id, title: digest.title, note: digest.note, surface: parent.ingress.surface }));
       const memory = await tx.doc(MemoryDoc, "user:" + owner, null);
       memory.topics = putThreadDigest(memory.topics, digest);
       stored.archived = true;
@@ -921,7 +918,7 @@ export class DurableHost {
   private async requireThread(owner: string, id: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
     const thread = map?.threads[id];
-    if (thread?.owner !== owner || thread.roomId || thread.parent || thread.deletedAt !== undefined || !await this.mayReadFeed(owner, owner)) {
+    if (!isPrivateThread(thread, owner) || !await this.mayReadFeed(owner, owner)) {
       throw new ThreadError(404, "Thread not found");
     }
     return thread;
@@ -1000,7 +997,7 @@ export class DurableHost {
 
   private async threadsFor(owner: string) {
     const map = await this.harness.snapshot(ThreadMap, context);
-    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => isOwnedThread(thread, owner)));
+    return Object.fromEntries(Object.entries(map?.threads ?? {}).filter(([, thread]) => isPrivateThread(thread, owner)));
   }
 
   private async describeThread(id: string, thread: ThreadRecord) {
@@ -1022,7 +1019,7 @@ export class DurableHost {
       const { threads } = await tx.doc(ThreadMap);
       const ordered = [...new Set(ids)].flatMap((id) => {
         const thread = threads[id];
-        return thread && isOwnedThread(thread, owner) && !thread.closed
+        return thread && isPrivateThread(thread, owner) && !thread.closed
           ? [thread] : [];
       });
       const slots = ordered.map(threadOrder).sort((a, b) => a - b);
@@ -1082,6 +1079,12 @@ export class DurableHost {
       this.threadIds.delete(conversation.id);
       this.owners.delete(conversation.id);
       if (provider) this.providerConversations.delete(provider.sessionId);
+      const main = await this.mainFor(owner);
+      const listeners = main && this.feedListeners.get(main.id);
+      if (main && listeners?.size) {
+        const key = closeKey(id);
+        for (const refresh of listeners) refresh(key);
+      }
     });
   }
 
@@ -1143,7 +1146,15 @@ export class DurableHost {
   private async finishThreadClose(id: string, thread: ThreadRecord, conversation: Conversation) {
     const items = feedItems((await this.feed.read(conversation)).records);
     const description = describeThread(id, thread, items);
-    const answer = items.filter(({ role }) => role === "assistant").at(-1);
+    // A thread closed before its first user turn leaves nothing behind: no close note, no Memory digest.
+    if (!threadMessages(thread, items).some(({ role }) => role === "user")) {
+      await this.harness.commit(async (tx) => {
+        const stored = (await tx.doc(ThreadMap)).threads[id];
+        if (stored) stored.digestedGeneration = thread.generation;
+      }, context);
+      return description;
+    }
+    const answer = threadMessages(thread, items).filter(({ role }) => role === "assistant").at(-1);
     const digest = threadDigest(id, description.title, firstLine(answer?.text ?? "") || "no conclusion");
     const key = thread.parent ? sharedMemoryKey(thread.parent.id) : thread.roomId ? "room:" + thread.roomId : "user:" + thread.owner;
     const commitDigest = async () => {
@@ -1186,7 +1197,7 @@ export class DurableHost {
       : await this.openMain(thread.owner);
     const surface = thread.surfaceKey?.split(":")[1];
     await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, {
-      threadId: id, title: digest.title, note: digest.note,
+      threadKey: id, title: digest.title, note: digest.note,
       ...(surface === "slack" || surface === "mattermost" ? { surface } : {}),
     });
     if (thread.digestedGeneration !== thread.generation) {
@@ -1202,7 +1213,7 @@ export class DurableHost {
     for (const owner of new Set(participants.map(({ owner }) => owner))) {
       if (!owner || !await this.mayReadFeed(owner, owner)) continue;
       const main = await this.openMain(owner);
-      await this.writeThreadNote(main, `group-link:${threadId}:${generation}:${owner}`, { threadId, title, note, surface: ingress.surface, group: true });
+      await this.writeThreadNote(main, `group-link:${threadId}:${generation}:${owner}`, { threadKey: threadId, title, note, surface: ingress.surface, group: true });
     }
   }
 
@@ -2191,7 +2202,7 @@ export class DurableHost {
     }
     const conversation = await this.feedConversation(owner, threadId);
     return {
-      window: conversation ? await this.feed.window(conversation, limit, { selector, includePlan: threadId === undefined })
+      window: conversation ? await this.feed.window(conversation, limit, { selector, includePlan: threadId === undefined, owner })
         : selector ? undefined : emptyFeedWindow,
     };
   }
@@ -2217,7 +2228,7 @@ export class DurableHost {
 
   async watchFeed(
     owner: string, principal: string, limit: number, signal: AbortSignal,
-    publish: (window: FeedWindow, snapshot: boolean) => void,
+    publish: (window: FeedWindow, snapshot: boolean, revokedCloseKey?: string) => void,
   ): Promise<"forbidden" | "unavailable"> {
     if (!await this.mayReadFeed(owner, principal)) return "forbidden";
     signal.throwIfAborted();
@@ -2231,18 +2242,18 @@ export class DurableHost {
     const watch = await main.watch(withAbortSignal(signal, context));
     let latest: ConversationView | undefined = watch.value;
     let refresh = Promise.resolve();
-    const read = async (value: ConversationView | undefined, snapshot: boolean) => {
-      const window = await this.feed.window(main, limit, { observation: value && observeFeed(value) });
-      if (window && !signal.aborted) publish(window, snapshot);
+    const read = async (value: ConversationView | undefined, snapshot: boolean, revokedCloseKey?: string) => {
+      const window = await this.feed.window(main, limit, { observation: value && observeFeed(value), owner });
+      if (window && !signal.aborted) publish(window, snapshot, revokedCloseKey);
     };
-    const queueRead = (snapshot: boolean) => {
-      const next = refresh.then(() => read(latest, snapshot));
+    const queueRead = (snapshot: boolean, revokedCloseKey?: string) => {
+      const next = refresh.then(() => read(latest, snapshot, revokedCloseKey));
       refresh = next.catch(() => { /* The feed or harness may be closing. */ });
       return next;
     };
-    const listeners = this.feedListeners.get(main.id) ?? new Set<() => void>();
+    const listeners = this.feedListeners.get(main.id) ?? new Set<(revokedCloseKey?: string) => void>();
     this.feedListeners.set(main.id, listeners);
-    const changed = () => { void queueRead(false).catch(() => undefined); };
+    const changed = (revokedCloseKey?: string) => { void queueRead(false, revokedCloseKey).catch(() => undefined); };
     listeners.add(changed);
     try {
       await queueRead(true);

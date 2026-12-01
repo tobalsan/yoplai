@@ -499,7 +499,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       feed.onFrame(frame);
       if (offlineNotice) setDurableSendNotice((notice) => notice === offlineNotice ? undefined : notice);
     }) : undefined;
-    const stop = thread ? undefined : subscribeToFeed(agentId, FEED_PAGE_SIZE, feed.onFrame, feed.disconnected);
+    const stop = thread ? undefined : subscribeToFeed(agentId, FEED_PAGE_SIZE, feed.onFrame, feed.disconnected, threads.refresh);
     onCleanup(() => {
       feed.dispose();
       requests.abort();
@@ -1660,7 +1660,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               feed={chat.feed} details={chat.details} appViews={appViews} flashing={flashing()} onUserMessage={handleViewMessage}
               sending={isStreaming()}
               showUserActions={shell()} onStartThread={shell() && !threadId() && !impersonationStatus()?.active ? threads.start : undefined}
-              onReopenThread={shell() && !threadId() && !impersonationStatus()?.active ? (id) => void threads.open(id) : undefined}
+              reopenable={(id) => threads.items().some((thread) => thread.id === id && thread.closed)}
+              onReopenThread={shell() && !threadId() && !impersonationStatus()?.active
+                ? (id) => void threads.open(id, () => chat.feed.revokeReopen(id)) : undefined}
               threadActionBusy={threads.busy()} />}
           </Show>
           <Show when={agent()?.gateway}>

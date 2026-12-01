@@ -456,16 +456,31 @@ context resets. An assistant item groups consecutive answer and tool rounds.
 
 User items carry a `sender` and a `surface` of `web`, `slack`, `mattermost`,
 `webhook`, or `job`. Main stores closed-thread notes and background results as
-`role: "event"` items. Their `text` contains only the outcome. A closed-thread
-event does not split an answer. Search, session history, memory references,
-and sidebar activity ignore events.
+`role: "event"` items. Their `text` contains only the outcome. Search, session
+history, memory references, and sidebar activity ignore events.
 
-Add `run=<key>` to the window or message detail request to read a background
-run. The run owner must have Durable feed access. A missing or foreign key
-returns 404. Do not combine `run` with `thread`. Team-run feeds keep
-digests as user items with a `run` key (see Team runs). Run windows also return
+| Event kind | Fields in addition to `id`, `role`, `timestamp`, and `text` |
+| --- | --- |
+| `thread-closed` | `title`, optional `closeKey`, optional `surface` (`web`, `slack`, `mattermost`, or `discord`), optional `group`, optional `threadId` |
+| `background` | `name`, `surface` (`job` or `webhook`), `status` (`done`, `unanswered`, or `aborted`), `run` |
+
+A closed-thread event does not split an answer. The feed shows only the latest
+close per `closeKey`. This key stays the same when the thread closes again,
+even if `threadId` is absent. For old notes, the server reads the original
+request ID. A legacy note for a known thread with no user turn of its own
+is hidden. If the server cannot recover the thread identity, it omits
+`closeKey` and keeps the row separate.
+If `threadId` is present, the caller can reopen the thread with
+`POST /api/agents/:id/threads/:threadId/reopen`. The web shows Reopen only if the current thread list contains that ID as closed.
+
+Use the background event's `run` field as the key in `run=<key>` on a window
+or message detail request. The run owner must have Durable feed access on the
+agent that owns the run. A missing or foreign key returns 404. Do not combine
+`run` with `thread`. Team-run feeds keep digests as user items with a
+`run` key (see Team runs). Run windows also return
 `run: { name, surface, startedAt, status? }`. The status is absent until the
 run settles.
+
 Assistant items with channel delivery include `deliveries`, an array of
 `{ surface, state }` entries. A delivery is `pending` while queued or sending,
 `sent` after a channel receipt, or `uncertain` when the post could not be
@@ -506,7 +521,9 @@ assistant item. The summary stays in model context.
 Windows accept limits from 1 through 200 and one selector. Search accepts limits
 from 1 through 50. Invalid limits or multiple selectors return 400. A missing or
 out-of-scope anchor, or a detail request for a user message, failure notice, or seam,
-returns 404. Before the first send the caller's tail and search are empty.
+returns 404. A superseded close in this feed still anchors `before` and
+`after`, but is not returned as an item and does not anchor `around`.
+Before the first send the caller's tail and search are empty.
 Search and compatibility history omit seams and events. In compatibility history,
 `activeContextUsage` counts input and cache tokens from the latest assistant
 usage after the most recent seam. It reports zero until that usage is available.
@@ -516,6 +533,8 @@ Each subscription starts at sequence 1 with a `feed_snapshot`. A snapshot
 replaces the client window. For a `feed_delta`, update or append the listed
 items by ID and then discard all items before `dropBefore` when present.
 Both frames carry the latest `hasBefore` and `live` values and may include seams.
+A frame can include `revokedCloseKeys`, the close keys of deleted threads.
+Remove Reopen from matching cached rows without adding any rows to the tail.
 Reconnects, changes coalesced during a pending send, and reorderings such as
 inserting a seam ahead of a visible answer receive a fresh snapshot.
 While a run is live, `live.runId` and the compatibility `active_turn.runId`
@@ -594,10 +613,12 @@ pending effects and returns the same archived thread. A mismatched generation
 returns 409 `Stale generation`. A live turn returns 409
 `Stop the thread before closing it`. Closing `main` or `durable-main` returns
 400 `Main cannot be closed`. Missing and other users' threads return 404
-`Thread not found`. Each close replaces the thread's digest in the topic map
-and adds one model-visible note to Main. Reopening finishes pending close
-effects and preserves the digest. Reopening an already open thread returns
-its current generation.
+`Thread not found`. A thread with no user turn of its own writes neither a
+Memory digest nor a Main note. Otherwise, each close replaces the thread's
+Memory digest and stores one model-visible note per generation, using only
+the thread's own turns for its conclusion. Main shows only the latest close
+row for that thread. Reopening finishes pending close effects and preserves
+the digest. Reopening an already open thread returns its current generation.
 
 Delete requires a closed thread and returns 409 `Close the thread before deleting it`
 for an open thread. Deleting `main` or `durable-main` returns 400

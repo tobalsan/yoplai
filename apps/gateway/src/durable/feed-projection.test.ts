@@ -1,4 +1,4 @@
-import { AssistantEntry, ToolResultEntry, type ConversationId, type EntryId, type EntryRecord, type TaskId } from "@earendil-works/pi-durable";
+import { AssistantEntry, CompactionEntry, ToolResultEntry, type ConversationId, type EntryId, type EntryRecord, type TaskId } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai-durable/providers/faux";
 import type { FeedItem } from "@yoplai/shared";
 import { expect, it } from "vitest";
@@ -46,12 +46,22 @@ it("groups public rounds behind their first entry and ignores unknown entries an
     id: "m_11", role: "assistant", text: "Three pears are ripe.", toolCallCount: 1, timestamp: 110,
   });
   expect(feedItems(settled).slice(2)).toMatchObject([
-    { role: "event", kind: "thread-closed", threadId: "orchard", title: "Orchard", text: "Check the gate.", surface: "slack" },
+    { role: "event", kind: "thread-closed", title: "Orchard", text: "Check the gate.", surface: "slack" },
   ]);
   expect(feedDetail(settled, "m_11")).toMatchObject({
     toolCalls: [{ id: "pear-call", status: "done", result: { text: "Three pears.", diff: "+three" } }],
   });
   expect(JSON.stringify(settled)).not.toMatch(/unknown-fixture|private-fixture-id/);
+
+  const compacted: EntryRecord = { ...entry(16, CompactionEntry.kind, {
+    data: { reason: "threshold" },
+    model: [{ role: "user", timestamp: 119, content: "Earlier orchard context." }],
+  }), head: input.id };
+  const withoutSeam = feedItems(project([input, firstRound, note, result]));
+  const withSeam = feedItems(project([input, firstRound, note, result, compacted, finalRound]));
+  expect(withSeam.map(({ id }) => id)).toEqual(["m_10", "m_16", "m_11", "m_15"]);
+  expect(withSeam[2]).toMatchObject({ text: "Three pears are ripe.", toolCallCount: 1 });
+  expect(feedDelta(withoutSeam, withSeam)).toBeUndefined();
 });
 
 it("projects stored event data and old model text without indexing the outcomes", () => {

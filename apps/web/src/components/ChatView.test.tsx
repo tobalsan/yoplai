@@ -3645,12 +3645,13 @@ describe("ChatView abort handling", () => {
         reopened = true;
         return Response.json(thread);
       }
-      if (String(url).endsWith("/threads")) return Response.json(reopened ? [thread] : []);
+      // Reopen only shows for threads the live list holds as closed.
+      if (String(url).endsWith("/threads")) return Response.json([{ ...thread, closed: !reopened }]);
       return Response.json(String(url).includes("/feed?") ? tail : {});
     });
+    await seedDurableMode(true);
     vi.stubGlobal("fetch", fetchMock);
-    const { container } = await renderDurableView();
-    vi.stubGlobal("fetch", fetchMock);
+    const { container } = await renderView();
     await waitFor(() => expect(queryByText(container, "Pear audit")).not.toBeNull());
     expect([...container.querySelectorAll(".feed-day")].map((row) => row.textContent)).toEqual(["Yesterday", "Today"]);
     const [closed, done, failed] = [...container.querySelectorAll<HTMLElement>(".feed-event")];
@@ -3660,6 +3661,7 @@ describe("ChatView abort handling", () => {
     expect(failed.classList.contains("warn")).toBe(true);
     expect(failed.querySelector(".feed-event-text")?.textContent).toBe("Night count failed");
     expect(container.querySelectorAll(".message.user")).toHaveLength(1);
+    await waitFor(() => expect(queryByText(closed, "Reopen")).not.toBeNull());
     const reopen = queryByText(closed, "Reopen") as HTMLButtonElement;
     fireEvent.click(reopen);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/threads/t1/reopen"))).toBe(true));
@@ -3773,6 +3775,42 @@ describe("ChatView abort handling", () => {
     expect(isOpen()).toBe(true);
     expect(queryByText(container, "Context compacted")).toBeNull();
     expect(seam.compareDocumentPosition(queryByText(container, "Four pears")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it.each(["reconnect", "404"] as const)("removes Reopen without leaving Main: %s", async (mode) => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const row: FeedItem = { id: "m_2", role: "event", kind: "thread-closed", timestamp: 2,
+      title: "Gate", text: "The gate is locked.", threadId: "gate", closeKey: "gate-close" };
+    const latest: FeedItem = { id: "m_3", role: "assistant", timestamp: 3, text: "Ready.", toolCallCount: 0 };
+    const closed = { id: "gate", title: "Gate", closed: true, preview: "", createdAt: 1, lastActivityAt: 2, generation: 1 };
+    let deleted = false;
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith("/threads/gate/reopen")) return Response.json({ error: "Thread not found" }, { status: 404 });
+      if (String(url).includes("/feed?")) return Response.json(feedWindow([row, latest]));
+      return Response.json(String(url).endsWith("/threads") ? deleted ? [] : [closed] : {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const socket = installFeedSocket();
+    await seedDurableMode(true);
+    const { container } = renderView();
+    await waitFor(() => expect(queryByRole(container, "button", { name: "Reopen" })).not.toBeNull());
+    const route = "/api/agents/agent-1/threads/gate/reopen";
+    if (mode === "404") {
+      getByRole(container, "button", { name: "Reopen" }).click();
+      await waitFor(() => expect(queryByText(container, "Thread not found")).not.toBeNull());
+      expect(fetchMock).toHaveBeenCalledWith(route, expect.objectContaining({ method: "POST" }));
+    } else {
+      const first = socket();
+      first.close();
+      deleted = true;
+      await vi.waitFor(() => expect(socket()).not.toBe(first), { timeout: 2_500 });
+      socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, items: [latest], hasBefore: true, live: null });
+      await waitFor(() => expect(queryByRole(container, "button", { name: "Reopen" })).toBeNull());
+      expect(fetchMock.mock.calls.some(([url]) => url === route)).toBe(false);
+    }
+    expect(queryByRole(container, "button", { name: "Reopen" })).toBeNull();
+    expect(queryByText(container, "The gate is locked.", { exact: false })).not.toBeNull();
+    expect(routeState.thread).toBeUndefined();
   });
 
   it("opens a run bookmark with a read-only transcript and tool detail", async () => {

@@ -226,9 +226,12 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
     expect(mainNotes()).toEqual(['[thread "What should I keep?" closed] Keep the apricot seedlings.']);
     expect(JSON.stringify(gateway.requests.at(-1)?.messages)).not.toContain("Move the fig tree.");
     expect((await (await gateway.request("alice", feed)).json()).items).toMatchObject([
+      { role: "event", kind: "thread-closed", surface: "mattermost", title: "What should I keep?", text: "Keep the apricot seedlings." },
       { role: "user", text: "Remind me what to keep." },
       { role: "assistant", text: "Revisit the seedlings." },
     ]);
+    const { items } = await (await gateway.request("alice", feed)).json();
+    expect(items[0]).not.toHaveProperty("threadId");
 
     await submit(input("apr-4", "Paired reply in the same thread.", "apr-1"), 4);
     expect(JSON.stringify(gateway.requests.at(-1)?.messages)).not.toContain("What about the fig tree?");
@@ -462,9 +465,28 @@ it("digests group threads into the group and links only paired members' Mains", 
       const notes = messages?.filter(({ role, content }) => role === "user" &&
         content === '[group DM thread "Which color for the shed?" closed] We chose blue.');
       expect(notes).toHaveLength(user === "carol" ? 0 : 1);
-      expect(JSON.stringify(await (await gateway.request(user, feed)).json())).not.toContain("Which color for the shed?");
+      const { items } = await (await gateway.request(user, feed)).json() as import("@yoplai/shared").FeedWindow;
+      const events = items.filter((item) => item.role === "event" && item.kind === "thread-closed");
+      if (user === "carol") {
+        expect(events).toHaveLength(0);
+      } else {
+        expect(events).toMatchObject([{ kind: "thread-closed", group: true, surface: "slack", title: "Which color for the shed?", text: "We chose blue." }]);
+        expect(events[0]).not.toHaveProperty("threadId");
+      }
     }
     expect(gateway.posts).toHaveLength(3);
+    const groupEvents = async () => {
+      const window = await (await gateway.request("alice", feed)).json() as import("@yoplai/shared").FeedWindow;
+      return window.items.filter((item) => item.role === "event" && item.kind === "thread-closed").filter((item) => item.group);
+    };
+    const [first] = await groupEvents();
+    expect(first?.closeKey).toEqual(expect.any(String));
+    now += 24 * 60 * 60 * 1000;
+    await vi.waitFor(async () => {
+      const events = await groupEvents();
+      expect(events).toMatchObject([{ closeKey: first?.closeKey, text: "The group can reopen." }]);
+      expect(events[0]).not.toHaveProperty("threadId");
+    });
   } finally {
     await gateway.close();
   }
