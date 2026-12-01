@@ -15,6 +15,8 @@
   align-items: stretch;
   min-width: 0;
   overflow-x: auto;
+  /* Keeps a focused thread clear of the sticky Main label when focus scrolls it into view. */
+  scroll-padding-inline-start: 64px; /* Main label + divider is 59px */
 }
 
 .durable-thread-item {
@@ -96,6 +98,46 @@
   margin-right: 6px;
   display: grid;
   place-items: center;
+}
+/* Main is the conversation itself, not a tab: a place name with no box, underline or
+   icon, a hairline divider after it, and it stays put while threads scroll beneath it. */
+.durable-thread-item.durable-thread-main {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-bottom-color: transparent;
+  background: var(--bg-base);
+  color: var(--text-muted); /* 4.9:1 light, 5.7:1 dark; --text-tertiary misses AA in light */
+}
+.durable-thread-item.durable-thread-main:hover {
+  background: var(--bg-base);
+  color: var(--text-secondary);
+}
+.durable-thread-item.durable-thread-main.selected {
+  color: var(--text-primary);
+}
+.durable-thread-main .durable-thread-tab {
+  padding: 0 8px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.durable-thread-main.selected .durable-thread-tab {
+  cursor: default;
+}
+.durable-thread-main::after {
+  content: "";
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 8px 0 6px;
+  background: var(--border-default);
+}
+.durable-thread-main-dot {
+  position: absolute;
+  top: 10px;
+  right: 15px;
+  pointer-events: none;
 }
 .durable-thread-dot {
   width: 6px;

@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
 import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, TurnPlan } from "@yoplai/shared";
-import { activeDurableContextUsage, feedBoundary, feedDetail, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText } from "./feed-projection.js";
+import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, publicText } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
 import { AbortedRuns, ReviewDoc } from "./state.js";
 import type { DeliveryQueue } from "./outbox.js";
@@ -267,7 +267,7 @@ export class DurableFeed {
   }
 
   async activity(conversation: Conversation | undefined, forkedAt?: EntryId) {
-    if (!conversation) return { running: false, lastResponseAt: 0, excerpt: "" };
+    if (!conversation) return { running: false, lastResponseAt: 0, replyDoneAt: 0, excerpt: "" };
     const observation = await this.observe(conversation);
     const running = Boolean(observation.live?.run);
     let latest: Extract<FeedItem, { role: "user" | "assistant" }> | undefined;
@@ -291,6 +291,8 @@ export class DurableFeed {
     return {
       running,
       lastResponseAt: reply?.timestamp ?? 0,
+      // A tab's unread dot wants the finished reply: 0 while a run may still be adding to it.
+      replyDoneAt: running || !reply ? 0 : answerEndedAt.get(reply) ?? reply.timestamp,
       excerpt,
       ownExcerpt: latest?.role === "user",
       lastMessageAt: latest?.timestamp,

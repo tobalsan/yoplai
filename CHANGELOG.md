@@ -20,6 +20,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway (ALG-859).
 
 - Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
+- The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
+- Thread and Main tab dots now light up when the reply finishes, not when the run starts.
 - The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay that slides away when the pointer leaves. If the sidebar is docked, the click first switches it to this auto-collapse mode, without a reload or losing a draft. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
 
 - Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
@@ -113,6 +115,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations (ALG-862).
 
+- The Durable Main tab drops its pin icon and tab styling. It reads as the conversation's name, followed by a divider, and stays in place while open threads scroll past it.
 - A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden (ALG-850).
 
 - Switching to a linked agent opens its newest unread reply or restores the last focused tab on its gateway, including links through an authenticated reverse proxy. Main uses the same loading transition as threads, and populated chats skip the empty-chat avatar. An offline gateway opens Main with a connection retry (ALG-854).
@@ -128,6 +131,7 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Fixed
 
 - Home waits for recent focus saves so it restores the latest chat across linked and local gateways.
+- The first reply in a background Durable tab lights its unread dot.
 - Selecting the current agent closes the Chats overlay without changing the saved dock preference.
 
 - Show device-tool approval prompts in linked Durable threads and use each thread’s device settings (ALG-865).

@@ -52,6 +52,7 @@ async function readLinkedFocus(gateway: RemoteGateway, agentId: string) {
 const activitySchema = z.object({
   running: z.boolean(),
   lastResponseAt: timestamp,
+  replies: z.object({ main: timestamp, threads: z.record(z.string(), timestamp) }).optional(),
   excerpt: z.string(),
   workingThread: z.string().optional(),
   threadReply: z.object({ thread: z.string(), text: z.string(), at: timestamp }).optional(),

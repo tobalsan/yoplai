@@ -318,6 +318,9 @@ export function publicText(content: readonly ContentBlock[]) {
   return content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 }
 
+/** When each assembled answer got its last part: an answer item carries its first part's time. */
+export const answerEndedAt = new WeakMap<FeedItem, number>();
+
 export function feedItems(records: readonly PublicRecord[], deliveries?: ReadonlyMap<EntryId, FeedDelivery[]>, includeRuns = false): FeedItem[] {
   const items: FeedItem[] = [];
   let answer: Extract<FeedItem, { role: "assistant" }> | undefined;
@@ -346,6 +349,7 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
         if (text) answer.text = answer.text ? answer.text + "\n" + text : text;
         answer.toolCallCount += count;
       }
+      answerEndedAt.set(answer, message.timestamp);
       const answerDeliveries = deliveries?.get(record.entryId);
       if (answerDeliveries) answer.deliveries = [...(answer.deliveries ?? []), ...answerDeliveries];
       continue;

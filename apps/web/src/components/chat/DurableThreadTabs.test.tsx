@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DurableThread } from "../../api/durable";
+import { startAgentActivity } from "../../lib/agent-activity";
 import { setImpersonationStatus } from "../ImpersonationBanner";
 import { createDurableThreads, DurableThreadTabs, filterThreads, formatThreadAge } from "./DurableThreadTabs";
 
@@ -77,7 +78,7 @@ it("opens one rightmost draft and discards it without changing the closed list",
     return <DurableThreadTabs agentId="studio" threads={createDurableThreads(() => "studio", active, select)} />;
   }, document.body);
   const button = (name: string) => getByRole(document.body, "button", { name });
-  await vi.waitFor(() => expect(button("Threads 1")).toBeTruthy());
+  await vi.waitFor(() => expect(getByRole(document.body, "tab", { name: "Clay" })).toBeTruthy());
   button("New thread").click();
   button("New thread").click();
   expect(getAllByRole(document.body, "tab").map((tab) => tab.textContent?.trim())).toEqual([
@@ -86,7 +87,7 @@ it("opens one rightmost draft and discards it without changing the closed list",
   expect(getByRole(document.body, "tab", { name: "Draft" }).getAttribute("aria-selected")).toBe("true");
   button("Close draft").click();
   expect(getByRole(document.body, "tab", { name: "Main" }).getAttribute("aria-selected")).toBe("true");
-  button("Threads 1").click();
+  button("Threads").click();
   const menu = getByRole(document.body, "menu", { name: "Closed threads" });
   expect(getAllByRole(menu, "menuitem").map((item) => item.textContent)).toEqual([
     expect.stringContaining("Matte glaze"), expect.stringContaining("New thread"),
@@ -119,7 +120,7 @@ function mount(items: DurableThread[] = [first, second]) {
   const [active, select] = createSignal<string>();
   const [currentItems, setItems] = createSignal(items);
   const threads = {
-    items: currentItems, active, select,
+    items: currentItems, active, select, unread: (id?: string) => id === "glaze" && active() !== id,
     openTabs: () => currentItems().filter((item) => !item.closed),
     move: vi.fn(async () => {}),
     hasDraft: () => false, draftActive: () => false, openDraft: vi.fn(), closeDraft: vi.fn(),
@@ -389,6 +390,55 @@ it("shares an open tab’s end slot between unread status and its close control"
   expect(queryByRole(item, "img", { name: "Unread messages" })).toBeNull();
   close.click();
   expect(threads.close.mock.calls).toEqual([[thread]]);
+});
+
+it.each([100, 0])("lights a tab when its reply finishes and clears it on return (initial Main reply: %i)", async (main) => {
+  localStorage.clear();
+  const agentId = `studio-${main}`;
+  const thread = { ...first, closed: false };
+  let replies = { main, threads: { glaze: 0 } as Record<string, number> };
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path === `/api/agents/${agentId}/threads`) return Response.json([thread]);
+    if (path === "/api/me/agent-activity") {
+      return Response.json({ agents: { [agentId]: { running: false, lastResponseAt: 1, replies, excerpt: "", unread: false } } });
+    }
+    return new Response(null, { status: 500 });
+  }));
+  const received = vi.fn();
+  const activity = startAgentActivity(received);
+  const [active, select] = createSignal<string | undefined>("glaze");
+  dispose = render(() => {
+    const threads = createDurableThreads(() => agentId, active, select);
+    return <DurableThreadTabs agentId={agentId} threads={threads} />;
+  }, document.body);
+  const dot = (name: string | RegExp) => queryByRole(
+    getByRole(document.body, "tab", { name }).closest(".durable-thread-item") as HTMLElement, "img", { name: "Unread messages" });
+  const update = async (next: typeof replies) => {
+    replies = next;
+    await activity.refresh();
+  };
+  try {
+    await vi.waitFor(() => expect(received).toHaveBeenCalledOnce());
+    // Neither an older Main reply nor the absence of one is news on a fresh device.
+    expect(dot("Main")).toBeNull();
+
+    await update({ main: 200, threads: { glaze: 0 } });
+    await vi.waitFor(() => expect(dot("Main")).toBeTruthy());
+    select(undefined);
+    await vi.waitFor(() => expect(dot("Main")).toBeNull());
+
+    // The thread's first reply is still running: no dot until it finishes.
+    await update({ main: 200, threads: { glaze: 0 } });
+    expect(dot(/Matte glaze/)).toBeNull();
+    await update({ main: 200, threads: { glaze: 300 } });
+    await vi.waitFor(() => expect(dot(/Matte glaze/)).toBeTruthy());
+    select("glaze");
+    await vi.waitFor(() => expect(dot(/Matte glaze/)).toBeNull());
+    select(undefined);
+    expect(dot(/Matte glaze/)).toBeNull();
+  } finally {
+    activity.stop();
+  }
 });
 
 it("filters titles only, trimming whitespace and ignoring case", () => {

@@ -2079,6 +2079,10 @@ export class DurableHost {
     return {
       running: mainActivity.running || workingThread !== undefined,
       lastResponseAt,
+      replies: {
+        main: mainActivity.replyDoneAt ?? 0,
+        threads: Object.fromEntries(threadActivities.map(({ id, activity }) => [id, activity.replyDoneAt ?? 0])),
+      },
       excerpt: mainActivity.excerpt,
       ...(mainActivity.ownExcerpt && { ownExcerpt: true as const }),
       ...(workingThread !== undefined && { workingThread }),
