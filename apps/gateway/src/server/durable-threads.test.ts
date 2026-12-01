@@ -530,7 +530,7 @@ function toolText(gateway: Gateway, id: string) {
   return block.text;
 }
 
-it("leaves no Main close row for threads closed before their first user turn", async () => {
+it("leaves no Main close row or Memory digest for threads closed before their first user turn", async () => {
   const gateway = await startDurableTestGateway();
   try {
     gateway.script("Pears are ripe.", "Use the cold room.", "Noted.");
@@ -549,6 +549,8 @@ it("leaves no Main close row for threads closed before their first user turn", a
     expect(closes).toMatchObject([{ threadId: used.id, title: "Storage", text: "Use the cold room." }]);
     await send(gateway, "Anything else?");
     expect(requestText(gateway)?.filter((text) => text.includes(" closed] "))).toEqual(['[thread "Storage" closed] Use the cold room.']);
+    const { topics } = await (await gateway.request("local", agent + "/memory")).json();
+    expect(topics.filter((topic: { kind: string }) => topic.kind === "digest").map((topic: { threadId?: string }) => topic.threadId)).toEqual([used.id]);
   } finally {
     await gateway.close();
   }

@@ -1150,6 +1150,14 @@ export class DurableHost {
   private async finishThreadClose(id: string, thread: ThreadRecord, conversation: Conversation) {
     const items = feedItems((await this.feed.read(conversation)).records);
     const description = describeThread(id, thread, items);
+    // A thread closed before its first user turn leaves nothing behind: no close note, no Memory digest.
+    if (!threadMessages(thread, items).some(({ role }) => role === "user")) {
+      await this.harness.commit(async (tx) => {
+        const stored = (await tx.doc(ThreadMap)).threads[id];
+        if (stored) stored.digestedGeneration = thread.generation;
+      }, context);
+      return description;
+    }
     const answer = items.filter(({ role }) => role === "assistant").at(-1);
     const digest = threadDigest(id, description.title, firstLine(answer?.text ?? "") || "no conclusion");
     const key = thread.parent ? sharedMemoryKey(thread.parent.id) : thread.roomId ? "room:" + thread.roomId : "user:" + thread.owner;
@@ -1192,13 +1200,10 @@ export class DurableHost {
       ? await this.threadConversation({ conversationId: thread.parent.id })
       : await this.openMain(thread.owner);
     const surface = thread.surfaceKey?.split(":")[1];
-    // A thread closed before its first user turn leaves no close note behind.
-    if (threadMessages(thread, items).some(({ role }) => role === "user")) {
-      await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, {
-        threadKey: id, title: digest.title, note: digest.note,
-        ...(surface === "slack" || surface === "mattermost" ? { surface } : {}),
-      });
-    }
+    await this.writeThreadNote(target, `thread-note:${id}:${thread.generation}`, {
+      threadKey: id, title: digest.title, note: digest.note,
+      ...(surface === "slack" || surface === "mattermost" ? { surface } : {}),
+    });
     if (thread.digestedGeneration !== thread.generation) {
       await this.options.afterThreadNote?.();
       await commitDigest();

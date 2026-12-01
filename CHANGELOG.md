@@ -22,7 +22,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
 - Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main checks the current thread list before it shows Reopen.
 - A read-only view of scheduled jobs and webhook runs for their owners.
-- Closing a thread before its first message adds no closed-thread row to Durable Main.
+- Closing a thread before its first message leaves nothing behind: no closed-thread row in Durable Main and no Memory digest.
 - Closed Discord threads show as Discord rows in Durable Main.
 - The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
 - Thread and Main tab dots now light up when the reply finishes, not when the run starts.
