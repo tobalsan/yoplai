@@ -11,7 +11,7 @@ See the [desktop guide](apps/desktop/README.md) to run Yoplai in a desktop windo
 ## What you get
 
 - Web chat with streaming, tool calls, files, and session history. Compaction preserves the transcript and adds collapsed summaries in Simple and Full views; use **Load earlier messages** to reach older messages.
-- In Durable chat, open **Memory** and use the circle beside an open loop to mark it done.
+- Open **Memory** in Durable chat. On phones, the progress ring opens Memory. Use the circle beside an open loop to mark it done.
 - Multiple configurable agents and external CLI subagents
 - Desktop setup and **Agents → New agent** show full-screen progress while Yoplai creates an agent.
 - Opt-in [session model routing](docs/model-routing.md) for Pi chat, with durable model locks, subscription quota selection, shadow rollout and off-mode rollback.

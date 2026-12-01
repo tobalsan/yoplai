@@ -86,10 +86,8 @@ import { SuggestionCards } from "./SuggestionCards";
 import { showToast } from "../lib/toast";
 import { ChatSettingsMenu } from "./ChatSettingsMenu";
 import { Button } from "./ui/Button";
-import {
-  notificationSoundEnabled,
-  toggleNotificationSound,
-} from "../lib/chat-notifications";
+import { agentActivity, agentExitPhase, markAgentRead } from "../lib/agent-activity";
+import { registerNova } from "../lib/nova";
 import { defaultAvatarUrl } from "../lib/default-avatar";
 
 function isEmoji(str: string): boolean {
@@ -329,6 +327,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   createEffect(() => {
     if (!durableMain() || threads.draftActive() || !focusVisible() || impersonationStatus()?.active) return;
     saveAgentFocus(params.agentId, threadId() ?? null);
+  });
+  createEffect(() => {
+    if (!durableMain() || threads.draftActive() || !focusVisible() || impersonationStatus()?.active) return;
+    const current = feed();
+    if (current?.status() === "ready" && !current.live()) markAgentRead(params.agentId, current.items(), threadId());
   });
   const selectedSessionId = () => {
     const thread = threadId();
@@ -1386,8 +1389,12 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     prefillSuggestion(message);
   });
 
+  const agentClosing = () => modeEnabled() && agentExitPhase(params.agentId)?.closing === true;
+  const agentWorking = () => modeEnabled() ? !!agentActivity(params.agentId)?.running : isStreaming();
+  const agentSubtitle = () => agent()?.role?.trim() || agent()?.description;
+  let toolbarRef!: HTMLDivElement;
   const toolbar = () => (
-      <div class="chat-toolbar">
+      <div class="chat-toolbar" ref={toolbarRef}>
         <A
           href={projectId() ? `/p/${projectId()}` : "/agents"}
           class="back-btn"
@@ -1407,6 +1414,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           </svg>
         </A>
         <div class="agent-info">
+          <div class="agent-avatar-wrap">
           <div class="agent-avatar">
             <Show
               when={agent()?.avatar}
@@ -1419,41 +1427,35 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
               )}
             </Show>
           </div>
+          <Show when={agentWorking() || agentClosing()}>
+            <span class="agent-energy" classList={{ closing: agentClosing() }} aria-hidden="true">
+              <canvas ref={(canvas) => onCleanup(registerNova(canvas, toolbarRef))} />
+            </span>
+          </Show>
+          <Show when={agentWorking()}>
+            <span class="agent-working-sr">{agent()?.name ?? "Agent"} is working</span>
+          </Show>
+          </div>
           <div class="agent-info-text">
-            <div class="agent-title-row">
-              <div class="agent-name">{agent()?.name ?? "Loading..."}<RemoteAgentMark gateway={agent()?.gateway} /></div>
-              <span
-                class="status-dot"
-                classList={{ active: isStreaming() }}
-                role="img"
-                aria-label={isStreaming() ? "Thinking" : "Online"}
-                title={isStreaming() ? "Thinking" : "Online"}
-              />
-              <Show when={project()}>
-                {(proj) => (
-                  <A href={`/p/${projectId()}`} class="chat-project-chip">
-                    <i class="fa-solid fa-folder" />
-                    <span>{proj().name}</span>
-                  </A>
-                )}
-              </Show>
+            <div class="agent-identity" role="group"
+              aria-label={agent()?.gateway ? `${agent()?.name} @${agent()?.gateway}` : agent()?.name}>
+              <span class="agent-identity-line">
+                <span class="agent-name" title={agentSubtitle() || undefined}>{agent()?.name ?? "Loading..."}</span>
+                <RemoteAgentMark gateway={agent()?.gateway} />
+              </span>
             </div>
-            <Show when={agent()?.role?.trim() || agent()?.description}>
-              {(subtitle) => <span class="agent-description-inline">{subtitle()}</span>}
+            <Show when={agentSubtitle()}>
+              {(subtitle) => <span class="agent-description-inline" title={subtitle()}>{subtitle()}</span>}
+            </Show>
+            <Show when={project()}>
+              {(proj) => (
+                <A href={`/p/${projectId()}`} class="chat-project-chip">
+                  <i class="fa-solid fa-folder" />
+                  <span>{proj().name}</span>
+                </A>
+              )}
             </Show>
           </div>
-          <button
-            type="button"
-            class="notification-sound-btn"
-            aria-label={notificationSoundEnabled() ? "Notification sound on" : "Notification sound off"}
-            aria-pressed={notificationSoundEnabled()}
-            title={notificationSoundEnabled()
-              ? "Sound on: a sound plays when an agent finishes a reply. Click to turn off."
-              : "Sound off: no sound when an agent finishes a reply. Click to turn on."}
-            onClick={toggleNotificationSound}
-          >
-            <i class={notificationSoundEnabled() ? "fa-solid fa-bell" : "fa-solid fa-bell-slash"} aria-hidden="true" />
-          </button>
         </div>
         <Show when={isExtensionEnabled("projects") || canUseFullView() || agent()?.gateway}>
           <ChatToolbarOverflow>
@@ -1533,7 +1535,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             <span class="memory-ring" aria-hidden="true"
               classList={{ "memory-full": memoryFraction(memory()?.data?.gauge) >= 0.7 }}
               style={{ "--memory-fill": `${memoryFraction(memory()?.data?.gauge) * 100}%` }} />
-            <span>Memory</span>
+            <span class="memory-toolbar-label">Memory</span>
           </button>
         </Show>
         <Show when={!shell()}>

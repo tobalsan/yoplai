@@ -1,9 +1,12 @@
 import { batch, createSignal } from "solid-js";
+import type { FeedItem } from "@yoplai/shared/types";
 import { API_BASE, apiFetch } from "../api/core";
 
 type Activity = {
   running: boolean;
   lastResponseAt: number;
+  /** Thread that owns `lastResponseAt`, or null for Main. Older gateways omit it. */
+  lastResponseThread?: string | null;
   /** When Main's and each open thread's newest reply finished; 0 while it runs or has no reply. */
   replies?: { main: number; threads: Record<string, number> };
   excerpt: string;
@@ -17,15 +20,20 @@ type Activities = Record<string, Activity>;
 
 const [snapshot, setSnapshot] = createSignal<Activities>({});
 const [finishedAgentTurns, setFinishedAgentTurns] = createSignal<{ id: string; unread: boolean }[]>([]);
+type Exit = { closing: boolean; thread?: string };
+const [exits, setExits] = createSignal(new Map<string, Exit>());
+export const agentExitPhase = (id: string) => exits().get(id);
 export { finishedAgentTurns };
 export const hasUnreadAgent = (readingId?: string) => Object.entries(snapshot()).some(([id, entry]) =>
   id !== readingId && !entry.running && entry.unread);
 export const agentActivity = (id: string) => Object.hasOwn(snapshot(), id) ? snapshot()[id] : undefined;
 let saveRead: ((id: string, entry: Activity) => void) | undefined;
 
-export function markAgentRead(id: string) {
+/** Acknowledge the newest reply only when the displayed conversation owns and shows it. */
+export function markAgentRead(id: string, items: readonly FeedItem[], thread?: string) {
   const entry = agentActivity(id);
-  if (entry?.unread) saveRead?.(id, entry);
+  if (!entry?.unread || entry.lastResponseThread !== (thread ?? null)) return;
+  if (items.some((item) => item.role === "assistant" && item.timestamp === entry.lastResponseAt)) saveRead?.(id, entry);
 }
 
 export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
@@ -33,6 +41,35 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
   const marks = new Map<string, number>();
   const pending = new Map<string, number>();
   let previous: Activities | undefined;
+  const exitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const setExit = (id: string, exit?: Exit) => setExits((current) => {
+    const next = new Map(current);
+    if (exit) next.set(id, exit);
+    else next.delete(id);
+    return next;
+  });
+  const updateExits = (next: Activities) => {
+    for (const [id, timer] of exitTimers) {
+      if (!Object.hasOwn(next, id) || next[id].running) {
+        clearTimeout(timer);
+        exitTimers.delete(id);
+        setExit(id);
+      }
+    }
+    if (!previous || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    for (const [id, entry] of Object.entries(next)) {
+      if (entry.running || !Object.hasOwn(previous, id) || !previous[id].running) continue;
+      const thread = previous[id].workingThread;
+      setExit(id, { closing: true, thread });
+      exitTimers.set(id, setTimeout(() => {
+        setExit(id, { closing: false });
+        exitTimers.set(id, setTimeout(() => {
+          exitTimers.delete(id);
+          setExit(id);
+        }, 280));
+      }, 240));
+    }
+  };
   let fetching = false;
   let queued = false;
   let burst: ReturnType<typeof setTimeout> | undefined;
@@ -57,8 +94,9 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
       const finished = Object.entries(next)
         .filter(([id, entry]) => previous?.[id]?.running && !entry.running)
         .map(([id, { unread }]) => ({ id, unread }));
-      previous = next;
       batch(() => {
+        updateExits(next);
+        previous = next;
         setSnapshot(next);
         if (finished.length) setFinishedAgentTurns(finished);
       });
@@ -126,14 +164,19 @@ export function startAgentActivity(onSnapshot: (entries: Activities) => void) {
     stop() {
       controller.abort();
       clearTimeout(burst);
+      for (const timer of exitTimers.values()) clearTimeout(timer);
+      exitTimers.clear();
       window.clearInterval(poll);
       window.removeEventListener("focus", update);
       window.removeEventListener("durable-history-updated", update);
       document.removeEventListener("visibilitychange", update);
       if (saveRead === mark) {
         saveRead = undefined;
-        setSnapshot({});
-        setFinishedAgentTurns([]);
+        batch(() => {
+          setSnapshot({});
+          setExits(new Map());
+          setFinishedAgentTurns([]);
+        });
       }
     },
   };

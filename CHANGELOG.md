@@ -118,6 +118,14 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- The chat header shows the agent's avatar, name, linked gateway, and role on one line. The role gives way first; the gateway label appears whole or is hidden but stays in the accessible name. The working Nova sits on the avatar or beside the name when the avatar is hidden.
+
+- Sidebar rows and pinned tiles show the working Nova on the avatar. Rows keep their timestamps, and collapsed groups show Nova beside the stacked avatars. The sidebar and header fade Nova out together and use a static badge when WebGL is unavailable.
+
+- Linked agents show their full gateway label after the name in sidebar rows when it fits, with the label always available in the accessible name. Pinned tiles use gateway initials, and gateway labels on other pages have better contrast.
+
+- The reply sound toggle is now in the chat settings menu.
+
 - Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations (ALG-862).
 
 - The Durable Main tab drops its pin icon and tab styling. It reads as the conversation's name, followed by a divider, and stays in place while open threads scroll past it.
@@ -136,6 +144,10 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Fixed
 
 - Closing an unused Durable thread, including a fork, removes it from the thread list (ALG-867).
+- A Durable reply is marked read only after it appears in its own Main or thread conversation.
+- The Memory panel fits long open-loop titles and both confirmation buttons without horizontal scrolling.
+- Below 480 px, the progress ring opens Memory without a text label.
+- Agents and chat no longer show an extra page scrollbar.
 - Durable Main keeps paging past superseded thread closes.
 - Durable Main and its forks hide legacy closes for threads that never received a message.
 - Closing a Durable fork never uses an inherited reply as its conclusion.

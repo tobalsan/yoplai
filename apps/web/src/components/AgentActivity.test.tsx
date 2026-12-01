@@ -26,13 +26,15 @@ class Socket {
 
 const play = vi.fn(() => Promise.resolve());
 const responseAt = Date.UTC(2026, 10, 29, 10);
-const idle = { running: false, lastResponseAt: 0, excerpt: "", unread: false };
+const idle: { running: boolean; lastResponseAt: number; lastResponseThread?: string | null; excerpt: string; unread: boolean } =
+  { running: false, lastResponseAt: 0, lastResponseThread: null, excerpt: "", unread: false };
 let entries: Record<string, typeof idle & {
   workingThread?: string; threadReply?: { thread: string; text: string; at: number };
   lastMessageAt?: number; ownExcerpt?: true;
 }>;
 let reads: { agentId: string; seenAt: number }[];
 let fetches: number;
+let feedResponse: (thread: string | null) => Response;
 let continuous: boolean;
 let groups: { id: string; name: string; agentIds: string[] }[];
 let pinned: string[];
@@ -45,6 +47,17 @@ function mount(collapsed = false) {
     <LeftNavShell />
     <TurnNotifier enabled={true} />
   </>} /></Router>, host));
+  return host;
+}
+
+async function mountChat(collapsed = false) {
+  const { ChatView } = await import("./ChatView");
+  setSidebarCollapsedPersistent(collapsed);
+  const host = document.body.appendChild(document.createElement("div"));
+  disposers.push(render(() => <Router root={(props) => <><LeftNavShell>{props.children}</LeftNavShell><TurnNotifier enabled={true} /></>}>
+    <Route path="/agents" component={() => <h1>Agents</h1>} />
+    <Route path="/chat/:agentId" component={ChatView} />
+  </Router>, host));
   return host;
 }
 
@@ -62,6 +75,11 @@ beforeEach(() => {
   entries = {};
   reads = [];
   fetches = 0;
+  feedResponse = (thread) => {
+    const agent = entries.local ?? entries["linked@studio"];
+    const owns = agent && (agent.lastResponseThread ?? null) === thread;
+    return Response.json({ items: owns ? [{ id: "reply", role: "assistant", text: "Done.", timestamp: agent.lastResponseAt, toolCallCount: 0 }] : [], hasBefore: false, hasAfter: false, live: null });
+  };
   Socket.instances = [];
   play.mockClear();
   setCapabilitiesForTests({ multiUser: true, user: { id: crypto.randomUUID() } });
@@ -80,6 +98,13 @@ beforeEach(() => {
       reads.push(JSON.parse(String(init.body)));
       return Response.json({ ok: true });
     }
+    if (path.endsWith("/feed")) {
+      const thread = new URL(String(input), "http://x").searchParams.get("thread");
+      return feedResponse(thread);
+    }
+    if (path.endsWith("/threads") || path.endsWith("/device-links")) return Response.json([]);
+    if (path.endsWith("/agents/local")) return Response.json({ id: "local", name: "Local", role: "Local role", durable: true });
+    if (path.endsWith("/agents/linked%40studio")) return Response.json({ id: "linked@studio", name: "Linked", gateway: "studio", role: "Linked role", durable: true });
     if (path.endsWith("/agents")) return Response.json([
       { id: "local", name: "Local", role: "Local role", durable: true },
       { id: "linked@studio", name: "Linked", gateway: "studio", role: "Linked role" },
@@ -136,22 +161,40 @@ it("shows pinned members in their group's summary while keeping their links on t
   expect(getByRole(view, "link", { name: /New.*Working/ })).toBeTruthy();
 });
 
-it("shows working Main and thread rows without any unread status or time", async () => {
+it("badges working rows on the avatar and keeps their time without any unread status", async () => {
   entries = {
     local: { running: true, lastResponseAt: responseAt, excerpt: "Local answer", unread: true },
     "linked@studio": { running: true, workingThread: "Orchard", lastResponseAt: responseAt, excerpt: "Linked answer", unread: true },
   };
   const view = mount();
   await flush();
-  const local = getByRole(view, "link", { name: /Local\s*Working…\s*, Working$/ });
+  const local = getByRole(view, "link", { name: /^Local\s*Working…\s*, Working\s*6m$/ });
   expect(within(local).getByText("Working…")).toBeTruthy();
   expect(within(local).queryByText("Local answer")).toBeNull();
-  expect(within(local).queryByText("6m")).toBeNull();
-  const linked = getByRole(view, "link", { name: /Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard$/ });
-  expect(within(linked).queryByText("6m")).toBeNull();
+  expect(within(local).getByText("6m")).toBeTruthy();
+  expect(local.querySelector(".durable-agent-avatar > .durable-agent-energy canvas")).not.toBeNull();
+  expect(local.querySelector(".durable-agent-meta .durable-agent-energy, .durable-agent-dot")).toBeNull();
+  const linked = getByRole(view, "link", { name: /^Linked\s*, on studio\s*Working in Orchard\s*, Working in Orchard\s*6m$/ });
+  expect(linked.querySelector(".durable-agent-avatar > .durable-agent-energy")).not.toBeNull();
   expect(within(view).queryByText(", New messages")).toBeNull();
   expect(within(view).queryByRole("img", { name: "Running" })).toBeNull();
   expect(getByRole(view, "link", { name: /Description fallback/ })).toBeTruthy();
+});
+
+it("badges a working pinned tile on its avatar and drops the badge when the run ends", async () => {
+  pinned = ["local"];
+  entries = { local: { ...idle, running: true, lastResponseAt: responseAt } };
+  const view = mount();
+  await flush();
+  const tile = getByRole(view, "link", { name: /Local.*, Working/ });
+  expect(tile.closest(".durable-pinned-tile")).not.toBeNull();
+  expect(tile.querySelector(".durable-agent-avatar > .durable-agent-energy canvas")).not.toBeNull();
+  expect(tile.querySelector(".durable-agent-meta .durable-agent-energy")).toBeNull();
+
+  entries = { local: { ...idle, lastResponseAt: responseAt + 1 } };
+  Socket.instances.at(-1)?.nudge("local");
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(view.querySelector(".durable-agent-energy")).toBeNull();
 });
 
 it("holds the working subtitle until the finale releases unread and read rows", async () => {
@@ -178,7 +221,7 @@ it("holds the working subtitle until the finale releases unread and read rows", 
   expect(local().getByText("Working in")).toBeTruthy();
   expect(linked().getByText("Working…")).toBeTruthy();
   expect(local().queryByText(", New messages")).toBeNull();
-  expect(local().queryByText("6m")).toBeNull();
+  expect(local().getByText("6m")).toBeTruthy();
   await vi.advanceTimersByTimeAsync(20);
   expect(local().getByText("Orchard:")).toBeTruthy();
   expect(local().getByText("Six apples.")).toBeTruthy();
@@ -186,7 +229,31 @@ it("holds the working subtitle until the finale releases unread and read rows", 
   expect(local().getByText("6m")).toBeTruthy();
   expect(linked().getByText("Ready.")).toBeTruthy();
   expect(linked().queryByText(", New messages")).toBeNull();
-  expect(reads).toEqual([{ agentId: "linked@studio", seenAt: responseAt }]);
+});
+
+it("waits for Nova to release unread when a group expands during the fade", async () => {
+  groups = [{ id: "research", name: "Research", agentIds: ["local"] }];
+  localStorage.setItem("yoplai:collapsed-agent-groups", '["research"]');
+  entries = { local: { ...idle, running: true } };
+  const view = mount();
+  await flush();
+  const group = within(getByRole(view, "region", { name: "Research" }));
+  expect(group.queryByRole("link", { name: /^Local/ })).toBeNull();
+
+  entries = { local: { ...idle, lastResponseAt: responseAt, excerpt: "Ready.", unread: true } };
+  Socket.instances[0].nudge("local");
+  await flush();
+  group.getByRole("button", { name: /Research.*1 with new messages/, expanded: false }).click();
+  const row = () => within(group.getByRole("link", { name: /^Local/ }));
+  expect(row().getByText("Working…")).toBeTruthy();
+  expect(row().queryByText(", New messages")).toBeNull();
+  await vi.advanceTimersByTimeAsync(239);
+  expect(row().getByText("Working…")).toBeTruthy();
+  expect(row().queryByText(", New messages")).toBeNull();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(row().queryByText("Working…")).toBeNull();
+  expect(row().getByText(", New messages")).toBeTruthy();
+  expect(row().getByText("Ready.")).toBeTruthy();
 });
 
 it("announces each observed finish with the rail collapsed and flags unseen replies", async () => {
@@ -315,14 +382,123 @@ it("makes no activity requests in classic mode even with a status socket", async
 it("marks a thread's agent read when its tab becomes visible", async () => {
   window.history.replaceState(null, "", "/chat/linked%40studio?thread=orchard");
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  entries = { "linked@studio": { ...idle, lastResponseAt: responseAt, unread: true } };
-  mount();
+  entries = { "linked@studio": { ...idle, lastResponseAt: responseAt, lastResponseThread: "orchard", unread: true } };
+  await mountChat();
   await flush();
   expect(reads).toEqual([]);
   visibility.mockReturnValue("visible");
   document.dispatchEvent(new Event("visibilitychange"));
   await flush();
   expect(reads).toEqual([{ agentId: "linked@studio", seenAt: responseAt }]);
+});
+
+async function navigate(url: string) {
+  window.history.pushState(null, "", url);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await vi.advanceTimersByTimeAsync(100);
+}
+
+it.each([
+  ["Main", "/chat/local", "/chat/local?thread=orchard", "orchard"],
+  ["a thread", "/chat/local?thread=orchard", "/chat/local", null],
+])("with the drawer closed, %s open does not read a reply owned by the other conversation", async (_name, shown, other, owner) => {
+  window.history.replaceState(null, "", shown);
+  entries = { local: { ...idle, lastResponseAt: responseAt + 1_000, lastResponseThread: owner, unread: true } };
+  await mountChat(true);
+  await flush();
+  expect(reads).toEqual([]);
+  await navigate(other);
+  expect(reads).toEqual([{ agentId: "local", seenAt: responseAt + 1_000 }]);
+});
+
+it("keeps the owning thread's reply unread until its feed delivers it, then reads once", async () => {
+  window.history.replaceState(null, "", "/chat/local?thread=orchard");
+  const at = responseAt + 1_000;
+  entries = { local: { ...idle, lastResponseAt: at, lastResponseThread: "orchard", unread: true } };
+  let attempt = 0;
+  feedResponse = () => {
+    attempt++;
+    if (attempt === 1) return Response.json({ error: "down" }, { status: 503 });
+    const items = attempt === 2 ? [{ id: "old", role: "assistant", text: "Earlier.", timestamp: at - 1, toolCallCount: 0 }]
+      : [{ id: "reply", role: "assistant", text: "Done.", timestamp: at, toolCallCount: 0 }];
+    return Response.json({ items, hasBefore: false, hasAfter: false, live: null });
+  };
+  const view = await mountChat();
+  await flush();
+  expect(getByRole(view, "alert").textContent).toBe("Could not load messages.");
+  expect(reads).toEqual([]);
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(attempt).toBe(2);
+  expect(reads).toEqual([]);
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(attempt).toBe(3);
+  expect(reads).toEqual([{ agentId: "local", seenAt: at }]);
+});
+
+it("keeps a settled reply unread while the feed page is still live, then reads once", async () => {
+  window.history.replaceState(null, "", "/chat/local?thread=orchard");
+  const at = responseAt + 1_000;
+  entries = { local: { ...idle, lastResponseAt: at, lastResponseThread: "orchard", unread: true } };
+  let attempt = 0;
+  feedResponse = () => {
+    attempt++;
+    if (attempt === 1) return Response.json({ items: [{ id: "reply", role: "assistant", text: "", timestamp: at, toolCallCount: 1 }], hasBefore: false, hasAfter: false, live: { text: "", reasoning: [], toolCalls: [], runId: "run" } });
+    return Response.json({ items: [{ id: "reply", role: "assistant", text: "Done.", timestamp: at, toolCallCount: 1 }], hasBefore: false, hasAfter: false, live: null });
+  };
+  await mountChat();
+  await flush();
+  expect(attempt).toBe(1);
+  expect(reads).toEqual([]);
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(attempt).toBe(2);
+  expect(reads).toEqual([{ agentId: "local", seenAt: at }]);
+});
+
+it("does not read the newest Main reply while a draft thread is open", async () => {
+  window.history.replaceState(null, "", "/chat/local?thread=orchard");
+  entries = { local: { ...idle, lastResponseAt: responseAt, lastResponseThread: null, unread: true } };
+  const view = await mountChat();
+  await flush();
+  expect(reads).toEqual([]);
+  getByRole(view, "button", { name: "New thread" }).click();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(window.location.search).toBe("");
+  expect(reads).toEqual([]);
+});
+
+it("does not read a reply from an older gateway that omits its owner", async () => {
+  window.history.replaceState(null, "", "/chat/local");
+  entries = { local: { ...idle, lastResponseAt: responseAt, lastResponseThread: undefined, unread: true } };
+  await mountChat();
+  await flush();
+  expect(reads).toEqual([]);
+});
+
+it.each([
+  ["Main", "/chat/local", "orchard", "/chat/local?thread=orchard"],
+  ["a thread", "/chat/local?thread=orchard", null, "/chat/local"],
+])("keeps the unread reply for %s's other conversation across real sidebar clicks away and back", async (_name, shown, owner, expected) => {
+  window.history.replaceState(null, "", shown);
+  entries = { local: { ...idle, lastResponseAt: responseAt + 1_000, lastResponseThread: owner, unread: true } };
+  const originalFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).startsWith("/api/me/agent-focus?agentId=local")
+      ? Response.json({ thread: reads.length ? null : owner })
+      : originalFetch(input, init)));
+  const view = await mountChat();
+  await flush();
+  expect(reads).toEqual([]);
+  getByRole(view, "link", { name: /^New/ }).click();
+  await flush();
+  expect(window.location.pathname).toBe("/chat/new");
+  const local = getByRole(view, "link", { name: /^Local.*New messages/ });
+  local.click();
+  await flush();
+  expect(window.location.pathname + window.location.search).toBe(expected);
+  expect(reads).toEqual([{ agentId: "local", seenAt: responseAt + 1_000 }]);
 });
 
 it("waits for focus before opening an unread agent in its thread", async () => {
@@ -332,8 +508,8 @@ it("waits for focus before opening an unread agent in its thread", async () => {
   const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
     input === "/api/me/agent-focus?agentId=local" ? reply : originalFetch(input, init));
   vi.stubGlobal("fetch", fetch);
-  entries = { local: { ...idle, lastResponseAt: responseAt, unread: true } };
-  const view = mount();
+  entries = { local: { ...idle, lastResponseAt: responseAt, lastResponseThread: "orchard #1", unread: true } };
+  const view = await mountChat();
   await flush();
 
   getByRole(view, "link", { name: /^Local/ }).click();

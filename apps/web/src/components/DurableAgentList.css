@@ -1,5 +1,5 @@
-.durable-agent-list {
-  min-height: 0;
+/* Nova palette: the chat toolbar shows the same orb while the agent works. */
+:is(.durable-agent-list, .chat-toolbar) {
   --live: var(--accent);
   --e1: var(--live);
   --e2: oklch(from var(--live) calc(l + .1) c calc(h + 155));
@@ -7,6 +7,10 @@
   --t-close: 240ms;
   --t-fade: 280ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
+}
+
+.durable-agent-list {
+  min-height: 0;
 }
 
 .durable-agent-list .sessions-list {
@@ -173,6 +177,10 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-avatar { --av: 36px; }
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-copy { display: block; max-width: 100%; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line { justify-content: center; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line > .durable-agent-name { min-width: 0; }
+/* Tiles show "Pom@MS": the name truncates, the initials stay. */
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-gateway { flex: none; margin-left: 0; }
 :is(.durable-pinned-tile, .durable-pinned-card) .durable-agent-name {
   display: block;
   text-align: center;
@@ -376,35 +384,6 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   height: var(--av);
 }
 
-.durable-agent-remote {
-  --bd: 12px;
-  --ring: calc(var(--bd) + 3px);
-  /* Center the ring on the avatar's edge at 45 degrees. */
-  --off: calc(var(--av) * .146 - var(--ring) / 2);
-  position: absolute;
-  right: var(--off);
-  bottom: var(--off);
-  display: grid;
-  place-items: center;
-  width: var(--ring);
-  height: var(--ring);
-  border-radius: 50%;
-  background: var(--row-bg);
-  transition: background-color 120ms;
-}
-
-.durable-agent-remote > i {
-  display: grid;
-  place-items: center;
-  width: var(--bd);
-  height: var(--bd);
-  border-radius: 50%;
-  background: var(--text-tertiary);
-  color: var(--bg-surface);
-  font-size: calc(var(--bd) * .5);
-  line-height: 1;
-}
-
 .durable-agent-copy {
   display: grid;
   flex: 1;
@@ -418,6 +397,40 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.durable-agent-line {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.durable-agent-line > .durable-agent-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.durable-agent-gateway {
+  flex: 0 1000 auto;
+  min-width: 0;
+  margin-left: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+:is(.durable-agent-row, .durable-agent-drag-card):not(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line {
+  flex-wrap: wrap;
+  align-content: start;
+  block-size: 16px;
+  overflow: hidden;
+}
+
+:is(.durable-agent-row, .durable-agent-drag-card):not(.durable-pinned-tile, .durable-pinned-card) .durable-agent-line > :is(.durable-agent-name, .durable-agent-gateway) {
+  flex: none;
+}
+
+.durable-agent-line > .durable-agent-name { max-width: 100%; }
 
 .durable-agent-name {
   font-weight: 600;
@@ -444,6 +457,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 .durable-agent-sr-only {
   position: absolute;
+  inset: 0 auto auto 0;
+  margin: -1px;
   width: 1px;
   height: 1px;
   overflow: hidden;
@@ -615,19 +630,28 @@ html.durable-agent-grabbing * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .durable-agent-list {
+  :is(.durable-agent-list, .chat-toolbar) {
     --t-close: 0ms;
     --t-fade: 0ms;
   }
 }
 
+/* Working badge: the Nova sits on the avatar's bottom-right edge in a ring cut from the row background. */
 .durable-agent-energy {
+  --bd: calc(var(--av) * .5);
+  --ring: calc(var(--bd) + 3px);
+  /* Center the ring on the avatar's edge at 45 degrees. */
+  --off: calc(var(--av) * .146 - var(--ring) / 2);
   position: absolute;
-  width: 24px;
-  height: 24px;
-  right: -3px;
-  top: 50%;
-  margin-top: -12px;
+  right: var(--off);
+  bottom: var(--off);
+  box-sizing: border-box;
+  width: var(--ring);
+  height: var(--ring);
+  padding: 1.5px;
+  border-radius: 50%;
+  background: var(--row-bg);
+  transition: background-color 120ms;
   pointer-events: none;
 }
 
@@ -637,27 +661,29 @@ html.durable-agent-grabbing * {
   height: 100%;
 }
 
-:is(.durable-group-status, .durable-pinned-tile .durable-agent-meta) .durable-agent-energy {
+.durable-group-status .durable-agent-energy {
   position: relative;
   inset: auto;
   width: 20px;
   height: 20px;
-  margin: 0;
+  padding: 0;
+  background: none;
 }
 
 .durable-agent-drag-card .durable-agent-energy {
   display: none;
 }
 
-.durable-agent-row.closing .durable-agent-energy {
-  transition: transform var(--t-close) cubic-bezier(.5, 0, .2, 1), opacity var(--t-fade) var(--ease-out);
-  transform: scale(.5);
-  opacity: 0;
+.nova-static {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, var(--accent) 15%, var(--accent-solid) 70%);
 }
 
-.durable-agent-row.closing.to-unread .durable-agent-energy {
-  transform: translate(5px, 9px) scale(.34);
-  opacity: 1;
+.durable-agent-row.closing .durable-agent-energy,
+.agent-energy.closing {
+  transition: transform var(--t-close) cubic-bezier(.5, 0, .2, 1), opacity var(--t-close) var(--ease-out);
+  transform: scale(.5);
+  opacity: 0;
 }
 
 .durable-agent-row.released .durable-agent-description {

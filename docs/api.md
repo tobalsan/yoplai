@@ -292,6 +292,9 @@ in surviving groups and preserves those agents' pin slots.
 for visible continuous-session agents. Running and the latest assistant timestamp
 cover the caller's Main and open threads. A reply is unread only while the agent
 is idle and its `lastResponseAt` is newer than both the read mark and the baseline.
+`lastResponseThread` names the conversation that owns `lastResponseAt`: a thread id,
+or `null` for Main (Main wins ties). A client acknowledges the reply only while
+that conversation is displayed; older gateways omit the field, so ownership is unknown.
 
 The last Main message supplies `excerpt`, a plain-text snippet of up to 120
 characters with whitespace collapsed. A file-only message appears as `Sent <file>`.
