@@ -824,29 +824,6 @@
   opacity: .5;
 }
 
-.feed-plan-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin-block-end: 6px;
-}
-
-.feed-plan-header strong {
-  color: var(--text-primary);
-}
-
-.feed-plan-note {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.feed-plan-box[data-status="attention"] {
-  color: var(--tone-warning, #b7791f);
-  border-radius: 50%;
-  font-size: 10px;
-}
-
 @media (hover: none) {
   .feed-user-actions { opacity: 1; }
 }

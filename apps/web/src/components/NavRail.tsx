@@ -2,7 +2,7 @@ import { A, useLocation, type Location } from "@solidjs/router";
 import { For, Show, Suspense, createResource, createSignal, createUniqueId, lazy, onCleanup, type Accessor } from "solid-js";
 import { capabilities, isExtensionEnabled } from "../lib/capabilities";
 import { isDesktopWindow } from "../lib/desktop-window";
-import { chatRouteSession, stripBase, withBase } from "../lib/path";
+import { mainChatReadingAgentId, stripBase, withBase } from "../lib/path";
 import { useDurableMode } from "../api/durable-mode";
 import { fetchGatewayList } from "../api/gateway";
 import { hasUnreadAgent } from "../lib/agent-activity";
@@ -53,8 +53,7 @@ export function NavRail(props: {
   );
   const unread = () => {
     if (!props.showUnread || !durable()) return false;
-    const current = chatRouteSession(location.pathname, location.search);
-    return hasUnreadAgent(current.sessionId ? undefined : current.agentId);
+    return hasUnreadAgent(mainChatReadingAgentId(location.pathname, location.search));
   };
   const desktopWindow = isDesktopWindow();
   const scheduleAlertId = createUniqueId();

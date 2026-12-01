@@ -17,7 +17,7 @@ import { DurableAgentList, type SidebarMenuProps } from "./DurableAgentList";
 import { capabilities } from "../lib/capabilities";
 import { openConnectPrompt } from "./connect-prompt-state";
 import { EMPTY_TOP_EXTENSIONS, fetchTopExtensions } from "../api/top-extensions";
-import { chatRouteSession, stripBase } from "../lib/path";
+import { chatRouteSession, mainChatReadingAgentId, stripBase } from "../lib/path";
 import {
   deleteAgentSession,
   fetchAgentSessions,
@@ -300,7 +300,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
     sessionsInSection(pinned).filter((session) => groupLabel(session.lastActivity, currentTime()) === label);
 
   const currentChat = () => chatRouteSession(location.pathname, location.search);
-  const readingId = () => currentChat().sessionId ? undefined : currentChat().agentId;
+  const readingId = () => mainChatReadingAgentId(location.pathname, location.search);
   const selectSession = (session: SessionSummary) => {
     navigate(`/chat/${encodeURIComponent(session.agentId)}?session=${encodeURIComponent(session.sessionId)}`);
     props.onSelect?.();

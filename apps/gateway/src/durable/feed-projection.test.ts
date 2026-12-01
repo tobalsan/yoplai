@@ -3,8 +3,8 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai-durabl
 import type { FeedItem } from "@yoplai/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
-import { feedDetail, feedItems, projectRecords } from "./feed-projection.js";
-import { InputEntry, type ReviewDecision } from "./state.js";
+import { feedBoundary, feedDetail, feedItems, feedSearch, projectRecords } from "./feed-projection.js";
+import { ChildDigestEntry, InputEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 const conversationId = 1 as ConversationId;
 const task = 8 as TaskId;
@@ -39,14 +39,40 @@ it("groups public rounds behind their first entry and ignores unknown entries an
     { id: "m_10", role: "user", sender: "Casey", surface: "web", text: "Check the orchard", timestamp: 100 },
     { id: "m_11", role: "assistant", text: "", toolCallCount: 1, timestamp: 110 },
   ]);
-  const settled = project([input, firstRound, ignored, result, finalRound]);
-  expect(feedItems(settled).at(-1)).toEqual({
+  const note = entry(15, ThreadNoteEntry.kind, { data: { timestamp: 113, threadId: "orchard", title: "Orchard", note: "Check the gate.", surface: "slack" } });
+  expect(feedBoundary(note)).toBe(false);
+  const settled = project([input, firstRound, ignored, note, result, finalRound]);
+  expect(feedItems(settled)[1]).toEqual({
     id: "m_11", role: "assistant", text: "Three pears are ripe.", toolCallCount: 1, timestamp: 110,
   });
+  expect(feedItems(settled).slice(2)).toMatchObject([
+    { role: "event", kind: "thread-closed", threadId: "orchard", title: "Orchard", text: "Check the gate.", surface: "slack" },
+  ]);
   expect(feedDetail(settled, "m_11")).toMatchObject({
     toolCalls: [{ id: "pear-call", status: "done", result: { text: "Three pears.", diff: "+three" } }],
   });
   expect(JSON.stringify(settled)).not.toMatch(/unknown-fixture|private-fixture-id/);
+});
+
+it("projects stored event data and old model text without indexing the outcomes", () => {
+  const legacyNote = (id: number, prefix: string) => entry(id, ThreadNoteEntry.kind, {
+    model: [{ role: "user", timestamp: 100, content: `[${prefix} ${JSON.stringify('Gate "B"')} closed] Gate locked.` }],
+  });
+  const digest = { timestamp: 200, text: "Pear count completed: Three pears.", name: "Pear\ncount", key: "job:pear:1", surface: "job", status: "done" };
+  const legacy = entry(3, ChildDigestEntry.kind, { data: digest });
+  const typed = entry(4, ChildDigestEntry.kind, { data: {
+    ...digest, surface: "webhook", key: "webhook:pear:2", status: "aborted", excerpt: "No count.",
+  } });
+  const records = projectRecords([legacyNote(1, "thread"), legacyNote(2, "group DM thread"), legacy, typed], {}, new Set(), "en");
+  expect(feedItems(records)).toEqual([
+    { id: "m_1", role: "event", kind: "thread-closed", timestamp: 100, title: 'Gate "B"', text: "Gate locked." },
+    { id: "m_2", role: "event", kind: "thread-closed", timestamp: 100, title: 'Gate "B"', text: "Gate locked.", group: true },
+    { id: "m_3", role: "event", kind: "background", timestamp: 200, name: "Pear\ncount", run: "job:pear:1", surface: "job", status: "done", text: "Three pears." },
+    { id: "m_4", role: "event", kind: "background", timestamp: 200, name: "Pear\ncount", run: "webhook:pear:2", surface: "webhook", status: "aborted", text: "No count." },
+  ]);
+  expect(feedBoundary(legacy)).toBe(true);
+  expect(feedSearch(records, "gate", 10)).toEqual([]);
+  expect(feedSearch(records, "pears", 10)).toEqual([]);
 });
 
 it("expresses a sliding window as a prefix drop and upserts, with gaps requiring a snapshot", () => {

@@ -1,8 +1,9 @@
 import { messageText, messageToolCalls } from "../history/condense.js";
 import type { ToolStep, TranscriptEntry } from "../history/transcript.js";
-import type { PublicRecord } from "./feed-projection.js";
+import { withDigests, type PublicRecord } from "./feed-projection.js";
 
-export function handoffTranscript(records: PublicRecord[]): TranscriptEntry[] {
+export function handoffTranscript(projected: PublicRecord[]): TranscriptEntry[] {
+  const records = withDigests(projected);
   const results = new Map<string, NonNullable<ToolStep["result"]>>();
   let answerId: string | undefined;
   for (const record of records) {

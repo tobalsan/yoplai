@@ -25,6 +25,7 @@ import { FeedTranscript, createFeedDetails, feedAppViewCalls } from "./chat/Feed
 import { isExtensionFrameView } from "./chat/chat-history";
 import { captureFeedScroll, centerFeedMessage, clearFeedCentering } from "./chat/feed-scroll";
 import { LegacyChatViewer } from "./chat/LegacyChatViewer";
+import { RunViewer } from "./chat/RunViewer";
 import { ChatTranscript } from "./chat/ChatTranscript";
 import { DeviceApprovalCards } from "./chat/DeviceApprovalCards";
 import { DeviceSettingsControl } from "./chat/DeviceSettingsControl";
@@ -186,33 +187,48 @@ export function ChatView() {
   const linked = () => params.agentId.includes("@") && !capabilities.agents.includes(params.agentId);
   const ready = () => olderId() === undefined || linked() ||
     (!agent.error && (!agent.loading || agent.latest?.id === params.agentId));
+  // Composers belong to the chat route, so a run visit keeps drafts and attachments.
+  const composers = new Map<string, Composer>();
+  onCleanup(() => composers.forEach(({ files }) => files.clearFiles()));
+  const run = createMemo(() => typeof searchParams.run === "string" ? { agentId: params.agentId, key: searchParams.run } : undefined);
   return (
-    <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
-      <Show when={legacy()} keyed fallback={
-        <Show when={unavailable()} fallback={
-          <Show when={!linkedMain() || agent()?.id === params.agentId}>
-            <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} />
+    <Show when={run()} keyed fallback={
+      <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
+        <Show when={legacy()} keyed fallback={
+          <Show when={unavailable()} fallback={
+            <Show when={!linkedMain() || agent()?.id === params.agentId}>
+              <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} composers={composers} />
+            </Show>
+          }>
+            {(target) => <section class="page-loading">
+              <h1>{target().name} · Main</h1>
+              <p role="status">Connect to the gateway to load chat history.</p>
+              <Button onClick={() => void refetchAgent()}>Retry connection</Button>
+            </section>}
           </Show>
         }>
-          {(target) => <section class="page-loading">
-            <h1>{target().name} · Main</h1>
-            <p role="status">Connect to the gateway to load chat history.</p>
-            <Button onClick={() => void refetchAgent()}>Retry connection</Button>
-          </section>}
+          {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} />}
         </Show>
-      }>
-        {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} />}
       </Show>
+    }>
+      {(current) => <RunViewer agentId={current.agentId} run={current.key} />}
     </Show>
   );
 }
 
-function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
+function newComposer() {
+  const [text, setText] = createSignal("");
+  return { text, setText, files: createChatAttachmentRuntime() };
+}
+type Composer = ReturnType<typeof newComposer>;
+
+function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, composers }: {
   params: { agentId: string; view?: string };
   agent: Resource<Agent>;
   setAgent: (agent: Agent) => void;
   explicitSessionId: Accessor<string | undefined>;
   linked: Accessor<boolean>;
+  composers: Map<string, Composer>;
 }) {
   const codeCopyTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   onCleanup(() => codeCopyTimers.forEach((timer) => clearTimeout(timer)));
@@ -411,14 +427,16 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   const sessionPrefix = () => `${params.agentId}:${sessionKey()}:`;
   const draftScope = () => sessionPrefix() + "draft";
   const currentSession = () => threads.draftActive() ? draftScope() : sessionPrefix() + (selectedSessionId() ?? "");
-  const newComposer = () => {
-    const [text, setText] = createSignal("");
-    return { text, setText, files: createChatAttachmentRuntime() };
-  };
-  const [sendingDraft, setSendingDraft] = createSignal<ReturnType<typeof newComposer>>();
-  const composers = new Map<string, ReturnType<typeof newComposer>>();
+  const [sendingDraft, setSendingDraft] = createSignal<Composer>();
+  // Only Durable composers outlive a run visit; a plain chat keeps one composer for this view.
+  const localComposer = newComposer();
+  onCleanup(() => localComposer.files.clearFiles());
   const composer = createMemo(() => {
-    const scope = shell() ? currentSession() : "";
+    if (!shell()) return localComposer;
+    // The explicit Main selector and the bare route are the same Main composer.
+    const sessionId = selectedSessionId();
+    const scope = threads.draftActive() ? draftScope()
+      : sessionPrefix() + (sessionId === DURABLE_MAIN_SESSION_ID ? "" : sessionId ?? "");
     const current = composers.get(scope) ?? newComposer();
     composers.set(scope, current);
     return current;
@@ -430,11 +448,14 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   const uploadingFiles = () => composer().files.uploadingFiles();
   const uploadError = () => composer().files.uploadError();
   const setUploadError = (message: string) => composer().files.setUploadError(message);
-  createEffect(on(() => threads.hasDraft() ? draftScope() : undefined, (_, previous) => {
-    if (!previous) return;
-    composers.get(previous)?.files.clearFiles();
-    composers.delete(previous);
-  }, { defer: true }));
+  // The Draft tab belongs to this view, so a run visit disposes it just like closing the tab.
+  createEffect(on(() => threads.hasDraft() ? draftScope() : undefined, (scope) => {
+    if (!scope) return;
+    onCleanup(() => {
+      composers.get(scope)?.files.clearFiles();
+      composers.delete(scope);
+    });
+  }));
   const durableSendError = () => {
     const notice = durableSendNotice();
     return notice?.scope === currentSession() ? notice.message : undefined;
@@ -965,8 +986,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
   const addPendingFiles = (files: FileList | File[]) => composer().files.attachFiles(files);
   const removePendingFile = (id: string) => composer().files.removeFile(id);
 
-  onCleanup(() => composers.forEach(({ files }) => files.clearFiles()));
-
   createEffect(() => {
     const window = feed();
     if (window) {
@@ -1195,7 +1214,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
           });
           if (!created) return;
           target = { agentId, thread: created.id, scope: prefix + "thread:" + created.id };
-          composers.delete(scope);
+          if (composers.get(scope) === sendingComposer) composers.delete(scope);
           composers.set(target.scope, sendingComposer);
           currentPendingFiles.forEach(({ id }) => sendingComposer.files.removeFile(id));
           if (params.agentId === agentId) {
@@ -1641,6 +1660,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked }: {
               feed={chat.feed} details={chat.details} appViews={appViews} flashing={flashing()} onUserMessage={handleViewMessage}
               sending={isStreaming()}
               showUserActions={shell()} onStartThread={shell() && !threadId() && !impersonationStatus()?.active ? threads.start : undefined}
+              onReopenThread={shell() && !threadId() && !impersonationStatus()?.active ? (id) => void threads.open(id) : undefined}
               threadActionBusy={threads.busy()} />}
           </Show>
           <Show when={agent()?.gateway}>

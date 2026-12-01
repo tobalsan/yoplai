@@ -20,8 +20,10 @@ Breaking changes are marked **⚠ BREAKING**.
 - Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway (ALG-859).
 
 - Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
+- A read-only view of scheduled jobs and webhook runs for their owners.
 - The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
 - Thread and Main tab dots now light up when the reply finishes, not when the run starts.
+- The Durable Main feed shows day labels, a "Memory refreshed" divider that explains what was carried over, quiet rows for closed threads (with Reopen) and for job and webhook runs (with Open run), and a restyled task plan card. Message times show the time only; hover for the full date (ALG-672).
 - The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay that slides away when the pointer leaves. If the sidebar is docked, the click first switches it to this auto-collapse mode, without a reload or losing a draft. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
 
 - Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
@@ -130,6 +132,13 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable compaction keeps background outcomes as context without advertising unusable session-history links, including when it carries outcomes forward from older checkpoints.
+- Durable sidebar excerpts and unread indicators survive long stretches of background activity.
+- A Durable checklist stays visible when its live feed ends before the answer is stored.
+- A failed history-page request no longer leaves a finished Durable checklist stuck in progress.
+- Opening a run keeps the Durable Main draft and attachments in the right chat.
+- Opening a run no longer marks unseen chat replies read.
+- Older linked gateways that cannot open runs show an error instead of Main history.
 - Home waits for recent focus saves so it restores the latest chat across linked and local gateways.
 - The first reply in a background Durable tab lights its unread dot.
 - Selecting the current agent closes the Chats overlay without changing the saved dock preference.
@@ -138,6 +147,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox (ALG-838).
 - The desktop app no longer stays on "Loading…" after startup when Durable mode opens the last focused chat.
+
+- The task plan card stops spinning when the turn ends. A step the agent left in progress shows as "Not finished"; it keeps spinning if the feed connection drops mid-run.
 
 - Opening or switching to a chat lands on the latest message even when file previews, images or MCP app views finish sizing after the first scroll. Switching chats no longer sometimes lands at the top or mid-history.
 

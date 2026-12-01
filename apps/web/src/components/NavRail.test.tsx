@@ -97,6 +97,53 @@ it.each([false, true])("toggles the sidebar and presents unread news on the desk
   }
 });
 
+const toggleSidebarForTest = () => getByRole(document.body, "button", { name: "Toggle sidebar" }).click();
+
+it.each([
+  ["bare Main", "", ""],
+  ["explicit Main", "?session=durable-main", "&session=durable-main"],
+])("keeps a run unread, then sends one read mark on return to %s", async (name, mainQuery, runSession) => {
+  setCapabilitiesForTests({ multiUser: true, user: { id: `rail-run-reader-${name}` } });
+  const history = createMemoryHistory();
+  history.set({ value: `/chat/sage?run=job%3Anightly%3A1${runSession}` });
+  const calls: string[] = [];
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const path = String(input);
+    if (init?.method === "PUT" && path.endsWith("/me/agent-read")) { calls.push(String(init.body)); return Response.json({}); }
+    if (path.endsWith("/top-extensions")) return Response.json({ extensions: [], mcp: [] });
+    if (path.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
+    if (path.endsWith("/me/sidebar-order")) return Response.json({ agentIds: ["sage"] });
+    if (path.endsWith("/agents")) return Response.json([{ id: "sage", name: "Sage" }]);
+    if (path.endsWith("/me/agent-activity")) return Response.json({
+      agents: { sage: { running: false, unread: true, lastResponseAt: 5, excerpt: "Ready." } },
+    });
+    return Response.json({ items: [] });
+  });
+  const dispose = render(() => (
+    <MemoryRouter history={history}>
+      <Route path="*" component={() => <LeftNavShell />} />
+    </MemoryRouter>
+  ), document.body);
+  const activity = startAgentActivity(() => {});
+  try {
+    const primary = () => within(getByRole(document.body, "navigation", { name: "Primary" }));
+    await vi.waitFor(() => expect(getByRole(document.body, "region", { name: "Your agents" })).toBeTruthy());
+    toggleSidebarForTest();
+    await vi.waitFor(() => expect(primary().getByRole("img", { name: "New messages" })).toBeTruthy());
+    expect(calls).toEqual([]);
+    toggleSidebarForTest();
+    history.set({ value: `/chat/sage${mainQuery}` });
+    const mark = JSON.stringify({ agentId: "sage", seenAt: 5 });
+    await vi.waitFor(() => expect(calls).toEqual([mark]));
+    await activity.refresh();
+    expect(calls).toEqual([mark]);
+  } finally {
+    activity.stop();
+    dispose();
+  }
+});
+
 it("shows enabled destinations in the rail and keeps Admin out of navigation", () => {
   setCapabilitiesForTests({
     extensions: { projects: true, orchestrator: true },

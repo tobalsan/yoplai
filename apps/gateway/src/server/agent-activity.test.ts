@@ -321,36 +321,42 @@ it.each(["", "Attached file(s)."])("shows a file-only Main input (%j) as a sent 
   }
 }, 15_000);
 
-it("keeps a background job out of the running state and reply timestamp", async () => {
+it("keeps background jobs out of sidebar activity even past the message budget", async () => {
   let channels!: ExtensionContext;
   const gateway = await startDurableTestGateway({ startChannels(ctx) { channels = ctx; } });
   let release!: (answer: string) => void;
   const answer = new Promise<string>((resolve) => { release = resolve; });
   try {
+    const activity = async () => (await (await gateway.request("local", route)).json()).agents.pilot;
+    expect(await activity()).toEqual({ running: false, excerpt: "", lastResponseAt: 0, replies: { main: 0, threads: {} }, unread: false });
+    gateway.script("The green crates are empty.", () => answer, ...Array<string>(200).fill("Three pear crates."));
+    expect((await gateway.send("local", "Check the green crates.", { clientSendId: "green-crates" })).status).toBe(202);
+    const before = await activity();
+    expect(before).toMatchObject({ running: false, excerpt: "The green crates are empty.", lastResponseAt: expect.any(Number) });
     const status = await gateway.socket();
     status.send({ type: "subscribeStatus" });
     await status.flush();
-    const activity = async () => (await (await gateway.request("local", route)).json()).agents.pilot;
-    expect(await activity()).toEqual({ running: false, excerpt: "", lastResponseAt: 0, replies: { main: 0, threads: {} }, unread: false });
-    gateway.script(() => answer);
-    const tick = channels.runJobTick!({
+    const runTick = (offset: number) => channels.runJobTick!({
       agentId: "pilot", owner: "local", jobId: "orchard", jobName: "Orchard inventory",
-      tickTime: 1_790_000_000_000, prompt: "Count the pear crates.", signal: new AbortController().signal,
+      tickTime: 1_790_000_000_000 + offset, prompt: "Count the pear crates.", signal: new AbortController().signal,
     });
-    await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
-    expect(await activity()).toEqual({ running: false, excerpt: "", lastResponseAt: 0, replies: { main: 0, threads: {} }, unread: false });
+    const tick = runTick(0);
+    await vi.waitFor(() => expect(gateway.callCount()).toBe(2));
+    expect(await activity()).toEqual(before);
     await status.flush();
     expect(status.events).not.toContainEqual({ type: "agent_activity", agentId: "pilot" });
     release("Three pear crates.");
     expect(await tick).toMatchObject({ status: "done" });
-    await vi.waitFor(async () => expect(await activity()).toEqual({
-      running: false, excerpt: "Orchard inventory completed: Three pear crates.", ownExcerpt: true, lastResponseAt: 0, replies: { main: 0, threads: {} }, lastMessageAt: expect.any(Number), unread: false,
-    }));
+    expect(await activity()).toEqual(before);
+    for (let i = 1; i <= 200; i++) {
+      expect(await runTick(i)).toMatchObject({ status: "done" });
+    }
+    expect(await activity()).toEqual(before);
   } finally {
     release("Released.");
     await gateway.close();
   }
-}, 15_000);
+}, 45_000);
 
 it("persists read marks even for an agent ID that is also a JavaScript property name", async () => {
   const gateway = await startDurableTestGateway({

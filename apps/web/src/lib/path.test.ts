@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatRouteSession } from "./path";
+import { chatRouteSession, mainChatReadingAgentId } from "./path";
 
 describe("chatRouteSession", () => {
   it("reads agent and session from a chat url", () => {
@@ -10,4 +10,8 @@ describe("chatRouteSession", () => {
     expect(chatRouteSession("/agents/x", "")).toEqual({ agentId: undefined, sessionId: undefined });
     expect(chatRouteSession("/chat/a", "")).toEqual({ agentId: "a", sessionId: undefined });
   });
+});
+
+it("does not count an older chat session as reading Main", () => {
+  expect(mainChatReadingAgentId("/chat/a", "?session=older-chat")).toBeUndefined();
 });

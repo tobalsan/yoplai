@@ -4,7 +4,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import { expect, it, vi } from "vitest";
 import { summarizeCompaction } from "./compaction.js";
 import { emptyMemory, renderMemory } from "./memory.js";
-import { InputEntry, ReviewDoc } from "./state.js";
+import { ChildDigestEntry, InputEntry, ReviewDoc } from "./state.js";
 
 const conversationId = 1 as ConversationId;
 const taskId = 8 as TaskId;
@@ -39,6 +39,10 @@ function history(entries: EntryRecord[], first: number) {
     snapshot: vi.fn().mockImplementation((doc) => {
       if (doc === LiveDoc) return { run: { first, taskId } };
       if (doc === ReviewDoc) return { byTask: { [taskId]: { state: "held", hiddenTools: ["internal_probe"] } } };
+    }),
+    entry: vi.fn().mockImplementation(async (token, id) => {
+      const found = entries.find((candidate) => candidate.id === id);
+      return found && found.kind === token.kind ? found : undefined;
     }),
     entries: vi.fn<HookApi["entries"]>().mockImplementation(async (query, limit, cursor) => {
       const matching = entries.filter(({ id }) => id >= (query.minEntryId ?? 0) && id <= (query.maxEntryId ?? Infinity));
@@ -98,7 +102,7 @@ it("returns only the frame when reading a summary input fails", async () => {
   api.entries.mockRejectedValue(new Error("fixture storage read failed"));
   expect(await summarizeCompaction({ entries: [], firstKept: 30 as EntryId }, api,
     BACKGROUND_CONTEXT, async () => new Set())).toEqual({
-    summary: "Older messages are stored outside this context. Answer the latest request. Return to an older topic only if the user does. Bracketed ids identify older requests. Open any bracketed request with session_history read, around: <id>.",
+    summary: "Older messages are stored outside this context. Answer the latest request. Return to an older topic only if the user does. Bracketed ids identify older requests. Open any bracketed request with session_history read, around: <id>. Lines marked (context) have no id.",
   });
 });
 
@@ -117,6 +121,28 @@ it("carries older request ids from the previous native checkpoint", async () => 
     "[m_25] 2026-08-12 · Casey · web · Read the orchard plan.",
     "[m_10] 2026-08-12 · Casey · web · Check the greenhouse.",
   ]);
+});
+
+it("carries older background digests forward as context without an id", async () => {
+  const previous = {
+    ...entry(32, CompactionEntry.kind, { model: [{
+      role: "user", timestamp: date, content: [{ type: "text", text:
+        "Prior summary\n\nOlder requests\n[m_12] 2026-08-12 · Inventory · · job · Counted crates.\n" +
+        "(context) 2026-08-12 · dispatch · webhook · Delivered.\n[m_10] 2026-08-12 · Casey · web · Check the greenhouse.\n</summary>" }],
+    }] }),
+    head: 20 as EntryId,
+  };
+  const { summary } = await summarizeCompaction({ entries: [previous], firstKept: 30 as EntryId },
+    history([
+      entry(12, ChildDigestEntry.kind, { data: { timestamp: date, name: "Inventory ·", surface: "job", text: "Counted crates." } }),
+      input(10, "Check the greenhouse."),
+    ], 34), BACKGROUND_CONTEXT, async () => new Set());
+  expect(summary.split("\n").slice(-3)).toEqual([
+    "(context) 2026-08-12 · Inventory · · job · Counted crates.",
+    "(context) 2026-08-12 · dispatch · webhook · Delivered.",
+    "[m_10] 2026-08-12 · Casey · web · Check the greenhouse.",
+  ]);
+  expect(summary).not.toContain("[m_12]");
 });
 
 it("places bounded memory after the running turn and before the request index", async () => {
@@ -171,7 +197,7 @@ it("clips background digests and keeps carried user requests ahead of newer dige
   const previous = {
     ...entry(30, CompactionEntry.kind, { model: [{
       role: "user", timestamp: date, content:
-        "Older requests\n[m_10] 2026-08-12 · Casey · web · Read the orchard plan.\n[m_9] 2026-08-12 · Archive · job · Completed.",
+        "Older requests\n[m_10] 2026-08-12 · Casey · web · Read the orchard plan.\n(context) 2026-08-12 · Archive · job · Completed.",
     }] }),
     head: 20 as EntryId,
   };
@@ -186,10 +212,10 @@ it("clips background digests and keeps carried user requests ahead of newer dige
     history(records, 301), BACKGROUND_CONTEXT, async () => new Set());
   const lines = (await summarize(small)).summary.split("\n").slice(-4);
   expect(lines).toEqual([
-    "[m_26] 2026-08-12 · Dispatch · webhook · " + "w".repeat(100),
-    "[m_25] 2026-08-12 · Inventory · job · " + "j".repeat(100),
+    "(context) 2026-08-12 · Dispatch · webhook · " + "w".repeat(100),
+    "(context) 2026-08-12 · Inventory · job · " + "j".repeat(100),
     "[m_10] 2026-08-12 · Casey · web · Read the orchard plan.",
-    "[m_9] 2026-08-12 · Archive · job · Completed.",
+    "(context) 2026-08-12 · Archive · job · Completed.",
   ]);
 
   const crowded = [...small, ...Array.from({ length: 200 }, (_, index) => entry(index + 40, "yoplai.child-digest", {
@@ -197,7 +223,7 @@ it("clips background digests and keeps carried user requests ahead of newer dige
   }))];
   const { summary } = await summarize(crowded);
   expect(summary).toContain(lines[2]);
-  expect(summary).toContain("[m_239] 2026-08-12 · Dispatch · webhook");
+  expect(summary).toContain("(context) 2026-08-12 · Dispatch · webhook");
   expect(summary).not.toContain(lines[3]);
   expect(summary.length).toBeLessThanOrEqual(16_000);
 });

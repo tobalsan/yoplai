@@ -47,9 +47,9 @@ describe("Main job-tick continuity", () => {
     await gateway.restart();
     expect(await ctx.runJobTick?.(tick)).toEqual(result);
     const window: FeedWindow = await (await gateway.request("local", feed)).json();
-    expect(window.items.filter(({ role }) => role === "user")).toMatchObject([
+    expect(window.items.filter(({ role }) => role === "user" || role === "event")).toMatchObject([
       { surface: "web", text: "The green crates belong to the north orchard." },
-      { surface: "job", sender: "Orchard inventory", text: expect.stringContaining("Three pear crates.") },
+      { role: "event", kind: "background", surface: "job", name: "Orchard inventory", status: "done", run: "job:orchard:1790000000000", text: "Three pear crates." },
     ]);
     expect(JSON.stringify(window)).not.toContain(tick.prompt);
     expect(gateway.callCount()).toBe(2);
@@ -168,7 +168,8 @@ it.each([false, true])("recovers a settled tick digest without re-dispatch after
     }
     await gateway.restart();
     await vi.waitFor(async () => expect(await read()).toMatchObject([
-      { role: "user", surface: "job", text: "Orchard inventory completed: Pears ready." },
+      team ? { role: "user", surface: "job", text: "Orchard inventory completed: Pears ready." }
+        : { role: "event", kind: "background", surface: "job", text: "Pears ready." },
     ]));
     expect(gateway.callCount()).toBe(1);
   } finally {
@@ -256,7 +257,7 @@ webhooks:
     gateway.script("Main reply.", "First event handled.", "Second event handled.", "Third event handled.", "Fourth event handled.");
     expect((await gateway.send("local", "The dispatch belongs to the orchard.", { clientSendId: "dispatch-main" })).status).toBe(202);
     const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items
-      .filter((item) => item.role === "user" && item.surface === "webhook");
+      .filter((item) => item.role === "event" && item.kind === "background" && item.surface === "webhook");
     const headers = { "x-github-delivery": "delivery:one", authorization: "Bearer fixture-canary", "x-hub-signature-256": "fixture-signature" };
     const payload = "a".repeat(4_020) + "private tail";
     const response = await gateway.hook("dispatch", headers, payload);
@@ -264,7 +265,7 @@ webhooks:
     const first = await response.json();
     expect(first).toEqual({ ok: true, requestId: expect.stringMatching(WEBHOOK_ACK_UUID) });
     await vi.waitFor(async () => expect(await read()).toMatchObject([
-      { sender: "dispatch", text: "dispatch completed: First event handled." },
+      { name: "dispatch", text: "First event handled." },
     ]));
     const replay = await (await gateway.hook("dispatch", headers, payload)).json();
     expect(replay).toEqual({ ok: true, requestId: expect.stringMatching(WEBHOOK_ACK_UUID) });
@@ -333,7 +334,7 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
       expect(artifact).not.toContain("Private pear inventory.");
     });
     expect((await (await gateway.request("local", feed)).json() as FeedWindow).items).toContainEqual(
-      expect.objectContaining({ surface: "job", text: "Orchard sweep completed: Private pear inventory." }),
+      expect.objectContaining({ surface: "job", text: "Private pear inventory." }),
     );
     expect((await gateway.request("local", teamRuns)).status).toBe(404);
     const timed = await gateway.request("local", schedule, {
@@ -361,7 +362,7 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
     await providerAborted.promise;
     await vi.waitFor(async () => {
       const window: FeedWindow = await (await gateway.request("local", feed)).json();
-      expect(window.items.filter(({ text }) => text === "Orchard sweep stopped.")).toHaveLength(1);
+      expect(window.items.filter((item) => item.role === "event" && item.kind === "background" && item.status === "aborted")).toHaveLength(1);
     });
 
   } finally {
@@ -403,13 +404,13 @@ it("keeps a webhook digest out of a human turn that is still running", async () 
     await vi.waitFor(() => expect(gateway.requests).toHaveLength(3));
     expect(JSON.stringify(gateway.requests[2]?.messages)).not.toContain("Webhook reaction.");
     const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items;
-    expect((await read()).some((item) => item.role === "user" && item.surface === "webhook")).toBe(false);
+    expect((await read()).some((item) => item.role === "event" && item.kind === "background" && item.surface === "webhook")).toBe(false);
     finishMain.release();
     expect((await running).status).toBe(202);
     await vi.waitFor(async () => expect(await read()).toMatchObject([
       { text: "Check whether the shed is locked." },
       { text: "The human request is done." },
-      { surface: "webhook", text: "dispatch completed: Webhook reaction." },
+      { surface: "webhook", text: "Webhook reaction." },
     ]));
     expect(gateway.callCount()).toBe(3);
   } finally {
@@ -435,7 +436,7 @@ it.each([false, true])("resumes an in-flight tick after restart (team: %s)", asy
     await vi.waitFor(async () => {
       const window: FeedWindow = await (await gateway.request(team ? "alice" : "local",
         team ? teamRuns + "/feed?run=teamjob:orchard" : feed)).json();
-      expect(window.items).toMatchObject([{ surface: "job", text: "Orchard inventory completed: Recovered pear count." }]);
+      expect(window.items).toMatchObject([{ surface: "job", text: team ? "Orchard inventory completed: Recovered pear count." : "Recovered pear count." }]);
     });
     if (team) {
       const response = await gateway.request("alice", teamRuns + "/feed?run=job:orchard:1790000000000");
@@ -470,13 +471,13 @@ webhooks:
     gateway.script("Alice's dispatch checked.", "Bob's dispatch checked.");
     const headers = { "x-github-delivery": "first" };
     expect((await gateway.hook("dispatch", headers)).status).toBe(200);
-    await vi.waitFor(async () => expect(await read("alice")).toMatchObject([{ text: "dispatch completed: Alice's dispatch checked." }]));
+    await vi.waitFor(async () => expect(await read("alice")).toMatchObject([{ text: "Alice's dispatch checked." }]));
     expect(await read("bob")).toEqual([]);
 
     await gateway.configure("fixture", routes(gateway.accountId("bob")));
     expect((await gateway.hook("dispatch", headers)).status).toBe(200);
     expect((await gateway.hook("dispatch", { "x-github-delivery": "second" })).status).toBe(200);
-    await vi.waitFor(async () => expect(await read("bob")).toMatchObject([{ text: "dispatch completed: Bob's dispatch checked." }]));
+    await vi.waitFor(async () => expect(await read("bob")).toMatchObject([{ text: "Bob's dispatch checked." }]));
     expect(await read("alice")).toHaveLength(1);
     expect(gateway.callCount()).toBe(2);
 
@@ -492,8 +493,8 @@ webhooks:
     expect((await gateway.hook("dispatch", teamHeaders)).status).toBe(200);
     expect((await gateway.hook("dispatch", { "x-github-delivery": "alice-second" })).status).toBe(200);
     await vi.waitFor(async () => expect(await read("alice")).toMatchObject([
-      { text: "dispatch completed: Alice's dispatch checked." },
-      { text: "dispatch completed: Alice's second dispatch checked." },
+      { text: "Alice's dispatch checked." },
+      { text: "Alice's second dispatch checked." },
     ]));
     expect(await readTeam()).toHaveLength(1);
     expect(await read("bob")).toHaveLength(1);
@@ -745,7 +746,7 @@ it("keeps webhook identities distinct when a route name or delivery id contains 
     expect((await gateway.hook("a", { "webhook-id": "b:c" })).status).toBe(200);
     await vi.waitFor(async () => {
       const { items }: FeedWindow = await (await gateway.request("local", feed)).json();
-      expect(items.map((item) => item.role === "user" && item.sender).sort()).toEqual(["a", "a:b"]);
+      expect(items.map((item) => item.role === "event" && item.kind === "background" && item.name).sort()).toEqual(["a", "a:b"]);
     });
     expect(gateway.callCount()).toBe(2);
   } finally {
@@ -781,6 +782,7 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
   const finish = latch();
   const gateway = await startDurableTestGateway({
     multiUser: true, extraYaml: "toolDeferral: { enabled: false }",
+    additionalAgents: [{ id: "grove", model: { provider: "faux", model: "fixture" } }],
     startChannels(context) { ctx = context; },
     async fixtureExtensions() {
       const { deviceToolsExtension } = await import("../relay/device-extension.js");
@@ -800,7 +802,11 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
         await finish.promise;
         return "Private tick digest answer.";
       },
-      { tool: "plan_get", id: "read-plan" },
+      [
+        { tool: "plan_get", id: "read-plan" },
+        { tool: "session_history", id: "read-main-events", args: { action: "read" } },
+        { tool: "session_history", id: "search-main-events", args: { action: "search", query: "Private tick digest answer." } },
+      ],
       "The plan is intact.",
       [
         { tool: "session_history", id: "read-child", args: { action: "read", session: "job:orchard:1790000000000" } },
@@ -822,6 +828,10 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
     observer.events.length = 0;
     const running = ctx.runJobTick!({ ...tick, owner: gateway.accountId("alice") });
     await entered.promise;
+    const runQuery = "?run=" + encodeURIComponent("job:orchard:1790000000000");
+    const activeRun = await gateway.request("alice", feed + runQuery);
+    expect(activeRun.status).toBe(200);
+    expect((await activeRun.json()).run.status).toBeUndefined();
     await observer.flush();
     expect(observer.events).toEqual([]);
     expect(gateway.offeredTools(0)).toContain("device_read");
@@ -831,13 +841,30 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
     await running;
     await vi.waitFor(() => {
       const updates = observer.events.filter((event) => event.type === "feed_delta");
-      expect(updates).toMatchObject([{ upsert: [{ surface: "job", text: "Orchard inventory completed: Private tick digest answer." }], live: null }]);
+      expect(updates).toMatchObject([{ upsert: [{ surface: "job", text: "Private tick digest answer." }], live: null }]);
     });
     expect(observer.events.filter(({ type }) => type !== "feed_delta")).toEqual([]);
     await expect(ctx.runJobTick!({ ...tick, owner: gateway.accountId("bob") })).rejects.toThrow("belongs to another owner");
 
     const get = async (user: "alice" | "bob", route: string) => (await gateway.request(user, route)).json();
     const aliceFeed: FeedWindow = await get("alice", feed);
+    const runWindow = await get("alice", feed + runQuery);
+    expect(runWindow).toMatchObject({
+      run: { name: "Orchard inventory", surface: "job", startedAt: expect.any(Number), status: "done" },
+      items: [{ role: "user", text: tick.prompt }, { role: "assistant", text: "Private tick digest answer." }],
+      hasBefore: false, hasAfter: false, live: null,
+    });
+    const message = feed + "/messages/" + runWindow.items[1].id;
+    expect(await get("alice", message + runQuery)).toMatchObject({
+      text: "Private tick digest answer.", toolCalls: [{ id: "count-crates", result: { text: expect.stringContaining("orchard-child-output") } }],
+    });
+    expect(await get("alice", feed.replace("/pilot/", "/grove/"))).toMatchObject({ items: [] });
+    for (const path of [feed, message]) {
+      expect((await gateway.request("alice", path.replace("/pilot/", "/grove/") + runQuery)).status).toBe(404);
+      expect((await gateway.request("bob", path + runQuery)).status).toBe(404);
+      expect((await gateway.request("alice", path + "?run=unknown")).status).toBe(404);
+    }
+    expect(await get("alice", feed + "/search?q=Private%20tick%20digest")).toEqual({ hits: [] });
     expect(JSON.stringify(aliceFeed)).not.toMatch(/Count the pear crates|orchard-child-output/);
     expect(await get("bob", feed)).toMatchObject({ items: [] });
     expect(await get("alice", feed + "/search?q=orchard-child-output")).toEqual({ hits: [] });
@@ -850,6 +877,11 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
     expect((await gateway.send("alice", "Is the plan still in place?", { clientSendId: "read-plan" })).status).toBe(202);
     const plan = gateway.requests.at(-1)?.messages.find((message) => message.role === "toolResult" && message.toolCallId === "read-plan");
     expect(JSON.stringify(plan)).toContain("Find boxes");
+    const history = gateway.requests.at(-1)?.messages.filter((message) => message.role === "toolResult" &&
+      ["read-main-events", "search-main-events"].includes(message.toolCallId));
+    expect(history).toHaveLength(2);
+    expect(JSON.stringify(history)).toContain("no matches");
+    expect(JSON.stringify(history)).not.toContain("Private tick digest answer.");
     expect((await gateway.send("bob", "Read my session history.", { clientSendId: "read-background" })).status).toBe(202);
     const results = gateway.requests.at(-1)?.messages.filter((message) => message.role === "toolResult");
     expect(JSON.stringify(results)).toContain("no such session: job:orchard:1790000000000");
@@ -863,7 +895,16 @@ it("keeps a tick's transcript and tools private while the owner sees one live di
 
 it("builds a Faux compaction request that indexes and clips both kinds of digest", async () => {
   let ctx!: ExtensionContext;
-  const gateway = await webhookGateway({ startChannels(context) { ctx = context; } });
+  const gateway = await webhookGateway({
+    startChannels(context) { ctx = context; },
+    extraYaml: `toolDeferral: { enabled: false }
+webhooks:
+  dispatch:
+    prompt: "Hook URL=$WEBHOOK_ORIGIN_URL Headers=$WEBHOOK_HEADERS Body=$WEBHOOK_PAYLOAD"`,
+    async fixtureExtensions() {
+      return [(await import("../session-history/index.js")).sessionHistoryExtension];
+    },
+  });
   const read = async () => (await (await gateway.request("local", feed)).json() as FeedWindow).items;
   try {
     const question = "Q".repeat(260);
@@ -888,12 +929,29 @@ it("builds a Faux compaction request that indexes and clips both kinds of digest
     expect(text).toMatch(/Older requests\n/);
     const index = text.split("Older requests\n")[1]?.split("\n");
     expect(index).toContainEqual(expect.stringMatching(new RegExp(
-      "\\[" + webhook?.id + "\\].* · dispatch · webhook · dispatch completed: W{80}$",
+      "^[^\\[]*· dispatch · webhook · dispatch completed: W{80}$",
     )));
     expect(index).toContainEqual(expect.stringMatching(new RegExp(
-      "\\[" + job?.id + "\\].* · Orchard inventory · job · Orchard inventory completed: J{71}$",
+      "^[^\\[]*· Orchard inventory · job · Orchard inventory completed: J{71}$",
     )));
     expect(index).toContainEqual(expect.stringMatching(new RegExp("\\[" + user?.id + "\\].* · web · Q{200}$")));
+    expect(text).not.toContain(webhook!.id);
+    expect(text).not.toContain(job!.id);
+    const ids = [...text.matchAll(/\[([^\]]+)\]/g)].map(([, id]) => id!);
+    expect(ids).toContain(user!.id);
+    gateway.script(
+      ids.map((id) => ({ tool: "session_history", id: "lookup-" + id, args: { action: "read", around: id } })),
+      "Lookups done.",
+    );
+    expect((await gateway.send("local", "Open every listed request.", { clientSendId: "lookup-all" })).status).toBe(202);
+    const results = gateway.requests.at(-1)?.messages.filter((m) => m.role === "toolResult" && m.toolCallId.startsWith("lookup-"));
+    expect(results).toHaveLength(ids.length);
+    for (const id of ids) {
+      const result = results?.find((m) => m.role === "toolResult" && m.toolCallId === "lookup-" + id);
+      expect(result).toMatchObject({ isError: false });
+      expect(JSON.stringify(result)).toContain("[" + id + "]");
+      expect(JSON.stringify(result)).not.toContain("no message");
+    }
   } finally {
     await gateway.close();
   }
@@ -947,9 +1005,9 @@ it("writes a failure digest and only the public withheld notice for a rejected r
     gateway.script("First rejected draft.", "Second rejected draft.");
     await expect(ctx.runJobTick!({ ...tick, tickTime: tick.tickTime + 1 })).rejects.toThrow("The reply was withheld by review.");
     const { items }: FeedWindow = await (await gateway.request("local", feed)).json();
-    expect(items.map(({ text }) => text)).toEqual([
-      "Orchard inventory failed.",
-      "Orchard inventory completed: The reply was withheld by review.",
+    expect(items).toMatchObject([
+      { role: "event", kind: "background", status: "unanswered", text: "" },
+      { role: "event", kind: "background", status: "done", text: "The reply was withheld by review." },
     ]);
   } finally {
     await gateway.close();
@@ -1014,7 +1072,7 @@ it("repairs a webhook digest on delivery replay when the child already settled",
     expect(await read()).toEqual([]);
     expect((await gateway.hook("dispatch", headers)).status).toBe(200);
     await vi.waitFor(async () => expect(await read()).toMatchObject([
-      { role: "user", surface: "webhook", text: "dispatch completed: One webhook reaction." },
+      { role: "event", kind: "background", surface: "webhook", text: "One webhook reaction." },
     ]));
     expect(gateway.callCount()).toBe(1);
   } finally {
@@ -1051,7 +1109,7 @@ it.each([true, false])("resumes a first webhook keeper pass exactly once (digest
     expect(complete).not.toHaveBeenCalled();
     await gateway.restart();
     await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"]]));
-    await vi.waitFor(async () => expect(await read()).toMatchObject([{ text: "dispatch completed: One label needs checking." }]));
+    await vi.waitFor(async () => expect(await read()).toMatchObject([{ text: "One label needs checking." }]));
     expect((await gateway.hook("dispatch", headers, "Inventory report received.")).status).toBe(200);
     await gateway.restart();
     await new Promise((resolve) => setTimeout(resolve, idleMs + 80));
@@ -1173,7 +1231,7 @@ it("packs Main with two deliveries of the same webhook and keeps only readable r
 
     for (const [id, text, answer] of [["north", "North marked Done.", "North checked."], ["south", "South is pending.", "South checked."]] as const) {
       expect((await gateway.hook("dispatch", { "webhook-id": id }, text)).status).toBe(200);
-      await vi.waitFor(async () => expect(await read()).toContainEqual(expect.objectContaining({ text: "dispatch completed: " + answer })));
+      await vi.waitFor(async () => expect(await read()).toContainEqual(expect.objectContaining({ text: "" + answer })));
     }
     await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"]]));
     const batch = JSON.parse(complete.mock.calls[1]![0].prompt);
@@ -1227,7 +1285,7 @@ it("handles two groups of five small webhook settlements in two completions", as
     for (const [index, labels] of batches.entries()) {
       for (const label of labels) {
         expect((await gateway.hook("dispatch", { "webhook-id": label }, `${label} check`)).status).toBe(200);
-        await vi.waitFor(async () => expect(await read()).toContainEqual(expect.objectContaining({ text: `dispatch completed: ${label} checked.` })));
+        await vi.waitFor(async () => expect(await read()).toContainEqual(expect.objectContaining({ text: `${label} checked.` })));
       }
       await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(index + 1));
       const { messages }: { messages: { role: string; text: string; source: number }[] } = JSON.parse(complete.mock.calls[index]![0].prompt);

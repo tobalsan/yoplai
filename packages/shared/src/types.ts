@@ -2864,6 +2864,9 @@ export type FeedItem = FeedMessage & (
   | { role: "assistant"; toolCallCount: number; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan }
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }
+  // Quiet one-line rows in Main. `text` is the outcome line (thread note or run excerpt), without the name.
+  | { role: "event"; kind: "thread-closed"; title: string; threadId?: string; surface?: "web" | ChannelSurface; group?: boolean }
+  | { role: "event"; kind: "background"; name: string; surface: "job" | "webhook"; status: "done" | "unanswered" | "aborted"; run: string }
 );
 
 export type AgentMemory = {

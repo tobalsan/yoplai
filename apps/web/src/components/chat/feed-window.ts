@@ -37,6 +37,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
   const echoAlternatives = new WeakMap<PendingSend, PendingSend[]>();
   let tail: FeedWindow | undefined;
   let receivedSnapshot = false;
+  const [lost, setLost] = createSignal(false);
   let ended = false;
   let tailCurrent = false;
   let generation = 0;
@@ -231,6 +232,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
       finishTailRead();
       batch(() => {
         setLive(null);
+        setLost(true);
         setStatus("error");
       });
       return;
@@ -283,6 +285,8 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     hasAfter: () => view().hasAfter,
     detached: () => view().hasAfter,
     live,
+    // True once the socket ended the feed; a failed page read does not set it.
+    lost,
     status,
     flash,
     newCount,

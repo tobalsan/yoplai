@@ -284,7 +284,7 @@ export class DurableFeed {
       reply = own.find((item) => item.role === "assistant");
       // Once the page reaches inherited history, older pages cannot have an own reply.
       if (reply || !page.hasBefore || own.length < newestFirst.length) break;
-      remaining -= page.items.length;
+      remaining -= newestFirst.length;
       selector = { direction: "before", id: page.items[0].id };
     }
     const excerpt = latest ? activityExcerpt(latest.text) : "";
@@ -368,7 +368,8 @@ export class DurableFeed {
     if (includePlan && first !== undefined && source) {
       for (let index = source.records.length - 1; index >= 0; index--) {
         const record = source.records[index]!;
-        if (record.kind === "user" || record.kind === "failure") break;
+        if (record.kind === "user" || record.kind === "failure" ||
+          (record.kind === "event" && record.item.kind === "background")) break;
         if (record.kind === "plan" && record.entryId >= first) {
           plan = record.plan;
           break;
