@@ -1535,7 +1535,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             <span class="memory-ring" aria-hidden="true"
               classList={{ "memory-full": memoryFraction(memory()?.data?.gauge) >= 0.7 }}
               style={{ "--memory-fill": `${memoryFraction(memory()?.data?.gauge) * 100}%` }} />
-            <span>Memory</span>
+            <span class="memory-toolbar-label">Memory</span>
           </button>
         </Show>
         <Show when={!shell()}>

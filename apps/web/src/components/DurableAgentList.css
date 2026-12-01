@@ -457,6 +457,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 .durable-agent-sr-only {
   position: absolute;
+  inset: 0 auto auto 0;
+  margin: -1px;
   width: 1px;
   height: 1px;
   overflow: hidden;
