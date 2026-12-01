@@ -135,6 +135,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Closing an unused Durable thread, including a fork, removes it from the thread list (ALG-867).
 - Durable Main keeps paging past superseded thread closes.
 - Durable Main and its forks hide legacy closes for threads that never received a message.
 - Closing a Durable fork never uses an inherited reply as its conclusion.

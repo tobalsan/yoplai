@@ -404,6 +404,12 @@ it("forks the complete settled Main answer, keeps its message IDs and lists only
     const missing = await post(gateway, threads, { messageId: "m_999999" });
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: "Message not found" });
+
+    await idle(gateway, fork.id);
+    await close(gateway, fork);
+    expect(await (await gateway.request("local", threads)).json()).toMatchObject([{ id: fork.id, closed: true }]);
+    expect(await reopen(gateway, fork.id)).toMatchObject({ id: fork.id, closed: false });
+    expect((await feed(gateway, fork.id)).items.at(-1)).toMatchObject({ role: "assistant", text: "Check the east shelf." });
   } finally {
     held.resolve("Released.");
     await gateway.close();
@@ -434,7 +440,10 @@ it("persists the submitted open-tab order without changing closed, unlisted or o
     const first = await create(gateway, { title: "First" }, "alice");
     const second = await create(gateway, { title: "Second" }, "alice");
     const unlisted = await create(gateway, { title: "Unlisted" }, "alice");
-    const closed = await close(gateway, await create(gateway, {}, "alice"), "alice");
+    const archive = await create(gateway, {}, "alice");
+    await send(gateway, "Archive this conversation.", archive.id, "alice");
+    await idle(gateway, archive.id, "alice");
+    const closed = await close(gateway, archive, "alice");
     const other = await create(gateway, {}, "bob");
 
     const response = await post(gateway, threads + "/order", {
@@ -468,6 +477,8 @@ it("places concurrent creates and a reopen strictly after existing open tabs at 
     expect(existing.order).toBe(now);
     expect([first.order, second.order].sort()).toEqual([now + 1, now + 2]);
 
+    await send(gateway, "Keep this conversation.", existing.id);
+    await idle(gateway, existing.id);
     await close(gateway, existing);
     const reopened = await reopen(gateway, existing.id);
     expect(reopened).toMatchObject({ id: existing.id, createdAt: now, order: now + 3 });
@@ -530,7 +541,7 @@ function toolText(gateway: Gateway, id: string) {
   return block.text;
 }
 
-it("leaves no Main close row or Memory digest for threads closed before their first user turn", async () => {
+it("deletes threads closed before their first user turn without leaving a Main close row or Memory digest", async () => {
   const gateway = await startDurableTestGateway();
   try {
     gateway.script("Pears are ripe.", "Use the cold room.", "Noted.");
@@ -545,12 +556,22 @@ it("leaves no Main close row or Memory digest for threads closed before their fi
     await close(gateway, used);
     expect([empty.closed, fork.closed]).toEqual([true, true]);
 
+    const expectOnlyUsedThread = async () => {
+      const response = await gateway.request("local", threads);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject([{ id: used.id, closed: true }]);
+      expect((await post(gateway, threads + "/" + fork.id + "/reopen", {})).status).toBe(404);
+    };
+    await expectOnlyUsedThread();
+
     const closes = (await feed(gateway)).items.filter((item) => item.role === "event" && item.kind === "thread-closed");
     expect(closes).toMatchObject([{ threadId: used.id, title: "Storage", text: "Use the cold room." }]);
     await send(gateway, "Anything else?");
     expect(requestText(gateway)?.filter((text) => text.includes(" closed] "))).toEqual(['[thread "Storage" closed] Use the cold room.']);
     const { topics } = await (await gateway.request("local", agent + "/memory")).json();
     expect(topics.filter((topic: { kind: string }) => topic.kind === "digest").map((topic: { threadId?: string }) => topic.threadId)).toEqual([used.id]);
+    await gateway.restart();
+    await expectOnlyUsedThread();
   } finally {
     await gateway.close();
   }
@@ -560,6 +581,8 @@ it("deletes a closed thread from the owner’s list", async () => {
   const gateway = await startDurableTestGateway();
   try {
     const thread = await create(gateway, { title: "Remove this" });
+    await send(gateway, "Keep a note for now.", thread.id);
+    await idle(gateway, thread.id);
     await close(gateway, thread);
     const kept = await create(gateway, { title: "Keep this" });
     const before = await gateway.request("local", threads);
@@ -621,7 +644,10 @@ it("preserves a tombstone and rejects operations on a deleted thread after resta
   const deletedAt = 1_790_000_000_000;
   const gateway = await startDurableTestGateway({ now: () => deletedAt });
   try {
-    const thread = await close(gateway, await create(gateway, { title: "Archive in place" }));
+    const thread = await create(gateway, { title: "Archive in place" });
+    await send(gateway, "Archive these notes.", thread.id);
+    await idle(gateway, thread.id);
+    await close(gateway, thread);
     const path = threads + "/" + thread.id;
     expect((await gateway.request("local", path, { method: "DELETE" })).status).toBe(204);
     await gateway.restart();
@@ -665,6 +691,8 @@ it("rejects deleting Main, open threads, and another owner's thread", async () =
     expect(open.status).toBe(409);
     expect(await open.json()).toEqual({ error: "Close the thread before deleting it" });
 
+    await send(gateway, "Keep this private.", thread.id, "alice");
+    await idle(gateway, thread.id, "alice");
     const closed = await close(gateway, thread, "alice");
     const foreign = await remove("bob", thread.id);
     expect(foreign.status).toBe(404);
@@ -1018,7 +1046,7 @@ it("lists open and closed threads in session_history and searches multi-conversa
     fixtureExtensions: [sessionHistoryExtension], extraYaml: "toolDeferral: { enabled: false }",
   });
   try {
-    gateway.script("The juniper box is upstairs.", [
+    gateway.script("The juniper box is upstairs.", "The cart folds flat.", [
       { tool: "session_history", id: "list", args: { action: "list" } },
       { tool: "session_history", id: "search", args: { action: "search", query: "juniper", role: "assistant" } },
       { tool: "session_history", id: "read", args: { action: "read" } },
@@ -1026,14 +1054,17 @@ it("lists open and closed threads in session_history and searches multi-conversa
     await send(gateway, "Where is the crate?");
     const parent = (await feed(gateway)).items.at(-1)!;
     const fork = await create(gateway, { messageId: parent.id });
-    const archived = await close(gateway, await create(gateway, { title: "Folding Cart" }));
+    const archived = await create(gateway, { title: "Folding Cart" });
+    await send(gateway, "How does the cart fold?", archived.id);
+    await idle(gateway, archived.id);
+    await close(gateway, archived);
     await send(gateway, "Sketch a storage rack.", fork.id);
 
     const rows = toolText(gateway, "list").split("\n");
     expect(rows).toEqual(expect.arrayContaining([
       expect.stringMatching(/^durable-main · .* · 2 msgs · Where is the crate\?$/),
       expect.stringMatching(new RegExp("^thread:" + fork.id + " · .* · 2 msgs · Sketch a storage rack\\. ★ CURRENT CONVERSATION$")),
-      expect.stringMatching(new RegExp("^thread:" + archived.id + " · .* · 0 msgs · Folding Cart · closed$")),
+      expect.stringMatching(new RegExp("^thread:" + archived.id + " · .* · 2 msgs · Folding Cart · closed$")),
     ]));
     expect(rows.filter((row) => row.includes("CURRENT CONVERSATION"))).toHaveLength(1);
     const hits = toolText(gateway, "search").split("\n").filter((line) => line.startsWith("[m_"));
