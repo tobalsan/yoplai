@@ -10,6 +10,7 @@ import { setImpersonationStatus } from "./ImpersonationBanner";
 import type { SubscriptionCallbacks } from "../api/realtime";
 import { streamMessage as streamOnSocket, type StreamCallbacks } from "../api/chat";
 import { saveDurableMode } from "../api/durable-mode";
+import { startAgentActivity } from "../lib/agent-activity";
 import type { FullHistoryMessage } from "../api/types";
 import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from "@yoplai/shared/types";
 import type { WsDeviceApprovalRequest } from "@yoplai/shared";
@@ -511,9 +512,12 @@ describe("ChatView abort handling", () => {
     ]));
   });
 
-  it("names the online status dot", async () => {
+  it("shows no status mark beside an idle agent", async () => {
     const { container } = renderView();
-    await waitFor(() => expect(getByRole(container, "img", { name: "Online" })).toBeTruthy());
+    await waitFor(() => expect(container.querySelector(".agent-name")?.textContent).toBe("Agent"));
+    expect(container.querySelector(".status-dot, .agent-energy")).toBeNull();
+    expect(queryByRole(container, "img", { name: "Online" })).toBeNull();
+    expect(container.querySelector(".agent-avatar-wrap")?.textContent).not.toContain("is working");
   });
 
   it("shows the role in the chat header when the agent also has a description", async () => {
@@ -735,21 +739,63 @@ describe("ChatView abort handling", () => {
     } finally { dispose(); }
   });
 
-  it("toggles notification sound beside the agent and follows other tabs", async () => {
+  it("toggles the reply sound from the chat settings menu and follows other tabs", async () => {
     const view = renderView();
-    await waitFor(() => expect(queryByRole(view.container, "button", { name: "Notification sound on" })).not.toBeNull());
-    const bell = queryByRole(view.container, "button", { name: "Notification sound on" })!;
-    expect(bell.getAttribute("aria-pressed")).toBe("true");
-    expect(bell.closest("header")?.textContent).toContain("Agent");
+    await waitFor(() => expect(queryByRole(view.container, "button", { name: "Chat settings" })).not.toBeNull());
+    expect(view.container.querySelector(".notification-sound-btn, .status-dot")).toBeNull();
+    queryByRole(view.container, "button", { name: "Chat settings" })!.click();
+    const item = () => queryByRole(view.container, "menuitemcheckbox", { name: "Reply sound" });
+    await waitFor(() => expect(item()?.getAttribute("aria-checked")).toBe("true"));
+    expect(item()?.getAttribute("title")).toBe("A sound plays when an agent finishes a reply.");
 
-    bell.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    item()!.click();
     expect(localStorage.getItem("yoplai:notify-sound")).toBe("off");
-    expect(queryByRole(view.container, "button", { name: "Notification sound off" })?.getAttribute("aria-pressed")).toBe("false");
+    expect(item()?.getAttribute("aria-checked")).toBe("false");
 
     localStorage.setItem("yoplai:notify-sound", "on");
     window.dispatchEvent(new StorageEvent("storage", { key: "yoplai:notify-sound", newValue: "on" }));
-    expect(queryByRole(view.container, "button", { name: "Notification sound on" })?.getAttribute("aria-pressed")).toBe("true");
+    expect(item()?.getAttribute("aria-checked")).toBe("true");
     view.dispose();
+  });
+
+  it("shows the sidebar's Nova on the toolbar avatar while the agent works", async () => {
+    let agents: Record<string, unknown> = { "agent-1": { running: true, lastResponseAt: 1, excerpt: "", unread: false } };
+    await seedDurableMode(true);
+    const fetchFixture = fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/me/agent-activity")) return Response.json({ agents });
+      if (url.endsWith("/threads")) return Response.json([]);
+      return fetchFixture(input, init);
+    });
+    const activity = startAgentActivity(() => {});
+    try {
+      await activity.refresh();
+      const { container } = renderView();
+      const avatar = () => container.querySelector(".agent-avatar-wrap");
+      await waitFor(() => expect(avatar()?.querySelector(".agent-energy canvas")).not.toBeNull());
+      expect(avatar()?.querySelector(".agent-energy")?.getAttribute("aria-hidden")).toBe("true");
+      expect(avatar()?.textContent).toContain("Agent is working");
+
+      agents = { "agent-1": { running: false, lastResponseAt: 2, excerpt: "", unread: false } };
+      await activity.refresh();
+      await waitFor(() => expect(avatar()?.querySelector(".agent-energy")).toBeNull());
+      expect(avatar()?.textContent).not.toContain("is working");
+    } finally {
+      agents = {};
+      await activity.refresh();
+      activity.stop();
+    }
+  });
+
+  it("falls back to the streaming chat for the toolbar Nova without Durable activity", async () => {
+    fetchSimpleHistoryMock.mockResolvedValue({ messages: [], sessionId: "session-main", isStreaming: true,
+      activeTurn: { userText: "Question", userTimestamp: 1, startedAt: 2, text: "", thinking: "", toolCalls: [] } });
+    fetchFullHistoryMock.mockResolvedValue({ messages: [], sessionId: "session-main", isStreaming: true,
+      activeTurn: { userText: "Question", userTimestamp: 1, startedAt: 2, text: "", thinking: "", toolCalls: [] } });
+    const { container } = renderView();
+    await waitFor(() => expect(container.querySelector(".agent-avatar-wrap .agent-energy")).not.toBeNull());
+    expect(container.querySelector(".agent-avatar-wrap")?.textContent).toContain("Agent is working");
   });
 
   it("reads its resolved chat without a session URL and stops reading on navigation", async () => {

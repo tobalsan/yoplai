@@ -1,9 +1,13 @@
-.durable-agent-list {
-  min-height: 0;
+/* Nova palette: the chat toolbar shows the same orb while the agent works. */
+:is(.durable-agent-list, .chat-toolbar) {
   --live: var(--accent);
   --e1: var(--live);
   --e2: oklch(from var(--live) calc(l + .1) c calc(h + 155));
   --e3: oklch(from var(--live) calc(l + .04) c calc(h - 60));
+}
+
+.durable-agent-list {
+  min-height: 0;
   --t-close: 240ms;
   --t-fade: 280ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);

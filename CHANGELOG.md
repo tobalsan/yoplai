@@ -118,6 +118,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- The chat header shows the sidebar's animated Nova on the agent's avatar while the agent works, replacing the status dot, so the header and the sidebar always agree.
+
+- The reply sound toggle moved from the chat header into the chat settings (gear) menu as "Reply sound", with a check when it is on.
+
 - Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations (ALG-862).
 
 - The Durable Main tab drops its pin icon and tab styling. It reads as the conversation's name, followed by a divider, and stays in place while open threads scroll past it.

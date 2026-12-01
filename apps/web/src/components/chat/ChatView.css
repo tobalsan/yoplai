@@ -306,7 +306,6 @@
         }
 
         .back-btn,
-        .notification-sound-btn,
         .taskboard-btn {
           width: 38px;
           height: 38px;
@@ -323,7 +322,6 @@
         }
 
         .back-btn:hover,
-        .notification-sound-btn:hover,
         .taskboard-btn:hover {
           background: var(--surface-1);
           border-color: var(--surface-2);
@@ -331,7 +329,6 @@
         }
 
         .back-btn:focus-visible,
-        .notification-sound-btn:focus-visible,
         .taskboard-btn:focus-visible,
         .new-chat-btn:focus-visible,
         .toggle-btn:focus-visible,
@@ -364,9 +361,38 @@
         }
 
         /* Keep header controls at their natural size; only the name block shrinks. */
-        .chat-toolbar > *:not(.agent-info),
-        .agent-info > .notification-sound-btn {
+        .chat-toolbar > *:not(.agent-info) {
           flex-shrink: 0;
+        }
+
+        .agent-avatar-wrap {
+          position: relative;
+          flex-shrink: 0;
+        }
+
+        /* Same Nova as the sidebar's pinned tiles, on the avatar's top-right corner, clear of the name. */
+        .agent-energy {
+          position: absolute;
+          top: -4px;
+          left: 20px;
+          width: 16px;
+          height: 16px;
+          pointer-events: none;
+        }
+
+        .agent-energy canvas {
+          display: block;
+          width: 100%;
+          height: 100%;
+        }
+
+        .agent-working-sr {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
         }
 
         .agent-avatar {
@@ -442,23 +468,6 @@
           text-overflow: ellipsis;
           white-space: nowrap;
           min-width: 0;
-        }
-
-        .status-dot {
-          width: 6px;
-          height: 6px;
-          background: color-mix(in srgb, var(--success) 78%, var(--text-muted));
-          border-radius: 50%;
-          flex-shrink: 0;
-        }
-
-        .status-dot.active {
-          background: var(--accent);
-          animation: pulse-dot 2s ease-in-out infinite;
-        }
-
-        @keyframes pulse-dot {
-          50% { opacity: 0.5; }
         }
 
         .think-dropdown {
@@ -1922,19 +1931,18 @@
           .chat-toolbar { gap: 4px; padding-inline-end: 0; }
           .agent-info { gap: 4px; }
           .agent-description-inline { display: none; }
-          .chat-toolbar :is(.back-btn, .notification-sound-btn) { width: 30px; }
+          .chat-toolbar .back-btn { width: 30px; }
           .think-dropdown, .toggle-btn { padding-inline: 5px; }
         }
 
         @container shell-toolbar (max-width: 330px) {
-          .chat-toolbar .agent-avatar { display: none; }
+          .chat-toolbar .agent-avatar-wrap { display: none; }
         }
 
         @media (prefers-reduced-motion: reduce) {
           .message,
           .thinking-dots span,
           .active-tool.running .tool-icon,
-          .status-dot.active,
           .message.streaming .content::after,
           .message.streaming .block-text:last-child::after {
             animation: none;
