@@ -111,6 +111,7 @@ overrides:
 
 patchedDependencies:
   '@earendil-works/pi-coding-agent@1.6.0': 31d6b229583bc92da6a88652cc7b7780af295159f93fe69ee5ca07af03c59935
+  '@silvia-odwyer/photon@0.3.3': 87643d594c249c9b79c8b3efd962643333929363b633c0137b9fff27d6844f18
 
 importers:
 
@@ -6316,7 +6317,7 @@ snapshots:
       '@earendil-works/pi-codemode': 1.6.0
       '@earendil-works/pi-schema': 1.6.0
       '@earendil-works/pi-telemetry': 1.6.0
-      '@silvia-odwyer/photon': 0.3.3
+      '@silvia-odwyer/photon': 0.3.3(patch_hash=87643d594c249c9b79c8b3efd962643333929363b633c0137b9fff27d6844f18)
       diff: 8.0.4
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -7217,7 +7218,7 @@ snapshots:
 
   '@silvia-odwyer/photon-node@0.3.4': {}
 
-  '@silvia-odwyer/photon@0.3.3': {}
+  '@silvia-odwyer/photon@0.3.3(patch_hash=87643d594c249c9b79c8b3efd962643333929363b633c0137b9fff27d6844f18)': {}
 
   '@sindresorhus/is@4.6.0': {}
 

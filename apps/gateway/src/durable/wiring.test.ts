@@ -2,7 +2,7 @@ import { GatewayConfigSchema } from "@yoplai/shared";
 import { describe, expect, it } from "vitest";
 import { canReplayOnFallback } from "./fallback.js";
 import { mainIdentity } from "./principal.js";
-import { claimToolDescriptor, defineGatewayTool } from "./tool-definition.js";
+import { claimToolDescriptor, defineGatewayTool, toolResultWithImages } from "./tool-definition.js";
 
 describe("Durable wiring seams", () => {
   it("preserves the canonical tool name and schemas when it claims a provider-safe name", () => {
@@ -18,6 +18,19 @@ describe("Durable wiring seams", () => {
     expect(registration.parameters).toBe(parameters);
     expect(registration.structuredOutputSchema).toBe(outputSchema);
     expect(defineGatewayTool({ ...second, deferred: false }, async () => "Seven.").structuredOutputSchema).toBeUndefined();
+  });
+
+  it("gives the model a tool's images next to its text and keeps them out of the UI details", async () => {
+    const tool = defineGatewayTool(
+      { name: "look", description: "Look.", parameters: { type: "object" }, deferred: false },
+      // As after a linked-room hop: the result has been through JSON.
+      async () => JSON.parse(JSON.stringify(toolResultWithImages("Seedling photo.", [{ type: "image", data: "AAEC", mimeType: "image/png" }]))),
+    );
+    const result = await tool.execute({}, {} as never, {} as never);
+    expect(result).toEqual({
+      output: [{ type: "text", text: "Seedling photo." }, { type: "image", data: "AAEC", mimeType: "image/png" }],
+      details: "Seedling photo.", isError: false,
+    });
   });
 
   it("represents local Main as the local actor and multi-user Main as its owner", () => {

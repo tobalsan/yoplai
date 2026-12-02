@@ -26,3 +26,4 @@ overrides:
   '@better-auth/core': 1.6.30
 patchedDependencies:
   '@earendil-works/pi-coding-agent@1.6.0': patches/@earendil-works__pi-coding-agent@1.6.0.patch
+  '@silvia-odwyer/photon@0.3.3': patches/@silvia-odwyer__photon@0.3.3.patch

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { deflateSync, crc32 } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import type { FeedWindow } from "@yoplai/shared";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -95,7 +96,7 @@ async function roomRound(gateway: Gateway, sender: User, room: string, clientSen
     expect(feed.status).toBe(200);
     const { items } = await feed.json() as FeedWindow;
     expect(items.at(-1)).toMatchObject({ role: "assistant", text: answer, sender: "pilot" });
-  });
+  }, { timeout: 10_000, interval: 50 });
 }
 
 it("refreshes shared room instructions, notes and files for each new run", async () => {
@@ -372,3 +373,108 @@ it("appends an agent-attributed note to the room project", async () => {
     await gateway.close();
   }
 });
+
+function solidPng(width: number, height: number) {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x7f)]);
+  const pixels = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function uploadBytes(name: string, bytes: Buffer<ArrayBuffer>, type: string) {
+  const body = new FormData();
+  body.set("file", new File([bytes], name, { type }));
+  return { method: "POST", body };
+}
+
+function toolResultBlocks(gateway: Gateway) {
+  return gateway.requests.at(-1)?.messages.flatMap((result) => result.role === "toolResult" ? [result.content] : []) ?? [];
+}
+
+it("returns an image room file as an image the agent can see", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    const response = await gateway.request("local", room + "/files", uploadBytes("tree.png", solidPng(8, 6), "image/png"));
+    expect(response.status).toBe(201);
+    const { id } = await response.json() as { id: string };
+    gateway.script({ tool: "room_file_read", args: { fileId: id } }, "The tree is grey.");
+    await roomRound(gateway, "local", room, "image", "The tree is grey.");
+    const [blocks] = toolResultBlocks(gateway);
+    const image = blocks?.find((block) => block.type === "image");
+    expect(image).toMatchObject({ type: "image", mimeType: "image/png" });
+    const sent = Buffer.from((image as { data: string }).data, "base64");
+    expect(sent.subarray(1, 4).toString()).toBe("PNG");
+    expect(sent.readUInt32BE(16)).toBe(8);
+    expect(sent.readUInt32BE(20)).toBe(6);
+    expect(blocks?.find((block) => block.type === "text")).toMatchObject({ text: expect.stringContaining("tree.png") });
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("downscales an image larger than the model limits instead of refusing it", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    const response = await gateway.request("local", room + "/files", uploadBytes("panorama.png", solidPng(3000, 1500), "image/png"));
+    const { id } = await response.json() as { id: string };
+    gateway.script({ tool: "room_file_read", args: { fileId: id } }, "The panorama is wide.");
+    await roomRound(gateway, "local", room, "large", "The panorama is wide.");
+    const [blocks] = toolResultBlocks(gateway);
+    const image = blocks?.find((block) => block.type === "image") as { data: string } | undefined;
+    const sent = Buffer.from(image?.data ?? "", "base64");
+    expect([sent.readUInt32BE(16), sent.readUInt32BE(20)]).toEqual([2000, 1000]);
+    expect(blocks?.find((block) => block.type === "text")).toMatchObject({ text: expect.stringMatching(/3000x1500.*2000x1000/) });
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("answers a text error for an image that cannot be decoded and never shows another room's image", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room } = await createRoom(gateway, "local", "Orchard");
+    const { room: other } = await createRoom(gateway, "local", "Workshop");
+    await addPilot(gateway, "local", room);
+    const upload = async (path: string, name: string, bytes: Buffer<ArrayBuffer>, type: string) => {
+      const response = await gateway.request("local", path + "/files", uploadBytes(name, bytes, type));
+      expect(response.status).toBe(201);
+      return (await response.json() as { id: string }).id;
+    };
+    const broken = await upload(room, "broken.png", Buffer.from("not a png"), "image/png");
+    const foreign = await upload(other, "gauge.png", solidPng(4, 4), "image/png");
+    const diagram = await upload(room, "diagram.svg", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/svg+xml");
+    gateway.script(
+      [{ tool: "room_file_read", args: { fileId: broken } }, { tool: "room_file_read", args: { fileId: foreign } },
+        { tool: "room_file_read", args: { fileId: diagram } }],
+      "Checked the pictures.",
+    );
+    await roomRound(gateway, "local", room, "broken", "Checked the pictures.");
+    const results = gateway.requests.at(-1)?.messages.filter((message) => message.role === "toolResult") ?? [];
+    expect(results.map((result) => [result.isError, result.content.map((block) => block.type)])).toEqual([
+      [true, ["text"]], [true, ["text"]], [false, ["text"]],
+    ]);
+    expect(results[0]?.content[0]).toMatchObject({ text: expect.stringMatching(/\S/) });
+    expect(results[1]?.content[0]).toMatchObject({ text: expect.stringContaining("File not found") });
+    expect(results[2]?.content[0]).toMatchObject({ text: expect.stringContaining("No text available.") });
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
