@@ -100,7 +100,10 @@
 @media (max-width: 720px) {
   .room-panel-row .room-panel-rm { display: grid; }
   .room-panel-file .room-panel-rm { opacity: 1; }
-  .room-panel-icon-btn, .room-panel-access { position: relative; }
-  .room-panel-icon-btn::after, .room-panel-access::after { position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); content: ""; }
+  /* 44px touch targets. Menu items and agent picks stack, so they grow; lone controls get an invisible hit area. */
+  .room-panel-menu button { height: 44px; }
+  .room-panel-pick { min-height: 44px; }
+  :is(.room-panel-icon-btn, .room-panel-access, .room-panel-link, .room-panel-btn, .room-panel-more) { position: relative; }
+  :is(.room-panel-icon-btn, .room-panel-access, .room-panel-link, .room-panel-btn, .room-panel-more)::after { position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); content: ""; }
   .room-panel-h { gap: 12px; padding-right: 12px; }
 }
