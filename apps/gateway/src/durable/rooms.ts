@@ -26,6 +26,7 @@ const RoomMap = defineDoc<{ conversations: Record<string, { id: ConversationId; 
 
 const RoomProgress = defineDoc<{
   generation: number | null;
+  mirror?: string;
   delivered: number;
   published: EntryId | null;
   pending: { id: SubmissionId; mentioned: boolean; mentionIds?: string[] }[];
@@ -46,7 +47,15 @@ const RoomSeed = defineEntry("yoplai.room-seed");
 
 export type RoomDelivery = { roomId: string; agentId: string; lastSeq: number };
 
-type RoomIdentity = { roomId: string; id: ConversationId; owner: string; generation: number | null };
+type RoomIdentity = { roomId: string; id: ConversationId; owner: string; generation: number | null; mirror?: string };
+
+function mirrorMembershipId(membership: RoomMembership) {
+  return membership.hostPeer ? JSON.stringify([membership.hostPeer, membership.joinSeq]) : undefined;
+}
+
+function matchesMembership(room: RoomIdentity, membership: RoomMembership | undefined) {
+  return !!membership && membership.generation === room.generation && mirrorMembershipId(membership) === room.mirror;
+}
 
 type RoomHost = {
   active(): boolean;
@@ -56,7 +65,7 @@ type RoomHost = {
   register(id: ConversationId, owner: string): Promise<void>;
   mutate<T>(id: ConversationId, action: () => Promise<T>): Promise<T>;
   configure(conversation: Conversation): Promise<(tx: Tx) => Promise<void>>;
-  restore(conversation: Conversation): Promise<void>;
+  restore(conversation: Conversation, mirror: boolean): Promise<void>;
   answer(conversation: Conversation, id: EntryId): Promise<{ text: string; toolCalls?: number } | undefined>;
   failure(conversation: Conversation, id: SubmissionId, result: Extract<SettledSubmissionRecord, { status: "unanswered" }>): Promise<unknown>;
   enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, routes: RoomDeliveryRoute[]): Promise<void>;
@@ -222,7 +231,7 @@ export class RoomConversations {
   }
 
   private current(room: RoomIdentity) {
-    return room.generation !== null && this.store.membership(room.roomId, this.agentId)?.generation === room.generation;
+    return matchesMembership(room, this.store.localMembership(room.roomId, this.agentId));
   }
 
   private async register(room: RoomIdentity) {
@@ -237,7 +246,7 @@ export class RoomConversations {
     for (const [key, { id, owner }] of Object.entries(map?.conversations ?? {})) {
       const roomId = key.slice("room:".length);
       const progress = await this.harness.snapshot(RoomProgress, id, context);
-      await this.register({ id, roomId, owner, generation: progress?.generation ?? null });
+      await this.register({ id, roomId, owner, generation: progress?.generation ?? null, mirror: progress?.mirror });
     }
     for (const room of this.byConversation.values()) {
       const conversation = await this.conversation(room.id);
@@ -252,7 +261,7 @@ export class RoomConversations {
       if (this.current(room) && this.host.active() &&
           inspection.submissions.some((item) => item.conversationId === room.id && item.type !== "write")) {
         try {
-          await this.host.restore(conversation);
+          await this.host.restore(conversation, room.mirror !== undefined);
         } catch (error) {
           if (this.current(room) && this.host.active()) throw error;
         }
@@ -304,7 +313,7 @@ export class RoomConversations {
           }
           let room = this.byRoom.get(roomId);
           if (!room) {
-            const membership = this.store.membership(roomId, this.agentId);
+            const membership = this.store.localMembership(roomId, this.agentId);
             if (!membership || !this.host.active()) return;
             room = await this.open(membership);
           }
@@ -342,11 +351,13 @@ export class RoomConversations {
 
   private async sync(room: RoomIdentity) {
     const conversation = await this.conversation(room.id);
-    const membership = this.store.membership(room.roomId, this.agentId);
-    if (!membership || membership.generation !== room.generation) {
+    const membership = this.store.localMembership(room.roomId, this.agentId);
+    if (!matchesMembership(room, membership)) {
       await this.invalidate(room, conversation);
       if (!membership || !this.host.active() || this.shutdown.signal.aborted) return;
-      if (this.store.membership(room.roomId, this.agentId)?.generation !== membership.generation) return;
+      const current = this.store.localMembership(room.roomId, this.agentId);
+      if (!current || current.generation !== membership.generation ||
+          mirrorMembershipId(current) !== mirrorMembershipId(membership)) return;
       await this.seed(room, conversation, membership);
     }
     if (!this.current(room) || !this.host.active()) return;
@@ -466,10 +477,12 @@ export class RoomConversations {
 
   private async clearProgress(room: RoomIdentity, conversation: Conversation) {
     room.generation = null;
+    delete room.mirror;
     await conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
       progress.published = (await tx.latestEntryId(room.id)) ?? null;
       progress.generation = null;
+      delete progress.mirror;
       progress.pending = [];
       delete progress.continuation;
     }, context);
@@ -477,17 +490,20 @@ export class RoomConversations {
 
   private async seed(room: RoomIdentity, conversation: Conversation, membership: RoomMembership) {
     const { generation, joinSeq } = membership;
+    const mirror = mirrorMembershipId(membership);
     const seed = this.handoff(room.roomId, joinSeq);
     await conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
       if (seed) await conversation.submit(tx, {
-        type: "write", requestId: `room:${room.roomId}:${this.agentId}:seed:${generation}`,
+        type: "write", requestId: `room:${room.roomId}:${this.agentId}:seed:${generation}${mirror ?? ""}`,
         entry: { kind: RoomSeed.kind, model: [{ role: "user", content: seed, timestamp: Date.now() }] },
       });
       progress.generation = generation;
+      if (mirror) progress.mirror = mirror;
       progress.delivered = joinSeq;
     }, context);
     room.generation = generation;
+    room.mirror = mirror;
   }
 
   private async deliver(room: RoomIdentity, conversation: Conversation) {
@@ -496,8 +512,8 @@ export class RoomConversations {
     const admit = () => conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
       const lastSeq = this.store.lastSeq(room.roomId);
-      const membership = this.store.membership(room.roomId, this.agentId);
-      if (!membership || membership.generation !== room.generation) return;
+      const membership = this.store.localMembership(room.roomId, this.agentId);
+      if (!membership || !matchesMembership(room, membership)) return;
       this.store.consumeChannelInputs(membership, progress.delivered);
       if (lastSeq <= progress.delivered) return;
       const after = progress.delivered;
@@ -657,7 +673,7 @@ export class RoomConversations {
       if (!this.current(room) || this.shutdown.signal.aborted) return;
       published = answerId;
       if (answer?.text) {
-        this.store.append(room.roomId, `agent:${this.agentId}:${room.id}:${answerId}`,
+        await this.store.appendFromAgent(room.roomId, this.agentId, `agent:${this.agentId}:${room.id}:${answerId}`,
           { id: this.agentId, name: this.host.name() }, answer.text,
           { kind: "agent", agentId: this.agentId, ref: { conversationId: room.id, answerId, ...(answer.toolCalls && { toolCalls: answer.toolCalls }) }, replyTo: mentionIds });
       } else {

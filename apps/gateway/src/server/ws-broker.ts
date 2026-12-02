@@ -111,7 +111,13 @@ export class WsBroker {
         // The registry checks the key before each call and result. The timer in `attach` closes an idle socket.
         this.deviceContexts.set(ws, authContext);
         ws.once("close", () => this.deviceContexts.delete(ws));
-        getDeviceRegistry().accept(ws, userId, () => isActive(authContext));
+        const hub = this.options.durableWeb?.roomPeers;
+        getDeviceRegistry().accept(ws, userId, () => isActive(authContext), hub && authAdapter.isMultiUserEnabled()
+          ? {
+            hub, canAccessAgent: (id) => authAdapter.canAccessAgent(authContext, id),
+            canUseRooms: () => canUseRooms(userId, true),
+          }
+          : undefined);
         return;
       }
       getDeviceRegistry().accept(ws, userId);

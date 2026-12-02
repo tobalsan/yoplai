@@ -5,7 +5,7 @@ export function watchRoomFeed(
   rooms: RoomStore, roomId: string, userId: string, limit: number, signal: AbortSignal,
   publish: (window: FeedWindow, snapshot: boolean) => void, forbid: () => void,
 ): Promise<"forbidden" | "unavailable"> {
-  if (!rooms.mayAccess(roomId, userId)) return Promise.resolve("forbidden");
+  if (rooms.room(roomId)?.hostPeer || !rooms.mayAccess(roomId, userId)) return Promise.resolve("forbidden");
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const cleanup = () => {

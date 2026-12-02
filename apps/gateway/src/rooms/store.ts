@@ -2,22 +2,49 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { roomMentions, type ChannelAddress, type ChannelMessage, type ChannelSurface, type FeedDetail, type FeedWindow, type RoomMention, type RoomRunStatus } from "@yoplai/shared";
+import { roomMentionId, roomMentions, type ChannelAddress, type ChannelMessage, type ChannelSurface, type FeedDetail, type FeedWindow, type RoomMention, type RoomRunStatus } from "@yoplai/shared";
 import type { FeedSelector } from "../durable/feed.js";
 import type { RoomDeliveryRoute } from "../durable/delivery.js";
 import type { WebSender } from "../durable/contract.js";
 import { projectRoomMessage, type RoomMessage } from "./projection.js";
 import { ChatProjectStore, isSafeChatProjectId } from "../chat-projects/store.js";
 import { canUseRooms } from "./access.js";
+import type { LinkedRooms } from "./linked-rooms.js";
+import { executeRoomProjectTool, roomProjectPrompt } from "./file-tools.js";
 
 export type RoomChannelBinding = ChannelAddress & { id: string; roomId: string; boundBy: string; createdAt: number };
 
-type Room = { id: string; ownerUserId: string };
+type Room = { id: string; ownerUserId: string; hostPeer?: string | null };
 export type RoomAccessMode = "read" | "write";
 export type RoomShare = { kind: "user"; id: string; mode: RoomAccessMode } | { kind: "all"; mode: RoomAccessMode };
 export type RoomSummary = Room & { name: string; role: "owner" | RoomAccessMode };
 type RoomListItem = RoomSummary & { pinned: boolean; unread: boolean; working: boolean };
-export type RoomMembership = { roomId: string; ownerUserId: string; agentId: string; generation: number; joinSeq: number };
+export type RoomMembership = {
+  roomId: string; ownerUserId: string; agentId: string; generation: number; joinSeq: number;
+  peer?: string | null; hostPeer?: string | null;
+};
+export type RoomAgentInput = string | { id: string; peer: string };
+export type AgentRoomAuthor = Exclude<RoomAuthor, { kind: "user" }>;
+export type RoomMentionProgress = { messageId: string; state: "working" | "ended" };
+export type RoomAgentRun = Omit<RoomRunStatus, "agentId">;
+
+export class RoomAgentConflict extends Error {}
+
+function agentInput(agent: RoomAgentInput) {
+  return typeof agent === "string" ? { id: agent, peer: null } : agent;
+}
+
+function checkAgentNames(agents: ReturnType<typeof agentInput>[]) {
+  const rawIds = new Map<string, ReturnType<typeof agentInput>>();
+  for (const agent of agents) {
+    const raw = (agent.peer ? roomMentionId(agent.id) : agent.id).toLowerCase();
+    const existing = rawIds.get(raw);
+    if (existing && (existing.peer || agent.peer)) {
+      throw new RoomAgentConflict(`Room agent IDs must have distinct mentions: ${existing.id} and ${agent.id}`);
+    }
+    rawIds.set(raw, agent);
+  }
+}
 
 type ChannelMention = { agentId: string; delivery: RoomDeliveryRoute; message: ChannelMessage; history?: string };
 
@@ -46,9 +73,11 @@ const projectedLog = `
 export type RoomEvent =
   | { type: "appended"; roomId: string; row: RoomMessage }
   | { type: "accessChanged"; roomId: string; userId?: string }
-  | { type: "agentAdded" | "agentRemoved"; roomId: string; agentId: string }
-  | { type: "agentStatus"; roomId: string }
-  | { type: "roomDeleted"; roomId: string };
+  | { type: "agentAdded"; roomId: string; agentId: string }
+  | { type: "mirrorSynced"; roomId: string; agentId: string }
+  | { type: "agentRemoved"; roomId: string; agentId: string; membership: RoomMembership }
+  | { type: "agentStatus"; roomId: string; agentId?: string; messageIds?: string[] }
+  | { type: "roomDeleted"; roomId: string; memberships: RoomMembership[] };
 
 function decode({ mentions, ref, mentionStates, replyTo, ...row }: StoredMessage): RoomMessage {
   const states = mentionStates ? JSON.parse(mentionStates) as RoomMention[] : undefined;
@@ -81,10 +110,17 @@ function migrate(db: Database.Database) {
         (SELECT MAX(seq) FROM room_log WHERE room_log.roomId = room_agents.roomId), 0
       );
     `);
+    if (!agentColumns.some(({ name }) => name === "peer")) {
+      db.exec("ALTER TABLE room_agents ADD COLUMN peer TEXT; CREATE INDEX room_agents_by_peer ON room_agents(peer) WHERE peer IS NOT NULL");
+    }
+    const roomColumns = db.pragma("table_info(rooms)") as { name: string }[];
+    if (!roomColumns.some(({ name }) => name === "hostPeer")) db.exec("ALTER TABLE rooms ADD COLUMN hostPeer TEXT");
   }).immediate();
 }
 
 export class RoomStore {
+  linked?: LinkedRooms;
+  private readonly ready = new Map<string, Map<string, number>>();
   private readonly channelCommits = new Map<string, Set<Promise<void>>>();
   private readonly listeners = new Set<(event: RoomEvent) => void>();
   private readonly runs = new Map<string, Map<string, RoomRunStatus>>();
@@ -223,37 +259,80 @@ export class RoomStore {
   }
 
   room(id: string): Room | undefined {
-    return this.open().prepare("SELECT id, ownerUserId FROM rooms WHERE id = ?").get(id) as Room | undefined;
+    return this.open().prepare("SELECT id, ownerUserId, hostPeer FROM rooms WHERE id = ?").get(id) as Room | undefined;
   }
 
   projects(ownerUserId: string) {
     return new ChatProjectStore(this.dataDir, ownerUserId === "local" ? undefined : ownerUserId);
   }
 
-  ensureRoom(id: string, ownerUserId: string, createdAt: number) {
-    this.open().prepare("INSERT OR IGNORE INTO rooms VALUES (?, ?, ?)").run(id, ownerUserId, createdAt);
+  projectAccess(id: string, owner: string, agentId: string) {
+    if (this.room(id)?.hostPeer) {
+      const { linked } = this;
+      if (!linked) throw new Error("Linked rooms unavailable");
+      return {
+        prompt: () => linked.project(id, agentId),
+        execute: (name: string, args: unknown, _author: string, mayWrite: () => boolean) =>
+          mayWrite() ? linked.tool(id, agentId, name, args) : { isError: true, error: "Room membership ended." },
+      };
+    }
+    const project = { id, store: this.projects(owner) };
+    return {
+      prompt: () => roomProjectPrompt(project),
+      execute: (name: string, args: unknown, author: string, mayWrite: () => boolean) =>
+        executeRoomProjectTool(name, args, project, author, mayWrite),
+    };
   }
 
-  async create(ownerUserId: string, name: string, agentIds: string[]): Promise<RoomSummary> {
+  ensureRoom(id: string, ownerUserId: string, createdAt: number) {
+    this.open().prepare("INSERT OR IGNORE INTO rooms (id, ownerUserId, createdAt) VALUES (?, ?, ?)").run(id, ownerUserId, createdAt);
+  }
+
+  ensureMirror(id: string, ownerUserId: string, hostPeer: string): boolean {
+    if (!isSafeChatProjectId(id)) return false;
+    const room = this.room(id);
+    if (room) return room.hostPeer === hostPeer && room.ownerUserId === ownerUserId;
+    if (this.localProjectExists(id)) return false;
+    this.open().prepare("INSERT INTO rooms (id, ownerUserId, createdAt, hostPeer) VALUES (?, ?, ?, ?)")
+      .run(id, ownerUserId, Date.now(), hostPeer);
+    return true;
+  }
+
+  private localProjectExists(id: string) {
+    if (this.projects("local").exists(id)) return true;
+    try {
+      return fs.readdirSync(path.join(this.dataDir, "sessions", "users"), { withFileTypes: true })
+        .some((user) => user.isDirectory() && isSafeChatProjectId(user.name) && this.projects(user.name).exists(id));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+  }
+
+  async create(ownerUserId: string, name: string, agentIds: RoomAgentInput[]): Promise<RoomSummary> {
+    const agents = agentIds.map(agentInput);
+    checkAgentNames(agents);
     const projects = this.projects(ownerUserId);
     const project = await projects.create(name);
     try {
       const db = this.open();
       db.transaction(() => {
         this.ensureRoom(project.id, ownerUserId, project.createdAt);
-        const insert = db.prepare("INSERT INTO room_agents (roomId, agentId, generation, joinSeq) VALUES (?, ?, 1, 0)");
-        for (const agentId of agentIds) insert.run(project.id, agentId);
+        const insert = db.prepare("INSERT INTO room_agents (roomId, agentId, generation, joinSeq, peer) VALUES (?, ?, 1, 0, ?)");
+        for (const { id, peer } of agents) insert.run(project.id, id, peer);
       }).immediate();
     } catch (error) {
       await projects.delete(project.id);
       throw error;
     }
-    for (const agentId of agentIds) this.emit({ type: "agentAdded", roomId: project.id, agentId });
+    for (const { id: agentId } of agents) this.emit({ type: "agentAdded", roomId: project.id, agentId });
     return { id: project.id, name: project.name, role: "owner", ownerUserId };
   }
 
   roleOf(id: string, userId: string): RoomSummary["role"] | undefined {
-    if (this.room(id)?.ownerUserId === userId) return "owner";
+    const room = this.room(id);
+    if (room?.ownerUserId === userId) return "owner";
+    if (room?.hostPeer) return "write";
     const db = this.open();
     const explicit = db.prepare("SELECT mode FROM room_members WHERE roomId = ? AND userId = ?")
       .pluck().get(id, userId) as RoomAccessMode | undefined;
@@ -272,7 +351,7 @@ export class RoomStore {
   async resolve(id: string, userId: string): Promise<RoomSummary | undefined> {
     if (!isSafeChatProjectId(id)) return;
     const room = this.room(id);
-    if (room && !this.mayAccess(id, userId)) return;
+    if (room && (room.hostPeer || !this.mayAccess(id, userId))) return;
 
     const ownerUserId = room?.ownerUserId ?? userId;
     const projects = this.projects(ownerUserId);
@@ -290,8 +369,8 @@ export class RoomStore {
   async list(userId: string): Promise<RoomListItem[]> {
     const rooms = this.open().prepare(`
       SELECT id FROM rooms
-      WHERE ownerUserId = ? OR id IN (SELECT roomId FROM room_members WHERE userId = ?)
-        OR id IN (SELECT roomId FROM room_general_access)
+      WHERE hostPeer IS NULL AND (ownerUserId = ? OR id IN (SELECT roomId FROM room_members WHERE userId = ?)
+        OR id IN (SELECT roomId FROM room_general_access))
       ORDER BY createdAt, id
     `).all(userId, userId) as Array<Pick<Room, "id">>;
     const summaries = await Promise.all(rooms.map(({ id }) => this.resolve(id, userId)));
@@ -369,36 +448,75 @@ export class RoomStore {
     return changes > 0;
   }
 
-  addAgent(roomId: string, agentId: string) {
+  addAgent(roomId: string, agent: RoomAgentInput) {
+    const { id: agentId, peer } = agentInput(agent);
     const db = this.open();
-    const { changes } = db.transaction(() => db.prepare(`
-      INSERT OR IGNORE INTO room_agents (roomId, agentId, generation, joinSeq)
-      VALUES (?, ?, COALESCE((SELECT generation FROM room_agent_generations WHERE roomId = ? AND agentId = ?), 0) + 1, ?)
-    `).run(roomId, agentId, roomId, agentId, this.lastSeq(roomId))).immediate();
-    if (changes) this.emit({ type: "agentAdded", roomId, agentId });
+    const previous = this.membership(roomId, agentId);
+    if (previous?.peer === peer) return;
+    if (previous && (!previous.peer || !peer)) throw new RoomAgentConflict("An agent with that ID is already in the room");
+    checkAgentNames([{ id: agentId, peer }, ...this.memberships(roomId).filter((entry) => entry.agentId !== agentId)
+      .map((entry) => ({ id: entry.agentId, peer: entry.peer ?? null }))]);
+    db.transaction(() => {
+      if (previous) this.deleteAgentRow(previous);
+      db.prepare(`
+        INSERT INTO room_agents (roomId, agentId, generation, joinSeq, peer)
+        VALUES (?, ?, COALESCE((SELECT generation FROM room_agent_generations WHERE roomId = ? AND agentId = ?), 0) + 1, ?, ?)
+      `).run(roomId, agentId, roomId, agentId, this.lastSeq(roomId), peer);
+    }).immediate();
+    if (previous) this.agentRemoved(previous);
+    this.emit({ type: "agentAdded", roomId, agentId });
   }
 
   removeAgent(roomId: string, agentId: string) {
     return this.afterChannelCommits(roomId, () => {
-      const db = this.open();
-      const removed = db.transaction(() => {
-        const row = db.prepare("DELETE FROM room_agents WHERE roomId = ? AND agentId = ? RETURNING generation")
-          .get(roomId, agentId) as { generation: number } | undefined;
-        if (!row) return false;
-        db.prepare("INSERT OR REPLACE INTO room_agent_generations VALUES (?, ?, ?)").run(roomId, agentId, row.generation);
-        db.prepare("UPDATE room_mentions SET state = 'ended' WHERE roomId = ? AND agentId = ? AND state IN ('received', 'working')")
-          .run(roomId, agentId);
-        return true;
-      }).immediate();
-      if (removed) {
-        this.setRun(roomId, agentId);
-        this.emit({ type: "agentStatus", roomId });
-        this.emit({ type: "agentRemoved", roomId, agentId });
-      }
+      const membership = this.membership(roomId, agentId);
+      if (!membership) return;
+      this.open().transaction(() => this.deleteAgentRow(membership)).immediate();
+      this.agentRemoved(membership);
     });
   }
 
-  setRun(roomId: string, agentId: string, run?: Omit<RoomRunStatus, "agentId">) {
+  private deleteAgentRow({ roomId, agentId, generation }: RoomMembership) {
+    const db = this.open();
+    db.prepare("DELETE FROM room_agents WHERE roomId = ? AND agentId = ?").run(roomId, agentId);
+    db.prepare("INSERT OR REPLACE INTO room_agent_generations VALUES (?, ?, ?)").run(roomId, agentId, generation);
+    db.prepare("UPDATE room_mentions SET state = 'ended' WHERE roomId = ? AND agentId = ? AND state IN ('received', 'working')")
+      .run(roomId, agentId);
+  }
+
+  private agentRemoved(membership: RoomMembership) {
+    const { roomId, agentId } = membership;
+    this.setReady(membership, false);
+    this.emit({ type: "agentRemoved", roomId, agentId, membership });
+  }
+
+  addMirrorAgent(roomId: string, agentId: string, generation: number, joinSeq: number) {
+    if (!this.room(roomId)?.hostPeer) throw new Error("Mirror room required");
+    const { changes } = this.open().prepare(`
+      INSERT OR IGNORE INTO room_agents (roomId, agentId, generation, joinSeq) VALUES (?, ?, ?, ?)
+    `).run(roomId, agentId, generation, joinSeq);
+    if (changes) this.emit({ type: "agentAdded", roomId, agentId });
+  }
+
+  mirrorSynced(roomId: string, agentId: string) {
+    this.emit({ type: "mirrorSynced", roomId, agentId });
+  }
+
+  setReady({ roomId, agentId, generation }: RoomMembership, ready: boolean) {
+    const agents = this.ready.get(roomId) ?? new Map<string, number>();
+    if (ready) agents.set(agentId, generation);
+    else agents.delete(agentId);
+    if (agents.size) this.ready.set(roomId, agents);
+    else this.ready.delete(roomId);
+    if (!ready) this.setRun(roomId, agentId);
+    this.emit({ type: "agentStatus", roomId });
+  }
+
+  present({ roomId, agentId, generation, peer }: RoomMembership) {
+    return !peer || this.ready.get(roomId)?.get(agentId) === generation;
+  }
+
+  setRun(roomId: string, agentId: string, run?: RoomAgentRun) {
     const agents = this.runs.get(roomId) ?? new Map<string, RoomRunStatus>();
     const previous = agents.get(agentId);
     if (previous?.runId === run?.runId && previous?.messageId === run?.messageId) return;
@@ -406,24 +524,81 @@ export class RoomStore {
     else agents.delete(agentId);
     if (agents.size) this.runs.set(roomId, agents);
     else this.runs.delete(roomId);
-    this.emit({ type: "agentStatus", roomId });
+    this.emit({ type: "agentStatus", roomId, agentId, messageIds: [] });
+  }
+
+  agentProgress(roomId: string, agentId: string, messageIds?: string[]) {
+    const db = this.open();
+    const base = "SELECT messageId, state FROM room_mentions WHERE roomId = ? AND agentId = ? AND state IN ('working', 'ended')";
+    const mentions = messageIds === undefined ? db.prepare(base).all(roomId, agentId)
+      : messageIds.flatMap((id) => db.prepare(base + " AND messageId = ?").all(roomId, agentId, id));
+    const run = this.runs.get(roomId)?.get(agentId);
+    return { run, mentions: mentions as RoomMentionProgress[] };
+  }
+
+  applyRemoteProgress(member: RoomMembership, run: RoomAgentRun | undefined, mentions: RoomMentionProgress[]) {
+    const { roomId, agentId } = member;
+    const db = this.open();
+    const changed = db.transaction(() => {
+      const update = db.prepare(`
+        UPDATE room_mentions SET state = @state WHERE roomId = @roomId AND agentId = @agentId AND messageId = @messageId
+        AND (state = 'received' OR (@state = 'ended' AND state = 'working'))
+      `);
+      return mentions.reduce((count, item) => count + update.run({ roomId, agentId, ...item }).changes, 0);
+    }).immediate();
+    const author = run && this.messageAuthor(roomId, run.messageId);
+    if (this.present(member)) this.setRun(roomId, agentId, author && run ? { ...run, startedBy: { id: author.id, name: author.name } } : undefined);
+    if (changed) this.emit({ type: "agentStatus", roomId });
+  }
+
+  endSeededMentions({ roomId, agentId }: RoomMembership, through: number) {
+    const { changes } = this.open().prepare(`
+      UPDATE room_mentions SET state = 'ended'
+      WHERE roomId = ? AND agentId = ? AND state IN ('received', 'working')
+        AND messageId IN (SELECT id FROM room_log WHERE roomId = ? AND seq <= ?)
+    `).run(roomId, agentId, roomId, through);
+    if (changes) this.emit({ type: "agentStatus", roomId });
   }
 
   membership(roomId: string, agentId: string): RoomMembership | undefined {
     return this.open().prepare(`
-      SELECT room_agents.*, rooms.ownerUserId FROM room_agents JOIN rooms ON rooms.id = roomId
+      SELECT room_agents.*, rooms.ownerUserId, rooms.hostPeer FROM room_agents JOIN rooms ON rooms.id = roomId
       WHERE roomId = ? AND agentId = ?
     `).get(roomId, agentId) as RoomMembership | undefined;
   }
 
+  localMembership(roomId: string, agentId: string): RoomMembership | undefined {
+    const membership = this.membership(roomId, agentId);
+    return membership?.peer ? undefined : membership;
+  }
+
+  memberships(roomId: string): RoomMembership[] {
+    return this.open().prepare(`
+      SELECT room_agents.*, rooms.ownerUserId FROM room_agents JOIN rooms ON rooms.id = roomId
+      WHERE roomId = ? ORDER BY agentId
+    `).all(roomId) as RoomMembership[];
+  }
+
+  peerMemberships(peer: string): RoomMembership[] {
+    return this.open().prepare(`
+      SELECT room_agents.*, rooms.ownerUserId FROM room_agents JOIN rooms ON rooms.id = roomId
+      WHERE peer = ? ORDER BY roomId, agentId
+    `).all(peer) as RoomMembership[];
+  }
+
+  mirrors(): (Room & { hostPeer: string })[] {
+    if (!this.db && !fs.existsSync(this.filename)) return [];
+    return this.open().prepare("SELECT id, ownerUserId, hostPeer FROM rooms WHERE hostPeer IS NOT NULL")
+      .all() as (Room & { hostPeer: string })[];
+  }
+
   roomsForAgent(agentId: string): { roomId: string }[] {
-    return this.open().prepare("SELECT roomId FROM room_agents WHERE agentId = ? ORDER BY roomId")
+    return this.open().prepare("SELECT roomId FROM room_agents WHERE agentId = ? AND peer IS NULL ORDER BY roomId")
       .all(agentId) as { roomId: string }[];
   }
 
   agentsForRoom(roomId: string): string[] {
-    return this.open().prepare("SELECT agentId FROM room_agents WHERE roomId = ? ORDER BY agentId")
-      .pluck().all(roomId) as string[];
+    return this.memberships(roomId).filter((member) => this.present(member)).map(({ agentId }) => agentId);
   }
 
   channelBinding({ surface, workspace, channelId }: ChannelAddress) {
@@ -486,10 +661,12 @@ export class RoomStore {
   deleteRoom(roomId: string, ownerUserId: string) {
     return this.afterChannelCommits(roomId, () => {
       if (!this.db && !fs.existsSync(this.filename)) return;
+      const memberships = this.memberships(roomId);
       const { changes } = this.open().prepare("DELETE FROM rooms WHERE id = ? AND ownerUserId = ?").run(roomId, ownerUserId);
       if (changes) {
+        this.ready.delete(roomId);
         this.runs.delete(roomId);
-        this.emit({ type: "roomDeleted", roomId });
+        this.emit({ type: "roomDeleted", roomId, memberships });
       }
     });
   }
@@ -504,7 +681,50 @@ export class RoomStore {
     return !!this.open().prepare("SELECT 1 FROM room_log WHERE roomId = ? AND producerId = ?").get(roomId, producerId);
   }
 
+  private insertLog(row: Omit<StoredMessage, "mentionStates" | "replyTo">) {
+    this.open().prepare(`
+      INSERT INTO room_log (roomId, seq, id, producerId, authorId, authorName, audience, text, timestamp, authorKind, agentId, ref, mentions, surface)
+      VALUES (@roomId, @seq, @id, @producerId, @authorId, @authorName, @audience, @text, @timestamp, @authorKind, @agentId, @ref, @mentions, @surface)
+    `).run(row);
+  }
+
+  applyMirrorRows(roomId: string, rows: readonly RoomMessage[]): number {
+    if (!this.room(roomId)?.hostPeer) throw new Error("Mirror room required");
+    const db = this.open();
+    const inserted: RoomMessage[] = [];
+    const members = new Map(this.memberships(roomId).map((member) => [member.agentId, member]));
+    const last = db.transaction(() => {
+      let seq = this.lastSeq(roomId);
+      for (const row of rows) {
+        if (row.roomId !== roomId || row.seq > seq + 1) break;
+        if (row.seq <= seq) continue;
+        const { mentions, ref } = row;
+        this.insertLog({
+          ...row, authorKind: row.authorKind ?? "user", agentId: row.agentId ?? null, surface: row.surface ?? null,
+          mentions: JSON.stringify(mentions ?? []), ref: ref ? JSON.stringify(ref) : null,
+        });
+        const addMention = db.prepare("INSERT INTO room_mentions (roomId, messageId, agentId, state, replyId) VALUES (?, ?, ?, ?, ?)");
+        for (const agentId of new Set(mentions ?? [])) {
+          const member = members.get(agentId);
+          if (!member || row.seq <= member.joinSeq) continue;
+          const status = row.mentionStates?.find((entry) => entry.agentId === agentId);
+          addMention.run(roomId, row.id, agentId, status?.state ?? "received", status?.replyId ?? null);
+        }
+        if (row.agentId && row.replyTo?.length) {
+          const reply = db.prepare("UPDATE room_mentions SET state = 'replied', replyId = ? WHERE roomId = ? AND messageId = ? AND agentId = ?");
+          for (const id of row.replyTo) reply.run(row.id, roomId, id, row.agentId);
+        }
+        inserted.push(row);
+        seq = row.seq;
+      }
+      return seq;
+    }).immediate();
+    for (const row of inserted) this.emit({ type: "appended", roomId, row });
+    return last;
+  }
+
   append(roomId: string, producerId: string, author: WebSender, text: string, metadata: RoomAuthor = { kind: "user" }) {
+    if (this.room(roomId)?.hostPeer) throw new Error("Mirror rooms require a host append");
     const db = this.open();
     let mentionChanges = 0;
     const result = db.transaction(() => {
@@ -521,12 +741,10 @@ export class RoomStore {
         agentId: metadata.kind === "agent" ? metadata.agentId : null,
         ref: metadata.kind === "agent" ? JSON.stringify(metadata.ref) : null,
         mentions: JSON.stringify(metadata.kind === "user"
-          ? metadata.mentions ?? roomMentions(text, this.agentsForRoom(roomId)) : []),
+          ? metadata.mentions ?? roomMentions(text, this.memberships(roomId).filter((member) =>
+              this.present(member) && (member.peer || !member.agentId.includes("@"))).map(({ agentId }) => agentId)) : []),
       };
-      db.prepare(`
-        INSERT INTO room_log (roomId, seq, id, producerId, authorId, authorName, audience, text, timestamp, authorKind, agentId, ref, mentions, surface)
-        VALUES (@roomId, @seq, @id, @producerId, @authorId, @authorName, @audience, @text, @timestamp, @authorKind, @agentId, @ref, @mentions, @surface)
-      `).run(row);
+      this.insertLog(row);
       if (metadata.kind === "user") {
         const insert = db.prepare("INSERT INTO room_mentions (roomId, messageId, agentId, state) VALUES (?, ?, ?, 'received')");
         for (const agentId of new Set(JSON.parse(row.mentions) as string[])) mentionChanges += insert.run(roomId, row.id, agentId).changes;
@@ -555,6 +773,14 @@ export class RoomStore {
     if (!result.duplicate) this.emit({ type: "appended", roomId, row: result.row });
     if (mentionChanges) this.emit({ type: "agentStatus", roomId });
     return result;
+  }
+
+  async appendFromAgent(roomId: string, agentId: string, producerId: string, author: WebSender, text: string, metadata: AgentRoomAuthor) {
+    if (this.room(roomId)?.hostPeer) {
+      if (!this.linked) throw new Error("Linked rooms unavailable");
+      return this.linked.append(roomId, agentId, producerId, author, text, metadata);
+    }
+    return this.append(roomId, producerId, author, text, metadata).row;
   }
 
   channelInputs(membership: Pick<RoomMembership, "roomId" | "agentId" | "generation">, after: number, through: number) {
@@ -592,11 +818,12 @@ export class RoomStore {
   }
 
   updateSubmissionMentions(roomId: string, agentId: string, submissionId: number, state: "working" | "ended") {
-    const { changes } = this.open().prepare(`
+    const changed = this.open().prepare(`
       UPDATE room_mentions SET state = @state WHERE roomId = @roomId AND agentId = @agentId
       AND submissionId = @submissionId AND (state = 'received' OR (@state = 'ended' AND state = 'working'))
-    `).run({ roomId, agentId, submissionId, state });
-    if (changes) this.emit({ type: "agentStatus", roomId });
+      RETURNING messageId
+    `).pluck().all({ roomId, agentId, submissionId, state }) as string[];
+    if (changed.length) this.emit({ type: "agentStatus", roomId, agentId, messageIds: changed });
   }
 
   hasEndedMention(roomId: string, agentId: string, submissionId: number): boolean {
@@ -622,7 +849,7 @@ export class RoomStore {
       UPDATE room_mentions SET state = 'ended'
       WHERE roomId = ? AND messageId = ? AND agentId = ? AND state = 'received' AND submissionId IS NULL
     `).run(roomId, messageId, agentId);
-    if (changes) this.emit({ type: "agentStatus", roomId });
+    if (changes) this.emit({ type: "agentStatus", roomId, agentId, messageIds: [messageId] });
   }
 
   messageAuthor(roomId: string, messageId: string) {
@@ -658,11 +885,14 @@ export class RoomStore {
       }
     }
     const roomRuns = [...(this.runs.get(roomId)?.values() ?? [])].sort((a, b) => a.agentId.localeCompare(b.agentId));
-    const roomQueued = this.open().prepare(`
+    const roomQueued = (this.open().prepare(`
       SELECT room_mentions.agentId, messageId FROM room_mentions JOIN room_log
       ON room_log.roomId = room_mentions.roomId AND room_log.id = messageId
       WHERE room_mentions.roomId = ? AND state = 'received' ORDER BY seq, room_mentions.agentId
-    `).all(roomId) as NonNullable<FeedWindow["roomQueued"]>;
+    `).all(roomId) as NonNullable<FeedWindow["roomQueued"]>).filter(({ agentId }) => {
+      const member = this.membership(roomId, agentId);
+      return !member || this.present(member);
+    });
     return {
       items: this.events(roomId, start, end).map(projectRoomMessage),
       hasBefore: start > 0, hasAfter: end < last, live: null, roomRuns, roomQueued,

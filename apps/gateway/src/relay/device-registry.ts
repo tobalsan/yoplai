@@ -10,6 +10,7 @@ import {
   type DeviceCall,
   type DeviceResult,
 } from "@yoplai/shared";
+import { roomCapabilities, roomDeviceName, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
 /** Deadline of one device call. It is shorter than the 300 s default of a sandbox tool call. */
 export const DEVICE_CALL_TIMEOUT_MS = 270_000;
@@ -34,6 +35,7 @@ type PendingCall = {
 /** One relay link after its hello. It owns the pending calls that this link carries. */
 class DeviceConnection {
   readonly pending = new Map<string, PendingCall>();
+  rooms?: ReturnType<RoomPeerHub["connect"]>;
 
   constructor(
     readonly socket: WebSocket,
@@ -61,6 +63,7 @@ export class DeviceRegistry {
     const connections = [...this.connections.values()];
     this.connections.clear();
     for (const connection of connections) {
+      connection.rooms?.close();
       connection.failPending(new Error("The gateway stopped"));
       connection.socket.close(1001, "Gateway stopping");
     }
@@ -70,12 +73,13 @@ export class DeviceRegistry {
    * Takes over a new device socket. The relay is online after its valid hello. `isAuthorized` is checked before each
    * message and each call, and a socket that fails it closes, which fails its pending calls.
    */
-  accept(socket: WebSocket, userId: string, isAuthorized: () => boolean = () => true): void {
+  accept(socket: WebSocket, userId: string, isAuthorized: () => boolean = () => true, rooms?: RoomDeviceEndpoint): void {
     let connection: DeviceConnection | undefined;
     const closeWith = (code: number, reason: string) => socket.close(code, reason);
 
     socket.on("message", (raw) => {
       if (!isAuthorized()) {
+        connection?.rooms?.close();
         socket.close(DEVICE_CLOSE_UNAUTHORIZED, "Credential no longer valid");
         return;
       }
@@ -100,13 +104,36 @@ export class DeviceRegistry {
         const previous = this.connections.get(userId);
         this.connections.set(userId, connection);
         if (previous) {
+          previous.rooms?.close();
           previous.failPending(new Error(`${DEVICE_OFFLINE_CALL_TEXT} The link was replaced by a new connection during the call.`));
           previous.socket.close(DEVICE_CLOSE_REPLACED, "Replaced by a new connection");
         }
-        socket.send(JSON.stringify({ type: "hello", protocolVersion: DEVICE_PROTOCOL_VERSION }));
+        const hello = { type: "hello", protocolVersion: DEVICE_PROTOCOL_VERSION };
+        const remoteRooms = message.rooms;
+        if (rooms && remoteRooms && rooms.canUseRooms?.() !== false) {
+          const send = (text: string) => {
+            if (socket.readyState !== socket.OPEN || this.connections.get(userId) !== connection ||
+                !isAuthorized() || rooms.canUseRooms?.() === false) return false;
+            socket.send(text);
+            return true;
+          };
+          void roomCapabilities(rooms.canAccessAgent).then((capability) => {
+            if (!send(JSON.stringify({ ...hello, rooms: capability }))) return;
+            connection!.rooms = rooms.hub.connect({
+              ...remoteRooms, key: userId, userId, name: roomDeviceName(message.deviceName),
+              canAccessAgent: rooms.canAccessAgent,
+            }, send);
+          }).catch(() => { send(JSON.stringify(hello)); });
+        } else {
+          socket.send(JSON.stringify(hello));
+        }
         return;
       }
       if (message.type === "result") this.settle(connection, message);
+      if (message.type === "room" && this.connections.get(userId) === connection) {
+        if (rooms?.canUseRooms?.() === false) connection.rooms?.close();
+        else connection.rooms?.receive(message);
+      }
     });
 
     // An invalid frame raises an error event. Without a handler it would stop the process.
@@ -115,6 +142,7 @@ export class DeviceRegistry {
 
     socket.on("close", () => {
       if (!connection) return;
+      connection.rooms?.close();
       if (this.connections.get(userId) === connection) this.connections.delete(userId);
       connection.failPending(new Error(`${DEVICE_OFFLINE_CALL_TEXT} The link dropped during the call, so the call may have run.`));
     });

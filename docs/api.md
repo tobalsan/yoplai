@@ -690,6 +690,7 @@ available independently of the Durable mode preference.
 | --- | --- | --- |
 | `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId, pinned, unread, working }] }` |
 | `POST /api/rooms` | `{ name, agentIds? }` | `{ id, name, role, ownerUserId }` (201) |
+| `GET /api/rooms/borrowable-agents` | | `{ items: [{ id, name }] }` for the caller's connected lending gateways |
 | `GET /api/rooms/recipients` | | `{ users: [{ id, name, email, image }] }` |
 | `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, owner, shares, people, agents }` |
 | `DELETE /api/rooms/:roomId` | | `{ ok: true }` |
@@ -741,6 +742,20 @@ Room names use 1–200 characters after trimming. Creation with an inaccessible
 or duplicate agent ID returns 400 and creates nothing. Room deletion also
 deletes the project and withdraws agent work. An owner can remove a registered
 agent after losing access to it.
+
+Create and add-agent requests accept borrowed IDs returned by `borrowable-agents`,
+such as `scout@workstation`. Use `@scout` in message text. Detail includes
+`borrowed: true` on these agents and lists them after their home gateway is
+ready. When either agent is borrowed, equal mention IDs ignoring case return
+409. This check also includes agents whose gateways are offline. An unavailable
+agent on create or add returns 400.
+When all joined agents are unavailable, detail includes `hasAgents: true` so
+members can continue writing room context.
+
+Stopping a run, cancelling a mention, and fetching a live run return 409 with
+`{"error":"Agent's gateway is offline"}` while that agent is unavailable.
+Message details still return the stored answer even when its trace is
+unavailable. The host keeps room files and notes.
 
 Pins and read marks are per user on the room's gateway. The first list that
 includes a room initializes the read mark to its latest sequence. Read marks

@@ -18,3 +18,13 @@ it("recognizes complete agent IDs and resolves case collisions only by exact spe
     ["Pilot", "pilot-x", "Scout", "scout"],
   )).toEqual(["pilot-x", "Pilot", "Scout", "scout"]);
 });
+
+it("keeps the qualified member ID when a room message mentions a borrowed agent", () => {
+  const text = "Ask @IRIS, then @pilot.";
+  const agents = ["Iris@ridge", "pilot"];
+  expect(roomMentionTokens(text, agents)).toEqual([
+    { agentId: "Iris@ridge", index: 4 },
+    { agentId: "pilot", index: 16 },
+  ]);
+  expect(roomMentions(text, agents)).toEqual(["Iris@ridge", "pilot"]);
+});

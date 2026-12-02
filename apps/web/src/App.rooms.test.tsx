@@ -548,3 +548,115 @@ it("announces a room pin without unlocking layout edits when the layout cannot l
   expect(writes).toBe(0);
   expect(sidebar.getByText("Agent order could not be loaded.")).toBeTruthy();
 });
+
+it("offers borrowed agents in both pickers and uses the raw mention in a room", async () => {
+  const borrowed = { id: "iris@ridge", name: "Iris", borrowed: true };
+  const writes: unknown[] = [];
+  let created = false;
+  routes((url, init) => {
+    if (url === "/api/rooms/borrowable-agents") return Response.json({ items: [
+      { id: borrowed.id, name: borrowed.name }, { id: "scout@ridge", name: "Scout" },
+    ] });
+    if (url === "/api/rooms") {
+      if (init?.method === "POST") {
+        writes.push(JSON.parse(String(init.body)));
+        created = true;
+        return Response.json(room, { status: 201 });
+      }
+      return Response.json({ items: created ? [{ ...room, pinned: false, unread: false, working: false }] : [] });
+    }
+    if (url === path) return Response.json({ ...room, agents: [borrowed] });
+    if (url === path + "/instructions" || url === path + "/notes") return Response.json({ text: "" });
+    if (url === path + "/files") return Response.json({ items: [] });
+    if (url === path + "/agents" && init?.method === "POST") {
+      writes.push(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    }
+  });
+  history.replaceState({}, "", "/agents");
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  (await page.findByRole("button", { name: "Create a room" })).click();
+  const dialog = within(await within(document.body).findByRole("dialog", { name: "New room" }));
+  (await dialog.findByRole("checkbox", { name: /Iris.*ridge/ })).click();
+  fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "Orchard" } });
+  dialog.getByRole("button", { name: "Create room" }).click();
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  expect(writes[0]).toEqual({ name: "Orchard", agentIds: ["iris@ridge"] });
+
+  fireEvent.click(await page.findByRole("button", { name: "@iris" }));
+  expect(page.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" }).value).toBe("@iris ");
+  const socket = await waitFor(() => {
+    const socket = Socket.sockets.find((socket) => socket.requests.some((request) =>
+      JSON.stringify(request).includes('"subscribeRoomFeed"')));
+    expect(socket).toBeDefined();
+    return socket!;
+  });
+  socket.frame({ ...feed, type: "feed_snapshot", roomId: "orchard", seq: 1, items: [{
+    id: "r_1", role: "user", sender: "Morgan", senderId: "local", timestamp: Date.now(),
+    text: "@iris check the draft", mentions: [{ agentId: borrowed.id, state: "received" }],
+  }] });
+  expect(await page.findByRole("button", { name: "@iris, Received" })).toBeTruthy();
+  expect(page.getByText("check the draft", { exact: false })).toBeTruthy();
+
+  page.getByRole("button", { name: /^Room$/ }).click();
+  (await page.findByRole("button", { name: /^Add$/ })).click();
+  const picker = await page.findByRole("dialog", { name: "Add an agent" });
+  (await within(picker).findByRole("button", { name: /Scout.*ridge/ })).click();
+  await waitFor(() => expect(writes[1]).toEqual({ agentId: "scout@ridge" }));
+});
+
+it("keeps the question and the offline Stop error visible in a borrowed agent's run panel", async () => {
+  const agentId = "iris@ridge";
+  const request = { id: "r_7", role: "user", sender: "Morgan", senderId: "local", timestamp: Date.now(),
+    text: "@iris check the draft", mentions: [{ agentId, state: "working" }] };
+  const run = { agentId, messageId: request.id, runId: "run-1", startedBy: { id: "local", name: "Morgan" } };
+  routes((url) => {
+    if (url === path) return Response.json({ ...room, agents: [{ id: agentId, name: "Iris", borrowed: true }] });
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [request], roomRuns: [run] });
+    if (url === path + "/feed/messages/r_7") return Response.json(request);
+    if (url === path + "/agents/iris%40ridge/run") return Response.json({ runId: run.runId, items: [], live: null });
+    if (url === path + "/agents/iris%40ridge/stop") return Response.json({ error: "Agent's gateway is offline" }, { status: 409 });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  (await page.findByRole("button", { name: /@iris, Working/ })).focus();
+  fireEvent.click(await page.findByRole("button", { name: "Open run" }));
+  const panel = within(await page.findByRole("complementary", { name: "Run" }));
+  expect(await panel.findByText("check the draft", { exact: false })).toBeTruthy();
+  fireEvent.click(await panel.findByRole("button", { name: "Stop" }));
+  expect(await panel.findByRole("alert")).toHaveProperty("textContent", "Agent's gateway is offline");
+});
+
+it("can send room context while every borrowed agent is away", async () => {
+  const posts: unknown[] = [];
+  const request = { id: "r_1", role: "user", sender: "Morgan", timestamp: Date.now(), text: "@iris check the draft",
+    mentions: [{ agentId: "iris@ridge", state: "replied", replyId: "r_2" }] };
+  const answer = { id: "r_2", role: "assistant", timestamp: request.timestamp, text: "The draft is ready.", reasoning: [], toolCalls: [] };
+  routes((url, init) => {
+    if (url === path) return Response.json({ ...room, agents: [], hasAgents: true });
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [request] });
+    if (url === path + "/feed/messages/r_1") return Response.json(request);
+    if (url === path + "/feed/messages/r_2") return Response.json(answer);
+    if (url === path + "/messages" && init?.method === "POST") {
+      posts.push(JSON.parse(String(init.body)));
+      return Response.json({ id: "r_1", seq: 1, duplicate: false });
+    }
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  const composer = await page.findByRole("combobox", { name: "Message" });
+  fireEvent.input(composer, { target: { value: "@iris" } });
+  expect(page.queryByRole("listbox", { name: "Agents in this room" })).toBeNull();
+  fireEvent.input(composer, { target: { value: "@iris the east trees now have nine pears." } });
+  page.getByRole("button", { name: /^Send$/ }).click();
+  await waitFor(() => expect(posts).toEqual([
+    { clientSendId: expect.any(String), message: "@iris the east trees now have nine pears." },
+  ]));
+  const mention = await page.findByRole("button", { name: "@iris, Replied" });
+  expect(mention.textContent).toBe("@iris");
+  mention.focus();
+  fireEvent.click(await page.findByRole("button", { name: "Open run" }));
+  const panel = within(await page.findByRole("complementary", { name: "Run" }));
+  expect(await panel.findByText("check the draft", { exact: false })).toHaveProperty("textContent", expect.stringContaining("@iris check the draft"));
+});

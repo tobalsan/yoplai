@@ -2,6 +2,24 @@ import { randomUUID } from "node:crypto";
 import { isSafeChatProjectId, MAX_PROJECT_FILE_TEXT_CHARS, type ChatProjectStore } from "../chat-projects/store.js";
 import { isRawTextMimeType } from "../media/text-types.js";
 import { MAX_UPLOAD_SIZE_BYTES, resolveUploadMimeType, UploadTypeError } from "../media/upload.js";
+import { projectNotesTail } from "../chat-projects/context-resolver.js";
+import { formatProjectFiles } from "../chat-projects/file-context.js";
+
+type RoomProject = { id: string; store: ChatProjectStore };
+
+export async function roomProjectPrompt({ id, store }: RoomProject) {
+  const [project, notes, files] = await Promise.all([store.get(id), store.getNotes(id), store.listFiles(id)]);
+  return {
+    instructions: project?.instructions,
+    notes: projectNotesTail(notes),
+    files: formatProjectFiles(files, "Additional files omitted from context. Use room_files_list to see every room file."),
+  };
+}
+
+export function executeRoomProjectTool(name: string, args: unknown, project: RoomProject, author: string, mayWrite: () => boolean) {
+  return name === roomNotesTool.name ? appendRoomNote(args, project, author, mayWrite)
+    : executeRoomFileTool(name, args, project, mayWrite);
+}
 
 const fileId = { type: "string", description: "Room file ID from room_files_list or the room files section." };
 const text = { type: "string", description: "The complete text to save." };

@@ -1,7 +1,7 @@
 import { createMemo, createResource } from "solid-js";
 import { fetchAgents } from "../api/agents";
 import { qualifiedAgentId, rawAgentId } from "../api/gateway";
-import type { RoomAgent } from "../api/rooms";
+import { fetchBorrowableRoomAgents, type RoomAgent } from "../api/rooms";
 import type { Agent } from "../api/types";
 
 /** A room agent joined with the client's agent list: the room API returns only `{ id, name }`. */
@@ -56,5 +56,18 @@ export function createRoomDirectory(gateway: () => string | undefined) {
     available: () => gatewayAgents(gateway(), list()),
     loading: () => agents.loading,
     refresh: () => refetch(),
+  };
+}
+
+/** Empty string selects the local gateway. False keeps the picker inactive. */
+export function createBorrowableRoomAgents(gateway: () => string | false) {
+  const [results] = createResource(gateway, async (source) => ({
+    source,
+    items: (await fetchBorrowableRoomAgents(source || undefined).catch(() => []))
+      .map((agent) => joinRoomAgent(agent, source || undefined, [])),
+  }));
+  return () => {
+    const result = results.latest;
+    return result && result.source === gateway() ? result.items : [];
   };
 }

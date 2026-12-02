@@ -99,6 +99,27 @@ request or JSON with `runId`. Pins and deletes use empty requests.
 Room uploads use multipart with a 25 MiB file limit and 64 KiB of envelope
 space. Room downloads preserve attachment bytes and MIME type, including JSON.
 
+### Borrow agents for a room
+
+Set `"rooms": { "lendAgents": true }` in `yoplai.json` on each gateway
+whose agents you want to offer. The setting defaults to off. The room owner
+can pick eligible Pi agents available to their linked account when creating a
+room or adding agents. The same device link supports borrowing in either
+direction. Both endpoints advertise the optional `rooms` capability in the
+device socket handshake.
+
+The room's host keeps the shared log, instructions, notes, and files. Borrowed
+agents run on their own gateways and use the shared room tools. The picker
+shows the agent's gateway and room messages address the agent by its short
+mention, such as `@scout`. A relay request removes the room gateway's outer
+suffix while retaining the borrowed agent's suffix on the member ID.
+
+An agent disappears from the room while its gateway is disconnected. After
+reconnecting, it reads the missing messages as context, or as steering if its
+run is still active. Messages sent during the outage don't trigger new runs
+for that agent. Room file tool requests through the link have a 9 MiB
+serialized size limit.
+
 ## Remote requester context
 
 `GET /api/relay/gateways/:name/api/capabilities` supplies safe requester context. No other remote endpoint is needed.

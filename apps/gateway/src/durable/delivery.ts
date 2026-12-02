@@ -28,7 +28,7 @@ export function matchesChannel(actor: ChannelActor, route: ChannelRoute) {
 export function mayDeliverToRoom(agentId: string, room: RoomDeliveryRoute["room"], ingress: ChannelIngress, rooms?: RoomStore) {
   const binding = rooms?.channelBinding(channelAddress(ingress));
   return binding?.id === room.bindingId && binding.roomId === room.id &&
-    rooms?.membership(room.id, agentId)?.generation === room.generation && durableAgentEligible(getAgent(agentId));
+    rooms?.localMembership(room.id, agentId)?.generation === room.generation && durableAgentEligible(getAgent(agentId));
 }
 
 export function sharedParentKey(kind: ChannelPlaceKind, actor: ChannelActor, ingress: ChannelIngress) {
