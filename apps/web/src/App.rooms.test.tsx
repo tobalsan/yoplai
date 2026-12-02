@@ -277,8 +277,10 @@ it("shows View run on replies loaded earlier, and only on replies linked to a re
   const run = await page.findByRole("button", { name: "View run" });
   const owner = run.closest(".feed-row")!;
   expect(owner.textContent).toContain("Forty pears.");
-  expect(page.getAllByRole("button", { name: "Copy reply" })).toHaveLength(2);
-  expect(page.queryByRole("button", { name: "Copy message" })).toBeNull();
+  expect(page.getAllByRole("button", { name: "View run" })).toHaveLength(1);
+  for (const id of ["r_1", "r_5"]) {
+    expect(within(root.querySelector<HTMLElement>(`[data-feed-message="${id}"]`)!).queryByRole("button", { name: "View run" })).toBeNull();
+  }
 });
 
 it("reopens a linked room feed after a downgrade and returns to the sidebar when access is lost", async () => {
