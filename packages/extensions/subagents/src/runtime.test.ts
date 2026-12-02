@@ -11,6 +11,7 @@ import {
   listSubagentRuns,
   resumeSubagentRun,
   startSubagentRun,
+  SubagentReportOwnerError,
 } from "./runtime.js";
 
 let tempDir: string;
@@ -194,6 +195,168 @@ describe("subagent runtime logs", () => {
         text: `Subagent Index (${run.id}) finished with status error.\nError: process exited (code 17)\n\n(no output)\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
       }));
     } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("moves reports between Main and a thread and keeps the last destination for a terminal resume", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Start survey.", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main", instruction: "Summarize the survey." },
+      });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+
+      await resumeSubagentRun(options, run.id, {
+        prompt: "Inspect the draft.",
+        reportBack: { agentId: "reviewer", owner: "local", target: { threadId: "draft" } },
+      });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining({
+        agentId: "reviewer", target: { threadId: "draft" },
+      }));
+      expect(report.mock.lastCall?.[0]).not.toHaveProperty("instruction");
+      const configPath = path.join(tempDir, "sessions", "subagents", "runs", run.id, "config.json");
+      expect(JSON.parse(await fs.readFile(configPath, "utf8")).reportBack).toEqual({
+        agentId: "reviewer", owner: "local", target: { threadId: "draft" },
+      });
+
+      await resumeSubagentRun(options, run.id, { prompt: "Check it again." });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(3));
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining({
+        agentId: "reviewer", target: { threadId: "draft" },
+      }));
+
+      await resumeSubagentRun(options, run.id, {
+        prompt: "Finish the survey.",
+        reportBack: { agentId: "scout", owner: "local", target: "main", instruction: "List the findings." },
+      });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(4));
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining({
+        agentId: "scout", target: "main", instruction: "List the findings.",
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps a quiet run silent until a resume explicitly enables reporting", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      await writeRun("sar_quiet", []);
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const reportBack = { agentId: "scout", owner: "reader", target: { threadId: "draft" } };
+      const input = { prompt: "Check the draft.", owner: "reader", reportBack };
+      await resumeSubagentRun(options, "sar_quiet", input);
+      await vi.waitFor(() => expect(pendingRuns.size).toBe(0));
+      expect(report).not.toHaveBeenCalled();
+
+      await resumeSubagentRun(options, "sar_quiet", { ...input, enableReportBack: true });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        agentId: "scout", owner: "reader", target: { threadId: "draft" },
+      }));
+      await expect(resumeSubagentRun(options, "sar_quiet", {
+        prompt: "Redirect the report.",
+        owner: "visitor",
+        reportBack: { agentId: "scout", owner: "visitor", target: "main" },
+      })).rejects.toBeInstanceOf(SubagentReportOwnerError);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    ["starting", "Review the draft.", "Subagent run is active"],
+    ["done", " ", "prompt is required"],
+  ] as const)("preserves the stored destination when a %s run rejects a resume", async (status, prompt, error) => {
+    const reportBack = { agentId: "scout", owner: "reader", target: "main" };
+    await writeRun("sar_rejected", [], undefined, { reportBack }, { status });
+    await expect(resumeSubagentRun(runtimeOptions(), "sar_rejected", {
+      prompt,
+      owner: "reader",
+      reportBack: { ...reportBack, target: { threadId: "draft" } },
+    })).rejects.toThrow(error);
+    const configPath = path.join(tempDir, "sessions", "subagents", "runs", "sar_rejected", "config.json");
+    expect(JSON.parse(await fs.readFile(configPath, "utf8")).reportBack.target).toBe("main");
+  });
+
+  it("assigns the report owner once when two users enable reporting concurrently", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      await writeRun("sar_quiet", []);
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const results = await Promise.allSettled(["reader", "visitor"].map((owner) =>
+        resumeSubagentRun(options, "sar_quiet", {
+          prompt: "Check the draft.",
+          owner,
+          reportBack: { agentId: "scout", owner, target: { threadId: owner } },
+          enableReportBack: true,
+        })
+      ));
+      await vi.waitFor(() => expect(pendingRuns.size).toBe(0));
+      expect(results).toContainEqual({ status: "rejected", reason: expect.any(SubagentReportOwnerError) });
+      expect(report).toHaveBeenCalledTimes(1);
+      const permitted = results[0]?.status === "fulfilled" ? "reader" : "visitor";
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({ owner: permitted, target: { threadId: permitted } }));
+      const configPath = path.join(tempDir, "sessions", "subagents", "runs", "sar_quiet", "config.json");
+      expect(JSON.parse(await fs.readFile(configPath, "utf8")).reportBack.owner).toBe(permitted);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("rejects a retargeting resume until the exited child has finished its report", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      "while [ ! -f release ]; do sleep 0.02; done",
+      // Queue output persistence behind session events so the child exits first.
+      "for i in $(seq 1 200); do",
+      '  echo \'{"type":"thread.started","thread_id":"survey-session"}\'',
+      "done",
+      'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Main survey complete."}}\'',
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    const release = path.join(tempDir, "release");
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const started = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Start survey.", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      await fs.writeFile(release, "");
+      await vi.waitFor(() => expect(() => process.kill(started.pid!, 0)).toThrow(), { interval: 1 });
+      const resume = {
+        prompt: "Review the private draft.",
+        reportBack: { agentId: "scout", owner: "local", target: { threadId: "draft" } },
+      };
+      await expect(resumeSubagentRun(options, started.id, resume)).rejects.toThrow("Subagent run is active");
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining({
+        target: "main", output: "Main survey complete.",
+      }));
+      await resumeSubagentRun(options, started.id, resume);
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ target: { threadId: "draft" } }));
+    } finally {
+      await fs.writeFile(release, "");
       vi.unstubAllEnvs();
     }
   });

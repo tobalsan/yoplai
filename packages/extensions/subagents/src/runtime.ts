@@ -45,6 +45,8 @@ export type StartSubagentInput = {
 export type ResumeSubagentInput = {
   prompt: string;
   owner?: string;
+  reportBack?: ReportBack;
+  enableReportBack?: boolean;
 };
 
 export class SubagentReportOwnerError extends Error {}
@@ -127,7 +129,7 @@ type RunPaths = {
 
 const activeChildren = new Map<string, ChildProcess>();
 const liveRunsById = new Map<string, LiveSubagentRunSummary>();
-const startReservations = new Map<string, Promise<void>>();
+const reservations = new Map<string, Promise<void>>();
 const activeReportAttempts = new Map<string, ReportAttempt>();
 const reportedAttempts = new Set<string>();
 let lastReportTimestamp = 0;
@@ -690,22 +692,26 @@ export async function startSubagentRun(
   options: RuntimeOptions,
   input: StartSubagentInput
 ): Promise<SubagentRun> {
-  const reservationKey = `${path.resolve(options.dataDir)}:${parentKey(input.parent)}`;
-  const previous = startReservations.get(reservationKey) ?? Promise.resolve();
+  const key = `start:${path.resolve(options.dataDir)}:${parentKey(input.parent)}`;
+  return withReservation(key, () => startSubagentRunReserved(options, input));
+}
+
+async function withReservation<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = reservations.get(key) ?? Promise.resolve();
   let release!: () => void;
   const current = new Promise<void>((resolve) => {
     release = resolve;
   });
   const queued = previous.then(() => current);
-  startReservations.set(reservationKey, queued);
+  reservations.set(key, queued);
 
   await previous;
   try {
-    return await startSubagentRunReserved(options, input);
+    return await operation();
   } finally {
     release();
-    if (startReservations.get(reservationKey) === queued) {
-      startReservations.delete(reservationKey);
+    if (reservations.get(key) === queued) {
+      reservations.delete(key);
     }
   }
 }
@@ -767,23 +773,31 @@ export async function resumeSubagentRun(
   runId: string,
   input: ResumeSubagentInput
 ): Promise<SubagentRun> {
-  const config = await readJson<StoredConfig>(runPaths(options.dataDir, runId).config);
-  if (!config) throw new Error(`Subagent not found: ${runId}`);
-  if (input.owner !== undefined && config.reportBack && config.reportBack.owner !== input.owner) {
-    throw new SubagentReportOwnerError("Only the report owner can resume this subagent.");
-  }
-  const run = await toRun(options.dataDir, runId);
-  if (!run) throw new Error(`Subagent not found: ${runId}`);
-  if (run.status === "running" || run.status === "starting") {
-    throw new Error(
-      "Subagent run is active; interrupt or wait before resuming."
-    );
-  }
-  if (!input.prompt.trim()) throw new Error("prompt is required");
-  await spawnRunProcess(options, config, input.prompt, run.cliSessionId);
-  const resumed = await toRun(options.dataDir, runId);
-  if (!resumed) throw new Error(`Subagent not found: ${runId}`);
-  return resumed;
+  const paths = runPaths(options.dataDir, runId);
+  return withReservation(path.resolve(paths.config), async () => {
+    const config = await readJson<StoredConfig>(paths.config);
+    if (!config) throw new Error(`Subagent not found: ${runId}`);
+    if (input.owner !== undefined && config.reportBack && config.reportBack.owner !== input.owner) {
+      throw new SubagentReportOwnerError("Only the report owner can resume this subagent.");
+    }
+    const run = await toRun(options.dataDir, runId);
+    if (!run) throw new Error(`Subagent not found: ${runId}`);
+    // A child can exit before its output and report have been collected.
+    if (liveRunsById.has(runId) || run.status === "running" || run.status === "starting") {
+      throw new Error(
+        "Subagent run is active; interrupt or wait before resuming."
+      );
+    }
+    if (!input.prompt.trim()) throw new Error("prompt is required");
+    if (input.reportBack && (config.reportBack || input.enableReportBack === true)) {
+      config.reportBack = input.reportBack;
+      await writeJson(paths.config, config);
+    }
+    await spawnRunProcess(options, config, input.prompt, run.cliSessionId);
+    const resumed = await toRun(options.dataDir, runId);
+    if (!resumed) throw new Error(`Subagent not found: ${runId}`);
+    return resumed;
+  });
 }
 
 async function spawnRunProcess(
@@ -1049,19 +1063,22 @@ async function finishRun(
     // Report before the writes below, so a failed write cannot leave the run listed.
     reportActiveWork(options);
   }
-  await writeJson(paths.state, {
-    ...(current ?? { startedAt: finishedAt }),
-    ...patch,
-    finishedAt,
-  } satisfies StoredState);
-  await appendJsonl(paths.history, {
-    ts: finishedAt,
-    type: "subagent.finished",
-    data: patch,
-  });
-  await notifyChanged(options, runId, patch.status);
-  liveRunsById.delete(runId);
-  reportActiveWork(options);
+  try {
+    await writeJson(paths.state, {
+      ...(current ?? { startedAt: finishedAt }),
+      ...patch,
+      finishedAt,
+    } satisfies StoredState);
+    await appendJsonl(paths.history, {
+      ts: finishedAt,
+      type: "subagent.finished",
+      data: patch,
+    });
+    await notifyChanged(options, runId, patch.status);
+  } finally {
+    liveRunsById.delete(runId);
+    reportActiveWork(options);
+  }
   if (result && report) {
     const message = result;
     void Promise.resolve().then(() => report(message)).catch((error: unknown) => {
@@ -1104,37 +1121,39 @@ export async function setSubagentArchived(
   archived: boolean
 ): Promise<SubagentRun> {
   const paths = runPaths(options.dataDir, runId);
-  const config = await readJson<StoredConfig>(paths.config);
-  if (!config) throw new Error(`Subagent not found: ${runId}`);
-  await writeJson(paths.config, { ...config, archived } satisfies StoredConfig);
-  const run = await toRun(options.dataDir, runId);
-  if (!run) throw new Error(`Subagent not found: ${runId}`);
-  await notifyChanged(options, runId, run.status);
-  return run;
+  return withReservation(path.resolve(paths.config), async () => {
+    const config = await readJson<StoredConfig>(paths.config);
+    if (!config) throw new Error(`Subagent not found: ${runId}`);
+    await writeJson(paths.config, { ...config, archived } satisfies StoredConfig);
+    const run = await toRun(options.dataDir, runId);
+    if (!run) throw new Error(`Subagent not found: ${runId}`);
+    await notifyChanged(options, runId, run.status);
+    return run;
+  });
 }
 
 export async function deleteSubagentRun(
   options: RuntimeOptions,
   runId: string
 ): Promise<void> {
-  const run = await toRun(options.dataDir, runId);
-  if (!run) throw new Error(`Subagent not found: ${runId}`);
-  if (run.status === "running") {
-    await interruptSubagentRun(options, runId);
-  }
-  await fs.rm(runPaths(options.dataDir, runId).dir, {
-    recursive: true,
-    force: true,
-  });
-  activeReportAttempts.delete(runId);
-  for (const key of reportedAttempts) {
-    if (key.startsWith(`${runId}:`)) reportedAttempts.delete(key);
-  }
-  options.emit({
-    type: "subagent_changed",
-    runId,
-    parent: run.parent,
-    status: run.status,
+  const paths = runPaths(options.dataDir, runId);
+  return withReservation(path.resolve(paths.config), async () => {
+    const run = await toRun(options.dataDir, runId);
+    if (!run) throw new Error(`Subagent not found: ${runId}`);
+    if (run.status === "running") {
+      await interruptSubagentRun(options, runId);
+    }
+    await fs.rm(paths.dir, { recursive: true, force: true });
+    activeReportAttempts.delete(runId);
+    for (const key of reportedAttempts) {
+      if (key.startsWith(`${runId}:`)) reportedAttempts.delete(key);
+    }
+    options.emit({
+      type: "subagent_changed",
+      runId,
+      parent: run.parent,
+      status: run.status,
+    });
   });
 }
 

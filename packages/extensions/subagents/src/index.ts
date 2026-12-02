@@ -92,6 +92,19 @@ function authenticatedOwner(c: Context): string {
   return auth?.session.userId ?? "local";
 }
 
+function readReportBack(value: unknown, authenticatedUser: string) {
+  if (value === undefined) return undefined;
+  const parsed = reportBackSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error('reportBack requires a Durable Main or private thread origin with agentId, owner, and target ("main" or "thread:<id>"), and an optional text instruction.');
+  }
+  const { agentId, owner, target, instruction } = parsed.data;
+  if (owner !== authenticatedUser) {
+    throw new SubagentReportOwnerError("Report owner must match the authenticated user.");
+  }
+  return { agentId, owner, target: target === "main" ? "main" as const : { threadId: target.slice(7) }, instruction };
+}
+
 function readParent(value: unknown): ReturnType<typeof parseSubagentParent> {
   if (!value) return undefined;
   if (typeof value === "string") return parseSubagentParent(value);
@@ -223,21 +236,6 @@ function registerSubagentRoutes(app: Hono): void {
       return c.json({ error: "cwd, prompt, and label are required" }, 400);
     }
 
-    let reportBack;
-    if (body.reportBack !== undefined) {
-      const parsed = reportBackSchema.safeParse(body.reportBack);
-      if (!parsed.success) {
-        return c.json({
-          error: 'reportBack requires a Durable Main or private thread origin with agentId, owner, and target ("main" or "thread:<id>"), and an optional text instruction.',
-        }, 400);
-      }
-      const { agentId, owner, target, instruction } = parsed.data;
-      if (owner !== authenticatedOwner(c)) {
-        return c.json({ error: "Report owner must match the authenticated user." }, 403);
-      }
-      reportBack = { agentId, owner, target: target === "main" ? "main" as const : { threadId: target.slice(7) }, instruction };
-    }
-
     try {
       const run = await startSubagentRun(runtimeOptions(), {
         cli: cli as SubagentRuntimeCli,
@@ -249,13 +247,13 @@ function registerSubagentRoutes(app: Hono): void {
         sliceId,
         model,
         reasoningEffort,
-        reportBack,
+        reportBack: readReportBack(body.reportBack, authenticatedOwner(c)),
       });
       return c.json(run, 201);
     } catch (error) {
       return c.json(
         { error: error instanceof Error ? error.message : String(error) },
-        400
+        error instanceof SubagentReportOwnerError ? 403 : 400
       );
     }
   });
@@ -295,12 +293,15 @@ function registerSubagentRoutes(app: Hono): void {
         if (!result.ok) return c.json({ error: result.error }, result.status);
         return c.json(result.data, result.status);
       }
+      const owner = authenticatedOwner(c);
       const run = await resumeSubagentRun(
         runtimeOptions(),
         c.req.param("runId"),
         {
           prompt,
-          owner: authenticatedOwner(c),
+          owner,
+          reportBack: readReportBack(body.reportBack, owner),
+          enableReportBack: body.enableReportBack === true,
         }
       );
       return c.json(run);
@@ -450,7 +451,7 @@ const subagentsExtension: Extension = {
       "- Use `--report-back` by default in Durable Main and private threads, add `--report-instruction` when the human wants the result delivered elsewhere, and skip report-back outside those conversations or when no follow-up is needed.",
       "- Use `yoplai subagents list --status running` and `yoplai subagents status <runId>` to monitor runs.",
       "- Use `yoplai subagents logs <runId> --since 0` to inspect run output.",
-      "- Use `yoplai subagents resume <runId> --prompt <follow-up>` for follow-up work.",
+      "- Use `yoplai subagents resume <runId> --prompt <follow-up>` for follow-up work. A report-enabled run reports to the conversation it was called from. Use `--report-to` to override the destination and `--report-instruction` to set the instruction for this attempt.",
       "- Use `yoplai subagents interrupt|archive|unarchive|delete <runId>` to manage run lifecycle.",
     ].join("\n");
   },

@@ -337,7 +337,7 @@ it("holds report admission while an enabled reviewer reviews the current reply",
   }
 }, 20_000);
 
-it("runs the CLI from a Durable thread and wakes that thread after the first turn ends", async () => {
+it("routes CLI subagent reports from Main to the resuming thread and back to Main", async () => {
   const { gateway } = await reportGateway({
     multiUser: true,
     extraYaml: "toolDeferral: { enabled: false }",
@@ -391,14 +391,17 @@ it("runs the CLI from a Durable thread and wakes that thread after the first tur
     expect(denied.status).toBe(403);
 
     const cli = fileURLToPath(new URL("../cli/index.ts", import.meta.url));
-    const command = [process.execPath, "--conditions=development", "--import", createRequire(import.meta.url).resolve("tsx"),
-      cli, "subagents", "start", "--label", "Seedlings", "--cwd", gateway.home, "--cli", "codex",
-      "--prompt", "Count the seedlings.", "--report-back", "--report-instruction", "Summarize the count.", "--json",
+    const subagents = (...args: string[]) => [
+      process.execPath, "--conditions=development", "--import", createRequire(import.meta.url).resolve("tsx"),
+      cli, "subagents", ...args, "--json",
     ].map((part) => "'" + part.replaceAll("'", "'\\''") + "'").join(" ");
+    const command = subagents("start", "--label", "Seedlings", "--cwd", gateway.home, "--cli", "codex",
+      "--prompt", "Count the seedlings.", "--report-back", "--report-instruction", "Summarize the count.",
+    );
     gateway.script({ tool: "bash", args: { command } }, "Counting started.", "I recorded six seedlings.");
 
-    expect((await gateway.send("alice", "Start a seedling count.", { sessionId, clientSendId: "count" })).status).toBe(202);
-    const first = await gateway.waitForIdle("alice", sessionId);
+    expect((await gateway.send("alice", "Start a seedling count.", { clientSendId: "count" })).status).toBe(202);
+    const first = await gateway.waitForIdle("alice");
     expect(first.items.at(-1)).toMatchObject({ role: "assistant", text: "Counting started." });
     const listing = await gateway.request("alice", "/api/subagents?cwd=" + encodeURIComponent(gateway.home));
     expect(listing.status).toBe(200);
@@ -407,7 +410,7 @@ it("runs the CLI from a Durable thread and wakes that thread after the first tur
 
     await fs.writeFile(release, "");
     await vi.waitFor(async () => {
-      const feed = await gateway.waitForIdle("alice", sessionId);
+      const feed = await gateway.waitForIdle("alice");
       expect(feed.items.slice(-2)).toMatchObject([
         {
           role: "event", kind: "subagent", label: "Seedlings", run: run.id, status: "done",
@@ -420,7 +423,36 @@ it("runs the CLI from a Durable thread and wakes that thread after the first tur
       role: "user",
       content: `[from Subagent Seedlings via web]\nSubagent Seedlings (${run.id}) finished with status done.\nInstruction: Summarize the count.\n\nSix seedlings counted.\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
     }));
-    expect((await gateway.waitForIdle("alice")).items).toEqual([]);
+    const mainBefore = (await gateway.waitForIdle("alice")).items;
+    expect((await gateway.waitForIdle("alice", sessionId)).items).toEqual([]);
+
+    await fs.rm(release);
+    const resume = subagents("resume", run.id, "--prompt", "Check the seedling count.");
+    gateway.script({ tool: "bash", args: { command: resume } }, "Checking in the thread.", "Thread received the count.");
+    expect((await gateway.send("alice", "Check in this thread.", { sessionId, clientSendId: "check-thread" })).status).toBe(202);
+    const requestsBeforeReport = gateway.requests.length;
+    await fs.writeFile(release, "");
+    await vi.waitFor(async () => {
+      expect((await gateway.waitForIdle("alice", sessionId)).items.slice(-2)).toMatchObject([
+        { role: "event", kind: "subagent", run: run.id, text: "Six seedlings counted." },
+        { role: "assistant", text: "Thread received the count." },
+      ]);
+    }, { timeout: 5_000 });
+    expect((await gateway.waitForIdle("alice")).items).toEqual(mainBefore);
+    expect(gateway.requests).toHaveLength(requestsBeforeReport + 1);
+    const threadAfter = (await gateway.waitForIdle("alice", sessionId)).items;
+
+    await fs.rm(release);
+    gateway.script({ tool: "bash", args: { command: resume } }, "Checking in Main.", "Main received the count.");
+    expect((await gateway.send("alice", "Check again in Main.", { clientSendId: "check-main" })).status).toBe(202);
+    await fs.writeFile(release, "");
+    await vi.waitFor(async () => {
+      expect((await gateway.waitForIdle("alice")).items.slice(-2)).toMatchObject([
+        { role: "event", kind: "subagent", run: run.id, text: "Six seedlings counted." },
+        { role: "assistant", text: "Main received the count." },
+      ]);
+    }, { timeout: 5_000 });
+    expect((await gateway.waitForIdle("alice", sessionId)).items).toEqual(threadAfter);
   } finally {
     await fs.writeFile(release, "");
     await gateway.close();

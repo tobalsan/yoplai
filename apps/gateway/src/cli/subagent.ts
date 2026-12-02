@@ -71,6 +71,8 @@ type RuntimeLogsArgs = RuntimeRunArgs & {
 
 type RuntimeResumeArgs = RuntimeRunArgs & {
   prompt: string;
+  reportBack?: RuntimeStartArgs["reportBack"];
+  enableReportBack?: boolean;
 };
 
 type Handlers = {
@@ -220,7 +222,11 @@ export function createRuntimeSubagentHandlers(options?: {
       requestJson(`/subagents/${encodeURIComponent(args.runId)}/resume`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: args.prompt }),
+        body: JSON.stringify({
+          prompt: args.prompt,
+          reportBack: args.reportBack,
+          enableReportBack: args.enableReportBack,
+        }),
       }),
     interrupt: (args) =>
       requestJson(`/subagents/${encodeURIComponent(args.runId)}/interrupt`, {
@@ -354,6 +360,36 @@ export function printSubagentProfiles(json: boolean): void {
   }
 }
 
+function readReportOptions(
+  opts: { reportBack?: boolean; reportTo?: string; reportInstruction?: string },
+  command: Command,
+  useCallingConversation = false
+): Pick<RuntimeResumeArgs, "reportBack" | "enableReportBack"> {
+  const explicit = opts.reportBack || opts.reportTo !== undefined;
+  if (opts.reportInstruction !== undefined && !explicit) {
+    command.error("error: --report-instruction requires --report-back or --report-to");
+  }
+  if (!explicit && !useCallingConversation) return {};
+
+  const agentId = process.env.YOPLAI_CONVERSATION_AGENT_ID;
+  const owner = process.env.YOPLAI_CONVERSATION_OWNER_ID;
+  const origin = process.env.YOPLAI_CONVERSATION_REF;
+  if (!agentId || !owner || !origin) {
+    if (explicit) {
+      command.error("error: subagent report-back requires Durable Main or a private thread");
+    }
+    return {};
+  }
+  const target = opts.reportTo ?? origin;
+  if (!/^(?:main|thread:\S+)$/.test(target)) {
+    command.error("error: --report-to must be main or thread:<id>");
+  }
+  return {
+    reportBack: { agentId, owner, target, instruction: opts.reportInstruction },
+    enableReportBack: explicit ? true : undefined,
+  };
+}
+
 export function registerSubagentCommands(program: Command): void {
   const runtime = program
     .command("subagents")
@@ -382,24 +418,7 @@ export function registerSubagentCommands(program: Command): void {
     .option("--report-instruction <text>", "Instruction for the agent receiving the report")
     .option("--json", "Print raw JSON")
     .action(async (opts, command: Command) => {
-      const reportEnabled = opts.reportBack || opts.reportTo !== undefined;
-      if (opts.reportInstruction !== undefined && !reportEnabled) {
-        command.error("error: --report-instruction requires --report-back or --report-to");
-      }
-      let reportBack: RuntimeStartArgs["reportBack"];
-      if (reportEnabled) {
-        const agentId = process.env.YOPLAI_CONVERSATION_AGENT_ID;
-        const owner = process.env.YOPLAI_CONVERSATION_OWNER_ID;
-        const origin = process.env.YOPLAI_CONVERSATION_REF;
-        if (!agentId || !owner || !origin) {
-          return command.error("error: subagent report-back requires Durable Main or a private thread");
-        }
-        const target = opts.reportTo ?? origin;
-        if (!/^(?:main|thread:\S+)$/.test(target)) {
-          return command.error("error: --report-to must be main or thread:<id>");
-        }
-        reportBack = { agentId, owner, target, instruction: opts.reportInstruction };
-      }
+      const { reportBack } = readReportOptions(opts, command);
       const res = await createRuntimeSubagentHandlers().start({
         cli: opts.cli,
         profile: opts.profile,
@@ -453,13 +472,19 @@ export function registerSubagentCommands(program: Command): void {
 
   runtime
     .command("resume")
+    .description("Resume a run. A report-enabled run reports to the conversation it was called from, or keeps its stored target when resumed from a terminal.")
     .argument("<runId>", "Run ID")
     .requiredOption("--prompt <text>", "Prompt")
+    .option("--report-back", "Wake this Durable conversation when the run finishes")
+    .option("--report-to <main|thread:id>", "Send the report to Main or a private thread you own (implies --report-back)")
+    .option("--report-instruction <text>", "Instruction for the agent receiving the report")
     .option("--json", "Print raw JSON")
-    .action(async (runId, opts) => {
+    .action(async (runId, opts, command: Command) => {
+      const reportOptions = readReportOptions(opts, command, true);
       const res = await createRuntimeSubagentHandlers().resume({
         runId,
         prompt: opts.prompt,
+        ...reportOptions,
       });
       await printResponse(res, Boolean(opts.json));
     });
