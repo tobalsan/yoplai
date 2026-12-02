@@ -4,7 +4,7 @@ export function canSplitPanel(rowWidth: number): boolean {
   return window.innerWidth > 768 && rowWidth >= 726;
 }
 
-export function ChatSidePanel(props: { children: JSX.Element; durableShell?: boolean; label?: string }) {
+export function ChatSidePanel(props: { children: JSX.Element; durableShell?: boolean; label?: string; defaultWidth?: number }) {
   let panel!: HTMLElement;
   const [width, setWidth] = createSignal(0);
   const [overlay, setOverlay] = createSignal(false);
@@ -12,13 +12,13 @@ export function ChatSidePanel(props: { children: JSX.Element; durableShell?: boo
   const [dragging, setDragging] = createSignal(false);
   let resized = false;
   const clamp = (value: number) => Math.max(320, Math.min(value, available() - 406));
-  const half = () => (available() - 6) / 2;
+  const initial = () => props.defaultWidth ?? (available() - 6) / 2;
   onMount(() => {
     const container = panel.parentElement!;
     function measure() {
       setAvailable(container.getBoundingClientRect().width);
       setOverlay(!canSplitPanel(available()));
-      setWidth(clamp(resized ? width() : half()));
+      setWidth(clamp(resized ? width() : initial()));
     }
     const observer = new ResizeObserver(measure);
     observer.observe(container);
@@ -33,7 +33,7 @@ export function ChatSidePanel(props: { children: JSX.Element; durableShell?: boo
       onPointerMove={(event) => { if (dragging()) { resized = true; setWidth(clamp(panel.parentElement!.getBoundingClientRect().right - event.clientX)); } }}
       onPointerUp={(event) => { setDragging(false); event.currentTarget.releasePointerCapture(event.pointerId); }}
       onLostPointerCapture={() => { setDragging(false); }}
-      onDblClick={() => { resized = false; setWidth(clamp(half())); }}
+      onDblClick={() => { resized = false; setWidth(clamp(initial())); }}
       onKeyDown={(event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();

@@ -1,25 +1,99 @@
-import { createMemo, createResource, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, Show, type JSX } from "solid-js";
 import type { FeedWindow } from "@yoplai/shared/types";
-import { fetchAgents } from "../../api/agents";
 import type { ChatProjectFile } from "../../api/chat-projects";
-import { rawAgentId } from "../../api/gateway";
+import type { DashboardShare } from "../../api/dashboards";
 import {
-  addRoomAgent, deleteRoom, deleteRoomFile, fetchRoomText, leaveRoom, removeRoomAgent, roomFileHref, saveRoomText,
-  type RoomDetail, type RoomRef,
+  addRoomAgent, deleteRoom, deleteRoomFile, fetchRoomText, leaveRoom, removeRoomAgent, roomFileHref, roomHref, saveRoomSharing,
+  saveRoomText, type RoomDetail, type RoomRef,
 } from "../../api/rooms";
+import { formatFileSize } from "../../lib/attachments";
+import { registerNova } from "../../lib/nova";
+import { withBase } from "../../lib/path";
+import type { createRoomDirectory, RoomAgentProfile } from "../../lib/room-agents";
 import { AssistantText } from "../chat/ChatBlocks";
 import { formatFeedDay } from "../chat/FeedTranscript";
-import { UserAvatar } from "../UserAvatar";
-import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { RoomAgentAvatar, RoomPersonAvatar } from "./RoomAgentAvatar";
+import "./RoomPanel.css";
 
 type TextSection = "instructions" | "notes";
 type RoomFileData = { items: ChatProjectFile[] };
 
-function Group(props: { title: string; action?: JSX.Element; children: JSX.Element }) {
+const fileIcons: Record<string, string> = {
+  pdf: "fa-file-pdf", xlsx: "fa-file-excel", xls: "fa-file-excel", csv: "fa-file-excel", md: "fa-file-lines", txt: "fa-file-lines",
+  png: "fa-file-image", jpg: "fa-file-image", jpeg: "fa-file-image", gif: "fa-file-image", webp: "fa-file-image", svg: "fa-file-image",
+};
+
+function fileExtension(file: ChatProjectFile) {
+  const ext = /\.([A-Za-z0-9]{1,5})$/.exec(file.name)?.[1]?.toLowerCase() ?? file.mimeType.split("/")[1]?.split(/[+;]/)[0]?.toLowerCase() ?? "";
+  return ext;
+}
+
+const fileKinds: Record<string, string> = {
+  xlsx: "Spreadsheet", xls: "Spreadsheet", csv: "Spreadsheet", md: "Markdown", txt: "Text", docx: "Document", doc: "Document",
+};
+
+function fileMeta(file: ChatProjectFile) {
+  const ext = fileExtension(file);
+  const kind = fileKinds[ext] ?? (ext && ext.length <= 5 ? ext.toUpperCase() : "");
+  return [kind, formatFileSize(file.size), file.createdAt ? formatFeedDay(file.createdAt) : ""].filter(Boolean).join(" · ");
+}
+
+/** Closes an open popup on Escape or a press outside it. */
+function createDismiss(open: () => boolean, root: () => HTMLElement | undefined, close: () => void) {
+  createEffect(() => {
+    if (!open()) return;
+    const press = (event: PointerEvent) => { if (!root()?.contains(event.target as Node)) close(); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); close(); } };
+    document.addEventListener("pointerdown", press);
+    document.addEventListener("keydown", key, true);
+    onCleanup(() => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key, true); });
+  });
+}
+
+type MenuItem = { label: string; icon?: string; danger?: boolean; checked?: boolean; onSelect: () => void };
+
+function Menu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean }) {
+  const [open, setOpen] = createSignal(false);
+  let root!: HTMLSpanElement;
+  let trigger!: HTMLButtonElement;
+  let list!: HTMLDivElement;
+  const close = () => { setOpen(false); trigger.focus(); };
+  createDismiss(open, () => root, close);
+  const entries = () => [...list.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  function navigate(event: KeyboardEvent) {
+    const items = entries();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (step) { event.preventDefault(); items[(at + step + items.length) % items.length]?.focus(); }
+    else if (event.key === "Tab") setOpen(false);
+  }
+  return <span class="room-panel-menu-wrap" ref={root}>
+    <button ref={trigger} type="button" class={props.class} aria-label={props.label} aria-haspopup="menu" aria-expanded={open()}
+      disabled={props.disabled}
+      onClick={() => { setOpen(!open()); if (open()) queueMicrotask(() => entries()[0]?.focus()); }}>{props.trigger}</button>
+    <Show when={open()}>
+      <div class="room-panel-menu" role="menu" aria-label={props.label} ref={list} onKeyDown={navigate}>
+        <For each={props.items}>{(item) => <button type="button" role="menuitem" classList={{ "room-panel-danger-item": item.danger }}
+          onClick={() => { setOpen(false); trigger.focus(); item.onSelect(); }}>
+          <Show when={item.icon}><i class={item.icon} aria-hidden="true" /></Show>
+          <span>{item.label}</span>
+          <Show when={item.checked}><i class="fa-solid fa-check room-panel-menu-check" aria-hidden="true" /></Show>
+        </button>}</For>
+      </div>
+    </Show>
+  </span>;
+}
+
+function Group(props: { title: string; count?: number; lead?: string; action?: JSX.Element; children: JSX.Element }) {
   const id = createUniqueId();
-  return <section class="room-panel-group" aria-labelledby={id}>
-    <header><h3 id={id}>{props.title}</h3>{props.action}</header>
+  return <section class="room-panel-section" aria-labelledby={id}>
+    <header class="room-panel-section-head">
+      <h3 id={id}>{props.title}</h3>
+      <Show when={props.count !== undefined}><span class="room-panel-count">{props.count}</span></Show>
+      <div class="room-panel-right">{props.action}</div>
+    </header>
+    <Show when={props.lead}><p class="room-panel-lead">{props.lead}</p></Show>
     {props.children}
   </section>;
 }
@@ -44,6 +118,7 @@ function noteDate(label: string, today: Date) {
   return label;
 }
 
+
 function Notes(props: { text: string }) {
   const notes = () => {
     const today = new Date();
@@ -54,13 +129,18 @@ function Notes(props: { text: string }) {
       return { text: match[2]!, stamp: [author, noteDate(date!, today)].filter(Boolean).join(" · ") };
     });
   };
-  return <ul class="room-notes">
+  return <ul class="room-panel-notes">
     <For each={notes()}>{(note) => <li>
       <AssistantText class="markdown-content" text={note.text} />
-      <Show when={note.stamp}><small>{note.stamp}</small></Show>
+      <Show when={note.stamp}><small class="room-panel-by">{note.stamp}</small></Show>
     </li>}</For>
   </ul>;
 }
+
+const leads: Record<TextSection, string> = {
+  instructions: "Every agent in this room follows these.",
+  notes: "Agents add what the room should remember.",
+};
 
 function RoomText(props: { room: RoomRef; section: TextSection; editable: boolean; editInitially?: boolean }) {
   const [document, { mutate, refetch }] = createResource(() => fetchRoomText(props.room, props.section));
@@ -95,53 +175,95 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
     } finally { setSaving(false); }
   }
   const lines = () => (loaded()?.text ?? "").split("\n");
-  return <Group title={title} action={
-    <Show when={props.editable} fallback={<span class="room-panel-muted">View only</span>}>
-      <Show when={loaded() && draft() === undefined}>
-        <Button variant="ghost" aria-label={"Edit " + props.section} onClick={edit}>Edit</Button>
+  const empty = () => !loaded()?.text.trim();
+  const canWrite = () => props.editable && props.section === "instructions" && empty();
+  return <Group title={title} lead={leads[props.section]} action={
+    <Show when={props.editable} fallback={<span class="room-panel-ro"><i class="fa-solid fa-lock" aria-hidden="true" />View only</span>}>
+      <Show when={loaded() && draft() === undefined && !canWrite()}>
+        <button type="button" class="room-panel-link" aria-label={"Edit " + props.section} onClick={edit}>
+          <i class="fa-solid fa-pen" aria-hidden="true" />Edit
+        </button>
       </Show>
     </Show>
   }>
-    <Show when={document.loading && !loaded()}><p role="status">Loading {props.section}…</p></Show>
+    <Show when={document.loading && !loaded()}><p class="room-panel-empty" role="status">Loading {props.section}…</p></Show>
     <Show when={document.error}>
-      <p role="alert">Could not load {props.section}. <Button onClick={() => void refetch()}>Retry</Button></p>
+      <p class="room-panel-empty" role="alert">Could not load {props.section}. <button type="button" class="room-panel-link" onClick={() => void refetch()}>Retry</button></p>
     </Show>
     <Show when={loaded()}>
       <Show when={props.editable && draft() !== undefined} fallback={
-        <Show when={loaded()?.text.trim()} fallback={
-          <p class="room-panel-muted">No {props.section} yet. <Show when={props.editable && props.section === "instructions"}>
-            <Button variant="ghost" onClick={edit}>Write instructions</Button>
-          </Show></p>
+        <Show when={!empty()} fallback={
+          <Show when={canWrite()} fallback={<p class="room-panel-empty">No {props.section} yet.</p>}>
+            <button type="button" class="room-panel-link" onClick={edit}><i class="fa-solid fa-pen" aria-hidden="true" />Write instructions</button>
+          </Show>
         }>
           <Show when={props.section === "instructions"} fallback={<Notes text={loaded()!.text} />}>
-            <AssistantText class="markdown-content" text={(expanded() ? lines() : lines().slice(0, 4)).join("\n")} />
+            <div class="room-panel-prose"><AssistantText class="markdown-content" text={(expanded() ? lines() : lines().slice(0, 4)).join("\n")} /></div>
             <Show when={lines().length > 4}>
-              <Button variant="ghost" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
+              <button type="button" class="room-panel-more" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
                 {expanded() ? "Show less" : "Show all"}
-              </Button>
+              </button>
             </Show>
           </Show>
         </Show>
       }>
-        <textarea aria-label={title} value={draft() ?? ""} rows={5} disabled={saving()}
-          onInput={(event) => setDraft(event.currentTarget.value)}
-          ref={(element) => queueMicrotask(() => { if (element.isConnected) element.focus(); })} />
-        <Show when={props.section === "instructions"}>
-          <p class="room-panel-muted">Agents pick up changes on their next reply. A run already going keeps the old version.</p>
-        </Show>
-        <Show when={error()}><p role="alert">{error()}</p></Show>
-        <div class="room-panel-actions">
-          <Button disabled={saving()} onClick={() => { setError(""); setDraft(undefined); }}>Cancel</Button>
-          <Button variant="primary" loading={saving()} disabled={saving()} onClick={() => void save()}>Save</Button>
+        <div class="room-panel-editor">
+          <textarea aria-label={title} value={draft() ?? ""} rows={5} disabled={saving()}
+            onInput={(event) => setDraft(event.currentTarget.value)}
+            ref={(element) => queueMicrotask(() => { if (element.isConnected) element.focus(); })} />
+          <div class="room-panel-editor-foot">
+            <span class="room-panel-md"><i class="fa-brands fa-markdown" aria-hidden="true" />Markdown</span>
+            <button type="button" class="room-panel-btn" disabled={saving()} onClick={() => { setError(""); setDraft(undefined); }}>Cancel</button>
+            <button type="button" class="room-panel-btn room-panel-primary" disabled={saving()} onClick={() => void save()}>{saving() ? "…" : "Save"}</button>
+          </div>
         </div>
+        <Show when={props.section === "instructions"}>
+          <p class="room-panel-editor-note"><i class="fa-solid fa-circle-info" aria-hidden="true" />Agents pick up changes on their next reply. A run already going keeps the old version.</p>
+        </Show>
+        <Show when={error()}><p class="room-panel-error" role="alert">{error()}</p></Show>
       </Show>
     </Show>
   </Group>;
 }
 
+function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean; disabled: boolean; onAdd: (id: string) => void }) {
+  const [open, setOpen] = createSignal(false);
+  const [query, setQuery] = createSignal("");
+  let root!: HTMLSpanElement;
+  let trigger!: HTMLButtonElement;
+  const close = () => { setOpen(false); setQuery(""); trigger.focus(); };
+  createDismiss(open, () => root, close);
+  const matches = () => {
+    const text = query().trim().toLowerCase();
+    return props.options.filter((agent) => !text || agent.name.toLowerCase().includes(text) || (agent.role ?? "").toLowerCase().includes(text));
+  };
+  return <span class="room-panel-menu-wrap" ref={root}>
+    <button ref={trigger} type="button" class="room-panel-link" aria-haspopup="dialog" aria-expanded={open()} disabled={props.disabled}
+      onClick={() => setOpen(!open())}><i class="fa-solid fa-plus" aria-hidden="true" />Add</button>
+    <Show when={open()}>
+      <div class="room-panel-pop" role="dialog" aria-label="Add an agent">
+        <label class="room-panel-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+          <input type="search" placeholder="Search agents" aria-label="Search agents" value={query()}
+            onInput={(event) => setQuery(event.currentTarget.value)}
+            ref={(element) => queueMicrotask(() => element.focus())} />
+        </label>
+        <div class="room-panel-pop-list">
+          <For each={matches()} fallback={<p class="room-panel-empty">{props.loading ? "Loading agents…" : props.options.length ? "No agent matches." : "No other agents on this gateway."}</p>}>{(agent) =>
+            <button type="button" class="room-panel-row room-panel-pick" onClick={() => { setOpen(false); setQuery(""); props.onAdd(agent.id); }}>
+              <RoomAgentAvatar agent={agent} size={28} />
+              <span class="room-panel-copy"><span class="room-panel-nm">{agent.name}</span><Show when={agent.role}><span class="room-panel-desc">{agent.role}</span></Show></span>
+            </button>}</For>
+        </div>
+      </div>
+    </Show>
+  </span>;
+}
+
 export function RoomPanel(props: {
   room: RoomRef;
   detail: RoomDetail;
+  agents: RoomAgentProfile[];
+  directory: ReturnType<typeof createRoomDirectory>;
   viewerId?: string;
   multiUser: boolean;
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
@@ -156,22 +278,18 @@ export function RoomPanel(props: {
   onClose: () => void;
   onExit: () => void;
 }) {
-  const [agents, { refetch: refreshAgents }] = createResource(() => props.detail.role === "owner", fetchAgents);
-  const [agentId, setAgentId] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [peopleError, setPeopleError] = createSignal("");
   const [fileError, setFileError] = createSignal("");
   const [confirm, setConfirm] = createSignal(false);
   const [confirmError, setConfirmError] = createSignal("");
   const owner = () => props.detail.role === "owner";
   const editable = () => props.detail.role !== "read";
   const personal = () => props.detail.shares.some((share) => share.kind === "user" && share.id === props.viewerId);
-  const general = () => props.detail.shares.some((share) => share.kind === "all");
-  const availableAgents = () => (agents.error ? [] : agents.latest ?? []).flatMap((agent) => {
-    const id = rawAgentId(agent.id, agent.gateway);
-    return agent.gateway === props.room.gateway && !props.detail.agents.some((item) => item.id === id)
-      ? [{ id, name: agent.name }] : [];
-  });
+  const allShare = () => props.detail.shares.find((share) => share.kind === "all");
+  const general = () => allShare() !== undefined;
+  const availableAgents = () => props.directory.available().filter((agent) => !props.detail.agents.some((item) => item.id === agent.id));
   const accessLabel = (id: string) => {
     if (id === props.detail.ownerUserId) return "Owner";
     return props.detail.shares.some((share) => share.mode === "write" && (share.kind === "all" || share.id === id))
@@ -181,16 +299,33 @@ export function RoomPanel(props: {
     ...props.detail.people.filter((person) => person.id !== props.detail.ownerUserId)];
   const agentStatus = (id: string) => props.status.roomRuns?.some(({ agentId }) => agentId === id) ? "Working"
     : props.status.roomQueued?.some(({ agentId }) => agentId === id) ? "Received" : "Free";
+  const subtitle = () => {
+    const who = owner() ? "Yours" : "Owned by " + props.detail.owner.name;
+    return props.room.gateway ? "@" + props.room.gateway + " · " + who : props.multiUser ? who : "";
+  };
   async function updateAgent(id: string, add: boolean) {
     if (!id || busy()) return;
     setError("");
     setBusy(true);
     try {
       await (add ? addRoomAgent : removeRoomAgent)(props.room, id);
-      setAgentId("");
       await props.onRefresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not update agents.");
+    } finally { setBusy(false); }
+  }
+  async function setAccess(id: string, mode: "read" | "write") {
+    if (busy()) return;
+    setPeopleError("");
+    setBusy(true);
+    const shares: DashboardShare[] = props.detail.shares.some((share) => share.kind === "user" && share.id === id)
+      ? props.detail.shares.map((share) => share.kind === "user" && share.id === id ? { ...share, mode } : share)
+      : [...props.detail.shares, { kind: "user", id, mode }];
+    try {
+      await saveRoomSharing(props.room, shares);
+      await props.onRefresh();
+    } catch (reason) {
+      setPeopleError(reason instanceof Error ? reason.message : "Could not update access.");
     } finally { setBusy(false); }
   }
   async function exit() {
@@ -209,76 +344,100 @@ export function RoomPanel(props: {
       setConfirmError(reason instanceof Error ? reason.message : "Could not update room access.");
     }
   }
+  const askExit = () => { setConfirmError(""); setConfirm(true); };
+  const exitLabel = () => owner() ? "Delete room" : "Leave room";
+  const exitIcon = () => owner() ? "fa-solid fa-trash-can" : "fa-solid fa-arrow-right-from-bracket";
 
   let filesGroup!: HTMLDivElement;
+  let agentList!: HTMLUListElement;
   let close!: HTMLButtonElement;
   queueMicrotask(() => {
     if (props.initialSection === "files") filesGroup?.scrollIntoView?.({ block: "nearest" });
     if (props.initialSection !== "instructions" && window.innerWidth <= 768) close?.focus();
   });
   return <>
-    <header class="room-panel-header">
+    <header class="room-panel-h">
       <h2>Room</h2>
-      <Button ref={close} variant="ghost" aria-label="Close room panel" onClick={props.onClose}>
+      <Show when={subtitle()}><span class="room-panel-sub">{subtitle()}</span></Show>
+      <Menu label="More room actions" class="room-panel-icon-btn room-panel-first" trigger={<i class="fa-solid fa-ellipsis" aria-hidden="true" />} items={[
+        { label: "Copy link", icon: "fa-regular fa-copy", onSelect: () => void navigator.clipboard?.writeText(location.origin + withBase(roomHref(props.room))).catch(() => {}) },
+        ...(owner() || personal() ? [{ label: exitLabel(), icon: exitIcon(), danger: true, onSelect: askExit }] : []),
+      ]} />
+      <button ref={close} type="button" class="room-panel-icon-btn" aria-label="Close room panel" onClick={props.onClose}>
         <i class="fa-solid fa-xmark" aria-hidden="true" />
-      </Button>
+      </button>
     </header>
     <div class="room-panel-body">
       <Show when={props.multiUser}>
-        <Group title="People" action={<Show when={owner()}><Button variant="ghost" onClick={props.onShare}>Share</Button></Show>}>
+        <Group title="People" count={people().length + (general() ? 1 : 0)} action={
+          <Show when={owner()}><button type="button" class="room-panel-link" onClick={props.onShare}><i class="fa-solid fa-user-plus" aria-hidden="true" />Share</button></Show>}>
           <ul class="room-panel-list">
-            <For each={people()}>{(person) => <li>
-              <UserAvatar name={person.name} image={person.image} class="room-person-avatar" />
-              <span>{person.name}</span><small>{accessLabel(person.id)}</small>
+            <For each={people()}>{(person) => <li class="room-panel-row">
+              <RoomPersonAvatar name={person.name} image={person.image} size={28} />
+              <span class="room-panel-copy"><span class="room-panel-nm">{person.name}<Show when={person.id === props.viewerId}><span class="room-panel-you"> (you)</span></Show></span></span>
+              <Show when={owner() && person.id !== props.detail.ownerUserId} fallback={<span class="room-panel-meta">{accessLabel(person.id)}</span>}>
+                <Menu label={"Access for " + person.name} class="room-panel-access" disabled={busy()} items={[
+                  { label: "Can edit", checked: accessLabel(person.id) === "Can edit", onSelect: () => void setAccess(person.id, "write") },
+                  { label: "Can chat", checked: accessLabel(person.id) === "Can chat", onSelect: () => void setAccess(person.id, "read") },
+                ]} trigger={<>{accessLabel(person.id)}<i class="fa-solid fa-chevron-down" aria-hidden="true" /></>} />
+              </Show>
             </li>}</For>
-            <Show when={general()}><li><span>Everyone on the platform</span>
-              <small>{props.detail.shares.find((share) => share.kind === "all")?.mode === "write" ? "Can edit" : "Can chat"}</small></li></Show>
           </ul>
+          <Show when={peopleError()}><p class="room-panel-error" role="alert">{peopleError()}</p></Show>
+          <p class="room-panel-general">
+            <Show when={general()} fallback={<><i class="fa-solid fa-lock" aria-hidden="true" />
+              Only people added by {owner() ? "you" : props.detail.owner.name} can open this room</>}>
+              <i class="fa-solid fa-globe" aria-hidden="true" />Everyone on the platform can {allShare()?.mode === "write" ? "edit" : "chat"}
+            </Show>
+          </p>
         </Group>
       </Show>
-      <Group title="Agents">
-        <ul class="room-panel-list">
-          <For each={props.detail.agents} fallback={<li class="room-panel-muted">No agents yet.</li>}>{(agent) => <li>
-            <span>{agent.name}</span><small>{agentStatus(agent.id)}</small>
-            <Show when={owner()}>
-              <Button variant="ghost" aria-label={"Remove " + agent.name} disabled={busy()} onClick={() => void updateAgent(agent.id, false)}>
-                <i class="fa-solid fa-xmark" aria-hidden="true" />
-              </Button>
-            </Show>
-          </li>}</For>
-        </ul>
+      <Group title="Agents" count={props.agents.length} action={
         <Show when={owner()}>
-          <Show when={availableAgents().length}>
-            <div class="room-panel-actions">
-              <select aria-label="Agent to add" value={agentId()} disabled={busy()} onChange={(event) => setAgentId(event.currentTarget.value)}>
-                <option value="">Select an agent</option>
-                <For each={availableAgents()}>{(agent) => <option value={agent.id}>{agent.name}</option>}</For>
-              </select>
-              <Button disabled={busy() || !agentId()} onClick={() => void updateAgent(agentId(), true)}>Add agent</Button>
-            </div>
-          </Show>
-          <Show when={agents.error}><p role="alert">Could not load available agents. <Button onClick={() => void refreshAgents()}>Retry</Button></p></Show>
-          <Show when={error()}><p role="alert">{error()}</p></Show>
-        </Show>
+          <AddAgent options={availableAgents()} loading={props.directory.loading()} disabled={busy()} onAdd={(id) => void updateAgent(id, true)} />
+        </Show>}>
+        <ul class="room-panel-list" ref={agentList}>
+          <For each={props.agents} fallback={<li class="room-panel-empty">No agents yet.</li>}>{(agent) => {
+            const status = () => agentStatus(agent.id);
+            return <li class="room-panel-row">
+              <RoomAgentAvatar agent={agent} size={28} />
+              <span class="room-panel-copy"><span class="room-panel-nm">{agent.name}</span><Show when={agent.role}><span class="room-panel-desc">{agent.role}</span></Show></span>
+              <span class="room-panel-meta" classList={{ "room-panel-live": status() === "Working" }}>
+                <Show when={status() === "Working"}><canvas aria-hidden="true" ref={(element) => onCleanup(registerNova(element, agentList))} /></Show>
+                {status()}
+              </span>
+              <Show when={owner()}>
+                <button type="button" class="room-panel-icon-btn room-panel-rm" aria-label={"Remove " + agent.name} title="Remove from room" disabled={busy()}
+                  onClick={() => void updateAgent(agent.id, false)}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
+              </Show>
+            </li>;
+          }}</For>
+        </ul>
+        <Show when={error()}><p class="room-panel-error" role="alert">{error()}</p></Show>
       </Group>
       <RoomText room={props.room} section="instructions" editable={editable()} editInitially={props.initialSection === "instructions"} />
       <div ref={filesGroup}>
-        <Group title="Files" action={<Button variant="ghost" onClick={props.onUpload}>Upload files</Button>}>
-          <Show when={props.filesLoading && !props.files}><p role="status">Loading files…</p></Show>
-          <Show when={fileError()}><p role="alert">{fileError()}</p></Show>
-          <Show when={props.filesError}><p role="alert">Could not load files. <Button onClick={props.onRefreshFiles}>Retry</Button></p></Show>
+        <Group title="Files" count={props.files?.items.length} lead="Every person and agent in the room can read and change these."
+          action={<button type="button" class="room-panel-link" onClick={props.onUpload}><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true" />Upload</button>}>
+          <Show when={props.filesLoading && !props.files}><p class="room-panel-empty" role="status">Loading files…</p></Show>
+          <Show when={fileError()}><p class="room-panel-error" role="alert">{fileError()}</p></Show>
+          <Show when={props.filesError}><p class="room-panel-error" role="alert">Could not load files. <button type="button" class="room-panel-link" onClick={props.onRefreshFiles}>Retry</button></p></Show>
           <Show when={props.files}>
             <ul class="room-panel-list">
-              <For each={props.files?.items} fallback={<li class="room-panel-muted">No files yet.</li>}>{(file) => <li>
-                <a href={roomFileHref(props.room, file.id)} download={file.name}>{file.name}</a>
-                <Button variant="ghost" aria-label={"Delete " + file.name} onClick={async (event) => {
+              <For each={props.files?.items} fallback={<li class="room-panel-empty">No files yet.</li>}>{(file) => <li class="room-panel-file">
+                <span class="room-panel-fi"><i class={"fa-solid " + (fileIcons[fileExtension(file)] ?? "fa-file")} aria-hidden="true" /></span>
+                <span class="room-panel-copy">
+                  <a class="room-panel-nm" href={roomFileHref(props.room, file.id)} download={file.name}>{file.name}</a>
+                  <span class="room-panel-desc">{fileMeta(file)}</span>
+                </span>
+                <button type="button" class="room-panel-icon-btn room-panel-rm" aria-label={"Delete " + file.name} title="Delete" onClick={async (event) => {
                   const button = event.currentTarget;
                   button.disabled = true;
                   setFileError("");
                   try { await deleteRoomFile(props.room, file.id); props.onRefreshFiles(); }
                   catch (reason) { setFileError(reason instanceof Error ? reason.message : "Could not delete the file."); }
                   finally { button.disabled = false; }
-                }}><i class="fa-solid fa-trash-can" aria-hidden="true" /></Button>
+                }}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
               </li>}</For>
             </ul>
           </Show>
@@ -286,10 +445,8 @@ export function RoomPanel(props: {
       </div>
       <RoomText room={props.room} section="notes" editable={editable()} />
       <Show when={owner() || personal()}>
-        <footer class="room-panel-footer">
-          <Button variant="ghost" onClick={() => { setConfirmError(""); setConfirm(true); }}>
-            {owner() ? "Delete room" : "Leave room"}
-          </Button>
+        <footer class="room-panel-foot">
+          <button type="button" class="room-panel-link room-panel-danger" onClick={askExit}><i class={exitIcon()} aria-hidden="true" />{exitLabel()}</button>
         </footer>
       </Show>
     </div>
@@ -297,7 +454,7 @@ export function RoomPanel(props: {
       <ConfirmDialog title={owner() ? "Delete room?" : "Leave room?"}
         description={owner() ? "This deletes the room and its shared history." : general()
           ? "You will keep access through Everyone on the platform." : "You will lose access to this room."}
-        confirmLabel={owner() ? "Delete room" : "Leave room"} danger={owner()}
+        confirmLabel={exitLabel()} danger={owner()}
         onCancel={() => setConfirm(false)} onConfirm={exit} error={confirmError()} />
     </Show>
   </>;

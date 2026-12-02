@@ -1,38 +1,83 @@
-import { batch, createEffect, createSignal, onCleanup, Show } from "solid-js";
-import type { FeedDetail, FeedItem, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
-import { fetchRoomMessage, type RoomRef } from "../../api/rooms";
+import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import type { FeedDetail, FeedItem, FeedLive, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
+import { roomMentionTokens } from "@yoplai/shared/room-mentions";
+import { fetchRoomMessage, stopRoomRun, type RoomRef } from "../../api/rooms";
+import type { RoomAgentProfile } from "../../lib/room-agents";
 import { ChatSidePanel } from "../chat/ChatSidePanel";
-import { createFeedWindow } from "../chat/feed-window";
-import { RunTranscript } from "../chat/RunTranscript";
-import { Button } from "../ui/Button";
-import { watchRoomRun, type RoomRunSelection } from "./MentionPill";
+import { formatElapsed, watchRoomRun, type RoomRunSelection } from "./MentionPill";
+import { RoomAgentAvatar } from "./RoomAgentAvatar";
+import { RoomRunTrace as RoomRunTraceView, type Round } from "./RoomRunTrace";
+import "./RoomRunPanel.css";
 
-export function RoomRunPanel(props: { room: RoomRef; selection: RoomRunSelection; onClose: () => void }) {
-  const [detail, setDetail] = createSignal(new Map<string, FeedDetail>());
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+type UserMessage = Extract<FeedItem, { role: "user" }>;
+
+export function RoomRunPanel(props: {
+  room: RoomRef;
+  selection: RoomRunSelection;
+  agent?: RoomAgentProfile;
+  /** Other room agents, to show display names in the request's mentions. */
+  agents?: RoomAgentProfile[];
+  status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
+  viewerId?: string;
+  owner: boolean;
+  onClose: () => void;
+}) {
   const [error, setError] = createSignal("");
   const [retry, setRetry] = createSignal(0);
   const [ended, setEnded] = createSignal(false);
-  // A run has its own transcript. Intermediate rounds are already materialized by the run endpoint.
-  const feed = createFeedWindow(async () => ({ items: [], hasBefore: false, hasAfter: false, live: null }));
-  const details = {
-    get: (item: FeedItem) => detail().get(item.id),
-    load() {},
+  const [replied, setReplied] = createSignal(false);
+  const [request, setRequest] = createSignal<UserMessage>();
+  const [now, setNow] = createSignal(Date.now());
+  const [stopping, setStopping] = createSignal(false);
+  const run = () => props.selection.runId === undefined ? undefined
+    : props.status.roomRuns?.find(({ agentId, runId }) => agentId === props.selection.agentId && runId === props.selection.runId);
+  // The feed's run list drops a run as soon as it settles, before the next poll sees it end.
+  const working = () => props.selection.runId !== undefined && !ended() && !replied() && (!props.status.roomRuns || !!run());
+  const canStop = () => working() && (props.owner || (!!props.viewerId && props.viewerId === run()?.startedBy.id));
+  // The gateway reports no run start: use the request's time, or when this panel first saw the run.
+  const openedAt = Date.now();
+  const elapsed = () => now() - (request()?.timestamp ?? openedAt);
+  const name = () => props.agent?.name ?? props.selection.name;
+  createEffect(() => {
+    if (!working()) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    onCleanup(() => clearInterval(tick));
+  });
+  createEffect(() => {
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    fetchRoomMessage(props.room, props.selection.messageId, controller.signal).then((item) => {
+      if (!controller.signal.aborted && item.role === "user") setRequest(item);
+    }, () => {});
+  });
+  const asked = () => {
+    const item = request();
+    if (!item) return [];
+    const ids = item.mentions?.map(({ agentId }) => agentId) ?? [];
+    const parts: (string | { name: string })[] = [];
+    let last = 0;
+    for (const { agentId, index } of roomMentionTokens(item.text, ids)) {
+      parts.push(item.text.slice(last, index));
+      parts.push({ name: [props.agent, ...(props.agents ?? [])].find((agent) => agent?.id === agentId)?.name ?? agentId });
+      last = index + agentId.length + 1;
+    }
+    return [...parts, item.text.slice(last)];
   };
-  let frame = 0;
-  function show(items: (FeedDetail & Extract<FeedItem, { role: "assistant" }>)[], live: FeedWindow["live"]) {
-    const stripViews = (calls: FeedDetail["toolCalls"]) => calls.map((call) => ({
-      ...call, view: undefined, result: call.result && { ...call.result, view: undefined },
-    }));
+  async function stop() {
+    const runId = props.selection.runId;
+    if (stopping() || !runId) return;
+    setStopping(true);
+    try { await stopRoomRun(props.room, props.selection.agentId, runId); } catch { /* The run keeps working. */ } finally { setStopping(false); }
+  }
+  // A run has its own trace. Intermediate rounds are already materialized by the run endpoint.
+  const [rounds, setRounds] = createSignal<Round[]>([]);
+  const [answer, setAnswer] = createSignal("");
+  function show(items: Pick<FeedDetail, "reasoning" | "toolCalls">[], live: FeedLive | null) {
     batch(() => {
       setError("");
-      setDetail(new Map(items.map((item) => [item.id, { ...item, toolCalls: stripViews(item.toolCalls) }])));
-      // FeedTranscript associates live activity with the last assistant row. Give the
-      // current round a separate row so completed rounds retain their own reasoning and tools.
-      const rows = live ? [...items, {
-        id: "room-live", role: "assistant" as const, timestamp: Date.now(), text: "", toolCallCount: 0,
-      }] : items;
-      feed.onFrame({ type: "feed_snapshot", roomId: props.room.id, seq: ++frame,
-        items: rows, hasBefore: false, live: live && { ...live, toolCalls: stripViews(live.toolCalls) } });
+      setRounds([...items.map(({ reasoning, toolCalls }) => ({ reasoning, toolCalls, live: false })),
+        ...(live ? [{ reasoning: live.reasoning, toolCalls: live.toolCalls, live: true }] : [])]);
     });
   }
 
@@ -50,7 +95,9 @@ export function RoomRunPanel(props: { room: RoomRef; selection: RoomRunSelection
         const value = await fetchRoomMessage(props.room, id, signal());
         if (controller.signal.aborted) return;
         setEnded(false);
-        show([{ ...value, role: "assistant", toolCallCount: value.toolCalls.length }], null);
+        setReplied(true);
+        setAnswer(value.text);
+        show([value], null);
       } catch {
         if (!controller.signal.aborted) failed();
       }
@@ -84,30 +131,48 @@ export function RoomRunPanel(props: { room: RoomRef; selection: RoomRunSelection
         const rounds = last?.items ?? [];
         const partial = last?.live;
         if (partial && (partial.text || partial.reasoning.length || partial.toolCalls.length)) {
-          show([...rounds, { ...partial, role: "assistant", id: "room-live",
-            timestamp: Date.now(), toolCallCount: partial.toolCalls.length }], null);
+          show([...rounds, partial], null);
         } else show(rounds, null);
         // A selected request can outlive the room feed's tail.
         void readSettledRequest(3);
       },
-      onError() { if (feed.status() === "loading") failed(); },
+      onError() { if (!rounds().length) failed(); },
     });
   });
-  onCleanup(feed.dispose);
 
   return <>
     <button type="button" class="room-sheet-backdrop" aria-hidden="true" tabIndex={-1} onClick={props.onClose} />
-    <ChatSidePanel label="Run" durableShell>
-      <header class="room-panel-header">
-        <h2>{props.selection.name} · Run</h2>
-        <Button variant="ghost" aria-label="Close run panel" onClick={props.onClose}>
-          <i class="fa-solid fa-xmark" aria-hidden="true" />
-        </Button>
-      </header>
-      <Show when={ended()}><p class="room-ended-trace" role="status">Run ended.</p></Show>
-      <Show when={error()} fallback={<RunTranscript agentId={props.selection.agentId} feed={feed} details={details} />}>
-        <p role="alert" class="room-error">{error()} <Button onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</Button></p>
-      </Show>
+    <ChatSidePanel label="Run" durableShell defaultWidth={400}>
+      <div class="room-run">
+        <header class="room-run-head">
+          <Show when={props.agent}>{(agent) => <RoomAgentAvatar agent={agent()} size={24} />}</Show>
+          <h2>{name()}</h2>
+          <span class="room-run-status" classList={{ live: working() }} role="status">
+            {working() ? `Working · ${formatElapsed(elapsed())}` : replied() ? "Replied" : ended() ? "Ended" : ""}
+          </span>
+          <Show when={canStop()}>
+            <button type="button" class="room-run-stop" disabled={stopping()} onClick={() => void stop()}>
+              <i class="fa-solid fa-square" aria-hidden="true" />Stop
+            </button>
+          </Show>
+          <button type="button" class="room-run-close" aria-label="Close run panel" onClick={props.onClose}>
+            <i class="fa-solid fa-xmark" aria-hidden="true" />
+          </button>
+        </header>
+        <div class="room-run-body">
+          <Show when={request()}>{(item) =>
+            <div class="room-run-ask">
+              <span class="room-run-by">Asked by {item().sender} · {clock.format(item().timestamp)}</span>
+              <For each={asked()}>{(part) => typeof part === "string" ? part : <span class="mention"><span>@</span>{part.name}</span>}</For>
+            </div>
+          }</Show>
+          <Show when={ended() && !replied()}><p class="room-ended-trace" role="status">Run ended.</p></Show>
+          <Show when={error()} fallback={<RoomRunTraceView rounds={rounds()} answer={answer()} />}>
+            <p role="alert" class="room-error">{error()} <button type="button" class="room-run-retry" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>
+          </Show>
+        </div>
+        <footer class="room-run-foot"><i class="fa-solid fa-user-group" aria-hidden="true" />Everyone in this room can see this run.</footer>
+      </div>
     </ChatSidePanel>
   </>;
 }

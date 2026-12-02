@@ -431,7 +431,7 @@ describe("AgentSidebar", () => {
       const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
       const orchard = await sidebar.findByRole("link", { name: /#\s*Orchard.*@MS/ });
       expect(orchard.getAttribute("href")).toBe("/rooms/Mac-Studio/orchard");
-      expect(sidebar.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Pinned", "Rooms", "Agents"]);
+      expect(sidebar.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Rooms", "Agents"]);
       expect(sidebar.getByRole("button", { name: "New room" })).toBeTruthy();
       expect(sidebar.queryByText("No rooms yet.")).toBeNull();
       stalled.resolve(Response.json({ items: [] }));
@@ -558,13 +558,13 @@ describe("AgentSidebar", () => {
     try {
       (await within(container).findByRole("button", { name: "Create a room" })).click();
       const dialog = within(await within(document.body).findByRole("dialog", { name: "New room" }));
-      const gateway = await dialog.findByLabelText<HTMLSelectElement>("Where it lives");
-      await vi.waitFor(() => expect(gateway.value).toBe("Mac-Studio"));
+      const radio = (label: RegExp) => dialog.getByRole("radio", { name: label });
+      await vi.waitFor(() => expect(radio(/Mac-Studio/).getAttribute("aria-checked")).toBe("true"));
       expect(dialog.getByRole("checkbox", { name: "Pilot" })).toBeTruthy();
-      fireEvent.change(gateway, { target: { value: "" } });
+      radio(/This Mac/).click();
       expect(dialog.getByRole("checkbox", { name: "Cedar" })).toBeTruthy();
       expect(dialog.queryByRole("checkbox", { name: "Pilot" })).toBeNull();
-      fireEvent.change(gateway, { target: { value: "Mac-Studio" } });
+      radio(/Mac-Studio/).click();
       fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "Orchard" } });
       dialog.getByRole("button", { name: "Create room" }).click();
       await vi.waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/rooms/Mac-Studio/orchard"));

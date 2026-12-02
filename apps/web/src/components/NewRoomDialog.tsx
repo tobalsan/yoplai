@@ -1,9 +1,12 @@
-import { createResource, createSignal, For, Show } from "solid-js";
-import { fetchGatewayCapabilities, fetchGatewayList, rawAgentId } from "../api/gateway";
+import { createMemo, createResource, createSignal, createUniqueId, For, Show } from "solid-js";
+import { fetchGatewayCapabilities, fetchGatewayList } from "../api/gateway";
 import { createRoom, type RoomRef } from "../api/rooms";
 import type { Agent } from "../api/types";
+import { gatewayAgents } from "../lib/room-agents";
+import { RoomAgentAvatar, RoomFaces } from "./rooms/RoomAgentAvatar";
 import { Button } from "./ui/Button";
 import { Modal } from "./ui/Modal";
+import "./NewRoomDialog.css";
 
 export function NewRoomDialog(props: {
   agents: Agent[];
@@ -13,6 +16,10 @@ export function NewRoomDialog(props: {
   const [name, setName] = createSignal("");
   const [selectedGateway, setSelectedGateway] = createSignal<string>();
   const [selectedAgents, setSelectedAgents] = createSignal<string[]>([]);
+  const [query, setQuery] = createSignal("");
+  const nameId = createUniqueId();
+  const formId = createUniqueId();
+  const whereId = createUniqueId();
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   const [gateways, { refetch }] = createResource(async () => {
@@ -32,7 +39,35 @@ export function NewRoomDialog(props: {
     }
   });
   const gateway = () => selectedGateway() ?? gateways()?.preferred;
-  const availableAgents = () => props.agents.filter((agent) => (agent.gateway ?? "") === gateway());
+  const availableAgents = createMemo(() => gatewayAgents(gateway() || undefined, props.agents));
+  const shownAgents = () => {
+    const needle = query().trim().toLowerCase();
+    return availableAgents().filter((agent) => !needle || `${agent.name} ${agent.role ?? ""}`.toLowerCase().includes(needle));
+  };
+  const chosen = () => availableAgents().filter((agent) => selectedAgents().includes(agent.id));
+  const chosenText = () => {
+    const names = chosen().map((agent) => agent.name);
+    return names.length <= 2 ? names.join(" and ") : `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+  };
+  const places = () => [
+    { value: "", icon: "fa-laptop", title: "This Mac", note: "Only you" },
+    ...(gateways()?.names ?? []).map((value) => ({ value, icon: "fa-server", title: value, note: "You can share it" })),
+  ];
+  function choose(value: string) {
+    setSelectedGateway(value);
+    setSelectedAgents([]);
+    setQuery("");
+  }
+  function moveChoice(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const step = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const items = places();
+    const current = items.findIndex((item) => item.value === gateway());
+    const next = items[(Math.max(current, 0) + step + items.length) % items.length];
+    choose(next.value);
+    queueMicrotask(() => event.currentTarget.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (saving() || gateway() === undefined || !name().trim()) return;
@@ -48,43 +83,61 @@ export function NewRoomDialog(props: {
       setSaving(false);
     }
   }
-  return <Modal title="New room" onClose={props.onClose} dismissible={!saving()} error={error()}>
-    <form class="new-room-form" onSubmit={submit}>
-      <label>Name <input required maxLength={200} value={name()} onInput={(event) => setName(event.currentTarget.value)} /></label>
-      <Show when={gateways.loading}><p role="status">Checking gateways…</p></Show>
+  return <Modal title="New room" class="new-room-modal" closeButton onClose={props.onClose} dismissible={!saving()} error={error()} footer={<>
+    <span class="nr-later">Share and write instructions next.</span>
+    <Button disabled={saving()} onClick={props.onClose}>Cancel</Button>
+    <Button type="submit" form={formId} variant="primary" loading={saving()} disabled={saving() || gateway() === undefined || !name().trim()}>Create room</Button>
+  </>}>
+    <form id={formId} class="nr" onSubmit={submit}>
+      <div class="nr-field">
+        <label class="nr-lbl" for={nameId}>Name</label>
+        <span class="nr-name"><span class="nr-hash" aria-hidden="true">#</span>
+          <input id={nameId} required maxLength={200} placeholder="Tax return 2026" value={name()} onInput={(event) => setName(event.currentTarget.value)} />
+        </span>
+      </div>
+      <Show when={gateways.loading}><p role="status" class="nr-help">Checking gateways…</p></Show>
       <Show when={!gateways.loading && !gateways()}>
         <Button onClick={() => { setError(""); void refetch(); }}>Retry</Button>
       </Show>
       <Show when={gateways()?.names.length}>
-        <label>Where it lives
-          <select value={gateway() ?? "__choose_room_gateway__"} onChange={(event) => {
-            setSelectedGateway(event.currentTarget.value);
-            setSelectedAgents([]);
-          }}>
-            <Show when={gateways()?.preferred === undefined}><option value="__choose_room_gateway__" disabled>Choose a gateway</option></Show>
-            <option value="">This Mac</option>
-            <For each={gateways()?.names}>{(name) => <option value={name}>{name}</option>}</For>
-          </select>
-        </label>
+        <div class="nr-field">
+          <span class="nr-lbl" id={whereId}>Where it lives</span>
+          <div class="nr-where" role="radiogroup" aria-labelledby={whereId} onKeyDown={moveChoice}>
+            <For each={places()}>{(place) => <button type="button" role="radio" class="nr-wo"
+              aria-checked={gateway() === place.value} tabIndex={gateway() === place.value || (gateway() === undefined && place.value === "") ? 0 : -1}
+              onClick={() => choose(place.value)}>
+              <i class={`fa-solid ${place.icon}`} aria-hidden="true" />
+              <span><b>{place.title}</b><span>{place.note}</span></span>
+            </button>}</For>
+          </div>
+          <p class="nr-help">{gateway() === undefined ? "Choose a gateway. " : ""}Agents and people come from this gateway. You can't move a room later.</p>
+        </div>
       </Show>
       <Show when={gateway() !== undefined}>
-        <fieldset>
-          <legend>Agents (optional)</legend>
-          <For each={availableAgents()} fallback={<p>No agents available.</p>}>{(agent) => {
-            const id = rawAgentId(agent.id, agent.gateway);
-            return <label class="new-room-agent">
-              <input type="checkbox" checked={selectedAgents().includes(id)} onChange={(event) => {
-                const checked = event.currentTarget.checked;
-                setSelectedAgents((ids) => checked ? [...ids, id] : ids.filter((entry) => entry !== id));
-              }} /> {agent.name}
-            </label>;
-          }}</For>
-        </fieldset>
+        <div class="nr-field">
+          <span class="nr-lbl">Agents</span>
+          <label class="nr-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+            <input type="search" aria-label="Search agents" placeholder={`Search ${gateway() || "This Mac"} agents`} value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
+          </label>
+          <div class="nr-picks">
+            <For each={shownAgents()} fallback={<p class="nr-empty">No agents available.</p>}>{(agent) => {
+              const checked = () => selectedAgents().includes(agent.id);
+              return <button type="button" role="checkbox" class="nr-pk" aria-checked={checked()} aria-label={agent.name}
+                onClick={() => setSelectedAgents((ids) => checked() ? ids.filter((entry) => entry !== agent.id) : [...ids, agent.id])}>
+                <RoomAgentAvatar agent={agent} size={28} />
+                <span class="nr-copy"><span class="nr-nm">{agent.name}</span><Show when={agent.role}><span class="nr-desc">{agent.role}</span></Show></span>
+                <span class="nr-cb" aria-hidden="true"><i class="fa-solid fa-check" /></span>
+              </button>;
+            }}</For>
+          </div>
+          <Show when={chosen().length}>
+            <div class="nr-sel">
+              <RoomFaces><For each={chosen().slice(0, 5)}>{(agent) => <RoomAgentAvatar agent={agent} size={22} />}</For></RoomFaces>
+              <span>{chosenText()}</span>
+            </div>
+          </Show>
+        </div>
       </Show>
-      <div class="new-room-actions">
-        <Button disabled={saving()} onClick={props.onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={saving()} disabled={saving() || gateway() === undefined || !name().trim()}>Create room</Button>
-      </div>
     </form>
   </Modal>;
 }

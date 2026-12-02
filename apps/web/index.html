@@ -84,6 +84,13 @@
         --subagent-bg: rgba(124, 58, 237, 0.06);
         --subagent-border: rgba(124, 58, 237, 0.4);
         --subagent-text: #c4b5fd;
+        --done: #4ade80;
+        --ink-l-min: .74;
+        --ink-l-max: 1;
+        --shadow: 0 0 0 1px rgba(255,255,255,.07), 0 2px 4px rgba(0,0,0,.4), 0 14px 32px -8px rgba(0,0,0,.7);
+        /* Accent ink that stays readable on both themes, and the tint behind @mentions. */
+        --accent-text: oklch(from var(--accent) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+        --mention-bg: color-mix(in srgb, var(--accent) 12%, transparent);
       }
 
       [data-theme="light"] {
@@ -118,6 +125,10 @@
         --subagent-bg: rgba(124, 58, 237, 0.04);
         --subagent-border: rgba(124, 58, 237, 0.3);
         --subagent-text: #6d28d9;
+        --done: #15803d;
+        --ink-l-min: 0;
+        --ink-l-max: .5;
+        --shadow: 0 0 0 1px rgba(17,24,39,.06), 0 2px 4px rgba(17,24,39,.06), 0 14px 32px -8px rgba(17,24,39,.22);
       }
 
       * {

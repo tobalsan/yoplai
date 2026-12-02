@@ -10,6 +10,9 @@ type ModalProps = {
   initialFocus?: HTMLElement;
   dismissible?: boolean;
   error?: string;
+  /** Shows a close icon button in the header. */
+  closeButton?: boolean;
+  class?: string;
 };
 
 export function Modal(props: ModalProps) {
@@ -98,7 +101,7 @@ export function Modal(props: ModalProps) {
     >
       <section
         ref={panelRef}
-        class="ui-modal"
+        class={"ui-modal" + (props.class ? " " + props.class : "")}
         classList={{ "ui-modal--sm": props.size === "sm", "ui-modal--lg": props.size === "lg" }}
         role="dialog"
         tabIndex={-1}
@@ -108,6 +111,11 @@ export function Modal(props: ModalProps) {
       >
         <header class="ui-modal__header" classList={{ "ui-modal__header--hidden": props.titleHidden }}>
           <h2 id={titleId}>{props.title}</h2>
+          <Show when={props.closeButton}>
+            <button type="button" class="ui-modal__close" aria-label="Close" onClick={props.onClose} disabled={!dismissible()}>
+              <i class="fa-solid fa-xmark" aria-hidden="true" />
+            </button>
+          </Show>
         </header>
         <div class="ui-modal__body">
           <Show when={props.error}>
@@ -159,6 +167,27 @@ export function Modal(props: ModalProps) {
           margin: 0;
           font-size: 16px;
           font-weight: 650;
+        }
+
+        .ui-modal__header:has(.ui-modal__close) {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        .ui-modal__close {
+          width: 28px;
+          height: 28px;
+          border: 0;
+          border-radius: 6px;
+          background: transparent;
+          color: var(--text-secondary);
+          cursor: pointer;
+        }
+
+        .ui-modal__close:hover:not(:disabled) {
+          background: var(--bg-raised);
+          color: var(--text-primary);
         }
 
         .ui-modal__header--hidden {

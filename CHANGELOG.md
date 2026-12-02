@@ -127,6 +127,8 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Changed
 
 - The Durable sidebar explains rooms and offers a "Create a room" action when the room list is empty. The Rooms and Agents heading buttons align, with more space between sections (ALG-886).
+- Rooms match the approved design: agent avatars in the header, feed, mention pills, hover card, run panel, Room panel, empty room, New room dialog and `@` menu; agent answers show a head like member messages; the run panel shows a step-by-step trace; the `@` menu completes with Tab or Enter and keeps focus in the composer (ALG-767).
+- Room answers report their tool call count, so the feed shows "Worked · N tool calls" for room agents.
 
 - Durable automatic compaction keeps deferred tools called in the retained tail and returns the others to `tool_search` (ALG-883).
 

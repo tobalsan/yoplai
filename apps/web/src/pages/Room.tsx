@@ -1,12 +1,12 @@
 import { Navigate, useNavigate, useParams } from "@solidjs/router";
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import type { FeedWindow } from "@yoplai/shared/types";
+import type { FeedItem, FeedWindow } from "@yoplai/shared/types";
 import { getDurableMode, useDurableMode } from "../api/durable-mode";
 import { subscribeToRoomFeed } from "../api/feed";
 import { fetchRoom, fetchRoomFeed, fetchRoomFiles, fetchRoomMessage, fetchRoomRecipients, markRoomRead, postRoomMessage,
-  roomHref, saveRoomSharing, uploadRoomFile, type RoomAgent, type RoomRef } from "../api/rooms";
+  roomHref, saveRoomSharing, uploadRoomFile, type RoomRef } from "../api/rooms";
 import { RoomMessageContent, type RoomRunSelection } from "../components/rooms/MentionPill";
-import { UserAvatar } from "../components/UserAvatar";
+import { RoomAgentAvatar, RoomFaces, RoomPersonAvatar } from "../components/rooms/RoomAgentAvatar";
 import { useRequester } from "../lib/requester";
 import { PageToolbar } from "../components/PageToolbar";
 import { createAppViews } from "../components/chat/appViews";
@@ -20,6 +20,7 @@ import { RoomPanel } from "../components/rooms/RoomPanel";
 import { RoomComposer } from "../components/rooms/RoomComposer";
 import { Button } from "../components/ui/Button";
 import { refreshRooms, removeSidebarRoom, sidebarRooms } from "../lib/rooms";
+import { createRoomDirectory, type RoomAgentProfile } from "../lib/room-agents";
 import { showToast } from "../lib/toast";
 import { documentTitle } from "../lib/document-title";
 import { capabilities } from "../lib/capabilities";
@@ -28,6 +29,12 @@ import { decodeRouteParam, stripBase } from "../lib/path";
 
 import chatViewStyles from "../components/chat/ChatView.css?inline";
 import "./Room.css";
+
+/** "Ray", "Ray and Connie", "Ray, Connie and 2 more". */
+export function namesSentence(names: string[]) {
+  if (names.length <= 2) return names.join(" and ");
+  return names.slice(0, 2).join(", ") + " and " + (names.length - 2) + " more";
+}
 
 export function RoomRoute() {
   const params = useParams<{ roomId: string; gateway?: string }>();
@@ -57,6 +64,8 @@ function RoomView(props: { room: RoomRef }) {
   const signal = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]);
   const [detail, setDetail] = createSignal<Awaited<ReturnType<typeof fetchRoom>>>();
   const [detailError, setDetailError] = createSignal("");
+  const directory = createRoomDirectory(() => room.gateway);
+  const profiles = createMemo(() => detail()?.agents.map(directory.profile) ?? []);
   const [panel, setPanel] = createSignal<"room" | "instructions" | "files" | RoomRunSelection>();
   const [attempt, setAttempt] = createSignal(1);
   const [roomStatus, setRoomStatus] = createSignal<Pick<FeedWindow, "roomRuns" | "roomQueued">>({});
@@ -73,6 +82,18 @@ function RoomView(props: { room: RoomRef }) {
   let input!: HTMLInputElement;
   let roomButton!: HTMLButtonElement;
   const showShare = () => requester().multiUser && detail()?.role === "owner";
+  const people = () => {
+    const current = detail();
+    if (!current) return [];
+    return [current.people.find((person) => person.id === current.ownerUserId) ?? current.owner,
+      ...current.people.filter((person) => person.id !== current.ownerUserId)];
+  };
+  const subtitle = () => {
+    const agents = profiles().length;
+    const agentCount = agents + (agents === 1 ? " agent" : " agents");
+    const who = requester().multiUser && people().length > 1 ? people().length + " people, " + agentCount : "You and " + agentCount;
+    return (room.gateway ? "@" + room.gateway + " · " : "") + who;
+  };
   const openShare = () => setSharing(true);
   function closePanel() {
     setPanel(undefined);
@@ -89,7 +110,7 @@ function RoomView(props: { room: RoomRef }) {
     } finally { setUploading(false); }
   }
   let stopFeed: (() => void) | undefined;
-  let insertMention: ((agent: RoomAgent) => void) | undefined;
+  let insertMention: ((agent: RoomAgentProfile) => void) | undefined;
   let read = 0;
   let lost = false;
   let recovering = false;
@@ -157,9 +178,23 @@ function RoomView(props: { room: RoomRef }) {
     <style>{chatViewStyles}</style>
     <PageToolbar>
       <div class="room-toolbar">
-        <h1># {detail()?.name ?? "Room"}</h1>
-        <Button ref={roomButton} aria-pressed={typeof panel() === "string"} onClick={() => typeof panel() === "string" ? closePanel() : setPanel("room")}>Room</Button>
-        <Show when={showShare()}><Button onClick={openShare}>Share</Button></Show>
+        <h1><span class="room-toolbar-hash" aria-hidden="true">#</span><span class="room-toolbar-name">{detail()?.name ?? "Room"}</span>
+          <Show when={detail()}><span class="room-toolbar-sub">{subtitle()}</span></Show></h1>
+        <button ref={roomButton} type="button" class="room-pill" aria-pressed={typeof panel() === "string"}
+          onClick={() => typeof panel() === "string" ? closePanel() : setPanel("room")}>
+          <RoomFaces>
+            <For each={requester().multiUser ? people().slice(0, 4) : []}>{(person) =>
+              <RoomPersonAvatar name={person.name} image={person.image} size={22} />}</For>
+            <For each={profiles().slice(0, Math.max(0, 4 - (requester().multiUser ? Math.min(4, people().length) : 0)))}>{(agent) =>
+              <RoomAgentAvatar agent={agent} size={22} />}</For>
+          </RoomFaces>
+          <span class="room-pill-label">Room</span>
+        </button>
+        <Show when={showShare()}>
+          <button type="button" class="room-pill room-share-pill" onClick={openShare}>
+            <i class="fa-solid fa-user-plus" aria-hidden="true" /> Share
+          </button>
+        </Show>
       </div>
     </PageToolbar>
     <Show when={detailError()}>
@@ -202,6 +237,14 @@ function RoomView(props: { room: RoomRef }) {
             createEffect(() => setRoomStatus(feed.roomStatus()));
             const details = createFeedDetails((id, abort) => fetchRoomMessage(room, id, abort), () => {});
             const appViews = createAppViews(() => null, () => []);
+            // Agent answers carry only a display name. Their requests name the agent by ID.
+            const repliers = createMemo(() => new Map(feed.items().flatMap((item) => item.role === "user"
+              ? (item.mentions ?? []).flatMap(({ agentId, replyId }) => replyId ? [[replyId, agentId] as const] : []) : [])));
+            const answerAgent = (item: Extract<FeedItem, { role: "assistant" }>) => {
+              const agentId = repliers().get(item.id);
+              return profiles().find((agent) => agent.id === agentId) ?? profiles().find((agent) => agent.name === item.sender)
+                ?? directory.profile({ id: agentId ?? item.sender ?? "", name: item.sender ?? "" });
+            };
             let acknowledged = 0;
             let pending = 0;
             createEffect(() => {
@@ -256,9 +299,11 @@ function RoomView(props: { room: RoomRef }) {
                   <Show when={feed.hasBefore()}><Button onClick={() => { setFollowing(false); void feed.loadBefore(); }}>Load earlier messages</Button></Show>
                   <FeedTranscript agentId="" feed={feed} details={details} sending={false}
                     mode="simple" appViews={appViews} onUserMessage={async () => {}} showAssistantSender
-                    userAvatar={(item) => <UserAvatar name={item.sender} class="room-person-avatar"
+                    userAvatar={(item) => <RoomPersonAvatar name={item.sender} size={32} class="room-feed-avatar"
                       image={context().people.find((person) => person.id === item.senderId)?.image} />}
-                    userContent={(item) => <RoomMessageContent room={room} item={item()} agents={context().agents}
+                    isViewer={(item) => !!item.senderId && item.senderId === viewerId()}
+                    assistantAvatar={(item) => <RoomAgentAvatar agent={answerAgent(item)} size={32} class="room-feed-avatar" />}
+                    userContent={(item) => <RoomMessageContent room={room} item={item()} agents={profiles()}
                       status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={setPanel} />} />
                   <Show when={feed.status() === "error"}>
                     <Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
@@ -269,24 +314,38 @@ function RoomView(props: { room: RoomRef }) {
                   </Show>
                   <Show when={feed.status() === "ready" && !feed.items().length}>
                     <div class="room-empty">
-                      <h2># {context().name}</h2>
-                      <div class="room-empty-actions">
-                        <For each={context().agents}>{(agent) =>
-                          <Button onClick={() => insertMention?.(agent)}>@{agent.id}</Button>
-                        }</For>
-                      </div>
+                      <span class="room-empty-tile" aria-hidden="true">#</span>
+                      <h2>{context().name}</h2>
+                      <p>{profiles().length
+                        ? namesSentence(profiles().map(({ name }) => name)) + (profiles().length === 1 ? " is" : " are") +
+                          " in this room. @mention " + (profiles().length === 1 ? "them" : "one") + " to start. Everything else you write here is context they read."
+                        : "No agents are in this room yet. Add one to start."}</p>
+                      <Show when={profiles().length}>
+                        <div class="room-empty-agents">
+                          <For each={profiles()}>{(agent) =>
+                            <button type="button" class="room-empty-chip" onClick={() => insertMention?.(agent)}>
+                              <RoomAgentAvatar agent={agent} size={28} />@{agent.name}
+                            </button>
+                          }</For>
+                        </div>
+                      </Show>
                       <div class="room-empty-actions">
                         <Show when={context().role !== "read"}>
-                          <Button variant="ghost" onClick={() => setPanel("instructions")}>Write instructions</Button>
+                          <button type="button" class="room-empty-action" onClick={() => setPanel("instructions")}>
+                            <i class="fa-solid fa-pen" aria-hidden="true" />Write instructions</button>
                         </Show>
-                        <Show when={showShare()}><Button variant="ghost" onClick={openShare}>Share</Button></Show>
-                        <Button variant="ghost" onClick={() => { setPanel("files"); input.click(); }}>Add files</Button>
+                        <Show when={showShare()}>
+                          <button type="button" class="room-empty-action" onClick={openShare}>
+                            <i class="fa-solid fa-user-plus" aria-hidden="true" />Share</button>
+                        </Show>
+                        <button type="button" class="room-empty-action" onClick={() => { setPanel("files"); input.click(); }}>
+                          <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true" />Add files</button>
                       </div>
                     </div>
                   </Show>
                 </div>
               </div>
-              <RoomComposer agents={context().agents} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
+              <RoomComposer agents={profiles()} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
                 onAttach={() => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
                 onSend={async (message, id) => {
                   await postRoomMessage(room, id, message);
@@ -305,8 +364,8 @@ function RoomView(props: { room: RoomRef }) {
         }} />
         <Show when={typeof panel() === "string"}>
           <button type="button" class="room-sheet-backdrop" aria-hidden="true" tabIndex={-1} onClick={closePanel} />
-          <ChatSidePanel label="Room" durableShell>
-            <RoomPanel room={room} detail={context()} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()}
+          <ChatSidePanel label="Room" durableShell defaultWidth={400}>
+            <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()}
               initialSection={panel() === "instructions" ? "instructions" : panel() === "files" ? "files" : undefined}
               files={files.error ? undefined : files.latest} filesLoading={files.loading} filesError={!!files.error}
               onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()} onShare={openShare}
@@ -314,7 +373,9 @@ function RoomView(props: { room: RoomRef }) {
           </ChatSidePanel>
         </Show>
         <Show when={selectedRun()} keyed>{(selection) =>
-          <RoomRunPanel room={room} selection={selection} onClose={closePanel} />
+          <RoomRunPanel room={room} selection={selection} onClose={closePanel}
+            agent={profiles().find((agent) => agent.id === selection.agentId)} agents={profiles()} status={roomStatus()} viewerId={viewerId()}
+            owner={context().role === "owner"} />
         }</Show>
         <Show when={showShare() && sharing()}>
           <DashboardAccessDialog dashboard={{ id: room.id, title: context().name, shares: context().shares }} gateway={room.gateway}

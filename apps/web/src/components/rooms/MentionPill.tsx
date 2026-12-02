@@ -1,9 +1,11 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from "solid-js";
 import { roomMentionTokens } from "@yoplai/shared/room-mentions";
 import type { FeedItem, FeedWindow, RoomMention, RoomRunStatus, RoomRunTrace } from "@yoplai/shared/types";
-import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomAgent, type RoomRef } from "../../api/rooms";
+import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomRef } from "../../api/rooms";
 import { registerNova } from "../../lib/nova";
-import { Button } from "../ui/Button";
+import type { RoomAgentProfile } from "../../lib/room-agents";
+import { RoomAgentAvatar } from "./RoomAgentAvatar";
+import "./MentionPill.css";
 
 export type RoomRunSelection = { agentId: string; name: string; messageId: string } &
   ({ runId: string; replyId?: undefined } | { replyId: string; runId?: undefined });
@@ -39,13 +41,29 @@ export function watchRoomRun(room: RoomRef, agentId: string, runId: string, call
 }
 
 const statusLabel = { received: "Received", working: "Working", replied: "Replied", ended: "Ended" };
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+export function formatElapsed(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** The line under the agent's name: "Working · 0:48", "Replied · 3:05 PM", "Received · waiting to start". */
+export function mentionStatusLine(state: RoomMention["state"], detail: { elapsed?: number; repliedAt?: number } = {}) {
+  if (state === "working") return detail.elapsed === undefined ? "Working" : `Working · ${formatElapsed(detail.elapsed)}`;
+  if (state === "replied") return detail.repliedAt === undefined ? "Replied" : `Replied · ${clock.format(detail.repliedAt)}`;
+  return state === "received" ? "Received · waiting to start" : "Ended";
+}
 
 function MentionPill(props: {
   room: RoomRef;
   token: string;
   name: string;
+  agent?: RoomAgentProfile;
   mention: RoomMention;
   messageId: string;
+  /** Timestamp of the request message. */
+  requestedAt: number;
   run?: RoomRunStatus;
   canStop: boolean;
   canCancel: boolean;
@@ -62,6 +80,8 @@ function MentionPill(props: {
   const [step, setStep] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [now, setNow] = createSignal(Date.now());
+  const [repliedAt, setRepliedAt] = createSignal<number>();
   const state = () => props.mention.state;
   const runId = () => props.run?.runId;
 
@@ -122,6 +142,25 @@ function MentionPill(props: {
       },
     });
   });
+  // The gateway reports no run start. A run started by this request began at the request's
+  // timestamp; a joined request counts from when this client first saw the run working.
+  let seenWorking: number | undefined;
+  createEffect(() => { if (state() === "working") seenWorking ??= Date.now(); });
+  const elapsed = () => now() - (props.run?.messageId === props.messageId ? props.requestedAt : seenWorking ?? now());
+  createEffect(() => {
+    if (!open() || state() !== "working") return;
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    onCleanup(() => clearInterval(tick));
+  });
+  createEffect(() => {
+    const reply = props.mention.replyId;
+    if (!open() || state() !== "replied" || !reply) return;
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    fetchRoomMessage(props.room, reply, controller.signal)
+      .then((item) => { if (!controller.signal.aborted) setRepliedAt(item.timestamp); }, () => {});
+  });
   onCleanup(() => clearTimeout(timer));
 
   async function endRequest() {
@@ -173,7 +212,7 @@ function MentionPill(props: {
       onPointerDown={(event) => { pointerIsTouch = event.pointerType === "touch"; }}
       onFocus={() => { if (!pointerIsTouch) show(); }}
       onClick={() => { if (pointerIsTouch && open()) hide(); else show(); }}>
-      {props.token}
+      <span class="room-mention-at" aria-hidden="true">@</span>{props.name}
       <Show when={state() !== "ended"}>
         <span class="room-mention-badge" aria-hidden="true">
           <Show when={state() === "working"}>
@@ -186,25 +225,35 @@ function MentionPill(props: {
     <Show when={open()}>
       <span class="room-mention-card" ref={(element) => { card = element; queueMicrotask(positionCard); }}
         id={id} role="group" aria-label={props.name + " request"} onPointerEnter={enter} onPointerLeave={leave}>
-        <span class="room-mention-card-title"><strong>{props.name}</strong><span>{statusLabel[state()]}</span></span>
-        <Show when={state() === "received"}><span>Waiting to start</span></Show>
-        <Show when={state() === "working" && step()}><span class="room-mention-step">{step()}</span></Show>
+        <span class="room-mention-card-head">
+          <Show when={props.agent}>{(agent) => <RoomAgentAvatar agent={agent()} size={28} />}</Show>
+          <span><strong>{props.name}</strong>
+            <span class="room-mention-status">{mentionStatusLine(state(), { elapsed: elapsed(), repliedAt: repliedAt() })}</span></span>
+        </span>
+        <Show when={state() === "working" && step()}>
+          <span class="room-mention-step">{step()}</span>
+        </Show>
         <span class="room-mention-card-actions">
           <Show when={(state() === "working" && runId()) || (state() === "replied" && props.mention.replyId)}>
-            <Button onClick={openRun}>Open run</Button>
+            <button type="button" class="room-mention-btn primary" onClick={openRun}>
+              <i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true" />Open run
+            </button>
           </Show>
           <Show when={state() === "received" && props.canCancel}>
-            <Button disabled={busy()} onClick={() => void endRequest()}>Cancel request</Button>
+            <button type="button" class="room-mention-btn" disabled={busy()} onClick={() => void endRequest()}>Cancel request</button>
           </Show>
           <Show when={state() === "working" && props.run}>
-            <Show when={props.canStop} fallback={<span class="room-mention-lock">
-              <i class="fa-solid fa-lock" aria-hidden="true" /> Only {props.run?.startedBy.name} can stop it
-            </span>}>
-              <Button disabled={busy()} onClick={() => void endRequest()}>Stop</Button>
+            <Show when={props.canStop}>
+              <button type="button" class="room-mention-btn stop" disabled={busy()} onClick={() => void endRequest()}>
+                <i class="fa-solid fa-square" aria-hidden="true" />Stop
+              </button>
             </Show>
           </Show>
+          <Show when={state() === "working" && props.run && !props.canStop}>
+            <span class="room-mention-lock"><i class="fa-solid fa-lock" aria-hidden="true" />Only {props.run?.startedBy.name} can stop it</span>
+          </Show>
         </span>
-        <Show when={error()}><span role="alert">{error()}</span></Show>
+        <Show when={error()}><span role="alert" class="room-mention-error">{error()}</span></Show>
       </span>
     </Show>
   </span>;
@@ -215,7 +264,7 @@ type UserMessage = Extract<FeedItem, { role: "user" }>;
 export function RoomMessageContent(props: {
   room: RoomRef;
   item: UserMessage;
-  agents: RoomAgent[];
+  agents: RoomAgentProfile[];
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
   viewerId?: string;
   owner: boolean;
@@ -287,6 +336,7 @@ export function RoomMessageContent(props: {
     }
     void reconcile(3);
   });
+  const agentOf = (id: string) => props.agents.find((agent) => agent.id === id);
   const text = () => props.item.text;
   const tokens = createMemo(() => {
     const keys = new Set(mentions().keys());
@@ -310,8 +360,8 @@ export function RoomMessageContent(props: {
           ? { ...current, state: "ended" as const } : current;
       };
       return <>{token().prefix}<MentionPill room={props.room} token={token().literal}
-        name={props.agents.find((agent) => agent.id === token().agentId)?.name ?? token().agentId}
-        mention={mention()} messageId={props.item.id} run={run()}
+        agent={agentOf(token().agentId)} name={agentOf(token().agentId)?.name ?? token().agentId}
+        requestedAt={props.item.timestamp} mention={mention()} messageId={props.item.id} run={run()}
         canStop={props.owner || (!!props.viewerId && props.viewerId === run()?.startedBy.id)}
         canCancel={props.owner || (!!props.viewerId && props.viewerId === props.item.senderId)}
         onOpenRun={props.onOpenRun} /></>;
