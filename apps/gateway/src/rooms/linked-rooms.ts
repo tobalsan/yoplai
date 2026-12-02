@@ -160,7 +160,7 @@ export class LinkedRooms {
         if (event.type === "roomDeleted") this.replicaAgents.delete(event.roomId);
       } else if (event.type === "appended" && !this.store.room(event.roomId)?.hostPeer) {
         this.pushRow(event.row);
-      } else if (event.type === "agentStatus" && event.agentId) {
+      } else if (event.type === "agentStatus" && event.agentId && event.threadId === undefined) {
         this.sendProgress(event.roomId, event.agentId, event.messageIds);
       }
     } catch (error) {

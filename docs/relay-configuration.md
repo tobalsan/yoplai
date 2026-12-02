@@ -94,8 +94,19 @@ The remote gateway evaluates every request and subscription with the linked
 bearer's room access. Live frames and `feed_end` carry the qualified room ID.
 Switching between a local and linked room replaces the previous watch.
 
-Use JSON for room writes that take a body. The stop route accepts an empty
-request or JSON with `runId`. Pins and deletes use empty requests.
+The [room thread](api.md#room-threads) routes are available under the same prefix.
+Thread and message IDs are opaque and stay unchanged. The relay removes the gateway
+suffix from the agent ID in `threads/:threadId/agents/:agentId` and in
+`threads/:threadId/messages/:messageId/mentions/:agentId`. Add `threadId` to
+`subscribeRoomFeed` to watch a linked thread. Its frames carry the qualified `roomId` and
+the `threadId`. The relay drops a frame that names another room, another thread of the
+same room, or no thread when a thread is watched (and the reverse), so switching feeds
+never lets an old frame update or end the new one.
+Thread descriptions qualify the agent `id` in `workingAgents` and in `participants` entries
+of kind `agent`. A `user` participant keeps the remote account ID.
+
+Use JSON for room writes that take a body. The stop routes and thread creation accept an
+empty request. Stop also accepts JSON with `runId`, and thread creation accepts `messageId`. Pins and deletes use empty requests.
 Room uploads use multipart with a 25 MiB file limit and 64 KiB of envelope
 space. Room downloads preserve attachment bytes and MIME type, including JSON.
 

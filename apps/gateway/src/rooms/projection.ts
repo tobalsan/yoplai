@@ -26,7 +26,7 @@ export function projectRoomMessage(row: RoomMessage): FeedItem {
       ...(row.replyTo?.length && { replyTo: row.replyTo }) };
   }
   if (row.authorKind === "digest") {
-    return { id, role: "user", text, timestamp, sender: "Thread digest" };
+    return { id, role: "user", text, timestamp, sender: row.authorName };
   }
   return { id, role: "user", text, timestamp, sender: row.authorName, senderId: row.authorId, surface: row.surface ?? "web",
     ...(row.mentionStates?.length && { mentions: row.mentionStates }) };

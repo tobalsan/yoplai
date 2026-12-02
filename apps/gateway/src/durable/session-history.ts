@@ -23,7 +23,7 @@ function historyMessageIds(example: string, parse: (id: string) => number | unde
 
 export const durableHistoryIds = historyMessageIds("m_123", entryId);
 export const roomHistoryIds = historyMessageIds("r_123", (id) => {
-  if (!/^r_[1-9]\d*$/.test(id)) return;
+  if (!/^[rt]_[1-9]\d*$/.test(id)) return;
   const sequence = Number(id.slice(2));
   if (Number.isSafeInteger(sequence)) return sequence;
 });

@@ -34,6 +34,7 @@ export class RelayWsBridge {
   private subscribedGateway: string | undefined;
   private feedGateway: string | undefined;
   private feedRoomId: string | undefined;
+  private feedThreadId: string | undefined;
   /** The remote agent and local chat name of the page subscription. Device approvals for them go to the page. */
   private subscription: { agentId: string; chat: string } | undefined;
   private readonly sendLinks = new Set<RemoteLink>();
@@ -101,6 +102,7 @@ export class RelayWsBridge {
     if (message.type === "unsubscribeFeed") {
       this.feedGateway = undefined;
       this.feedRoomId = undefined;
+      this.feedThreadId = undefined;
       this.sendToOpenLinks(raw);
       return false;
     }
@@ -113,7 +115,8 @@ export class RelayWsBridge {
         this.replaceFeed(undefined);
         return false;
       }
-      this.replaceFeed(gateway.name, target.agentId);
+      const threadId = typeof message.threadId === "string" ? message.threadId : undefined;
+      this.replaceFeed(gateway.name, target.agentId, threadId);
       this.sendTo(gateway, { ...message, roomId: target.agentId }, false);
       return true;
     }
@@ -215,10 +218,11 @@ export class RelayWsBridge {
     if (link) link.chat = false;
   }
 
-  private replaceFeed(gatewayName: string | undefined, roomId?: string): void {
+  private replaceFeed(gatewayName: string | undefined, roomId?: string, threadId?: string): void {
     const previous = this.feedGateway;
     this.feedGateway = gatewayName;
     this.feedRoomId = roomId;
+    this.feedThreadId = threadId;
     if (previous === undefined || previous === gatewayName) return;
     const link = this.links.get(previous);
     if (link) this.deliver(link, JSON.stringify({ type: "unsubscribeFeed" }));
@@ -340,7 +344,10 @@ export class RelayWsBridge {
       if (terminal && turnToken !== undefined) getDeviceTurns().end(turnToken);
       if (!isRelayEnabled()) return terminal;
       if (typeof event.roomId === "string") {
-        if (this.feedGateway === gatewayName && this.feedRoomId === event.roomId && this.page.readyState === WebSocket.OPEN) {
+        // A frame of the room or of another thread of the room never reaches the current feed.
+        const threadId = typeof event.threadId === "string" ? event.threadId : undefined;
+        if (this.feedGateway === gatewayName && this.feedRoomId === event.roomId && this.feedThreadId === threadId &&
+            this.page.readyState === WebSocket.OPEN) {
           this.page.send(JSON.stringify(suffixRoomFields(event, gatewayName)));
         }
         return terminal;

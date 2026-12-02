@@ -247,6 +247,41 @@ it("puts a local answer and a borrowed answer in the same room feed", async () =
   }
 }, 30_000);
 
+it("tells the thread that an agent from a linked gateway cannot answer there yet", async () => {
+  const { hub, desktop } = await linkedGateways();
+  try {
+    await vi.waitFor(async () => {
+      const result = await desktop.request("/api/rooms/borrowable-agents");
+      expect(await result.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: "iris@ridge" })]) });
+    }, { timeout: 12_000, interval: 200 });
+    const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard threads", agentIds: ["pilot", "iris@ridge"] }));
+    const { id } = await creation.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    const thread = await (await desktop.request(room + "/threads", json("POST", {}))).json() as { id: string };
+    const path = room + "/threads/" + thread.id;
+
+    const post = await desktop.request(path + "/messages", json("POST", { clientSendId: "remote-ask", message: "@iris what about the beds?" }));
+    expect(post.status).toBe(200);
+
+    const feed = await (await desktop.request(path + "/feed")).json() as { items: { sender?: string; text: string }[] };
+    expect(feed.items.map(({ sender, text }) => [sender, text])).toEqual([
+      ["Local user", "@iris what about the beds?"],
+      ["System", "iris can't answer in threads yet"],
+    ]);
+    const described = await (await desktop.request(path + "/messages", json("POST", { clientSendId: "remote-ask", message: "@iris what about the beds?" }))).json();
+    expect(described).toMatchObject({ duplicate: true });
+    const again = await (await desktop.request(path + "/feed")).json() as { items: unknown[] };
+    expect(again.items).toHaveLength(2);
+    const roomFeed = await (await desktop.request(room + "/feed")).json() as { items: unknown[] };
+    expect(roomFeed.items).toEqual([]);
+    const list = await (await desktop.request(room + "/threads")).json() as { items: { replyCount: number; participants: unknown[] }[] };
+    expect(list.items[0]).toMatchObject({ replyCount: 1, participants: [{ name: "Local user", kind: "user" }] });
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 30_000);
+
 it("gives a borrowed agent host history, instructions, files and notes", async () => {
   const { hub, desktop } = await linkedGateways();
   try {

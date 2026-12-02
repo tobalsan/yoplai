@@ -275,7 +275,9 @@ export class WsBroker {
       const checkSession = async () => authContext && !authContext.session.id.startsWith("apikey:") && authAdapter.recheckFeedSession
         ? authAdapter.recheckFeedSession(headers, authContext)
         : "active" as const;
-      const scope = msg.type === "subscribeRoomFeed" ? { roomId: msg.roomId } : { agentId: msg.agentId };
+      // A thread frame names its room and thread, so a late frame of another feed cannot update or end this one.
+      const threadId = msg.type === "subscribeRoomFeed" && typeof msg.threadId === "string" ? msg.threadId : undefined;
+      const scope = msg.type === "subscribeRoomFeed" ? { roomId: msg.roomId, ...(threadId !== undefined && { threadId }) } : { agentId: msg.agentId };
       const feed = new WsFeed(ws, scope, () => this.socketActive(ws), checkSession,
         () => this.closeInvalidCredential(ws), () => this.feeds.delete(ws), this.options.feedSendComplete);
       this.feeds.set(ws, feed);
@@ -283,13 +285,19 @@ export class WsBroker {
       if (msg.type === "subscribeRoomFeed") {
         const { rooms } = this.options;
         const { roomId } = msg;
+        // Only a member learns that a thread is missing. An outsider gets the room answer.
+        let missing = "Room not found";
         void feed.start(async () => {
           if (!rooms || typeof roomId !== "string" || !canUseRooms(userId, authAdapter.isMultiUserEnabled()) || !await rooms.resolve(roomId, principal)) return;
+          if (msg.threadId !== undefined && (threadId === undefined || !rooms.thread(roomId, threadId))) {
+            missing = "Thread not found";
+            return;
+          }
           return {
             mayRead: async () => canUseRooms(userId, authAdapter.isMultiUserEnabled()) && rooms.mayAccess(roomId, principal),
-            watch: (signal, publish, forbid) => watchRoomFeed(rooms, roomId, principal, limit, signal, publish, forbid),
+            watch: (signal, publish, forbid) => watchRoomFeed(rooms, roomId, threadId, principal, limit, signal, publish, forbid),
           };
-        }, "Room not found");
+        }, () => missing);
       } else {
         const agent = typeof msg.agentId === "string" ? getAgent(msg.agentId) : undefined;
         const { durableWeb } = this.options;

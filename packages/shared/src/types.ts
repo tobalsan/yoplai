@@ -2764,7 +2764,7 @@ export type WsUnsubscribeStatusMessage = {
 
 export type WsClientMessage =
   | { type: "subscribeFeed"; agentId: string; limit?: number }
-  | { type: "subscribeRoomFeed"; roomId: string; limit?: number }
+  | { type: "subscribeRoomFeed"; roomId: string; threadId?: string; limit?: number }
   | { type: "unsubscribeFeed" }
   | WsSendMessage
   | WsSubscribeMessage
@@ -2930,7 +2930,8 @@ export type WsFeedMessage<Scope = { agentId: string }> = Scope & (
   | { type: "feed_end"; reason: "forbidden" | "unavailable" }
 );
 
-export type WsRoomFeedMessage = WsFeedMessage<{ roomId: string }>;
+/** A room thread frame carries both IDs, so a late frame of one feed never updates or ends another feed of the same room. */
+export type WsRoomFeedMessage = WsFeedMessage<{ roomId: string; threadId?: string }>;
 
 export type WsServerMessage =
   | WsFeedMessage

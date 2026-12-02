@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Open threads in a room for side conversations that every member sees. Agents run in a thread when @mentioned, and an idle or closed thread leaves one digest row in the room log. The gateway adds the thread routes and `threadId` on `subscribeRoomFeed`, also through linked gateways. Agents from linked gateways do not run in threads yet; mentioning one adds a short notice row (ALG-889).
 - Room agents can view image room files: `room_file_read` returns png, jpeg, gif and webp files as images, downscaled to fit model limits (ALG-902).
 
 - Rename a Durable thread by double-clicking its tab or pressing F2. The title shows in tabs and the Threads list, survives restarts, and is never replaced by the generated title (ALG-899).

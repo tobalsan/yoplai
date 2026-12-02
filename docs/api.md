@@ -728,6 +728,16 @@ available independently of the Durable mode preference.
 | `DELETE /api/rooms/:roomId/messages/:messageId/mentions/:agentId` | | `{ ok: true }` |
 | `GET /api/rooms/:roomId/feed` | | `FeedWindow` |
 | `GET /api/rooms/:roomId/feed/messages/:messageId` | | `FeedDetail` |
+| `POST /api/rooms/:roomId/threads` | Optional `{ messageId }` | Thread description (201) |
+| `GET /api/rooms/:roomId/threads` | | `{ items: ThreadDescription[] }` |
+| `GET /api/rooms/:roomId/threads/:threadId/feed` | | `FeedWindow` |
+| `GET /api/rooms/:roomId/threads/:threadId/feed/messages/:messageId` | | `FeedDetail` |
+| `POST /api/rooms/:roomId/threads/:threadId/messages` | `{ clientSendId, message }` | `{ id, seq, duplicate }` |
+| `POST /api/rooms/:roomId/threads/:threadId/close` | `{ generation }` | Thread description |
+| `POST /api/rooms/:roomId/threads/:threadId/reopen` | | Thread description |
+| `POST /api/rooms/:roomId/threads/:threadId/agents/:agentId/stop` | Optional `{ runId }` | `{ status: "stopped" \| "already_finished" }` |
+| `GET /api/rooms/:roomId/threads/:threadId/agents/:agentId/run` | | `{ runId, items, live }` |
+| `DELETE /api/rooms/:roomId/threads/:threadId/messages/:messageId/mentions/:agentId` | | `{ ok: true }` |
 
 Lists include owned rooms, explicit shares and general-access rooms. The room
 owner has the `owner` role. Everyone else uses the higher of their explicit share
@@ -852,6 +862,53 @@ steer begins a new answer group, matching the Main feed. Member messages,
 thread digests, and answers whose Durable trace is unavailable return empty
 trace arrays.
 
+### Room threads
+
+A room thread is a side conversation inside one room. Every member who can see the room
+sees every thread, and a `read` ("Can chat") member can start, post to, close and reopen
+one. Outsiders get 404 on every thread route. An unknown `threadId` returns 404
+`Thread not found`. A thread is a scope of the room log with its own message order, not a
+personal Durable thread: it never appears in `GET /api/agents/:id/threads`, in Main, in
+search, in agent activity or in Memory.
+
+`POST /api/rooms/:roomId/threads` opens an empty thread. With `{ messageId }` it opens the
+thread from that room message, and an ID that is not a message of the room log returns 404
+`Message not found`. Thread descriptions have shape
+`{ id, title, preview, createdAt, lastActivityAt, closed, generation, startedBy: { id, name }, working, replyCount, participants, workingAgents, lastReplyAt?, fork? }`.
+The title is the first line of the first message, at most 80 characters. A thread opened
+from a message takes the first line of that message. It is `New thread` until the first
+message. `preview` is the first line of the last message, at most 120 characters, and
+falls back to the fork message. `fork` is `{ messageId, authorName, text }` with the text
+capped at 500 characters. `replyCount` counts the thread's own messages from people and
+agents, not the fork source, and is 0 before the first reply. `participants` is up to three
+distinct authors, newest message first, as `{ id, name, kind: "user" | "agent" }`.
+`workingAgents` is `{ id, name }` for each agent with a live run in the thread, and is empty
+when `working` is false. `lastReplyAt` is the time of the last message and is absent before
+the first one. `lastActivityAt` also moves on `reopen` and on a close by the sweeper, so use
+`lastReplyAt` for "last reply". The thread feed holds only the thread's own messages, with IDs
+such as `t_1` that are unique inside the thread. The list returns open and closed threads,
+newest activity first.
+
+Message bodies follow the room message rules (no attachments, no stop command). Agents
+run in a thread only when a member @mentions them, with the same room scope as in the
+room, and answer in the thread. A thread conversation starts with the room up to the
+position where the thread branched: the selected message, or the end of the room log when
+the thread was created. Later room messages do not reach it. Mention states, `roomRuns`
+and `roomQueued`, stop, cancel and the run trace follow the room rules, with the thread's
+runs and queue. Agents from linked gateways do not run in threads yet (a follow-up, ALG-906). A
+mention of one in a thread adds a short `System` row, "<agent> can't answer in threads yet", to
+the thread feed; it does not count as a reply and starts no run.
+
+After 24 hours without a message, or when a member closes it, a thread writes one digest
+row into the room log: `[thread "<title>" closed] <first line of the last agent answer, or
+no conclusion>`. It writes nothing anywhere else, and a thread with no message closes
+without a row. `close` needs the current `generation`. A retry for an already closed
+generation succeeds, and a stale generation returns 409. `close` returns 409 `Stop the
+thread's runs before closing it` while a run is live or a mention is queued. A message to a
+closed thread, or `reopen`, opens it again with the next `generation` and restarts the
+24 hour clock. The next close writes a new digest. `working` on `GET /api/rooms` is true
+when an agent runs in any thread of the room, but a thread message never sets `unread`.
+
 Send `{ "type": "subscribeRoomFeed", "roomId": "orchard", "limit": 50 }` to
 `/ws`. The subscription uses the same snapshot and delta rules as the agent
 feed, with `roomId` as the feed identifier. Snapshots and deltas carry the
@@ -859,7 +916,10 @@ current `roomRuns` and `roomQueued` arrays, including when only status changes. 
 replaces the current feed subscription. Send `unsubscribeFeed` to stop. An inaccessible room returns
 a WebSocket `error`. Losing effective access through share changes, leaving,
 or room deletion ends the watch with `feed_end` and `reason: "forbidden"`.
-A role change that preserves access keeps the watch open. See
+A role change that preserves access keeps the watch open. Add `"threadId"` to watch a
+room thread. Its snapshots, deltas and `feed_end` frames carry `roomId` and `threadId`,
+and frames of the room carry no `threadId`, so a late frame of one feed never updates or
+ends another. An unknown thread returns a WebSocket `error`. See
 [linked room transport](relay-configuration.md#rooms-on-linked-gateways).
 
 ## Authentication
