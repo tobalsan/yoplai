@@ -4554,8 +4554,10 @@ describe("ChatView abort handling", () => {
     const user = feedMessage(1);
     let finish!: () => void;
     const settled = new Promise<void>((resolve) => { finish = resolve; });
+    let running = true;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       if (!String(input).endsWith("/messages/m_2")) return Response.json(feedWindow([user]));
+      if (running) return Response.json({ id: "m_2", timestamp: 2, text: "", reasoning: [], toolCalls: [call] });
       await settled;
       return Response.json({ id: "m_2", timestamp: 2, text: "Orchard checked.", reasoning: [],
         toolCalls: [{ ...call, status: "done" }],
@@ -4568,7 +4570,9 @@ describe("ChatView abort handling", () => {
       type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, items: [user, answer],
       live: { runId: "orchard", text: "", reasoning: [], toolCalls: [call, child] },
     });
+    await waitFor(() => expect(queryByRole(container, "button", { name: "Working · 2 tool calls" })).not.toBeNull());
     const trace = getByRole(container, "button", { name: "Working · 2 tool calls" });
+    running = false;
     socket().frame({
       type: "feed_delta", agentId: "agent-1", seq: 2, hasBefore: false, live: null,
       upsert: [{ ...answer, text: "Orchard checked." }],

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { AssistantEntry, CompactionEntry, ToolResultEntry, type EntryId, type EntryRecord, type LiveState } from "@earendil-works/pi-durable";
 import {
-  McpAppViewReferenceSchema, runFailureMessage, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedToolCall, type FullHistoryMessage,
+  McpAppViewReferenceSchema, runFailureMessage, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedPart, type FeedToolCall, type FullHistoryMessage,
   type McpAppViewReference, type ModelMeta, type RunFailureKind, type ToolCallBlock, type TurnPlan,
 } from "@yoplai/shared";
 import { isSafeModelAccessError } from "../desktop/model-auth.js";
@@ -36,7 +36,7 @@ type PublicAssistant = Omit<Extract<FullHistoryMessage, { role: "assistant" }>, 
 export type PublicRecord =
   | UserRecord
   | { kind: "failure"; id: string; message: PublicAssistant & { meta: { failure: NonNullable<ModelMeta["failure"]>; stopReason: "error" } } }
-  | { kind: "assistant"; id: string; entryId: EntryId; message: PublicAssistant }
+  | { kind: "assistant"; id: string; entryId: EntryId; messageTimestamp: number; message: PublicAssistant }
   | { kind: "seam"; item: Extract<FeedItem, { role: "seam" }> }
   | EventRecord
   | { kind: "result"; message: PublicResult }
@@ -271,7 +271,7 @@ export function projectRecords(
         return [block, ...(results.get(block.id)?.nested.map(({ call }) => call) ?? [])];
       });
       if (!content.length) continue;
-      records.push({ kind: "assistant", id: anchor ?? "m_" + entry.id, entryId: entry.id, message: {
+      records.push({ kind: "assistant", id: anchor ?? "m_" + entry.id, entryId: entry.id, messageTimestamp: message.timestamp, message: {
         role: "assistant", content, timestamp: decision?.answeredAt ?? message.timestamp,
         meta: { api: message.api, provider: message.provider, model: message.model, usage: publicUsage(message.usage), stopReason: message.stopReason },
       } });
@@ -336,6 +336,7 @@ export function projectRecords(
       const summary = entry.model?.[0];
       if (summary?.role !== "user") continue;
       flush();
+      anchor = undefined;
       records.push({ kind: "seam", item: {
         id: "m_" + entry.id, role: "seam", timestamp: summary.timestamp, text: "Context compacted",
         reason: entry.data.reason,
@@ -422,8 +423,7 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
   let plan: TurnPlan | undefined;
   for (const record of includeRuns ? withDigests(records) : records) {
     if (record.kind === "seam") {
-      // Place the seam ahead of the whole answer and keep its existing anchor.
-      items.splice(answer ? items.indexOf(answer) : items.length, 0, record.item);
+      items.push(record.item);
       continue;
     }
     if (record.kind === "event") {
@@ -445,7 +445,9 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
       const text = publicText(message.content);
       const count = message.content.filter((block) => block.type === "toolCall").length;
       if (!text && !count) continue;
-      if (!answer) {
+      if (answer?.id !== id) {
+        // A compaction seam starts a new display item. The checklist follows the turn.
+        if (answer) delete answer.plan;
         answer = { id, role: "assistant", timestamp: message.timestamp, text, toolCallCount: count, ...(plan ? { plan } : {}) };
         items.push(answer);
       } else {
@@ -476,7 +478,18 @@ export function feedDetail(records: readonly PublicRecord[], id: string): FeedDe
   const item = feedItems(records).find((item) => item.id === id);
   if (item?.role !== "assistant") return;
   const { timestamp, text } = item;
-  return { id, timestamp, text, ...assistantTrace(records, id) };
+  const trace = assistantTrace(records, id);
+  const parts: FeedPart[] = [];
+  let callIndex = 0;
+  for (const record of records) {
+    if (record.kind !== "assistant" || record.id !== id) continue;
+    for (const block of record.message.content) {
+      if (block.type === "thinking") parts.push({ type: "thinking", thinking: block.thinking });
+      if (block.type === "text") parts.push({ type: "text", text: block.text, timestamp: record.messageTimestamp });
+      if (block.type === "toolCall") parts.push({ type: "tool", call: trace.toolCalls[callIndex++]! });
+    }
+  }
+  return { id, timestamp, text, ...trace, parts };
 }
 
 function assistantTrace(records: readonly PublicRecord[], id: string) {
@@ -572,7 +585,7 @@ export function projectLive(
     const results = new Map<string, PublicResult>();
     for (let index = records.length - 1; index >= 0; index--) {
       const record = records[index];
-      if (record.kind === "seam" || record.kind === "plan" ||
+      if (record.kind === "plan" ||
         (record.kind === "event" && record.item.kind === "thread-closed")) continue;
       if (record.kind === "result") {
         results.set(record.message.toolCallId, record.message);

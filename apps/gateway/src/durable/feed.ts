@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { AgentDoc, AssistantEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type Storage, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
+import { AgentDoc, AssistantEntry, CompactionEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type Storage, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
 import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, RoomRunTrace, TurnPlan } from "@yoplai/shared";
 import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, projectRunRounds, publicText, closedThreadEvent, subagentReportAsUser, type PublicRecord } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
@@ -223,7 +223,8 @@ export class DurableFeed {
 
   private async answerProjection(conversation: Conversation, answerId: EntryId) {
     const entries = await this.scan(conversation, { order: "descending", maxEntryId: answerId }, 1);
-    const { records } = await this.project(conversation, entries.reverse());
+    // Delivery and Room consumers look up the logical answer, including rounds before compaction.
+    const { records } = await this.project(conversation, entries.reverse().filter((entry) => !CompactionEntry.is(entry)));
     const round = records.find((record) => record.kind === "assistant" && record.entryId === answerId);
     if (round?.kind !== "assistant") return;
     return { records, id: round.id };
@@ -294,9 +295,10 @@ export class DurableFeed {
 
     let last = id;
     let interrupted = false;
+    const seam = items.slice(index + 1).find((item) => item.role === "seam");
     for (const entry of entries) {
       if (entry.id < id) continue;
-      if (feedBoundary(entry)) break;
+      if (feedBoundary(entry) || (seam && entry.id === entryId(seam.id))) break;
       if (AssistantEntry.is(entry)) {
         if (interrupted) break;
         last = entry.id;

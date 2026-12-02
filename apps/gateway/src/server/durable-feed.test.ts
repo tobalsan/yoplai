@@ -129,7 +129,7 @@ it("attaches before the first send and keeps a one-item subscription equal to th
 });
 
 it("keeps an owner-scoped Code Mode file view live and after restart", async () => {
-  const gateway = await startDurableTestGateway({ multiUser: true, extraYaml: "codemode: true" });
+  const gateway = await startDurableTestGateway({ multiUser: true, extraYaml: "codemode: true", fauxLimits: { contextWindow: 128_000 } });
   try {
     const filename = await gateway.seedConversationFile("alice", "orchard.txt", "Five pear trees.");
     const socket = await gateway.socket("alice");
@@ -169,6 +169,11 @@ it("keeps an owner-scoped Code Mode file view live and after restart", async () 
       }));
       const detail = await (await gateway.request("alice", feed + "/messages/" + tail.items[0].id)).json();
       expect(detail.toolCalls).toContainEqual(expect.objectContaining({ ...nested, status: "done" }));
+      expect(detail.parts).toMatchObject([
+        { type: "tool", call: { id: "orchard-code" } },
+        { type: "tool", call: { ...nested, status: "done" } },
+        { type: "text", text: "The file is ready." },
+      ]);
       const nestedCall = detail.toolCalls.find((call: { name: string }) => call.name === "send_file");
       expect(Object.keys(nestedCall).sort()).toEqual(["id", "isError", "name", "parentToolCallId", "status", "view"]);
       expect(history.messages).toContainEqual(expect.objectContaining({
@@ -450,6 +455,7 @@ it("keeps excluded records and fields out of every feed and compatibility respon
 
 it("keeps a whole answer when it spans more entries than the Durable watch window", async () => {
   const gateway = await startDurableTestGateway({
+    fauxLimits: { contextWindow: 128_000 },
     fixture: { extension: defineExtension({
       name: "orchard-count",
       tools: [defineTool({

@@ -715,8 +715,10 @@ it("preserves Code Mode's explicit text while omitting its automatic failure dia
       code: "text('Public orchard output.'); await tools['internal_orchard_' + 'accounting']({}); throw new Error('raw-orchard-' + 'script-failure');",
     } }, "The orchard script finished.");
     expect((await gateway.send("local", "Check the orchard", { clientSendId: "orchard-script-error" })).status).toBe(202);
-    const tail = await (await gateway.request("local", "/api/agents/pilot/feed?limit=1")).json();
-    const detail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + tail.items[0].id)).json();
+    const { items } = await gateway.waitForIdle("local");
+    const answer = items.find((item) => item.role === "assistant" && item.toolCallCount > 0);
+    expect(answer).toBeDefined();
+    const detail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer!.id)).json();
     expect(detail.toolCalls).toMatchObject([{
       id: "orchard-failure", isError: true, result: { text: expect.stringContaining("Public orchard output.") },
     }]);
