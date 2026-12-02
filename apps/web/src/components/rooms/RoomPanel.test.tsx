@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
-import { FileDropZone, Menu } from "./RoomPanel";
+import type { RoomDetail } from "../../api/rooms";
+import type { createRoomDirectory } from "../../lib/room-agents";
+import { FileDropZone, Menu, RoomPanel } from "./RoomPanel";
 
 let root: HTMLElement;
 let dispose: (() => void) | undefined;
@@ -102,4 +104,21 @@ it("does nothing for drags that carry no files", () => {
   expect(fireEvent.drop(zone, textDrag)).toBe(true);
   expect(onDropFiles).not.toHaveBeenCalled();
   done();
+});
+
+it("still opens the file dialog from the Files Upload button", () => {
+  const onUpload = vi.fn();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const person = { id: "u1", name: "Ada" };
+  const detail = { id: "r1", name: "Harvest", role: "owner", ownerUserId: "u1", owner: person, people: [person], agents: [], shares: [] } as unknown as RoomDetail;
+  const directory = { available: () => [], profile: () => undefined, loading: () => false, refresh: () => undefined } as unknown as ReturnType<typeof createRoomDirectory>;
+  const stop = render(() => <RoomPanel room={{ id: "r1" }} detail={detail} agents={[]} directory={directory} multiUser={false}
+    status={{}} initialSection="files" files={{ items: [] }} filesLoading={false} filesError={false}
+    onRefresh={async () => true} onRefreshFiles={() => undefined} onUpload={onUpload} onDropFiles={() => undefined}
+    uploading={false} onShare={() => undefined} onClose={() => undefined} onExit={() => undefined} />, host);
+  fireEvent.click(within(host).getByRole("button", { name: "Upload" }));
+  expect(onUpload).toHaveBeenCalledOnce();
+  stop();
+  host.remove();
 });
