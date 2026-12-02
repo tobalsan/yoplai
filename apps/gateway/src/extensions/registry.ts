@@ -126,10 +126,8 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
       import("@yoplai/extension-human-chat").then(
         (module) => module.humanChatExtension
       ),
-    getConfig: (config) =>
-      hasEnabledAgentExtensionConfig(config, "human-chat")
-        ? { _perAgent: true }
-        : undefined,
+    // Always loaded: rooms apply it to every agent. Outside rooms it stays per-agent opt-in.
+    getConfig: () => ({ _perAgent: true }),
     routePrefixes: [],
     optional: true,
   },
