@@ -1,0 +1,20 @@
+/* Chrome (backdrop, toolbar, buttons) comes from the image-lightbox rules in chat/ChatView.css. */
+.room-file-frame, .room-file-text, .room-file-pane {
+  min-width: 0; min-height: 0; border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary);
+}
+.room-file-frame { width: 100%; height: 100%; border: 0; }
+.room-file-text {
+  margin: 0; padding: 20px 24px; overflow: auto; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.room-file-status { align-self: center; justify-self: center; margin: 0; color: #fff; font-size: 14px; }
+.room-file-pane {
+  align-self: center; justify-self: center; display: grid; justify-items: center; gap: 8px; width: min(420px, 100%);
+  padding: 32px 24px; text-align: center;
+}
+.room-file-pane-icon { font-size: 36px; color: var(--text-muted); }
+.room-file-pane h2 { margin: 4px 0 0; max-width: 100%; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.room-file-pane p { margin: 0; font-size: 14px; }
+.room-file-pane dl { display: grid; grid-template-columns: auto auto; gap: 4px 16px; margin: 12px 0 0; font-size: 13px; text-align: left; }
+.room-file-pane dt { color: var(--text-muted); }
+.room-file-pane dd { margin: 0; }

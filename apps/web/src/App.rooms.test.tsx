@@ -660,3 +660,40 @@ it("can send room context while every borrowed agent is away", async () => {
   const panel = within(await page.findByRole("complementary", { name: "Run" }));
   expect(await panel.findByText("check the draft", { exact: false })).toHaveProperty("textContent", expect.stringContaining("@iris check the draft"));
 });
+
+it("previews a file from the room panel's Files list and returns to the panel on Escape", async () => {
+  const created: Blob[] = [];
+  URL.createObjectURL = (blob: Blob | MediaSource) => { created.push(blob as Blob); return "blob:room-file"; };
+  URL.revokeObjectURL = () => {};
+  routes((url) => {
+    if (url === path + "/files") return Response.json({ items: [
+      { id: "f1", name: "orchard.png", size: 4, mimeType: "image/png", createdAt: Date.now() },
+      { id: "f2", name: "budget.xlsx", size: 2048, mimeType: "application/octet-stream", createdAt: Date.now() },
+    ] });
+    if (url === path + "/files/f1") return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-disposition": "attachment" } });
+    if (url === path + "/instructions" || url === path + "/notes") return Response.json({ text: "" });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  fireEvent.click(page.getByRole("button", { name: "Room" }));
+  const panel = within(await page.findByRole("complementary", { name: "Room" }));
+  const screen = within(document.body);
+
+  const open = await panel.findByRole("button", { name: "orchard.png" });
+  open.focus();
+  fireEvent.click(open);
+  const dialog = within(await screen.findByRole("dialog", { name: "orchard.png" }));
+  expect((await dialog.findByRole("img", { name: "orchard.png" })).getAttribute("src")).toBe("blob:room-file");
+  expect(created[0]!.type).toBe("image/png");
+  expect(dialog.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(path + "/files/f1");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "orchard.png" })).toBeNull());
+  expect(document.activeElement).toBe(open);
+
+  fireEvent.click(panel.getByRole("button", { name: "budget.xlsx" }));
+  const other = within(await screen.findByRole("dialog", { name: "budget.xlsx" }));
+  expect(other.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(path + "/files/f2");
+  fireEvent.click(other.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog", { name: "budget.xlsx" })).toBeNull();
+});
