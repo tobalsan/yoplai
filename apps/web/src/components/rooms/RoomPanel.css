@@ -62,6 +62,7 @@
 .room-panel-file .room-panel-fi { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--bg-base); color: var(--text-secondary); font-size: 13px; }
 .room-panel-file .room-panel-nm { font-weight: 500; font-size: 13px; text-decoration: none; }
 .room-panel-file .room-panel-nm:hover { text-decoration: underline; }
+.room-panel-file-open { padding: 0; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
 .room-panel-file .room-panel-rm { width: 28px; height: 28px; margin: 0 -4px 0 auto; font-size: 12px; opacity: 0; }
 .room-panel-file:hover .room-panel-rm, .room-panel-file .room-panel-rm:focus-visible, .room-panel-file:focus-within .room-panel-rm { opacity: 1; }
 

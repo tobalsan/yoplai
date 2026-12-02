@@ -3,10 +3,9 @@ import type { FeedWindow } from "@yoplai/shared/types";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import type { DashboardShare } from "../../api/dashboards";
 import {
-  addRoomAgent, deleteRoom, deleteRoomFile, fetchRoomText, leaveRoom, removeRoomAgent, roomFileHref, roomHref, saveRoomSharing,
+  addRoomAgent, deleteRoom, deleteRoomFile, fetchRoomText, leaveRoom, removeRoomAgent, roomHref, saveRoomSharing,
   roomAgentLabel, saveRoomText, type RoomDetail, type RoomRef,
 } from "../../api/rooms";
-import { formatFileSize } from "../../lib/attachments";
 import { registerNova } from "../../lib/nova";
 import { refreshRooms, sidebarRooms } from "../../lib/rooms";
 import { setSidebarRoomPin } from "../../lib/sidebar-order";
@@ -17,31 +16,12 @@ import { AssistantText } from "../chat/ChatBlocks";
 import { formatFeedDay } from "../chat/FeedTranscript";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { RoomAgentAvatar, RoomPersonAvatar } from "./RoomAgentAvatar";
+import { RoomFilePreview } from "./RoomFilePreview";
+import { fileExtension, fileIcons, fileMeta } from "./roomFiles";
 import "./RoomPanel.css";
 
 type TextSection = "instructions" | "notes";
 type RoomFileData = { items: ChatProjectFile[] };
-
-const fileIcons: Record<string, string> = {
-  pdf: "fa-file-pdf", xlsx: "fa-file-excel", xls: "fa-file-excel", csv: "fa-file-excel", md: "fa-file-lines", txt: "fa-file-lines",
-  png: "fa-file-image", jpg: "fa-file-image", jpeg: "fa-file-image", gif: "fa-file-image", webp: "fa-file-image", svg: "fa-file-image",
-  mp4: "fa-file-video", mov: "fa-file-video", webm: "fa-file-video", m4v: "fa-file-video",
-};
-
-function fileExtension(file: ChatProjectFile) {
-  const ext = /\.([A-Za-z0-9]{1,5})$/.exec(file.name)?.[1]?.toLowerCase() ?? file.mimeType.split("/")[1]?.split(/[+;]/)[0]?.toLowerCase() ?? "";
-  return ext;
-}
-
-const fileKinds: Record<string, string> = {
-  xlsx: "Spreadsheet", xls: "Spreadsheet", csv: "Spreadsheet", md: "Markdown", txt: "Text", docx: "Document", doc: "Document",
-};
-
-function fileMeta(file: ChatProjectFile) {
-  const ext = fileExtension(file);
-  const kind = fileKinds[ext] ?? (ext && ext.length <= 5 ? ext.toUpperCase() : "");
-  return [kind, formatFileSize(file.size), file.createdAt ? formatFeedDay(file.createdAt) : ""].filter(Boolean).join(" · ");
-}
 
 /** Closes an open popup on Escape or a press outside it. */
 function createDismiss(open: () => boolean, root: () => HTMLElement | undefined, close: (restoreFocus: boolean) => void) {
@@ -314,6 +294,7 @@ export function RoomPanel(props: {
   const [fileError, setFileError] = createSignal("");
   const [confirm, setConfirm] = createSignal(false);
   const [confirmError, setConfirmError] = createSignal("");
+  const [previewing, setPreviewing] = createSignal<ChatProjectFile>();
   const owner = () => props.detail.role === "owner";
   const editable = () => props.detail.role !== "read";
   const personal = () => props.detail.shares.some((share) => share.kind === "user" && share.id === props.viewerId);
@@ -467,7 +448,7 @@ export function RoomPanel(props: {
                 <For each={props.files?.items} fallback={<li class="room-panel-empty">No files yet.</li>}>{(file) => <li class="room-panel-file">
                   <span class="room-panel-fi"><i class={"fa-solid " + (fileIcons[fileExtension(file)] ?? "fa-file")} aria-hidden="true" /></span>
                   <span class="room-panel-copy">
-                    <a class="room-panel-nm" href={roomFileHref(props.room, file.id)} download={file.name}>{file.name}</a>
+                    <button type="button" class="room-panel-nm room-panel-file-open" onClick={() => setPreviewing(file)}>{file.name}</button>
                     <span class="room-panel-desc">{fileMeta(file)}</span>
                   </span>
                   <button type="button" class="room-panel-icon-btn room-panel-rm" aria-label={"Delete " + file.name} title="Delete" onClick={async (event) => {
@@ -491,6 +472,7 @@ export function RoomPanel(props: {
         </footer>
       </Show>
     </div>
+    <Show when={previewing()} keyed>{(file) => <RoomFilePreview room={props.room} file={file} onClose={() => setPreviewing(undefined)} />}</Show>
     <Show when={confirm()}>
       <ConfirmDialog title={owner() ? "Delete room?" : "Leave room?"}
         description={owner() ? "This deletes the room and its shared history." : general()
