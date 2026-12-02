@@ -14,7 +14,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, runFailureMessage, type AgentConfig, type AgentMemory, type FeedWindow, type FileAttachment, type FullHistoryMessage,
   type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
-  type SubagentReportInput, type SubagentReportResult,
+  type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import { formatProjectFiles } from "../chat-projects/file-context.js";
@@ -478,9 +478,20 @@ export class DurableHost {
     return { status: "accepted" as const, submissionId: submission.id };
   }
 
-  async submitSubagentReport({ owner, label, target, text, requestId, runId, status, error, instruction, output }: SubagentReportInput): Promise<SubagentReportResult> {
-    const sender = { id: owner, name: "Subagent " + label };
-    const subagent = { label, runId, status, error, instruction, output };
+  submitSubagentReport(input: SubagentReportInput): Promise<SubagentReportResult> {
+    const { label, runId, status, error, instruction, output } = input;
+    return this.submitTargetedWebInput({ ...input, label: "Subagent " + label }, { label, runId, status, error, instruction, output });
+  }
+
+  submitExtensionInput(input: ExtensionInput): Promise<ExtensionInputResult> {
+    return this.submitTargetedWebInput(input);
+  }
+
+  private async submitTargetedWebInput(
+    { owner, label, target, text, requestId }: ExtensionInput,
+    subagent?: StoredSubagentReport,
+  ): Promise<ExtensionInputResult> {
+    const sender = { id: owner, name: label };
     let message = text;
     let clientSendId = requestId;
     if (target !== "main") {
