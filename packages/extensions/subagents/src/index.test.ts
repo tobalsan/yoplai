@@ -168,7 +168,7 @@ async function writeResumableProjectSubagentRun(
 }
 
 describe("subagents extension profile resolution", () => {
-  it("validates report destinations and preserves the authenticated owner's target on resume", async () => {
+  it("validates report destinations and lets only the authenticated report owner retarget a run", async () => {
     const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagents-"));
     const app = new Hono();
     app.use("*", async (c: Context, next) => {
@@ -217,6 +217,28 @@ describe("subagents extension profile resolution", () => {
           text: expect.stringContaining("Instruction: Summarize."),
         });
       }
+      const resume = `/subagents/${id}/resume`;
+      const prompt = "Review the next draft.";
+      const next = { agentId: "scout", owner: "reader", target: "thread:revision" };
+      const invalid = { ...next, target: "room:revision" };
+      const invalidStart = await post("/subagents", "reader", { ...start, reportBack: invalid });
+      const invalidResume = await post(resume, "reader", { prompt, reportBack: invalid });
+      const error = {
+        error: 'reportBack requires a Durable Main or private thread origin with agentId, owner, and target ("main" or "thread:<id>"), and an optional text instruction.',
+      };
+      expect(invalidStart.status).toBe(400);
+      expect(invalidResume.status).toBe(400);
+      expect(await invalidStart.json()).toEqual(error);
+      expect(await invalidResume.json()).toEqual(error);
+      const forged = await post(resume, "reader", { prompt, reportBack: { ...next, owner: "visitor" } });
+      expect(forged.status).toBe(403);
+      expect(await forged.json()).toEqual({ error: "Report owner must match the authenticated user." });
+      const wrongOwner = await post(resume, "visitor", { prompt, reportBack: { ...next, owner: "visitor" } });
+      expect(wrongOwner.status).toBe(403);
+      expect(await wrongOwner.json()).toEqual({ error: "Only the report owner can resume this subagent." });
+      expect((await post(resume, "reader", { prompt, reportBack: next })).status).toBe(200);
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(3));
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ target: { threadId: "revision" } }));
     } finally {
       vi.unstubAllEnvs();
       await subagentsExtension.stop();
@@ -240,6 +262,10 @@ describe("subagents extension profile resolution", () => {
 
     expect(text).toContain("yoplai subagents start");
     expect(text).toContain("yoplai subagents list");
+    const resume = text.split("\n").find((line) => line.includes("yoplai subagents resume"));
+    expect(resume).toContain("reports to the conversation it was called from");
+    expect(resume).toContain("--report-to");
+    expect(resume).toContain("--report-instruction");
     expect(text).toContain("yoplai subagents interrupt|archive");
   });
 
@@ -489,7 +515,7 @@ describe("subagents extension profile resolution", () => {
       const res = await app.request("/subagents/PRO-1:worker/resume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: "follow up" }),
+        body: JSON.stringify({ prompt: "follow up", reportBack: null, enableReportBack: true }),
       });
 
       expect(res.status).toBe(201);

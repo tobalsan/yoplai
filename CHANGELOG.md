@@ -163,6 +163,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Route resumed subagent reports to the Durable conversation that resumed the run (ALG-898).
 - Show Durable chat messages, tool activity, file cards, and memory refresh dividers in turn order, with a timestamp for each message (ALG-896).
 - Route asynchronous web interview submissions into their original Durable Main or private thread, with retry deduplication (ALG-895).
 - Center the macOS window buttons vertically in the desktop toolbar at any zoom level.

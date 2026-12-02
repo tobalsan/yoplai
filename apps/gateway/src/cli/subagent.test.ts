@@ -118,6 +118,59 @@ describe("subagent CLI handlers", () => {
 });
 
 describe("runtime subagents CLI handlers", () => {
+  it("uses the calling conversation and supports explicit report overrides on resume", async () => {
+    vi.stubEnv("YOPLAI_API_URL", "http://localhost:4000");
+    vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", "scout");
+    vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", "reader");
+    vi.stubEnv("YOPLAI_CONVERSATION_REF", "thread:draft");
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ id: "sar_1" }));
+    vi.stubGlobal("fetch", fetch);
+    stubConsoleLog();
+    const program = new Command().exitOverride().configureOutput({ writeErr: () => {} });
+    const resume = async (...flags: string[]) => {
+      const command = new Command().exitOverride().configureOutput({ writeErr: () => {} });
+      registerSubagentCommands(command);
+      await command.parseAsync(["subagents", "resume", "sar_1", "--prompt", "Review the draft.", ...flags], { from: "user" });
+    };
+    try {
+      await resume();
+      await resume("--report-to", "main", "--report-instruction", "Send the findings.");
+      await resume("--report-back");
+      await expect(resume("--report-instruction", "Send the findings.")).rejects.toMatchObject({
+        message: "error: --report-instruction requires --report-back or --report-to",
+      });
+      await expect(resume("--report-to", "thread:")).rejects.toMatchObject({
+        message: "error: --report-to must be main or thread:<id>",
+      });
+      vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", undefined);
+      vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", undefined);
+      vi.stubEnv("YOPLAI_CONVERSATION_REF", undefined);
+      await resume();
+      await expect(resume("--report-back")).rejects.toMatchObject({
+        message: "error: subagent report-back requires Durable Main or a private thread",
+      });
+      const requests = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual(Array(4).fill("http://localhost:4000/api/subagents/sar_1/resume"));
+      expect(requests).toEqual([
+        { prompt: "Review the draft.", reportBack: { agentId: "scout", owner: "reader", target: "thread:draft" } },
+        { prompt: "Review the draft.", reportBack: { agentId: "scout", owner: "reader", target: "main", instruction: "Send the findings." }, enableReportBack: true },
+        { prompt: "Review the draft.", reportBack: { agentId: "scout", owner: "reader", target: "thread:draft" }, enableReportBack: true },
+        { prompt: "Review the draft." },
+      ]);
+
+      let help = "";
+      program.configureOutput({ writeOut: (chunk) => { help += chunk; } });
+      registerSubagentCommands(program);
+      await expect(program.parseAsync(["subagents", "resume", "--help"], { from: "user" })).rejects.toMatchObject({ exitCode: 0 });
+      expect(help.replace(/\s+/g, " ")).toContain("reports to the conversation it was called from");
+      expect(help).toContain("--report-back");
+      expect(help).toContain("--report-to <main|thread:id>");
+      expect(help).toContain("--report-instruction <text>");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("passes the Durable origin and only overrides the destination with --report-to", async () => {
     vi.stubEnv("YOPLAI_API_URL", "http://localhost:4000");
     vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", "scout");

@@ -172,7 +172,7 @@ In multi-user mode, the bearer token must belong to the conversation owner.
 
 Each completed, failed, or interrupted attempt sends its status, error when
 available, instruction when supplied, and up to 2,000 characters from the end of
-its last visible output. A resume reports again using the stored destination.
+its last visible output.
 The result starts a turn in an idle conversation or steers a busy one at its
 next model boundary. Admission waits for idle while reply review or after-run
 work is pending. A missing, closed, or room-backed target thread falls back to
@@ -209,6 +209,13 @@ Resume a completed or interrupted run:
 yoplai subagents resume sar_mabc1234xyz \
   --prompt "Continue with the remaining failing tests"
 ```
+
+An opted-in run reports to the Durable conversation that called `resume`.
+A terminal resume keeps the stored destination and instruction. In Durable
+Main or a private thread, use `--report-back` or `--report-to` to enable reporting
+on a quiet run. Use either flag with `--report-instruction` to set the instruction
+for this attempt. A Durable resume clears the stored instruction unless it
+supplies a new one.
 
 Stop a running process but keep its run record:
 
@@ -279,8 +286,10 @@ render a compact overview without fetching logs for every run.
 ```
 
 `target` accepts `main` or `thread:<id>`. Only `instruction` is optional.
-The gateway returns `403` if the authenticated user differs from `owner` at
-start or from the stored report owner on resume. Single-user mode uses `local`.
+The gateway returns `403` if the authenticated user differs from the submitted
+`owner` at start or resume, or from the stored report owner on resume. A
+resume can include `reportBack` to update an opted-in run's destination. Set
+`enableReportBack: true` to apply it to a quiet run. Single-user mode uses `local`.
 
 ## Realtime Events
 
