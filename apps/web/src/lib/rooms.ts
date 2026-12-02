@@ -6,8 +6,14 @@ import { capabilities } from "./capabilities";
 export type SidebarRoom = RoomListRow & { gateway?: string };
 const owner = () => capabilities.multiUser ? capabilities.user?.id : "local";
 const [snapshot, setSnapshot] = createSignal<{ owner: string; lists: Map<GatewayName, SidebarRoom[]> }>();
+const [loadedOwner, setLoadedOwner] = createSignal<string>();
 let revision = 0;
 let reading: { owner: string; done: Promise<void>; next?: Promise<void> } | undefined;
+
+export const roomsLoaded = () => {
+  const account = owner();
+  return account !== undefined && loadedOwner() === account;
+};
 
 export const sidebarRooms = () => {
   const current = snapshot();
@@ -16,7 +22,9 @@ export const sidebarRooms = () => {
 };
 
 async function readLists(account: string) {
-  const request = revision;
+  const request = ++revision;
+  if (snapshot()?.owner !== account) setSnapshot(undefined);
+  if (loadedOwner() !== account) setLoadedOwner(undefined);
   const update = (change: (lists: Map<GatewayName, SidebarRoom[]>) => void) => {
     if (owner() !== account || request !== revision) return;
     setSnapshot((previous) => {
@@ -29,9 +37,13 @@ async function readLists(account: string) {
     try {
       const rows = await listRooms(gateway);
       update((lists) => lists.set(gateway, rows.map((row) => ({ ...row, gateway }))));
-    } catch { /* Keep this gateway's last list. */ }
+      return true;
+    } catch {
+      // Keep this gateway's last list.
+      return false;
+    }
   };
-  await Promise.all([publish(undefined), (async () => {
+  const [defaultLoaded, discoveryLoaded] = await Promise.all([publish(undefined), (async () => {
     const links = await fetchGatewayList(AbortSignal.timeout(10_000)).catch(() => undefined);
     const previous = snapshot();
     const known = previous?.owner === account ? [...previous.lists.keys()].filter((name) => name !== undefined) : [];
@@ -42,7 +54,11 @@ async function readLists(account: string) {
       });
     }
     await Promise.all(names.map(publish));
+    return links !== undefined;
   })()]);
+  if (owner() === account && request === revision) {
+    setLoadedOwner(defaultLoaded && discoveryLoaded ? account : undefined);
+  }
 }
 
 export function refreshRooms(): Promise<void> {
