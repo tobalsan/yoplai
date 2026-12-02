@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { fitImage } from "@earendil-works/pi-durable/images/fit";
+import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from "@earendil-works/pi-durable/tools";
+import { toolResultWithImages } from "../durable/tool-definition.js";
 import { isSafeChatProjectId, MAX_PROJECT_FILE_TEXT_CHARS, type ChatProjectStore } from "../chat-projects/store.js";
 import { isRawTextMimeType } from "../media/text-types.js";
 import { MAX_UPLOAD_SIZE_BYTES, resolveUploadMimeType, UploadTypeError } from "../media/upload.js";
@@ -33,7 +36,7 @@ export const roomFileTools = [
   },
   {
     name: "room_file_read",
-    description: "Read the full stored text of a shared room file.",
+    description: "Read a shared room file: text for documents, the image itself for images.",
     parameters: { type: "object", properties: { fileId }, required: ["fileId"] },
   },
   {
@@ -66,6 +69,27 @@ export async function appendRoomNote(
   return { saved: true };
 }
 
+// Only formats every vision provider accepts. SVG is also an accepted upload and stays on the text path.
+const VIEWABLE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+let imageProcessor: Promise<ImageProcessor> | undefined;
+
+// Loaded on first use: Photon's WebAssembly is heavy, and tsx dev mode cannot import it.
+function loadImageProcessor() {
+  imageProcessor ??= import("@earendil-works/pi-durable/images/node").then(({ createNodePhotonImages }) => createNodePhotonImages());
+  imageProcessor.catch(() => { imageProcessor = undefined; });
+  return imageProcessor;
+}
+
+async function viewImage(id: string, fileId: string, store: ChatProjectStore) {
+  const stored = await store.downloadFile(id, fileId);
+  if (!stored) return failure("File not found.");
+  const processor = await loadImageProcessor().catch(() => undefined);
+  if (!processor) return failure("Image viewing is unavailable on this gateway.");
+  const fitted = await fitImage(stored.bytes, stored.file.mimeType, DEFAULT_IMAGE_LIMITS, processor);
+  if (fitted.kind === "omitted") return failure(fitted.note);
+  return toolResultWithImages([`${stored.file.name} (${stored.file.mimeType})`, ...fitted.notes].join("\n"), [fitted.image]);
+}
+
 function failure(error: string) {
   return { isError: true, error };
 }
@@ -87,6 +111,7 @@ export async function executeRoomFileTool(
       const file = typeof fileId === "string" && isSafeChatProjectId(fileId) &&
         (await store.listFiles(id)).find((item) => item.id === fileId);
       if (!file) return failure("File not found.");
+      if (VIEWABLE_IMAGE_TYPES.has(file.mimeType)) return viewImage(id, file.id, store);
       return file.text || file.extractionError || file.extractionNote ||
         `No text available. Binary file at ${path.join(store.filesDirectory(id), file.id)}.`;
     }
