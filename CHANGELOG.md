@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Room replies stay short for every agent. In a room, each agent gets the short-reply rules in its prompt and on the incoming message, an over-long draft is sent back once for rewrite before it posts, and `reply_mode` (long mode) is not offered. Agents without a `human-chat` block use the library defaults, and agents with one keep their own limits. 1:1 chats, channels and background runs are unchanged, and `human-chat.enabled: false` on an agent still excludes it (ALG-904).
 - Open the run behind an agent reply in a room with the new View run icon in the reply's action row, after Copy. It opens the same run panel as the mention pill and is hidden when the reply cannot be linked to its request (ALG-905).
 
 - Open threads in a room for side conversations that every member sees. Agents run in a thread when @mentioned, and an idle or closed thread leaves one digest row in the room log. The gateway adds the thread routes and `threadId` on `subscribeRoomFeed`, also through linked gateways. Agents from linked gateways do not run in threads yet; mentioning one adds a short notice row (ALG-889).

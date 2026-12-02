@@ -173,12 +173,12 @@ export function createReplyReview(
   });
   return {
     extension,
-    holdsReplies() {
+    holdsReplies(sessionId?: string) {
       const current = getAgent(agent.id) ?? agent;
       const config = loadConfig();
       return runtime.getLoadedExtensions().some((entry) => entry.getReplyReviewer &&
         runtime.isEnabled(entry.id, config) && current.extensions?.[entry.id]?.enabled !== false &&
-        entry.reviewsReplies?.(current) !== false);
+        entry.reviewsReplies?.(current, { sessionId }) !== false);
     },
     close() { for (const task of active.keys()) end(task); },
   };

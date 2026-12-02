@@ -43,7 +43,7 @@ Some messaging transports retain supported per-agent compatibility config. Webho
 
 ## Short chat replies (`human-chat`)
 
-The optional `@yoplai/extension-human-chat` package provides this feature, using the `human-chat` library from `github:agentropie/human-chat`. Opt-in for each agent, off by default:
+The optional `@yoplai/extension-human-chat` package provides this feature, using the `human-chat` library from `github:agentropie/human-chat`. Opt-in for each agent outside rooms, off by default:
 
 ```yaml
 # agent.yaml
@@ -59,7 +59,9 @@ extensions:
 
 When on, replies to a human follow the human-chat rules: one topic, 1-5 sentences, at most one question. Human sources are web, Telegram, Discord, Slack, Mattermost, and IRC. The agent gets the rules in its system prompt, a nudge on each human turn, and a `reply_mode` tool to declare long mode. The extension reviews the held reply when the turn ends; on failure, the gateway asks for one hidden rewrite and delivers that rewrite even if it fails review again. Live streaming stops for these turns, and a follow-up message waits for its own turn. Scheduler, heartbeat, webhook, agent-sender, background, and compaction runs keep their normal behavior. A message that is exactly `/topics` after trimming lists the open topic plans in `<workspace>/topics/` without calling the model. Internals: [llms.md](llms.md).
 
-The gateway imports the package only when an agent opts in. If the package or one of its dependencies is missing, startup and config reload continue with human-chat unavailable; each enabled agent gets an error identifying the agent, extension, package, and underlying import failure. Other extension failures retain their existing behavior.
+In a room, human-chat is on for every agent, with or without this block. The agent gets the room reply rules (at most 5 short sentences of at most 25 words by default, or its own limits) in its prompt and on each incoming message, an over-long draft is sent back for one rewrite before it posts, and `reply_mode` is not offered. There is no per-room opt-out; `enabled: false` on the agent still excludes it. Non-Pi agents get the nudge and the rewrite, but not the prompt rules.
+
+The gateway always loads the extension, but it stays inert outside rooms until an agent opts in. If the package or one of its dependencies is missing, startup and config reload continue with human-chat unavailable; each enabled agent gets an error identifying the agent, extension, package, and underlying import failure. Other extension failures retain their existing behavior.
 
 ## External extensions
 
@@ -207,7 +209,7 @@ uncertain. Existing scheduler and tool callers can use sinks that return void.
 
 Extensions can implement `getChatCommands(agent, context)` to return commands matched against the complete, trimmed incoming message. Each command's `run(context)` returns its reply without a model turn. `ExtensionTurnContext` extends the normal hook context with the resolved `workspaceDir` and `sessionId`.
 
-For reply review, `reviewsReplies(agent)` prevents follow-ups from steering into an active turn, while `getReplyReviewer(agent, context)` selects the turns to review. Creating a reviewer must have no side effects: `begin()` and `end()` own its per-turn state. A reviewer may provide a `nudge`; `review(draft)` returns `{ ok: true }` or `{ ok: false, rewriteHint }`; optional `done(verdict, { rewritten })` observes its final verdict. The gateway holds reply text and history, combines all failing reviewers' hints into one hidden rewrite, reviews the rewrite once, then delivers it. Silent and aborted replies do not call `done`.
+For reply review, `reviewsReplies(agent, { sessionId })` (the session is optional) prevents follow-ups from steering into an active turn, while `getReplyReviewer(agent, context)` selects the turns to review. Creating a reviewer must have no side effects: `begin()` and `end()` own its per-turn state. A reviewer may provide a `nudge`; `review(draft)` returns `{ ok: true }` or `{ ok: false, rewriteHint }`; optional `done(verdict, { rewritten })` observes its final verdict. The gateway holds reply text and history, combines all failing reviewers' hints into one hidden rewrite, reviews the rewrite once, then delivers it. Silent and aborted replies do not call `done`.
 
 These hooks are optional; extensions without them keep their existing behavior. `ExtensionAgentTool.core: true` keeps a tool directly declared on the host Pi adapter when deferred tool loading is enabled.
 

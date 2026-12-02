@@ -2159,7 +2159,7 @@ export interface Extension {
     context: ExtensionTurnContext
   ): ExtensionChatCommand[] | Promise<ExtensionChatCommand[]>;
   /** Prevent native steering so every follow-up has its own review lifecycle. */
-  reviewsReplies?(agent: AgentConfig): boolean;
+  reviewsReplies?(agent: AgentConfig, run?: { sessionId?: string }): boolean;
   getReplyReviewer?(
     agent: AgentConfig,
     context: ExtensionTurnContext
