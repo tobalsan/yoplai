@@ -73,7 +73,7 @@ export async function appendRoomNote(
 const VIEWABLE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 let imageProcessor: Promise<ImageProcessor> | undefined;
 
-// Loaded on first use: Photon's WebAssembly is heavy, and tsx dev mode cannot import it.
+// Loaded on first use: Photon's WebAssembly is heavy.
 function loadImageProcessor() {
   imageProcessor ??= import("@earendil-works/pi-durable/images/node").then(({ createNodePhotonImages }) => createNodePhotonImages());
   imageProcessor.catch(() => { imageProcessor = undefined; });

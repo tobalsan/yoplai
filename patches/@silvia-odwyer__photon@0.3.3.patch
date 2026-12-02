@@ -1,0 +1,12 @@
+diff --git a/package.json b/package.json
+index e35f54c16c62cb9a6d5e726c8cdd8e6c048a9d1a..e5e91e760969d54535a2cbc01a31e0da7729f9ae 100644
+--- a/package.json
++++ b/package.json
+@@ -16,6 +16,7 @@
+     "photon_rs.d.ts",
+     "LICENSE.md"
+   ],
++  "type": "module",
+   "module": "photon_rs.js",
+   "homepage": "https://silvia-odwyer.github.io/photon/",
+   "types": "photon_rs.d.ts",
