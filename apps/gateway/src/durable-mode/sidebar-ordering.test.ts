@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyVisibleOrder, mergeGatewayOrder, mergeSidebarLayout, projectForGateway } from "./sidebar-ordering.js";
+import { applyVisibleOrder, mergeGatewayOrder, mergeSidebarLayout, projectForGateway, projectSidebarLayout } from "./sidebar-ordering.js";
 
 it("keeps populated pins and group membership when an older peer only sends order", () => {
   const current = {
@@ -34,4 +34,23 @@ it("projects only the gateway's IDs and refills its slots with the peer's order"
   expect(merged).toEqual(["new@Studio", "L", "offline@Studio", "other@Cabin", "local@Studio", "name@team@Studio", "pilot@Studio"]);
   expect(mergeGatewayOrder(merged, "Studio", peerOrder, isLocal))
     .toEqual(["new@Studio", "L", "offline@Studio", "other@Cabin", "local@Studio", "name@team@Studio", "pilot@Studio"]);
+});
+
+it("projects and merges agent pins while leaving room pins in their device's slots", () => {
+  const local = {
+    agentIds: ["pilot@Studio", "scout@Studio"],
+    pinned: ["pilot@Studio", "room//local@Studio", "scout@Studio", "room/Mac%20Studio/remote"],
+    updatedAt: "2026-08-01T12:00:00.000Z",
+  };
+  const isLocal = () => false;
+  expect(projectSidebarLayout(local, "Studio", isLocal)).toEqual({
+    agentIds: ["pilot", "scout"], pinned: ["pilot", "scout"], groups: [], updatedAt: local.updatedAt,
+  });
+  expect(mergeSidebarLayout(local, "Studio", {
+    agentIds: ["scout", "pilot"], pinned: ["scout", "room//peer", "pilot"],
+  }, isLocal)).toEqual({
+    agentIds: ["scout@Studio", "pilot@Studio"],
+    pinned: ["scout@Studio", "room//local@Studio", "pilot@Studio", "room/Mac%20Studio/remote"],
+    updatedAt: local.updatedAt,
+  });
 });

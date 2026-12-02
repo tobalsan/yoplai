@@ -131,3 +131,68 @@ it("accepts only newer sync orders with valid timestamps", async () => {
     await gateway.close();
   }
 }, 10_000);
+
+it("saves mixed pins across restart and accepts room keys only as pins", async () => {
+  const gateway = await startDurableTestGateway({
+    multiUser: true, additionalAgents: [{ id: "scout" }, { id: "room:x" }],
+  });
+  const route = "/api/me/sidebar-order";
+  const put = (layout: object) => gateway.request("alice", route, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(layout),
+  });
+  try {
+    const saved = await put({
+      agentIds: ["pilot", "room//planning", "scout"],
+      pinned: ["pilot", "room//planning", "room/Mac%20Studio/design", "room:x", "room/no-delimiter", "room/%ZZ/invalid", "room//", "scout"],
+      groups: [{ id: "work", name: "Work", agentIds: ["room//planning", "room:x"] }],
+    });
+    const expected = {
+      agentIds: ["pilot", "scout", "room:x"],
+      pinned: ["pilot", "room//planning", "room/Mac%20Studio/design", "room:x", "scout"],
+      groups: [{ id: "work", name: "Work", agentIds: ["room:x"] }],
+      updatedAt: expect.any(String),
+    };
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual(expected);
+    await gateway.restart();
+    expect(await (await gateway.request("alice", route)).json()).toEqual(expected);
+    const reordered = await put({
+      agentIds: ["pilot", "scout", "room:x"],
+      pinned: ["room:x", "room/Mac%20Studio/design", "pilot", "scout"],
+    });
+    expect(await reordered.json()).toEqual({
+      ...expected, pinned: ["room:x", "room/Mac%20Studio/design", "pilot", "scout"],
+    });
+  } finally {
+    await gateway.close();
+  }
+}, 10_000);
+
+it("keeps local room slots private when reading or saving a peer layout", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true, additionalAgents: [{ id: "scout" }] });
+  const route = "/api/me/sidebar-order";
+  const put = (layout: object) => gateway.request("alice", route, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(layout),
+  });
+  try {
+    expect((await put({ agentIds: ["pilot", "scout"], pinned: ["pilot", "room//planning", "scout"] })).status).toBe(200);
+    const peer = {
+      agentIds: ["scout", "room//noise", "pilot"], pinned: ["scout", "room//noise", "pilot"],
+      updatedAt: "2099-12-01T00:00:00.000Z",
+    };
+    const shared = { agentIds: ["scout", "pilot"], pinned: ["scout", "pilot"], groups: [], updatedAt: peer.updatedAt };
+    const response = await put(peer);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(shared);
+    expect(await (await put({ ...peer, updatedAt: "2098-12-01T00:00:00.000Z" })).json()).toEqual(shared);
+    expect(await (await gateway.request("alice", route + "?local=1")).json()).toEqual(shared);
+    expect(await (await gateway.request("alice", route)).json())
+      .toEqual({ ...shared, pinned: ["scout", "room//planning", "pilot"] });
+  } finally {
+    await gateway.close();
+  }
+}, 10_000);
