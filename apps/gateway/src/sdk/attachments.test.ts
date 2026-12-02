@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildDocumentAttachmentContext } from "./attachments.js";
+import { buildDocumentAttachmentContext, isImageAttachment } from "./attachments.js";
 
 describe("document attachment context", () => {
   let home: string;
@@ -32,6 +32,17 @@ describe("document attachment context", () => {
     expect(enabled).toContain("Content: not extracted");
     expect(await buildDocumentAttachmentContext([attachment])).not.toContain("Path:");
     expect(await buildDocumentAttachmentContext([attachment], { includeUnextractedPath: false })).not.toContain("Path:");
+  });
+
+  it("hands a video to the agent as a file with its path and never as an inline image", async () => {
+    const filePath = path.join(inbound, "harvest.mp4");
+    await fs.writeFile(filePath, "fake mp4 bytes");
+    const attachment = { path: filePath, filename: "harvest.mp4", mimeType: "video/mp4", size: 14 };
+    expect(isImageAttachment(attachment)).toBe(false);
+    expect(await buildDocumentAttachmentContext([attachment], { includeUnextractedPath: true })).toBe(
+      "Attached document text:\n\nFile: harvest.mp4\nMIME type: video/mp4\n" +
+      `Path: ${await fs.realpath(filePath)}\n` +
+      "Content: not extracted; inspect the attached file path if available.");
   });
 
   it.each([

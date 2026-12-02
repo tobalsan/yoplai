@@ -65,6 +65,11 @@
 .room-panel-file .room-panel-rm { width: 28px; height: 28px; margin: 0 -4px 0 auto; font-size: 12px; opacity: 0; }
 .room-panel-file:hover .room-panel-rm, .room-panel-file .room-panel-rm:focus-visible, .room-panel-file:focus-within .room-panel-rm { opacity: 1; }
 
+.room-panel-drop { position: relative; display: grid; align-content: center; min-height: 44px; margin: 0 -8px; padding: 0 8px; border: 1px dashed transparent; border-radius: 8px; }
+.room-panel-drop .room-panel-row, .room-panel-drop .room-panel-file { margin: 0; }
+.room-panel-drop-on { border-color: var(--text-secondary); background: var(--bg-raised); }
+.room-panel-drop-hint { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 8px; background: var(--bg-raised); color: var(--text-primary); font-size: 13px; font-weight: 500; pointer-events: none; }
+
 .room-panel-prose { font-size: 13.5px; line-height: 1.55; color: var(--text-primary); }
 .room-panel-prose .markdown-content, .room-panel-notes .markdown-content { font-size: inherit; line-height: inherit; }
 .room-panel-prose p { margin: 0 0 8px; }

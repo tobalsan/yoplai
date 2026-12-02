@@ -13,6 +13,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Rename a Durable thread by double-clicking its tab or pressing F2. The title shows in tabs and the Threads list, survives restarts, and is never replaced by the generated title (ALG-899).
 
+- Drag files onto the room panel's Files section to upload them, and upload `.mp4`, `.mov`, `.webm` and `.m4v` videos to rooms and chats. Agents get a video as a file path, never inline. Room agents' `room_files_list` and `room_file_read` now include each file's path (ALG-901).
+
 - Drag pinned agents and rooms into one sidebar order, or move them with Option+Up/Down. The order persists across reloads and gateway restarts (ALG-891).
 
 - Run extension SDK agents in Durable with live replies, Stop and native session continuity across gateway restarts (ALG-881).
