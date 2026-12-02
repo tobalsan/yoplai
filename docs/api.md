@@ -700,16 +700,17 @@ available independently of the Durable mode preference.
 
 | Request | Body | Success (200) |
 | --- | --- | --- |
-| `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId, pinned, unread, working }] }` |
-| `POST /api/rooms` | `{ name, agentIds? }` | `{ id, name, role, ownerUserId }` (201) |
+| `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId, archived, pinned, unread, working }] }`. Lists live rooms only. `?archived=1` lists only archived rooms, each with `archivedAt` (ms). |
+| `POST /api/rooms` | `{ name, agentIds? }` | `{ id, name, role, ownerUserId, archived }` (201) |
 | `GET /api/rooms/borrowable-agents` | | `{ items: [{ id, name }] }` for the caller's connected lending gateways |
 | `GET /api/rooms/recipients` | | `{ users: [{ id, name, email, image }] }` |
-| `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, owner, shares, people, agents }` |
+| `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, archived, owner, shares, people, agents }` |
 | `DELETE /api/rooms/:roomId` | | `{ ok: true }` |
 | `PATCH /api/rooms/:roomId/sharing` | `{ shares }` | `{ shares }` |
 | `GET /api/rooms/:roomId/{instructions,notes}` | | `{ text }` |
 | `PUT /api/rooms/:roomId/{instructions,notes}` | `{ text }` | `{ text }` |
 | `PUT\|DELETE /api/rooms/:roomId/pin` | | `{ ok: true, pinned }` |
+| `PUT\|DELETE /api/rooms/:roomId/archive` | | `{ ok: true, archived }`. Owner only. The archive is shared by all members: the room leaves every member's list but keeps its history, pins and read marks. |
 | `PUT /api/rooms/:roomId/read` | `{ seq }` | `{ ok: true }` |
 | `GET /api/rooms/:roomId/files` | | `{ items: [...] }` with file metadata and an `extracted` boolean |
 | `GET /api/rooms/:roomId/files/:fileId` | | Original file bytes as an attachment |
@@ -724,7 +725,7 @@ available independently of the Durable mode preference.
 | `GET /api/rooms/:roomId/channels` | | `{ items: ChannelBinding[] }` |
 | `PUT /api/rooms/:roomId/channels` | `{ surface, workspace, channelId }` | `ChannelBinding` |
 | `DELETE /api/rooms/:roomId/channels/:bindingId` | | `{ ok: true }` |
-| `POST /api/rooms/:roomId/messages` | `{ clientSendId, message }` | `{ id, seq, duplicate }` |
+| `POST /api/rooms/:roomId/messages` | `{ clientSendId, message }` | `{ id, seq, duplicate }`. An archived room answers 409 `Room is archived`, and ignores channel mentions and thread messages the same way. Runs already in flight may still add their reply. |
 | `DELETE /api/rooms/:roomId/messages/:messageId/mentions/:agentId` | | `{ ok: true }` |
 | `GET /api/rooms/:roomId/feed` | | `FeedWindow` |
 | `GET /api/rooms/:roomId/feed/messages/:messageId` | | `FeedDetail` |

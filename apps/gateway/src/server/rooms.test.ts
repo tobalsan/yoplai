@@ -30,11 +30,11 @@ it("keeps an existing project private and opens its room for the local owner", a
     const detail = await gateway.request("local", room);
     expect(detail.status).toBe(200);
     expect(await detail.json()).toEqual({
-      id: project.id, name: "Orchard", ownerUserId: "local", role: "owner",
+      id: project.id, name: "Orchard", ownerUserId: "local", role: "owner", archived: false,
       owner: { id: "local", name: "Local user" }, shares: [], people: [{ id: "local", name: "Local user", image: null }], agents: [],
     });
     expect(await list()).toEqual({ items: [
-      { id: project.id, name: "Orchard", ownerUserId: "local", role: "owner", pinned: false, unread: false, working: false },
+      { id: project.id, name: "Orchard", ownerUserId: "local", role: "owner", archived: false, pinned: false, unread: false, working: false },
     ] });
     expect(await (await gateway.request("local", room + "/feed")).json()).toEqual({
       items: [], hasBefore: false, hasAfter: false, live: null, roomRuns: [], roomQueued: [],
@@ -119,7 +119,7 @@ it("admits only current members, lets them catch up, and reserves management for
 
     const summary = { id: project.id, name: "Orchard", role: "read", ownerUserId: gateway.accountId("alice") };
     expect(await (await gateway.request("bob", "/api/rooms")).json()).toEqual({ items: [
-      { ...summary, pinned: false, unread: false, working: false },
+      { ...summary, archived: false, pinned: false, unread: false, working: false },
     ] });
     expect(await (await gateway.request("bob", room)).json()).toMatchObject({ ...summary, shares: [{ kind: "user", id: bobId, mode: "read" }], agents: [] });
     expect((await gateway.request("bob", "/api/chat-projects/" + project.id)).status).toBe(404);
@@ -370,7 +370,7 @@ it("manages room shares and only ends a watch when effective access is lost", as
     expect((await share([], "bob")).status).toBe(403);
     expect((await gateway.request("dave", room)).status).toBe(404);
     expect(await (await gateway.request("bob", room)).json()).toEqual({
-      id, name: "Orchard", role: "write", ownerUserId: aliceId, owner: { id: aliceId, name: "alice" },
+      id, name: "Orchard", role: "write", archived: false, ownerUserId: aliceId, owner: { id: aliceId, name: "alice" },
       shares: expect.arrayContaining([bob, carol]),
       people: expect.arrayContaining([
         { id: aliceId, name: "alice", image: null }, { id: bobId, name: "bob", image: null }, { id: carolId, name: "carol", image: null },
@@ -460,6 +460,93 @@ it("keeps a legacy explicit member in the room with read access after restart", 
       role: "read", shares: [{ kind: "user", id: userId, mode: "read" }],
     });
     expect((await gateway.request("bob", room + "/notes", { ...jsonPost({ text: "Attempt" }), method: "PUT" })).status).toBe(403);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("archives a room for every member, keeps its history and pin, and refuses new messages until restored", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { id } = await createProject(gateway, "alice", "Orchard");
+    const room = "/api/rooms/" + id;
+    const send = (user: "alice" | "bob", clientSendId: string) =>
+      gateway.request(user, room + "/messages", jsonPost({ clientSendId, message: "Pears " + clientSendId }));
+    const put = (user: "alice" | "bob", method: "PUT" | "DELETE", suffix: string) =>
+      gateway.request(user, room + suffix, { method });
+    const ids = async (user: "alice" | "bob", query = "") =>
+      ((await (await gateway.request(user, "/api/rooms" + query)).json()) as { items: { id: string }[] }).items.map((item) => item.id);
+
+    expect((await send("alice", "first")).status).toBe(200);
+    expect((await gateway.request("alice", room + "/members", jsonPost({ userId: gateway.accountId("bob") }))).status).toBe(200);
+    expect(await ids("bob")).toEqual([id]);
+    expect((await put("bob", "PUT", "/pin")).status).toBe(200);
+    expect((await send("alice", "second")).status).toBe(200);
+
+    expect((await put("bob", "PUT", "/archive")).status).toBe(403);
+    const archived = await put("alice", "PUT", "/archive");
+    expect(archived.status).toBe(200);
+    expect(await archived.json()).toEqual({ ok: true, archived: true });
+
+    for (const user of ["alice", "bob"] as const) {
+      expect(await ids(user)).toEqual([]);
+      expect(await ids(user, "?archived=1")).toEqual([id]);
+    }
+    const [listed] = ((await (await gateway.request("bob", "/api/rooms?archived=1")).json()) as { items: { archivedAt: number }[] }).items;
+    expect(listed.archivedAt).toBeGreaterThan(0);
+    expect(await (await gateway.request("bob", room)).json()).toMatchObject({ id, archived: true, role: "read" });
+    expect(await (await gateway.request("bob", room + "/feed")).json()).toMatchObject({
+      items: [{ id: "r_1", sender: "alice" }, { id: "r_2", sender: "alice" }],
+    });
+    const refused = await send("alice", "third");
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "Room is archived" });
+
+    expect((await put("bob", "DELETE", "/archive")).status).toBe(403);
+    const restored = await put("alice", "DELETE", "/archive");
+    expect(await restored.json()).toEqual({ ok: true, archived: false });
+    expect(await ids("alice", "?archived=1")).toEqual([]);
+    expect(await (await gateway.request("bob", "/api/rooms")).json()).toMatchObject({
+      items: [{ id, pinned: true, unread: true }],
+    });
+    expect(await (await gateway.request("bob", room)).json()).toMatchObject({ archived: false });
+    expect((await send("alice", "third")).status).toBe(200);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("deletes an archived room", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { id } = await createProject(gateway, "alice", "Orchard");
+    const room = "/api/rooms/" + id;
+    expect((await gateway.request("alice", room + "/archive", { method: "PUT" })).status).toBe(200);
+    expect((await gateway.request("alice", room, { method: "DELETE" })).status).toBe(200);
+    expect((await gateway.request("alice", room)).status).toBe(404);
+    expect(await (await gateway.request("alice", "/api/rooms?archived=1")).json()).toEqual({ items: [] });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("adds archiving to a rooms database created before it existed", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const { id } = await createProject(gateway, "alice", "Orchard");
+    const room = "/api/rooms/" + id;
+    expect((await gateway.request("alice", room)).status).toBe(200);
+    await gateway.restart();
+    const db = new Database(path.join(gateway.home, "rooms.sqlite"));
+    try {
+      db.exec("ALTER TABLE rooms DROP COLUMN archivedAt");
+    } finally {
+      db.close();
+    }
+    await gateway.restart();
+    expect(await (await gateway.request("alice", room)).json()).toMatchObject({ id, archived: false });
+    expect((await gateway.request("alice", room + "/archive", { method: "PUT" })).status).toBe(200);
+    expect(await (await gateway.request("alice", "/api/rooms?archived=1")).json()).toMatchObject({ items: [{ id }] });
   } finally {
     await gateway.close();
   }

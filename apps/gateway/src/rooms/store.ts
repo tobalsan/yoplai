@@ -16,10 +16,10 @@ import { firstLine, SURFACE_THREAD_IDLE_MS } from "../durable/threads.js";
 
 export type RoomChannelBinding = ChannelAddress & { id: string; roomId: string; boundBy: string; createdAt: number };
 
-type Room = { id: string; ownerUserId: string; hostPeer?: string | null };
+type Room = { id: string; ownerUserId: string; hostPeer?: string | null; archivedAt?: number | null };
 export type RoomAccessMode = "read" | "write";
 export type RoomShare = { kind: "user"; id: string; mode: RoomAccessMode } | { kind: "all"; mode: RoomAccessMode };
-export type RoomSummary = Room & { name: string; role: "owner" | RoomAccessMode };
+export type RoomSummary = Room & { name: string; role: "owner" | RoomAccessMode; archived: boolean };
 type RoomListItem = RoomSummary & { pinned: boolean; unread: boolean; working: boolean };
 export type RoomMembership = {
   roomId: string; ownerUserId: string; agentId: string; generation: number; joinSeq: number;
@@ -148,6 +148,7 @@ function migrate(db: Database.Database) {
     }
     const roomColumns = db.pragma("table_info(rooms)") as { name: string }[];
     if (!roomColumns.some(({ name }) => name === "hostPeer")) db.exec("ALTER TABLE rooms ADD COLUMN hostPeer TEXT");
+    if (!roomColumns.some(({ name }) => name === "archivedAt")) db.exec("ALTER TABLE rooms ADD COLUMN archivedAt INTEGER");
   }).immediate();
 }
 
@@ -343,7 +344,7 @@ export class RoomStore {
   }
 
   room(id: string): Room | undefined {
-    return this.open().prepare("SELECT id, ownerUserId, hostPeer FROM rooms WHERE id = ?").get(id) as Room | undefined;
+    return this.open().prepare("SELECT id, ownerUserId, hostPeer, archivedAt FROM rooms WHERE id = ?").get(id) as Room | undefined;
   }
 
   projects(ownerUserId: string) {
@@ -410,7 +411,7 @@ export class RoomStore {
       throw error;
     }
     for (const { id: agentId } of agents) this.emit({ type: "agentAdded", roomId: project.id, agentId });
-    return { id: project.id, name: project.name, role: "owner", ownerUserId };
+    return { id: project.id, name: project.name, role: "owner", ownerUserId, archived: false };
   }
 
   roleOf(id: string, userId: string): RoomSummary["role"] | undefined {
@@ -447,16 +448,18 @@ export class RoomStore {
       this.ensureRoom(id, ownerUserId, project.createdAt);
     }
     const role = this.roleOf(id, userId);
-    if (role) return { id, name: project.name, role, ownerUserId };
+    if (role) return { id, name: project.name, role, ownerUserId, archived: this.isArchived(id) };
   }
 
-  async list(userId: string): Promise<RoomListItem[]> {
+  /** Lists the rooms the user can reach: the live ones, or only the archived ones with `archived`. */
+  async list(userId: string, { archived = false } = {}): Promise<RoomListItem[]> {
     const rooms = this.open().prepare(`
-      SELECT id FROM rooms
-      WHERE hostPeer IS NULL AND (ownerUserId = ? OR id IN (SELECT roomId FROM room_members WHERE userId = ?)
+      SELECT id, archivedAt FROM rooms
+      WHERE hostPeer IS NULL AND archivedAt IS ${archived ? "NOT NULL" : "NULL"} AND (ownerUserId = ? OR id IN (SELECT roomId FROM room_members WHERE userId = ?)
         OR id IN (SELECT roomId FROM room_general_access))
       ORDER BY createdAt, id
-    `).all(userId, userId) as Array<Pick<Room, "id">>;
+    `).all(userId, userId) as Array<Pick<Room, "id" | "archivedAt">>;
+    const archivedAt = new Map(rooms.map((room) => [room.id, room.archivedAt]));
     const summaries = await Promise.all(rooms.map(({ id }) => this.resolve(id, userId)));
     return summaries.flatMap((room) => {
       if (!room || !this.mayAccess(room.id, userId)) return [];
@@ -473,8 +476,17 @@ export class RoomStore {
         SELECT 1 FROM room_log WHERE roomId = ? AND seq > ?
         AND (authorKind = 'agent' OR (authorKind = 'user' AND authorId != ?)) LIMIT 1
       `).get(id, state.readSeq, userId);
-      return [{ ...room, pinned: !!state.pinned, unread, working: this.runs.has(id) || this.threadWorking(id) }];
+      return [{ ...room, pinned: !!state.pinned, unread, working: this.runs.has(id) || this.threadWorking(id),
+        ...(archivedAt.get(id) != null && { archivedAt: archivedAt.get(id) as number }) }];
     });
+  }
+
+  isArchived(roomId: string): boolean {
+    return this.room(roomId)?.archivedAt != null;
+  }
+
+  setArchived(roomId: string, archived: boolean) {
+    this.open().prepare("UPDATE rooms SET archivedAt = ? WHERE id = ?").run(archived ? Date.now() : null, roomId);
   }
 
   setPinned(roomId: string, userId: string, pinned: boolean) {

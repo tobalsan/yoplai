@@ -420,7 +420,7 @@ it("replaces the first-room hint and keeps the heading create button after pinni
   expect(location.pathname).toBe("/rooms/orchard");
 
   sidebar.getByLabelText("Orchard menu").click();
-  (await within(document.body).findByRole("button", { name: "Pin" })).click();
+  (await within(document.body).findByRole("button", { name: "Pin to top" })).click();
   const shelf = within(await sidebar.findByRole("region", { name: "Pinned" }));
   expect(await shelf.findByRole("link", { name: /Orchard/ })).toBeTruthy();
   expect(sidebar.getByRole("button", { name: "New room" })).toBeTruthy();
@@ -696,4 +696,120 @@ it("previews a file from the room panel's Files list and returns to the panel on
   expect(other.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(path + "/files/f2");
   fireEvent.click(other.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog", { name: "budget.xlsx" })).toBeNull();
+});
+
+const roomActions = () => within(document.body);
+// The room list is cached across tests, so every case uses its own room name: its menu only exists once fresh data arrived.
+async function openRoomMenu(name: string, role: "owner" | "write" | "read", pinned = false) {
+  const id = name.toLowerCase();
+  const own = { ...room, id, name, role, pinned, unread: false, working: false };
+  let gone = false;
+  const calls: string[] = [];
+  routes((url, init) => {
+    if (url === `/api/rooms/${id}/archive`) { calls.push(init?.method ?? "GET"); gone = true; return Response.json({ ok: true, archived: true }); }
+    if (url === `/api/rooms/${id}` && init?.method === "DELETE") { calls.push("DELETE room"); gone = true; return Response.json({ ok: true }); }
+    if (url === "/api/rooms") return Response.json({ items: gone ? [] : [own] });
+  });
+  history.replaceState({}, "", "/agents");
+  dispose = render(() => <App />, root);
+  const sidebar = within(await within(root).findByRole("region", { name: "Your agents" }));
+  (await sidebar.findByLabelText(name + " menu")).click();
+  return { sidebar, calls };
+}
+
+it("offers Pin to top, Archive and Delete room to the owner of a room", async () => {
+  await openRoomMenu("Grove", "owner");
+  const menu = roomActions();
+  const pin = await menu.findByRole("button", { name: "Pin to top" });
+  expect(pin.querySelector("i.fa-thumbtack")).toBeTruthy();
+  expect(menu.getByRole("button", { name: "Archive" })).toBeTruthy();
+  expect(menu.getByRole("button", { name: "Delete room…" })).toBeTruthy();
+});
+
+it("shows Unpin with the slashed thumbtack for a pinned room and only the pin item to a non-owner", async () => {
+  await openRoomMenu("Meadow", "write", true);
+  const menu = roomActions();
+  const unpin = await menu.findByRole("button", { name: "Unpin" });
+  expect(unpin.querySelector("i.fa-thumbtack-slash")).toBeTruthy();
+  expect(menu.queryByRole("button", { name: "Archive" })).toBeNull();
+  expect(menu.queryByRole("button", { name: "Delete room…" })).toBeNull();
+});
+
+it("archives a room from its menu at once and drops it from the sidebar", async () => {
+  const { sidebar, calls } = await openRoomMenu("Vineyard", "owner");
+  (await roomActions().findByRole("button", { name: "Archive" })).click();
+  await waitFor(() => expect(sidebar.queryByRole("link", { name: /Vineyard/ })).toBeNull());
+  expect(calls).toEqual(["PUT"]);
+  expect(await roomActions().findByText("Room archived")).toBeTruthy();
+});
+
+it("deletes a room from its menu only after confirmation", async () => {
+  const { sidebar, calls } = await openRoomMenu("Terrace", "owner");
+  (await roomActions().findByRole("button", { name: "Delete room…" })).click();
+  const dialog = within(await roomActions().findByRole("alertdialog", { name: "Delete room?" }));
+  expect(calls).toEqual([]);
+  dialog.getByRole("button", { name: "Cancel" }).click();
+  await waitFor(() => expect(roomActions().queryByRole("alertdialog")).toBeNull());
+  expect(calls).toEqual([]);
+  expect(sidebar.getByRole("link", { name: /Terrace/ })).toBeTruthy();
+
+  sidebar.getByLabelText("Terrace menu").click();
+  (await roomActions().findByRole("button", { name: "Delete room…" })).click();
+  within(await roomActions().findByRole("alertdialog", { name: "Delete room?" })).getByRole("button", { name: "Delete room" }).click();
+  await waitFor(() => expect(sidebar.queryByRole("link", { name: /Terrace/ })).toBeNull());
+  expect(calls).toEqual(["DELETE room"]);
+});
+
+function archivedRoomRoutes(role: "owner" | "read") {
+  let archived = true;
+  const detailReads = { count: 0 };
+  routes((url, init) => {
+    if (url === path + "/archive" && init?.method === "DELETE") { archived = false; return Response.json({ ok: true, archived }); }
+    if (url === path) { detailReads.count += 1; return Response.json({ ...room, role, archived }); }
+    // An archived room is absent from the sidebar list until it is restored.
+    if (url === "/api/rooms") return Response.json({ items: archived ? [] : [{ ...room, role, archived, pinned: false, unread: false, working: false }] });
+  });
+  return detailReads;
+}
+
+it("replaces the composer of an archived room with a banner and lets the owner restore it", async () => {
+  const reads = archivedRoomRoutes("owner");
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  expect(await page.findByText("This room is archived.")).toBeTruthy();
+  expect(page.queryByRole("combobox", { name: "Message" })).toBeNull();
+  expect(page.queryByRole("alert")).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(reads.count).toBe(1);
+
+  fireEvent.click(page.getByRole("button", { name: "Restore" }));
+  expect(await page.findByRole("combobox", { name: "Message" })).toBeTruthy();
+  expect(page.queryByText("This room is archived.")).toBeNull();
+  expect(await within(root).findByRole("link", { name: /Orchard/ })).toBeTruthy();
+});
+
+it("shows a member the archived banner without a restore action", async () => {
+  archivedRoomRoutes("read");
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  expect(await page.findByText("This room is archived.")).toBeTruthy();
+  expect(page.queryByRole("button", { name: "Restore" })).toBeNull();
+  expect(page.queryByRole("combobox", { name: "Message" })).toBeNull();
+});
+
+it("turns the open room into an archived room when its owner archives it from the sidebar", async () => {
+  let archived = false;
+  routes((url, init) => {
+    if (url === path + "/archive" && init?.method === "PUT") { archived = true; return Response.json({ ok: true, archived }); }
+    if (url === path) return Response.json({ ...room, archived });
+    if (url === "/api/rooms") return Response.json({ items: archived ? [] : [{ ...room, archived, pinned: false, unread: false, working: false }] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  expect(await page.findByRole("combobox", { name: "Message" })).toBeTruthy();
+  (await page.findByLabelText("Orchard menu")).click();
+  (await within(document.body).findByRole("button", { name: "Archive" })).click();
+  expect(await page.findByText("This room is archived.")).toBeTruthy();
+  expect(page.queryByRole("combobox", { name: "Message" })).toBeNull();
+  expect(page.queryByRole("alert")).toBeNull();
 });

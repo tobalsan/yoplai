@@ -162,6 +162,17 @@ describe("configuration transport", () => {
     expect(localCalls).toEqual([]);
   });
 
+  it("relays room archiving and the archived room list to the owning gateway", async () => {
+    for (const method of ["PUT", "DELETE"]) {
+      const response = await app.request(`${prefix()}/api/rooms/orchard/archive`, { method });
+      expect(response.status).toBe(200);
+      expect(records.at(-1)?.url.href).toBe("https://east.test/api/rooms/orchard/archive");
+    }
+    expect((await app.request(`${prefix()}/api/rooms?archived=1`)).status).toBe(200);
+    expect(records.at(-1)?.url.href).toBe("https://east.test/api/rooms?archived=1");
+    expect(localCalls).toEqual([]);
+  });
+
   it("keeps exact local agent precedence", async () => {
     for (const path of ["/api/agents/same@east/extensions", "/api/mcp/servers?agent=same@east", "/api/schedules/same@east/job"]) {
       expect((await app.request(path, { method: path.includes("schedules/") ? "DELETE" : "GET" })).status).toBe(200);

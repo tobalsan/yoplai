@@ -244,3 +244,10 @@
   color: var(--text-secondary);
   font-size: 13px;
 }
+
+.room-archived {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 16px 16px; padding: 12px 16px;
+  border: 1px solid var(--border-default); border-radius: 10px;
+  background: var(--bg-surface); color: var(--text-secondary); font-size: 14px;
+}

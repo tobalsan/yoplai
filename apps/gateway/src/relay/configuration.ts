@@ -100,7 +100,7 @@ const rules: Rule[] = [
   { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/threads\/[^/]+\/(?:messages|close)$/, json: true },
   { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/threads\/[^/]+\/agents\/[^/]+\/stop$/, json: "optional" },
   { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/threads\/[^/]+\/reopen$/, bodyless: true },
-  { methods: ["PUT", "DELETE"], path: /^\/api\/rooms\/[^/]+\/pin$/, bodyless: true },
+  { methods: ["PUT", "DELETE"], path: /^\/api\/rooms\/[^/]+\/(?:pin|archive)$/, bodyless: true },
   { methods: ["DELETE"], path: /^\/api\/rooms\/[^/]+(?:\/(?:channels|members|agents|files)\/[^/]+|\/messages\/[^/]+\/mentions\/[^/]+|\/threads\/[^/]+\/messages\/[^/]+\/mentions\/[^/]+)?$/, bodyless: true },
   { methods: ["PUT"], path: /^\/api\/admin\/forks\/[^/]+\/teams$/ },
   { methods: ["PATCH"], path: /^\/api\/admin\/forks\/[^/]+\/visibility$/ },

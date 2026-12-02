@@ -124,6 +124,7 @@ export class DurableWeb {
     const { rooms, channels } = this;
     const binding = rooms?.channelBinding(channelAddress(ingress));
     if (!binding || !rooms || !channels) return { status: "not_durable" };
+    if (rooms.isArchived(binding.roomId)) return { status: "ignored" };
     const membership = rooms.localMembership(binding.roomId, agentId);
     if (this.closing || !input.mentioned || input.externallyShared || !membership ||
         !durableAgentEligible(getAgent(agentId)) || surface !== ingress.surface || !matchesChannel(actor, route) ||
@@ -136,7 +137,8 @@ export class DurableWeb {
       actor, route: { ...route, ingress: { ...ingress, replyUnder: ingress.thread ?? message.id } },
       room: { id: binding.roomId, bindingId: binding.id, generation: membership.generation },
     };
-    const eligible = () => !this.closing && mayDeliverToRoom(agentId, delivery.room, ingress, rooms);
+    const eligible = () => !this.closing && mayDeliverToRoom(agentId, delivery.room, ingress, rooms) &&
+      !rooms.isArchived(binding.roomId);
     if (ingress.thread) {
       const agent = getAgent(agentId);
       if (!durableAgentEligible(agent)) return { status: "ignored" };

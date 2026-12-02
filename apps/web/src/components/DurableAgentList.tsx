@@ -8,12 +8,13 @@ import { agentActivity, agentExitPhase, finishedAgentTurns } from "../lib/agent-
 import { registerNova } from "../lib/nova";
 import { gatewayInitials } from "../lib/gateway-initials";
 import { AgentAvatarFill } from "./AgentAvatarFill";
-import { roomHref } from "../api/rooms";
-import { refreshRooms, roomsLoaded, sidebarRooms, watchSidebarRooms, type SidebarRoom } from "../lib/rooms";
+import { archiveRoom, deleteRoom, roomHref } from "../api/rooms";
+import { refreshRooms, removeSidebarRoom, roomsLoaded, sidebarRooms, watchSidebarRooms, type SidebarRoom } from "../lib/rooms";
 import { completePins, emptyLayout, readOrder, saverForViewer, setSidebarRoomPin, type SidebarGroup, type SidebarLayout } from "../lib/sidebar-order";
 import { roomPinKey, roomPinPrefix } from "../lib/sidebar-room-key";
 import { showToast } from "../lib/toast";
 import { NewRoomDialog } from "./NewRoomDialog";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import "./DurableAgentList.css";
 import "./RemoteAgentMark.css";
 
@@ -92,6 +93,8 @@ export function DurableAgentList(props: {
 }) {
   const navigate = useNavigate();
   const [creatingRoom, setCreatingRoom] = createSignal(false);
+  const [deletingRoom, setDeletingRoom] = createSignal<SidebarRoom>();
+  const [deleteRoomError, setDeleteRoomError] = createSignal("");
   const [roomsCollapsed, setRoomsCollapsed] = createSignal(localStorage.getItem(roomsCollapsedKey) === "1");
   const toggleRooms = () => {
     const next = !roomsCollapsed();
@@ -143,10 +146,50 @@ export function DurableAgentList(props: {
             } catch {
               showToast("Room pin could not be updated.", "error");
             }
-          }}>{room().pinned ? "Unpin" : "Pin"}</button>
+          }}>
+            <i class={room().pinned ? "fa-solid fa-thumbtack-slash" : "fa-solid fa-thumbtack"} aria-hidden="true" />
+            {room().pinned ? "Unpin" : "Pin to top"}
+          </button>
+          <Show when={room().role === "owner"}>
+            <hr class="session-menu-separator" />
+            <button type="button" class="session-action" onClick={async () => {
+              const target = room();
+              props.dismissMenu();
+              try {
+                await archiveRoom(target, true);
+                removeSidebarRoom(target);
+                void refreshRooms();
+                showToast("Room archived", "success");
+              } catch {
+                showToast("Room could not be archived.", "error");
+              }
+            }}>
+              <i class="fa-solid fa-box-archive" aria-hidden="true" />Archive
+            </button>
+            <button type="button" class="session-action durable-agent-delete-action" onClick={() => {
+              setDeleteRoomError("");
+              setDeletingRoom(room());
+              props.dismissMenu();
+            }}>
+              <i class="fa-solid fa-trash-can" aria-hidden="true" />Delete room…
+            </button>
+          </Show>
         </props.Menu>
       </div>
     );
+  }
+  async function confirmRoomDeletion(target: SidebarRoom) {
+    setDeleteRoomError("");
+    try {
+      await deleteRoom(target);
+    } catch (reason) {
+      setDeleteRoomError(reason instanceof Error ? reason.message : "Could not delete the room.");
+      return;
+    }
+    setDeletingRoom(undefined);
+    removeSidebarRoom(target);
+    if (props.selectedPath === roomHref(target)) navigate("/", { replace: true });
+    void refreshRooms();
   }
   let focusLookup: AbortController | undefined;
   useBeforeLeave(() => focusLookup?.abort());
@@ -1145,6 +1188,11 @@ export function DurableAgentList(props: {
             style={{ left: `${line().x}px`, top: `${line().y}px`, width: `${line().width}px`, height: `${line().height}px` }} />
         )}</Show>
       </div>
+      <Show when={deletingRoom()}>{(target) =>
+        <ConfirmDialog title="Delete room?" description="This permanently deletes the room and all its history."
+          confirmLabel="Delete room" danger error={deleteRoomError()}
+          onCancel={() => setDeletingRoom(undefined)} onConfirm={() => confirmRoomDeletion(target())} />
+      }</Show>
       <Show when={creatingRoom()}>
         <NewRoomDialog agents={agents.latest} onClose={() => setCreatingRoom(false)} onCreate={(room) => {
           setCreatingRoom(false);
