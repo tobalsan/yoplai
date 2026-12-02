@@ -828,7 +828,9 @@ html.durable-agent-grabbing * {
 .durable-rooms-toggle:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
 .durable-rooms-toggle .durable-group-chevron { color: var(--text-tertiary); }
 .durable-group-chevron.durable-rooms-collapsed { transform: rotate(-90deg); }
-.durable-sec-gap { height: 1px; margin: 8px 4px 4px; background: var(--border-default); }
+.durable-sec-gap { height: 1px; margin: 8px 4px 5px; background: var(--border-default); }
+/* The divider already separates Rooms from Agents; keep ALG-886's 14px section gap in total. */
+.durable-sec-gap + .durable-agents-heading { margin-top: 0; }
 
 .durable-room-empty {
   flex: none;
