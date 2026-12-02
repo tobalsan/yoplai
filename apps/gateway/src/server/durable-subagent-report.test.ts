@@ -457,4 +457,4 @@ it("routes CLI subagent reports from Main to the resuming thread and back to Mai
     await fs.writeFile(release, "");
     await gateway.close();
   }
-}, 20_000);
+}, 45_000); // Includes three cold CLI process startups on CI.
