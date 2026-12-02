@@ -82,9 +82,13 @@ const SECURE_WEB_PREFERENCES = {
   experimentalFeatures: false,
 } as const;
 
+// Centres the window buttons in the web shell's 48 px toolbar, with the same 17 px inset from the left.
+// Keep in sync with --desktop-buttons-width in apps/web/src/App.tsx.
+const TRAFFIC_LIGHT_POSITION = { x: 17, y: 17 };
+
 function createWindow(theme: ReturnType<typeof createDesktopTheme>): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1280, height: 860, titleBarStyle: "hiddenInset", backgroundColor: theme.background(),
+    width: 1280, height: 860, titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHT_POSITION, backgroundColor: theme.background(),
     webPreferences: { ...SECURE_WEB_PREFERENCES, preload: path.join(import.meta.dirname, "theme-preload.cjs") },
   });
   theme.attach(win, () => mainWindow === win && !quitting ? stackController.current()?.uiOrigin : undefined, () => {
