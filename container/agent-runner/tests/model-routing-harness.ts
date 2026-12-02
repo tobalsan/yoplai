@@ -423,10 +423,12 @@ export async function createRoutingHarness(runtime: RoutingRuntime) {
     async report() {
       await waitIdle();
       // Build before running routing tests so this real CLI uses current source.
+      // Cold-starting the built CLI takes ~0.7 s on a laptop but can pass 4 s on a
+      // loaded 2-vCPU CI runner, so give the spawn real headroom.
       const { stdout } = await promisify(execFile)(process.execPath, [
         path.resolve("apps/gateway/dist/cli/index.js"),
         "model-routing", "report", "--since", "2026-11-01", "--agent", id, "--json",
-      ], { env: { ...process.env, NODE_OPTIONS: "" }, timeout: 4000 });
+      ], { env: { ...process.env, NODE_OPTIONS: "" }, timeout: 15_000 });
       return JSON.parse(stdout) as ReturnType<typeof buildRoutingReport>;
     },
     async changeMode(mode: "off" | "shadow" | "enforce") {
