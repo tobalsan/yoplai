@@ -157,14 +157,14 @@ it("continues a tool-heavy run after a native cut with complete retained tool pa
     expect(atCut.items.slice(0, 2)).toEqual(before.items);
     expect(atCut.items.slice(2)).toMatchObject([
       { role: "user", text: opening },
+      { role: "assistant", text: "I will check the first row.\nThe first row is checked.", toolCallCount: 2 },
       { role: "seam", text: "Context compacted", reason: "threshold",
         carried: { firstKept: expect.stringMatching(/^m_\d+$/), indexed: 2 } },
-      { role: "assistant", text: "I will check the first row.\nThe first row is checked.", toolCallCount: 2 },
     ]);
-    const [, seam, answer] = atCut.items.slice(2);
-    await vi.waitFor(() => expect(narrow.events).toContainEqual(expect.objectContaining({
-      type: "feed_snapshot", items: [seam, answer],
-    })));
+    const [, answer, seam] = atCut.items.slice(2);
+    await vi.waitFor(() => expect(narrow.events.some((event) =>
+      (event.type === "feed_delta" && event.dropBefore === answer!.id && event.upsert.some(({ id }) => id === seam!.id)) ||
+      (event.type === "feed_snapshot" && event.items.map(({ id }) => id).join() === [answer!.id, seam!.id].join()))).toBe(true));
     expect((await gateway.history("local", "?view=full")).activeContextUsage).toEqual({ inputTokens: 0 });
     finish();
     expect((await running).status).toBe(202);
@@ -204,13 +204,16 @@ it("continues a tool-heavy run after a native cut with complete retained tool pa
     expect(history.activeContextUsage).toEqual({ inputTokens: 200, model: "fixture" });
     expect(JSON.stringify(history.messages)).not.toContain("Context compacted");
     await vi.waitFor(() => expect(socket.events.some((event) =>
-      event.type === "feed_snapshot" && event.items.some((item) => item.id === seam!.id))).toBe(true));
+      (event.type === "feed_snapshot" ? event.items : event.type === "feed_delta" ? event.upsert : [])
+        .some((item) => item.id === seam!.id))).toBe(true));
     const page = async (query: string): Promise<FeedWindow> => (await gateway.request("local", feed + "?" + query)).json();
-    expect((await page("before=" + seam!.id + "&limit=1")).items).toEqual([atCut.items[2]]);
-    expect((await page("after=" + seam!.id + "&limit=1")).items).toMatchObject([
-      { id: answer!.id, role: "assistant", text: "I will check the first row.\nThe first row is checked.\nBoth orchard rows are ready.", toolCallCount: 2 },
+    expect((await page("before=" + seam!.id + "&limit=1")).items).toEqual([answer]);
+    const continued = (await page("after=" + seam!.id + "&limit=1")).items;
+    expect(continued).toMatchObject([
+      { role: "assistant", text: "Both orchard rows are ready.", toolCallCount: 0 },
     ]);
-    expect((await page("around=" + seam!.id + "&limit=3")).items.map(({ id }) => id)).toEqual([atCut.items[2]!.id, seam!.id, answer!.id]);
+    expect(continued[0]?.id).not.toBe(answer!.id);
+    expect((await page("around=" + seam!.id + "&limit=3")).items).toEqual([answer, seam, continued[0]]);
     expect((await gateway.request("local", feed + "/messages/" + seam!.id)).status).toBe(404);
     expect(await (await gateway.request("local", feed + "/search?q=Context%20compacted")).json()).toEqual({ hits: [] });
     expect(await (await gateway.request("local", feed + "/search?q=Answer%20the%20latest%20request")).json()).toEqual({ hits: [] });

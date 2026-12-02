@@ -1,12 +1,16 @@
 import { A } from "@solidjs/router";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
-import type { FeedDetail, FeedItem } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedToolCall } from "@yoplai/shared/types";
 import { fetchRunDetail, fetchRunWindow, type RunFeedWindow } from "../../api/feed";
 import { RunTranscript } from "./RunTranscript";
 import { createFeedWindow, FEED_PAGE_SIZE } from "./feed-window";
 import chatViewStyles from "./ChatView.css?inline";
 
 const runTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function withoutView(call: FeedToolCall): FeedToolCall {
+  return { ...call, view: undefined, result: call.result && { ...call.result, view: undefined } };
+}
 
 export function RunViewer(props: { agentId: string; run: string }) {
   const lifetime = new AbortController();
@@ -33,10 +37,9 @@ export function RunViewer(props: { agentId: string; run: string }) {
       requested.add(item.id);
       void fetchRunDetail(props.agentId, props.run, item.id, signal()).then((value) => {
         if (lifetime.signal.aborted) return;
-        const toolCalls = value.toolCalls.map((call) => ({
-          ...call, view: undefined, result: call.result && { ...call.result, view: undefined },
-        }));
-        setDetails((previous) => new Map(previous).set(item.id, { ...value, toolCalls }));
+        const toolCalls = value.toolCalls.map(withoutView);
+        const parts = value.parts?.map((part) => part.type === "tool" ? { ...part, call: withoutView(part.call) } : part);
+        setDetails((previous) => new Map(previous).set(item.id, { ...value, toolCalls, parts }));
       }, () => requested.delete(item.id));
     },
   };

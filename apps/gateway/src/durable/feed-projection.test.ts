@@ -3,7 +3,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai-durabl
 import type { FeedItem } from "@yoplai/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
-import { feedBoundary, feedDetail, feedItems, feedSearch, projectRecords } from "./feed-projection.js";
+import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectRecords, projectRunRounds } from "./feed-projection.js";
 import { ChildDigestEntry, FailureNoteEntry, InputEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 const conversationId = 1 as ConversationId;
@@ -18,22 +18,28 @@ it("groups public rounds behind their first entry and ignores unknown entries an
     data: { text: "Check the orchard", timestamp: 100, sender: { name: "Casey", id: "private-fixture-id" }, secret: "unknown-fixture-field" },
   });
   const firstRound = entry(11, AssistantEntry.kind, {
-    model: [fauxAssistantMessage(fauxToolCall("count_pears", {}, { id: "pear-call" }), { stopReason: "toolUse", timestamp: 110 })],
+    model: [fauxAssistantMessage([
+      fauxToolCall("count_pears", {}, { id: "pear-call" }), fauxToolCall("turn_plan", {}, { id: "pear-plan" }),
+    ], { stopReason: "toolUse", timestamp: 110 })],
   });
   const ignored = entry(12, "fixture.unknown", {
     data: { secret: "unknown-fixture-data" },
     model: [fauxAssistantMessage("unknown-fixture-text")],
   });
+  const plan = { steps: [{ id: "count-pears", text: "Count the pears", status: "in_progress" }] };
   const result = entry(13, ToolResultEntry.kind, {
     model: [{
       role: "toolResult", toolCallId: "pear-call", toolName: "count_pears",
       timestamp: 115, isError: false, content: [{ type: "text", text: "Three pears." }],
       details: { diff: "+three", fixtureSecret: "unknown-fixture-details", content: [{ type: "text", text: "unknown-fixture-envelope" }] },
+    }, {
+      role: "toolResult", toolCallId: "pear-plan", toolName: "turn_plan",
+      timestamp: 116, isError: false, content: [], details: { hidden: true, plan },
     }],
   });
-  const finalRound = entry(14, AssistantEntry.kind, { model: [fauxAssistantMessage("Three pears are ripe.", { timestamp: 120 })] });
+  const finalRound = entry(17, AssistantEntry.kind, { model: [fauxAssistantMessage("Three pears are ripe.", { timestamp: 120 })] });
   const decisions: Record<string, ReviewDecision> = { [task]: { state: "stream" } };
-  const project = (entries: EntryRecord[]) => projectRecords(entries, decisions, new Set(), "en");
+  const project = (entries: EntryRecord[]) => projectRecords(entries, decisions, new Set(["turn_plan"]), "en");
   const early = project([input, firstRound, ignored]);
   expect(feedItems(early)).toEqual([
     { id: "m_10", role: "user", sender: "Casey", surface: "web", text: "Check the orchard", timestamp: 100 },
@@ -43,7 +49,7 @@ it("groups public rounds behind their first entry and ignores unknown entries an
   expect(feedBoundary(note)).toBe(false);
   const settled = project([input, firstRound, ignored, note, result, finalRound]);
   expect(feedItems(settled)[1]).toEqual({
-    id: "m_11", role: "assistant", text: "Three pears are ripe.", toolCallCount: 1, timestamp: 110,
+    id: "m_11", role: "assistant", text: "Three pears are ripe.", toolCallCount: 1, timestamp: 110, plan,
   });
   expect(feedItems(settled).slice(2)).toMatchObject([
     { role: "event", kind: "thread-closed", title: "Orchard", text: "Check the gate.", surface: "slack" },
@@ -58,10 +64,17 @@ it("groups public rounds behind their first entry and ignores unknown entries an
     model: [{ role: "user", timestamp: 119, content: "Earlier orchard context." }],
   }), head: input.id };
   const withoutSeam = feedItems(project([input, firstRound, note, result]));
-  const withSeam = feedItems(project([input, firstRound, note, result, compacted, finalRound]));
-  expect(withSeam.map(({ id }) => id)).toEqual(["m_10", "m_16", "m_11", "m_15"]);
-  expect(withSeam[2]).toMatchObject({ text: "Three pears are ripe.", toolCallCount: 1 });
-  expect(feedDelta(withoutSeam, withSeam)).toBeUndefined();
+  const compactedRecords = project([input, firstRound, note, result, compacted, finalRound]);
+  const withSeam = feedItems(compactedRecords);
+  expect(withSeam.map(({ id }) => id)).toEqual(["m_10", "m_11", "m_15", "m_16", "m_17"]);
+  expect(withSeam[1]).toMatchObject({ text: "", toolCallCount: 1, timestamp: 110 });
+  expect(withSeam[1]).not.toHaveProperty("plan");
+  expect(withSeam[4]).toMatchObject({ text: "Three pears are ripe.", toolCallCount: 0, timestamp: 120, plan });
+  expect(answerEndedAt.get(withSeam[1]!)).toBe(110);
+  expect(answerEndedAt.get(withSeam[4]!)).toBe(120);
+  expect(feedDetail(compactedRecords, "m_11")?.toolCalls).toMatchObject([{ id: "pear-call", status: "done" }]);
+  expect(feedDetail(compactedRecords, "m_17")?.parts).toEqual([{ type: "text", text: "Three pears are ripe.", timestamp: 120 }]);
+  expect(feedDelta(withoutSeam, withSeam)).toEqual({ upsert: [withSeam[1], ...withSeam.slice(3)] });
 });
 
 it("projects stored event data and old model text without indexing the outcomes", () => {
@@ -258,4 +271,51 @@ it("prefers a persisted user-facing failure message and keeps generic notices fo
     { role: "failure", text: "Something went wrong, please try again." },
     { role: "failure", text: "Sign in to Orchard CLI." },
   ]);
+});
+
+it("returns ordered answer parts with each round's own timestamp and visible call results", () => {
+  const round = (id: number, thinking: string, text: string, callId: string, timestamp: number) => entry(id, AssistantEntry.kind, {
+    model: [fauxAssistantMessage([
+      { type: "thinking", thinking }, { type: "text", text },
+      fauxToolCall("check_bed", {}, { id: callId }),
+      fauxToolCall("internal_probe", {}, { id: "hidden-" + callId }),
+    ], { stopReason: "toolUse", timestamp })],
+  });
+  const records = projectRecords([
+    round(70, "Look outside.", "I’ll check the garden.", "garden", 100),
+    entry(71, ToolResultEntry.kind, { model: [{
+      role: "toolResult", toolCallId: "garden", toolName: "check_bed", timestamp: 110,
+      isError: false, content: [{ type: "text", text: "Two ripe tomatoes." }],
+    }] }),
+    round(72, "Look under the leaves.", "The first bed is ready.", "leaves", 200),
+    round(73, "Check the last bed.", "The garden is ready.", "last", 300),
+  ], { [task]: { state: "stream", answeredAt: 400 } }, new Set(["internal_probe"]), "en");
+
+  expect(feedItems(records)).toEqual([{
+    id: "m_70", role: "assistant", timestamp: 400,
+    text: "I’ll check the garden.\nThe first bed is ready.\nThe garden is ready.", toolCallCount: 3,
+  }]);
+  expect(feedDetail(records, "m_70")).toMatchObject({
+    reasoning: ["Look outside.", "Look under the leaves.", "Check the last bed."],
+    toolCalls: [
+      { id: "garden", status: "done", result: { text: "Two ripe tomatoes." } },
+      { id: "leaves", status: "running" },
+      { id: "last", status: "running" },
+    ],
+    parts: [
+      { type: "thinking", thinking: "Look outside." },
+      { type: "text", text: "I’ll check the garden.", timestamp: 100 },
+      { type: "tool", call: { id: "garden", status: "done", result: { text: "Two ripe tomatoes." } } },
+      { type: "thinking", thinking: "Look under the leaves." },
+      { type: "text", text: "The first bed is ready.", timestamp: 200 },
+      { type: "tool", call: { id: "leaves", status: "running" } },
+      { type: "thinking", thinking: "Check the last bed." },
+      { type: "text", text: "The garden is ready.", timestamp: 300 },
+      { type: "tool", call: { id: "last", status: "running" } },
+    ],
+  });
+  const roomRounds = projectRunRounds(records);
+  expect(roomRounds).toHaveLength(3);
+  expect(roomRounds[0]).toMatchObject({ text: "I’ll check the garden.", toolCalls: [{ id: "garden", status: "done" }] });
+  expect(roomRounds[0]).not.toHaveProperty("parts");
 });

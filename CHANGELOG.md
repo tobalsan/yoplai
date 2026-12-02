@@ -161,6 +161,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Show Durable chat messages, tool activity, file cards, and memory refresh dividers in turn order, with a timestamp for each message (ALG-896).
 - Route asynchronous web interview submissions into their original Durable Main or private thread, with retry deduplication (ALG-895).
 - Center the macOS window buttons vertically in the desktop toolbar at any zoom level.
 - Show a muted, timestamped line for a deliberate silent reply in the Durable feed (ALG-887).

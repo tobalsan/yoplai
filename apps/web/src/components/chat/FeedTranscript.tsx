@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { isNoReply } from "@yoplai/shared/no-reply";
-import type { FeedDetail, FeedItem, FeedLive, FeedToolCall, TurnPlan } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall, TurnPlan } from "@yoplai/shared/types";
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
@@ -104,6 +104,28 @@ type TranscriptProps = {
 type ToolRow = Extract<ActivityItem, { type: "tool" }> & { id: string };
 type TraceEntry = Extract<ActivityItem, { type: "thinking" }> | { type: "tool"; call: FeedToolCall };
 
+function feedToolRow(call: FeedToolCall, timestamp: number): ToolRow {
+  return {
+    type: "tool", id: call.id, name: call.name, arguments: call.arguments,
+    parentToolCallId: call.parentToolCallId, status: call.status,
+    result: toolResult(call, timestamp), at: timestamp,
+  };
+}
+
+function FeedAppRow(props: TranscriptProps & { row: ToolRow }) {
+  return <McpAppToolRow agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending}
+    sessionId={props.sessionId} appViews={props.appViews} onUserMessage={props.onUserMessage}
+    toolCallId={props.row.id} name={props.row.name} arguments={props.row.arguments} result={props.row.result} />;
+}
+
+function mergeToolCall(stored: FeedToolCall, live: FeedToolCall): FeedToolCall {
+  const state = live.status === "running" && stored.status !== "running" ? stored : live;
+  return {
+    ...stored, ...live, status: state.status, isError: state.isError,
+    result: live.result ?? stored.result, view: live.view ?? stored.view,
+  };
+}
+
 function WorkingIndicator() {
   return <div class="message assistant thinking no-anim" role="status" aria-label="Working">
     <div class="thinking-dots" aria-hidden="true"><span /><span /><span /></div>
@@ -147,11 +169,7 @@ function FeedActivity(props: TranscriptProps & {
           continue;
         }
         const existing = next[index] as Extract<TraceEntry, { type: "tool" }>;
-        const state = call.status === "running" && existing.call.status !== "running" ? existing.call : call;
-        next[index] = { type: "tool", call: {
-          ...existing.call, ...call, status: state.status, isError: state.isError,
-          result: call.result ?? existing.call.result, view: call.view ?? existing.call.view,
-        } };
+        next[index] = { type: "tool", call: mergeToolCall(existing.call, call) };
       }
     }
     return next;
@@ -164,12 +182,7 @@ function FeedActivity(props: TranscriptProps & {
         activity.push(entry);
         continue;
       }
-      const { call } = entry;
-      const row: ToolRow = {
-        type: "tool", id: call.id, name: call.name, arguments: call.arguments,
-        parentToolCallId: call.parentToolCallId, status: call.status,
-        result: toolResult(call, props.timestamp), at: props.timestamp,
-      };
+      const row = feedToolRow(entry.call, props.timestamp);
       if (row.result?.view) apps.push(row);
       else activity.push(row);
     }
@@ -180,11 +193,111 @@ function FeedActivity(props: TranscriptProps & {
     <Show when={rows().activity.length}>
       <ActivityGroup items={rows().activity} simple={props.mode === "simple"} streaming={running()} working={running()} />
     </Show>
-    <Index each={rows().apps}>
-      {(call) => <McpAppToolRow agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending} sessionId={props.sessionId} appViews={props.appViews}
-          onUserMessage={props.onUserMessage} toolCallId={call().id} name={call().name}
-          arguments={call().arguments} result={call().result} />}
-    </Index>
+    <Index each={rows().apps}>{(row) => <FeedAppRow {...props} row={row()} />}</Index>
+  </>;
+}
+
+type TextPart = { type: "text"; text: string; timestamp?: number };
+type AnswerPart = Exclude<FeedPart, { type: "text" }> | TextPart;
+type AnswerRow = TextPart | { type: "app"; row: ToolRow } | { type: "activity"; items: ActivityItem[] };
+
+function orderedAnswerParts(item: Assistant, detail: FeedDetail, live: FeedLive | undefined, previous?: AnswerPart[]): AnswerPart[] | undefined {
+  if (!detail.parts?.length) return;
+  const sameText = detail.text === item.text;
+  const fresh = sameText && detail.toolCalls.length === item.toolCallCount;
+  // The HTTP detail can read a later revision than the current live frame.
+  const ahead = sameText ? detail.toolCalls.length > item.toolCallCount
+    : detail.text.startsWith(item.text ? item.text + "\n" : "");
+  const currentLive = ahead ? undefined : live;
+  const liveCalls = new Map(currentLive?.toolCalls.map((call) => [call.id, call]));
+  const previousCalls = new Map(previous?.flatMap((part) => part.type === "tool" ? [[part.call.id, part.call] as const] : []));
+  const storedIds = new Set(detail.toolCalls.map(({ id }) => id));
+  const unmatched = fresh ? [...liveCalls.values()].filter(({ id }) => !storedIds.has(id)) : [];
+  const children = new Map<string, FeedToolCall[]>();
+  const topLevel: FeedToolCall[] = [];
+  for (const call of unmatched) {
+    const parent = call.parentToolCallId;
+    if (!parent) topLevel.push(call);
+    else {
+      const siblings = children.get(parent) ?? [];
+      siblings.push(call);
+      children.set(parent, siblings);
+    }
+  }
+  const parts: AnswerPart[] = [];
+  const appendCall = (call: FeedToolCall) => {
+    parts.push({ type: "tool", call });
+    children.get(call.id)?.forEach(appendCall);
+  };
+  for (const part of detail.parts) {
+    if (part.type !== "tool") parts.push(part);
+    else {
+      // The next generation can clear the live tool list before detail refreshes.
+      const earlier = previousCalls.get(part.call.id);
+      const stored = earlier ? mergeToolCall(earlier, part.call) : part.call;
+      const update = liveCalls.get(part.call.id);
+      appendCall(update ? mergeToolCall(stored, update) : stored);
+    }
+  }
+  topLevel.forEach(appendCall);
+  // The frame can contain more stored text while its detail is in flight.
+  const prefix = detail.text ? detail.text + "\n" : "";
+  if (!sameText && item.text.startsWith(prefix)) {
+    parts.push({ type: "text", text: item.text.slice(prefix.length) });
+  }
+  const lastText = parts.findLast((part) => part.type === "text")?.text;
+  for (const thinking of currentLive?.reasoning ?? []) parts.push({ type: "thinking", thinking });
+  if (currentLive?.text && currentLive.text !== lastText) parts.push({ type: "text", text: currentLive.text });
+  return parts;
+}
+
+function FeedAnswerParts(props: TranscriptProps & {
+  parts: AnswerPart[];
+  timestamp: number;
+  running: boolean;
+  renderText: (part: Accessor<TextPart>, last: Accessor<boolean>) => JSX.Element;
+  renderFooter: () => JSX.Element;
+}) {
+  const rows = createMemo(() => {
+    const rows: AnswerRow[] = [];
+    for (const part of props.parts) {
+      if (part.type === "text") {
+        if (part.text) rows.push(part);
+        continue;
+      }
+      const item = part.type === "thinking" ? { type: "thinking" as const, content: part.thinking }
+        : feedToolRow(part.call, props.timestamp);
+      if (item.type === "tool" && item.result?.view) {
+        rows.push({ type: "app", row: item });
+      } else {
+        const last = rows.at(-1);
+        if (last?.type === "activity") last.items.push(item);
+        else rows.push({ type: "activity", items: [item] });
+      }
+    }
+    return rows;
+  });
+  const lastText = createMemo(() => rows().findLastIndex((row) => row.type === "text"));
+  return <>
+    <Index each={rows()}>{(row, index) => {
+      const current = <T extends AnswerRow["type"],>(type: T) => {
+        const answerRow = row();
+        return answerRow.type === type ? answerRow as Extract<AnswerRow, { type: T }> : undefined;
+      };
+      const streaming = () => props.running && index === rows().length - 1;
+      return <>
+        <Show when={current("activity")}>
+          {(group) => <ActivityGroup items={group().items} simple={props.mode === "simple"} streaming={streaming()} working={streaming()} />}
+        </Show>
+        <Show when={current("app")}>
+          {(app) => <FeedAppRow {...props} row={app().row} />}
+        </Show>
+        <Show when={current("text")}>
+          {(part) => props.renderText(part, () => lastText() === index)}
+        </Show>
+      </>;
+    }}</Index>
+    <Show when={lastText() === -1}>{props.renderFooter()}</Show>
   </>;
 }
 
@@ -418,11 +531,12 @@ export function FeedTranscript(props: TranscriptProps & {
   const running = createMemo(() => !!live());
   const livePlan = createMemo(() => live()?.plan);
   const today = createToday();
-  type Turn = { key: string; plan?: TurnPlan };
+  type Turn = { key: string; plan?: TurnPlan; previousSegment?: string };
   type Transcript = { rows: Map<string, FeedItem | undefined>; days: Map<string, string>; active?: Turn; interrupted?: Turn };
   const transcript = createMemo((prior: Transcript | undefined): Transcript => {
     const rows = new Map<string, FeedItem | undefined>();
     let turn = "answer:";
+    let previousSegment: string | undefined;
     for (const item of props.feed.items()) {
       if (item.role === "assistant") {
         // Two stored answers in one turn keep their own rows.
@@ -431,11 +545,17 @@ export function FeedTranscript(props: TranscriptProps & {
         rows.set(turn, item);
       } else {
         rows.set(item.id, item);
-        // A report starts a new answer slot even if an earlier answer is still live.
-        if (item.role === "user" || item.role === "failure" || (item.role === "event" && item.kind === "subagent")) turn = "answer:" + item.id;
+        if (item.role === "seam") {
+          // Keep the earlier answer in place when the run continues below the divider.
+          if (rows.get(turn)?.role === "assistant") previousSegment = turn;
+          turn = "answer:" + item.id;
+        } else if (item.role === "user" || item.role === "failure" || (item.role === "event" && item.kind === "subagent")) {
+          previousSegment = undefined;
+          turn = "answer:" + item.id;
+        }
       }
     }
-    const active = running() ? { key: turn, plan: livePlan() } : undefined;
+    const active = running() ? { key: turn, plan: livePlan(), previousSegment } : undefined;
     // Only feed_end preserves the last live turn; normal settlement uses storage.
     const interrupted = props.feed.lost() ? prior?.interrupted ?? prior?.active : undefined;
     // Keep the same answer slot even if it has no stored message yet.
@@ -523,7 +643,11 @@ export function FeedTranscript(props: TranscriptProps & {
       };
       const interrupted = () => transcript().interrupted?.key === key ? transcript().interrupted : undefined;
       const settled = () => !isRunning() && !interrupted();
-      const plan = () => (isRunning() ? transcript().active?.plan : interrupted()?.plan) ?? assistant()?.plan;
+      const plan = () => {
+        const current = transcript().active ?? transcript().interrupted;
+        if (current?.plan && current.previousSegment === key) return undefined;
+        return (current?.key === key ? current.plan : undefined) ?? assistant()?.plan;
+      };
       const user = () => {
         const current = item();
         return current?.role === "user" ? current : undefined;
@@ -547,6 +671,51 @@ export function FeedTranscript(props: TranscriptProps & {
       };
       const silent = () => settled() && isNoReply(text() ?? "");
       const timestamp = Date.now();
+      const orderedAnswer = createMemo((previous: { id: string; parts: AnswerPart[] } | undefined) => {
+        const message = assistant();
+        const loaded = detail();
+        if (!message || !loaded) return;
+        const earlier = previous?.id === message.id && !settledDetail() ? previous.parts : undefined;
+        const parts = orderedAnswerParts(message, loaded, activity(), earlier);
+        return parts ? { id: message.id, parts } : undefined;
+      });
+      const flatLive = () => {
+        const current = activity();
+        const saved = assistant();
+        // The live frame cannot locate a stored round before its detail arrives.
+        return current && saved && !detail()
+          ? { ...current, toolCalls: [], reasoning: saved.toolCallCount && saved.text ? [] : current.reasoning }
+          : current;
+      };
+      const AnswerMessage = (bubble: { text?: string; timestamp?: number; footer: boolean; streaming?: boolean }) =>
+        <div class="message assistant no-anim" classList={{ "full-message": props.mode === "full", streaming: bubble.streaming }}>
+          <Show when={silent()} fallback={
+            <Show when={bubble.text}>{(content) =>
+              <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
+            }</Show>
+          }>
+            <div class="feed-silent-reply" title="The agent decided this message needed no answer.">
+              {assistantSender() || props.agentName || "The agent"} chose not to reply anything.
+              <Show when={!assistantSender() && bubble.timestamp !== undefined}>
+                {" "}<FeedTime timestamp={bubble.timestamp!} />
+              </Show>
+            </div>
+          </Show>
+          <Show when={bubble.footer && plan()}>{(current) => <TurnChecklist plan={current()} settled={settled()} />}</Show>
+          <Show when={(!silent() && bubble.timestamp !== undefined && !assistantSender())
+            || (bubble.footer && timedAssistant() && (!silent() || assistant()?.deliveries?.length))}>
+            <div class="message-time">
+              <Show when={!silent() && !assistantSender() && bubble.timestamp !== undefined}><FeedTime timestamp={bubble.timestamp!} /></Show>
+              <Show when={bubble.footer && timedAssistant()}>{(message) => <>
+                <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
+                <Show when={!silent() && message().text}>
+                  <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
+                  <StartThreadButton id={message().id} />
+                </Show>
+              </>}</Show>
+            </div>
+          </Show>
+        </div>;
       return <div ref={observe} class="feed-row" data-feed-message={item()?.id} classList={{ "feed-flash": !!item() && props.flashing === item()?.id }}>
         <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <Show when={user()}>
@@ -581,38 +750,18 @@ export function FeedTranscript(props: TranscriptProps & {
               <FeedTime timestamp={assistant()!.timestamp} />
             </div>
           }</Show>
-          <FeedActivity agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending} sessionId={props.sessionId} appViews={props.appViews}
-            onUserMessage={props.onUserMessage} mode={props.mode} live={activity()}
-            detail={detail()} settled={settledDetail()} timestamp={assistant()?.timestamp ?? timestamp}
-            waiting={!!activity() && !text() && !assistant()?.toolCallCount} />
-          <Show when={text() || assistant()?.deliveries?.length || plan()}>
-            <div class="message assistant no-anim" classList={{ "full-message": props.mode === "full", streaming: isRunning() }}>
-              <Show when={silent()} fallback={
-                <Show when={text()}>{(content) =>
-                  <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
-                }</Show>
-              }>
-                <div class="feed-silent-reply" title="The agent decided this message needed no answer.">
-                  {assistantSender() || props.agentName || "The agent"} chose not to reply anything.
-                  <Show when={!assistantSender() && timedAssistant()}>{(message) =>
-                    <>{" "}<FeedTime timestamp={message().timestamp} /></>
-                  }</Show>
-                </div>
-              </Show>
-              <Show when={plan()}>{(current) => <TurnChecklist plan={current()}
-                settled={settled()} />}</Show>
-              <Show when={(!silent() || Boolean(assistant()?.deliveries?.length)) && timedAssistant()}>
-                {(message) => <div class="message-time">
-                    <Show when={!silent() && !assistantSender()}><FeedTime timestamp={message().timestamp} /></Show>
-                    <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
-                    <Show when={!silent() && message().text}>
-                      <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
-                      <StartThreadButton id={message().id} />
-                    </Show>
-                </div>}
-              </Show>
-            </div>
-          </Show>
+          <Show when={orderedAnswer()?.parts} fallback={<>
+            <FeedActivity {...props} live={flatLive()} detail={detail()} settled={settledDetail()}
+              timestamp={assistant()?.timestamp ?? timestamp} waiting={!!activity() && !text() && !assistant()?.toolCallCount} />
+            <Show when={text() || assistant()?.deliveries?.length || plan()}>
+              <AnswerMessage text={text()} timestamp={timedAssistant()?.timestamp} footer streaming={isRunning()} />
+            </Show>
+          </>}>{(parts) =>
+            <FeedAnswerParts {...props} parts={parts()} timestamp={assistant()?.timestamp ?? timestamp} running={isRunning()}
+              renderText={(part, last) => <AnswerMessage text={part().text} timestamp={part().timestamp} footer={last()}
+                streaming={isRunning() && last() && part().text === activity()?.text && part().timestamp === undefined} />}
+              renderFooter={() => <Show when={assistant()?.deliveries?.length || plan()}><AnswerMessage footer /></Show>} />
+          }</Show>
         </Show>
         <Show when={seam()}>{(marker) => <MemoryRefreshed seam={marker()} />}</Show>
         <Show when={event()}>

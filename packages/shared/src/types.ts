@@ -2896,7 +2896,12 @@ export type FeedToolCall = {
   result?: { text: string; diff?: string; view?: McpAppViewReference };
 };
 
-export type FeedDetail = FeedMessage & { reasoning: string[]; toolCalls: FeedToolCall[] };
+export type FeedPart =
+  | { type: "thinking"; thinking: string }
+  | { type: "text"; text: string; timestamp: number }
+  | { type: "tool"; call: FeedToolCall };
+
+export type FeedDetail = FeedMessage & { reasoning: string[]; toolCalls: FeedToolCall[]; parts?: FeedPart[] };
 export type FeedHit = Pick<FeedMessage, "id" | "timestamp"> & { role: "user" | "assistant"; snippet: string };
 export type FeedLive = Pick<FeedDetail, "text" | "reasoning" | "toolCalls"> & { runId?: string; plan?: TurnPlan };
 

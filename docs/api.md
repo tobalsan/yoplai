@@ -517,6 +517,7 @@ Native Main compaction adds a `role: "seam"` item with its own stable `id`,
 `carried.firstKept` gives the first retained entry ID and `carried.indexed` is
 the number of older requests in the model's summary. All earlier feed items
 remain pageable. A mid-run seam appears immediately before the grouped
+assistant item for rounds after compaction. Earlier rounds keep their original
 assistant item. The summary stays in model context.
 
 | Request | Result |
@@ -526,7 +527,12 @@ assistant item. The summary stays in model context.
 | `GET /api/agents/:id/feed?after=<id>` | Items immediately after the anchor. |
 | `GET /api/agents/:id/feed?around=<id>` | Items around and including the anchor. |
 | `GET /api/agents/:id/feed/search?q=<text>&limit=20` | Case-insensitive matches in public user and assistant text, newest first. |
-| `GET /api/agents/:id/feed/messages/:messageId` | An assistant item's public reasoning, tool calls and results. |
+| `GET /api/agents/:id/feed/messages/:messageId` | An assistant item's ordered parts, public reasoning, tool calls and results. |
+
+Detail `parts` follow stored block order. Each part is a `thinking` block
+with `thinking` text, a `text` block with its own `timestamp`, or a `tool`
+block with a `call` including its status and result. The flat `reasoning`
+and `toolCalls` fields are still available.
 
 Windows accept limits from 1 through 200 and one selector. Search accepts limits
 from 1 through 50. Invalid limits or multiple selectors return 400. A missing or
@@ -545,8 +551,8 @@ items by ID and then discard all items before `dropBefore` when present.
 Both frames carry the latest `hasBefore` and `live` values and may include seams.
 A frame can include `revokedCloseKeys`, the close keys of deleted threads.
 Remove Reopen from matching cached rows without adding any rows to the tail.
-Reconnects, changes coalesced during a pending send, and reorderings such as
-inserting a seam ahead of a visible answer receive a fresh snapshot.
+Reconnects, changes coalesced during a pending send, and feed reorderings
+receive a fresh snapshot.
 While a run is live, `live.runId` and the compatibility `active_turn.runId`
 carry its opaque stop id when available. The id stays stable through steers,
 tool rounds, and after-run work. A kept-input run started by a stop receives

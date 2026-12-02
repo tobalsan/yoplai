@@ -1,0 +1,257 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { getByRole, getByText, queryAllByRole, queryByRole, queryByText, waitFor } from "@testing-library/dom";
+import { render } from "solid-js/web";
+import { MemoryRouter, Route } from "@solidjs/router";
+import { RunViewer } from "./RunViewer";
+import type { FeedDetail, FeedItem, FeedLive, FeedToolCall } from "@yoplai/shared/types";
+import type { HistoryViewMode } from "../../api/types";
+import { createFeedDetails, FeedTranscript, feedAppViewCalls } from "./FeedTranscript";
+import { createFeedWindow } from "./feed-window";
+import { createAppViews, viewKey } from "./appViews";
+
+const started = Date.UTC(2026, 9, 1, 10, 0);
+const later = Date.UTC(2026, 9, 1, 10, 3);
+const finished = Date.UTC(2026, 9, 1, 10, 5);
+const view = {
+  server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer", recordId: "orchard-file",
+  file: { fileId: "orchard-map", filename: "orchard.png", mimeType: "image/png", size: 125 },
+};
+const scan: FeedToolCall = { id: "scan", name: "scan_orchard", status: "done", isError: false };
+const file: FeedToolCall = { id: "map", name: "send_file", status: "done", isError: false, result: { text: "File sent", view } };
+let root: HTMLDivElement;
+let dispose: (() => void) | undefined;
+
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.append(root);
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      queueMicrotask(() => this.callback([{ target, isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
+afterEach(() => {
+  dispose?.();
+  root.remove();
+  vi.unstubAllGlobals();
+});
+
+function mount(load: (id: string, signal: AbortSignal) => Promise<FeedDetail>, mode: HistoryViewMode, room = false) {
+  let feed!: ReturnType<typeof createFeedWindow>;
+  let appViews!: ReturnType<typeof createAppViews>;
+  dispose = render(() => {
+    feed = createFeedWindow(async () => ({ items: [], hasBefore: false, hasAfter: false, live: null }));
+    const details = createFeedDetails(load, () => {});
+    appViews = createAppViews(() => "orchard", () => feedAppViewCalls(feed, details));
+    return <FeedTranscript feed={feed} details={details} agentId="orchard" mode={mode} appViews={appViews}
+      sessionId="orchard" sending={false} onUserMessage={async () => {}} showAssistantSender={room} />;
+  }, root);
+  let seq = 0;
+  return {
+    frame(items: FeedItem[], live: FeedLive | null = null) {
+      feed.onFrame({ type: "feed_snapshot", seq: ++seq, agentId: "orchard", hasBefore: false, items, live });
+    },
+    openMap: () => appViews.open(viewKey(view)),
+  };
+}
+
+function expectOrder(...elements: Element[]) {
+  for (let index = 1; index < elements.length; index++) {
+    expect(elements[index - 1].compareDocumentPosition(elements[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+}
+
+it.each(["simple", "full"] as const)("shows the stored trace, messages and file in order in %s view", async (mode) => {
+  const detail: FeedDetail = {
+    id: "m_2", timestamp: started, text: "I’ll look around.\nHere is the orchard map.\nThe orchard is ready.",
+    reasoning: ["Where to start?"], toolCalls: [scan, file], parts: [
+      { type: "thinking", thinking: "Where to start?" },
+      { type: "text", text: "I’ll look around.", timestamp: started },
+      { type: "tool", call: scan },
+      { type: "text", text: "Here is the orchard map.", timestamp: later },
+      { type: "tool", call: file },
+      { type: "text", text: "The orchard is ready.", timestamp: finished },
+    ],
+  };
+  const { frame, openMap } = mount(async () => detail, mode);
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: detail.text, toolCallCount: 2 }]);
+  await waitFor(() => getByRole(root, "button", { name: /tool call/ }));
+  openMap();
+  const first = getByText(root, "I’ll look around.");
+  const second = getByText(root, "Here is the orchard map.");
+  const last = getByText(root, "The orchard is ready.");
+  expectOrder(getByRole(root, "button", { name: "Worked" }), first,
+    getByRole(root, "button", { name: "Worked · 1 tool call" }), second,
+    getByRole(root, "button", { name: /orchard\.png/ }), last);
+  expect(queryByRole(root, "button", { name: "Thought" })).toBeNull();
+  expect(Array.from(root.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
+    "2026-10-01T10:00:00.000Z", "2026-10-01T10:03:00.000Z", "2026-10-01T10:05:00.000Z",
+  ]);
+  expectOrder(last, getByRole(root, "button", { name: "Copy reply" }));
+});
+
+it("holds unordered live calls while detail loads and reconciles each call in stored order", async () => {
+  const pending: ((detail: FeedDetail) => void)[] = [];
+  const { frame, openMap } = mount(() => new Promise<FeedDetail>((resolve) => pending.push(resolve)), "full");
+  const item = (text: string, toolCallCount: number): FeedItem => ({ id: "m_2", role: "assistant", timestamp: started, text, toolCallCount });
+  const live = (toolCalls: FeedToolCall[], text = "", reasoning: string[] = []): FeedLive => ({ runId: "orchard", toolCalls, text, reasoning });
+  const parent: FeedToolCall = { id: "parent", name: "plan_route", status: "running", isError: false };
+  const sibling: FeedToolCall = { id: "sibling", name: "check_weather", status: "running", isError: false };
+  const nested = { ...file, parentToolCallId: "parent" };
+  const firstText = { type: "text" as const, text: "I’ll look around.", timestamp: started };
+  const secondText = { type: "text" as const, text: "Here is the orchard map.", timestamp: later };
+  const runningScan = { ...scan, status: "running" as const };
+  const doneScan = { ...scan, result: { text: "The gate is clear." } };
+  const firstDetail: FeedDetail = {
+    id: "m_2", timestamp: started, text: firstText.text, reasoning: [], toolCalls: [runningScan],
+    parts: [firstText, { type: "tool", call: runningScan }],
+  };
+  frame([item(firstText.text, 1)], live([doneScan]));
+  await waitFor(() => expect(pending).toHaveLength(1));
+  expect(getByText(root, firstText.text)).toBeTruthy();
+  expect(queryByRole(root, "button", { name: /tool call/ })).toBeNull();
+  pending.shift()!(firstDetail);
+  const scanning = await waitFor(() => getByRole(root, "button", { name: "Working · 1 tool call" }));
+  expectOrder(getByText(root, firstText.text), scanning);
+  expect(queryAllByRole(root, "button", { name: /1 tool call/ })).toHaveLength(1);
+  getByRole(root, "button", { name: "Calling tools" }).click();
+  getByRole(root, "button", { name: /scan[ _]orchard/i }).click();
+  expect(getByText(root, "The gate is clear.")).toBeTruthy();
+
+  const text = "I’ll look around.\nHere is the orchard map.";
+  frame([item(text, 4)], live([parent, sibling, nested], secondText.text));
+  await waitFor(() => expect(pending).toHaveLength(1));
+  const second = getByText(root, secondText.text);
+  expectOrder(getByText(root, firstText.text), scanning, second);
+  expect(queryByRole(root, "button", { name: /orchard\.png/ })).toBeNull();
+  expect(queryAllByRole(root, "button", { name: /tool call/ })).toEqual([scanning]);
+
+  const saved = [doneScan, parent, nested, sibling];
+  pending.shift()!({ ...firstDetail, text, toolCalls: saved, parts: [
+    firstText, { type: "tool", call: doneScan }, secondText,
+    { type: "tool", call: parent }, { type: "tool", call: nested }, { type: "tool", call: sibling },
+  ] });
+  await waitFor(() => expect(queryAllByRole(root, "button", { name: /tool call/ })).toHaveLength(3));
+  openMap();
+  const groups = queryAllByRole(root, "button", { name: /tool call/ });
+  const card = getByRole(root, "button", { name: /orchard\.png/ });
+  expectOrder(getByText(root, firstText.text), groups[0], getByText(root, secondText.text), groups[1], card, groups[2]);
+  expect(queryByText(root, "I’ll look around. Here is the orchard map.")).toBeNull();
+
+  frame([item(text, 4)], live([], "Ready to hand this over.", ["Review the map."]));
+  groups[2].click();
+  expectOrder(card, getByRole(root, "button", { name: "Thought" }), getByText(root, "Ready to hand this over."));
+});
+
+it("places a live-only nested file after its stored parent and before the next top-level call", async () => {
+  const parent: FeedToolCall = { id: "parent", name: "plan_route", status: "running", isError: false };
+  const sibling: FeedToolCall = { id: "sibling", name: "check_weather", status: "running", isError: false };
+  const detail: FeedDetail = {
+    id: "m_2", timestamp: started, text: "Here is the orchard map.", reasoning: [], toolCalls: [parent, sibling],
+    parts: [{ type: "text", text: "Here is the orchard map.", timestamp: started }, { type: "tool", call: parent }, { type: "tool", call: sibling }],
+  };
+  const { frame, openMap } = mount(async () => detail, "full");
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: detail.text, toolCallCount: 2 }], {
+    text: "", reasoning: [], toolCalls: [parent, sibling, { ...file, parentToolCallId: parent.id }],
+  });
+  await waitFor(() => getByRole(root, "button", { name: /Working.*tool call/ }));
+  openMap();
+  const card = getByRole(root, "button", { name: /orchard\.png/ });
+  getByRole(root, "button", { name: "Worked · 1 tool call" }).click();
+  getByRole(root, "button", { name: "Called tools" }).click();
+  getByRole(root, "button", { name: "Calling tools" }).click();
+  expectOrder(getByText(root, "Here is the orchard map."), getByRole(root, "button", { name: /plan[ _]route/i }),
+    card, getByRole(root, "button", { name: /check[ _]weather/i }));
+});
+
+it("uses the existing flat display for a Room answer with an empty parts list", async () => {
+  const detail: FeedDetail = {
+    id: "m_2", text: "The orchard is ready.", timestamp: started, reasoning: [], toolCalls: [scan], parts: [],
+  };
+  const { frame } = mount(async () => detail, "simple", true);
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: detail.text, sender: "Surveyor", toolCallCount: 1 }]);
+  const trace = await waitFor(() => getByRole(root, "button", { name: "Worked · 1 tool call" }));
+  expectOrder(getByText(root, "Surveyor"), trace, getByText(root, "The orchard is ready."));
+  expect(root.querySelector("time")?.dateTime).toBe("2026-10-01T10:00:00.000Z");
+});
+
+it("shows a file-bearing call as an ordinary tool in a read-only run bookmark", async () => {
+  const detail: FeedDetail = {
+    id: "m_2", timestamp: started, text: "Here is the orchard map.", reasoning: [], toolCalls: [file],
+    parts: [{ type: "text", text: "Here is the orchard map.", timestamp: started }, { type: "tool", call: file }],
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(String(url).includes("/messages/") ? detail : {
+    run: { name: "Orchard handoff", surface: "job", startedAt: started }, live: null, hasBefore: false, hasAfter: false,
+    items: [{ id: "m_2", role: "assistant", timestamp: started, text: detail.text, toolCallCount: 1 }],
+  })));
+  dispose = render(() => <MemoryRouter>
+    <Route path="/" component={() => <RunViewer agentId="orchard" run="job:orchard:1" />} />
+  </MemoryRouter>, root);
+  await waitFor(() => getByRole(root, "heading", { name: "Orchard handoff" }));
+  const group = await waitFor(() => getByRole(root, "button", { name: "Worked · 1 tool call" }));
+  group.click();
+  getByRole(root, "button", { name: "Called tools" }).click();
+  expectOrder(getByText(root, "Here is the orchard map."), getByText(root, "Called tool: Send file"));
+  expect(queryByText(root, "Loading view…")).toBeNull();
+});
+
+it("continues a live answer and its checklist below a memory refresh", async () => {
+  const plan: FeedLive["plan"] = { steps: [{ id: "finish", text: "Finish the orchard survey", status: "in_progress" }] };
+  const previous: FeedItem = { id: "m_2", role: "assistant", timestamp: started, text: "The first row is clear.", toolCallCount: 0, plan };
+  const seam: FeedItem = {
+    id: "m_3", role: "seam", timestamp: later, text: "Context compacted", reason: "threshold", carried: { firstKept: "m_2", indexed: 0 },
+  };
+  const { frame } = mount(async () => { throw new Error("This answer has no visible tools"); }, "simple");
+  frame([previous, seam], { text: "I’ll check the second row.", reasoning: [], toolCalls: [], plan });
+  const divider = getByRole(root, "button", { name: /Memory refreshed/ });
+  const next = getByText(root, "I’ll check the second row.");
+  expectOrder(getByText(root, "The first row is clear."), divider, next, getByText(root, "Finish the orchard survey"));
+
+  frame([{ ...previous, plan: undefined }, seam, {
+    id: "m_4", role: "assistant", timestamp: finished, text: "The second row is clear.", toolCallCount: 0, plan,
+  }]);
+  expectOrder(getByText(root, "The first row is clear."), divider, getByText(root, "The second row is clear."), getByText(root, "Finish the orchard survey"));
+});
+
+it("keeps a visible live result while the next detail request is pending", async () => {
+  const call = { ...scan, status: "running" as const };
+  const detail: FeedDetail = {
+    id: "m_2", timestamp: started, text: "I’ll look around.", reasoning: [], toolCalls: [call],
+    parts: [{ type: "text", text: "I’ll look around.", timestamp: started }, { type: "tool", call }],
+  };
+  const pending: ((detail: FeedDetail) => void)[] = [];
+  const { frame } = mount(() => new Promise<FeedDetail>((resolve) => pending.push(resolve)), "full");
+  const saved: FeedItem = { id: "m_2", role: "assistant", timestamp: started, text: detail.text, toolCallCount: 1 };
+  frame([saved], { text: "", reasoning: [], toolCalls: [{ ...scan, result: { text: "The gate is clear." } }] });
+  await waitFor(() => expect(pending).toHaveLength(1));
+  pending.shift()!(detail);
+  await waitFor(() => getByRole(root, "button", { name: "Working · 1 tool call" }));
+  getByRole(root, "button", { name: "Calling tools" }).click();
+  getByRole(root, "button", { name: /scan[ _]orchard/i }).click();
+  expect(getByText(root, "The gate is clear.")).toBeTruthy();
+
+  frame([saved], { text: "", reasoning: [], toolCalls: [] });
+  await waitFor(() => expect(pending).toHaveLength(1));
+  expect(getByText(root, "The gate is clear.")).toBeTruthy();
+  expect(queryAllByRole(root, "button", { name: /scan[ _]orchard/i })).toHaveLength(1);
+});
+
+it("does not append an older live partial after detail already contains newer messages", async () => {
+  const detail: FeedDetail = {
+    id: "m_2", timestamp: started, text: "I’ll look around.\nThe gate is clear.\nThe orchard is ready.",
+    reasoning: [], toolCalls: [scan], parts: [
+      { type: "text", text: "I’ll look around.", timestamp: started }, { type: "tool", call: scan },
+      { type: "text", text: "The gate is clear.", timestamp: later },
+      { type: "text", text: "The orchard is ready.", timestamp: finished },
+    ],
+  };
+  const { frame } = mount(async () => detail, "simple");
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "I’ll look around.", toolCallCount: 1 }],
+    { text: "The gate is clear.", reasoning: [], toolCalls: [] });
+  const last = await waitFor(() => getByText(root, "The orchard is ready."));
+  expectOrder(getByText(root, "I’ll look around."), getByText(root, "The gate is clear."), last);
+});
