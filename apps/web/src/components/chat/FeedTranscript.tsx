@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
+import { isNoReply } from "@yoplai/shared/no-reply";
 import type { FeedDetail, FeedItem, FeedLive, FeedToolCall, TurnPlan } from "@yoplai/shared/types";
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { writeReplyClipboard } from "../../lib/clipboard";
@@ -350,6 +351,7 @@ function TurnChecklist(props: { plan: TurnPlan; settled: boolean }) {
 }
 
 export function FeedTranscript(props: TranscriptProps & {
+  agentName?: string;
   feed: ReturnType<typeof createFeedWindow>;
   details: ReturnType<typeof createFeedDetails>;
   sending: boolean;
@@ -457,6 +459,7 @@ export function FeedTranscript(props: TranscriptProps & {
         const current = item();
         return current?.role === "assistant" ? current : undefined;
       };
+      const assistantSender = () => props.showAssistantSender ? assistant()?.sender : undefined;
       const detail = createMemo(() => {
         const message = assistant();
         return message && props.details.get(message);
@@ -470,6 +473,7 @@ export function FeedTranscript(props: TranscriptProps & {
         return message && (!isRunning() || message.text || message.deliveries?.length) ? message : undefined;
       };
       const interrupted = () => transcript().interrupted?.key === key ? transcript().interrupted : undefined;
+      const settled = () => !isRunning() && !interrupted();
       const plan = () => (isRunning() ? transcript().active?.plan : interrupted()?.plan) ?? assistant()?.plan;
       const user = () => {
         const current = item();
@@ -492,6 +496,7 @@ export function FeedTranscript(props: TranscriptProps & {
         const partial = activity()?.text;
         return stored && partial && stored !== partial ? stored + "\n" + partial : partial || stored;
       };
+      const silent = () => settled() && isNoReply(text() ?? "");
       const timestamp = Date.now();
       return <div ref={observe} class="feed-row" data-feed-message={item()?.id} classList={{ "feed-flash": !!item() && props.flashing === item()?.id }}>
         <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
@@ -513,7 +518,7 @@ export function FeedTranscript(props: TranscriptProps & {
           </>}
         </Show>
         <Show when={key.startsWith("answer:")}>
-          <Show when={props.showAssistantSender && assistant()?.sender}>{(name) =>
+          <Show when={assistantSender()}>{(name) =>
             <div class="room-assistant-attribution"><strong>{name()}</strong> <FeedTime timestamp={assistant()!.timestamp} /></div>
           }</Show>
           <FeedActivity agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending} sessionId={props.sessionId} appViews={props.appViews}
@@ -522,16 +527,25 @@ export function FeedTranscript(props: TranscriptProps & {
             waiting={!!activity() && !text() && !assistant()?.toolCallCount} />
           <Show when={text() || assistant()?.deliveries?.length || plan()}>
             <div class="message assistant no-anim" classList={{ "full-message": props.mode === "full", streaming: isRunning() }}>
-              <Show when={text()}>{(content) =>
-                <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
-              }</Show>
+              <Show when={silent()} fallback={
+                <Show when={text()}>{(content) =>
+                  <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
+                }</Show>
+              }>
+                <div class="feed-silent-reply" title="The agent decided this message needed no answer.">
+                  {assistantSender() || props.agentName || "The agent"} chose not to reply anything.
+                  <Show when={!assistantSender() && timedAssistant()}>{(message) =>
+                    <>{" "}<FeedTime timestamp={message().timestamp} /></>
+                  }</Show>
+                </div>
+              </Show>
               <Show when={plan()}>{(current) => <TurnChecklist plan={current()}
-                settled={!isRunning() && !interrupted()} />}</Show>
-              <Show when={timedAssistant()}>
+                settled={settled()} />}</Show>
+              <Show when={(!silent() || Boolean(assistant()?.deliveries?.length)) && timedAssistant()}>
                 {(message) => <div class="message-time">
-                    <Show when={!props.showAssistantSender || !message().sender}><FeedTime timestamp={message().timestamp} /></Show>
+                    <Show when={!silent() && !assistantSender()}><FeedTime timestamp={message().timestamp} /></Show>
                     <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
-                    <Show when={message().text}>
+                    <Show when={!silent() && message().text}>
                       <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
                       <StartThreadButton id={message().id} />
                     </Show>

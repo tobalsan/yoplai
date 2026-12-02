@@ -153,6 +153,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Show a muted, timestamped line for a deliberate silent reply in the Durable feed (ALG-887).
 - Durable Main keeps the current checklist through context compaction and reminds the agent to update it during long turns (ALG-879).
 - Closing an unused Durable thread, including a fork, removes it from the thread list (ALG-867).
 - A Durable reply is marked read only after it appears in its own Main or thread conversation.

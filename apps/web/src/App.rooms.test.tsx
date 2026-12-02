@@ -99,6 +99,22 @@ it("opens the empty Durable room and starts a mention from its agent chip", asyn
   await waitFor(() => expect(page.getByRole("button", { name: "Pilot" })).toBeTruthy());
 });
 
+it("names the sender of a silent room reply and shows its time once", async () => {
+  const timestamp = Date.parse("2026-09-10T12:34:00Z");
+  routes((url) => {
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [
+      { id: "r_8", role: "assistant", sender: "Pilot", timestamp, text: "NO_REPLY", toolCallCount: 0 },
+    ] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  const line = await page.findByText("Pilot chose not to reply anything.");
+  const times = root.querySelectorAll('time[datetime="2026-09-10T12:34:00.000Z"]');
+  expect(times).toHaveLength(1);
+  expect(times[0]!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(page.queryByRole("button", { name: "Copy reply" })).toBeNull();
+});
+
 it("tracks a mention through receipt, work, and reply and reads message sequence numbers", async () => {
   const request = { id: "r_7", role: "user", sender: "Morgan", senderId: "local", timestamp: Date.now(), text: "@pilot check this, @pilot" };
   const writes: unknown[] = [];
