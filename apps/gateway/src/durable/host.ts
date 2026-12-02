@@ -36,7 +36,7 @@ import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSe
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
-import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage } from "./feed-projection.js";
+import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, subagentReportAsUser } from "./feed-projection.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
@@ -49,7 +49,7 @@ import { createMemoryTools } from "./memory-tools.js";
 import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
-import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData, type StoredSubagentReport } from "./state.js";
 import { describeThread, firstLine, threadMessages, threadOrder, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
@@ -127,6 +127,7 @@ export type DurableHostOptions = {
   keeper?: KeeperOptions;
 };
 
+type WebSubmission = DurableWebInput & { threadId?: string; subagent?: StoredSubagentReport };
 type Admission = {
   surface: "web";
   sender: WebSender;
@@ -134,6 +135,7 @@ type Admission = {
   requestId: string;
   attachments?: FileAttachment[];
   deviceTurnToken?: string;
+  subagent?: StoredSubagentReport;
 } | DmChannelInput | RoomThreadAdmission | SharedChannelAdmission;
 type ReadSharedHistory = (notBefore: number, after?: ChannelMessage) => Promise<ChannelHistoryResult | undefined>;
 type SharedChannelAdmission = ChannelMessageInput & {
@@ -476,14 +478,15 @@ export class DurableHost {
     return { status: "accepted" as const, submissionId: submission.id };
   }
 
-  async submitSubagentReport({ owner, label, target, text, requestId }: SubagentReportInput): Promise<SubagentReportResult> {
+  async submitSubagentReport({ owner, label, target, text, requestId, runId, status, error, instruction, output }: SubagentReportInput): Promise<SubagentReportResult> {
     const sender = { id: owner, name: "Subagent " + label };
+    const subagent = { label, runId, status, error, instruction, output };
     let message = text;
     let clientSendId = requestId;
     if (target !== "main") {
       const { threadId } = target;
       try {
-        const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, threadId });
+        const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, threadId, subagent });
         return { status: "admitted", duplicate };
       } catch (error) {
         if (!(error instanceof ThreadError) || (error.status !== 404 && error.status !== 409)) throw error;
@@ -491,11 +494,11 @@ export class DurableHost {
       message = `Thread ${threadId}:\n${text}`;
       clientSendId += ":main";
     }
-    const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId });
+    const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, subagent });
     return { status: "admitted", duplicate };
   }
 
-  private async acceptWebInput(sender: WebSender, input: DurableWebInput & { threadId?: string }, deviceTurnToken?: string) {
+  private async acceptWebInput(sender: WebSender, input: WebSubmission, deviceTurnToken?: string) {
     const { conversation, submission, duplicate } = await this.admitWebInput(sender, input, deviceTurnToken);
     void this.attachSubmission(conversation, submission, sender.id, !duplicate)
       .then((wait) => wait())
@@ -512,7 +515,7 @@ export class DurableHost {
 
   private async admitWebInput(
     sender: WebSender,
-    { message, clientSendId, attachments, threadId }: DurableWebInput & { threadId?: string },
+    { message, clientSendId, attachments, threadId, subagent }: WebSubmission,
     deviceTurnToken?: string,
   ) {
     const thread = threadId === undefined ? undefined : await this.requireThread(sender.id, threadId);
@@ -524,7 +527,7 @@ export class DurableHost {
       return true;
     };
     const admitted = await this.admit(conversation, {
-      surface: "web", sender, text: message, requestId: "web:" + clientSendId, attachments, deviceTurnToken,
+      surface: "web", sender, text: message, requestId: "web:" + clientSendId, attachments, deviceTurnToken, subagent,
     }, checkThread).catch((error: unknown) => {
       // Thread deletion can also revoke access while idle model configuration is in flight.
       checkThread?.();
@@ -1177,10 +1180,11 @@ export class DurableHost {
   }
 
   private async finishThreadClose(id: string, thread: ThreadRecord, conversation: Conversation, deleteIfUnused = false) {
-    const items = feedItems((await this.feed.read(conversation)).records);
-    const description = describeThread(id, thread, items);
+    const { records } = await this.feed.read(conversation);
+    const description = describeThread(id, thread, feedItems(records));
+    const ownMessages = threadMessages(thread, feedItems(records.map(subagentReportAsUser)));
     // A thread closed before its first user turn leaves nothing behind: no close note, no Memory digest.
-    if (!threadMessages(thread, items).some(({ role }) => role === "user")) {
+    if (!ownMessages.some(({ role }) => role === "user")) {
       if (deleteIfUnused) {
         await this.deleteClosedThread(thread.owner, id, conversation);
         return description;
@@ -1191,7 +1195,7 @@ export class DurableHost {
       }, context);
       return description;
     }
-    const answer = threadMessages(thread, items).filter(({ role }) => role === "assistant").at(-1);
+    const answer = ownMessages.filter(({ role }) => role === "assistant").at(-1);
     const digest = threadDigest(id, description.title, firstLine(answer?.text ?? "") || "no conclusion");
     const key = thread.parent ? sharedMemoryKey(thread.parent.id) : thread.roomId ? "room:" + thread.roomId : "user:" + thread.owner;
     const commitDigest = async () => {
@@ -1404,7 +1408,8 @@ export class DurableHost {
             entry: {
               kind: InputEntry.kind,
               data: source.surface === "web"
-                ? { timestamp, text, surface, sender: source.sender, route: { surface: "web", user: source.sender.id }, ...(files?.length && { attachments: files }) }
+                ? { timestamp, text, surface, sender: source.sender, route: { surface: "web", user: source.sender.id },
+                  ...(files?.length && { attachments: files }), ...(source.subagent && { subagent: source.subagent }) }
                 : { timestamp, text, surface, ...(source.owner !== undefined && { owner: source.owner }), actor: source.actor, route: source.route, ...(files?.length && { attachments: files }) },
             },
           });
@@ -2078,7 +2083,7 @@ export class DurableHost {
       this.threadsFor(owner),
     ]);
     const projection = main && await this.feed.read(main);
-    const messages = new Map(feedItems(projection?.records ?? []).filter(isFeedMessage).map((row) => [row.id, row]));
+    const messages = new Map(feedItems(projection?.records.map(subagentReportAsUser) ?? []).filter(isFeedMessage).map((row) => [row.id, row]));
     const { topics, plan } = stored ?? emptyMemory();
     const agent = getAgent(this.agent.id);
     const model = agent?.model.provider && this.models.getModel(agent.model.provider, agent.model.model);
@@ -2384,7 +2389,7 @@ export class DurableHost {
   private async historyFeed(conversation: Conversation | undefined, digests = false) {
     if (!conversation) return { items: [] };
     const { records } = await this.feed.read(conversation);
-    return { items: feedItems(records, undefined, digests), detail: (id: string) => feedDetail(records, id) };
+    return { items: feedItems(records.map(subagentReportAsUser), undefined, digests), detail: (id: string) => feedDetail(records, id) };
   }
 
   private async sessionHistory(caller: ConversationId, args: unknown) {

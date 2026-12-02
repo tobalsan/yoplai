@@ -1,6 +1,8 @@
 import { defineDoc, defineEntry, type ConversationId, type EntryId, type SubmissionId } from "@earendil-works/pi-durable";
-import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, RunFailureKind } from "@yoplai/shared";
+import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, RunFailureKind, SubagentReportInput } from "@yoplai/shared";
 import type { WebSender } from "./contract.js";
+
+export type StoredSubagentReport = Pick<SubagentReportInput, "label" | "runId" | "status" | "error" | "instruction" | "output">;
 
 type WebInput = {
   timestamp: number;
@@ -9,6 +11,7 @@ type WebInput = {
   route: { surface: "web"; user: string };
   text: string;
   attachments?: { filename: string; mimeType: FileAttachment["mimeType"] }[];
+  subagent?: StoredSubagentReport;
 };
 type ChannelEntry = Pick<WebInput, "timestamp" | "text" | "attachments"> & {
   surface: ChannelActor["surface"];

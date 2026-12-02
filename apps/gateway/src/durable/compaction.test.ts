@@ -92,6 +92,29 @@ it("builds the running turn from before the active slice using only public input
   expect(summary).not.toMatch(/internal_probe|hidden args|withheld draft|private output body/);
 });
 
+it("keeps subagent reports as both running inputs and indexed requests", async () => {
+  const report = entry(23, InputEntry.kind, { data: {
+    timestamp: date, surface: "web", sender: { id: "local", name: "Subagent Survey" },
+    text: "Subagent Survey (sar_pear) finished with status done.\n\nThree pears.\nDONE\n\nSee yoplai subagents status sar_pear or yoplai subagents logs sar_pear.",
+    subagent: { label: "Survey", runId: "sar_pear", status: "done", output: "Three pears.\nDONE" },
+  } });
+  const background = entry(24, ChildDigestEntry.kind, { data: {
+    timestamp: date, name: "Seed Count", surface: "job", status: "done", key: "job:seed:1", text: "Seed Count completed: Ten seeds.",
+  } });
+  const entries = [input(20, "Check the orchard."), report, background];
+  const { summary } = await summarizeCompaction({ entries, firstKept: 25 as EntryId },
+    history(entries, 20), BACKGROUND_CONTEXT, async () => new Set());
+  const [running, index] = summary.split("\n\nOlder requests\n");
+  const reportText = "Subagent Survey (sar_pear) finished with status done. Three pears. DONE See yoplai subagents status sar_pear or yoplai subagents logs sar_pear.";
+  expect(running).toContain("\n- " + reportText);
+  expect(running).not.toContain("Ten seeds.");
+  expect(index?.split("\n")).toEqual([
+    "(context) 2026-08-12 · Seed Count · job · Seed Count completed: Ten seeds.",
+    "[m_23] 2026-08-12 · Subagent Survey · web · " + reportText,
+    "[m_20] 2026-08-12 · Casey · web · Check the orchard.",
+  ]);
+});
+
 it("preserves the latest running plan from before the cut and drops it when the run finishes", async () => {
   const opening = input(20, "Sort the seed shipment.");
   const earlier = toolRound(21, "turn_plan", {}, false, {

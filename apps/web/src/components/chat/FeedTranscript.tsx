@@ -5,10 +5,11 @@ import type { FeedDetail, FeedItem, FeedLive, FeedToolCall, TurnPlan } from "@yo
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
-import { CopyButton } from "../CopyButton";
+import { CopyButton, createCopyFeedback } from "../CopyButton";
 import { ActivityGroup, AssistantText, McpAppToolRow, type ActivityItem } from "./ChatBlocks";
 import type { AppViewCall, AppViews } from "./appViews";
 import type { createFeedWindow } from "./feed-window";
+import { subagentGist } from "./subagent-gist";
 
 type Assistant = Extract<FeedItem, { role: "assistant" }>;
 
@@ -285,9 +286,54 @@ function threadIcon(item: Extract<FeedEvent, { kind: "thread-closed" }>) {
   return item.surface === "slack" ? "fa-brands fa-slack" : item.surface === "discord" ? "fa-brands fa-discord" : "fa-regular fa-comments";
 }
 
+const subagentStatuses = {
+  done: { icon: "fa-circle-check", label: "Done", verb: "finished" },
+  error: { icon: "fa-circle-xmark", label: "Failed", verb: "failed" },
+  interrupted: { icon: "fa-circle-stop", label: "Stopped", verb: "stopped" },
+};
+
+function SubagentReportRow(props: { item: Extract<FeedEvent, { kind: "subagent" }> }) {
+  const [expanded, setExpanded] = createSignal(false);
+  const status = () => subagentStatuses[props.item.status];
+  const gist = createMemo(() => subagentGist(props.item));
+  const { feedback, copy } = createCopyFeedback(async () => {
+    await navigator.clipboard.writeText(props.item.run);
+    return true;
+  });
+  return <div class="feed-subagent" data-status={props.item.status}>
+    <button class="feed-subagent-toggle" type="button" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
+      <i class="feed-subagent-chevron fa-solid fa-chevron-right" aria-hidden="true" />
+      <i class={`feed-subagent-status fa-solid ${status().icon}`} role="img" aria-label={status().label} />
+      <span class="feed-subagent-summary">
+        Subagent <b>{props.item.label}</b> {status().verb}
+        <Show when={!expanded() && gist()}><span class="feed-subagent-gist"> · {gist()}</span></Show>
+      </span>
+      <FeedTime timestamp={props.item.timestamp} />
+    </button>
+    <Show when={expanded()}>
+      <div class="feed-subagent-details">
+        <div class="feed-subagent-body">
+          <Show when={props.item.error}><p class="feed-subagent-error">{props.item.error}</p></Show>
+          <Show when={props.item.text}>
+            <AssistantText class="feed-subagent-markdown markdown-content" text={props.item.text} />
+          </Show>
+          <Show when={props.item.instruction}><p class="feed-subagent-instruction">{props.item.instruction}</p></Show>
+        </div>
+        <div class="feed-subagent-footer">
+          <button type="button" class="feed-event-link" aria-label="Copy run ID" title={props.item.run}
+            data-feedback={feedback() || undefined} onClick={copy}>
+            <span role="status">{feedback() || "Copy run ID"}</span>
+          </button>
+        </div>
+      </div>
+    </Show>
+  </div>;
+}
+
 function FeedEventRow(props: {
   agentId: string; item: FeedEvent; onReopenThread?: (id: string) => void; reopenable?: (id: string) => boolean; busy?: boolean;
 }) {
+  if (props.item.kind === "subagent") return <SubagentReportRow item={props.item} />;
   const thread = () => props.item.kind === "thread-closed" ? props.item : undefined;
   const run = () => props.item.kind === "background" ? props.item : undefined;
   const outcome = () => props.item.text.trim();
@@ -385,8 +431,8 @@ export function FeedTranscript(props: TranscriptProps & {
         rows.set(turn, item);
       } else {
         rows.set(item.id, item);
-        // Seams and event rows can land mid-turn; they must not split the running answer.
-        if (item.role === "user" || item.role === "failure") turn = "answer:" + item.id;
+        // A report starts a new answer slot even if an earlier answer is still live.
+        if (item.role === "user" || item.role === "failure" || (item.role === "event" && item.kind === "subagent")) turn = "answer:" + item.id;
       }
     }
     const active = running() ? { key: turn, plan: livePlan() } : undefined;

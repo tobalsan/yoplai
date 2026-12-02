@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { AgentMemory, FeedWindow } from "@yoplai/shared";
+import type { AgentMemory, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
@@ -952,6 +952,39 @@ it("skips a user message followed by private rounds, then catches it on an idle 
       toolResults: [],
     });
     expect(prompt).not.toMatch(/private_probe|Private tool output|Private tool draft|Private unapproved draft/);
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
+it("keeps subagent reports readable in the keeper transcript and memory refs", async () => {
+  let channels!: ExtensionContext;
+  const gateway = await startDurableTestGateway({ keeper: { turns: 1 }, startChannels: (ctx) => { channels = ctx; } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const text = "Subagent Survey (sar_cedar) finished with status done.\n\nCedar rack is ready.\nDONE\n\nSee yoplai subagents status sar_cedar or yoplai subagents logs sar_cedar.";
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockImplementation(async ({ prompt }) => {
+    const { messages } = JSON.parse(prompt) as { messages: { id: string; role: string; text: string }[] };
+    const report = messages.find((message) => message.role === "user" && message.text === text);
+    return JSON.stringify({ topics: report ? [{ kind: "open", title: "Cedar rack", note: "Check the delivery.", refs: [report.id] }] : [] });
+  });
+  try {
+    gateway.script("I'll check the delivery.");
+    expect(await channels.submitSubagentReport!({
+      agentId: "pilot", owner: "local", target: "main", label: "Survey", runId: "sar_cedar", status: "done",
+      requestId: "subagent:cedar:1", output: "Cedar rack is ready.\nDONE", text,
+    })).toEqual({ status: "admitted", duplicate: false });
+    const { items: [report] } = await gateway.waitForIdle("local");
+    expect(report).toMatchObject({ role: "event", kind: "subagent", text: "Cedar rack is ready." });
+    await vi.waitFor(() => expect(complete).toHaveBeenCalled());
+    expect(JSON.parse(complete.mock.calls[0]![0].prompt).messages).toContainEqual({ id: report!.id, role: "user", text });
+    await vi.waitFor(async () => {
+      const response = await gateway.request("local", memoryRoute);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ topics: [{
+        title: "Cedar rack", refs: [{ id: report!.id, role: "user", sender: "Subagent Survey", text }],
+      }] });
+    });
   } finally {
     await gateway.close();
     complete.mockRestore();

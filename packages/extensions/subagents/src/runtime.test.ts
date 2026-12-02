@@ -113,6 +113,10 @@ describe("subagent runtime logs", () => {
         target: { threadId: "draft" },
         label: "Survey",
         requestId: `subagent:${run.id}:${run.startedAt}`,
+        runId: run.id,
+        status: "done",
+        instruction: "Summarize the findings.",
+        output: `${"z".repeat(1996)} END`,
         text: `Subagent Survey (${run.id}) finished with status done.\nInstruction: Summarize the findings.\n\n${"z".repeat(1996)} END\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
       });
     } finally {
@@ -148,7 +152,8 @@ describe("subagent runtime logs", () => {
       expect(report).toHaveBeenCalledWith(expect.objectContaining({
         target: "main",
         label: "Survey",
-        text: expect.stringContaining("finished with status interrupted.\nInstruction: Review the partial survey.\n\nPartial survey."),
+        runId: run.id, status: "interrupted", instruction: "Review the partial survey.", output: "Partial survey.",
+        text: `Subagent Survey (${run.id}) finished with status interrupted.\nInstruction: Review the partial survey.\n\nPartial survey.\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
       }));
       await vi.waitFor(() => expect(() => process.kill(run.pid!, 0)).toThrow());
       await interruptSubagentRun(options, run.id);
@@ -185,6 +190,7 @@ describe("subagent runtime logs", () => {
       expect(resumed.startedAt).not.toBe(run.startedAt);
       expect(report).toHaveBeenNthCalledWith(2, expect.objectContaining({
         requestId: `subagent:${run.id}:${resumed.startedAt}`,
+        runId: run.id, status: "error", error: "process exited (code 17)", output: "(no output)",
         text: `Subagent Index (${run.id}) finished with status error.\nError: process exited (code 17)\n\n(no output)\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
       }));
     } finally {

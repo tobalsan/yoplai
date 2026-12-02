@@ -458,14 +458,17 @@ IDs take the form `m_<entry id>` and remain stable across gateway restarts and
 context resets. An assistant item groups consecutive answer and tool rounds.
 
 User items carry a `sender` and a `surface` of `web`, `slack`, `mattermost`,
-`webhook`, or `job`. Main stores closed-thread notes and background results as
-`role: "event"` items. Their `text` contains only the outcome. Search, session
-history, memory references, and sidebar activity ignore events.
+`webhook`, or `job`. Main shows closed-thread notes, background results, and
+subagent reports as `role: "event"` items. Private threads also show subagent
+reports. The event's `text` contains only the outcome. Web feed search and
+thread previews ignore subagent events. Agent session history, memory, and
+compaction retain the original subagent report as a user message.
 
 | Event kind | Fields in addition to `id`, `role`, `timestamp`, and `text` |
 | --- | --- |
 | `thread-closed` | `title`, optional `closeKey`, optional `surface` (`web`, `slack`, `mattermost`, or `discord`), optional `group`, optional `threadId` |
 | `background` | `name`, `surface` (`job` or `webhook`), `status` (`done`, `unanswered`, or `aborted`), `run` |
+| `subagent` | `label`, `run`, `status` (`done`, `error`, or `interrupted`), optional `error`, optional `instruction` |
 
 A closed-thread event does not split an answer. The feed shows only the latest
 close per `closeKey`. This key stays the same when the thread closes again,
@@ -483,6 +486,10 @@ agent that owns the run. A missing or foreign key returns 404. Do not combine
 `run` key (see Team runs). Run windows also return
 `run: { name, surface, startedAt, status? }`. The status is absent until the
 run settles.
+
+A subagent event starts a new answer group. Its `text` contains the report
+output with a trailing standalone `DONE` line removed. Its `run` is the
+subagent run ID used by `yoplai subagents status` and `yoplai subagents logs`.
 
 Assistant items with channel delivery include `deliveries`, an array of
 `{ surface, state }` entries. A delivery is `pending` while queued or sending,

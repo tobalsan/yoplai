@@ -1611,6 +1611,8 @@ export type WebhookInput = BackgroundInputScope & {
   text: string;
 };
 
+export type SubagentReportStatus = Extract<SubagentRunStatus, "done" | "error" | "interrupted">;
+
 export type SubagentReportInput = {
   agentId: string;
   owner: string;
@@ -1618,6 +1620,11 @@ export type SubagentReportInput = {
   target: "main" | { threadId: string };
   requestId: string;
   text: string;
+  runId: string;
+  status: SubagentReportStatus;
+  error?: string;
+  instruction?: string;
+  output: string;
 };
 
 export type SubagentReportResult =
@@ -2854,6 +2861,7 @@ export type FeedItem = FeedMessage & (
   // Use `closeKey` to match repeated closes. Older gateways can omit it.
   | { role: "event"; kind: "thread-closed"; title: string; closeKey?: string; threadId?: string; surface?: "web" | ChannelSurface; group?: boolean }
   | { role: "event"; kind: "background"; name: string; surface: "job" | "webhook"; status: "done" | "unanswered" | "aborted"; run: string }
+  | { role: "event"; kind: "subagent"; label: string; run: string; status: SubagentReportStatus; error?: string; instruction?: string }
 );
 
 export type AgentMemory = {
