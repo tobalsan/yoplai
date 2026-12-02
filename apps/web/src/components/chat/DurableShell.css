@@ -89,6 +89,20 @@
 .durable-thread-tab:has(.durable-thread-label) {
   padding-right: 2px;
 }
+.durable-thread-rename {
+  align-self: center;
+  width: 150px;
+  margin: 0 2px 0 6px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-base);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+}
 
 .durable-thread-end {
   position: relative;

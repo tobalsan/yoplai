@@ -127,6 +127,7 @@ function mount(items: DurableThread[] = [first, second]) {
     busy: () => false, error: () => "",
     open: vi.fn(async (_id: string) => undefined), close: vi.fn(async (_thread: DurableThread) => undefined),
     remove: vi.fn(async (_thread: DurableThread) => true),
+    rename: vi.fn(async (_thread: DurableThread, _title: string) => undefined),
   };
   dispose = render(() => <DurableThreadTabs agentId="studio" threads={threads} />, document.body);
   const trigger = getByRole(document.body, "button", { name: /^Threads/ });
@@ -488,4 +489,103 @@ it("returns keyboard focus to Main when closing the selected thread", async () =
   await vi.waitFor(() => {
     expect(document.activeElement).toBe(getByRole(document.body, "tab", { name: "Main", selected: true }));
   });
+});
+
+const openKiln = { ...second, closed: false };
+
+function editor() {
+  return queryByRole(document.body, "textbox", { name: "Rename thread" }) as HTMLInputElement | null;
+}
+
+it("renames an open tab inline: double-click or F2 opens, Enter saves the trimmed title", async () => {
+  const { threads } = mount([first, openKiln]);
+  expect(editor()).toBeNull();
+  fireEvent.dblClick(getByRole(document.body, "tab", { name: "Kiln schedule" }));
+  expect(editor()?.value).toBe("Kiln schedule");
+  fireEvent.input(editor()!, { target: { value: "  Kiln plan  " } });
+  fireEvent.keyDown(editor()!, { key: "Enter" });
+  expect(threads.rename.mock.calls).toEqual([[openKiln, "Kiln plan"]]);
+  await vi.waitFor(() => expect(editor()).toBeNull());
+  expect(getByRole(document.body, "tab", { name: "Kiln schedule" }).title).toBe("Kiln schedule\nDouble-click to rename");
+
+  fireEvent.keyDown(getByRole(document.body, "tab", { name: "Kiln schedule" }), { key: "F2" });
+  expect(editor()?.value).toBe("Kiln schedule");
+});
+
+it("cancels a rename on Escape, an empty or unchanged title, or blur without a change", () => {
+  const { threads } = mount([first, openKiln]);
+  const tab = () => getByRole(document.body, "tab", { name: "Kiln schedule" });
+  fireEvent.dblClick(tab());
+  fireEvent.input(editor()!, { target: { value: "Something else" } });
+  fireEvent.keyDown(editor()!, { key: "Escape" });
+  expect(editor()).toBeNull();
+
+  fireEvent.dblClick(tab());
+  fireEvent.input(editor()!, { target: { value: "   " } });
+  fireEvent.keyDown(editor()!, { key: "Enter" });
+  expect(editor()).toBeNull();
+
+  fireEvent.dblClick(tab());
+  fireEvent.keyDown(editor()!, { key: "Enter" });
+  expect(editor()).toBeNull();
+
+  fireEvent.dblClick(tab());
+  fireEvent.blur(editor()!);
+  expect(editor()).toBeNull();
+  expect(threads.rename).not.toHaveBeenCalled();
+});
+
+it("saves a changed title when the input loses focus", () => {
+  const { threads } = mount([first, openKiln]);
+  fireEvent.dblClick(getByRole(document.body, "tab", { name: "Kiln schedule" }));
+  fireEvent.input(editor()!, { target: { value: "Firing log" } });
+  fireEvent.blur(editor()!);
+  expect(threads.rename.mock.calls).toEqual([[openKiln, "Firing log"]]);
+});
+
+it("offers no rename on Main", () => {
+  const { threads } = mount([first, openKiln]);
+  const main = getByRole(document.body, "tab", { name: "Main" });
+  fireEvent.dblClick(main);
+  fireEvent.keyDown(main, { key: "F2" });
+  expect(editor()).toBeNull();
+  expect(main.title).toBe("");
+  expect(threads.rename).not.toHaveBeenCalled();
+});
+
+it("shows a renamed title in the tab and in the closed-thread search", async () => {
+  let saved = [{ ...openKiln, order: 1 }];
+  const posts: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/agents/studio/threads" && !init?.method) return Response.json(saved);
+    if (path === "/api/agents/studio/threads/kiln/rename" && init?.method === "POST") {
+      posts.push(JSON.parse(String(init.body)));
+      saved = [{ ...saved[0]!, title: "Firing log" }];
+      return Response.json(saved[0]);
+    }
+    if (path === "/api/agents/studio/threads/kiln/close" && init?.method === "POST") {
+      saved = [{ ...saved[0]!, closed: true }];
+      return Response.json(saved[0]);
+    }
+    return new Response(null, { status: 404 });
+  }));
+  dispose = render(() => {
+    const [active, select] = createSignal<string>();
+    return <DurableThreadTabs agentId="studio" threads={createDurableThreads(() => "studio", active, select)} />;
+  }, document.body);
+  fireEvent.dblClick(await vi.waitFor(() => getByRole(document.body, "tab", { name: "Kiln schedule" })));
+  fireEvent.input(editor()!, { target: { value: "Firing log" } });
+  fireEvent.keyDown(editor()!, { key: "Enter" });
+  await vi.waitFor(() => expect(getByRole(document.body, "tab", { name: "Firing log" })).toBeTruthy());
+  expect(posts).toEqual([{ title: "Firing log" }]);
+  getByRole(document.body, "button", { name: "Close Firing log" }).click();
+  await vi.waitFor(() => expect(queryByRole(document.body, "tab", { name: "Firing log" })).toBeNull());
+  getByRole(document.body, "button", { name: /^Threads/ }).click();
+  const search = getByRole(document.body, "button", { name: "Search closed threads" });
+  search.click();
+  fireEvent.input(getByRole(document.body, "searchbox", { name: "Search closed threads" }), { target: { value: "firing" } });
+  const menu = getByRole(document.body, "menu", { name: "Closed threads" });
+  expect(getAllByRole(menu, "menuitem").map((item) => item.textContent)).toEqual([
+    expect.stringContaining("Firing log"), expect.stringContaining("New thread"),
+  ]);
 });
