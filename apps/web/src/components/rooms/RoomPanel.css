@@ -106,4 +106,8 @@
   :is(.room-panel-icon-btn, .room-panel-access, .room-panel-link, .room-panel-btn, .room-panel-more) { position: relative; }
   :is(.room-panel-icon-btn, .room-panel-access, .room-panel-link, .room-panel-btn, .room-panel-more)::after { position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); content: ""; }
   .room-panel-h { gap: 12px; padding-right: 12px; }
+  /* The file name link covers its 44px row; the delete button stays on top. */
+  .room-panel-file { position: relative; }
+  .room-panel-file .room-panel-nm::after { position: absolute; inset: 0; content: ""; }
+  .room-panel-file .room-panel-rm { z-index: 1; }
 }

@@ -185,6 +185,11 @@ export function Modal(props: ModalProps) {
           cursor: pointer;
         }
 
+        @media (max-width: 720px) {
+          .ui-modal__close { position: relative; }
+          .ui-modal__close::after { position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); content: ""; }
+        }
+
         .ui-modal__close:hover:not(:disabled) {
           background: var(--bg-raised);
           color: var(--text-primary);
