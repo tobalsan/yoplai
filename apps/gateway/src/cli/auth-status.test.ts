@@ -26,7 +26,9 @@ async function status() {
   const { stdout } = await exec(process.execPath, ["--conditions=development", "--import", "tsx", "apps/gateway/src/cli/index.ts", "auth", "status"], {
     cwd: repo,
     env: { PATH: process.env.PATH, HOME: root, YOPLAI_HOME: home, PI_OFFLINE: "1" },
-    timeout: 8000,
+    // tsx compiles the whole CLI from source on each spawn: seconds on a laptop,
+    // but past 8 s on a loaded 2-vCPU CI runner (seen on main and PR #417).
+    timeout: 30_000,
   });
   return stdout;
 }
@@ -51,7 +53,7 @@ it("shows the default source and the Pi entry type without exposing keys", async
   expect(output).toContain("openai (api_key) [usable] — default: Yoplai credential");
   expect(output).toContain("anthropic (api_key) [usable] — default: Pi CLI login");
   expect(output).not.toContain("fake-");
-}, 10000); // Allow the CLI subprocess's 8-second timeout to fire first.
+}, 40_000); // Allow the CLI subprocess's 30-second timeout to fire first.
 
 it("calculates expiry using only entries the runtime can use for their provider", async () => {
   await configure({ externalLogins: ["pi"] });
@@ -74,7 +76,7 @@ it("calculates expiry using only entries the runtime can use for their provider"
   expect(mixed).toContain("openai-codex (oauth) [unavailable] — default: neither");
   expect(mixed).toContain("openai (api_key) [usable] — default: Pi CLI login");
   expect(mixed).not.toContain(piExpired);
-}, 16000);
+}, 70_000);
 
 it("does not report Pi Codex OAuth as usable when the configured catalog points elsewhere", async () => {
   await configure({ externalLogins: ["pi"] });
@@ -87,7 +89,7 @@ it("does not report Pi Codex OAuth as usable when the configured catalog points 
 
   await fs.writeFile(path.join(home, "models.json"), JSON.stringify({ providers: { "openai-codex": { baseUrl: "https://model.fixture.test" } } }));
   expect(await status()).not.toContain("openai-codex (oauth) [usable]");
-}, 16000);
+}, 70_000);
 
 it("reports a missing Pi file after opt-in and ignores Pi in multi-user mode", async () => {
   await configure({ externalLogins: ["pi"] });
@@ -101,7 +103,7 @@ it("reports a missing Pi file after opt-in and ignores Pi in multi-user mode", a
   const ignored = await status();
   expect(ignored).toContain("externalLogins is ignored in multi-user mode.");
   expect(ignored).not.toContain("Pi CLI login");
-}, 16000);
+}, 70_000);
 
 it("keeps owned-only output without a gateway config or with the opt-in unset", async () => {
   await piCredentials({ openai: { type: "api_key", key: "fake-openai" } });
@@ -110,4 +112,4 @@ it("keeps owned-only output without a gateway config or with the opt-in unset", 
   expect(await status()).toBe(expected);
   await configure();
   expect(await status()).toBe(expected);
-}, 16000);
+}, 70_000);
