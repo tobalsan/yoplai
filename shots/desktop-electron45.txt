@@ -1,0 +1,4 @@
+"dialogs after Esc: 0"
+1
+shot /Users/agents/orchestration/worker/workspaces/ALG-903/validation/desktop-electron45-md-light.png
+"md dialogs after Esc: 0"

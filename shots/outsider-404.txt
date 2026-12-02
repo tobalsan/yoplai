@@ -1,0 +1,8 @@
+# Restricted-room file access, live gateway (pnpm dev, isolated YOPLAI_HOME), GET /api/rooms/:id/files/:fileId
+owner alice, eligible signed-in outsider bob (approved, not a member), anonymous (no cookie)
+alice: HTTP/1.1 200 OK
+content-disposition: attachment; filename="note.txt"
+x-content-type-options: nosniff
+bob: HTTP/1.1 404 Not Found
+anonymous: 401
+alice body: hello

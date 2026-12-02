@@ -1,0 +1,2 @@
+Chrome via buu (md frame, real click at 700,600): active after click = BUTTON Close; title unchanged (no script ran); Esc closed dialog = true
+Electron 45 via CDP (PDF viewer, real click at 700,500): dialog open after click = true, focus = BUTTON:Close, Esc closed = true (see esc-after-frame-click-electron45.txt)

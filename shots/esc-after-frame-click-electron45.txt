@@ -1,0 +1,5 @@
+1
+1
+1
+"PDF: dialog open after click into viewer=true focus=BUTTON:Close"
+"PDF: closed by Esc after click into viewer=true"
