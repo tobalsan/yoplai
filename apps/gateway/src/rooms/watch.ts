@@ -2,7 +2,7 @@ import type { FeedWindow } from "@yoplai/shared";
 import type { RoomStore } from "./store.js";
 
 export function watchRoomFeed(
-  rooms: RoomStore, roomId: string, userId: string, limit: number, signal: AbortSignal,
+  rooms: RoomStore, roomId: string, threadId: string | undefined, userId: string, limit: number, signal: AbortSignal,
   publish: (window: FeedWindow, snapshot: boolean) => void, forbid: () => void,
 ): Promise<"forbidden" | "unavailable"> {
   if (rooms.room(roomId)?.hostPeer || !rooms.mayAccess(roomId, userId)) return Promise.resolve("forbidden");
@@ -18,7 +18,7 @@ export function watchRoomFeed(
     };
     const publishWindow = (snapshot: boolean) => {
       try {
-        publish(rooms.window(roomId, limit), snapshot);
+        publish(rooms.window(roomId, limit, undefined, threadId)!, snapshot);
       } catch (error) {
         cleanup();
         reject(error);
@@ -29,7 +29,10 @@ export function watchRoomFeed(
       if (event.type === "roomDeleted" || (event.type === "accessChanged" &&
           (event.userId === undefined || event.userId === userId) && !rooms.mayAccess(roomId, userId))) {
         forbid();
-      } else if (event.type === "appended" || event.type === "agentStatus") {
+      } else if (threadId === undefined
+        ? event.type === "appended" || (event.type === "agentStatus" && event.threadId === undefined)
+        : (event.type === "threadAppended" && event.threadId === threadId) ||
+          (event.type === "agentStatus" && (event.threadId === undefined || event.threadId === threadId))) {
         publishWindow(false);
       }
     });

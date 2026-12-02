@@ -90,13 +90,18 @@ const rules: Rule[] = [
   { methods: ["POST"], path: /^\/api\/rooms$/, json: true },
   { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/(?:instructions|notes|channels|files|feed)$/ },
   { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/(?:files\/[^/]+|feed\/messages\/[^/]+|agents\/[^/]+\/run)$/ },
+  { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/threads(?:\/[^/]+\/(?:feed|agents\/[^/]+\/run)|\/[^/]+\/feed\/messages\/[^/]+)?$/ },
   { methods: ["PUT"], path: /^\/api\/rooms\/[^/]+\/(?:instructions|notes|channels|read)$/, json: true },
   { methods: ["PATCH"], path: /^\/api\/rooms\/[^/]+\/sharing$/, json: true },
   { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/(?:members|agents|messages)$/, json: true },
   { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/files$/, multipart: MAX_UPLOAD_SIZE_BYTES + 64 * 1024 },
   { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/agents\/[^/]+\/stop$/, json: "optional" },
+  { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/threads$/, json: "optional" },
+  { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/threads\/[^/]+\/(?:messages|close)$/, json: true },
+  { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/threads\/[^/]+\/agents\/[^/]+\/stop$/, json: "optional" },
+  { methods: ["POST"], path: /^\/api\/rooms\/[^/]+\/threads\/[^/]+\/reopen$/, bodyless: true },
   { methods: ["PUT", "DELETE"], path: /^\/api\/rooms\/[^/]+\/pin$/, bodyless: true },
-  { methods: ["DELETE"], path: /^\/api\/rooms\/[^/]+(?:\/(?:channels|members|agents|files)\/[^/]+|\/messages\/[^/]+\/mentions\/[^/]+)?$/, bodyless: true },
+  { methods: ["DELETE"], path: /^\/api\/rooms\/[^/]+(?:\/(?:channels|members|agents|files)\/[^/]+|\/messages\/[^/]+\/mentions\/[^/]+|\/threads\/[^/]+\/messages\/[^/]+\/mentions\/[^/]+)?$/, bodyless: true },
   { methods: ["PUT"], path: /^\/api\/admin\/forks\/[^/]+\/teams$/ },
   { methods: ["PATCH"], path: /^\/api\/admin\/forks\/[^/]+\/visibility$/ },
   { methods: ["DELETE"], path: /^\/api\/admin\/teams\/[^/]+\/agents\/[^/]+$/ },
@@ -457,7 +462,9 @@ export async function relayConfiguration(request: Request, gateways: RemoteGatew
       }
       segments[3] = target.agentId;
     }
-    const agentIndex = segments[4] === "agents" ? 5 : segments[6] === "mentions" ? 7 : undefined;
+    // Thread paths carry the thread ID before the same agent segments. Thread and message IDs are opaque.
+    const agentIndex = segments[4] === "agents" ? 5 : segments[6] === "mentions" ? 7
+      : segments[4] === "threads" ? (segments[6] === "agents" ? 7 : segments[8] === "mentions" ? 9 : undefined) : undefined;
     if (agentIndex !== undefined && segments[agentIndex]) {
       const id = roomAgent(decodeURIComponent(segments[agentIndex]));
       if (!id) return fail("invalid_remote_agent");

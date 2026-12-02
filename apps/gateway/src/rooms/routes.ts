@@ -286,7 +286,7 @@ export function createRoomRoutes(deps: {
   routes.delete("/rooms/:roomId/agents/:agentId", roomRoute((c, rooms, room) =>
     changeAgent(c, rooms, room, c.req.param("agentId"), false), "owner"));
 
-  routes.post("/rooms/:roomId/agents/:agentId/stop", roomRoute(async (c, rooms, room, userId) => {
+  async function stopAgent(c: Context, rooms: RoomStore, room: RoomSummary, userId: string, threadId?: string) {
     const agentId = c.req.param("agentId") ?? "";
     if (!rooms.membership(room.id, agentId)) return notFound(c);
     const text = await c.req.text();
@@ -300,17 +300,31 @@ export function createRoomRoutes(deps: {
         (body.runId !== undefined && (typeof body.runId !== "string" || !body.runId))) {
       return c.json({ error: "Supply a valid runId or omit it" }, 400);
     }
-    const result = await deps.getDurableWeb(c).stopRoom(room.id, agentId, userId, body.runId);
+    const result = await deps.getDurableWeb(c).stopRoom(room.id, agentId, userId, body.runId, threadId);
     if (result && "forbidden" in result) return c.json({ error: "Only the run starter or room owner can stop this run" }, 403);
     return result ? c.json(result) : notFound(c);
-  }));
+  }
 
-  routes.get("/rooms/:roomId/agents/:agentId/run", roomRoute(async (c, rooms, room, userId) => {
-    const run = await deps.getDurableWeb(c).roomRun(room.id, c.req.param("agentId") ?? "");
+  async function runOf(c: Context, rooms: RoomStore, room: RoomSummary, userId: string, threadId?: string) {
+    const run = await deps.getDurableWeb(c).roomRun(room.id, c.req.param("agentId") ?? "", threadId);
     return run && rooms.mayAccess(room.id, userId) ? c.json(run) : notFound(c);
-  }));
+  }
 
-  routes.post("/rooms/:roomId/messages", roomRoute(async (c, rooms, room, userId) => {
+  async function cancelMention(c: Context, room: RoomSummary, userId: string, threadId?: string) {
+    const result = await deps.getDurableWeb(c).cancelRoomMention(
+      room.id, c.req.param("agentId") ?? "", c.req.param("messageId") ?? "", userId, threadId,
+    );
+    if (result === "cancelled") return c.json({ ok: true });
+    if (result === "forbidden") return c.json({ error: "Only the message author or room owner can cancel this request" }, 403);
+    if (result === "conflict") return c.json({ error: "Mention is no longer queued" }, 409);
+    return notFound(c);
+  }
+
+  routes.post("/rooms/:roomId/agents/:agentId/stop", roomRoute((c, rooms, room, userId) => stopAgent(c, rooms, room, userId)));
+
+  routes.get("/rooms/:roomId/agents/:agentId/run", roomRoute((c, rooms, room, userId) => runOf(c, rooms, room, userId)));
+
+  async function memberMessage(c: Context, rooms: RoomStore, room: RoomSummary, userId: string) {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "Invalid room message" }, 400);
     const parsed = parseDurableWebSend(body, { allowAttachments: false });
@@ -318,20 +332,18 @@ export function createRoomRoutes(deps: {
     if ("stop" in parsed) return c.json({ error: "Rooms do not support stop commands" }, 400);
     const author = await deps.getSender(c);
     if (!rooms.mayAccess(room.id, userId)) return notFound(c);
-    const { clientSendId, message } = parsed.input;
-    const { row, duplicate } = rooms.append(room.id, "web:" + author.id + ":" + clientSendId, author, message);
+    return { author, producerId: "web:" + author.id + ":" + parsed.input.clientSendId, message: parsed.input.message };
+  }
+
+  routes.post("/rooms/:roomId/messages", roomRoute(async (c, rooms, room, userId) => {
+    const input = await memberMessage(c, rooms, room, userId);
+    if (input instanceof Response) return input;
+    const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message);
     return c.json({ id: row.id, seq: row.seq, duplicate });
   }));
 
-  routes.delete("/rooms/:roomId/messages/:messageId/mentions/:agentId", roomRoute(async (c, _rooms, room, userId) => {
-    const result = await deps.getDurableWeb(c).cancelRoomMention(
-      room.id, c.req.param("agentId") ?? "", c.req.param("messageId") ?? "", userId,
-    );
-    if (result === "cancelled") return c.json({ ok: true });
-    if (result === "forbidden") return c.json({ error: "Only the message author or room owner can cancel this request" }, 403);
-    if (result === "conflict") return c.json({ error: "Mention is no longer queued" }, 409);
-    return notFound(c);
-  }));
+  routes.delete("/rooms/:roomId/messages/:messageId/mentions/:agentId", roomRoute((c, _rooms, room, userId) =>
+    cancelMention(c, room, userId)));
 
   routes.get("/rooms/:roomId/feed", roomRoute((c, rooms, room) => {
     const query = feedWindowQuery(c.req);
@@ -354,6 +366,84 @@ export function createRoomRoutes(deps: {
     }
     return c.json(detail);
   }));
+
+  function threadRoute(action: (c: Context, rooms: RoomStore, room: RoomSummary, userId: string, threadId: string) => Response | Promise<Response>) {
+    return roomRoute((c, rooms, room, userId) => {
+      const threadId = c.req.param("threadId") ?? "";
+      return rooms.thread(room.id, threadId) ? action(c, rooms, room, userId, threadId) : c.json({ error: "Thread not found" }, 404);
+    });
+  }
+
+  routes.post("/rooms/:roomId/threads", roomRoute(async (c, rooms, room, userId) => {
+    const text = await c.req.text();
+    let body: { messageId?: unknown };
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch {
+      return c.json({ error: "Invalid thread request" }, 400);
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        (body.messageId !== undefined && (typeof body.messageId !== "string" || !body.messageId))) {
+      return c.json({ error: "Supply a valid messageId or omit it" }, 400);
+    }
+    const starter = await deps.getSender(c);
+    if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+    const thread = rooms.createThread(room.id, starter, body.messageId);
+    return thread ? c.json(thread, 201) : c.json({ error: "Message not found" }, 404);
+  }));
+
+  routes.get("/rooms/:roomId/threads", roomRoute((c, rooms, room) => c.json({ items: rooms.threads(room.id) })));
+
+  routes.get("/rooms/:roomId/threads/:threadId/feed", threadRoute((c, rooms, room, _userId, threadId) => {
+    const query = feedWindowQuery(c.req);
+    if ("error" in query) return c.json(query, 400);
+    const window = rooms.window(room.id, query.limit, query.selector, threadId);
+    return window ? c.json(window) : c.json({ error: "Message not found" }, 404);
+  }));
+
+  routes.get("/rooms/:roomId/threads/:threadId/feed/messages/:messageId", threadRoute(async (c, rooms, room, userId, threadId) => {
+    const result = rooms.get(room.id, c.req.param("messageId") ?? "", threadId);
+    if (!result) return c.json({ error: "Message not found" }, 404);
+    const { detail, source } = result;
+    if (source) {
+      const trace = await deps.getDurableWeb(c).roomDetail(room.id, source.agentId, source.ref, threadId);
+      if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+      if (trace) {
+        detail.reasoning = trace.reasoning;
+        detail.toolCalls = trace.toolCalls;
+      }
+    }
+    return c.json(detail);
+  }));
+
+  routes.post("/rooms/:roomId/threads/:threadId/messages", threadRoute(async (c, rooms, room, userId, threadId) => {
+    const input = await memberMessage(c, rooms, room, userId);
+    if (input instanceof Response) return input;
+    const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message, { kind: "user" }, threadId);
+    return c.json({ id: row.id, seq: row.seq, duplicate });
+  }));
+
+  routes.post("/rooms/:roomId/threads/:threadId/close", threadRoute(async (c, rooms, room, userId, threadId) => {
+    const body = await c.req.json().catch(() => null);
+    if (!Number.isSafeInteger(body?.generation) || body.generation < 1) return c.json({ error: "Supply the thread generation" }, 400);
+    if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+    const result = rooms.closeThread(room.id, threadId, body.generation);
+    if (result.status === "busy") return c.json({ error: "Stop the thread's runs before closing it" }, 409);
+    if (result.status === "stale") return c.json({ error: "Thread generation has changed" }, 409);
+    return result.status === "closed" ? c.json(result.thread) : c.json({ error: "Thread not found" }, 404);
+  }));
+
+  routes.post("/rooms/:roomId/threads/:threadId/agents/:agentId/stop", threadRoute((c, rooms, room, userId, threadId) =>
+    stopAgent(c, rooms, room, userId, threadId)));
+
+  routes.get("/rooms/:roomId/threads/:threadId/agents/:agentId/run", threadRoute((c, rooms, room, userId, threadId) =>
+    runOf(c, rooms, room, userId, threadId)));
+
+  routes.delete("/rooms/:roomId/threads/:threadId/messages/:messageId/mentions/:agentId", threadRoute((c, _rooms, room, userId, threadId) =>
+    cancelMention(c, room, userId, threadId)));
+
+  routes.post("/rooms/:roomId/threads/:threadId/reopen", threadRoute((c, rooms, room, _userId, threadId) =>
+    c.json(rooms.reopenThread(room.id, threadId))));
 
   return routes;
 }

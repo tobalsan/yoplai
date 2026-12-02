@@ -52,7 +52,7 @@ import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource,
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
 import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData, type StoredSubagentReport } from "./state.js";
-import { describeThread, firstLine, threadMessages, threadOrder, threadRef } from "./threads.js";
+import { describeThread, firstLine, SURFACE_THREAD_IDLE_MS, threadMessages, threadOrder, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
 import { RoomConversations, type RoomDelivery } from "./rooms.js";
@@ -63,7 +63,6 @@ import type { RoomMembership, RoomStore } from "../rooms/store.js";
 import { handoffTranscript } from "./background.js";
 
 const CHILD_DIGEST_CHARS = 500;
-const SURFACE_THREAD_IDLE_MS = 24 * 60 * 60 * 1000;
 const context = BACKGROUND_CONTEXT;
 const toolSearch = createToolSearchExtension();
 const routingWarnings = new Set<string>();
@@ -418,7 +417,8 @@ export class DurableHost {
   }
 
   private noteTurn(id: ConversationId, last: EntryId) {
-    if (this.threadIds.has(id) || this.childKeys.has(id)) return;
+    // Web room threads do not feed the room's Memory.
+    if (this.threadIds.has(id) || this.childKeys.has(id) || this.rooms?.isThread(id)) return;
     const key = this.memoryKey(id);
     if (key !== undefined) this.keeper.noteTurn(key, id, last);
   }
@@ -438,23 +438,23 @@ export class DurableHost {
     if (scope) return !scope.parent.archived && sharedPlaceEligible(this.agent.id, scope.parent.kind, scope.parent.ingress, this.roomStore);
   }
 
-  async roomDetail(roomId: string, ref: { conversationId: number; answerId: number }) {
-    const conversation = await this.rooms?.conversationFor(roomId);
+  async roomDetail(roomId: string, ref: { conversationId: number; answerId: number }, threadId?: string) {
+    const conversation = await this.rooms?.conversationFor(roomId, threadId);
     if (!conversation || conversation.id !== ref.conversationId) return;
     const detail = await this.feed.answerDetail(conversation, ref.answerId as EntryId);
     // Removal or a config change can occur while the transcript is read.
     if (this.rooms?.mayRun(conversation.id)) return detail;
   }
 
-  async roomRun(roomId: string) {
-    const conversation = await this.rooms?.conversationFor(roomId);
+  async roomRun(roomId: string, threadId?: string) {
+    const conversation = await this.rooms?.conversationFor(roomId, threadId);
     if (!conversation) return;
     const run = await this.feed.roomRun(conversation);
     if (this.rooms?.mayRun(conversation.id)) return run;
   }
 
-  wakeRoom(roomId: string) {
-    this.rooms?.wake(roomId);
+  wakeRoom(roomId: string, threadId?: string) {
+    this.rooms?.wake(roomId, threadId);
   }
 
   private async mainId(user: string): Promise<ConversationId | undefined> {
@@ -2047,12 +2047,12 @@ export class DurableHost {
     return this.stopConversation(conversation, principal, () => this.mayReadFeed(principal, principal), runId);
   }
 
-  stopRoom(roomId: string, userId: string, eligible: () => boolean, runId?: string) {
-    return this.rooms?.stop(roomId, userId, eligible, runId);
+  stopRoom(roomId: string, userId: string, eligible: () => boolean, runId?: string, threadId?: string) {
+    return this.rooms?.stop(roomId, userId, eligible, runId, threadId);
   }
 
-  cancelRoomMention(roomId: string, agentId: string, messageId: string, userId: string) {
-    return this.rooms?.cancelMention(roomId, agentId, messageId, userId);
+  cancelRoomMention(roomId: string, agentId: string, messageId: string, userId: string, threadId?: string) {
+    return this.rooms?.cancelMention(roomId, agentId, messageId, userId, threadId);
   }
 
   async stopChannel({ owner, route: { ingress } }: Extract<ChannelCommand, { owner: string }>, eligible: () => Promise<boolean>): Promise<ChannelCommandResult> {

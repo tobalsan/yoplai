@@ -2113,4 +2113,134 @@ describe("desktop relay: chat relay", () => {
       if (remote.child.pid) process.kill(-remote.child.pid, "SIGTERM");
     }
   }, 30_000);
+
+  it("runs, queues, cancels and stops a linked room thread with qualified agent IDs", async () => {
+    const remote = await startRemoteGateway(path.join(tmpDir, "thread-rooms"), path.join(tmpDir, "thread-turn-gate"));
+    saveGateway({ name: "orchard", url: "http://127.0.0.1:" + remote.port });
+    const origin = "http://localhost:3000";
+    const relay = localBase + "/api/relay/gateways/orchard";
+    const json = (body: object, method = "POST") => ({
+      method, headers: { "content-type": "application/json", Origin: origin }, body: JSON.stringify(body),
+    });
+    let page: WebSocket | undefined;
+    try {
+      const { id } = await (await fetch(relay + "/api/rooms", json({ name: "Remote orchard", agentIds: ["pom@orchard"] }))).json() as { id: string };
+      const room = relay + "/api/rooms/" + encodeURIComponent(id);
+      const created = await fetch(room + "/threads", { method: "POST", headers: { Origin: origin } });
+      expect(created.status).toBe(201);
+      const thread = await created.json() as { id: string };
+      const threadPath = room + "/threads/" + thread.id;
+      expect((await (await fetch(room + "/threads")).json()).items).toMatchObject([{ id: thread.id, closed: false }]);
+
+      page = await openPage(localBase);
+      const frames: WsRoomFeedMessage[] = [];
+      page.on("message", (raw) => frames.push(JSON.parse(raw.toString()) as WsRoomFeedMessage));
+      page.send(JSON.stringify({ type: "subscribeRoomFeed", roomId: id, threadId: thread.id }));
+      await waitFor(() => frames.some((item) => item.type === "feed_snapshot" && item.roomId === id && item.threadId === thread.id));
+
+      const post = (clientSendId: string, message: string) => fetch(threadPath + "/messages", json({ clientSendId, message }));
+      expect((await post("first", "@pom Check the remote crates.")).status).toBe(200);
+      const working = await vi.waitFor(() => {
+        const candidate = frames.find((frame) => frame.type === "feed_delta" && frame.roomRuns?.length);
+        expect(candidate).toMatchObject({ roomId: id, threadId: thread.id, roomRuns: [{ agentId: "pom@orchard", messageId: "t_1" }] });
+        if (candidate?.type === "feed_delta") return candidate.roomRuns![0];
+        throw new Error("Missing working frame");
+      });
+      const agent = encodeURIComponent(working.agentId);
+      expect(await (await fetch(threadPath + "/agents/" + agent + "/run")).json()).toMatchObject({ runId: working.runId });
+
+      expect((await post("second", "@pom Count them twice.")).status).toBe(200);
+      await vi.waitFor(async () => expect((await (await fetch(threadPath + "/feed")).json()).roomQueued)
+        .toEqual([{ agentId: "pom@orchard", messageId: "t_2" }]));
+      expect((await fetch(threadPath + "/messages/t_2/mentions/" + agent, { method: "DELETE", headers: { Origin: origin } })).status).toBe(200);
+      expect((await (await fetch(threadPath + "/feed")).json()).roomQueued).toEqual([]);
+      expect(await (await fetch(threadPath + "/agents/" + agent + "/stop", json({ runId: working.runId }))).json()).toEqual({ status: "stopped" });
+      await vi.waitFor(async () => expect((await (await fetch(threadPath + "/feed")).json()).roomRuns).toEqual([]));
+      expect((await fetch(room + "/feed").then((response) => response.json())).items).toEqual([]);
+      expect(frames.every((item) => item.roomId === id && item.threadId === thread.id)).toBe(true);
+    } finally {
+      page?.close();
+      removeGateway("orchard");
+      if (remote.child.pid) process.kill(-remote.child.pid, "SIGTERM");
+    }
+  }, 30_000);
+
+  it("forwards each room thread route with the room and agent IDs unqualified", async () => {
+    await withFakeGateway("fake", undefined, async (fake) => {
+      const origin = "http://localhost:3000";
+      const relay = localBase + "/api/relay/gateways/fake/api/rooms/orchard%40fake";
+      const send = (method: string, path: string, body?: object) => fetch(relay + path, {
+        method, headers: { Origin: origin, ...(body && { "content-type": "application/json" }) }, ...(body && { body: JSON.stringify(body) }),
+      });
+      const thread = "/threads/th-1";
+      const calls: [string, string, object | undefined, string][] = [
+        ["POST", "/threads", {}, "/api/rooms/orchard/threads"],
+        ["POST", "/threads", { messageId: "r_1" }, "/api/rooms/orchard/threads"],
+        ["GET", "/threads", undefined, "/api/rooms/orchard/threads"],
+        ["GET", thread + "/feed?limit=20", undefined, "/api/rooms/orchard/threads/th-1/feed?limit=20"],
+        ["GET", thread + "/feed/messages/t_1", undefined, "/api/rooms/orchard/threads/th-1/feed/messages/t_1"],
+        ["POST", thread + "/messages", { clientSendId: "one", message: "@pom hi" }, "/api/rooms/orchard/threads/th-1/messages"],
+        ["POST", thread + "/close", { generation: 1 }, "/api/rooms/orchard/threads/th-1/close"],
+        ["POST", thread + "/reopen", undefined, "/api/rooms/orchard/threads/th-1/reopen"],
+        ["POST", thread + "/agents/pom%40fake/stop", { runId: "run-1" }, "/api/rooms/orchard/threads/th-1/agents/pom/stop"],
+        ["POST", thread + "/agents/pom%40fake/stop", undefined, "/api/rooms/orchard/threads/th-1/agents/pom/stop"],
+        ["GET", thread + "/agents/pom%40fake/run", undefined, "/api/rooms/orchard/threads/th-1/agents/pom/run"],
+        ["DELETE", thread + "/messages/t_2/mentions/pom%40fake", undefined, "/api/rooms/orchard/threads/th-1/messages/t_2/mentions/pom"],
+      ];
+      for (const [method, path, body, forwarded] of calls) {
+        const response = await send(method, path, body);
+        expect([method + " " + path, response.status]).toEqual([method + " " + path, 200]);
+        expect(fake.requests.at(-1)).toMatchObject({ method, url: forwarded });
+      }
+      const forwardedBodies = fake.requests.map(({ body }) => body);
+      expect(forwardedBodies.filter(Boolean).map((body) => JSON.parse(body))).toEqual(
+        calls.flatMap(([, , body]) => body ? [body] : []),
+      );
+    });
+  });
+
+  it("keeps a late frame of one linked room feed from updating or ending another", async () => {
+    await withFakeGateway("fake", undefined, async (fake) => {
+      const page = await openPage(localBase);
+      const frames: Array<Record<string, unknown>> = [];
+      page.on("message", (raw) => frames.push(JSON.parse(raw.toString()) as Record<string, unknown>));
+      try {
+        const subscribe = (threadId?: string) => page.send(JSON.stringify({ type: "subscribeRoomFeed", roomId: "orchard@fake", ...(threadId && { threadId }) }));
+        const frame = (type: string, text: string, threadId?: string) => fake.sockets[0]!.send(JSON.stringify({
+          type, roomId: "orchard", ...(threadId && { threadId }), seq: 1, hasBefore: false, live: null, items: [{ id: "x", role: "user", text }], upsert: [{ id: "x", role: "user", text }],
+          ...(type === "feed_end" && { reason: "forbidden" }),
+        }));
+        const texts = () => frames.flatMap((item) => (item.items ?? item.upsert ?? []) as { text: string }[]).map(({ text }) => text);
+
+        subscribe("th-a");
+        await waitFor(() => fake.socketMessages.length === 1);
+        expect(fake.socketMessages[0]).toEqual({ type: "subscribeRoomFeed", roomId: "orchard", threadId: "th-a" });
+        frame("feed_snapshot", "A first", "th-a");
+        await waitFor(() => texts().includes("A first"));
+        expect(frames[0]).toMatchObject({ roomId: "orchard@fake", threadId: "th-a" });
+
+        subscribe("th-b");
+        await waitFor(() => fake.socketMessages.length === 2);
+        frame("feed_delta", "A late", "th-a");
+        frame("feed_end", "A ended", "th-a");
+        frame("feed_delta", "Room late");
+        frame("feed_snapshot", "B first", "th-b");
+        await waitFor(() => texts().includes("B first"));
+        expect(texts()).toEqual(["A first", "B first"]);
+        expect(frames.some((item) => item.type === "feed_end")).toBe(false);
+
+        subscribe();
+        await waitFor(() => fake.socketMessages.length === 3);
+        expect(fake.socketMessages[2]).toEqual({ type: "subscribeRoomFeed", roomId: "orchard" });
+        frame("feed_delta", "B late", "th-b");
+        frame("feed_snapshot", "Room first");
+        await waitFor(() => texts().includes("Room first"));
+        expect(texts()).toEqual(["A first", "B first", "Room first"]);
+        expect(frames.at(-1)).toMatchObject({ roomId: "orchard@fake" });
+        expect(frames.at(-1)).not.toHaveProperty("threadId");
+      } finally {
+        page.close();
+      }
+    });
+  });
 });

@@ -8,7 +8,7 @@ import type { DurableStopResult } from "@yoplai/shared";
 import { buildHandoff } from "../history/handoff.js";
 import { logError } from "../logging.js";
 import { roomHandoffTranscript, roomInput } from "../rooms/context.js";
-import type { RoomMembership, RoomStore } from "../rooms/store.js";
+import type { RoomMembership, RoomStore, RoomThreadSource } from "../rooms/store.js";
 import { continueStoppedRun, observeFeed, runIdFor } from "./feed.js";
 import type { RoomDeliveryRoute } from "./delivery.js";
 import { RoomInput } from "./state.js";
@@ -16,7 +16,8 @@ import { roomHistoryIds, type ReadableConversation } from "./session-history.js"
 
 const context = BACKGROUND_CONTEXT;
 
-const RoomMap = defineDoc<{ conversations: Record<string, { id: ConversationId; owner: string }> }>({
+// Room conversations are keyed "room:<roomId>". A thread conversation is keyed "thread:<threadId>" and names its room.
+const RoomMap = defineDoc<{ conversations: Record<string, { id: ConversationId; owner: string; roomId?: string; threadId?: string }> }>({
   kind: "yoplai.rooms",
   version: 1,
   scope: "session",
@@ -45,9 +46,14 @@ const ROOM_BATCH_CHANGED = Symbol("room-batch-changed");
 
 const RoomSeed = defineEntry("yoplai.room-seed");
 
-export type RoomDelivery = { roomId: string; agentId: string; lastSeq: number };
+export type RoomDelivery = { roomId: string; threadId?: string; agentId: string; lastSeq: number };
 
-type RoomIdentity = { roomId: string; id: ConversationId; owner: string; generation: number | null; mirror?: string };
+type RoomIdentity = { roomId: string; threadId?: string; id: ConversationId; owner: string; generation: number | null; mirror?: string };
+
+/** One work lane and conversation per room, and one per room thread. */
+function scopeKey(roomId: string, threadId?: string) {
+  return threadId === undefined ? roomId : `${roomId}/${threadId}`;
+}
 
 function mirrorMembershipId(membership: RoomMembership) {
   return membership.hostPeer ? JSON.stringify([membership.hostPeer, membership.joinSeq]) : undefined;
@@ -87,6 +93,7 @@ export class RoomConversations {
   private readonly byRoom = new Map<string, RoomIdentity>();
   private readonly byConversation = new Map<ConversationId, RoomIdentity>();
   private readonly work = new Map<string, { again: boolean; done?: Promise<void> }>();
+  private readonly threads = new Set<ConversationId>();
   private readonly watches = new Map<ConversationId, ConversationWatch>();
   private readonly waiting = new Set<SubmissionId>();
   private readonly waitingForIdle = new Set<ConversationId>();
@@ -114,13 +121,23 @@ export class RoomConversations {
     return transcript.length ? buildHandoff({ transcript, maxChars: this.host.handoffMaxChars() }).text : "";
   }
 
-  async conversationFor(roomId: string) {
-    const room = this.byRoom.get(roomId);
+  /** The room up to the thread's fork point. The selected message stays even when it is this agent's own answer. */
+  private threadHandoff(roomId: string, { forkSeq, forkedFrom }: RoomThreadSource) {
+    const transcript = roomHandoffTranscript(this.store.events(roomId, 0, forkSeq), this.agentId, forkedFrom);
+    return transcript.length ? buildHandoff({ transcript, maxChars: this.host.handoffMaxChars() }).text : "";
+  }
+
+  isThread(id: ConversationId) {
+    return this.threads.has(id);
+  }
+
+  async conversationFor(roomId: string, threadId?: string) {
+    const room = this.byRoom.get(scopeKey(roomId, threadId));
     if (room && this.current(room) && this.host.active()) return this.harness.conversation(room.id, context);
   }
 
-  async stop(roomId: string, userId: string, eligible: () => boolean, runId?: string): Promise<DurableStopResult | { forbidden: true } | undefined> {
-    const room = this.byRoom.get(roomId);
+  async stop(roomId: string, userId: string, eligible: () => boolean, runId?: string, threadId?: string): Promise<DurableStopResult | { forbidden: true } | undefined> {
+    const room = this.byRoom.get(scopeKey(roomId, threadId));
     if (!room) return eligible() ? { status: "already_finished" } : undefined;
     return this.host.mutate(room.id, async () => {
       if (!eligible()) return;
@@ -132,7 +149,7 @@ export class RoomConversations {
         if (!eligible()) return;
         if (!matches) return { status: "already_finished" };
         const messageId = await this.runMessageId(room, conversation, run);
-        const author = messageId && this.store.messageAuthor(roomId, messageId);
+        const author = messageId && this.store.messageAuthor(roomId, messageId, threadId);
         if (!eligible()) return;
         if (this.store.roleOf(roomId, userId) !== "owner" && (!author || author.surface || author.id !== userId)) {
           // A task can turn over while its anchor is being read.
@@ -151,30 +168,30 @@ export class RoomConversations {
       try {
         await this.continueKeptInputs(room, conversation);
       } finally {
-        this.wake(roomId);
+        this.wake(roomId, threadId);
       }
       return { status: "stopped" };
     });
   }
 
-  async cancelMention(roomId: string, agentId: string, messageId: string, userId: string) {
-    const authorize = () => this.store.cancellableMention(roomId, messageId, agentId, userId);
+  async cancelMention(roomId: string, agentId: string, messageId: string, userId: string, threadId?: string) {
+    const authorize = () => this.store.cancellableMention(roomId, messageId, agentId, userId, threadId);
     const cancel = async () => {
       const request = authorize();
       if (request.status !== "received") return request.status;
       if (request.submissionId === null) {
-        this.store.endUnsubmittedMention(roomId, messageId, agentId);
+        this.store.endUnsubmittedMention(roomId, messageId, agentId, threadId);
         return "cancelled";
       }
       if (!room) return "conflict";
       const id = request.submissionId as SubmissionId;
       const conversation = await this.conversation(room.id);
       const result = await this.withdrawMention(conversation, id, authorize);
-      if (result === "cancelled") this.store.updateSubmissionMentions(roomId, agentId, id, "ended");
-      this.wake(roomId);
+      if (result === "cancelled") this.store.updateSubmissionMentions(roomId, agentId, id, "ended", threadId);
+      this.wake(roomId, threadId);
       return result;
     };
-    const room = this.byRoom.get(roomId);
+    const room = this.byRoom.get(scopeKey(roomId, threadId));
     return room ? this.host.mutate(room.id, cancel) : cancel();
   }
 
@@ -218,10 +235,10 @@ export class RoomConversations {
     if (!room) return;
     if (!this.current(room)) return [];
     return [{
-      ref: "room:" + room.roomId,
+      ref: "room:" + scopeKey(room.roomId, room.threadId).replace("/", ":thread:"),
       current: true,
       messageIds: roomHistoryIds,
-      read: async () => this.store.window(room.roomId, Infinity),
+      read: async () => this.store.window(room.roomId, Infinity, undefined, room.threadId)!,
     }];
   }
 
@@ -235,25 +252,26 @@ export class RoomConversations {
   }
 
   private async register(room: RoomIdentity) {
-    this.byRoom.set(room.roomId, room);
+    this.byRoom.set(scopeKey(room.roomId, room.threadId), room);
     this.byConversation.set(room.id, room);
+    if (room.threadId !== undefined) this.threads.add(room.id);
     await this.host.register(room.id, room.owner);
     return room;
   }
 
   async prepareRecovery(inspection: HarnessInspection) {
     const map = await this.harness.snapshot(RoomMap, context);
-    for (const [key, { id, owner }] of Object.entries(map?.conversations ?? {})) {
-      const roomId = key.slice("room:".length);
+    for (const [key, { id, owner, roomId: threadRoomId, threadId }] of Object.entries(map?.conversations ?? {})) {
+      const roomId = threadRoomId ?? key.slice("room:".length);
       const progress = await this.harness.snapshot(RoomProgress, id, context);
-      await this.register({ id, roomId, owner, generation: progress?.generation ?? null, mirror: progress?.mirror });
+      await this.register({ id, roomId, threadId, owner, generation: progress?.generation ?? null, mirror: progress?.mirror });
     }
     for (const room of this.byConversation.values()) {
       const conversation = await this.conversation(room.id);
       if (this.current(room) && this.host.active()) {
         const progress = await this.harness.snapshot(RoomProgress, room.id, context);
         for (const { id } of progress?.pending ?? []) {
-          if (this.store.hasEndedMention(room.roomId, this.agentId, id)) {
+          if (this.store.hasEndedMention(room.roomId, this.agentId, id, room.threadId)) {
             await this.withdrawMention(conversation, id);
           }
         }
@@ -273,49 +291,59 @@ export class RoomConversations {
         for (const { record: task } of inspection.tasks) {
           if (task.conversationId === room.id) await this.harness.abortTask(task.id, context);
         }
-        if (!this.current(room) && this.byRoom.get(room.roomId) === room) await this.clearProgress(room, conversation);
+        if (!this.current(room) && this.byRoom.get(scopeKey(room.roomId, room.threadId)) === room) await this.clearProgress(room, conversation);
       }
     }
   }
 
   resume() {
-    for (const roomId of new Set([
-      ...this.byRoom.keys(), ...this.store.roomsForAgent(this.agentId).map((room) => room.roomId),
-    ])) this.wake(roomId);
+    const scopes = new Map<string, { roomId: string; threadId?: string }>();
+    for (const { roomId, threadId } of this.byRoom.values()) scopes.set(scopeKey(roomId, threadId), { roomId, threadId });
+    for (const { roomId } of this.store.roomsForAgent(this.agentId)) scopes.set(roomId, { roomId });
+    // A mention can be waiting in a thread that has no conversation yet.
+    for (const { roomId, threadId } of this.store.pendingThreads(this.agentId)) scopes.set(scopeKey(roomId, threadId), { roomId, threadId });
+    for (const { roomId, threadId } of scopes.values()) this.wake(roomId, threadId);
   }
 
-  wake(roomId: string) {
+  wake(roomId: string, threadId?: string) {
     if (this.shutdown.signal.aborted) return;
-    const existing = this.work.get(roomId);
+    const key = scopeKey(roomId, threadId);
+    const existing = this.work.get(key);
     if (existing) {
       existing.again = true;
       return;
     }
     const work = { again: false, done: undefined as Promise<void> | undefined };
-    this.work.set(roomId, work);
-    work.done = this.drain(roomId, work);
+    this.work.set(key, work);
+    work.done = this.drain(roomId, threadId, work);
   }
 
-  private async drain(roomId: string, work: { again: boolean }) {
+  private async drain(roomId: string, threadId: string | undefined, work: { again: boolean }) {
+    const key = scopeKey(roomId, threadId);
     try {
       do {
         work.again = false;
         try {
-          for (const thread of this.byConversation.values()) {
-            if (thread.roomId !== roomId || thread === this.byRoom.get(roomId) ||
-                thread.generation === null || this.current(thread)) continue;
-            await this.host.mutate(thread.id, async () => {
-              const conversation = await this.conversation(thread.id);
-              await conversation.abort(context);
-              await this.withdraw(conversation);
-              thread.generation = null;
-            });
+          if (threadId === undefined) {
+            // Child threads and web room threads stop when their membership generation is gone.
+            for (const thread of this.byConversation.values()) {
+              if (thread.roomId !== roomId || thread === this.byRoom.get(roomId) ||
+                  thread.generation === null || this.current(thread)) continue;
+              await this.host.mutate(thread.id, async () => {
+                const conversation = await this.conversation(thread.id);
+                await conversation.abort(context);
+                await this.withdraw(conversation);
+                thread.generation = null;
+              });
+            }
           }
-          let room = this.byRoom.get(roomId);
+          let room = this.byRoom.get(key);
           if (!room) {
             const membership = this.store.localMembership(roomId, this.agentId);
             if (!membership || !this.host.active()) return;
-            room = await this.open(membership);
+            // A thread conversation starts when this agent is first mentioned in it.
+            if (threadId !== undefined && !this.store.hasThreadMention(threadId, this.agentId)) return;
+            room = await this.open(membership, threadId);
           }
           const identity = room;
           await this.host.mutate(room.id, async () => {
@@ -326,21 +354,21 @@ export class RoomConversations {
         }
       } while (work.again && !this.shutdown.signal.aborted);
     } finally {
-      this.work.delete(roomId);
+      this.work.delete(key);
     }
   }
 
-  private async open({ roomId, ownerUserId: owner }: RoomMembership) {
+  private async open({ roomId, ownerUserId: owner }: RoomMembership, threadId?: string) {
     const id = await this.harness.commit(async (tx) => {
       const map = await tx.doc(RoomMap);
-      const key = "room:" + roomId;
+      const key = threadId === undefined ? "room:" + roomId : "thread:" + threadId;
       const existing = map.conversations[key];
       if (existing) return existing.id;
       const created = await tx.createConversation({ ownership: { kind: "ownerless" } });
-      map.conversations[key] = { id: created.id, owner };
+      map.conversations[key] = { id: created.id, owner, ...(threadId !== undefined && { roomId, threadId }) };
       return created.id;
     }, context);
-    return this.register({ id, roomId, owner, generation: null });
+    return this.register({ id, roomId, threadId, owner, generation: null });
   }
 
   private async conversation(id: ConversationId) {
@@ -381,17 +409,17 @@ export class RoomConversations {
       const run = observed.live?.run;
       if (through !== observed.through) {
         through = observed.through;
-        this.wake(room.roomId);
+        this.wake(room.roomId, room.threadId);
       }
       if (run?.taskId === previous?.taskId && run?.first === previous?.first && run) return;
       previous = run;
       try {
         const runId = run && await runIdFor(this.harness, conversation, run);
         const messageId = run && await this.runMessageId(room, conversation, run);
-        const author = messageId && this.store.messageAuthor(room.roomId, messageId);
+        const author = messageId && this.store.messageAuthor(room.roomId, messageId, room.threadId);
         if (!this.shutdown.signal.aborted && room.generation === generation && this.current(room)) {
           this.store.setRun(room.roomId, this.agentId, runId && messageId && author && this.host.active()
-            ? { runId, messageId, startedBy: { id: author.id, name: author.name } } : undefined);
+            ? { runId, messageId, startedBy: { id: author.id, name: author.name } } : undefined, room.threadId);
         }
       } catch (error) {
         this.report(error, room.roomId);
@@ -420,7 +448,7 @@ export class RoomConversations {
         if (entry.data.anchor) return entry.data.anchor;
         if (entry.data.mentioned === undefined) {
           const { firstSeq, lastSeq } = entry.data;
-          const prior = roomInput(this.store.events(room.roomId, firstSeq - 1, lastSeq), this.agentId);
+          const prior = roomInput(this.store.events(room.roomId, firstSeq - 1, lastSeq, room.threadId), this.agentId);
           if (prior?.anchor) return prior.anchor;
         }
       }
@@ -491,16 +519,18 @@ export class RoomConversations {
   private async seed(room: RoomIdentity, conversation: Conversation, membership: RoomMembership) {
     const { generation, joinSeq } = membership;
     const mirror = mirrorMembershipId(membership);
-    const seed = this.handoff(room.roomId, joinSeq);
+    const thread = room.threadId === undefined ? undefined : this.store.threadSource(room.roomId, room.threadId);
+    // A thread starts with the room as it was at its fork point and reads its own log from the beginning.
+    const seed = thread ? this.threadHandoff(room.roomId, thread) : this.handoff(room.roomId, joinSeq);
     await conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
       if (seed) await conversation.submit(tx, {
-        type: "write", requestId: `room:${room.roomId}:${this.agentId}:seed:${generation}${mirror ?? ""}`,
+        type: "write", requestId: `room:${scopeKey(room.roomId, room.threadId)}:${this.agentId}:seed:${generation}${mirror ?? ""}`,
         entry: { kind: RoomSeed.kind, model: [{ role: "user", content: seed, timestamp: Date.now() }] },
       });
       progress.generation = generation;
       if (mirror) progress.mirror = mirror;
-      progress.delivered = joinSeq;
+      progress.delivered = thread ? 0 : joinSeq;
     }, context);
     room.generation = generation;
     room.mirror = mirror;
@@ -511,13 +541,13 @@ export class RoomConversations {
     let releaseCommit: (() => void) | undefined;
     const admit = () => conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
-      const lastSeq = this.store.lastSeq(room.roomId);
+      const lastSeq = this.store.lastSeq(room.roomId, room.threadId);
       const membership = this.store.localMembership(room.roomId, this.agentId);
       if (!membership || !matchesMembership(room, membership)) return;
-      this.store.consumeChannelInputs(membership, progress.delivered);
+      if (room.threadId === undefined) this.store.consumeChannelInputs(membership, progress.delivered);
       if (lastSeq <= progress.delivered) return;
       const after = progress.delivered;
-      const rows = this.store.events(room.roomId, after, lastSeq);
+      const rows = this.store.events(room.roomId, after, lastSeq, room.threadId);
       const batch = roomInput(rows, this.agentId);
       if (!batch) {
         progress.delivered = lastSeq;
@@ -534,18 +564,19 @@ export class RoomConversations {
         await configure(tx);
       }
       if (!this.current(room)) return;
-      const stagedInputs = this.store.channelInputs(membership, after, lastSeq);
+      // Bound channels stage inputs for the room log only.
+      const stagedInputs = room.threadId === undefined ? this.store.channelInputs(membership, after, lastSeq) : [];
       const channelInputs = stagedInputs.filter(({ seq }) => mentionIds.includes("r_" + seq));
       const history = new Map(channelInputs.flatMap(({ seq, history }) => history === null ? [] : [[seq, history]]));
       const modelContent = history.size ? roomInput(rows, this.agentId, history)!.content : content;
       const data = { roomId: room.roomId, firstSeq: after + 1, lastSeq, eventIds, mentioned, ...(history.size ? { publicText: content } : {}), ...(anchor ? { anchor } : {}) };
-      const requestId = `room:${room.roomId}:${this.agentId}:${lastSeq}`;
+      const requestId = `room:${scopeKey(room.roomId, room.threadId)}:${this.agentId}:${lastSeq}`;
       const entry = { kind: RoomInput.kind, data };
       const id = await conversation.submit(tx, mentioned || run
         ? { type: "input", requestId, content: modelContent, whenBusy: "steer", onAbort: "keep", entry }
         : { type: "write", requestId, entry: { ...entry, model: [{ role: "user", content, timestamp: Date.now() }] } });
       if (channelInputs.length) await this.host.enqueue(tx, room.id, id, channelInputs.map(({ route }) => route));
-      await this.host.beforeCommit?.({ roomId: room.roomId, agentId: this.agentId, lastSeq }, this.shutdown.signal);
+      await this.host.beforeCommit?.({ roomId: room.roomId, ...(room.threadId !== undefined && { threadId: room.threadId }), agentId: this.agentId, lastSeq }, this.shutdown.signal);
       // SQLite cascades may remove staging while the Durable transaction is open.
       if (this.shutdown.signal.aborted || !this.current(room) || !this.host.active() ||
           (channelInputs.length && stagedInputs.length !== this.store.channelInputs(membership, after, lastSeq).length)) {
@@ -561,7 +592,7 @@ export class RoomConversations {
       releaseCommit = undefined;
     }).catch((error: unknown) => {
       if (error !== ROOM_BATCH_CHANGED) throw error;
-      this.wake(room.roomId);
+      this.wake(room.roomId, room.threadId);
       return undefined;
     });
 
@@ -571,12 +602,12 @@ export class RoomConversations {
       admitted = await admit();
     }
     if (admitted?.id !== undefined) {
-      this.store.linkMentions(room.roomId, this.agentId, admitted.id, admitted.mentionIds);
-      this.store.consumeChannelInputs(admitted.membership, admitted.lastSeq);
-      await this.host.afterCommit?.({ roomId: room.roomId, agentId: this.agentId, lastSeq: admitted.lastSeq }, this.shutdown.signal);
+      this.store.linkMentions(room.roomId, this.agentId, admitted.id, admitted.mentionIds, room.threadId);
+      if (room.threadId === undefined) this.store.consumeChannelInputs(admitted.membership, admitted.lastSeq);
+      await this.host.afterCommit?.({ roomId: room.roomId, ...(room.threadId !== undefined && { threadId: room.threadId }), agentId: this.agentId, lastSeq: admitted.lastSeq }, this.shutdown.signal);
       if (admitted.input) {
         this.waitForSettlement(room, admitted.id);
-        this.wake(room.roomId);
+        this.wake(room.roomId, room.threadId);
       }
     }
     if (admitted?.idle) this.waitForIdle(room, conversation);
@@ -584,7 +615,7 @@ export class RoomConversations {
 
   async finishTurn(id: ConversationId) {
     const room = this.byConversation.get(id);
-    if (!room || this.byRoom.get(room.roomId) !== room || !this.current(room)) return;
+    if (!room || this.byRoom.get(scopeKey(room.roomId, room.threadId)) !== room || !this.current(room)) return;
     const conversation = await this.conversation(id);
     await conversation.commit(async (tx) => {
       const inbox = await tx.doc(InboxDoc, id);
@@ -623,7 +654,7 @@ export class RoomConversations {
     void (async () => {
       const submission = await this.harness.submission(id, context);
       await submission?.wait(withAbortSignal(this.shutdown.signal, context));
-      this.wake(room.roomId);
+      this.wake(room.roomId, room.threadId);
     })().catch((error: unknown) => this.report(error, room.roomId)).finally(() => { this.waiting.delete(id); });
   }
 
@@ -633,7 +664,7 @@ export class RoomConversations {
     void conversation.waitForIdle(withAbortSignal(this.shutdown.signal, context))
       .then(() => {
         this.waitingForIdle.delete(room.id);
-        this.wake(room.roomId);
+        this.wake(room.roomId, room.threadId);
       }, (error: unknown) => {
         this.waitingForIdle.delete(room.id);
         this.report(error, room.roomId);
@@ -650,15 +681,15 @@ export class RoomConversations {
     let published = progress.published;
     for (const { record, mentionIds } of records) {
       if (!record || !this.current(room) || this.shutdown.signal.aborted) return;
-      this.store.linkMentions(room.roomId, this.agentId, record.id, mentionIds);
+      this.store.linkMentions(room.roomId, this.agentId, record.id, mentionIds, room.threadId);
       if (record.status === "queued" || record.status === "placed") {
-        if (record.status === "placed") this.store.updateSubmissionMentions(room.roomId, this.agentId, record.id, "working");
+        if (record.status === "placed") this.store.updateSubmissionMentions(room.roomId, this.agentId, record.id, "working", room.threadId);
         this.waitForSettlement(room, record.id);
         continue;
       }
       finished.add(record.id);
       if (record.status === "unanswered") {
-        this.store.updateSubmissionMentions(room.roomId, this.agentId, record.id, "ended");
+        this.store.updateSubmissionMentions(room.roomId, this.agentId, record.id, "ended", room.threadId);
         if (record.reason !== "aborted") await this.host.failure(conversation, record.id, record);
         continue;
       }
@@ -675,9 +706,9 @@ export class RoomConversations {
       if (answer?.text) {
         await this.store.appendFromAgent(room.roomId, this.agentId, `agent:${this.agentId}:${room.id}:${answerId}`,
           { id: this.agentId, name: this.host.name() }, answer.text,
-          { kind: "agent", agentId: this.agentId, ref: { conversationId: room.id, answerId, ...(answer.toolCalls && { toolCalls: answer.toolCalls }) }, replyTo: mentionIds });
+          { kind: "agent", agentId: this.agentId, ref: { conversationId: room.id, answerId, ...(answer.toolCalls && { toolCalls: answer.toolCalls }) }, replyTo: mentionIds }, room.threadId);
       } else {
-        for (const id of submissions) this.store.updateSubmissionMentions(room.roomId, this.agentId, id, "ended");
+        for (const id of submissions) this.store.updateSubmissionMentions(room.roomId, this.agentId, id, "ended", room.threadId);
       }
     }
     if (finished.size) await conversation.commit(async (tx) => {

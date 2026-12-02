@@ -2,7 +2,7 @@ import { WebSocket } from "ws";
 import type { FeedWindow, WsFeedMessage } from "@yoplai/shared";
 import { feedDelta } from "../durable/feed-delta.js";
 
-type FeedScope = { agentId: string } | { roomId: string };
+type FeedScope = { agentId: string } | { roomId: string; threadId?: string };
 type FeedDataFrame = Exclude<WsFeedMessage<FeedScope>, { type: "feed_end" }>;
 type FeedEndReason = "forbidden" | "unavailable";
 
@@ -32,12 +32,12 @@ export class WsFeed {
     private readonly feedSendComplete?: () => Promise<void>,
   ) {}
 
-  async start(open: () => Promise<FeedWatch | undefined>, missingMessage: string) {
+  async start(open: () => Promise<FeedWatch | undefined>, missingMessage: string | (() => string)) {
     try {
       this.source = await open();
       if (!this.active()) return;
       if (!this.source) {
-        this.ws.send(JSON.stringify({ type: "error", message: missingMessage }));
+        this.ws.send(JSON.stringify({ type: "error", message: typeof missingMessage === "function" ? missingMessage() : missingMessage }));
         this.stop();
         return;
       }

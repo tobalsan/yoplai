@@ -3,6 +3,9 @@ import { isFeedMessage } from "./feed-projection.js";
 import { entryId } from "./feed.js";
 import type { ThreadRecord } from "./state.js";
 
+/** A thread with no activity for this long is closed and digested. Channel threads and web room threads share it. */
+export const SURFACE_THREAD_IDLE_MS = 24 * 60 * 60 * 1000;
+
 export function threadRef(id: string) {
   return "thread:" + id;
 }

@@ -25,8 +25,9 @@ export function roomInput(rows: RoomMessage[], agentId: string, history?: Readon
   };
 }
 
-export function roomHandoffTranscript(rows: RoomMessage[], agentId: string): TranscriptEntry[] {
-  return visibleTo(rows, agentId).map((row) => ({
+/** `keepId` stays even when the receiving agent wrote it: a thread forked from that answer starts without the agent's room conversation. */
+export function roomHandoffTranscript(rows: RoomMessage[], agentId: string, keepId?: string): TranscriptEntry[] {
+  return rows.filter((row) => row.id === keepId || visibleTo([row], agentId).length).map((row) => ({
     id: row.id, role: row.authorKind === "agent" ? "assistant" : "user",
     timestamp: row.timestamp, text: row.text, author: { name: authorName(row) },
   }));
