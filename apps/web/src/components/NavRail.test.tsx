@@ -5,6 +5,14 @@ import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { render } from "solid-js/web";
 
 window.matchMedia = () => ({ matches: false }) as MediaQueryList;
+// The shell opens realtime sockets; keep them offline so a dev server on jsdom's origin cannot answer.
+class OfflineSocket {
+  readyState = 0;
+  onopen = null; onclose = null; onerror = null; onmessage = null;
+  send() {}
+  close() {}
+}
+vi.stubGlobal("WebSocket", OfflineSocket);
 
 const { LeftNavShell } = await import("./LeftNavShell");
 const { ChatView } = await import("./ChatView");
