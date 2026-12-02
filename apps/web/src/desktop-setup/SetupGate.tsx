@@ -72,12 +72,12 @@ export function SetupGate(props: { children: JSX.Element }) {
     refreshModels: () => exited() ? refetchModels() : undefined,
   }}>
     <Show when={enabled() && !state.loading && !state()}>
-      <main><p role="alert">Yoplai could not read the setup state.</p>
+      <main class="setup-gate-error"><p role="alert">Yoplai could not read the setup state.</p>
         <button onClick={() => void refetch()}>Retry</button>
       </main>
     </Show>
     <Show when={enabled() && refreshError()}>
-      <div><p role="alert">Yoplai could not refresh the setup state.</p>
+      <div class="setup-gate-error"><p role="alert">Yoplai could not refresh the setup state.</p>
         <button onClick={() => void refresh()}>Retry setup refresh</button>
       </div>
     </Show>

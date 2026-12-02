@@ -104,7 +104,8 @@
           border: 0;
         }
 
-        .desktop-window .chat-side-panel-overlay { padding-top: 32px; }
+        /* The tabs clear the window buttons (17-31 pt) down to about 65% zoom. */
+        .desktop-window .chat-side-panel-overlay { padding-top: var(--desktop-titlebar-height); }
 
         .chat-side-panel-overlay .chat-panel-resizer { display: none; }
 

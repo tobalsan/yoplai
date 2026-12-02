@@ -159,6 +159,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Center the macOS window buttons vertically in the desktop toolbar at any zoom level.
 - Show a muted, timestamped line for a deliberate silent reply in the Durable feed (ALG-887).
 - Durable Main keeps the current checklist through context compaction and reminds the agent to update it during long turns (ALG-879).
 - Closing an unused Durable thread, including a fork, removes it from the thread list (ALG-867).
