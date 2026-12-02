@@ -166,7 +166,15 @@ function Layout(props: { children?: JSX.Element }) {
         }
 
         .desktop-window {
-          --desktop-buttons-width: 88px;
+          /* The native window buttons span 17-77 pt at any zoom (apps/desktop/src/window-buttons.ts),
+             plus a 16 pt gap. The desktop preload sets --desktop-zoom. */
+          --desktop-buttons-width: calc(93px / var(--desktop-zoom, 1));
+          /* The window buttons stay centred in this band at any zoom. Anything that can reach
+             the window's top-left corner keeps it free. */
+          --desktop-titlebar-height: 48px;
+        }
+        .desktop-window .setup-gate-error {
+          padding: var(--desktop-titlebar-height) 24px 24px;
         }
         /* Electron reads only a literal app-region value, not var(). */
         body:is(.driver-active, :has([role="dialog"], [role="alertdialog"], dialog[open], .chat-side-panel-overlay, .session-menu)) .desktop-window *,

@@ -280,7 +280,7 @@ it("starts in wait mode from the Restart link after the user corrects invalid JS
   expect(decodeURIComponent(errorUrl)).toContain(RESTART_URL);
   expect(desktop.start).not.toHaveBeenCalled();
   expect(desktop.options).toHaveBeenCalledWith(expect.objectContaining({
-    titleBarStyle: "hiddenInset", backgroundColor: "#000000",
+    titleBarStyle: "hiddenInset", trafficLightPosition: { x: 17, y: 17 }, backgroundColor: "#000000",
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false,
       allowRunningInsecureContent: false, experimentalFeatures: false, preload: expect.stringMatching(/theme-preload\.cjs$/) },
   }));
