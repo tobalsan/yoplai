@@ -14,7 +14,9 @@ export function windowButtonPosition(zoomFactor: number): Point {
   return { x: BUTTON_INSET_X, y: Math.max(0, Math.round((TOOLBAR_HEIGHT * zoom - BUTTON_HEIGHT) / 2)) };
 }
 
-export function attachWindowButtons(win: BrowserWindow): void {
+export function attachWindowButtons(win: BrowserWindow, platform: NodeJS.Platform = process.platform): void {
+  // Electron only defines setWindowButtonPosition on macOS.
+  if (platform !== "darwin") return;
   const contents = win.webContents;
   const update = () => {
     if (!win.isDestroyed()) win.setWindowButtonPosition(windowButtonPosition(contents.getZoomFactor()));

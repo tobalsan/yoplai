@@ -55,7 +55,7 @@
 .setup-wizard :focus-visible { outline: 2px solid var(--setup-focus); outline-offset: 3px; }
 .setup-brand { flex: none; padding: clamp(16px, 2.55vh, 26px) clamp(20px, 2.5vw, 40px) 0; }
 .setup-window .setup-brand {
-  padding-left: clamp(90px, 7.2vw, 115px);
+  padding-left: max(clamp(90px, 7.2vw, 115px), var(--desktop-buttons-width, 0px));
   -webkit-app-region: drag;
 }
 .setup-brand svg { display: block; width: clamp(60px, 5.4vw, 86px); }
