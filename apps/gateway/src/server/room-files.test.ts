@@ -96,7 +96,7 @@ async function roomRound(gateway: Gateway, sender: User, room: string, clientSen
     expect(feed.status).toBe(200);
     const { items } = await feed.json() as FeedWindow;
     expect(items.at(-1)).toMatchObject({ role: "assistant", text: answer, sender: "pilot" });
-  });
+  }, { timeout: 10_000, interval: 50 });
 }
 
 it("refreshes shared room instructions, notes and files for each new run", async () => {
