@@ -25,7 +25,7 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/shared-chats/:token` | Read a shared chat's persisted transcript (authenticated, multi-user only) |
 | GET    | `/api/media/download/:id`  | Managed media download                 |
 | GET/PUT | `/api/me/durable-mode`  | Read or set the caller's Durable mode   |
-| GET/PUT | `/api/me/sidebar-order` | Read or set the caller's local and linked agent order |
+| GET/PUT | `/api/me/sidebar-order` | Read or set the caller's sidebar agent order, pins, and groups |
 | GET | `/api/me/agent-activity` | Read the caller's continuous-session sidebar activity |
 | PUT | `/api/me/agent-read` | Mark an agent's latest response as seen |
 | GET | `/api/me/agent-focus?agentId=<id>` | Resolve the tab to open on an agent switch |
@@ -262,14 +262,21 @@ ordered groups. `GET /api/me/sidebar-order` returns
 `{ agentIds, pinned, groups, updatedAt? }`, with empty arrays on a fresh gateway.
 Each group is `{ id, name, agentIds }`. Group IDs have 1–64 ASCII letters,
 digits, underscores or hyphens. Names are trimmed to 1–40 characters.
-Reads filter IDs the caller cannot see from all three agent arrays.
+Reads filter agent IDs the caller cannot see. The `pinned` array can also
+contain `room/<encoded gateway>/<roomId>` keys anywhere in its order. Encode the
+linked gateway name with `encodeURIComponent` and use an empty segment for a
+local room (`room//<roomId>`). Well-formed room keys bypass agent visibility
+filtering. Malformed room keys and room keys in agent order or group members
+are ignored. The room's pin flag on its own gateway determines whether its
+tile appears.
 
 A user PUT saves the layout at the current ISO timestamp. An omitted
 `pinned` or `groups` field keeps its saved value. A supplied field replaces
-its visible entries while retaining hidden slots in surviving groups and pins.
+its visible entries while retaining hidden agent slots in surviving groups and pins.
+A supplied `pinned` array replaces the room keys in the saved order.
 A group omitted from a supplied `groups` array is removed. The gateway drops
 duplicates, keeps each agent in its first group, and adds every pinned or
-grouped ID to `agentIds`. Invalid data returns 400. Multi-user gateways return
+grouped agent ID to `agentIds`. Invalid data returns 400. Multi-user gateways return
 401 without an authenticated account.
 
 Trusted device saves project each linked gateway's own raw IDs into the
@@ -284,7 +291,9 @@ Peers use `GET /api/me/sidebar-order?local=1` to read just the caller's
 readable agents owned by that gateway and skip reconciliation. A peer
 `PUT` with `updatedAt` saves only when its timestamp is newer and does not
 push to other links. It preserves memberships for agents from other gateways
-in surviving groups and preserves those agents' pin slots.
+in surviving groups and preserves those agents' pin slots. Room keys stay in
+the device's layout and are omitted from link projections, local-only GETs,
+and peer PUT responses. Peer writes and reconciliation preserve their slots.
 
 ### Sidebar activity
 

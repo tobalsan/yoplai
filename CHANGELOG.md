@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Drag pinned agents and rooms into one sidebar order, or move them with Option+Up/Down. The order persists across reloads and gateway restarts (ALG-891).
+
 - Run extension SDK agents in Durable with live replies, Stop and native session continuity across gateway restarts (ALG-881).
 
 - Open rooms from the Durable sidebar on local and linked gateways, with live agent mentions, run traces, shared files, and room access controls (ALG-767).

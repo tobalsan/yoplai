@@ -203,7 +203,6 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 }
 
 :is(.durable-agent-list .durable-agent-row.durable-pinned-tile > .durable-agent-link, .session-row.durable-pinned-card) {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -397,6 +396,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   -webkit-touch-callout: none;
 }
 
+.durable-agent-row.durable-pinned-tile > .durable-agent-link { position: relative; }
+
 .durable-agent-row > .durable-agent-link {
   min-height: 48px;
   padding-left: 8px;
@@ -526,11 +527,11 @@ html.durable-agent-grabbing * {
   cursor: grabbing !important;
 }
 
-.durable-agent-list .is-dragging .durable-agent-row {
+.durable-agent-list .is-dragging :is(.durable-agent-row, .durable-room-row.durable-pinned-tile) {
   transition: transform var(--t-shift) var(--ease-shift);
 }
 
-.durable-agent-list .is-dragging .durable-agent-row > .durable-agent-link {
+.durable-agent-list .is-dragging :is(.durable-agent-row, .durable-room-row.durable-pinned-tile) > .durable-agent-link {
   padding-right: 6px;
 }
 
@@ -538,7 +539,7 @@ html.durable-agent-grabbing * {
   background: transparent;
 }
 
-.durable-agent-list .is-dragging .durable-agent-row .session-actions {
+.durable-agent-list .is-dragging :is(.durable-agent-row, .durable-room-row.durable-pinned-tile) .session-actions {
   visibility: hidden;
 }
 
@@ -546,7 +547,7 @@ html.durable-agent-grabbing * {
   visibility: hidden;
 }
 
-.durable-agent-row.is-source::before {
+:is(.durable-agent-row, .durable-room-row).is-source::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -578,7 +579,7 @@ html.durable-agent-grabbing * {
   from { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
 }
 
-.durable-agent-row.landed::after {
+:is(.durable-agent-row, .durable-room-row).landed::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -757,7 +758,7 @@ html.durable-agent-grabbing * {
   font-weight: 500;
 }
 
-.durable-agent-list .durable-room-row.durable-pinned-tile .durable-room-link {
+.durable-agent-list .durable-room-row:is(.durable-pinned-tile, .durable-pinned-card) .durable-room-link {
   position: relative;
   flex-direction: column;
   justify-content: center;
@@ -766,7 +767,7 @@ html.durable-agent-grabbing * {
   gap: 4px;
 }
 
-.durable-pinned-tile .durable-room-hash {
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-room-hash {
   display: grid;
   width: 36px;
   height: 36px;
@@ -779,8 +780,8 @@ html.durable-agent-grabbing * {
   font-weight: 500;
 }
 
-.durable-pinned-tile .durable-room-line { max-width: 100%; align-items: center; gap: 0; }
-.durable-pinned-tile.durable-room-row .durable-agent-name { overflow: hidden; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+:is(.durable-pinned-tile, .durable-pinned-card) .durable-room-line { max-width: 100%; align-items: center; gap: 0; }
+:is(.durable-pinned-tile.durable-room-row, .durable-pinned-card.durable-room-link) .durable-agent-name { overflow: hidden; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .durable-pinned-tile .durable-room-unread { position: absolute; top: 6px; right: calc(50% - 22px); }
 .durable-pinned-tile.durable-room-row > .session-actions {
   display: flex;

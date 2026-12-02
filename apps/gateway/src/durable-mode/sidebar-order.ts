@@ -5,6 +5,7 @@ import { getLinkedGateways, isTrustedRequest } from "../relay/state.js";
 import { SidebarOrderStore, sidebarOrderSchema, type SidebarOrder } from "./sidebar-order-store.js";
 import { sidebarOrderSync } from "./sidebar-order-sync.js";
 import { applySidebarLayout } from "./sidebar-ordering.js";
+import { isRoomPinKey, roomPinPrefix } from "./sidebar-room-key.js";
 import { durableModeTime } from "./store.js";
 
 export function createSidebarOrderRoutes(deps: {
@@ -23,20 +24,20 @@ export function createSidebarOrderRoutes(deps: {
     if (c.req.method === "GET" && !localOnly && trusted) await sidebarOrderSync.reconcile(store);
     const visible = new Set(await deps.getVisibleAgentIds(c));
     const gatewayNames = localOnly ? [] : getLinkedGateways().map(({ name }) => name);
-    const isVisible = (id: string) => visible.has(id) ||
-      (!getAgent(id) && removeGatewaySuffix(id, gatewayNames).gateway !== undefined);
-    const filterVisible = (order: SidebarOrder) => ({
+    const isVisible = (id: string) => !id.startsWith(roomPinPrefix) && (visible.has(id) ||
+      (!getAgent(id) && removeGatewaySuffix(id, gatewayNames).gateway !== undefined));
+    const filterVisible = (order: SidebarOrder, includeRooms: boolean) => ({
       ...order,
       agentIds: order.agentIds.filter(isVisible),
-      pinned: (order.pinned ?? []).filter(isVisible),
+      pinned: (order.pinned ?? []).filter((id) => isVisible(id) || (includeRooms && isRoomPinKey(id))),
       groups: (order.groups ?? []).map((group) => ({ ...group, agentIds: group.agentIds.filter(isVisible) })),
     });
-    if (c.req.method === "GET") return c.json(filterVisible(await store.read()));
+    if (c.req.method === "GET") return c.json(filterVisible(await store.read(), !localOnly));
     const body = sidebarOrderSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) {
       const error = body.error.issues[0]?.path[0] === "updatedAt"
         ? "updatedAt must be a valid ISO timestamp"
-        : "agentIds and pinned must contain non-empty agent IDs, and groups must contain valid IDs, names, and agent IDs";
+        : "agentIds and pinned must contain non-empty strings, and groups must contain valid IDs, names, and agent IDs";
       return c.json({ error }, 400);
     }
     const { updatedAt } = body.data;
@@ -48,7 +49,7 @@ export function createSidebarOrderRoutes(deps: {
       );
     });
     if (updatedAt === undefined && trusted) await sidebarOrderSync.pushToLinks(saved);
-    return c.json(filterVisible(saved));
+    return c.json(filterVisible(saved, updatedAt === undefined));
   });
   return routes;
 }

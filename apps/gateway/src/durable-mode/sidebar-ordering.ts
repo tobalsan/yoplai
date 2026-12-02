@@ -1,4 +1,5 @@
 import { addGatewaySuffix, isSupportedRemoteAgentId, removeGatewaySuffix } from "../relay/agent-id.js";
+import { isRoomPinKey, roomPinPrefix } from "./sidebar-room-key.js";
 import type { SidebarGroup, SidebarOrder } from "./sidebar-order-store.js";
 
 /** Leave hidden IDs in their slots and fill the other slots with the displayed order. */
@@ -30,16 +31,18 @@ function replaceGroupMembers(
 }
 
 function normalizeLayout(order: SidebarOrder): SidebarOrder {
-  const ids = new Set(order.agentIds);
-  const pinned = order.pinned && [...new Set(order.pinned)];
-  for (const id of pinned ?? []) ids.add(id);
+  const ids = new Set(order.agentIds.filter((id) => !id.startsWith(roomPinPrefix)));
+  const pinned = order.pinned && [...new Set(order.pinned.filter((id) => !id.startsWith(roomPinPrefix) || isRoomPinKey(id)))];
+  for (const id of pinned ?? []) {
+    if (!id.startsWith(roomPinPrefix)) ids.add(id);
+  }
   const groupIds = new Set<string>();
   const members = new Set<string>();
   const groups = order.groups?.flatMap((group) => {
     if (groupIds.has(group.id)) return [];
     groupIds.add(group.id);
     const agentIds = group.agentIds.filter((id) => {
-      if (members.has(id)) return false;
+      if (id.startsWith(roomPinPrefix) || members.has(id)) return false;
       members.add(id);
       ids.add(id);
       return true;
@@ -58,9 +61,11 @@ export function applySidebarLayout(
 ): SidebarOrder {
   const mergeMembers = (stored: string[], incoming: string[]) =>
     replaceSlots(stored, [...new Set(incoming.filter(membershipScope))], membershipScope);
+  const pinScope = (id: string) => membershipScope(id) || (incoming.updatedAt === undefined && isRoomPinKey(id));
   return normalizeLayout({
     agentIds: applyVisibleOrder(current.agentIds, [...new Set(incoming.agentIds.filter(visible))]),
-    pinned: incoming.pinned === undefined ? current.pinned : mergeMembers(current.pinned ?? [], incoming.pinned),
+    pinned: incoming.pinned === undefined ? current.pinned
+      : replaceSlots(current.pinned ?? [], [...new Set(incoming.pinned.filter(pinScope))], pinScope),
     groups: incoming.groups === undefined ? current.groups : replaceGroupMembers(current.groups ?? [], incoming.groups, mergeMembers),
     updatedAt,
   });

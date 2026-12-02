@@ -137,6 +137,7 @@ async function mountDurableOrder(
   put = (_ids: string[], layout: TestLayout): Response | Promise<Response> => Response.json(layout),
   initial: TestLayout = { agentIds: ["alpha", "birch", "cedar"] },
   deletion?: { mainAgentId?: string; remove: (id: string) => Response | Promise<Response>; openAgent?: string },
+  roomResponse?: (url: string, init?: RequestInit) => Response | undefined,
 ) {
   const returnTo = window.location.href;
   window.history.replaceState(null, "", deletion?.openAgent ? "/chat/" + deletion.openAgent : "/agents");
@@ -170,7 +171,7 @@ async function mountDurableOrder(
       }
       return Response.json(storedLayout);
     }
-    return Response.json({ items: [] });
+    return roomResponse?.(url, init) ?? Response.json({ items: [] });
   });
   const container = document.body.appendChild(document.createElement("div"));
   const mount = () => render(() => <Router><Route path="*" component={() => <AgentSidebar collapsed={() => false} />} /></Router>, container);
@@ -185,8 +186,8 @@ async function mountDurableOrder(
     window.history.replaceState(null, "", returnTo);
   };
   try {
-    await vi.waitFor(() => expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]));
-    layOutAgentRows(sidebar().getAllByRole("link"));
+    await vi.waitFor(() => expect(order().filter((href) => href?.startsWith("/chat/"))).toEqual(["/chat/alpha", "/chat/birch", "/chat/cedar"]));
+    if (!roomResponse) layOutAgentRows(sidebar().getAllByRole("link"));
     return { close, link, order, reload, sidebar, writes, layoutWrites };
   } catch (error) {
     close();
@@ -237,7 +238,7 @@ describe("AgentSidebar", () => {
     try {
       fireEvent.keyDown(link("Alpha"), { key: "F10", shiftKey: true });
       (await within(document.body).findByRole("button", { name: "Delete agent…" })).click();
-      const shelf = within(sidebar().getByRole("region", { name: "Pinned agents" }));
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned" }));
       expect(shelf.getByRole("link", { name: "Alpha" })).toBe(link("Alpha"));
       const confirmation = within(shelf.getByRole("group", { name: "Delete Alpha?" }));
       confirmation.getByRole("button", { name: "Delete" }).click();
@@ -266,19 +267,136 @@ describe("AgentSidebar", () => {
     }
   });
 
+  it("moves mixed pins by drag and keyboard while keeping an offline room slot", async () => {
+    const { close, sidebar, layoutWrites } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"],
+      pinned: ["alpha", "room/Mac%20Studio/offline", "birch"],
+    }, undefined, (url) => {
+      if (url === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac Studio" }] });
+      if (url === "/api/relay/gateways/Mac%20Studio/api/rooms") return new Response(null, { status: 503 });
+      if (url === "/api/rooms") return Response.json({ items: [{ id: "garden", name: "Garden", pinned: true }] });
+    });
+    try {
+      const garden = await sidebar().findByRole("link", { name: /Garden/ });
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned" }));
+      const order = () => shelf.getAllByRole("link").map((link) => link.getAttribute("href"));
+      expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/rooms/garden"]);
+      sidebar().getByRole("list").getBoundingClientRect = () => new DOMRect(0, 0, 240, 240);
+      shelf.getAllByRole("link").forEach((tile, index) => {
+        const row = tile.parentElement!;
+        row.getBoundingClientRect = () => new DOMRect(index * 60, 10, 55, 60);
+        row.setPointerCapture = () => {};
+      });
+      const pointer = (type: string, clientX: number) => fireEvent(garden,
+        Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY: 36 }), {
+          pointerId: 1, pointerType: "mouse", isPrimary: true,
+        }));
+      pointer("pointerdown", 146);
+      pointer("pointermove", 68);
+      pointer("pointerup", 68);
+      await vi.waitFor(() => expect(layoutWrites[0]?.pinned)
+        .toEqual(["alpha", "room/Mac%20Studio/offline", "room//garden", "birch"]));
+      expect(order()).toEqual(["/chat/alpha", "/rooms/garden", "/chat/birch"]);
+      expect(sidebar().getByRole("status").textContent).toBe("Garden moved to position 2 of 3.");
+      expect(document.activeElement).toBe(garden);
+
+      fireEvent.keyDown(garden, { key: "ArrowUp", altKey: true });
+      await vi.waitFor(() => expect(layoutWrites[1]?.pinned)
+        .toEqual(["room//garden", "room/Mac%20Studio/offline", "alpha", "birch"]));
+      expect(sidebar().getByRole("status").textContent).toBe("Garden moved to position 1 of 3.");
+      const alpha = shelf.getByRole("link", { name: "Alpha" });
+      fireEvent.keyDown(alpha, { key: "ArrowUp", altKey: true });
+      await vi.waitFor(() => expect(layoutWrites[2]?.pinned)
+        .toEqual(["alpha", "room/Mac%20Studio/offline", "room//garden", "birch"]));
+      expect(sidebar().getByRole("status").textContent).toBe("Alpha moved to position 1 of 3.");
+      expect(document.activeElement).toBe(alpha);
+    } finally {
+      close();
+    }
+  });
+
+  it("places delete confirmation after the fourth mixed tile and focuses the next agent", async () => {
+    const { close, sidebar } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"],
+      pinned: ["alpha", "room//garden", "room//orchard", "birch", "room//grove", "cedar"],
+    }, { openAgent: "alpha", remove: () => new Response(null, { status: 204 }) }, (url) => {
+      if (url === "/api/rooms") return Response.json({ items: [
+        { id: "garden", name: "Garden", pinned: true },
+        { id: "orchard", name: "Orchard", pinned: true },
+        { id: "grove", name: "Grove", pinned: true },
+      ] });
+    });
+    try {
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned" }));
+      const grove = await shelf.findByRole("link", { name: /Grove/ });
+      const birch = shelf.getByRole("link", { name: "Birch" });
+      fireEvent.contextMenu(shelf.getByRole("link", { name: "Alpha" }));
+      (await within(document.body).findByRole("button", { name: "Delete agent…" })).click();
+      const confirmation = shelf.getByRole("group", { name: "Delete Alpha?" });
+      expect(birch.compareDocumentPosition(confirmation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(confirmation.compareDocumentPosition(grove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      within(confirmation).getByRole("button", { name: "Delete" }).click();
+      await vi.waitFor(() => {
+        expect(location.pathname).toBe("/chat/birch");
+        expect(document.activeElement).toBe(birch);
+      });
+    } finally {
+      close();
+    }
+  });
+
+  it("keeps a successfully pinned room in its last saved slot when the layout write fails", async () => {
+    let roomPinned = false;
+    const pending = Promise.withResolvers<Response>();
+    const { close, sidebar, layoutWrites } = await mountDurableOrder((_, layout) =>
+      layout.pinned?.includes("cedar") ? Response.json(layout) : pending.promise, {
+      agentIds: ["alpha", "birch", "cedar"],
+      pinned: ["alpha", "room//garden", "birch"],
+    }, undefined, (url, init) => {
+      if (url === "/api/rooms/garden/pin") {
+        roomPinned = init?.method === "PUT";
+        return Response.json({ pinned: roomPinned });
+      }
+      if (url === "/api/rooms") return Response.json({ items: [{ id: "garden", name: "Garden", pinned: roomPinned }] });
+    });
+    try {
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned" }));
+      const order = () => shelf.getAllByRole("link").map((link) => link.getAttribute("href"));
+      await sidebar().findByRole("link", { name: /Garden/ });
+      sidebar().getByLabelText("Garden menu").click();
+      (await within(document.body).findByRole("button", { name: "Pin" })).click();
+      await vi.waitFor(() => expect(layoutWrites[0]?.pinned).toEqual(["alpha", "birch", "room//garden"]));
+      expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/rooms/garden"]);
+
+      pending.resolve(new Response(null, { status: 503 }));
+      expect((await sidebar().findByRole("alert")).textContent).toContain("save the room");
+      expect(order()).toEqual(["/chat/alpha", "/rooms/garden", "/chat/birch"]);
+      expect(sidebar().getByRole("status").textContent).toBe("Garden pinned to the top.");
+
+      sidebar().getByLabelText("Cedar menu").click();
+      (await within(document.body).findByRole("button", { name: "Pin to top" })).click();
+      await vi.waitFor(() => expect(layoutWrites[1]?.pinned).toEqual(["alpha", "room//garden", "birch", "cedar"]));
+      await vi.waitFor(() => expect(sidebar().queryByRole("alert")).toBeNull());
+    } finally {
+      pending.resolve(new Response(null, { status: 503 }));
+      close();
+    }
+  });
+
   it("pins a grouped agent and returns it to that group when unpinned", async () => {
     const groups = [{ id: "research", name: "Research", agentIds: ["cedar"] }];
     const { close, link, sidebar, layoutWrites } = await mountDurableOrder(undefined, {
       agentIds: ["alpha", "birch", "cedar"], pinned: [], groups,
     });
     try {
-      expect(sidebar().queryByRole("region", { name: "Pinned agents" })).toBeNull();
+      expect(sidebar().queryByRole("region", { name: "Pinned" })).toBeNull();
       const research = within(sidebar().getByRole("region", { name: "Research" }));
       expect(research.getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
       research.getByLabelText("Cedar menu").click();
       (await within(document.body).findByRole("button", { name: "Pin to top" })).click();
 
-      const shelf = within(sidebar().getByRole("region", { name: "Pinned agents" }));
+      const shelf = within(sidebar().getByRole("region", { name: "Pinned" }));
       const tile = shelf.getByRole("link", { name: "Cedar" });
       expect(research.queryByRole("link", { name: "Cedar" })).toBeNull();
       expect(layoutWrites.at(-1)).toEqual({ agentIds: ["alpha", "birch", "cedar"], pinned: ["cedar"], groups });
@@ -286,7 +404,7 @@ describe("AgentSidebar", () => {
       fireEvent.contextMenu(tile);
       (await within(document.body).findByRole("button", { name: "Unpin" })).click();
       expect(research.getByRole("link", { name: "Cedar" })).toBe(link("Cedar"));
-      expect(sidebar().queryByRole("region", { name: "Pinned agents" })).toBeNull();
+      expect(sidebar().queryByRole("region", { name: "Pinned" })).toBeNull();
       await vi.waitFor(() => expect(layoutWrites.at(-1)).toEqual({
         agentIds: ["alpha", "birch", "cedar"], pinned: [], groups,
       }));
@@ -404,15 +522,23 @@ describe("AgentSidebar", () => {
     }
   });
 
-  it("lists linked rooms above Agents and pins them without writing agent order", async () => {
+  it("lists linked rooms above Agents and saves pin and unpin from the sidebar menu", async () => {
     setCapabilitiesForTests({ multiUser: true, user: { id: "room-sidebar-dummy" } });
     fetchAgentsMock.mockResolvedValue([{ id: "cedar", name: "Cedar" }]);
     let pinned = false;
+    let layoutPins = ["cedar"];
+    const writes: string[][] = [];
     const stalled = Promise.withResolvers<Response>();
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
-      if (url === "/api/me/sidebar-order") return Response.json({ agentIds: ["cedar"], pinned: ["cedar"] });
+      if (url === "/api/me/sidebar-order") {
+        if (init?.method === "PUT") {
+          layoutPins = JSON.parse(String(init.body)).pinned;
+          writes.push(layoutPins);
+        }
+        return Response.json({ agentIds: ["cedar"], pinned: layoutPins });
+      }
       if (url === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac-Studio" }, { name: "Offline" }] });
       if (url === "/api/relay/gateways/Offline/api/rooms") return stalled.promise;
       if (url === "/api/relay/gateways/Mac-Studio/api/rooms/orchard/pin") {
@@ -439,13 +565,14 @@ describe("AgentSidebar", () => {
       expect(within(sidebar.getByRole("link", { name: /#\s*Grove/ })).queryByLabelText("Unread")).toBeNull();
       sidebar.getByLabelText("Orchard menu").click();
       (await within(document.body).findByRole("button", { name: "Pin" })).click();
-      const shelf = within(sidebar.getByRole("region", { name: "Pinned agents" }));
+      const shelf = within(sidebar.getByRole("region", { name: "Pinned" }));
       await vi.waitFor(() => expect(shelf.getAllByRole("link").map((link) => link.getAttribute("href")))
         .toEqual(["/chat/cedar", "/rooms/Mac-Studio/orchard"]));
       shelf.getByLabelText("Orchard menu").click();
       (await within(document.body).findByRole("button", { name: "Unpin" })).click();
       await vi.waitFor(() => expect(shelf.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/chat/cedar"]));
-      expect(fetch.mock.calls.some(([url, opts]) => String(url).endsWith("/me/sidebar-order") && opts?.method === "PUT")).toBe(false);
+      await vi.waitFor(() => expect(writes).toEqual([["cedar", "room/Mac-Studio/orchard"], ["cedar"]]));
+      expect(sidebar.getByRole("status").textContent).toBe("Orchard unpinned.");
     } finally {
       stalled.resolve(Response.json({ items: [] }));
       dispose();
@@ -591,7 +718,7 @@ describe("AgentSidebar", () => {
     const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
     try {
       const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
-      const shelf = within(await sidebar.findByRole("region", { name: "Pinned agents" }));
+      const shelf = within(await sidebar.findByRole("region", { name: "Pinned" }));
       const tile = (await shelf.findByRole("link", { name: /Pom/ })).closest(".durable-pinned-tile")!;
       expect(tile).not.toBeNull();
       const label = tile.querySelector(".durable-agent-gateway");

@@ -5,7 +5,9 @@ import { capabilities } from "./capabilities";
 
 export type SidebarRoom = RoomListRow & { gateway?: string };
 const owner = () => capabilities.multiUser ? capabilities.user?.id : "local";
-const [snapshot, setSnapshot] = createSignal<{ owner: string; lists: Map<GatewayName, SidebarRoom[]> }>();
+const [snapshot, setSnapshot] = createSignal<{
+  owner: string; lists: Map<GatewayName, SidebarRoom[]>; loaded: Set<GatewayName>;
+}>();
 const [loadedOwner, setLoadedOwner] = createSignal<string>();
 let revision = 0;
 let reading: { owner: string; done: Promise<void>; next?: Promise<void> } | undefined;
@@ -14,6 +16,11 @@ export const roomsLoaded = () => {
   const account = owner();
   return account !== undefined && loadedOwner() === account;
 };
+
+export function roomListLoaded(gateway: GatewayName): boolean {
+  const current = snapshot();
+  return current?.owner === owner() && current?.loaded.has(gateway) === true;
+}
 
 export const sidebarRooms = () => {
   const current = snapshot();
@@ -25,21 +32,26 @@ async function readLists(account: string) {
   const request = ++revision;
   if (snapshot()?.owner !== account) setSnapshot(undefined);
   if (loadedOwner() !== account) setLoadedOwner(undefined);
-  const update = (change: (lists: Map<GatewayName, SidebarRoom[]>) => void) => {
+  const update = (change: (lists: Map<GatewayName, SidebarRoom[]>, loaded: Set<GatewayName>) => void) => {
     if (owner() !== account || request !== revision) return;
     setSnapshot((previous) => {
       const lists = new Map(previous?.owner === account ? previous.lists : undefined);
-      change(lists);
-      return { owner: account, lists };
+      const loaded = new Set(previous?.owner === account ? previous.loaded : undefined);
+      change(lists, loaded);
+      return { owner: account, lists, loaded };
     });
   };
   const publish = async (gateway: GatewayName) => {
     try {
       const rows = await listRooms(gateway);
-      update((lists) => lists.set(gateway, rows.map((row) => ({ ...row, gateway }))));
+      update((lists, loaded) => {
+        lists.set(gateway, rows.map((row) => ({ ...row, gateway })));
+        loaded.add(gateway);
+      });
       return true;
     } catch {
-      // Keep this gateway's last list.
+      // Keep this gateway's last list for display, but it no longer confirms absence.
+      update((_, loaded) => loaded.delete(gateway));
       return false;
     }
   };
@@ -49,8 +61,12 @@ async function readLists(account: string) {
     const known = previous?.owner === account ? [...previous.lists.keys()].filter((name) => name !== undefined) : [];
     const names = links?.state === "ready" ? links.names : links ? [] : known;
     if (links && known.some((gateway) => !names.includes(gateway))) {
-      update((lists) => {
-        for (const gateway of known) if (!names.includes(gateway)) lists.delete(gateway);
+      update((lists, loaded) => {
+        for (const gateway of known) {
+          if (names.includes(gateway)) continue;
+          lists.delete(gateway);
+          loaded.delete(gateway);
+        }
       });
     }
     await Promise.all(names.map(publish));
@@ -74,13 +90,23 @@ export function refreshRooms(): Promise<void> {
   return done;
 }
 
+// Publish the acknowledged flag before another layout save can read the old list.
+export function cacheRoomPin(room: RoomRef, pinned: boolean) {
+  const current = snapshot();
+  const rows = current?.lists.get(room.gateway);
+  if (!current || current.owner !== owner() || !rows?.some((entry) => entry.id === room.id)) return;
+  ++revision;
+  setSnapshot({ ...current, lists: new Map(current.lists).set(room.gateway,
+    rows.map((entry) => entry.id === room.id ? { ...entry, pinned } : entry)) });
+}
+
 export function removeSidebarRoom(room: RoomRef) {
   const account = owner();
   const current = snapshot();
   const rows = current?.lists.get(room.gateway);
   if (!current || current.owner !== account || !rows) return;
   ++revision;
-  setSnapshot({ owner: account, lists: new Map(current.lists).set(room.gateway, rows.filter((entry) => entry.id !== room.id)) });
+  setSnapshot({ ...current, lists: new Map(current.lists).set(room.gateway, rows.filter((entry) => entry.id !== room.id)) });
 }
 
 export function watchSidebarRooms(visible: () => boolean) {
