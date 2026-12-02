@@ -1,0 +1,62 @@
+.ui-modal.new-room-modal { border-radius: 14px; box-shadow: var(--shadow); }
+.new-room-modal .ui-modal__header { padding: 16px 12px 4px 20px; border-bottom: 0; }
+.new-room-modal .ui-modal__body { display: block; padding: 8px 20px 4px; }
+.new-room-modal .ui-modal__footer { align-items: center; padding: 16px 20px 18px; }
+.new-room-modal .ui-modal__footer .ui-button { height: 34px; padding: 0 14px; white-space: nowrap; }
+.new-room-modal .ui-modal__footer .ui-button--primary { background: var(--text-primary); color: var(--bg-surface); border-color: transparent; }
+
+.nr-later { margin-right: auto; font-size: 12px; color: var(--text-tertiary); }
+@media (max-width: 560px) { .nr-later { display: none; } }
+
+.nr-field { margin: 0 0 20px; }
+.nr-lbl { display: block; margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.nr-help { margin: 6px 0 0; font-size: 12px; color: var(--text-tertiary); }
+.nr-field > .nr-help:first-child { margin: 0; }
+
+.nr-name {
+  display: flex; align-items: center; height: 40px; padding: 0 12px;
+  border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); font-size: 15px;
+}
+.nr-name:focus-within {
+  border-color: color-mix(in srgb, var(--text-primary) 40%, var(--border-default));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+.nr-hash { margin-right: 6px; font-size: 17px; color: var(--text-tertiary); }
+.nr-name input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; }
+
+.nr-where { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nr-wo {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px;
+  border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface);
+  color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
+}
+.nr-wo:hover { background: var(--bg-raised); }
+.nr-wo:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
+.nr-wo[aria-checked="true"] { border-color: var(--text-primary); box-shadow: inset 0 0 0 .5px var(--text-primary); }
+.nr-wo i { width: 18px; font-size: 15px; text-align: center; color: var(--text-secondary); }
+.nr-wo b { display: block; font-size: 13.5px; font-weight: 600; }
+.nr-wo span span { display: block; font-size: 12px; color: var(--text-tertiary); }
+
+.nr-search {
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--border-default); border-bottom: 0; border-radius: 8px 8px 0 0; color: var(--text-muted);
+}
+.nr-search i { font-size: 12px; }
+.nr-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; }
+.nr-picks { max-height: 232px; overflow-y: auto; padding: 4px; border: 1px solid var(--border-default); border-radius: 0 0 8px 8px; scrollbar-width: thin; }
+.nr-empty { margin: 0; padding: 12px 8px; font-size: 13px; color: var(--text-tertiary); }
+.nr-pk {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 8px;
+  border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.nr-pk:hover { background: var(--bg-raised); }
+.nr-pk:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
+.nr-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.nr-nm { font-size: 13.5px; font-weight: 500; }
+.nr-desc { overflow: hidden; font-size: 12px; color: var(--text-tertiary); text-overflow: ellipsis; white-space: nowrap; }
+.nr-cb {
+  display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin-left: auto;
+  border: 1.5px solid var(--border-default); border-radius: 5px; font-size: 10px; color: transparent;
+}
+.nr-pk[aria-checked="true"] .nr-cb { background: var(--text-primary); border-color: var(--text-primary); color: var(--bg-surface); }
+.nr-sel { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--text-secondary); }

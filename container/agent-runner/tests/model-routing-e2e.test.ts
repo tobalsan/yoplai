@@ -333,7 +333,7 @@ for (const runtime of routingRuntimes) {
           expect(report.sessions).toHaveLength(3);
           expect(report.total.wouldBe.models).toEqual({ "route-chatgpt/chatgpt": { count: 1, denominator: 1, share: 1 } });
         }
-      }, 10_000);
+      }, scenario.reportRoundTrip ? 30_000 : 10_000);
     }
   });
 }

@@ -860,24 +860,45 @@
   position: relative;
 }
 
+/* Side panels (Memory, app views, Room, run) sit on the sidebar surface, like the Rooms mockups. */
+.chat-side-panel.durable-side-panel { background: var(--bg-surface); }
+.durable-side-panel .chat-panel-tab button:is(:hover, [aria-selected="true"]) { background: var(--bg-base); }
+
+/* Same icon button as the Room panel header; centred on the h2 line below. */
 .memory-standalone-close {
   position: absolute;
-  inset: 9px 10px auto auto;
+  inset: 14px 14px auto auto;
   z-index: 1;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
 }
+.memory-standalone-close:hover { background: var(--bg-raised); color: var(--text-primary); }
+.memory-standalone-close:active { background: var(--border-default); }
+.memory-standalone-close:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
 
 .memory-panel {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
+  padding: 20px 20px 24px;
   color: var(--text-primary);
   font-size: 13px;
 }
 
 .memory-panel h2 {
-  margin: 0 28px 14px 0;
+  margin: 0 40px 16px 0;
   font-size: 16px;
+  line-height: 20px;
   font-weight: 650;
 }
 
@@ -885,7 +906,7 @@
   padding: 12px;
   border: 1px solid var(--border-default);
   border-radius: 8px;
-  background: var(--bg-raised);
+  background: var(--bg-base);
 }
 
 .memory-gauge-top {
@@ -1230,6 +1251,11 @@
 @keyframes memory-panel-enter {
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
+}
+
+@media (max-width: 720px) {
+  .memory-standalone-close { inset: 8px 8px auto auto; width: 44px; height: 44px; }
+  .memory-panel h2 { margin-right: 48px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

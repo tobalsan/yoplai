@@ -740,23 +740,30 @@ html.durable-agent-grabbing * {
 
 .durable-room-link {
   display: flex;
-  gap: 6px;
-  min-height: 34px;
+  gap: 8px;
+  min-height: 32px;
   align-items: center;
+  padding-left: 6px;
   color: var(--text-primary);
   text-decoration: none;
 }
 
-.durable-room-row .durable-agent-name { min-width: 0; }
+.durable-room-row .durable-agent-name { min-width: 0; font-size: 13px; }
 .durable-room-line { display: flex; min-width: 0; align-items: baseline; gap: 4px; }
+.durable-room-line > .remote-agent-mark {
+  margin-left: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+}
 
 .durable-agent-list .durable-room-row.durable-pinned-tile .durable-room-link {
   position: relative;
   flex-direction: column;
   justify-content: center;
   min-height: 64px;
-  padding: 5px 3px;
-  gap: 3px;
+  padding: 8px 3px 5px;
+  gap: 4px;
 }
 
 .durable-pinned-tile .durable-room-hash {
@@ -764,13 +771,17 @@ html.durable-agent-grabbing * {
   width: 36px;
   height: 36px;
   place-items: center;
-  border: 1px solid var(--border-default);
-  border-radius: 10px;
-  background: var(--bg-raised);
+  border-radius: 11px;
+  background: var(--bg-base);
+  box-shadow: inset 0 0 0 1px var(--border-default);
+  color: var(--text-secondary);
+  font-size: 19px;
+  font-weight: 500;
 }
 
-.durable-pinned-tile .durable-room-line { max-width: 100%; }
-.durable-pinned-tile .durable-room-unread { position: absolute; top: 8px; right: 8px; }
+.durable-pinned-tile .durable-room-line { max-width: 100%; align-items: center; gap: 0; }
+.durable-pinned-tile.durable-room-row .durable-agent-name { overflow: hidden; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.durable-pinned-tile .durable-room-unread { position: absolute; top: 6px; right: calc(50% - 22px); }
 .durable-pinned-tile.durable-room-row > .session-actions {
   display: flex;
   bottom: auto;
@@ -780,9 +791,13 @@ html.durable-agent-grabbing * {
 }
 
 .durable-room-hash {
-  color: var(--text-secondary);
+  width: 18px;
+  flex: none;
+  text-align: center;
+  color: var(--text-tertiary);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .durable-room-unread {
@@ -793,6 +808,29 @@ html.durable-agent-grabbing * {
   border-radius: 50%;
   background: var(--accent);
 }
+
+.durable-rooms-heading h2 { display: flex; }
+.durable-rooms-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: -4px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.durable-rooms-toggle:hover { background: var(--bg-raised); }
+.durable-rooms-toggle:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
+.durable-rooms-toggle .durable-group-chevron { color: var(--text-tertiary); }
+.durable-group-chevron.durable-rooms-collapsed { transform: rotate(-90deg); }
+.durable-sec-gap { height: 1px; margin: 8px 4px 5px; background: var(--border-default); }
+/* The divider already separates Rooms from Agents; keep ALG-886's 14px section gap in total. */
+.durable-sec-gap + .durable-agents-heading { margin-top: 0; }
 
 .durable-room-empty {
   flex: none;

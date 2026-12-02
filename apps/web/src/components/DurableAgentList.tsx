@@ -33,6 +33,7 @@ type SidebarLayout = { agentIds: string[]; pinned: string[]; groups: SidebarGrou
 type AgentDeletion = { id: string; phase: "confirm" | "deleting" | "leaving" | "failed"; message?: string };
 const emptyLayout: SidebarLayout = { agentIds: [], pinned: [], groups: [] };
 const collapsedGroupsKey = "yoplai:collapsed-agent-groups";
+const roomsCollapsedKey = "yoplai:collapsed-rooms";
 
 function readCollapsedGroups(): Set<string> {
   try {
@@ -171,6 +172,12 @@ export function DurableAgentList(props: {
 }) {
   const navigate = useNavigate();
   const [creatingRoom, setCreatingRoom] = createSignal(false);
+  const [roomsCollapsed, setRoomsCollapsed] = createSignal(localStorage.getItem(roomsCollapsedKey) === "1");
+  const toggleRooms = () => {
+    const next = !roomsCollapsed();
+    setRoomsCollapsed(next);
+    localStorage.setItem(roomsCollapsedKey, next ? "1" : "0");
+  };
   watchSidebarRooms(() => props.visible);
   const rooms = createMemo(() => new Map(sidebarRooms().map((room) => [roomHref(room), room])));
   const showEmptyRooms = () => roomsLoaded() && rooms().size === 0;
@@ -1131,7 +1138,6 @@ export function DurableAgentList(props: {
       <div class="sessions-list" classList={{ "is-dragging": dragging() }}
         role="list" aria-describedby={hintId} aria-busy={pendingSaves() > 0} ref={list}>
         <Show when={shownPins().length > 0 || pinnedRooms().length > 0}>
-          <div class="durable-agent-heading"><h2>Pinned</h2></div>
           <section class="durable-pinned-shelf" aria-label="Pinned agents" ref={pinShelf}>
             <For each={shownPins()}>{(id, index) => <>
               {renderAgent(id, true)}
@@ -1149,15 +1155,20 @@ export function DurableAgentList(props: {
             <For each={pinnedRooms()}>{(room) => renderRoom(room, true)}</For>
           </section>
         </Show>
-        <div class="durable-agent-heading">
-          <h2>Rooms</h2>
+        <div class="durable-agent-heading durable-rooms-heading">
+          <h2>
+            <button type="button" class="durable-rooms-toggle" aria-expanded={!roomsCollapsed()} onClick={toggleRooms}>
+              <i class="fa-solid fa-chevron-down durable-group-chevron" classList={{ "durable-rooms-collapsed": roomsCollapsed() }} aria-hidden="true" />
+              Rooms
+            </button>
+          </h2>
           <Show when={rooms().size > 0}>
             <button class="durable-section-add" type="button" aria-label="New room" onClick={() => setCreatingRoom(true)}>
               <i class="fa-solid fa-plus" aria-hidden="true" />
             </button>
           </Show>
         </div>
-        <Show when={showEmptyRooms()}>
+        <Show when={showEmptyRooms() && !roomsCollapsed()}>
           <div class="durable-room-empty">
             <p><span>No rooms yet.</span><br /><span>A room is one chat for people and agents.</span></p>
             <button type="button" onClick={() => setCreatingRoom(true)}>
@@ -1166,7 +1177,8 @@ export function DurableAgentList(props: {
             </button>
           </div>
         </Show>
-        <For each={roomPaths(false)}>{(room) => renderRoom(room)}</For>
+        <For each={roomsCollapsed() ? roomPaths(false).filter((room) => room === props.selectedPath) : roomPaths(false)}>{(room) => renderRoom(room)}</For>
+        <div class="durable-sec-gap" aria-hidden="true" />
         <div class="durable-agent-heading durable-agents-heading">
           <h2>Agents</h2>
           <props.Menu label="New agent or group" trigger={<i class="fa-solid fa-plus" aria-hidden="true" />}>

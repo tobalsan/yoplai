@@ -1,10 +1,29 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
-import type { RoomAgent } from "../../api/rooms";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import type { RoomAgentProfile } from "../../lib/room-agents";
 import { Button } from "../ui/Button";
+import { RoomAgentAvatar } from "./RoomAgentAvatar";
+import "./RoomComposer.css";
+
+const rowHeight = 44;
+const menuWidth = 300;
+const passiveKeys = new Set(["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape", "Shift", "Control", "Alt", "Meta"]);
+
+function rank(agent: RoomAgentProfile, query: string) {
+  const id = agent.id.toLowerCase();
+  const name = agent.name.toLowerCase();
+  return id.startsWith(query) || name.startsWith(query) ? 0 : id.includes(query) || name.includes(query) ? 1 : -1;
+}
+
+function Name(props: { text: string; typed: string }) {
+  const at = () => props.typed ? props.text.toLowerCase().indexOf(props.typed.toLowerCase()) : -1;
+  return <Show when={at() >= 0} fallback={props.text}>
+    {props.text.slice(0, at())}<b>{props.text.slice(at(), at() + props.typed.length)}</b>{props.text.slice(at() + props.typed.length)}
+  </Show>;
+}
 
 export function RoomComposer(props: {
-  agents: RoomAgent[];
-  registerInsert: (insert: (agent: RoomAgent) => void) => void;
+  agents: RoomAgentProfile[];
+  registerInsert: (insert: (agent: RoomAgentProfile) => void) => void;
   onSend: (text: string, clientSendId: string) => Promise<void>;
   onAttach: () => void;
   uploading: boolean;
@@ -12,6 +31,10 @@ export function RoomComposer(props: {
   onAddAgent?: () => void;
 }) {
   let textarea!: HTMLTextAreaElement;
+  let pill!: HTMLDivElement;
+  let list: HTMLDivElement | undefined;
+  let measure!: HTMLSpanElement;
+  const listId = createUniqueId();
   const [message, setMessage] = createSignal("");
   const [cursor, setCursor] = createSignal(0);
   const [picking, setPicking] = createSignal(false);
@@ -20,22 +43,53 @@ export function RoomComposer(props: {
   const [error, setError] = createSignal("");
   let attempt: { text: string; id: string } | undefined;
   const token = () => message().slice(0, cursor()).match(/(?<!\w)@([A-Za-z0-9_-]*)$/);
+  const query = () => token()?.[1] ?? "";
   const options = createMemo(() => {
-    const query = token()?.[1]?.toLowerCase();
-    return !picking() || query === undefined ? [] : props.agents.filter(({ id, name }) =>
-      id.toLowerCase().startsWith(query) || name.toLowerCase().startsWith(query));
+    const typed = query().toLowerCase();
+    return props.agents.map((agent) => ({ agent, rank: rank(agent, typed) })).filter((item) => item.rank >= 0)
+      .sort((a, b) => a.rank - b.rank).map((item) => item.agent);
   });
-  function insert(agent: RoomAgent, replace = false) {
-    const start = replace ? token()?.index ?? cursor() : textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const prefix = message().slice(0, start);
-    const insertion = (prefix && !/\s$/.test(prefix) ? " " : "") + `@${agent.id} `;
-    setMessage(prefix + insertion + message().slice(end));
+  const open = () => picking() && !!token() && props.agents.length > 0;
+  const active = () => options()[highlighted()];
+  const optionId = (agent: RoomAgentProfile) => `${listId}-${agent.id}`;
+  createEffect(() => { query(); setHighlighted(0); });
+  createEffect(() => {
+    const top = highlighted() * rowHeight;
+    if (list && open() && (top < list.scrollTop || top + rowHeight > list.scrollTop + list.clientHeight)) list.scrollTop = Math.min(top, Math.max(0, top + rowHeight - list.clientHeight));
+  });
+
+  function menuLeft() {
+    const match = token();
+    if (!match || window.innerWidth <= 720) return 0;
+    measure.textContent = message().slice(0, match.index).split("\n").pop() ?? "";
+    const left = textarea.offsetLeft + measure.offsetWidth - textarea.scrollLeft;
+    return Math.max(0, Math.min(left, pill.clientWidth - menuWidth));
+  }
+
+  function place(start: number, end: number, text: string) {
+    setMessage(message().slice(0, start) + text + message().slice(end));
+    setCursor(start + text.length);
     setPicking(false);
+    textarea.value = message();
     textarea.focus();
-    textarea.setSelectionRange(start + insertion.length, start + insertion.length);
+    textarea.setSelectionRange(start + text.length, start + text.length);
+  }
+  function accept(agent: RoomAgentProfile) {
+    const match = token();
+    if (!match) return;
+    place(match.index ?? 0, cursor() + (message().slice(cursor()).match(/^[A-Za-z0-9_-]*/)?.[0].length ?? 0), `@${agent.id} `);
+  }
+  function insert(agent: RoomAgentProfile) {
+    const start = textarea.selectionStart;
+    const prefix = message().slice(0, start);
+    place(start, textarea.selectionEnd, (prefix && !/\s$/.test(prefix) ? " " : "") + `@${agent.id} `);
   }
   props.registerInsert(insert);
+
+  function sync(el: HTMLTextAreaElement) {
+    setCursor(el.selectionStart);
+    setPicking(true);
+  }
 
   async function send(event: SubmitEvent) {
     event.preventDefault();
@@ -54,61 +108,74 @@ export function RoomComposer(props: {
     } finally { setSending(false); }
   }
 
-  return <form class="room-composer" onSubmit={send}>
+  function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+    if (event.isComposing) return;
+    if (open()) {
+      const count = options().length;
+      if (event.key === "Escape") { event.preventDefault(); setPicking(false); return; }
+      if (count && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        setHighlighted((index) => (index + (event.key === "ArrowDown" ? 1 : count - 1)) % count);
+        return;
+      }
+      const agent = active();
+      if (agent && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey))) {
+        event.preventDefault();
+        accept(agent);
+        return;
+      }
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      event.currentTarget.form?.requestSubmit();
+    }
+  }
+
+  return <form class="room-comp-wrap" onSubmit={send}>
     <Show when={props.agents.length} fallback={
-      <Show when={props.onAddAgent} fallback={<p>Add an agent to start</p>}>
+      <Show when={props.onAddAgent} fallback={<p class="room-comp-note">Add an agent to start</p>}>
         <Button onClick={props.onAddAgent}>Add an agent to start</Button>
       </Show>
     }>
-      <div class="room-composer-input">
-        <Button aria-label="Attach files" variant="ghost" onClick={props.onAttach} disabled={props.uploading}>
-          <i class="fa-solid fa-paperclip" aria-hidden="true" />
-        </Button>
-        <textarea ref={textarea} aria-label="Message" placeholder={`Message ${props.roomName}`} rows={1} value={message()}
-          onInput={(event) => {
-            setMessage(event.currentTarget.value);
-            setCursor(event.currentTarget.selectionStart);
-            setPicking(true);
-            setHighlighted(0);
-          }}
-          onClick={(event) => {
-            setCursor(event.currentTarget.selectionStart);
-            setPicking(true);
-            setHighlighted(0);
-          }}
-          onBlur={(event) => {
-            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.parentElement?.contains(event.relatedTarget)) setPicking(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setPicking(false);
-            const choices = options();
-            if (choices.length && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-              event.preventDefault();
-              setHighlighted((index) => (index + (event.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length);
-            } else if (choices.length && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-              event.preventDefault();
-              const agent = choices[highlighted() % choices.length];
-              if (agent) insert(agent, true);
-            } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }} />
-        <Show when={options().length}>
-          <div class="room-mention-options" role="group" aria-label="Room agents">
-            <For each={options()}>{(agent, index) =>
-              <button type="button" classList={{ highlighted: index() === highlighted() }} onMouseDown={(event) => event.preventDefault()}
-                onClick={() => insert(agent, true)}>{agent.name}</button>
+      <div class="room-comp" ref={pill}>
+        <span class="room-comp-measure" ref={measure} aria-hidden="true" />
+        <Show when={open()}>
+          <div ref={list} id={listId} class="room-comp-menu" role="listbox" aria-label="Agents in this room"
+            onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
+            style={{ left: menuLeft() + "px" }}>
+            <For each={options()} fallback={<div class="room-comp-empty">No agent named "{query()}" in this room</div>}>{(agent, index) =>
+              <div id={optionId(agent)} role="option" class="room-comp-opt" aria-selected={index() === highlighted()}
+                classList={{ on: index() === highlighted() }}
+                onMouseEnter={() => setHighlighted(index())}
+                onClick={() => accept(agent)}>
+                <RoomAgentAvatar agent={agent} size={28} />
+                <span class="room-comp-opt-text">
+                  <span class="room-comp-opt-name"><Name text={agent.name} typed={query()} /></span>
+                  <Show when={agent.role}><span class="room-comp-opt-role">{agent.role}</span></Show>
+                </span>
+                <Show when={index() === highlighted()}><kbd>Tab</kbd></Show>
+              </div>
             }</For>
           </div>
         </Show>
-        <Button type="submit" variant="ghost" aria-label="Send" disabled={!message().trim() || sending()} loading={sending()}>
-          <i class="fa-solid fa-arrow-right" aria-hidden="true" />
-        </Button>
+        <button type="button" class="room-comp-icon" aria-label="Attach files" onClick={props.onAttach} disabled={props.uploading}>
+          <i class="fa-solid fa-paperclip" aria-hidden="true" />
+        </button>
+        <textarea ref={textarea} aria-label="Message" placeholder={`Message ${props.roomName}`} rows={1} value={message()}
+          role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open()} aria-controls={open() ? listId : undefined}
+          aria-activedescendant={open() && active() ? optionId(active()!) : undefined}
+          onInput={(event) => { setMessage(event.currentTarget.value); sync(event.currentTarget); }}
+          onClick={(event) => sync(event.currentTarget)}
+          onKeyUp={(event) => { if (!passiveKeys.has(event.key)) sync(event.currentTarget); }}
+          onBlur={() => setPicking(false)}
+          onKeyDown={keydown} />
+        <button type="submit" class="room-comp-icon" aria-label="Send" disabled={!message().trim() || sending()}>
+          <i class={sending() ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-arrow-right"} aria-hidden="true" />
+        </button>
       </div>
-      <p class="room-composer-hint">Agents only reply when you @mention them. Everything else is context they read.</p>
+      <p class="room-comp-hint">Agents only reply when you @mention them. Everything else is context they read.</p>
     </Show>
-    <Show when={props.uploading}><p role="status">Uploading files…</p></Show>
-    <Show when={error()}><p role="alert">{error()}</p></Show>
+    <Show when={props.uploading}><p class="room-comp-note" role="status">Uploading files…</p></Show>
+    <Show when={error()}><p class="room-comp-note room-comp-error" role="alert">{error()}</p></Show>
   </form>;
 }

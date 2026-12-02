@@ -19,3 +19,12 @@ it.each(["slack", "mattermost"] as const)("projects a public %s mention with its
     text: "Water the pears", timestamp: 1234, surface,
   })).toEqual({ id: "r_4", role: "user", sender: "Morgan", senderId: "fixture", text: "Water the pears", timestamp: 1234, surface });
 });
+
+it("projects the stored tool-call count of an agent answer, defaulting to 0", () => {
+  const row = {
+    id: "r_5", roomId: "orchard", seq: 5, producerId: "agent:pear:1:9", authorId: "pear", authorName: "Pear",
+    audience: "room:orchard", text: "Done", timestamp: 1234, authorKind: "agent" as const, agentId: "pear",
+  };
+  expect(projectRoomMessage({ ...row, ref: { conversationId: 1, answerId: 9, toolCalls: 3 } })).toMatchObject({ toolCallCount: 3 });
+  expect(projectRoomMessage({ ...row, ref: { conversationId: 1, answerId: 9 } })).toMatchObject({ toolCallCount: 0 });
+});

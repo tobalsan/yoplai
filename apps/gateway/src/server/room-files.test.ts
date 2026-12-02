@@ -321,6 +321,27 @@ it.each([
   }
 }, 20_000);
 
+it("stores the tool call count on the room answer and projects it into the feed", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    const { room, project } = await createRoom(gateway, "local", "Orchard");
+    await addPilot(gateway, "local", room);
+    gateway.script(
+      [{ tool: "room_files_list", id: "inventory" }, { tool: "room_notes_append", id: "note", args: { text: "Pears are ripe." } }],
+      "Inventory checked.",
+    );
+    await roomRound(gateway, "local", room, "count", "Inventory checked.");
+    const { items } = await (await gateway.request("local", room + "/feed")).json() as FeedWindow;
+    const answer = items.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant", toolCallCount: 2 });
+    expect(gateway.roomMessage(project.split("/").at(-1)!, answer.id)).toMatchObject({
+      source: { agentId: "pilot", ref: { toolCalls: 2 } },
+    });
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("appends an agent-attributed note to the room project", async () => {
   const gateway = await startDurableTestGateway();
   try {

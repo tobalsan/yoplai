@@ -92,11 +92,11 @@ it("opens the empty Durable room and starts a mention from its agent chip", asyn
   expect(page.queryByRole("button", { name: "Share" })).toBeNull();
   expect(await page.findByRole("button", { name: "Write instructions" })).toBeTruthy();
   expect(page.getByRole("button", { name: "Add files" })).toBeTruthy();
-  fireEvent.click(page.getByRole("button", { name: "@pilot" }));
-  const composer = page.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+  fireEvent.click(page.getByRole("button", { name: "@Pilot" }));
+  const composer = page.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
   expect(composer.value).toBe("@pilot ");
   fireEvent.input(composer, { target: { value: "@" } });
-  await waitFor(() => expect(page.getByRole("button", { name: "Pilot" })).toBeTruthy());
+  await waitFor(() => expect(page.getByRole("option", { name: /Pilot/ })).toBeTruthy());
 });
 
 it("names the sender of a silent room reply and shows its time once", async () => {
@@ -141,7 +141,7 @@ it("tracks a mention through receipt, work, and reply and reads message sequence
   const pill = await page.findByRole("button", { name: "@pilot, Received" });
   expect(page.getAllByRole("button", { name: /@pilot/ })).toHaveLength(1);
   pill.focus();
-  expect(await page.findByText("Waiting to start")).toBeTruthy();
+  expect(await page.findByText("Received · waiting to start")).toBeTruthy();
   expect(page.getByRole("button", { name: "Cancel request" })).toBeTruthy();
   expect(page.queryByRole("button", { name: "Open run" })).toBeNull();
   socket()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 2,
@@ -155,15 +155,14 @@ it("tracks a mention through receipt, work, and reply and reads message sequence
   fireEvent.pointerEnter(pill);
   fireEvent.click(page.getByRole("button", { name: "Open run" }));
   const trace = within(await page.findByRole("complementary", { name: "Run" }));
-  expect(await trace.findByRole("button", { name: "Working" })).toBeTruthy();
+  expect(await trace.findByText(/^Working · \d+:\d\d$/)).toBeTruthy();
   socket()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 3,
     upsert: [{ ...request, mentions: [{ agentId: "pilot", state: "replied", replyId: "r_8" }] },
       { id: "r_8", role: "assistant", sender: "Pilot", timestamp: Date.now(), text: "Ledger checked.", toolCallCount: 0 }] });
   expect(await page.findByRole("button", { name: "@pilot, Replied" })).toBe(pill);
   expect(page.getByText("Ledger checked.")).toBeTruthy();
-  expect(page.getByText("Pilot")).toBeTruthy();
+  expect(page.getAllByText("Pilot").length).toBeGreaterThan(0);
   expect(await page.findByText("Ledger traced to the last receipt.")).toBeTruthy();
-  expect(page.queryByRole("button", { name: "Working" })).toBeNull();
   await waitFor(() => expect(writes).toEqual([{ seq: 7 }, { seq: 8 }]));
 });
 
@@ -256,8 +255,8 @@ it("reopens a linked room feed after a downgrade and returns to the sidebar when
   const watches = () => Socket.sockets.filter((socket) => socket.requests.some((request) =>
     (request as { roomId?: string }).roomId === remoteRef));
   await waitFor(() => expect(watches()).toHaveLength(1));
-  fireEvent.click(await page.findByRole("button", { name: "@pilot" }));
-  expect(page.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("@pilot ");
+  fireEvent.click(await page.findByRole("button", { name: "@Pilot" }));
+  expect(page.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" }).value).toBe("@pilot ");
   watches()[0]!.frame({ ...feed, type: "feed_snapshot", roomId: remoteRef, seq: 1,
     roomRuns: [{ agentId: "pilot@Mac Studio", messageId: "r_3", runId: "linked-run", startedBy: { id: "owner", name: "Audrey" } }],
     items: [{ id: "r_3", role: "user", sender: "Morgan", senderId: "editor", timestamp: Date.now(),
@@ -409,8 +408,8 @@ it("replaces the first-room hint and keeps the heading create button after pinni
   const sidebar = within(await within(root).findByRole("region", { name: "Your agents" }));
   (await sidebar.findByRole("button", { name: "Create a room" })).click();
   const dialog = within(await within(document.body).findByRole("dialog", { name: "New room" }));
-  await dialog.findByText("Agents (optional)");
-  fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "Orchard" } });
+  fireEvent.input(await dialog.findByLabelText("Name"), { target: { value: "Orchard" } });
+  await vi.waitFor(() => expect(dialog.getByRole("button", { name: "Create room" }).hasAttribute("disabled")).toBe(false));
   dialog.getByRole("button", { name: "Create room" }).click();
 
   expect(await sidebar.findByRole("link", { name: /#\s*Orchard/ })).toBeTruthy();

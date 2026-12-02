@@ -57,7 +57,7 @@ type RoomHost = {
   mutate<T>(id: ConversationId, action: () => Promise<T>): Promise<T>;
   configure(conversation: Conversation): Promise<(tx: Tx) => Promise<void>>;
   restore(conversation: Conversation): Promise<void>;
-  answer(conversation: Conversation, id: EntryId): Promise<{ text: string } | undefined>;
+  answer(conversation: Conversation, id: EntryId): Promise<{ text: string; toolCalls?: number } | undefined>;
   failure(conversation: Conversation, id: SubmissionId, result: Extract<SettledSubmissionRecord, { status: "unanswered" }>): Promise<unknown>;
   enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, routes: RoomDeliveryRoute[]): Promise<void>;
   beforeCommit?(delivery: RoomDelivery, signal: AbortSignal): void | Promise<void>;
@@ -659,7 +659,7 @@ export class RoomConversations {
       if (answer?.text) {
         this.store.append(room.roomId, `agent:${this.agentId}:${room.id}:${answerId}`,
           { id: this.agentId, name: this.host.name() }, answer.text,
-          { kind: "agent", agentId: this.agentId, ref: { conversationId: room.id, answerId }, replyTo: mentionIds });
+          { kind: "agent", agentId: this.agentId, ref: { conversationId: room.id, answerId, ...(answer.toolCalls && { toolCalls: answer.toolCalls }) }, replyTo: mentionIds });
       } else {
         for (const id of submissions) this.store.updateSubmissionMentions(room.roomId, this.agentId, id, "ended");
       }

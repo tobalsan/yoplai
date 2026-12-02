@@ -362,8 +362,11 @@ export function FeedTranscript(props: TranscriptProps & {
   reopenable?: (threadId: string) => boolean;
   threadActionBusy?: boolean;
   userContent?: (item: Accessor<Extract<FeedItem, { role: "user" }>>) => JSX.Element;
+  /** Room feeds: a sender head (avatar, name, time) above each message instead of the chat footer. */
   userAvatar?: (item: Extract<FeedItem, { role: "user" }>) => JSX.Element;
+  isViewer?: (item: Extract<FeedItem, { role: "user" }>) => boolean;
   showAssistantSender?: boolean;
+  assistantAvatar?: (item: Extract<FeedItem, { role: "assistant" }>) => JSX.Element;
 }) {
   const live = createMemo(() => props.feed.detached() ? null : props.feed.live());
   const running = createMemo(() => !!live());
@@ -505,8 +508,15 @@ export function FeedTranscript(props: TranscriptProps & {
             <div class="message user no-anim">
               <div class="content">{props.userContent ? props.userContent(message) : message().text}</div>
               <div class="message-time">
-                {props.userAvatar?.(message())}
-                {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
+                <Show when={props.userAvatar} fallback={<>
+                  {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
+                </>}>{(avatar) => <>
+                  {avatar()(message())}
+                  <strong class="feed-sender">{message().sender}</strong>
+                  <Show when={props.isViewer?.(message())}><span class="feed-sender-tag">(you)</span></Show>
+                  <Show when={message().surface && message().surface !== "web"}><span class="feed-sender-tag">{message().surface}</span></Show>
+                  <FeedTime timestamp={message().timestamp} />
+                </>}</Show>
               </div>
             </div>
             <Show when={props.showUserActions}>
@@ -519,7 +529,11 @@ export function FeedTranscript(props: TranscriptProps & {
         </Show>
         <Show when={key.startsWith("answer:")}>
           <Show when={assistantSender()}>{(name) =>
-            <div class="room-assistant-attribution"><strong>{name()}</strong> <FeedTime timestamp={assistant()!.timestamp} /></div>
+            <div class="room-assistant-attribution">
+              {props.assistantAvatar?.(assistant()!)}
+              <strong class="feed-sender">{name()}</strong><span class="feed-sender-tag">agent</span>
+              <FeedTime timestamp={assistant()!.timestamp} />
+            </div>
           }</Show>
           <FeedActivity agentId={props.agentId} gateway={props.gateway} gatewayPending={props.gatewayPending} sessionId={props.sessionId} appViews={props.appViews}
             onUserMessage={props.onUserMessage} mode={props.mode} live={activity()}
