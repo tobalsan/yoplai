@@ -18,6 +18,8 @@ import type {
   WebhookAdmission,
   SubagentReportInput,
   SubagentReportResult,
+  ExtensionInput,
+  ExtensionInputResult,
   ChannelOwnerRequest,
   ChannelOwnerResolver,
   ChannelSurface,
@@ -124,6 +126,8 @@ export type GatewayExtensionContext = ExtensionContext & {
   connectWebhookInput: (submit: (input: WebhookInput) => Promise<WebhookAdmission>) => void;
   connectSubagentReport: (submit: (input: SubagentReportInput) => Promise<SubagentReportResult>) => void;
   submitSubagentReport(input: SubagentReportInput): Promise<SubagentReportResult>;
+  connectExtensionInput: (submit: (input: ExtensionInput) => Promise<ExtensionInputResult>) => void;
+  submitExtensionInput(input: ExtensionInput): Promise<ExtensionInputResult>;
   connectJobTick: (run: (input: JobTickInput) => Promise<JobTickResult>) => void;
   readChannelHistory: (input: ChannelHistoryRequest) => Promise<ChannelHistoryResult | undefined>;
   listChannelParticipants: (input: Parameters<ChannelParticipants>[0]) => Promise<ChannelParticipant[] | undefined>;
@@ -148,6 +152,11 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
   let submitChannelCommand: ((input: ChannelCommand) => Promise<ChannelCommandResult>) | undefined;
   let submitWebhookInput: ((input: WebhookInput) => Promise<WebhookAdmission>) | undefined;
   let submitSubagentReport: GatewayExtensionContext["submitSubagentReport"] | undefined;
+  // Extensions can resume pending inputs before the gateway connects Durable.
+  let connectExtensionInput!: GatewayExtensionContext["connectExtensionInput"];
+  const extensionInput = new Promise<GatewayExtensionContext["submitExtensionInput"]>((resolve) => {
+    connectExtensionInput = resolve;
+  });
   let runJobTick: ((input: JobTickInput) => Promise<JobTickResult>) | undefined;
   const deliveryOffers = new Map<string, DeliveryOfferProvider>();
   const userNotifiers = new Map<string, UserNotifier>();
@@ -177,6 +186,10 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
     connectSubagentReport(submit) { submitSubagentReport = submit; },
     async submitSubagentReport(input) {
       return submitSubagentReport ? submitSubagentReport(input) : { status: "not_durable" };
+    },
+    connectExtensionInput,
+    async submitExtensionInput(input) {
+      return (await extensionInput)(input);
     },
     connectJobTick(run) { runJobTick = run; },
     async runJobTick(input) {

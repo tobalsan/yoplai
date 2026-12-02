@@ -1611,15 +1611,22 @@ export type WebhookInput = BackgroundInputScope & {
   text: string;
 };
 
-export type SubagentReportStatus = Extract<SubagentRunStatus, "done" | "error" | "interrupted">;
-
-export type SubagentReportInput = {
+export type ExtensionInput = {
   agentId: string;
   owner: string;
   label: string;
   target: "main" | { threadId: string };
   requestId: string;
   text: string;
+};
+
+export type ExtensionInputResult =
+  | { status: "admitted"; duplicate: boolean }
+  | { status: "not_durable" };
+
+export type SubagentReportStatus = Extract<SubagentRunStatus, "done" | "error" | "interrupted">;
+
+export type SubagentReportInput = ExtensionInput & {
   runId: string;
   status: SubagentReportStatus;
   error?: string;
@@ -1627,9 +1634,7 @@ export type SubagentReportInput = {
   output: string;
 };
 
-export type SubagentReportResult =
-  | { status: "admitted"; duplicate: boolean }
-  | { status: "not_durable" };
+export type SubagentReportResult = ExtensionInputResult;
 
 export type JobTickInput = BackgroundInputScope & {
   agentId: string;
@@ -1907,6 +1912,8 @@ export interface ExtensionContext {
   submitWebhookInput?(input: WebhookInput): Promise<WebhookAdmission>;
   /** Admit a finished subagent's result into its owner's Durable conversation. */
   submitSubagentReport?(input: SubagentReportInput): Promise<SubagentReportResult>;
+  /** Admit an extension message into its owner's Durable Main or private thread. */
+  submitExtensionInput?(input: ExtensionInput): Promise<ExtensionInputResult>;
   /** Run one scheduled tick in its owner's Durable child when eligible. */
   runJobTick?(input: JobTickInput): Promise<JobTickResult>;
   registerUserNotifier(id: string, notifier: UserNotifier): () => void;
