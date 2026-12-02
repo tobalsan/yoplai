@@ -1794,9 +1794,7 @@ const ORCH_STYLES = `
   display: flex; flex-direction: column; gap: 16px;
   animation: orch-slide 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-@media (max-width: 640px) {
-  .desktop-window .orch-drawer { padding-top: var(--desktop-titlebar-height); }
-}
+.desktop-window .orch-drawer { top: var(--desktop-titlebar-height); }
 .orch-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .orch-drawer-titles { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .orch-drawer-titles h2 {

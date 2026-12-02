@@ -12,6 +12,7 @@ import { readSplashPreference, writeSplashPreference } from "./preferences.js";
 import { fallbackPath, probeShellPath } from "./shell-path.js";
 import { startStack } from "./stack.js";
 import { createStackController } from "./stack-controller.js";
+import { attachWindowButtons, windowButtonPosition } from "./window-buttons.js";
 
 const log = new LogBuffer(50);
 let createPlan: ((ports: LaunchPorts) => LaunchPlan) | undefined;
@@ -82,13 +83,9 @@ const SECURE_WEB_PREFERENCES = {
   experimentalFeatures: false,
 } as const;
 
-// Centres the window buttons in the web shell's 48 px toolbar, with the same 17 px inset from the left.
-// Keep in sync with --desktop-buttons-width in apps/web/src/App.tsx.
-const TRAFFIC_LIGHT_POSITION = { x: 17, y: 17 };
-
 function createWindow(theme: ReturnType<typeof createDesktopTheme>): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1280, height: 860, titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHT_POSITION, backgroundColor: theme.background(),
+    width: 1280, height: 860, titleBarStyle: "hiddenInset", trafficLightPosition: windowButtonPosition(1), backgroundColor: theme.background(),
     webPreferences: { ...SECURE_WEB_PREFERENCES, preload: path.join(import.meta.dirname, "theme-preload.cjs") },
   });
   theme.attach(win, () => mainWindow === win && !quitting ? stackController.current()?.uiOrigin : undefined, () => {
@@ -96,6 +93,7 @@ function createWindow(theme: ReturnType<typeof createDesktopTheme>): BrowserWind
     waitFirstScreen = false;
     return firstScreen;
   });
+  attachWindowButtons(win);
   // Child windows (OAuth) must reach identity providers, so only the main window is pinned.
   win.webContents.on("will-navigate", (event, url) => {
     const decision = decideNavigation({ url, uiOrigin: stackController.current()?.uiOrigin ?? "" });

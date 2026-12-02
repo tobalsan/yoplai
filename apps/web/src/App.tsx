@@ -166,9 +166,11 @@ function Layout(props: { children?: JSX.Element }) {
         }
 
         .desktop-window {
-          /* Window buttons end at 77 px (trafficLightPosition x 17 in apps/desktop/src/main.ts), plus a 16 px gap. */
-          --desktop-buttons-width: 93px;
-          /* Anything that can reach the window's top-left corner keeps this band free. */
+          /* The native window buttons span 17-77 pt at any zoom (apps/desktop/src/window-buttons.ts),
+             plus a 16 pt gap. The desktop preload sets --desktop-zoom. */
+          --desktop-buttons-width: calc(93px / var(--desktop-zoom, 1));
+          /* The window buttons stay centred in this band at any zoom. Anything that can reach
+             the window's top-left corner keeps it free. */
           --desktop-titlebar-height: 48px;
         }
         .desktop-window .setup-gate-error {
