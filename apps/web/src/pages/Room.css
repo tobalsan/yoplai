@@ -282,12 +282,6 @@
 .room-view .feed-user-actions .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
 .room-view .feed-row:has(> .feed-user-actions) { gap: 0; }
 
-/* An agent reply's actions rest hidden and keep their space, like the person's. */
-.room-view .message.assistant .message-time .copy-button { opacity: 0; transition: opacity 120ms ease-out; }
-.room-view .feed-row:is(:hover, :focus-within) .message.assistant .message-time .copy-button { opacity: 1; }
-@media (hover: none) { .room-view .message.assistant .message-time .copy-button { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .room-view .message.assistant .message-time .copy-button { transition: none; } }
-
 .room-thread-loading { padding: 16px; color: var(--text-secondary); font-size: 13px; }
 
 /* On a phone the header names the open thread instead of the room. */

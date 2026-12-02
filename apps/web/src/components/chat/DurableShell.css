@@ -855,6 +855,28 @@
   opacity: .5;
 }
 
+/* The room's Reply in thread names itself in a tooltip below the icon, never over the text. */
+.feed-branch-button[data-tip] { position: relative; }
+.feed-branch-button[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 3;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+@media (hover: hover) {
+  .feed-branch-button[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; }
+}
+
 /* Without hover the rows take no space until a message is tapped (FeedTranscript toggles the class). */
 @media (hover: none) {
   .feed-user-actions,

@@ -612,7 +612,8 @@ export function FeedTranscript(props: TranscriptProps & {
   const StartThreadButton = (button: { id: string }) => (
     <Show when={props.onStartThread && (props.canStartThread?.(button.id) ?? true)}>
       <button type="button" class="copy-button feed-branch-button" disabled={props.threadActionBusy}
-        title={props.threadLabel ?? "Start a thread from here"} aria-label={props.threadLabel ?? "Start a thread from here"}
+        title={props.threadLabel ? undefined : "Start a thread from here"} data-tip={props.threadLabel}
+        aria-label={props.threadLabel ?? "Start a thread from here"}
         onClick={() => props.onStartThread?.(button.id)}>
         <i class={props.threadIcon ?? "fa-solid fa-code-branch"} aria-hidden="true" />
       </button>
