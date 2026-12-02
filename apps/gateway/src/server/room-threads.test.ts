@@ -434,14 +434,28 @@ it("closes a thread that has no message of its own without a digest row", async 
   }
 }, 30_000);
 
-it("keeps room threads out of personal thread lists, Main, search, activity and room Memory", async () => {
+it("keeps room threads out of personal thread lists, Main, search, activity, topic list and room Memory", async () => {
   const onBatch = vi.fn();
   const gateway = await startDurableTestGateway({ keeper: { turns: 1, onBatch } });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
-  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
+  const keeperInputs: string[] = [];
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockImplementation(async ({ prompt }) => {
+    keeperInputs.push(prompt);
+    const topic = /lanterns/i.test(prompt) ? { title: "Lantern check", note: "The lanterns are lit." }
+      : /herbs/i.test(prompt) ? { title: "Herb watering", note: "Water the herbs at dawn." } : null;
+    return JSON.stringify({ topics: topic ? [{ kind: "open", ...topic }] : [] });
+  });
   try {
     const room = await roomFor(gateway, "local", true);
+    const topics = async () => (await get(gateway, "local", "/api/agents/pilot/memory")).topics.map(({ title }: { title: string }) => title);
+
+    // A Main turn fills the personal topic list, so the keeper wiring is live for it too.
+    gateway.script("Herbs noted.");
+    expect((await gateway.send("local", "Water the herbs at dawn.", { clientSendId: "main-1" })).status).toBe(202);
+    await vi.waitFor(async () => expect(await topics()).toEqual(["Herb watering"]));
+
     const personal = async () => ({
+      topics: await topics(),
       threads: await get(gateway, "local", "/api/agents/pilot/threads"),
       main: await get(gateway, "local", "/api/agents/pilot/feed"),
       hits: await get(gateway, "local", "/api/agents/pilot/feed/search?q=lanterns"),
@@ -451,8 +465,10 @@ it("keeps room threads out of personal thread lists, Main, search, activity and 
     const before = await personal();
 
     // A room turn feeds the room's Memory, so the keeper wiring is live in this gateway.
+    gateway.script("Eight pears.");
     await post(gateway, "local", room.path + "/messages", { clientSendId: "r1", message: "@pilot Count the pears." });
-    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
+    await vi.waitFor(async () => expect((await feed(gateway, "local", room.path)).items.at(-1)).toMatchObject({ text: "Eight pears." }));
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
     const batches = complete.mock.calls.length;
 
     const { id } = await post(gateway, "local", room.path + "/threads", {}, 201);
@@ -466,7 +482,9 @@ it("keeps room threads out of personal thread lists, Main, search, activity and 
 
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(complete.mock.calls).toHaveLength(batches);
+    expect(keeperInputs.filter((input) => /lanterns/i.test(input))).toEqual([]);
     expect(await personal()).toEqual(before);
+    expect(before.topics).toEqual(["Herb watering"]);
   } finally {
     complete.mockRestore();
     await gateway.close();
