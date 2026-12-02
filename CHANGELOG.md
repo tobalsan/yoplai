@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Run extension SDK agents in Durable with live replies, Stop and native session continuity across gateway restarts (ALG-881).
+
 - Open rooms from the Durable sidebar on local and linked gateways, with live agent mentions, run traces, shared files, and room access controls (ALG-767).
 
 - Let extensions contribute agent runtimes selected by `sdk`. Catalog changes apply to new chat turns without a gateway restart (ALG-749).

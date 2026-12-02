@@ -162,13 +162,16 @@ An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires 
 ### Durable mode
 
 Open **Account settings** from the sidebar in web or desktop and turn on
-**Durable mode** to use Pi Durable for web chats with Pi agents outside a sandbox.
-Extension runtime agents continue through normal chat. The setting starts off. Each account has its own setting on a
+**Durable mode** to use Durable Main and private threads with active, non-sandboxed
+agents, including extension runtimes. The setting starts off. Each account has its own setting on a
 multi-user gateway. On a single-user gateway the setting applies gateway-wide.
 Linked agents use the linked account's setting on their gateway.
 
-Durable Main uses Pi's built-in models and [providers configured in
-`models.json`](models-and-skills.md#custom-providers).
+Pi agents in Durable Main use built-in models and [providers configured in
+`models.json`](models-and-skills.md#custom-providers). Extension runtime agents
+use the runtime's own credentials. If its extension is removed or disabled, the
+agent stays in Durable and its next turn shows the availability notice in Main
+or the private-thread feed.
 
 Turning it off sends new messages through the legacy runner and preserves
 your Durable transcripts for when you turn it back on. Sandboxed agents,

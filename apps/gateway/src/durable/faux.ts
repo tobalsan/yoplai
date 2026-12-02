@@ -37,7 +37,7 @@ export function createDurableFaux(
     ],
     tokensPerSecond,
   });
-  const createModelsForAgent: DurableModelsFactory = (agent, requestPolicy) => {
+  const createModelsForAgent: DurableModelsFactory = (agent, requestPolicy, runtimeConversation) => {
     const models = createModels();
     models.setProvider({
       ...faux.provider,
@@ -62,7 +62,7 @@ export function createDurableFaux(
         return lazyStream(model, async () => withUsage(), undefined, options?.signal);
       },
     });
-    return withDurableRequestPolicy(models, requestPolicy, { agentId: fixture ? agent.id : undefined, useFixtureProvider: true });
+    return withDurableRequestPolicy(models, requestPolicy, { agentId: fixture ? agent.id : undefined, useFixtureProvider: true, runtime: runtimeConversation && { agentId: agent.id, conversation: runtimeConversation } });
   };
   return {
     createModels: createModelsForAgent,

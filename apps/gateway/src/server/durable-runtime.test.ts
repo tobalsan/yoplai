@@ -1,0 +1,601 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
+import { UserFacingError, type AgentRuntime, type FeedWindow } from "@yoplai/shared";
+import { expect, it, vi } from "vitest";
+import type { DurableModelsFactory } from "../durable/models.js";
+import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
+import { runtimeFixture } from "../test-utils/durable-runtime.js";
+import { claudeModel, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
+
+function latch() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => { resolve = complete; });
+  return { promise, resolve };
+}
+
+it("streams a runtime agent's answer into Durable Main using its SDK and the gateway transcript", async () => {
+  const release = latch();
+  const run = vi.fn<AgentRuntime["run"]>();
+  run.mockImplementation(async ({ onEvent }) => {
+    onEvent({ type: "text", data: "Greenhouse " });
+    await release.promise;
+    onEvent({ type: "text", data: "ready." });
+    return { text: "Greenhouse ready." };
+  });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    expect(await (await gateway.request("local", "/api/agents/pilot")).json()).toHaveProperty("durable", true);
+    const response = await gateway.postMessage("local", "Check the greenhouse", { clientSendId: "greenhouse" });
+    expect(response.status).toBe(202);
+    await vi.waitFor(async () => {
+      const feed = await gateway.request("local", "/api/agents/pilot/feed");
+      expect(await feed.json()).toMatchObject({ live: { text: "Greenhouse " } });
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    const [params] = run.mock.calls[0];
+    expect(params).toMatchObject({
+      agentId: "pilot", sessionId: "durable-main", message: "[from Local user via web]\nCheck the greenhouse",
+      model: { provider: "faux", model: "fixture" },
+    });
+    const prompt = await params.host.systemPrompt();
+    expect(prompt.text).toContain("Runtime: Echo fixture");
+    expect(prompt.text).toContain("User messages carry a [from <name> via web] header.");
+    expect(prompt.text).not.toContain("Call `turn_plan`");
+    release.resolve();
+    expect((await gateway.waitForIdle("local")).items.filter(({ role }) => role === "assistant"))
+      .toEqual([expect.objectContaining({ text: "Greenhouse ready." })]);
+    expect(gateway.callCount()).toBe(0);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("delivers a branded runtime failure to the durable feed and the sending socket", async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockRejectedValue(new UserFacingError("Install the Greenhouse CLI."));
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const sender = await gateway.send("local", "Water the trays", { clientSendId: "water" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toContainEqual({ type: "error", message: "Install the Greenhouse CLI." }));
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: "Install the Greenhouse CLI." });
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("shows native thinking and tool activity and preserves usage with a native end_turn reason", async () => {
+  const finals: AssistantMessage[] = [];
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo\nreasoning: high",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent, onHistoryEvent, thinkLevel }) => {
+      expect(thinkLevel).toBe("high");
+      onEvent({ type: "thinking", data: "Checking the trays." });
+      onEvent({ type: "tool_call", id: "inspect-1", name: "inspect", arguments: { tray: 1 } });
+      onEvent({ type: "tool_result", id: "inspect-1", name: "inspect", content: "Watered recently", isError: false });
+      await release.promise;
+      onEvent({ type: "text", data: "All trays are watered." });
+      onHistoryEvent({ type: "meta", stopReason: "end_turn", usage: { input: 25, output: 8, cacheRead: 4, totalTokens: 37 }, timestamp: Date.now() });
+      return { text: "All trays are watered." };
+    })],
+    wrapModels: observeFinals(finals),
+  });
+  try {
+    expect((await gateway.postMessage("local", "Inspect tray one", { clientSendId: "inspect" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const feed = await gateway.request("local", "/api/agents/pilot/feed");
+      expect(await feed.json()).toMatchObject({
+        live: { reasoning: ["Checking the trays.\nRunning inspect\nFinished inspect\n"], toolCalls: [] },
+      });
+    });
+    release.resolve();
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "assistant", text: "All trays are watered." });
+    expect(finals).toEqual([expect.objectContaining({
+      stopReason: "stop",
+      content: [
+        { type: "thinking", thinking: "Checking the trays.\nRunning inspect\nFinished inspect\n" },
+        { type: "text", text: "All trays are watered." },
+      ],
+      usage: expect.objectContaining({ input: 25, output: 8, cacheRead: 4, cacheWrite: 0, totalTokens: 37 }),
+    })]);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+function observeFinals(finals: AssistantMessage[]) {
+  return (factory: DurableModelsFactory): DurableModelsFactory => async (...args) => {
+    const models = await factory(...args);
+    const stream = models.streamSimple.bind(models);
+    models.streamSimple = (...request) => {
+      const response = stream(...request);
+      void response.result().then((result) => finals.push(result));
+      return response;
+    };
+    return models;
+  };
+}
+
+it("maps native token limits to length, giving an abort or thrown error precedence", async () => {
+  const finals: AssistantMessage[] = [];
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ message, onHistoryEvent }) => {
+      onHistoryEvent({ type: "meta", stopReason: "max_tokens", timestamp: Date.now() });
+      if (message.endsWith("Throw after meta")) throw new Error("Fixture runtime threw.");
+      return { text: "Token limit reached.", aborted: message.endsWith("Abort after meta") };
+    })],
+    wrapModels: observeFinals(finals),
+  });
+  try {
+    for (const [index, input] of ["Finish at limit", "Abort after meta", "Throw after meta"].entries()) {
+      expect((await gateway.send("local", input, { clientSendId: "stop-reason-" + index })).status).toBe(202);
+    }
+    expect(finals.map(({ stopReason }) => stopReason)).toEqual(["length", "aborted", "error"]);
+    expect(finals[0].content).toEqual([{ type: "text", text: "Token limit reached." }]);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("starts from the new input when a Pi failure had no assistant entry", async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "Runtime is ready." });
+  const gateway = await startDurableTestGateway({ fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    gateway.script({ errorMessage: "No reply could be produced." });
+    expect((await gateway.send("local", "Do the Pi-only operation", { clientSendId: "pi-failed" })).status).toBe(202);
+    await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "failure" }));
+
+    await gateway.configure("fixture", "sdk: echo");
+    expect((await gateway.send("local", "Start the runtime", { clientSendId: "runtime-start" })).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: "Runtime is ready." });
+    expect(run.mock.calls.map(([params]) => params.message)).toEqual(["[from Local user via web]\nStart the runtime"]);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("keeps a runtime transcript intact when native usage exceeds the Durable context limit", async () => {
+  const answer = "A ripe orchard pear. ".repeat(1_750).trim();
+  const run = vi.fn<AgentRuntime["run"]>(async ({ onHistoryEvent }) => {
+    onHistoryEvent({ type: "meta", usage: { input: 45_000, output: 9_000, totalTokens: 54_000 }, timestamp: Date.now() });
+    return { text: answer };
+  });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    for (const [index, fruit] of ["apples", "pears", "plums", "cherries"].entries()) {
+      expect((await gateway.send("local", "Check the " + fruit, { clientSendId: "fruit-" + index })).status).toBe(202);
+    }
+    const items = (await gateway.waitForIdle("local")).items;
+    expect(items.map(({ role }) => role)).toEqual(["user", "assistant", "user", "assistant", "user", "assistant", "user", "assistant"]);
+    expect(run).toHaveBeenCalledTimes(4);
+  } finally {
+    await gateway.close();
+  }
+}, 15_000);
+
+it("leaves the thread title and keeper quiet when no gateway maintenance model is configured", async () => {
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", keeper: { turns: 1 },
+    fixtureExtensions: [runtimeFixture(async () => ({ text: "The east shelf is clear." }))],
+  });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const completion = vi.spyOn(MaintenanceCompletion, "complete");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect((await gateway.send("local", "Check the main shelf", { clientSendId: "main-shelf" })).status).toBe(202);
+    const thread = await createThread(gateway);
+    expect((await gateway.send("local", "Check the east shelf", { clientSendId: "east-shelf", sessionId: "thread:" + thread.id })).status).toBe(202);
+    await vi.waitFor(() => {
+      expect(completion).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "thread:" + thread.id }));
+    });
+    const titleCall = completion.mock.calls.findIndex(([params]) => params.sessionId === "thread:" + thread.id);
+    await expect(completion.mock.results[titleCall].value).resolves.toBeNull();
+    const list = await gateway.request("local", "/api/agents/pilot/threads");
+    expect(await list.json()).toMatchObject([{ title: "Check the east shelf" }]);
+    expect(completion).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls.flat().join("\n")).not.toMatch(/\[maintenance\]|memory keeper/i);
+    expect(await (await gateway.request("local", "/api/agents/pilot/memory")).json()).toMatchObject({ topics: [] });
+  } finally {
+    warn.mockRestore();
+    completion.mockRestore();
+    await gateway.close();
+  }
+});
+
+async function createThread(gateway: Awaited<ReturnType<typeof startDurableTestGateway>>, body = {}) {
+  const response = await post(gateway, "/api/agents/pilot/threads", body);
+  expect(response.status).toBe(201);
+  return response.json() as Promise<{ id: string }>;
+}
+
+it("starts a private fork at an unanswered user message with no inherited input or native ID", async () => {
+  const started = latch();
+  const release = latch();
+  const seen: { session: string; input: string; native: unknown }[] = [];
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ host, message, sessionId, onEvent }) => {
+      seen.push({ session: sessionId, input: message, native: await host.sessionMeta.read("native") });
+      await host.sessionMeta.write("native", sessionId === "durable-main" ? "main-native" : "thread-native");
+      if (sessionId === "durable-main") {
+        started.resolve();
+        await release.promise;
+      }
+      const text = sessionId === "durable-main" ? "Main is complete." : "Thread is complete.";
+      onEvent({ type: "text", data: text });
+      return { text };
+    })],
+  });
+  try {
+    expect((await gateway.postMessage("local", "Unanswered Main command", { clientSendId: "main-fork" })).status).toBe(202);
+    await started.promise;
+    const main = await readFeed(gateway);
+    const user = main.items.find(({ role }) => role === "user");
+    expect(user).toMatchObject({ text: "Unanswered Main command" });
+    const thread = await createThread(gateway, { messageId: user!.id });
+    const sessionId = "thread:" + thread.id;
+    expect((await gateway.send("local", "Only the thread command", { clientSendId: "fork-first", sessionId })).status).toBe(202);
+    expect((await gateway.waitForIdle("local", sessionId)).items.map(({ text }) => text))
+      .toEqual(["Unanswered Main command", "Only the thread command", "Thread is complete."]);
+    expect((await gateway.send("local", "Continue this thread", { clientSendId: "fork-second", sessionId })).status).toBe(202);
+    expect(seen).toEqual([
+      { session: "durable-main", input: "[from Local user via web]\nUnanswered Main command", native: undefined },
+      { session: sessionId, input: "[from Local user via web]\nOnly the thread command", native: undefined },
+      { session: sessionId, input: "[from Local user via web]\nContinue this thread", native: "thread-native" },
+    ]);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("signals Stop and aborts the published native handle, then accepts a fresh input", async () => {
+  const started = latch();
+  const release = latch();
+  const signalAborted = vi.fn();
+  const abort = vi.fn();
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async ({ abortSignal, onSessionHandle }) => {
+    onSessionHandle?.(0);
+    abortSignal.addEventListener("abort", () => { signalAborted(); release.resolve(); }, { once: true });
+    started.resolve();
+    await release.promise;
+    return { text: "", aborted: true };
+  }).mockResolvedValueOnce({ text: "Fresh reply." });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run, { abort })] });
+  try {
+    const sender = await gateway.send("local", "Hold the operation", { clientSendId: "hold-operation" }, "ws");
+    await started.promise;
+    const { live } = await readFeed(gateway);
+    expect(live?.runId).toEqual(expect.any(String));
+    const stopped = await post(gateway, "/api/agents/pilot/stop", { runId: live?.runId });
+    expect(await stopped.json()).toEqual({ status: "stopped" });
+    await vi.waitFor(() => expect(sender.events).toContainEqual(
+      expect.objectContaining({ type: "done", meta: expect.objectContaining({ aborted: true }) }),
+    ));
+    expect(signalAborted).toHaveBeenCalledTimes(1);
+    expect(abort.mock.calls).toEqual([[0]]);
+    expect((await gateway.send("local", "Fresh operation", { clientSendId: "fresh-operation" })).status).toBe(202);
+    expect(run.mock.calls.map(([params]) => params.message)).toEqual([
+      "[from Local user via web]\nHold the operation", "[from Local user via web]\nFresh operation",
+    ]);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("batches two queued inputs in order and preserves the same branded failure for both waiters", async () => {
+  const started = latch();
+  const release = latch();
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+    return { text: "Initial watering complete." };
+  }).mockRejectedValueOnce({ userFacing: true, message: "Local runtime sign-in expired." });
+  const queueMessage = vi.fn();
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run, { queueMessage })] });
+  try {
+    expect((await gateway.postMessage("local", "Water now", { clientSendId: "water-now" })).status).toBe(202);
+    await started.promise;
+    const queued = [
+      { message: "Check the apple trees", clientSendId: "apples" },
+      { message: "Check the pear trees", clientSendId: "pears" },
+    ];
+    const waiters = [];
+    for (const { message, clientSendId } of queued) {
+      expect((await gateway.postMessage("local", message, { clientSendId })).status).toBe(202);
+      waiters.push(await gateway.send("local", message, { clientSendId }, "ws"));
+    }
+    release.resolve();
+    for (const socket of waiters) {
+      await vi.waitFor(() => expect(socket.events).toContainEqual({ type: "error", message: "Local runtime sign-in expired." }));
+    }
+    expect((await gateway.waitForIdle("local")).items.filter(({ role }) => role === "failure").map(({ text }) => text))
+      .toEqual(["Local runtime sign-in expired.", "Local runtime sign-in expired."]);
+    expect(run.mock.calls.map(([params]) => params.message)).toEqual([
+      "[from Local user via web]\nWater now",
+      "[from Local user via web]\nCheck the apple trees\n\n[from Local user via web]\nCheck the pear trees",
+    ]);
+    expect(queueMessage).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+async function readFeed(gateway: Awaited<ReturnType<typeof startDurableTestGateway>>) {
+  const response = await gateway.request("local", "/api/agents/pilot/feed");
+  expect(response.status).toBe(200);
+  return response.json() as Promise<FeedWindow>;
+}
+
+function post(gateway: Awaited<ReturnType<typeof startDurableTestGateway>>, route: string, body: object) {
+  return gateway.request("local", route, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+}
+
+it("finishes an in-flight turn on the old runtime and resolves the update for the next turn", async () => {
+  const started = latch();
+  const release = latch();
+  const old = runtimeFixture(async () => {
+    started.resolve();
+    await release.promise;
+    return { text: "V1 finished." };
+  });
+  const updated = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "V2 answered." });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [old] });
+  try {
+    expect((await gateway.postMessage("local", "Start V1", { clientSendId: "start-v1" })).status).toBe(202);
+    await started.promise;
+    const { getExtensionRuntime } = await import("../extensions/registry.js");
+    getExtensionRuntime().publish([runtimeFixture(updated)]);
+    release.resolve();
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: "V1 finished." });
+    expect((await gateway.send("local", "Start V2", { clientSendId: "start-v2" })).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: "V2 answered." });
+    expect(updated.mock.calls.map(([params]) => params.message)).toEqual(["[from Local user via web]\nStart V2"]);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it.each(["removed", "disabled"] as const)("keeps queued, Main and thread sends in Durable when the runtime is %s", async (change) => {
+  const started = latch();
+  const release = latch();
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+    return { text: "Old run finished." };
+  }).mockResolvedValue({ text: "Runtime restored." });
+  const fixture = runtimeFixture(run);
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [fixture] });
+  const unavailable = "sdk: echo is not available: install and enable the extension that provides it";
+  try {
+    const thread = await createThread(gateway);
+    const sessionId = "thread:" + thread.id;
+    expect((await gateway.postMessage("local", "Hold on to the old runtime", { clientSendId: "hold-old" })).status).toBe(202);
+    await started.promise;
+    expect((await gateway.postMessage("local", "Queued while changing", { clientSendId: "queued-change" })).status).toBe(202);
+    const { getExtensionRuntime } = await import("../extensions/registry.js");
+    if (change === "removed") getExtensionRuntime().publish([]);
+    else await gateway.configure("fixture", "sdk: echo\nextensions: { echo-fixture: { enabled: false } }");
+    release.resolve();
+    await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items.map(({ text }) => text))
+      .toEqual(["Hold on to the old runtime", "Old run finished.", "Queued while changing", unavailable]));
+
+    expect((await gateway.send("local", "Main while unavailable", { clientSendId: "main-unavailable" })).status).toBe(202);
+    expect((await gateway.send("local", "Thread while unavailable", { clientSendId: "thread-unavailable", sessionId })).status).toBe(202);
+    for (const session of [undefined, sessionId]) {
+      await vi.waitFor(async () => expect((await gateway.waitForIdle("local", session)).items.at(-1))
+        .toMatchObject({ role: "failure", text: unavailable }));
+    }
+    expect(run).toHaveBeenCalledTimes(1);
+
+    if (change === "removed") getExtensionRuntime().publish([fixture]);
+    else await gateway.configure("fixture", "sdk: echo");
+    expect((await gateway.send("local", "After restoration", { clientSendId: "after-restore" })).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: "Runtime restored." });
+    expect(run.mock.calls.map(([params]) => params.message)).toEqual([
+      "[from Local user via web]\nHold on to the old runtime",
+      "[previous reply failed: model error]\n\n[from Local user via web]\nAfter restoration",
+    ]);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+}, 15_000);
+
+it("uses the Pi assistant boundary even when Pi and the runtime share a provider ID", async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "Runtime answered." });
+  const gateway = await startDurableTestGateway({
+    fixtureExtensions: [runtimeFixture(run, { id: "openai" })],
+    modelFixture: { provider: "openai", model: "gpt-4o-mini", observeKey() {} },
+  });
+  try {
+    await gateway.seedModelKeys({ openai: "fixture-openai-key" });
+    gateway.script("Pi answered the first input.", "Pi answered again.");
+    const steps = [
+      { yaml: "sdk: pi", input: "First Pi input", answer: "Pi answered the first input." },
+      { yaml: "sdk: openai", input: "First runtime input", answer: "Runtime answered." },
+      { yaml: "sdk: pi", input: "Second Pi input", answer: "Pi answered again." },
+      { yaml: "sdk: openai", input: "Second runtime input", answer: "Runtime answered." },
+    ];
+    for (const [index, { yaml, input, answer }] of steps.entries()) {
+      await gateway.configure("gpt-4o-mini", yaml);
+      expect((await gateway.send("local", input, { clientSendId: "switch-" + index })).status).toBe(202);
+      expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: answer });
+    }
+    expect(gateway.callCount()).toBe(2);
+    expect(run.mock.calls.map(([params]) => params.message)).toEqual([
+      "[from Local user via web]\nFirst runtime input", "[from Local user via web]\nSecond runtime input",
+    ]);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("shows a generic notice and does not retry when runtime stderr looks transient", async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockRejectedValue(new Error("network timeout: CLI stderr canary"));
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo\nretryMaxAttempts: 2\nretryBaseDelay: 0.01", fixtureExtensions: [runtimeFixture(run)],
+  });
+  try {
+    const sender = await gateway.send("local", "Check tool health", { clientSendId: "runtime-error" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toContainEqual({ type: "error", message: "Something went wrong, please try again." }));
+    const window = await gateway.waitForIdle("local");
+    expect(window.items.at(-1)).toMatchObject({ role: "failure", text: "Something went wrong, please try again." });
+    expect(JSON.stringify(window)).not.toContain("CLI stderr canary");
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("does not treat a Pi provider's invented runtime reference as a user-facing message", async () => {
+  const gateway = await startDurableTestGateway();
+  try {
+    gateway.script({ errorMessage: "The runtime request failed (reference 00000000-0000-4000-8000-000000000000)." });
+    const sender = await gateway.send("local", "Check tool health", { clientSendId: "invented-reference" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toEqual([{ type: "error", message: "Something went wrong, please try again." }]));
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({
+      role: "failure", text: "Something went wrong, please try again.",
+    });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("passes a review nudge for text and preserves Durable attachment context for an image-bearing send", async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "Files received." });
+  const review = vi.fn(async () => ({ ok: true }) as const);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)],
+    reviewer: { nudge: "Please describe the source.", begin() {}, end() {}, review },
+  });
+  try {
+    expect((await gateway.send("local", "Start the review", { clientSendId: "review-text" })).status).toBe(202);
+    const inbound = path.join(gateway.home, "media", "inbound");
+    await fs.mkdir(inbound, { recursive: true });
+    const text = path.join(inbound, "orchard.txt");
+    const pdf = path.join(inbound, "inventory.pdf");
+    const image = path.join(inbound, "leaf.png");
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
+    await fs.writeFile(text, "The east row has seventeen saplings.");
+    await fs.writeFile(pdf, "This is not a valid PDF.");
+    await fs.writeFile(image, Buffer.from(pixel, "base64"));
+
+    expect((await gateway.send("local", "Read these files", {
+      clientSendId: "review-files",
+      attachments: [{ path: text, mimeType: "text/plain" }, { path: pdf, mimeType: "application/pdf" }, { path: image, mimeType: "image/png" }],
+    })).status).toBe(202);
+    expect(run.mock.calls[0][0].message).toBe("[from Local user via web]\nStart the review\n\nPlease describe the source.");
+    const params = run.mock.calls[1][0];
+    expect(params.message).toMatch(/^\[from Local user via web\]\nRead these files/);
+    expect(params.message).toContain("The east row has seventeen saplings.");
+    expect(params.message).toContain("Path: " + await fs.realpath(pdf));
+    expect(params.message).toContain("Image: leaf.png\nPath: " + await fs.realpath(image));
+    expect(params.message).not.toContain(await fs.realpath(text));
+    expect(params.message).not.toMatch(/Please describe the source|Start the review/);
+    expect(params.message).not.toContain(pixel);
+    expect(params.attachments).toBeUndefined();
+    expect(params.nudge).toBeUndefined();
+    expect(review).toHaveBeenCalledTimes(2);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("answers a room mention through the runtime using the agent workspace", async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "Plant plums." });
+  const gateway = await startDurableTestGateway({ enableDurableMode: false, extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const project = await post(gateway, "/api/chat-projects", { name: "Orchard" });
+    expect(project.ok).toBe(true);
+    const { id } = await project.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+    expect((await post(gateway, room + "/messages", { message: "@pilot What should we plant?", clientSendId: "room-plant" })).ok).toBe(true);
+    await vi.waitFor(async () => {
+      const feed = await gateway.request("local", room + "/feed");
+      expect(await feed.json()).toMatchObject({ items: [
+        { role: "user", text: "@pilot What should we plant?" },
+        { role: "assistant", sender: "pilot", text: "Plant plums." },
+      ] });
+    });
+    expect(run.mock.calls[0][0]).toMatchObject({
+      sessionId: "room:" + id,
+      workspaceDir: path.join(gateway.home, "agents", "pilot"),
+      message: expect.stringContaining("[from Local user via web]\n@pilot What should we plant?"),
+    });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("uses the configured maintenance model to keep memory and seeds a private thread once", async () => {
+  const onBatch = vi.fn();
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "The lantern inspection is pending." });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)],
+    extraConfig: { maintenance: claudeModel }, keeper: { turns: 1, onBatch },
+  });
+  const provider = await stubMaintenanceProvider('{"topics":[{"kind":"open","title":"Lantern inspection","note":"Inspection is pending."}]}');
+  try {
+    await gateway.seedModelKeys({ anthropic: "fixture-maintenance-key" });
+    expect((await gateway.send("local", "Remember the lantern inspection", { clientSendId: "lantern" })).status).toBe(202);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
+    expect(provider.streamSimple).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "anthropic", id: "claude-haiku-5-5" }), expect.anything(), expect.anything(),
+    );
+    expect(await (await gateway.request("local", "/api/agents/pilot/memory")).json()).toMatchObject({
+      topics: [{ title: "Lantern inspection", note: "Inspection is pending." }],
+    });
+    const thread = await createThread(gateway, { title: "Lantern thread" });
+    const sessionId = "thread:" + thread.id;
+    expect((await gateway.send("local", "Open thread", { clientSendId: "lantern-thread", sessionId })).status).toBe(202);
+    expect((await gateway.send("local", "Continue thread", { clientSendId: "lantern-next", sessionId })).status).toBe(202);
+    expect(run.mock.calls[1][0].message).toMatch(/^Agent memory\n[\s\S]*Lantern inspection[\s\S]*\[from Local user via web\]\nOpen thread$/);
+    expect(run.mock.calls[2][0].message).toBe("[from Local user via web]\nContinue thread");
+  } finally {
+    provider.restore();
+    await gateway.close();
+  }
+});
+
+it("streams a continuous reply when native tool activity falls between text chunks", async () => {
+  const sendTail = latch();
+  const finish = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "Orchard " });
+      await sendTail.promise;
+      onEvent({ type: "tool_call", id: "count-1", name: "count", arguments: {} });
+      onEvent({ type: "text", data: "ready." });
+      await finish.promise;
+      return { text: "Orchard ready." };
+    })],
+  });
+  const streamed = (socket: Awaited<ReturnType<typeof gateway.socket>>) =>
+    socket.events.flatMap((event) => event.type === "text" ? [event.data] : []).join("");
+  try {
+    const sender = await gateway.send("local", "Check the orchard", { clientSendId: "interleaved-tool" }, "ws");
+    await vi.waitFor(() => expect(streamed(sender)).toBe("Orchard "));
+    sendTail.resolve();
+    await vi.waitFor(async () => expect((await readFeed(gateway)).live?.text).toBe("Orchard ready."));
+    finish.resolve();
+    await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
+    expect(streamed(sender)).toBe("Orchard ready.");
+    expect(sender.events.some(({ type }) => type === "error")).toBe(false);
+  } finally {
+    sendTail.resolve();
+    finish.resolve();
+    await gateway.close();
+  }
+});

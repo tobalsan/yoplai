@@ -87,8 +87,8 @@ type Turn = { id: string; firstRequest: number; capped: boolean };
 
 function observe(requests: RequestRow[], turn: Turn, issues: string[], redact: (value: string) => string, fauxRatio?: number) {
   let prefix = 0;
-  return (factory: DurableModelsFactory): DurableModelsFactory => async (agent, policy) => {
-    const models = await factory(agent, policy);
+  return (factory: DurableModelsFactory): DurableModelsFactory => async (agent, policy, runtimeConversation) => {
+    const models = await factory(agent, policy, runtimeConversation);
     const stream = models.streamSimple.bind(models);
     models.streamSimple = (model, transcript, options) => {
       if (requests.length - turn.firstRequest >= REQUEST_CAP) {

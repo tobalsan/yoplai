@@ -81,7 +81,7 @@ export const ChildDigestEntry = defineEntry<{
   key: string;
   status: "done" | "unanswered" | "aborted";
 }>("yoplai.child-digest");
-export const FailureNoteEntry = defineEntry<{ submissionId: SubmissionId; kind: RunFailureKind; accessError?: string }>("yoplai.failure-note");
+export const FailureNoteEntry = defineEntry<{ submissionId: SubmissionId; kind: RunFailureKind; accessError?: string; userMessage?: string }>("yoplai.failure-note");
 
 export const AbortedRuns = defineDoc<{ byFirst: Record<string, number[]> }>({
   kind: "yoplai.aborted-runs",

@@ -12,11 +12,11 @@ import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-searc
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
-  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, runFailureMessage, type AgentConfig, type AgentMemory, type FeedWindow, type FileAttachment, type FullHistoryMessage,
+  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, runFailureMessage, type AgentConfig, type AgentMemory, type FeedWindow, type FileAttachment, type FullHistoryMessage,
   type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
   type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
-import { getAgent, loadConfig } from "../config/index.js";
+import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
 import { formatProjectFiles } from "../chat-projects/file-context.js";
 import { projectNotesTail } from "../chat-projects/context-resolver.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
@@ -31,6 +31,8 @@ import { logError, logWarn } from "../logging.js";
 import type { OpsMetrics } from "../server/ops-metrics.js";
 import { appendAttachmentContext, buildDocumentAttachmentContext, getAttachmentFilename, isImageAttachment, normalizeInboundAttachment, normalizeInboundAttachments } from "../sdk/attachments.js";
 import { createDurableModels, type DurableModelsFactory } from "./models.js";
+import { runtimeFailureMessage } from "./runtime-failure.js";
+import { preventRuntimeReplay } from "./runtime.js";
 import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSettings, keptLoadedTools, summarizeCompaction } from "./compaction.js";
 
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
@@ -43,6 +45,8 @@ import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
 import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv } from "./env.js";
 import { durableInstructions } from "./prompt.js";
+import { ensureWorkspaceFiles } from "../agents/workspace.js";
+import { buildRuntimeSystemPrompt } from "../sdk/system-prompt.js";
 import { turnPlanTools } from "./turn-plan.js";
 import { MemoryKeeper, type KeeperOptions } from "./keeper.js";
 import { createMemoryTools } from "./memory-tools.js";
@@ -74,6 +78,10 @@ function inLane<Key, Result>(lanes: Map<Key, Promise<void>>, key: Key, operation
     if (lanes.get(key) === tail) lanes.delete(key);
   });
   return result;
+}
+
+function primaryModel(agent: AgentConfig) {
+  return { provider: isPiSdk(agent.sdk) ? agent.model.provider : agent.sdk, modelId: agent.model.model };
 }
 
 function threadNote(requestId: string, note: Omit<ThreadNoteData, "timestamp">) {
@@ -240,8 +248,9 @@ export class DurableHost {
       holdsReplies: review.holdsReplies,
       handoffMaxChars: () => {
         const current = getAgent(agent.id) ?? agent;
-        return this.handoffMaxChars({ provider: current.model.provider, modelId: current.model.model },
-          current.fallback_model && { provider: current.fallback_model.provider, modelId: current.fallback_model.model });
+        const fallback = isPiSdk(current.sdk) && current.fallback_model;
+        return this.handoffMaxChars(primaryModel(current),
+          fallback ? { provider: fallback.provider, modelId: fallback.model } : undefined);
       },
       register: async (id, owner) => {
         this.owners.set(id, owner);
@@ -279,18 +288,26 @@ export class DurableHost {
   }
 
   static async open(home: string, agent: AgentConfig, runtime: ExtensionRuntime, metrics: OpsMetrics, options: DurableHostOptions, rooms?: RoomStore, channels?: GatewayExtensionContext) {
-    const provider = agent.model.provider;
-    if (!provider) throw new Error("Durable requires model.provider to be set.");
+    if (isPiSdk(agent.sdk) && !agent.model.provider) throw new Error("Durable requires model.provider to be set.");
     let harness: Harness | undefined;
     let host: DurableHost | undefined;
     const providerConversations = new Map<string, ConversationId>();
     const models = await (options.createModels ?? createDurableModels)(agent, async (sessionId) => {
       const id = sessionId && providerConversations.get(sessionId);
       if (harness && id) {
-        const policy = await getModelPolicy(harness, id);
         if ((host?.rooms?.mayRun(id) ?? host?.teamMayRun(id) ?? host?.sharedMayRun(id)) === false) throw new DurableAccessDenied();
+        const [policy] = await Promise.all([getModelPolicy(harness, id), preventRuntimeReplay(harness, id)]);
         return policy;
       }
+    }, async (sessionId) => {
+      const id = sessionId && providerConversations.get(sessionId);
+      if (!host || !harness || !id) throw new DurableAccessDenied();
+      const { agent, config, principal } = await host.tools.authority(id);
+      const conversation = await harness.conversation(id, context);
+      const threadId = host.threadIds.get(id);
+      const forkedAt = threadId === undefined ? undefined : (await harness.snapshot(ThreadMap, context))?.threads[threadId]?.forkedAt;
+      if (!conversation) throw new DurableAccessDenied();
+      return { agent, config, principal, conversation, harness, forkedAt };
     });
     const compactionSettings = createMainCompactionSettings(models);
     const store = durableStorePath(home, agent.id);
@@ -376,12 +393,13 @@ export class DurableHost {
         settings() {
           const current = getAgent(agent.id) ?? agent;
           return {
-            compaction: compactionSettings(current), steeringMode: "all", followUpMode: "all",
+            compaction: isPiSdk(current.sdk) ? compactionSettings(current) : { enabled: false },
+            steeringMode: "all", followUpMode: "all",
             ...(current.sandbox?.env?.PI_CACHE_RETENTION === "long" && { stream: { cacheRetention: "long" } }),
-            retry: {
+            retry: isPiSdk(current.sdk) ? {
               maxRetries: (current.retryMaxAttempts ?? DEFAULT_RETRY_MAX_ATTEMPTS) - 1,
               baseDelayMs: Math.round((current.retryBaseDelay ?? DEFAULT_RETRY_BASE_DELAY_SECONDS) * 1000),
-            },
+            } : { enabled: false },
           };
         },
       }, context);
@@ -879,11 +897,12 @@ export class DurableHost {
     if (!agent || !await this.mayReadFeed(owner, owner)) throw new ThreadError(404, "Agent not found");
     const memory = await this.harness.snapshot(MemoryDoc, "user:" + owner, context);
     const memoryText = memory && renderMemory(memory, COMPACTION_MEMORY_CHARS);
-    const fallback = agent.fallback_model;
-    const hint = "\n\nRead ids starting with legacy: using the legacy_history tool" +
-      (legacy.archived ? " with includeArchived: true." : ".");
+    const fallback = isPiSdk(agent.sdk) ? agent.fallback_model : undefined;
+    const hint = isPiSdk(agent.sdk)
+      ? "\n\nRead ids starting with legacy: using the legacy_history tool" + (legacy.archived ? " with includeArchived: true." : ".")
+      : "";
     const maxChars = this.handoffMaxChars(
-      { provider: agent.model.provider, modelId: agent.model.model },
+      primaryModel(agent),
       fallback && { provider: fallback.provider, modelId: fallback.model },
     ) - hint.length;
     const seed = buildHandoff({
@@ -1491,6 +1510,20 @@ export class DurableHost {
       routingWarnings.add(agent.id);
       logWarn("modelRouting is ignored for Durable agents", { agentId: agent.id });
     }
+    if (!isPiSdk(agent.sdk)) {
+      const workspaceDir = resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
+      const firstRun = await ensureWorkspaceFiles(workspaceDir);
+      const displayName = this.runtime.getAgentRuntimes().get(agent.sdk)?.runtime.displayName ?? agent.sdk;
+      const prompt = await buildRuntimeSystemPrompt(agent, workspaceDir, displayName, undefined, firstRun);
+      const primary = { provider: agent.sdk, modelId: agent.model.model };
+      const change: AgentChange = {
+        model: primary,
+        thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
+        extensions: [this.review.extension, this.tools.gate, this.boundary],
+        instructions: prompt.text + "\n\nUser messages carry a [from <name> via web] header.",
+      };
+      return { change, primary, fallback: undefined };
+    }
     const { installed, summary } = await this.tools.extensions(id);
     const provider = agent.model.provider;
     if (!provider) throw new Error("Durable requires model.provider to be set.");
@@ -1908,6 +1941,7 @@ export class DurableHost {
     const durableKind = kind === "safety_refusal" || kind === "quota" ? "generic" : kind;
     const accessError = result.reason === "model_error" &&
       typeof result.detail === "string" && isSafeModelAccessError(result.detail) ? result.detail : undefined;
+    const userMessage = result.reason === "model_error" ? runtimeFailureMessage(result.detail) : undefined;
     const requestId = "failed:" + submissionId;
     const recorded = await conversation.commit(async (tx) => {
       if (await tx.submissionByRequest(conversation.id, requestId)) return false;
@@ -1917,7 +1951,7 @@ export class DurableHost {
         requestId,
         entry: {
           kind: FailureNoteEntry.kind,
-          data: { submissionId, kind: durableKind, ...(accessError && { accessError }) },
+          data: { submissionId, kind: durableKind, ...(accessError && { accessError }), ...(userMessage !== undefined && { userMessage }) },
           // A model-visible write would place kept room inputs at an idle
           // boundary and could start a turn without a mention.
           ...(this.rooms?.sessionRef(conversation.id) === undefined && {
@@ -1933,7 +1967,7 @@ export class DurableHost {
         reason: result.reason, kind: durableKind,
       });
     }
-    return accessError ?? runFailureMessage(durableKind, this.agent.language ?? "en");
+    return userMessage ?? accessError ?? runFailureMessage(durableKind, this.agent.language ?? "en");
   }
 
   async subscribe(user: string, listener: (event: WsServerMessage) => void): Promise<() => void> {
@@ -2097,7 +2131,8 @@ export class DurableHost {
     const messages = new Map(feedItems(projection?.records.map(subagentReportAsUser) ?? []).filter(isFeedMessage).map((row) => [row.id, row]));
     const { topics, plan } = stored ?? emptyMemory();
     const agent = getAgent(this.agent.id);
-    const model = agent?.model.provider && this.models.getModel(agent.model.provider, agent.model.model);
+    const ref = agent && primaryModel(agent);
+    const model = ref?.provider && this.models.getModel(ref.provider, ref.modelId);
     return {
       topics: topics.map(({ refs: ids, ...topic }) => {
         const refs = ids.flatMap((id) => {

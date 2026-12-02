@@ -329,9 +329,9 @@ export function projectRecords(
       anchor = undefined;
       const note = entry.model?.[0];
       if (!note) continue;
-      const { kind, accessError } = entry.data;
+      const { kind, accessError, userMessage } = entry.data;
       records.push(failureRecord(entry.id, note.timestamp, kind,
-        isSafeModelAccessError(accessError) ? accessError : runFailureMessage(kind, language)));
+        userMessage ?? (isSafeModelAccessError(accessError) ? accessError : runFailureMessage(kind, language))));
     } else if (CompactionEntry.is(entry) && entry.head !== undefined) {
       const summary = entry.model?.[0];
       if (summary?.role !== "user") continue;

@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import type { Model } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import type { ConversationId, EntryId, Harness } from "@earendil-works/pi-durable";
+import { isPiSdk } from "@yoplai/shared";
 import { ZodError } from "zod";
 import { getAgent, loadConfig } from "../config/index.js";
 import { logWarn } from "../logging.js";
@@ -331,7 +332,10 @@ export class MemoryKeeper {
     try {
       let memory = await this.harness.snapshot(MemoryDoc, key, this.context) ?? emptyMemory();
       if (!pending.length && (!main || (memory.through !== null && main.last <= memory.through))) return;
-      const ref = loadConfig().maintenance ?? getAgent(this.agentId)?.model;
+      const { maintenance } = loadConfig();
+      const agent = getAgent(this.agentId);
+      if (!maintenance && !isPiSdk(agent?.sdk)) return;
+      const ref = maintenance ?? agent?.model;
       const model = ref?.provider ? this.models.getModel(ref.provider, ref.model) : undefined;
       const contextTokens = model?.contextWindow ?? DEFAULT_CONTEXT_TOKENS;
       const limits = keeperLimits(model);
