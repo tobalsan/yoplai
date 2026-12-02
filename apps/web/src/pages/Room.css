@@ -210,9 +210,6 @@
   .room-view .messages { padding: 20px 16px 16px; }
 }
 
-/* Room and run panels sit on the same surface as the sidebar, as in the mockups. */
-.room-view .chat-side-panel { background: var(--bg-surface); }
-
 .room-sheet-backdrop { display: none; }
 
 @media (max-width: 768px) {
