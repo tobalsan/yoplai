@@ -22,4 +22,8 @@ export const EXTENSION_TO_MIME_TYPES: Record<string, readonly string[]> = {
   xlsx: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
   ppt: ["application/vnd.ms-powerpoint"],
   pptx: ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  mp4: ["video/mp4"],
+  mov: ["video/quicktime"],
+  webm: ["video/webm"],
+  m4v: ["video/x-m4v"],
 };

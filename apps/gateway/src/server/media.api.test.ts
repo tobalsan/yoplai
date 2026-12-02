@@ -122,6 +122,28 @@ describe("media upload API", () => {
     expect(json.error).toContain("does not match");
   });
 
+  it("uploads mp4 and mov videos with canonical MIME types and rejects a mismatch", async () => {
+    for (const [filename, canonical] of [
+      ["clip.mp4", "video/mp4"],
+      ["clip.mov", "video/quicktime"],
+    ]) {
+      for (const type of [canonical, "", "application/octet-stream"]) {
+        const formData = new FormData();
+        formData.set("file", new File(["fake frames"], filename, { type }));
+        const res = await api.request("/media/upload", { method: "POST", body: formData });
+        expect(res.status).toBe(200);
+        const upload = await res.json();
+        expect(upload.mimeType).toBe(canonical);
+        expect(await fs.readFile(upload.path, "utf8")).toBe("fake frames");
+      }
+    }
+    const mismatch = new FormData();
+    mismatch.set("file", new File(["fake frames"], "clip.mp4", { type: "image/png" }));
+    const res = await api.request("/media/upload", { method: "POST", body: mismatch });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("does not match");
+  });
+
   it("uploads JSON, legacy PowerPoint and markdown aliases with canonical browser defaults", async () => {
     for (const [filename, canonical] of [
       ["data.json", "application/json"],

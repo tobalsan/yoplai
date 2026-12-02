@@ -368,7 +368,7 @@ function RoomView(props: { room: RoomRef }) {
             <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()}
               initialSection={panel() === "instructions" ? "instructions" : panel() === "files" ? "files" : undefined}
               files={files.error ? undefined : files.latest} filesLoading={files.loading} filesError={!!files.error}
-              onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()} onShare={openShare}
+              onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()} onDropFiles={(dropped) => void upload(dropped)} uploading={uploading()} onShare={openShare}
               onClose={closePanel} onExit={leaveView} />
           </ChatSidePanel>
         </Show>
