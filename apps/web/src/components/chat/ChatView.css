@@ -896,6 +896,21 @@
           font-variant-numeric: tabular-nums;
         }
 
+        .feed-silent-reply {
+          color: var(--text-muted);
+          font-size: 14px;
+          line-height: 20px;
+          font-style: italic;
+        }
+
+        .feed-silent-reply time {
+          margin-inline-start: 4px;
+          font-size: 11px;
+          font-style: normal;
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+        }
+
         .copy-button {
           display: inline-flex;
           align-items: center;

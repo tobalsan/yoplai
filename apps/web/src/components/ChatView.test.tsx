@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, getByRole, getByText, queryAllByRole, queryAllByText, queryByRole, queryByText, queryByTitle } from "@testing-library/dom";
+import { fireEvent, getByRole, getByText, queryAllByRole, queryAllByText, queryByRole, queryByText, queryByTitle, within } from "@testing-library/dom";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { ChatView, ThinkingLine } from "./ChatView";
@@ -3073,6 +3073,52 @@ describe("ChatView abort handling", () => {
     expect(queryByRole(container, "tab", { name: "Main" })).toBeNull();
   });
 
+  it.each(["NO_REPLY", "*NO_REPLY*", "**NO_REPLY**", "`NO_REPLY`", "NO_REPLY."])(
+    "shows a quiet Durable reply for the settled token %s",
+    async (text) => {
+      const account = { multiUser: true, user: { id: "silent-reply-test" } };
+      setCapabilitiesForTests(account);
+      fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: ["agent-1"], ...account });
+      fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+      const answer: FeedItem = { id: "m_2", role: "assistant", text, timestamp: 2, toolCallCount: 0 };
+      const realReply: FeedItem = {
+        ...answer, id: "m_3", timestamp: 3, text: "I will not send NO_REPLY here",
+      };
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json(feedWindow([answer, realReply]))));
+      const { container } = await renderDurableView();
+
+      await waitFor(() => expect(queryByText(container, "Orchard chose not to reply anything.")).not.toBeNull());
+      const line = getByText(container, "Orchard chose not to reply anything.");
+      expect(line.getAttribute("title")).toBe("The agent decided this message needed no answer.");
+      expect(line.querySelector("time")?.getAttribute("datetime")).toBe("1970-01-01T00:00:00.002Z");
+      expect(queryByText(container, /^NO_REPLY\.?$/)).toBeNull();
+      const silentRow = within(line.closest<HTMLElement>("[data-feed-message]")!);
+      const realRow = within(getByText(container, "I will not send NO_REPLY here").closest<HTMLElement>("[data-feed-message]")!);
+      for (const name of ["Copy reply", "Start a thread from here"]) {
+        expect(silentRow.queryByRole("button", { name })).toBeNull();
+        expect(realRow.getByRole("button", { name })).toBeTruthy();
+      }
+    },
+  );
+
+  it("keeps the raw Durable token while a run is active or interrupted", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const socket = installFeedSocket();
+    const answer: FeedItem = { id: "m_2", role: "assistant", text: "NO_REPLY", timestamp: 2, toolCallCount: 0 };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feedWindow([feedMessage(1), answer]),
+      live: { runId: "pear-run", text: "", reasoning: [], toolCalls: [] },
+    })));
+    const { container } = await renderDurableView();
+
+    await waitFor(() => expect(queryByText(container, "NO_REPLY")).not.toBeNull());
+    expect(queryByText(container, "Orchard chose not to reply anything.")).toBeNull();
+    socket().frame({ type: "feed_end", agentId: "agent-1", reason: "unavailable" });
+    await waitFor(() => expect(queryByRole(container, "alert")).not.toBeNull());
+    expect(queryByText(container, "NO_REPLY")).not.toBeNull();
+    expect(queryByText(container, "Orchard chose not to reply anything.")).toBeNull();
+  });
+
   it("forks a Main message and shows the agent's attention note", async () => {
     const account = { multiUser: true, user: { id: "shell-fork-test" } };
     setCapabilitiesForTests(account);
@@ -4426,12 +4472,13 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(queryByText(container, "Six kilograms")).not.toBeNull());
     expectRunningTrace();
 
-    frame(5, [user, before, { ...answer, text: "The pears are ready.", toolCallCount: 2 }, after], null);
+    frame(5, [user, before, { ...answer, text: "NO_REPLY", toolCallCount: 2 }, after], null);
     const settled = getByRole(container, "button", { name: "Worked · 2 tool calls" });
     expect(settled).toBe(trace);
-    expect(settled.compareDocumentPosition(getByText(container, "The pears are ready.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(queryAllByText(container, "The pears are ready.")).toHaveLength(1);
-    expect(getByText(container, "Label check").compareDocumentPosition(getByText(container, "The pears are ready."))).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    const silentReply = getByText(container, "Orchard chose not to reply anything.");
+    expect(settled.compareDocumentPosition(silentReply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(queryByText(container, "NO_REPLY")).toBeNull();
+    expect(getByText(container, "Label check").compareDocumentPosition(silentReply)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
   });
 
   it("uses the persisted tool list for the settled trace after showing nested live activity", async () => {
