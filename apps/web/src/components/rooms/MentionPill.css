@@ -108,7 +108,7 @@
 .room-mention-card-head strong { display: block; font-size: 14px; font-weight: 600; }
 .room-mention-status { display: block; color: var(--text-secondary); font-size: 12px; }
 
-.room-mention-step code { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--text-primary); }
+.room-mention-step code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: 12px; color: var(--text-primary); }
 .room-mention-step {
   display: -webkit-box;
   -webkit-box-orient: vertical;
