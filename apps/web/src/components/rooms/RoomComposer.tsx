@@ -42,7 +42,7 @@ export function RoomComposer(props: {
   const [sending, setSending] = createSignal(false);
   const [error, setError] = createSignal("");
   let attempt: { text: string; id: string } | undefined;
-  const token = () => message().slice(0, cursor()).match(/(?<![^\s])@([A-Za-z0-9_-]*)$/);
+  const token = () => message().slice(0, cursor()).match(/(?<!\w)@([A-Za-z0-9_-]*)$/);
   const query = () => token()?.[1] ?? "";
   const options = createMemo(() => {
     const typed = query().toLowerCase();
@@ -141,12 +141,12 @@ export function RoomComposer(props: {
         <span class="room-comp-measure" ref={measure} aria-hidden="true" />
         <Show when={open()}>
           <div ref={list} id={listId} class="room-comp-menu" role="listbox" aria-label="Agents in this room"
+            onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
             style={{ left: menuLeft() + "px" }}>
             <For each={options()} fallback={<div class="room-comp-empty">No agent named "{query()}" in this room</div>}>{(agent, index) =>
               <div id={optionId(agent)} role="option" class="room-comp-opt" aria-selected={index() === highlighted()}
                 classList={{ on: index() === highlighted() }}
                 onMouseEnter={() => setHighlighted(index())}
-                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => accept(agent)}>
                 <RoomAgentAvatar agent={agent} size={28} />
                 <span class="room-comp-opt-text">

@@ -42,11 +42,11 @@ function fileMeta(file: ChatProjectFile) {
 }
 
 /** Closes an open popup on Escape or a press outside it. */
-function createDismiss(open: () => boolean, root: () => HTMLElement | undefined, close: () => void) {
+function createDismiss(open: () => boolean, root: () => HTMLElement | undefined, close: (restoreFocus: boolean) => void) {
   createEffect(() => {
     if (!open()) return;
-    const press = (event: PointerEvent) => { if (!root()?.contains(event.target as Node)) close(); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); close(); } };
+    const press = (event: PointerEvent) => { if (!root()?.contains(event.target as Node)) close(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); close(true); } };
     document.addEventListener("pointerdown", press);
     document.addEventListener("keydown", key, true);
     onCleanup(() => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key, true); });
@@ -55,12 +55,12 @@ function createDismiss(open: () => boolean, root: () => HTMLElement | undefined,
 
 type MenuItem = { label: string; icon?: string; danger?: boolean; checked?: boolean; onSelect: () => void };
 
-function Menu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean }) {
+export function Menu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean }) {
   const [open, setOpen] = createSignal(false);
   let root!: HTMLSpanElement;
   let trigger!: HTMLButtonElement;
   let list!: HTMLDivElement;
-  const close = () => { setOpen(false); trigger.focus(); };
+  const close = (restoreFocus: boolean) => { setOpen(false); if (restoreFocus) trigger.focus(); };
   createDismiss(open, () => root, close);
   const entries = () => [...list.querySelectorAll<HTMLElement>("[role=menuitem]")];
   function navigate(event: KeyboardEvent) {
@@ -233,7 +233,7 @@ function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean; disabl
   const [query, setQuery] = createSignal("");
   let root!: HTMLSpanElement;
   let trigger!: HTMLButtonElement;
-  const close = () => { setOpen(false); setQuery(""); trigger.focus(); };
+  const close = (restoreFocus: boolean) => { setOpen(false); setQuery(""); if (restoreFocus) trigger.focus(); };
   createDismiss(open, () => root, close);
   const matches = () => {
     const text = query().trim().toLowerCase();

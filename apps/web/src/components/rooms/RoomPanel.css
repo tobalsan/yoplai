@@ -100,4 +100,7 @@
 @media (max-width: 720px) {
   .room-panel-row .room-panel-rm { display: grid; }
   .room-panel-file .room-panel-rm { opacity: 1; }
+  .room-panel-icon-btn, .room-panel-access { position: relative; }
+  .room-panel-icon-btn::after, .room-panel-access::after { position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); content: ""; }
+  .room-panel-h { gap: 12px; padding-right: 12px; }
 }

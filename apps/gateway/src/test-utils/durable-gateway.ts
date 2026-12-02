@@ -321,6 +321,9 @@ export async function startDurableTestGateway({
     appendRoomDigest(roomId: string, threadId: string, generation: number, text: string) {
       return server.rooms.append(roomId, `thread-note:${threadId}:${generation}`, { id: threadId, name: "Thread digest" }, text, { kind: "digest" });
     },
+    roomMessage(roomId: string, id: string) {
+      return server.rooms.get(roomId, id);
+    },
     async writePassiveEntry(user: TestUser, entry: EntryDraft, requestId?: string) {
       const agent = loadConfig().agents.find((agent) => agent.id === "pilot")!;
       await (await server.durableWeb.host(agent)).writePassiveEntry(users.get(user)!.id, entry, requestId);

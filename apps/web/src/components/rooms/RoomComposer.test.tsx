@@ -92,3 +92,30 @@ it("shows an avatar per row and a no-match row", () => {
   type("@xyz");
   expect(menu()?.textContent).toBe('No agent named "xyz" in this room');
 });
+
+it("keeps focus and inserts on pointer selection", () => {
+  type("hi @co");
+  const option = within(root).getByRole("option", { name: /Connie/ });
+  expect(fireEvent.pointerDown(option)).toBe(false);
+  expect(document.activeElement).toBe(box());
+  expect(menu()).not.toBeNull();
+  fireEvent.click(option);
+  expect(box().value).toBe("hi @connie ");
+  expect(document.activeElement).toBe(box());
+});
+
+it("opens after punctuation and completes in place", () => {
+  type("(@co");
+  expect(root.querySelectorAll('[role="option"]')).toHaveLength(1);
+  fireEvent.keyDown(box(), { key: "Tab" });
+  expect(box().value).toBe("(@connie ");
+});
+
+it("opens at input start and after a newline, not after a word char", () => {
+  type("@");
+  expect(menu()).not.toBeNull();
+  type("hello\n@");
+  expect(menu()).not.toBeNull();
+  type("a@");
+  expect(menu()).toBeNull();
+});
