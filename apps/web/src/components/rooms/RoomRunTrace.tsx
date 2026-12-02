@@ -1,4 +1,4 @@
-import { For, Index, Show, onCleanup } from "solid-js";
+import { For, Index, Show, createSignal, onCleanup } from "solid-js";
 import type { FeedToolCall } from "@yoplai/shared/types";
 import { registerNova } from "../../lib/nova";
 import { AssistantText } from "../chat/ChatBlocks";
@@ -13,6 +13,25 @@ export function argumentSummary(args: unknown) {
   const first = typeof args === "object" ? Object.values(args).find((value) => typeof value === "string") : undefined;
   const text = typeof first === "string" ? first : JSON.stringify(args);
   return text.length > 120 ? text.slice(0, 120) + "…" : text;
+}
+
+/** One short line for a tool result: item counts for lists, compact JSON otherwise, raw text if not JSON. */
+export function resultSummary(text: string) {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return text; }
+  const items = Array.isArray(parsed) ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { items?: unknown }).items) ? (parsed as { items: unknown[] }).items
+    : undefined;
+  if (items) return `${items.length} ${items.length === 1 ? "item" : "items"}`;
+  const compact = JSON.stringify(parsed) ?? text;
+  return compact.length > 120 ? compact.slice(0, 120) + "…" : compact;
+}
+
+function ToolResult(props: { text: string }) {
+  const [open, setOpen] = createSignal(false);
+  return <button type="button" class="room-step-out" aria-expanded={open()} onClick={() => setOpen(!open())}>
+    {open() ? props.text : resultSummary(props.text)}
+  </button>;
 }
 
 function NovaIcon() {
@@ -38,7 +57,7 @@ export function RoomRunTrace(props: { rounds: Round[]; answer: string }) {
             <NovaIcon />
           </Show>
           <div class="room-step-label"><code>{call().name}</code><span class="room-step-arg">{argumentSummary(call().arguments)}</span></div>
-          <Show when={call().result?.text}>{(text) => <pre class="room-step-out">{text()}</pre>}</Show>
+          <Show when={call().result?.text}>{(text) => <ToolResult text={text()} />}</Show>
         </div>}
       </Index>
     </>}</For>

@@ -780,6 +780,7 @@ html.durable-agent-grabbing * {
 }
 
 .durable-pinned-tile .durable-room-line { max-width: 100%; align-items: center; gap: 0; }
+.durable-pinned-tile.durable-room-row .durable-agent-name { overflow: hidden; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .durable-pinned-tile .durable-room-unread { position: absolute; top: 6px; right: calc(50% - 22px); }
 .durable-pinned-tile.durable-room-row > .session-actions {
   display: flex;

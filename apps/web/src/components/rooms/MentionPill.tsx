@@ -5,6 +5,7 @@ import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopR
 import { registerNova } from "../../lib/nova";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
+import { argumentSummary } from "./RoomRunTrace";
 import "./MentionPill.css";
 
 export type RoomRunSelection = { agentId: string; name: string; messageId: string } &
@@ -78,6 +79,7 @@ function MentionPill(props: {
   const id = createUniqueId();
   const [open, setOpen] = createSignal(false);
   const [step, setStep] = createSignal("");
+  const [stepTool, setStepTool] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [now, setNow] = createSignal(Date.now());
@@ -131,6 +133,7 @@ function MentionPill(props: {
   createEffect(() => {
     const currentRun = runId();
     setStep("");
+    setStepTool("");
     if (!open() || state() !== "working" || !currentRun) return;
     watchRoomRun(props.room, props.mention.agentId, currentRun, {
       onTrace(trace) {
@@ -138,7 +141,8 @@ function MentionPill(props: {
         const round = last?.toolCalls.length || last?.reasoning.length ? last : trace.items.at(-1);
         const text = round?.reasoning.at(-1)?.trim().split(/\n+/).at(-1);
         const tool = round?.toolCalls.at(-1);
-        setStep(tool?.name ?? text ?? "");
+        setStepTool(tool?.name ?? "");
+        setStep(tool ? argumentSummary(tool.arguments) : text ?? "");
       },
     });
   });
@@ -230,8 +234,8 @@ function MentionPill(props: {
           <span><strong>{props.name}</strong>
             <span class="room-mention-status">{mentionStatusLine(state(), { elapsed: elapsed(), repliedAt: repliedAt() })}</span></span>
         </span>
-        <Show when={state() === "working" && step()}>
-          <span class="room-mention-step">{step()}</span>
+        <Show when={state() === "working" && (stepTool() || step())}>
+          <span class="room-mention-step"><Show when={stepTool()}><code>{stepTool()}</code>{step() ? " · " : ""}</Show>{step()}</span>
         </Show>
         <span class="room-mention-card-actions">
           <Show when={(state() === "working" && runId()) || (state() === "replied" && props.mention.replyId)}>

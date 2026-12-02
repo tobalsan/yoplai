@@ -120,7 +120,7 @@
 .room-view .feed-row:has(> .room-assistant-attribution) { gap: 0; padding-left: 44px; }
 .room-view .feed-row:has(> .room-assistant-attribution) > .activity-group { margin: 0 0 6px; }
 .room-view .message.assistant .content { font-size: 16px; line-height: 1.6; letter-spacing: -.01em; }
-.room-view .message.assistant .message-time { gap: 4px; margin-top: 6px; }
+.room-view .message.assistant .message-time { gap: 4px; margin-top: 6px; margin-left: -14px; }
 .room-view .message.assistant .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
 .room-view .feed-row:has(> .room-assistant-attribution) > .feed-day { margin-left: -44px; }
 .room-view .room-assistant-attribution .room-feed-avatar { left: -44px; }

@@ -4,10 +4,12 @@ import type { ChatProjectFile } from "../../api/chat-projects";
 import type { DashboardShare } from "../../api/dashboards";
 import {
   addRoomAgent, deleteRoom, deleteRoomFile, fetchRoomText, leaveRoom, removeRoomAgent, roomFileHref, roomHref, saveRoomSharing,
-  saveRoomText, type RoomDetail, type RoomRef,
+  saveRoomText, setRoomPin, type RoomDetail, type RoomRef,
 } from "../../api/rooms";
 import { formatFileSize } from "../../lib/attachments";
 import { registerNova } from "../../lib/nova";
+import { refreshRooms, sidebarRooms } from "../../lib/rooms";
+import { showToast } from "../../lib/toast";
 import { withBase } from "../../lib/path";
 import type { createRoomDirectory, RoomAgentProfile } from "../../lib/room-agents";
 import { AssistantText } from "../chat/ChatBlocks";
@@ -345,6 +347,9 @@ export function RoomPanel(props: {
     }
   }
   const askExit = () => { setConfirmError(""); setConfirm(true); };
+  const pinned = () => sidebarRooms().some((row) => row.id === props.room.id && row.gateway === props.room.gateway && row.pinned);
+  const togglePin = () => void setRoomPin(props.room, !pinned()).then(() => refreshRooms())
+    .catch(() => showToast("Room pin could not be updated.", "error"));
   const exitLabel = () => owner() ? "Delete room" : "Leave room";
   const exitIcon = () => owner() ? "fa-solid fa-trash-can" : "fa-solid fa-arrow-right-from-bracket";
 
@@ -360,6 +365,7 @@ export function RoomPanel(props: {
       <h2>Room</h2>
       <Show when={subtitle()}><span class="room-panel-sub">{subtitle()}</span></Show>
       <Menu label="More room actions" class="room-panel-icon-btn room-panel-first" trigger={<i class="fa-solid fa-ellipsis" aria-hidden="true" />} items={[
+        { label: pinned() ? "Unpin room" : "Pin room", icon: "fa-solid fa-thumbtack", onSelect: togglePin },
         { label: "Copy link", icon: "fa-regular fa-copy", onSelect: () => void navigator.clipboard?.writeText(location.origin + withBase(roomHref(props.room))).catch(() => {}) },
         ...(owner() || personal() ? [{ label: exitLabel(), icon: exitIcon(), danger: true, onSelect: askExit }] : []),
       ]} />
