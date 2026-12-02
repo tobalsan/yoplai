@@ -3,7 +3,7 @@ import { CompactionEntry, LiveDoc, type CompactionHooks, type Cursor, type Entry
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import type { AgentConfig } from "@yoplai/shared";
 import { messageText, messageToolCalls, oneLine } from "../history/condense.js";
-import { projectRecords } from "./feed-projection.js";
+import { projectRecords, subagentReportAsUser } from "./feed-projection.js";
 import { ChildDigestEntry, InputEntry, ReviewDoc } from "./state.js";
 import { formatModelTurnPlan } from "./turn-plan.js";
 
@@ -79,7 +79,8 @@ export async function summarizeCompaction(
       }
       const records = projectRecords([...older, ...slice.filter((entry) => !CompactionEntry.is(entry))],
         review?.byTask ?? {}, await hiddenTools(), "en");
-      const inputs = records.flatMap((record) => record.kind === "user" ? [oneLine(messageText(record.message)).slice(0, 500)] : []);
+      const inputs = records.map(subagentReportAsUser).flatMap((record) => record.kind === "user"
+        ? [oneLine(messageText(record.message)).slice(0, 500)] : []);
       const results = new Map(records.flatMap((record) => record.kind === "result" ? [[record.message.toolCallId, record.message]] : []));
       const calls = records.flatMap((record) => record.kind === "assistant" ? messageToolCalls(record.message) : []).reverse();
       const limit = SUMMARY_CHARS / 2;
@@ -138,7 +139,7 @@ export async function summarizeCompaction(
           continue;
         }
         if (!InputEntry.is(entry)) continue;
-        const [record] = projectRecords([entry], {}, new Set(), "en");
+        const [record] = projectRecords([entry], {}, new Set(), "en").map(subagentReportAsUser);
         if (record?.kind !== "user") continue;
         const date = new Date(record.message.timestamp).toISOString().slice(0, 10);
         const sender = oneLine(record.sender).replaceAll(" · ", " / ");

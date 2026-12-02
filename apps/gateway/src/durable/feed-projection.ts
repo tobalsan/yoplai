@@ -8,7 +8,7 @@ import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
 import { oneLine } from "../history/condense.js";
-import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, ThreadNoteEntry, type ReviewDecision } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, ThreadNoteEntry, type ReviewDecision, type StoredSubagentReport } from "./state.js";
 
 type AssistantBlock =
   | { type: "text"; text: string }
@@ -43,7 +43,7 @@ export type PublicRecord =
   | { kind: "plan"; entryId: EntryId; plan: TurnPlan };
 type FailureRecord = Extract<PublicRecord, { kind: "failure" }>;
 type UserRecord = { kind: "user"; id: string; sender: string; run?: string; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> };
-// Team-run feeds keep the digest as a user item; Main shows it as an event.
+// Some events also have a user-shaped record for model-facing consumers.
 type EventRecord = { kind: "event"; item: Extract<FeedItem, { role: "event" }>; digest?: UserRecord; threadKey?: string; legacyThread?: string };
 
 export function closeKey(thread: string) {
@@ -85,6 +85,31 @@ function backgroundEvent(entry: EntryRecord): EventRecord | undefined {
   }, digest: { kind: "user", id: "m_" + entry.id, sender: name, surface, run: key, message: {
     role: "user", timestamp, content: [{ type: "text", text }],
   } } };
+}
+
+function legacySubagentReport(text: string): StoredSubagentReport | undefined {
+  const match = /^(?:Thread [^\r\n]+:\r?\n)?Subagent (.+) \(([^()\s]+)\) finished with status (\w+)\.(?:\r?\n((?:Error|Instruction):[\s\S]*?))?\r?\n[\t ]*\r?\n([\s\S]*)$/.exec(text);
+  if (!match) return;
+  const [, label, runId, status, header = "", rawOutput] = match;
+  if (status !== "done" && status !== "error" && status !== "interrupted") return;
+  const error = /^Error: ([\s\S]*?)(?=\r?\nInstruction: |$)/.exec(header)?.[1];
+  const instruction = /(?:^|\r?\n)Instruction: ([\s\S]*)$/.exec(header)?.[1];
+  const footer = `See yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`;
+  const output = rawOutput.endsWith(footer) ? rawOutput.slice(0, -footer.length).replace(/\r?\n\r?\n$/, "") : rawOutput;
+  return { label, runId, status, error, instruction, output };
+}
+
+function subagentEvent(entry: EntryRecord, digest: UserRecord): EventRecord | undefined {
+  if (!InputEntry.is(entry) || !("sender" in entry.data)) return;
+  const { sender, text, timestamp, subagent } = entry.data;
+  const report = subagent ?? (sender.name.startsWith("Subagent ") ? legacySubagentReport(text) : undefined);
+  if (!report) return;
+  const { label, runId, status, error, instruction, output } = report;
+  return { kind: "event", digest, item: {
+    id: digest.id, role: "event", kind: "subagent", label, run: runId, status, timestamp,
+    text: output.replace(/(?:^|\r?\n)[^\S\r\n]*DONE\s*$/i, ""),
+    ...(error && { error }), ...(instruction && { instruction }),
+  } };
 }
 
 function failureRecord(id: EntryRecord["id"], timestamp: number, kind: RunFailureKind, text: string): FailureRecord {
@@ -284,9 +309,10 @@ export function projectRecords(
         ? "Attachments: " + data.attachments.map(({ filename }) => filename).join(", ")
         : "";
       const text = [data.text, files].filter(Boolean).join("\n\n");
-      records.push({ kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web", message: {
+      const user: UserRecord = { kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web", message: {
         role: "user", timestamp: data.timestamp, content: [{ type: "text", text }],
-      } });
+      } };
+      records.push(subagentEvent(entry, user) ?? user);
     } else if (RoomInput.is(entry)) {
       flush();
       anchor = undefined;
@@ -382,6 +408,11 @@ export function withDigests(records: readonly PublicRecord[]): PublicRecord[] {
   return records.map((record) => record.kind === "event" && record.digest ? record.digest : record);
 }
 
+/** Preserve the original user message in model-facing history. */
+export function subagentReportAsUser(record: PublicRecord): PublicRecord {
+  return record.kind === "event" && record.item.kind === "subagent" ? record.digest ?? record : record;
+}
+
 /** When each assembled answer got its last part: an answer item carries its first part's time. */
 export const answerEndedAt = new WeakMap<FeedItem, number>();
 
@@ -397,7 +428,7 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
     }
     if (record.kind === "event") {
       items.push(record.item);
-      if (record.item.kind === "background") {
+      if (record.item.kind === "background" || record.item.kind === "subagent") {
         answer = undefined;
         plan = undefined;
       }

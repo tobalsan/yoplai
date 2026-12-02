@@ -77,6 +77,8 @@ type StoredState = {
   lastError?: string;
 };
 
+type FinishedRun = Pick<StoredState, "exitCode" | "signal" | "lastError"> & { status: SubagentReportInput["status"] };
+
 type StoredProgress = {
   lastActiveAt?: string;
   latestOutput?: string;
@@ -845,7 +847,7 @@ async function spawnRunProcess(
   });
   // Capture completion before initialization yields; descendants may keep stdio open.
   const completion = new Promise<
-    { patch: Pick<StoredState, "status" | "exitCode" | "signal" | "lastError">; report?: ReportAttempt }
+    { patch: FinishedRun; report?: ReportAttempt }
   >((resolve) => {
     child.once("error", (error) => resolve({
       patch: { status: "error", exitCode: null, signal: null, lastError: error.message },
@@ -1008,7 +1010,7 @@ async function reportOutputTail(
 async function finishRun(
   options: RuntimeOptions,
   runId: string,
-  patch: Pick<StoredState, "status" | "exitCode" | "signal" | "lastError">,
+  patch: FinishedRun,
   attempt?: ReportAttempt
 ): Promise<void> {
   const paths = runPaths(options.dataDir, runId);
@@ -1028,6 +1030,11 @@ async function finishRun(
       ...target,
       label: attempt.label,
       requestId: `subagent:${attempt.key}`,
+      runId,
+      status: patch.status,
+      ...(patch.lastError && { error: patch.lastError }),
+      ...(instruction && { instruction }),
+      output,
       text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
     };
   }

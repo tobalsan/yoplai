@@ -267,10 +267,11 @@ it("keeps report origin out of a room thread shell and falls back to the owner's
     }
     expect(await ctx.submitSubagentReport!({
       agentId: "pilot", owner: "local", label: "Survey", target: { threadId },
-      requestId: "subagent:room:1", text: "Private count is six.",
+      requestId: "subagent:room:1", runId: "sar_room", status: "done", output: "Private count is six.",
+      text: "Subagent Survey (sar_room) finished with status done.\n\nPrivate count is six.\n\nSee yoplai subagents status sar_room or yoplai subagents logs sar_room.",
     })).toEqual({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("local")).items).toMatchObject([
-      { role: "user", sender: "Subagent Survey", text: `Thread ${threadId}:\nPrivate count is six.` },
+      { role: "event", kind: "subagent", label: "Survey", text: "Private count is six." },
       { role: "assistant", text: "Private count received." },
     ]);
     expect(gateway.posts).toHaveLength(1);

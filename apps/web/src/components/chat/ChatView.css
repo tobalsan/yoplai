@@ -22,6 +22,7 @@
           --ink-l-max: 1;
           --accent-text: oklch(from var(--accent) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
           --success-strong: oklch(from var(--success) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+          --error-strong: oklch(from var(--error) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
           --warning-strong: oklch(from #b7791f clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
           --radius-sm: 10px;
           --radius-md: 18px;
@@ -2352,10 +2353,10 @@
           text-align: center;
         }
 
-        .feed-event b { color: var(--text-primary); font-weight: 500; }
+        :is(.feed-event, .feed-subagent) b { color: var(--text-primary); font-weight: 500; }
         .feed-event-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
-        .feed-event time {
+        :is(.feed-event, .feed-subagent) time {
           flex: none;
           color: var(--text-muted);
           font-size: 11px;
@@ -2383,6 +2384,99 @@
         .feed-event.warn { background: color-mix(in srgb, #b7791f 9%, transparent); }
         .feed-event.warn > i { color: var(--warning-strong); }
         .feed-event.warn time { color: var(--text-secondary); }
+
+        .feed-subagent {
+          align-self: stretch;
+          color: var(--text-secondary);
+          font-size: 14px;
+          line-height: 20px;
+        }
+
+        .feed-subagent-toggle {
+          display: flex;
+          align-items: baseline;
+          gap: 10px;
+          width: calc(100% + 20px);
+          min-height: 32px;
+          margin-inline: -10px;
+          padding: 6px 10px;
+          border: 0;
+          border-radius: 10px;
+          background: none;
+          color: inherit;
+          font: inherit;
+          text-align: left;
+          cursor: pointer;
+        }
+
+        .feed-subagent-toggle:hover { background: var(--tool-bg); }
+        .feed-subagent-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+        .feed-subagent-chevron {
+          flex: none;
+          width: 10px;
+          font-size: 10px;
+          color: var(--text-muted);
+          transition: transform 180ms ease-out;
+        }
+
+        .feed-subagent-toggle[aria-expanded="true"] .feed-subagent-chevron { transform: rotate(90deg); }
+
+        .feed-subagent-status {
+          flex: none;
+          width: 14px;
+          font-size: 12px;
+          text-align: center;
+          color: var(--text-muted);
+        }
+
+        .feed-subagent[data-status="done"] .feed-subagent-status { color: var(--success-strong); }
+        .feed-subagent[data-status="error"] .feed-subagent-status { color: var(--error-strong); }
+
+        .feed-subagent-summary {
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .feed-subagent-gist, .feed-subagent-instruction { color: var(--text-tertiary); }
+
+        .feed-subagent-details { margin: 6px 0 0 44px; }
+
+        .feed-subagent-body {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          font-size: 15px;
+          line-height: 1.55;
+          letter-spacing: -0.005em;
+          overflow-wrap: anywhere;
+        }
+
+        .feed-subagent-body .feed-subagent-markdown { font: inherit; color: inherit; }
+        .feed-subagent-markdown.markdown-content > p { margin: 0; }
+        .feed-subagent-markdown.markdown-content > p + p { margin-top: 8px; }
+        .feed-subagent-markdown.markdown-content a { color: var(--accent-text); text-decoration: none; }
+        .feed-subagent-markdown.markdown-content a:hover { text-decoration: underline; }
+        .feed-subagent-error { color: var(--error-strong); }
+        .feed-subagent-body > p { margin: 0; white-space: pre-line; }
+        .feed-subagent-footer { display: flex; margin-top: 10px; }
+        .feed-subagent-footer .feed-event-link[data-feedback] { color: var(--text-secondary); text-decoration: none; cursor: default; }
+
+        @media (max-width: 560px) {
+          .feed-subagent-details { margin-left: 0; }
+          .feed-subagent-toggle:focus-visible { outline-offset: 0; }
+        }
+
+        @media (max-width: 560px), (pointer: coarse) {
+          .feed-subagent-toggle { min-height: 44px; align-items: center; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .feed-subagent-chevron { transition: none; }
+        }
 
         /* Memory refreshed: the compaction seam. */
         .feed-refresh {

@@ -85,6 +85,55 @@ it("projects stored event data and old model text without indexing the outcomes"
   expect(feedSearch(records, "pears", 10)).toEqual([]);
 });
 
+it("shows saved legacy reports as events and leaves other subagent messages as user items", () => {
+  const saved = [
+    "Subagent Survey (sar_1) finished with status done.\n\nDONE is in this sentence.\n  DoNe  \n\nSee yoplai subagents status sar_1 or yoplai subagents logs sar_1.",
+    "Thread orchard:\nSubagent Survey (sar_2) finished with status error.\nError: The gate jammed.\nTry the other gate.\nInstruction: Review the partial survey.\nUse the map.\n\nPartial report.\n\nSee yoplai subagents status sar_2 or yoplai subagents logs sar_2.",
+    "Subagent Survey (sar_3) finished with status interrupted.\nInstruction: Retry later.\n\nDONE\n\nSee yoplai subagents status sar_3 or yoplai subagents logs sar_3.",
+    "An ordinary message from Subagent Survey.",
+  ];
+  const records = projectRecords(saved.map((text, index) => entry(index + 50, InputEntry.kind, {
+    data: { text, sender: { name: "Subagent Survey" }, timestamp: 100 },
+  })), {}, new Set(), "en");
+  expect(feedItems(records)).toEqual([
+    { id: "m_50", role: "event", kind: "subagent", label: "Survey", run: "sar_1", status: "done", timestamp: 100, text: "DONE is in this sentence." },
+    { id: "m_51", role: "event", kind: "subagent", label: "Survey", run: "sar_2", status: "error", timestamp: 100,
+      error: "The gate jammed.\nTry the other gate.", instruction: "Review the partial survey.\nUse the map.", text: "Partial report." },
+    { id: "m_52", role: "event", kind: "subagent", label: "Survey", run: "sar_3", status: "interrupted", timestamp: 100, instruction: "Retry later.", text: "" },
+    { id: "m_53", role: "user", sender: "Subagent Survey", surface: "web", timestamp: 100, text: "An ordinary message from Subagent Survey." },
+  ]);
+  expect(feedSearch(records, "jammed", 10)).toEqual([]);
+});
+
+it("ends the answer and plan at a structured report and cleans output for every terminal status", () => {
+  const plan = { steps: [{ id: "count", text: "Count the pears", status: "in_progress" }] };
+  const prior = entry(60, AssistantEntry.kind, { model: [fauxAssistantMessage([
+    { type: "text", text: "Counting now." }, fauxToolCall("turn_plan", {}, { id: "plan" }),
+  ], { stopReason: "toolUse", timestamp: 60 })] });
+  const result = entry(61, ToolResultEntry.kind, { model: [{
+    role: "toolResult", toolCallId: "plan", toolName: "turn_plan", timestamp: 61, isError: false, content: [],
+    details: { hidden: true, plan },
+  }] });
+  const report = (id: number, subagent: object) => entry(id, InputEntry.kind, { data: {
+    text: "Original model input.", timestamp: id, sender: { name: "Subagent Survey" },
+    subagent: { label: "Survey", runId: "sar_" + id, ...subagent },
+  } });
+  const after = entry(65, AssistantEntry.kind, { model: [fauxAssistantMessage("Counts received.", { timestamp: 65 })] });
+  const records = projectRecords([prior, result,
+    report(62, { status: "done", output: "DONE inside the report.\nDONE\nDONE\n" }),
+    report(63, { status: "error", output: "  done  ", error: "Gate jammed.", instruction: "Check the gate." }),
+    report(64, { status: "interrupted", output: "Eight pears so far." }), after,
+  ], { [task]: { state: "stream" } }, new Set(["turn_plan"]), "en");
+  expect(feedItems(records)).toEqual([
+    { id: "m_60", role: "assistant", timestamp: 60, text: "Counting now.", toolCallCount: 0, plan },
+    { id: "m_62", role: "event", kind: "subagent", label: "Survey", run: "sar_62", status: "done", timestamp: 62, text: "DONE inside the report.\nDONE" },
+    { id: "m_63", role: "event", kind: "subagent", label: "Survey", run: "sar_63", status: "error", timestamp: 63,
+      text: "", error: "Gate jammed.", instruction: "Check the gate." },
+    { id: "m_64", role: "event", kind: "subagent", label: "Survey", run: "sar_64", status: "interrupted", timestamp: 64, text: "Eight pears so far." },
+    { id: "m_65", role: "assistant", timestamp: 65, text: "Counts received.", toolCallCount: 0 },
+  ]);
+});
+
 it("expresses a sliding window as a prefix drop and upserts, with gaps requiring a snapshot", () => {
   const user: FeedItem = { id: "m_10", role: "user", text: "Count pears", sender: "Casey", timestamp: 100 };
   const answer: FeedItem = { id: "m_11", role: "assistant", text: "", toolCallCount: 1, timestamp: 110 };

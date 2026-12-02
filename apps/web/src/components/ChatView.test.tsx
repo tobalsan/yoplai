@@ -3790,6 +3790,70 @@ describe("ChatView abort handling", () => {
     expect(done.querySelector("time")?.getAttribute("title")).toContain(String(new Date(day(0, 9)).getFullYear()));
   });
 
+  it("discloses subagent reports with accessible statuses, markdown, and run ID copy feedback", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const items: FeedItem[] = [
+      { id: "m_1", role: "assistant", text: "I asked for a count.", timestamp: 1, toolCallCount: 0 },
+      { id: "m_2", role: "event", kind: "subagent", label: "Survey", run: "sar_survey", status: "done", timestamp: 2,
+        text: "See **[report.md](/path)**.\n\nThree pears are ready." },
+      { id: "m_3", role: "event", kind: "subagent", label: "Gate", run: "sar_gate", status: "error", timestamp: 3,
+        error: "The gate jammed.", text: "A partial report.", instruction: "Check the other gate." },
+      { id: "m_4", role: "event", kind: "subagent", label: "Count", run: "sar_count", status: "interrupted", timestamp: 4, text: "Counted two pears." },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feedWindow(items), live: { runId: "receiving", text: "Reading the reports.", reasoning: [], toolCalls: [] },
+    })));
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Clipboard denied"));
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByRole(container, "button", { name: /Subagent Survey finished/ })).not.toBeNull());
+    const done = getByRole(container, "button", { name: /Subagent Survey finished/ });
+    const failed = getByRole(container, "button", { name: /Subagent Gate failed/ });
+    const stopped = getByRole(container, "button", { name: /Subagent Count stopped/ });
+    expect(container.querySelector(".message.user")).toBeNull();
+    for (const [row, name] of [[done, "Done"], [failed, "Failed"], [stopped, "Stopped"]] as const) {
+      expect(row.getAttribute("aria-expanded")).toBe("false");
+      expect(getByRole(row, "img", { name })).toBeTruthy();
+    }
+    expect(done.textContent).toContain(" · See report.md.");
+    expect(failed.textContent).toContain(" · The gate jammed.");
+    expect(queryByRole(container, "link", { name: "report.md" })).toBeNull();
+    expect(stopped.compareDocumentPosition(getByText(container, "Reading the reports.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(done);
+    expect(done.getAttribute("aria-expanded")).toBe("true");
+    expect(done.textContent).not.toContain("See report.md.");
+    expect(getByRole(container, "link", { name: "report.md" }).getAttribute("href")).toBe("/path");
+    expect(failed.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(failed);
+    const error = getByText(container, "The gate jammed.");
+    const body = getByText(container, "A partial report.");
+    const instruction = getByText(container, "Check the other gate.");
+    expect(error.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(body.compareDocumentPosition(instruction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(failed);
+    expect(queryByText(container, "Check the other gate.")).toBeNull();
+
+    vi.useFakeTimers();
+    try {
+      const copy = getByRole(container, "button", { name: "Copy run ID" });
+      expect(copy.getAttribute("title")).toBe("sar_survey");
+      for (const label of ["Copied", "Copy failed"]) {
+        fireEvent.click(copy);
+        await vi.advanceTimersByTimeAsync(0);
+        const status = getByRole(copy, "status");
+        expect(status.textContent).toBe(label);
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(status.textContent).toBe(label);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(status.textContent).toBe("Copy run ID");
+      }
+      expect(writeText.mock.calls).toEqual([["sar_survey"], ["sar_survey"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps day labels right for pending sends, live answers and a tab left open past midnight", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
     const socket = installFeedSocket();
