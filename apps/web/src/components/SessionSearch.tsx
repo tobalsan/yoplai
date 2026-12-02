@@ -322,6 +322,8 @@ function SearchPalette(props: { onClose: () => void }) {
         .session-search .ui-modal { max-height: calc(100dvh - 32px); }
         .session-search-results { max-height: 60dvh; }
         .session-search-field { padding: 0 12px; gap: 8px; }
+        .desktop-window .session-search .ui-modal-overlay { padding-top: var(--desktop-titlebar-height); }
+        .desktop-window .session-search .ui-modal { max-height: calc(100dvh - var(--desktop-titlebar-height) - 16px); }
       }
     `}</style>
     </div>

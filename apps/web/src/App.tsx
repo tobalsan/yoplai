@@ -168,6 +168,11 @@ function Layout(props: { children?: JSX.Element }) {
         .desktop-window {
           /* Window buttons end at 77 px (trafficLightPosition x 17 in apps/desktop/src/main.ts), plus a 16 px gap. */
           --desktop-buttons-width: 93px;
+          /* Anything that can reach the window's top-left corner keeps this band free. */
+          --desktop-titlebar-height: 48px;
+        }
+        .desktop-window .setup-gate-error {
+          padding: var(--desktop-titlebar-height) 24px 24px;
         }
         /* Electron reads only a literal app-region value, not var(). */
         body:is(.driver-active, :has([role="dialog"], [role="alertdialog"], dialog[open], .chat-side-panel-overlay, .session-menu)) .desktop-window *,
