@@ -4,20 +4,23 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { runtimeFixture } from "./durable-runtime.js";
 import { writeTestV3Config } from "./v3-config.js";
 
 const home = process.env.YOPLAI_HOME;
 const [, , phase, auth, activeAgent] = process.argv;
-if (!home || !["stream", "tool", "stop", "tool-pair", "resume", "settled"].includes(phase)) {
+if (!home || !["stream", "tool", "stop", "tool-pair", "resume", "settled", "pi-no-output", "runtime-hold", "runtime-hold-switch", "runtime-resume", "pi-after-runtime"].includes(phase)) {
   throw new Error("Set YOPLAI_HOME and pass a Durable crash fixture phase.");
 }
 const multiUser = auth === "multi-user";
+const useRuntime = phase.startsWith("runtime-");
+const runtimeId = phase === "runtime-hold-switch" ? "faux" : "echo";
 await writeTestV3Config(home, {
   agents: [
     {
       id: "pilot",
       model: { provider: "faux", model: "fixture" },
-      extraYaml: "toolDeferral: { enabled: false }\nretryMaxAttempts: 2\nretryBaseDelay: 0.01",
+      extraYaml: (useRuntime ? "sdk: " + runtimeId : "toolDeferral: { enabled: false }") + "\nretryMaxAttempts: 2\nretryBaseDelay: 0.01",
     },
     { id: "spare", model: { provider: "faux", model: "fixture" } },
   ],
@@ -63,6 +66,11 @@ const faux = createDurableFaux(phase === "stream" ? 20 : undefined, undefined, (
   fs.appendFile(requests, JSON.stringify(request.messages) + "\n"));
 if (phase === "stream") {
   faux.script("An unfinished orchard report. " + "Still counting the fruit. ".repeat(40));
+} else if (phase === "pi-no-output") {
+  faux.script(async () => {
+    await fs.writeFile(path.join(home, "pi-request-ready.txt"), "ready");
+    return new Promise<never>(() => {});
+  });
 } else if (phase === "tool-pair") {
   faux.script([
     "Recording two beds.",
@@ -83,6 +91,18 @@ if (multiUser) {
   runtime.load([multiUserExtension]);
   multiUserExtension.registerRoutes(api);
   await multiUserExtension.start(createExtensionContext(loadConfig()));
+} else if (useRuntime) {
+  runtime.load([runtimeFixture(async ({ host, message, onEvent }) => {
+    const saved = await host.sessionMeta.read("native");
+    if (saved === undefined) await host.sessionMeta.write("native", { id: "orchard-session" });
+    await fs.appendFile(path.join(home, "runtime-calls.jsonl"), JSON.stringify({ message, saved }) + "\n");
+    if (phase.startsWith("runtime-hold") && message.endsWith("Hold before replying.")) {
+      return new Promise<never>(() => {});
+    }
+    const text = saved === undefined ? "New orchard session." : "Resumed orchard session.";
+    onEvent({ type: "text", data: text });
+    return { text };
+  }, { id: runtimeId })]);
 } else {
   runtime.load([]);
 }

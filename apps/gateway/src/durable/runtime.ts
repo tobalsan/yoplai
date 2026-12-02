@@ -1,0 +1,241 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { copyJson, type JsonValue } from "@earendil-works/chord/json";
+import {
+  createAssistantMessageEventStream, getCurrentSystemPrompt,
+  type Api, type AssistantMessage, type AssistantMessageEventStream, type Model, type TranscriptContext,
+} from "@earendil-works/pi-ai-durable";
+import type { Models } from "@earendil-works/pi-ai-durable/models";
+import { defineDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
+import { getUserFacingErrorMessage, UserFacingError, type AgentConfig } from "@yoplai/shared";
+import { resolveWorkspaceDir } from "../config/index.js";
+import { getExtensionRuntime } from "../extensions/registry.js";
+import { oneLine } from "../history/condense.js";
+import { logWarn } from "../logging.js";
+import { validateAgentRuntime } from "../sdk/runtime-features.js";
+import { rememberRuntimeFailure } from "./runtime-failure.js";
+import { FailureNoteEntry } from "./state.js";
+import type { createDurableTools } from "./tools.js";
+
+const runtimeApi = "yoplai-runtime";
+const alreadyDispatched = "The runtime request was already dispatched.";
+const context = BACKGROUND_CONTEXT;
+
+const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: TaskId; sessionMeta: Record<string, JsonValue> }>({
+  kind: "yoplai.runtime",
+  version: 1,
+  scope: "conversation",
+  history: "latest",
+  fork: "initial",
+  initial: () => ({ sessionMeta: {} }),
+  checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
+});
+
+export type RuntimeConversation = (sessionId: string | undefined) => Promise<
+  Pick<Awaited<ReturnType<ReturnType<typeof createDurableTools>["authority"]>>, "agent" | "config" | "principal"> & {
+    conversation: Conversation;
+    harness: Harness;
+    forkedAt?: EntryId;
+  }
+>;
+
+export function runtimeModel(agent: AgentConfig, sdk: string): Model<Api> {
+  const id = agent.model.model;
+  return {
+    id, name: id, api: runtimeApi, provider: sdk, baseUrl: "", reasoning: true,
+    input: ["text", "image"], contextWindow: 32_000, maxTokens: 4_000,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+}
+
+export async function preventRuntimeReplay(harness: Harness, id: ConversationId) {
+  // A recovered generation can see Pi settings if the agent switched SDKs while it was interrupted.
+  const dispatchedTask = (await harness.snapshot(RuntimeDoc, id, context))?.dispatchedTask;
+  if (dispatchedTask !== undefined && dispatchedTask === (await harness.snapshot(LiveDoc, id, context))?.run?.taskId) {
+    throw new Error(alreadyDispatched);
+  }
+}
+
+async function consumeInputs(conversation: Conversation, transcript: TranscriptContext, forkedAt?: EntryId) {
+  const messages = transcript.messages.filter((message) => message.role === "user");
+  const { entries, contributions } = await conversation.context(context);
+  return conversation.commit(async (tx) => {
+    const doc = await tx.doc(RuntimeDoc, conversation.id);
+    const task = (await tx.doc(LiveDoc, conversation.id)).run?.taskId;
+    if (task !== undefined) {
+      if (doc.dispatchedTask === task) throw new Error(alreadyDispatched);
+      doc.dispatchedTask = task;
+    }
+    const boundary = Math.max(doc.dispatched ?? 0, forkedAt ?? 0);
+    const firstDispatch = doc.dispatched === undefined;
+    const previousTurn = entries.reduce((last, entry, index) => {
+      const wasHandled = (firstDispatch && entry.kind === FailureNoteEntry.kind) ||
+        entry.model?.some((message) => message.role === "assistant" && (firstDispatch || message.api !== runtimeApi));
+      return wasHandled ? index : last;
+    }, -1);
+    let userIndex = 0;
+    const input: string[] = [];
+    // Model-visible writes are queued while the generation is in flight.
+    // Review can replace a message's text, so pair placed entries with the pinned request in user order.
+    entries: for (const [index, entry] of entries.entries()) {
+      for (const contribution of contributions[index]) {
+        if (contribution.role !== "user") continue;
+        const message = messages[userIndex++];
+        if (!message) break entries;
+        if (index <= previousTurn || entry.id <= boundary) continue;
+        input.push(typeof message.content === "string" ? message.content :
+          message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n"));
+        if (doc.dispatched === undefined || entry.id > doc.dispatched) doc.dispatched = entry.id;
+      }
+    }
+    return input.join("\n\n");
+  }, context);
+}
+
+export function streamRuntime(
+  model: Model<Api>,
+  transcript: TranscriptContext,
+  options: Parameters<Models["streamSimple"]>[2],
+  resolveConversation: RuntimeConversation,
+): AssistantMessageEventStream {
+  const stream = createAssistantMessageEventStream();
+  const signal = options?.signal ?? new AbortController().signal;
+  const message: AssistantMessage = {
+    role: "assistant", api: runtimeApi, provider: model.provider, model: model.id, content: [],
+    stopReason: "stop", timestamp: Date.now(),
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { ...model.cost, total: 0 } },
+  };
+  stream.push({ type: "start", partial: message });
+
+  void (async () => {
+    let abort: (() => void) | undefined;
+    let length = false;
+    const text = { type: "text" as const, text: "" };
+    let textIndex: number | undefined;
+    function append(type: "text" | "thinking", delta: string) {
+      if (!delta) return;
+      if (type === "text") {
+        // Durable's feed joins separate text blocks with newlines.
+        if (textIndex === undefined) {
+          textIndex = message.content.length;
+          message.content.push(text);
+        }
+        text.text += delta;
+        stream.push({ type: "text_delta", contentIndex: textIndex, delta, partial: message });
+        return;
+      }
+      const previous = message.content.at(-1);
+      const contentIndex = previous?.type === "thinking" ? message.content.length - 1 : message.content.length;
+      if (previous?.type === "thinking") previous.thinking += delta;
+      else message.content.push({ type, thinking: delta });
+      stream.push({ type: "thinking_delta", contentIndex, delta, partial: message });
+    }
+    function toolActivity(action: string, name: string) {
+      const previous = message.content.at(-1);
+      const newline = previous?.type === "thinking" && !previous.thinking.endsWith("\n") ? "\n" : "";
+      append("thinking", newline + action + " " + oneLine(name).slice(0, 100) + "\n");
+    }
+    try {
+      const { agent, principal, config, conversation, harness, forkedAt } = await resolveConversation(options?.sessionId);
+      const input = await consumeInputs(conversation, transcript, forkedAt);
+      signal.throwIfAborted();
+      if (agent.sdk !== model.provider) throw new Error("Agent runtime selection changed during dispatch.");
+      const entry = getExtensionRuntime().getAgentRuntimes().get(agent.sdk);
+      const validation = validateAgentRuntime(agent, entry, config.extensions?.multiUser?.enabled === true);
+      if (!entry || !validation.valid) throw new UserFacingError(validation.errors.join("\n"));
+      const { runtime } = entry;
+      let handle: unknown;
+      let hasHandle = false;
+      abort = async () => {
+        if (!hasHandle) return;
+        try {
+          await runtime.abort?.(handle);
+        } catch (error) {
+          logWarn("Durable runtime abort failed", { agentId: agent.id, sdk: runtime.id, error });
+        }
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      const result = await runtime.run({
+        agentId: agent.id, agent, model: { ...agent.model, provider: agent.model.provider ?? model.provider }, message: input,
+        sessionId: principal.sessionId, sessionOwnerId: principal.sessionOwnerId, userId: principal.userId,
+        background: principal.background, thinkLevel: options?.reasoning, abortSignal: signal,
+        workspaceDir: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace),
+        host: {
+          sessionMeta: {
+            async read(key) {
+              const state = await harness.snapshot(RuntimeDoc, conversation.id, context);
+              return structuredClone(state?.sessionMeta[JSON.stringify([runtime.id, key])]);
+            },
+            async write(key, value) {
+              await conversation.commit(async (tx) => {
+                const state = await tx.doc(RuntimeDoc, conversation.id);
+                const storageKey = JSON.stringify([runtime.id, key]);
+                if (value === undefined) delete state.sessionMeta[storageKey];
+                else state.sessionMeta[storageKey] = copyJson(value, { omitUndefinedProperties: true });
+              }, context);
+            },
+          },
+          async systemPrompt() { return { text: getCurrentSystemPrompt(transcript.messages) }; },
+          async normalizeAttachments(list) { return list; },
+        },
+        onSessionHandle(value) {
+          handle = value;
+          hasHandle = true;
+          if (signal.aborted) abort?.();
+        },
+        onEvent(event) {
+          if (signal.aborted) return;
+          switch (event.type) {
+            case "text":
+            case "thinking":
+              append(event.type, event.data);
+              break;
+            case "tool_call":
+              toolActivity("Running", event.name);
+              break;
+            case "tool_result":
+              toolActivity(event.isError ? "Failed" : "Finished", event.name);
+              break;
+          }
+        },
+        onHistoryEvent(event) {
+          if (event.type !== "meta") return;
+          if (event.stopReason === "length" || event.stopReason === "max_tokens") length = true;
+          if (event.usage) {
+            const { input, output, cacheRead = 0, cacheWrite = 0, totalTokens, cost } = event.usage;
+            message.usage = {
+              input, output, cacheRead, cacheWrite, totalTokens,
+              cost: { ...message.usage.cost, ...cost },
+            };
+          }
+        },
+      });
+      if (signal.aborted || result.aborted) {
+        message.stopReason = "aborted";
+      } else {
+        message.stopReason = length ? "length" : "stop";
+        text.text = result.text;
+        if (result.text && textIndex === undefined) message.content.push(text);
+        if (!result.text && textIndex !== undefined) message.content.splice(textIndex, 1);
+      }
+    } catch (error) {
+      message.stopReason = signal.aborted ? "aborted" : "error";
+      if (!signal.aborted) {
+        const userMessage = getUserFacingErrorMessage(error);
+        if (userMessage !== undefined) message.errorMessage = rememberRuntimeFailure(userMessage);
+        else {
+          logWarn("Durable runtime failed", { provider: model.provider, error: error instanceof Error ? error.message : String(error) });
+          message.errorMessage = "The runtime request failed.";
+        }
+      }
+    } finally {
+      if (abort) signal.removeEventListener("abort", abort);
+    }
+    if (message.stopReason === "aborted" || message.stopReason === "error") {
+      stream.push({ type: "error", reason: message.stopReason, error: message });
+    } else {
+      stream.push({ type: "done", reason: message.stopReason, message });
+    }
+    stream.end(message);
+  })();
+  return stream;
+}

@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { completeSimple as defaultCompleteSimple } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { AgentConfig, GatewayConfig, RequiredModelConfig } from "@yoplai/shared";
+import { isPiSdk, type AgentConfig, type GatewayConfig, type RequiredModelConfig } from "@yoplai/shared";
 import { getAgent, loadConfig, CONFIG_DIR } from "../config/index.js";
 import { isExternalSource, type ExternalSource } from "../desktop/external-sources.js";
 import { createModelAuth } from "../desktop/model-auth.js";
@@ -148,6 +148,9 @@ export async function completeMaintenance(
   let timeout: ReturnType<typeof setTimeout> | undefined;
 
   try {
+    const config = (activeDeps.getConfig ?? loadConfig)();
+    const agent = (activeDeps.getAgent ?? getAgent)(params.agentId);
+    if (!isPiSdk(agent?.sdk) && !config.maintenance) return null;
     const timeoutError = new Error(
       `Maintenance completion timed out after ${params.timeoutMs}ms`
     );
@@ -159,8 +162,6 @@ export async function completeMaintenance(
       }, params.timeoutMs);
     });
     const run = (async () => {
-      const config = (activeDeps.getConfig ?? loadConfig)();
-      const agent = (activeDeps.getAgent ?? getAgent)(params.agentId);
       const selected = modelFor(config, agent);
       ref = selected ? `${selected.provider}/${selected.model}` : ref;
       if (!selected) {

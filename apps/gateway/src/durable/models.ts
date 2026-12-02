@@ -1,17 +1,18 @@
 import path from "node:path";
 import { lazyStream, isRetryableAssistantError, normalizeContext, type AssistantMessageEvent } from "@earendil-works/pi-ai-durable";
 import { createModels, type Models } from "@earendil-works/pi-ai-durable/models";
-import { isSafetyRefusal, type AgentConfig } from "@yoplai/shared";
+import { isPiSdk, isSafetyRefusal, type AgentConfig } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
 import { isExternalSource } from "../desktop/external-sources.js";
 import { resolveGatewayModelCredentials, safeProviderError } from "../desktop/model-auth.js";
 import { fallbackFailureMessage, type getModelPolicy } from "./fallback.js";
 import { durableExtensionEnv } from "./env.js";
+import { runtimeModel, streamRuntime, type RuntimeConversation } from "./runtime.js";
 
 type RequestPolicy = (sessionId?: string) => Promise<Awaited<ReturnType<typeof getModelPolicy>> | undefined>;
-export type DurableModelsFactory = (agent: AgentConfig, requestPolicy: RequestPolicy) => Models | Promise<Models>;
+export type DurableModelsFactory = (agent: AgentConfig, requestPolicy: RequestPolicy, runtimeConversation?: RuntimeConversation) => Models | Promise<Models>;
 
-export const createDurableModels: DurableModelsFactory = async (agent, requestPolicy) => {
+export const createDurableModels: DurableModelsFactory = async (agent, requestPolicy, runtimeConversation) => {
   const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
   const runtime = await ModelRuntime.create({
     authPath: path.join(CONFIG_DIR, "auth.json"),
@@ -20,7 +21,7 @@ export const createDurableModels: DurableModelsFactory = async (agent, requestPo
   });
   const models = createModels();
   for (const provider of runtime.getProviders()) models.setProvider(provider);
-  return withDurableRequestPolicy(models, requestPolicy, { agentId: agent.id });
+  return withDurableRequestPolicy(models, requestPolicy, { agentId: agent.id, runtime: runtimeConversation && { agentId: agent.id, conversation: runtimeConversation } });
 };
 
 async function* safeModelEvents(
@@ -52,10 +53,31 @@ async function* safeModelEvents(
 export function withDurableRequestPolicy(
   models: Models,
   requestPolicy: RequestPolicy,
-  { agentId, useFixtureProvider = false }: { agentId?: string; useFixtureProvider?: boolean } = {},
+  { agentId, useFixtureProvider = false, runtime }: {
+    agentId?: string;
+    useFixtureProvider?: boolean;
+    runtime?: { agentId: string; conversation: RuntimeConversation };
+  } = {},
 ): Models {
+  const selectedRuntimeModel = () => {
+    const agent = runtime && getAgent(runtime.agentId);
+    return agent && !isPiSdk(agent.sdk) ? runtimeModel(agent, agent.sdk) : undefined;
+  };
+  const getModel = models.getModel.bind(models);
+  const getModels = models.getModels.bind(models);
+  models.getModel = (provider, id) => {
+    const current = selectedRuntimeModel();
+    return current?.provider === provider && current.id === id ? current : getModel(provider, id);
+  };
+  models.getModels = (provider) => {
+    const current = selectedRuntimeModel();
+    const available = getModels(provider);
+    return current && (provider === undefined || provider === current.provider)
+      ? [current, ...available.filter((model) => model.provider !== current.provider || model.id !== current.id)]
+      : available;
+  };
   const streamSimple = models.streamSimple.bind(models);
-  models.streamSimple = (model, transcript, options) => lazyStream(model, async () => {
+  const streamWithPolicy: Models["streamSimple"] = (model, transcript, options) => lazyStream(model, async () => {
     const policy = await requestPolicy(options?.sessionId);
     const fallback = policy?.fallback ?? false;
     const agent = agentId && getAgent(agentId);
@@ -107,5 +129,11 @@ export function withDurableRequestPolicy(
     return safeModelEvents(events, fallback, auth.apiKey,
       external ? (message) => safeProviderError(target.provider, true, status, message) : undefined);
   }, undefined, options?.signal);
+  models.streamSimple = (model, transcript, options) => {
+    const current = selectedRuntimeModel();
+    return runtime && current
+      ? streamRuntime(current, normalizeContext(transcript), options, runtime.conversation)
+      : streamWithPolicy(model, transcript, options);
+  };
   return models;
 }

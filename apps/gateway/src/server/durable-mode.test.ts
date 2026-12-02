@@ -1,3 +1,4 @@
+import { AgentSandboxConfigSchema } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -173,22 +174,25 @@ it("uses the legacy sandbox runner when Durable mode is enabled", async () => {
   }
 });
 
-it("keeps implicit and explicit Pi eligible and routes an extension SDK through normal chat", async () => {
+it("keeps implicit Pi, explicit Pi and extension runtimes eligible outside a sandbox", async () => {
   const gateway = await startDurableTestGateway();
+  const { getAgent } = await import("../config/index.js");
+  const { durableAgentEligible } = await import("../durable-mode/resolve.js");
   try {
-    const detail = async () => {
-      const response = await gateway.request("local", "/api/agents/pilot");
-      expect(response.status).toBe(200);
-      return response.json();
-    };
-    expect(await detail()).toHaveProperty("durable", true);
+    expect(durableAgentEligible(getAgent("pilot"))).toBe(true);
     await gateway.configure("fixture", "sdk: pi");
-    expect(await detail()).toHaveProperty("durable", true);
+    expect(durableAgentEligible(getAgent("pilot"))).toBe(true);
     await gateway.configure("fixture", "sdk: echo");
-    expect(await detail()).not.toHaveProperty("durable");
+    expect(durableAgentEligible(getAgent("pilot"))).toBe(true);
+    expect(durableAgentEligible({ ...getAgent("pilot")!, sandbox: AgentSandboxConfigSchema.parse({ enabled: true }) })).toBe(false);
+    expect(durableAgentEligible(undefined)).toBe(false);
+    const list = await gateway.request("local", "/api/agents");
+    expect(await list.json()).toContainEqual(expect.objectContaining({ id: "pilot", sdk: "echo", durable: true }));
     const response = await gateway.send("local", "Hello", { clientSendId: "extension-sdk" });
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "sdk: echo is not available: install and enable the extension that provides it" });
+    expect(response.status).toBe(202);
+    await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({
+      role: "failure", text: "sdk: echo is not available: install and enable the extension that provides it",
+    }));
   } finally {
     await gateway.close();
   }

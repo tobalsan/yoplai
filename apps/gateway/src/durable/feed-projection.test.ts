@@ -4,7 +4,7 @@ import type { FeedItem } from "@yoplai/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
 import { feedBoundary, feedDetail, feedItems, feedSearch, projectRecords } from "./feed-projection.js";
-import { ChildDigestEntry, InputEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
+import { ChildDigestEntry, FailureNoteEntry, InputEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 const conversationId = 1 as ConversationId;
 const task = 8 as TaskId;
@@ -191,5 +191,22 @@ it("projects successful turn plans and drops a plan-only group at the next input
   expect(feedItems(records)).toEqual([
     { id: "m_48", role: "user", sender: "Casey", surface: "web", text: "What time is it?", timestamp: 48 },
     { id: "m_49", role: "assistant", text: "It is noon.", timestamp: 49, toolCallCount: 0 },
+  ]);
+});
+
+it("prefers a persisted user-facing failure message and keeps generic notices for old entries", () => {
+  const records = projectRecords([
+    entry(20, FailureNoteEntry.kind, {
+      data: { submissionId: 10, kind: "generic" },
+      model: [{ role: "user", timestamp: 200, content: "[previous reply failed: model error]" }],
+    }),
+    entry(21, FailureNoteEntry.kind, {
+      data: { submissionId: 11, kind: "generic", userMessage: "Sign in to Orchard CLI." },
+      model: [{ role: "user", timestamp: 210, content: "[previous reply failed: model error]" }],
+    }),
+  ], {}, new Set(), "en");
+  expect(feedItems(records)).toMatchObject([
+    { role: "failure", text: "Something went wrong, please try again." },
+    { role: "failure", text: "Sign in to Orchard CLI." },
   ]);
 });
