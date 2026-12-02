@@ -1,9 +1,10 @@
 import type { FeedDetail, FeedItem, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
+import { roomMentionId } from "@yoplai/shared/room-mentions";
 import type { ChatProjectFile } from "./chat-projects";
 import type { DashboardRecipient, DashboardShare } from "./dashboards";
 import type { FeedSelector } from "./feed";
 import { apiFetch } from "./core";
-import { gatewayApiPath, rawAgentId, type GatewayName } from "./gateway";
+import { gatewayApiPath, qualifiedAgentId, rawAgentId, type GatewayName } from "./gateway";
 
 /** Room routes and composer tokens use raw IDs, scoped by a separate gateway name. */
 export type RoomRef = { id: string; gateway?: string };
@@ -41,7 +42,9 @@ export function setRoomPin(room: RoomRef, pinned: boolean) {
 }
 
 export async function createRoom(gateway: GatewayName, name: string, agentIds: string[]) {
-  const room = await roomRequest<RoomSummary>(gatewayApiPath(gateway, "/api/rooms"), json("POST", { name, agentIds }));
+  const room = await roomRequest<RoomSummary>(gatewayApiPath(gateway, "/api/rooms"), json("POST", {
+    name, agentIds: agentIds.map((id) => roomAgentWireId(id, gateway)),
+  }));
   return { ...room, id: rawAgentId(room.id, gateway) };
 }
 
@@ -49,12 +52,31 @@ function json(method: string, body: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
-export type RoomAgent = { id: string; name: string };
+export type RoomAgent = { id: string; name: string; borrowed?: boolean };
+
+export function roomAgentMention(agent: RoomAgent) {
+  return agent.borrowed ? roomMentionId(agent.id) : agent.id;
+}
+
+export function roomAgentLabel(agent: RoomAgent) {
+  return agent.borrowed ? `${agent.name} · ${agent.id.slice(roomAgentMention(agent).length + 1)}` : agent.name;
+}
+
+// The outer suffix identifies the relay target. Keep the member's own suffix intact.
+function roomAgentWireId(id: string, gateway: GatewayName) {
+  return id.includes("@") ? qualifiedAgentId(id, gateway) : id;
+}
+
+export async function fetchBorrowableRoomAgents(gateway: GatewayName): Promise<RoomAgent[]> {
+  const { items } = await roomRequest<{ items: RoomAgent[] }>(gatewayApiPath(gateway, "/api/rooms/borrowable-agents"));
+  return (items ?? []).map(({ id, name }) => ({ id: rawAgentId(id, gateway), name, borrowed: true }));
+}
 export type RoomPerson = { id: string; name: string; image?: string | null };
 export type RoomDetail = RoomSummary & {
   owner: RoomPerson;
   people: RoomPerson[];
   agents: RoomAgent[];
+  hasAgents?: boolean;
   shares: DashboardShare[];
 };
 
@@ -101,14 +123,14 @@ export const markRoomRead = (room: RoomRef, seq: number) =>
 export const postRoomMessage = (room: RoomRef, clientSendId: string, message: string) =>
   roomRequest<{ id: string; seq: number; duplicate: boolean }>(roomPath(room, "/messages"), json("POST", { clientSendId, message }));
 export const fetchRoomRun = (room: RoomRef, agentId: string, signal: AbortSignal) =>
-  roomRequest<RoomRunTrace>(roomPath(room, `/agents/${encodeURIComponent(agentId)}/run`), { signal });
+  roomRequest<RoomRunTrace>(roomPath(room, `/agents/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}/run`), { signal });
 export const stopRoomRun = (room: RoomRef, agentId: string, runId: string) =>
   roomRequest<{ status: "stopped" | "already_finished" }>(
-    roomPath(room, `/agents/${encodeURIComponent(agentId)}/stop`), json("POST", { runId }),
+    roomPath(room, `/agents/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}/stop`), json("POST", { runId }),
   );
 export const cancelRoomMention = (room: RoomRef, messageId: string, agentId: string) =>
   roomRequest<{ ok: true }>(
-    roomPath(room, `/messages/${encodeURIComponent(messageId)}/mentions/${encodeURIComponent(agentId)}`), { method: "DELETE" },
+    roomPath(room, `/messages/${encodeURIComponent(messageId)}/mentions/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}`), { method: "DELETE" },
   );
 export const fetchRoomText = (room: RoomRef, section: "instructions" | "notes") =>
   roomRequest<{ text: string }>(roomPath(room, "/" + section));
@@ -126,9 +148,9 @@ export function uploadRoomFile(room: RoomRef, file: File) {
 export const deleteRoomFile = (room: RoomRef, id: string) =>
   roomRequest<{ ok: true }>(roomFileHref(room, id), { method: "DELETE" });
 export const addRoomAgent = (room: RoomRef, agentId: string) =>
-  roomRequest<{ ok: true }>(roomPath(room, "/agents"), json("POST", { agentId }));
+  roomRequest<{ ok: true }>(roomPath(room, "/agents"), json("POST", { agentId: roomAgentWireId(agentId, room.gateway) }));
 export const removeRoomAgent = (room: RoomRef, agentId: string) =>
-  roomRequest<{ ok: true }>(roomPath(room, "/agents/" + encodeURIComponent(agentId)), { method: "DELETE" });
+  roomRequest<{ ok: true }>(roomPath(room, "/agents/" + encodeURIComponent(roomAgentWireId(agentId, room.gateway))), { method: "DELETE" });
 export const deleteRoom = (room: RoomRef) =>
   roomRequest<{ ok: true }>(roomPath(room, ""), { method: "DELETE" });
 export const leaveRoom = (room: RoomRef, userId: string) =>

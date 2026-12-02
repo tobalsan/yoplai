@@ -12,6 +12,7 @@ import { DEVICE_MAX_MESSAGE_BYTES } from "./device-registry.js";
 import type { DeviceExecutor } from "./device-exec.js";
 import { remoteDeviceUrl, remoteWsHeaders } from "./remote.js";
 import type { RemoteGateway } from "./store.js";
+import { roomCapabilities, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
 export const RECONNECT_MIN_MS = 1000;
 export const RECONNECT_MAX_MS = 30_000;
@@ -35,6 +36,7 @@ export type DeviceLinkManagerOptions = {
   isRelayEnabled?: () => boolean;
   onConnected?: (gateway: RemoteGateway) => void;
   deviceName?: string;
+  rooms?: RoomDeviceEndpoint;
   reconnectMinMs?: number;
   reconnectMaxMs?: number;
   checkIntervalMs?: number;
@@ -90,17 +92,28 @@ class DeviceLinkClient {
     /** Each running call of this link. A drop aborts them all. */
     const calls = new Map<string, AbortController>();
     let ready = false;
+    let advertisedRooms = false;
+    let roomConnection: ReturnType<RoomPeerHub["connect"]> | undefined;
+    const rooms = this.options.rooms;
+    const send = (text: string) => {
+      if (socket.readyState !== WebSocket.OPEN || this.stopped || this.options.isRelayEnabled?.() === false) return false;
+      socket.send(text);
+      return true;
+    };
 
-    socket.on("open", () => {
+    socket.on("open", async () => {
       if (this.options.isRelayEnabled?.() === false) {
         socket.close();
         return;
       }
-      socket.send(
+      const capability = await (rooms && roomCapabilities(rooms.canAccessAgent).catch(() => undefined));
+      advertisedRooms = capability !== undefined;
+      send(
         JSON.stringify({
           type: "hello",
           protocolVersion: DEVICE_PROTOCOL_VERSION,
           deviceName: this.options.deviceName ?? os.hostname(),
+          rooms: capability,
         })
       );
     });
@@ -126,6 +139,13 @@ class DeviceLinkClient {
         this.failureLogged = false;
         this.delayMs = this.options.reconnectMinMs ?? RECONNECT_MIN_MS;
         if (firstHello && !this.stopped && this.options.isRelayEnabled?.() !== false) {
+          if (rooms && advertisedRooms && message.rooms) roomConnection = rooms.hub.connect({
+            ...message.rooms,
+            key: linkedRoomPeerKey(this.gateway),
+            name: this.gateway.name,
+            userId: "local",
+            canAccessAgent: rooms.canAccessAgent,
+          }, send);
           this.options.onConnected?.(this.gateway);
         }
         return;
@@ -136,6 +156,7 @@ class DeviceLinkClient {
       }
       if (message.type === "call") this.runCall(socket, calls, message);
       if (message.type === "cancel") calls.get(message.callId)?.abort();
+      if (message.type === "room") roomConnection?.receive(message);
     });
     // The close event follows an error, so this handler only keeps the process alive.
     socket.on("error", (error) => {
@@ -144,6 +165,7 @@ class DeviceLinkClient {
       this.logFailure(error);
     });
     socket.on("close", (code) => {
+      roomConnection?.close();
       this.connected = false;
       if (code !== DEVICE_CLOSE_REPLACED && this.status !== "unauthorized") this.status = "connecting";
       if (code === DEVICE_CLOSE_REPLACED) {
@@ -196,6 +218,10 @@ class DeviceLinkClient {
     this.timer = setTimeout(() => this.connect(), this.delayMs);
     this.delayMs = Math.min(this.delayMs * 2, this.options.reconnectMaxMs ?? RECONNECT_MAX_MS);
   }
+}
+
+export function linkedRoomPeerKey(gateway: RemoteGateway): string {
+  return `${gateway.name}#${gateway.generation ?? "legacy"}`;
 }
 
 /**

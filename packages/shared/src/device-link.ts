@@ -23,6 +23,19 @@ const DeviceHelloSchema = z.object({
   type: z.literal("hello"),
   protocolVersion: z.number(),
   deviceName: z.string().optional(),
+  rooms: z.object({
+    agents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  }).optional(),
+});
+
+const DeviceRoomSchema = z.object({
+  type: z.literal("room"),
+  requestId: z.string().uuid().optional(),
+  payload: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("frame"), frame: z.object({ op: z.string() }).passthrough() }),
+    z.object({ kind: z.literal("result"), value: z.unknown() }),
+    z.object({ kind: z.literal("error"), error: z.string() }),
+  ]),
 });
 
 const DeviceCallSchema = z.object({
@@ -55,12 +68,14 @@ export const DeviceLinkMessageSchema = z.discriminatedUnion("type", [
   DeviceCallSchema,
   DeviceResultSchema,
   DeviceCancelSchema,
+  DeviceRoomSchema,
 ]);
 
 export type DeviceHello = z.infer<typeof DeviceHelloSchema>;
 export type DeviceCall = z.infer<typeof DeviceCallSchema>;
 export type DeviceResult = z.infer<typeof DeviceResultSchema>;
 export type DeviceCancel = z.infer<typeof DeviceCancelSchema>;
+export type DeviceRoom = z.infer<typeof DeviceRoomSchema>;
 export type DeviceLinkMessage = z.infer<typeof DeviceLinkMessageSchema>;
 
 /** Returns null when the text is not a valid device link message. */

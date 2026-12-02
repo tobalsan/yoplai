@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { roomAgentMention } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { Button } from "../ui/Button";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
@@ -9,7 +10,7 @@ const menuWidth = 300;
 const passiveKeys = new Set(["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape", "Shift", "Control", "Alt", "Meta"]);
 
 function rank(agent: RoomAgentProfile, query: string) {
-  const id = agent.id.toLowerCase();
+  const id = roomAgentMention(agent).toLowerCase();
   const name = agent.name.toLowerCase();
   return id.startsWith(query) || name.startsWith(query) ? 0 : id.includes(query) || name.includes(query) ? 1 : -1;
 }
@@ -23,6 +24,7 @@ function Name(props: { text: string; typed: string }) {
 
 export function RoomComposer(props: {
   agents: RoomAgentProfile[];
+  hasAgents?: boolean;
   registerInsert: (insert: (agent: RoomAgentProfile) => void) => void;
   onSend: (text: string, clientSendId: string) => Promise<void>;
   onAttach: () => void;
@@ -41,6 +43,7 @@ export function RoomComposer(props: {
   const [highlighted, setHighlighted] = createSignal(0);
   const [sending, setSending] = createSignal(false);
   const [error, setError] = createSignal("");
+  const canSend = () => props.agents.length > 0 || props.hasAgents === true;
   let attempt: { text: string; id: string } | undefined;
   const token = () => message().slice(0, cursor()).match(/(?<!\w)@([A-Za-z0-9_-]*)$/);
   const query = () => token()?.[1] ?? "";
@@ -77,12 +80,12 @@ export function RoomComposer(props: {
   function accept(agent: RoomAgentProfile) {
     const match = token();
     if (!match) return;
-    place(match.index ?? 0, cursor() + (message().slice(cursor()).match(/^[A-Za-z0-9_-]*/)?.[0].length ?? 0), `@${agent.id} `);
+    place(match.index ?? 0, cursor() + (message().slice(cursor()).match(/^[A-Za-z0-9_-]*/)?.[0].length ?? 0), `@${roomAgentMention(agent)} `);
   }
   function insert(agent: RoomAgentProfile) {
     const start = textarea.selectionStart;
     const prefix = message().slice(0, start);
-    place(start, textarea.selectionEnd, (prefix && !/\s$/.test(prefix) ? " " : "") + `@${agent.id} `);
+    place(start, textarea.selectionEnd, (prefix && !/\s$/.test(prefix) ? " " : "") + `@${roomAgentMention(agent)} `);
   }
   props.registerInsert(insert);
 
@@ -94,7 +97,7 @@ export function RoomComposer(props: {
   async function send(event: SubmitEvent) {
     event.preventDefault();
     const text = message().trim();
-    if (!text || sending() || !props.agents.length) return;
+    if (!text || sending() || !canSend()) return;
     if (attempt?.text !== text) attempt = { text, id: crypto.randomUUID() };
     setSending(true);
     setError("");
@@ -132,7 +135,7 @@ export function RoomComposer(props: {
   }
 
   return <form class="room-comp-wrap" onSubmit={send}>
-    <Show when={props.agents.length} fallback={
+    <Show when={canSend()} fallback={
       <Show when={props.onAddAgent} fallback={<p class="room-comp-note">Add an agent to start</p>}>
         <Button onClick={props.onAddAgent}>Add an agent to start</Button>
       </Show>
@@ -173,7 +176,9 @@ export function RoomComposer(props: {
           <i class={sending() ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-arrow-right"} aria-hidden="true" />
         </button>
       </div>
-      <p class="room-comp-hint">Agents only reply when you @mention them. Everything else is context they read.</p>
+      <Show when={props.agents.length}>
+        <p class="room-comp-hint">Agents only reply when you @mention them. Everything else is context they read.</p>
+      </Show>
     </Show>
     <Show when={props.uploading}><p class="room-comp-note" role="status">Uploading files…</p></Show>
     <Show when={error()}><p class="room-comp-note room-comp-error" role="alert">{error()}</p></Show>

@@ -4,7 +4,7 @@ import type { FeedItem, FeedWindow } from "@yoplai/shared/types";
 import { getDurableMode, useDurableMode } from "../api/durable-mode";
 import { subscribeToRoomFeed } from "../api/feed";
 import { fetchRoom, fetchRoomFeed, fetchRoomFiles, fetchRoomMessage, fetchRoomRecipients, markRoomRead, postRoomMessage,
-  roomHref, saveRoomSharing, uploadRoomFile, type RoomRef } from "../api/rooms";
+  roomAgentMention, roomHref, saveRoomSharing, uploadRoomFile, type RoomRef } from "../api/rooms";
 import { RoomMessageContent, type RoomRunSelection } from "../components/rooms/MentionPill";
 import { RoomAgentAvatar, RoomFaces, RoomPersonAvatar } from "../components/rooms/RoomAgentAvatar";
 import { useRequester } from "../lib/requester";
@@ -324,7 +324,7 @@ function RoomView(props: { room: RoomRef }) {
                         <div class="room-empty-agents">
                           <For each={profiles()}>{(agent) =>
                             <button type="button" class="room-empty-chip" onClick={() => insertMention?.(agent)}>
-                              <RoomAgentAvatar agent={agent} size={28} />@{agent.name}
+                              <RoomAgentAvatar agent={agent} size={28} />@{agent.borrowed ? roomAgentMention(agent) : agent.name}
                             </button>
                           }</For>
                         </div>
@@ -345,7 +345,7 @@ function RoomView(props: { room: RoomRef }) {
                   </Show>
                 </div>
               </div>
-              <RoomComposer agents={profiles()} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
+              <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
                 onAttach={() => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
                 onSend={async (message, id) => {
                   await postRoomMessage(room, id, message);

@@ -445,10 +445,10 @@ export async function relayConfiguration(request: Request, gateways: RemoteGatew
   const gatewayName = gateway.name;
   const gatewayNames = gateways.map(({ name }) => name);
   const roomAgent = (id: string) => {
-    const target = splitGatewaySuffix(id, gatewayNames);
-    if ((!target.gateway || target.gateway === gatewayName) && isSupportedRemoteAgentId(target.agentId)) return target.agentId;
+    const target = splitGatewaySuffix(id, [gatewayName]);
+    if (isSupportedRemoteAgentId(target.agentId)) return target.agentId;
   };
-  if (roomRoute && path !== "/api/rooms/recipients") {
+  if (roomRoute && path !== "/api/rooms/recipients" && path !== "/api/rooms/borrowable-agents") {
     const segments = path.split("/");
     if (segments[3]) {
       const target = splitGatewaySuffix(decodeURIComponent(segments[3]), gatewayNames);

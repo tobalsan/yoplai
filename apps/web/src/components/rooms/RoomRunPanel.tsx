@@ -1,6 +1,6 @@
 import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { FeedDetail, FeedItem, FeedLive, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
-import { roomMentionTokens } from "@yoplai/shared/room-mentions";
+import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
 import { fetchRoomMessage, stopRoomRun, type RoomRef } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { ChatSidePanel } from "../chat/ChatSidePanel";
@@ -30,6 +30,7 @@ export function RoomRunPanel(props: {
   const [request, setRequest] = createSignal<UserMessage>();
   const [now, setNow] = createSignal(Date.now());
   const [stopping, setStopping] = createSignal(false);
+  const [stopError, setStopError] = createSignal("");
   const run = () => props.selection.runId === undefined ? undefined
     : props.status.roomRuns?.find(({ agentId, runId }) => agentId === props.selection.agentId && runId === props.selection.runId);
   // The feed's run list drops a run as soon as it settles, before the next poll sees it end.
@@ -58,17 +59,25 @@ export function RoomRunPanel(props: {
     const parts: (string | { name: string })[] = [];
     let last = 0;
     for (const { agentId, index } of roomMentionTokens(item.text, ids)) {
+      const rawId = roomMentionId(agentId);
       parts.push(item.text.slice(last, index));
-      parts.push({ name: [props.agent, ...(props.agents ?? [])].find((agent) => agent?.id === agentId)?.name ?? agentId });
-      last = index + agentId.length + 1;
+      parts.push({ name: [props.agent, ...(props.agents ?? [])].find((agent) => agent?.id === agentId)?.name ?? rawId });
+      last = index + rawId.length + 1;
     }
     return [...parts, item.text.slice(last)];
   };
   async function stop() {
     const runId = props.selection.runId;
     if (stopping() || !runId) return;
+    setStopError("");
     setStopping(true);
-    try { await stopRoomRun(props.room, props.selection.agentId, runId); } catch { /* The run keeps working. */ } finally { setStopping(false); }
+    try {
+      await stopRoomRun(props.room, props.selection.agentId, runId);
+    } catch (error) {
+      if (error instanceof Error && "status" in error && error.status === 409) setStopError(error.message);
+    } finally {
+      setStopping(false);
+    }
   }
   // A run has its own trace. Intermediate rounds are already materialized by the run endpoint.
   const [rounds, setRounds] = createSignal<Round[]>([]);
@@ -166,6 +175,7 @@ export function RoomRunPanel(props: {
               <For each={asked()}>{(part) => typeof part === "string" ? part : <span class="mention"><span>@</span>{part.name}</span>}</For>
             </div>
           }</Show>
+          <Show when={stopError()}><p role="alert" class="room-error">{stopError()}</p></Show>
           <Show when={ended() && !replied()}><p class="room-ended-trace" role="status">Run ended.</p></Show>
           <Show when={error()} fallback={<RoomRunTraceView rounds={rounds()} answer={answer()} />}>
             <p role="alert" class="room-error">{error()} <button type="button" class="room-run-retry" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>

@@ -1,8 +1,8 @@
 import { createMemo, createResource, createSignal, createUniqueId, For, Show } from "solid-js";
 import { fetchGatewayCapabilities, fetchGatewayList } from "../api/gateway";
-import { createRoom, type RoomRef } from "../api/rooms";
+import { createRoom, roomAgentLabel, type RoomRef } from "../api/rooms";
 import type { Agent } from "../api/types";
-import { gatewayAgents } from "../lib/room-agents";
+import { createBorrowableRoomAgents, gatewayAgents } from "../lib/room-agents";
 import { RoomAgentAvatar, RoomFaces } from "./rooms/RoomAgentAvatar";
 import { Button } from "./ui/Button";
 import { Modal } from "./ui/Modal";
@@ -39,10 +39,11 @@ export function NewRoomDialog(props: {
     }
   });
   const gateway = () => selectedGateway() ?? gateways()?.preferred;
-  const availableAgents = createMemo(() => gatewayAgents(gateway() || undefined, props.agents));
+  const borrowed = createBorrowableRoomAgents(() => gateway() ?? false);
+  const availableAgents = createMemo(() => [...gatewayAgents(gateway() || undefined, props.agents), ...borrowed()]);
   const shownAgents = () => {
     const needle = query().trim().toLowerCase();
-    return availableAgents().filter((agent) => !needle || `${agent.name} ${agent.role ?? ""}`.toLowerCase().includes(needle));
+    return availableAgents().filter((agent) => !needle || `${roomAgentLabel(agent)} ${agent.role ?? ""}`.toLowerCase().includes(needle));
   };
   const chosen = () => availableAgents().filter((agent) => selectedAgents().includes(agent.id));
   const chosenText = () => {
@@ -110,22 +111,22 @@ export function NewRoomDialog(props: {
               <span><b>{place.title}</b><span>{place.note}</span></span>
             </button>}</For>
           </div>
-          <p class="nr-help">{gateway() === undefined ? "Choose a gateway. " : ""}Agents and people come from this gateway. You can't move a room later.</p>
+          <p class="nr-help">{gateway() === undefined ? "Choose a gateway. " : ""}This gateway stores the room. You can add agents from linked gateways.</p>
         </div>
       </Show>
       <Show when={gateway() !== undefined}>
         <div class="nr-field">
           <span class="nr-lbl">Agents</span>
           <label class="nr-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
-            <input type="search" aria-label="Search agents" placeholder={`Search ${gateway() || "This Mac"} agents`} value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
+            <input type="search" aria-label="Search agents" placeholder="Search agents" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
           </label>
           <div class="nr-picks">
             <For each={shownAgents()} fallback={<p class="nr-empty">No agents available.</p>}>{(agent) => {
               const checked = () => selectedAgents().includes(agent.id);
-              return <button type="button" role="checkbox" class="nr-pk" aria-checked={checked()} aria-label={agent.name}
+              return <button type="button" role="checkbox" class="nr-pk" aria-checked={checked()} aria-label={roomAgentLabel(agent)}
                 onClick={() => setSelectedAgents((ids) => checked() ? ids.filter((entry) => entry !== agent.id) : [...ids, agent.id])}>
                 <RoomAgentAvatar agent={agent} size={28} />
-                <span class="nr-copy"><span class="nr-nm">{agent.name}</span><Show when={agent.role}><span class="nr-desc">{agent.role}</span></Show></span>
+                <span class="nr-copy"><span class="nr-nm">{roomAgentLabel(agent)}</span><Show when={agent.role}><span class="nr-desc">{agent.role}</span></Show></span>
                 <span class="nr-cb" aria-hidden="true"><i class="fa-solid fa-check" /></span>
               </button>;
             }}</For>

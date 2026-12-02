@@ -1384,6 +1384,7 @@ const GatewayCommonFields = {
   ui: UiConfigSchema.optional(),
   taskboard: TaskboardConfigSchema.optional(),
   projects: ProjectsConfigSchema.optional(),
+  rooms: z.object({ lendAgents: z.boolean().optional() }).optional(),
   subagents: z.array(SubagentConfigSchema).optional(),
   notifications: NotificationsConfigSchema.optional(),
   dream: DreamGatewayConfigSchema.optional(),

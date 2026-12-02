@@ -14,8 +14,7 @@ vi.mock("../model-quota/runtime.js", () => ({ modelQuotaStore: { list: quota.lis
 const getActiveAgents = vi.fn();
 const isAgentActive = vi.fn();
 const resolveWorkspaceDir = vi.fn((workspace: string) => workspace);
-const defaultConfigDir = "/tmp/yoplai-test";
-let configDir = defaultConfigDir;
+let configDir: string;
 let loadConfigValue: Record<string, unknown> = {
   branding: undefined,
   agents: [],
@@ -156,6 +155,12 @@ vi.mock("../media/upload.js", () => ({
   UploadTypeError: class UploadTypeError extends Error {},
 }));
 
+beforeEach(async ({ onTestFinished }) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-api-core-"));
+  configDir = directory;
+  onTestFinished(() => fs.rm(directory, { recursive: true, force: true }));
+});
+
 describe("api core session resolution", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -203,16 +208,10 @@ describe("api core session resolution", () => {
     let api: typeof import("./api.core.js").api;
     let registry: import("../canvas/store.js").DashboardRegistry;
 
-    beforeEach(async ({ onTestFinished }) => {
-      const directory = await fs.mkdtemp(path.join(os.tmpdir(), "dashboard-api-"));
-      onTestFinished(async () => {
-        configDir = defaultConfigDir;
-        await fs.rm(directory, { recursive: true, force: true });
-      });
-      configDir = directory;
-      getAgent.mockReturnValue({ id: "alpha", name: "Alpha", workspace: directory });
+    beforeEach(async () => {
+      getAgent.mockReturnValue({ id: "alpha", name: "Alpha", workspace: configDir });
       const { getDashboardRegistry } = await import("../canvas/store.js");
-      registry = getDashboardRegistry(path.join(directory, "canvas", "registry.json"));
+      registry = getDashboardRegistry(path.join(configDir, "canvas", "registry.json"));
       // Give the cold gateway import its own setup deadline before writing fixtures.
       ({ api } = await import("./api.core.js"));
     }, 20_000);
@@ -522,13 +521,12 @@ describe("api core session resolution", () => {
 
 
   it("searches the caller's sidebar sessions, including project and CLI histories, without tool text", async () => {
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
     multiUserState.loaded = true;
     multiUserState.authContext = { user: { id: "alice" }, session: { id: "s", userId: "alice" } };
     getActiveAgents.mockReturnValue([{ id: "alpha", name: "Alpha", avatar: "🦊" }]);
     getSessionEntry.mockResolvedValue(null);
     const seed = async (owner: string, agent: string, session: string, metadata: unknown[] = []) => {
-      const dir = `/tmp/yoplai-test/sessions/users/${owner}/history`;
+      const dir = path.join(configDir, "sessions", "users", owner, "history");
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(path.join(dir, `${agent}-${session}.jsonl`), [
         "malformed history line",
@@ -554,8 +552,7 @@ describe("api core session resolution", () => {
   });
 
   it("puts title matches first, orders both groups by activity and limits search to 50", async () => {
-    const dir = "/tmp/yoplai-test/history";
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
+    const dir = path.join(configDir, "history");
     await fs.mkdir(dir, { recursive: true });
     getActiveAgents.mockReturnValue([{ id: "alpha", name: "Alpha" }]);
     getSessionEntry.mockResolvedValue(null);
@@ -575,8 +572,7 @@ describe("api core session resolution", () => {
   });
 
   it("uses the session id label for assistant-only history and returns no results for blank queries", async () => {
-    const dir = "/tmp/yoplai-test/history";
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
+    const dir = path.join(configDir, "history");
     await fs.mkdir(dir, { recursive: true });
     getActiveAgents.mockReturnValue([{ id: "alpha", name: "Alpha" }]);
     getSessionEntry.mockResolvedValue(null);
@@ -590,8 +586,7 @@ describe("api core session resolution", () => {
   });
 
   it("does not sort renamed sessions by file mtime", async () => {
-    const sessionsDir = "/tmp/yoplai-test/history";
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
+    const sessionsDir = path.join(configDir, "history");
     await fs.mkdir(sessionsDir, { recursive: true });
     getActiveAgents.mockReturnValue([
       { id: "alpha", name: "Alpha", avatar: "🦊" },
@@ -638,8 +633,7 @@ describe("api core session resolution", () => {
   });
 
   it("round-trips append-only pins and reads the latest metadata without changing recency", async () => {
-    const sessionsDir = "/tmp/yoplai-test/history";
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
+    const sessionsDir = path.join(configDir, "history");
     await fs.mkdir(sessionsDir, { recursive: true });
     getActiveAgents.mockReturnValue([{ id: "alpha", name: "Alpha" }]);
     getSessionEntry.mockResolvedValue(null);
@@ -678,8 +672,7 @@ describe("api core session resolution", () => {
   });
 
   it("archives sessions, guards MAIN, and filters with includeArchived query param", async () => {
-    const sessionsDir = "/tmp/yoplai-test/history";
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
+    const sessionsDir = path.join(configDir, "history");
     await fs.mkdir(sessionsDir, { recursive: true });
     getActiveAgents.mockReturnValue([{ id: "alpha", name: "Alpha" }]);
     const history = JSON.stringify({
@@ -728,7 +721,6 @@ describe("api core session resolution", () => {
   });
 
   it("supports main-agent preferences through the single-user API without an auth user", async () => {
-    await fs.rm("/tmp/yoplai-test/main-agent.json", { force: true });
     getActiveAgents.mockReturnValue([{ id: "alpha", name: "Alpha" }]);
     const { api } = await import("./api.core.js");
     expect(await (await api.request("/me/main-agent")).json()).toEqual({ mainAgentId: null, accessible: false, pickerDismissedAt: null });
@@ -740,7 +732,6 @@ describe("api core session resolution", () => {
   });
 
   it("scopes project CRUD and session membership to the requester, preserving chats on deletion", async () => {
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
     const { api } = await import("./api.core.js");
     multiUserState.loaded = true;
     const asUser = (id: string) => {
@@ -777,7 +768,7 @@ describe("api core session resolution", () => {
     loadConfigValue.agents = [{ id: "alpha" }];
     getActiveAgents.mockReturnValue([{ id: "alpha", name: "Alpha" }]);
     getSessionEntry.mockResolvedValue(null);
-    const dir = "/tmp/yoplai-test/sessions/users/alice/history";
+    const dir = path.join(configDir, "sessions", "users", "alice", "history");
     await fs.mkdir(dir, { recursive: true });
     const file = path.join(dir, "alpha-groupable.jsonl");
     await fs.writeFile(file, JSON.stringify({ type: "history", role: "user", timestamp: 1000, content: [{ type: "text", text: "Hello" }] }) + "\n");
@@ -798,8 +789,10 @@ describe("api core session resolution", () => {
     for (const method of ["GET", "PATCH", "DELETE"]) {
       expect((await request(`/chat-projects/${project.id}`, method, method === "PATCH" ? { name: "Stolen" } : undefined)).status).toBe(404);
     }
-    await fs.mkdir("/tmp/yoplai-test/sessions/users/bob/history", { recursive: true });
-    await fs.writeFile("/tmp/yoplai-test/sessions/users/bob/history/alpha-groupable.jsonl", await fs.readFile(file));
+    const otherHistory = path.join(configDir, "sessions", "users", "bob", "history");
+    const otherFile = path.join(otherHistory, "alpha-groupable.jsonl");
+    await fs.mkdir(otherHistory, { recursive: true });
+    await fs.writeFile(otherFile, await fs.readFile(file));
     expect((await request(sessionUrl, "PATCH", { projectId: project.id })).status).toBe(404);
     asUser("alice");
     const removedAgentFile = path.join(dir, "removed-agent-archived.jsonl");
@@ -807,7 +800,7 @@ describe("api core session resolution", () => {
     expect((await request(`/chat-projects/${project.id}`, "DELETE")).status).toBe(200);
     expect(await list()).toMatchObject({ projectId: null, lastActivity: initial.lastActivity, messageCount: 1 });
     expect((await fs.readFile(removedAgentFile, "utf8")).trim().split("\n").map((line) => JSON.parse(line)).at(-1)).toMatchObject({ key: "project", value: null });
-    expect(await fs.readFile("/tmp/yoplai-test/sessions/users/bob/history/alpha-groupable.jsonl", "utf8")).toContain(project.id);
+    expect(await fs.readFile(otherFile, "utf8")).toContain(project.id);
     expect(await (await request("/chat-projects")).json()).toEqual({ items: [] });
     multiUserState.loaded = false;
     multiUserState.authContext = null;
@@ -816,8 +809,7 @@ describe("api core session resolution", () => {
   });
 
   it("excludes ephemeral compact sessions from the sidebar listing", async () => {
-    const sessionsDir = "/tmp/yoplai-test/history";
-    await fs.rm("/tmp/yoplai-test", { recursive: true, force: true });
+    const sessionsDir = path.join(configDir, "history");
     await fs.mkdir(sessionsDir, { recursive: true });
     getActiveAgents.mockReturnValue([
       { id: "alpha", name: "Alpha", avatar: "🦊" },
@@ -1040,8 +1032,7 @@ describe("api core session resolution", () => {
       const agent = { ...parse(await fs.readFile(path.join(workspace, "agent.yaml"), "utf8")), workspaceDir: workspace, workspace: "/wrong/template" };
       loadConfigValue = { agents: [agent], extensions: { multiUser: { enabled: true } }, server: { baseUrl: "https://hooks.example.com/" } };
       reloadConfig.mockImplementation(() => loadConfigValue);
-      await fs.mkdir("/tmp/yoplai-test", { recursive: true });
-      await fs.writeFile("/tmp/yoplai-test/webhook-secrets.json", JSON.stringify({ "alpha:incoming": "abc123" }));
+      await fs.writeFile(path.join(configDir, "webhook-secrets.json"), JSON.stringify({ "alpha:incoming": "abc123" }));
       signIn("alice");
     });
     afterEach(async () => {

@@ -6,7 +6,7 @@ import { withDurableRequestPolicy, type DurableModelsFactory } from "./models.js
 
 type ScriptedTool = { tool: string; args?: Parameters<typeof fauxToolCall>[1]; id?: string };
 type ScriptedBlock = string | ScriptedTool | { thinking: string; redacted?: boolean; signature?: string };
-type ScriptedContent = string | ((modelId: string, signal?: AbortSignal) => string | Promise<string>)
+type ScriptedContent = string | ((modelId: string, signal: AbortSignal | undefined, request: TranscriptContext) => string | Promise<string>)
   | { errorMessage: string; partial?: string } | ScriptedTool | ScriptedBlock[];
 type UsageCounts = Pick<Usage, "input" | "output" | "cacheRead" | "cacheWrite">;
 type ScriptedAnswer = ScriptedContent | { content: ScriptedContent; usage: Partial<UsageCounts> };
@@ -89,7 +89,7 @@ export function createDurableFaux(
         if (typeof answer === "object") {
           return fauxAssistantMessage(answer.partial ?? [], { stopReason: "error", errorMessage: answer.errorMessage });
         }
-        return fauxAssistantMessage(typeof answer === "string" ? answer : await answer(model.id, options?.signal));
+        return fauxAssistantMessage(typeof answer === "string" ? answer : await answer(model.id, options?.signal, request));
       })),
     callCount: () => faux.state.callCount,
     requests,

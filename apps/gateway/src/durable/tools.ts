@@ -10,7 +10,7 @@ import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
-import { appendRoomNote, executeRoomFileTool, roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
+import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
@@ -60,7 +60,7 @@ export function createDurableTools(
     const legacyHistoryEnabled = !shared && isPersonal(id) && config.sessionHistory?.enabled !== false &&
       runtime.isEnabled("sessionHistory", config) && agent.extensions?.sessionHistory?.enabled !== false;
     const roomId = room && sessionId.startsWith("room:") ? sessionId.slice("room:".length) : "";
-    const roomProject = rooms && owner !== undefined && isSafeChatProjectId(roomId) ? { id: roomId, store: rooms.projects(owner) } : undefined;
+    const roomProject = rooms && owner !== undefined && isSafeChatProjectId(roomId) ? rooms.projectAccess(roomId, owner, agentId) : undefined;
     return { agent, config, principal, legacyHistoryEnabled, roomProject, room, shared };
   }
 
@@ -136,9 +136,7 @@ export function createDurableTools(
             if (!roomProject) return { isError: true, error: "Tool is no longer available." };
             context.abortSignal?.throwIfAborted();
             const mayWrite = () => roomMembership(api.conversationId) === true && !context.abortSignal?.aborted;
-            return canonicalName === roomNotesTool.name
-              ? appendRoomNote(args, roomProject, agent.name, mayWrite)
-              : executeRoomFileTool(canonicalName, args, roomProject, mayWrite);
+            return roomProject.execute(canonicalName, args, agent.name, mayWrite);
           }
           if (kind === "core") {
             if (canonicalName === "legacy_history" && !legacyHistoryEnabled) {

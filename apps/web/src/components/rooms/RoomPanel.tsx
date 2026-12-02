@@ -4,7 +4,7 @@ import type { ChatProjectFile } from "../../api/chat-projects";
 import type { DashboardShare } from "../../api/dashboards";
 import {
   addRoomAgent, deleteRoom, deleteRoomFile, fetchRoomText, leaveRoom, removeRoomAgent, roomFileHref, roomHref, saveRoomSharing,
-  saveRoomText, type RoomDetail, type RoomRef,
+  roomAgentLabel, saveRoomText, type RoomDetail, type RoomRef,
 } from "../../api/rooms";
 import { formatFileSize } from "../../lib/attachments";
 import { registerNova } from "../../lib/nova";
@@ -12,7 +12,7 @@ import { refreshRooms, sidebarRooms } from "../../lib/rooms";
 import { setSidebarRoomPin } from "../../lib/sidebar-order";
 import { showToast } from "../../lib/toast";
 import { withBase } from "../../lib/path";
-import type { createRoomDirectory, RoomAgentProfile } from "../../lib/room-agents";
+import { createBorrowableRoomAgents, type createRoomDirectory, type RoomAgentProfile } from "../../lib/room-agents";
 import { AssistantText } from "../chat/ChatBlocks";
 import { formatFeedDay } from "../chat/FeedTranscript";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -238,7 +238,7 @@ function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean; disabl
   createDismiss(open, () => root, close);
   const matches = () => {
     const text = query().trim().toLowerCase();
-    return props.options.filter((agent) => !text || agent.name.toLowerCase().includes(text) || (agent.role ?? "").toLowerCase().includes(text));
+    return props.options.filter((agent) => !text || roomAgentLabel(agent).toLowerCase().includes(text) || (agent.role ?? "").toLowerCase().includes(text));
   };
   return <span class="room-panel-menu-wrap" ref={root}>
     <button ref={trigger} type="button" class="room-panel-link" aria-haspopup="dialog" aria-expanded={open()} disabled={props.disabled}
@@ -251,10 +251,10 @@ function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean; disabl
             ref={(element) => queueMicrotask(() => element.focus())} />
         </label>
         <div class="room-panel-pop-list">
-          <For each={matches()} fallback={<p class="room-panel-empty">{props.loading ? "Loading agents…" : props.options.length ? "No agent matches." : "No other agents on this gateway."}</p>}>{(agent) =>
+          <For each={matches()} fallback={<p class="room-panel-empty">{props.loading ? "Loading agents…" : props.options.length ? "No agent matches." : "No other agents available."}</p>}>{(agent) =>
             <button type="button" class="room-panel-row room-panel-pick" onClick={() => { setOpen(false); setQuery(""); props.onAdd(agent.id); }}>
               <RoomAgentAvatar agent={agent} size={28} />
-              <span class="room-panel-copy"><span class="room-panel-nm">{agent.name}</span><Show when={agent.role}><span class="room-panel-desc">{agent.role}</span></Show></span>
+              <span class="room-panel-copy"><span class="room-panel-nm">{roomAgentLabel(agent)}</span><Show when={agent.role}><span class="room-panel-desc">{agent.role}</span></Show></span>
             </button>}</For>
         </div>
       </div>
@@ -292,7 +292,9 @@ export function RoomPanel(props: {
   const personal = () => props.detail.shares.some((share) => share.kind === "user" && share.id === props.viewerId);
   const allShare = () => props.detail.shares.find((share) => share.kind === "all");
   const general = () => allShare() !== undefined;
-  const availableAgents = () => props.directory.available().filter((agent) => !props.detail.agents.some((item) => item.id === agent.id));
+  const borrowed = createBorrowableRoomAgents(() => owner() ? props.room.gateway || "" : false);
+  const availableAgents = () => [...props.directory.available(), ...borrowed()]
+    .filter((agent) => !props.detail.agents.some((item) => item.id === agent.id));
   const accessLabel = (id: string) => {
     if (id === props.detail.ownerUserId) return "Owner";
     return props.detail.shares.some((share) => share.mode === "write" && (share.kind === "all" || share.id === id))
@@ -411,7 +413,7 @@ export function RoomPanel(props: {
             const status = () => agentStatus(agent.id);
             return <li class="room-panel-row">
               <RoomAgentAvatar agent={agent} size={28} />
-              <span class="room-panel-copy"><span class="room-panel-nm">{agent.name}</span><Show when={agent.role}><span class="room-panel-desc">{agent.role}</span></Show></span>
+              <span class="room-panel-copy"><span class="room-panel-nm">{roomAgentLabel(agent)}</span><Show when={agent.role}><span class="room-panel-desc">{agent.role}</span></Show></span>
               <span class="room-panel-meta" classList={{ "room-panel-live": status() === "Working" }}>
                 <Show when={status() === "Working"}><canvas aria-hidden="true" ref={(element) => onCleanup(registerNova(element, agentList))} /></Show>
                 {status()}

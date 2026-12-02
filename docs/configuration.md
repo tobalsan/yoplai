@@ -241,6 +241,7 @@ Core `yoplai.json` fields:
 | `gateway`, `ui`, `server`, `web`     | Network and public/base URL settings                                |
 | `canvas`                             | Dashboard serving (`enabled`, optional public `baseUrl`)            |
 | `apps`                               | Isolated MCP Apps origin and listener port                         |
+| `rooms.lendAgents`                    | Offer eligible Pi agents to the linked account's rooms. Defaults to `false`. |
 | `sessions.idleMinutes`               | Logical-session idle rotation; default 360                          |
 | `agentLoop`                          | Agent-to-agent loop limits (`maxAgentTurns`, `maxHops`)             |
 | `extensions`                         | Built-in/external extension configuration                           |

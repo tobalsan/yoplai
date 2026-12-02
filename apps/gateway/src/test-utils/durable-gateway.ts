@@ -324,6 +324,11 @@ export async function startDurableTestGateway({
     roomMessage(roomId: string, id: string) {
       return server.rooms.get(roomId, id);
     },
+    async appendLinkedDigest(roomId: string, agentId: string, text: string) {
+      const row = await server.rooms.appendFromAgent(roomId, agentId, "thread-note:sample:1",
+        { id: "sample", name: "Thread digest" }, text, { kind: "digest" });
+      return { row, feed: server.rooms.window(roomId, 20) };
+    },
     async writePassiveEntry(user: TestUser, entry: EntryDraft, requestId?: string) {
       const agent = loadConfig().agents.find((agent) => agent.id === "pilot")!;
       await (await server.durableWeb.host(agent)).writePassiveEntry(users.get(user)!.id, entry, requestId);

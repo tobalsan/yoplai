@@ -9,7 +9,8 @@ import { parseDurableWebSend, type WebSender } from "../durable/contract.js";
 import type { DurableWeb } from "../durable/web.js";
 import { feedWindowQuery } from "../server/feed-query.js";
 import { canUseRooms, roomPerson } from "./access.js";
-import type { RoomStore, RoomSummary } from "./store.js";
+import { RoomAgentConflict, type RoomAgentInput, type RoomStore, type RoomSummary } from "./store.js";
+import { PeerOfflineError } from "./peer-hub.js";
 
 const accessMode = z.enum(["read", "write"]);
 const sharing = z.object({ shares: z.array(z.discriminatedUnion("kind", [
@@ -49,11 +50,32 @@ export function createRoomRoutes(deps: {
         !agentIds.every((id): id is string => typeof id === "string")) {
       return c.json({ error: "Unique accessible agents required" }, 400);
     }
-    for (const agentId of agentIds) {
-      if (!await deps.canAccessAgent(c, agentId)) return c.json({ error: "Accessible agent required" }, 400);
+    const rooms = deps.getRooms(c);
+    const members: RoomAgentInput[] = [];
+    try {
+      for (const agentId of agentIds) {
+        const member = await agentForRoom(c, rooms, userId, agentId);
+        if (!member) return c.json({ error: "Accessible agent required" }, 400);
+        members.push(member);
+      }
+      return c.json(await rooms.create(userId, body.name, members), 201);
+    } catch (error) {
+      if (error instanceof RoomAgentConflict) return c.json({ error: error.message }, 409);
+      if (error instanceof RoomAgentUnavailable) return c.json({ error: error.message }, 400);
+      throw error;
     }
-    return c.json(await deps.getRooms(c).create(userId, body.name, agentIds), 201);
   });
+
+  async function agentForRoom(c: Context, rooms: RoomStore, owner: string, agentId: string): Promise<RoomAgentInput | undefined> {
+    try {
+      const borrowed = await rooms.linked?.prepareMember(owner, agentId);
+      if (borrowed) return borrowed;
+    } catch (error) {
+      if (error instanceof RoomAgentConflict) throw error;
+      throw new RoomAgentUnavailable(error instanceof Error ? error.message : "Accessible agent required");
+    }
+    if (await deps.canAccessAgent(c, agentId)) return agentId;
+  }
 
   function roomRoute(
     action: (c: Context, rooms: RoomStore, room: RoomSummary, userId: string) => Response | Promise<Response>,
@@ -66,7 +88,12 @@ export function createRoomRoutes(deps: {
       const room = await rooms.resolve(c.req.param("roomId") ?? "", userId);
       if (!room) return notFound(c);
       if (roleRank[room.role] < roleRank[minimumRole]) return c.json({ error: "Insufficient room access" }, 403);
-      return action(c, rooms, room, userId);
+      try {
+        return await action(c, rooms, room, userId);
+      } catch (error) {
+        if (error instanceof PeerOfflineError) return c.json({ error: error.message }, 409);
+        throw error;
+      }
     };
   }
 
@@ -75,13 +102,27 @@ export function createRoomRoutes(deps: {
     return c.json({ users: await listDashboardRecipients() });
   });
 
+  routes.get("/rooms/borrowable-agents", async (c) => {
+    const userId = await principal(c);
+    if (userId === undefined) return c.json({ error: "forbidden" }, 403);
+    return c.json({ items: deps.getDurableWeb(c).roomPeers.borrowableAgents(userId) });
+  });
+
   routes.get("/rooms/:roomId", roomRoute((c, rooms, room) => {
     const shares = rooms.shares(room.id);
     const owner = roomPerson(room.ownerUserId);
     const people = [owner, ...shares.flatMap((share) =>
       share.kind === "user" && share.id !== owner.id ? [roomPerson(share.id)] : [])];
-    const agents = rooms.agentsForRoom(room.id).map((id) => ({ id, name: getAgent(id)?.name ?? id }));
-    return c.json({ ...room, owner: { id: owner.id, name: owner.name }, shares, people, agents });
+    const members = rooms.memberships(room.id);
+    const agents = members.filter((member) => rooms.present(member)).map((member) => {
+      const id = member.agentId;
+      return member.peer ? { id, name: rooms.linked?.agentName(member) ?? id, borrowed: true }
+        : { id, name: getAgent(id)?.name ?? id };
+    });
+    return c.json({
+      ...room, owner: { id: owner.id, name: owner.name }, shares, people, agents,
+      ...(members.length > 0 && !agents.length && { hasAgents: true }),
+    });
   }));
 
   routes.patch("/rooms/:roomId/sharing", roomRoute(async (c, rooms, room, userId) => {
@@ -222,18 +263,24 @@ export function createRoomRoutes(deps: {
   }));
 
   async function changeAgent(c: Context, rooms: RoomStore, room: RoomSummary, agentId: unknown, add: boolean) {
-    if (typeof agentId !== "string" || (add && !await deps.canAccessAgent(c, agentId))) {
-      return c.json({ error: "Accessible agent required" }, 400);
-    }
+    if (typeof agentId !== "string") return c.json({ error: "Accessible agent required" }, 400);
+    const member = add ? await agentForRoom(c, rooms, room.ownerUserId, agentId) : undefined;
+    if (add && !member) return c.json({ error: "Accessible agent required" }, 400);
     if (rooms.roleOf(room.id, room.ownerUserId) !== "owner") return notFound(c);
-    if (add) rooms.addAgent(room.id, agentId);
+    if (member) rooms.addAgent(room.id, member);
     else await rooms.removeAgent(room.id, agentId);
     return c.json({ ok: true });
   }
 
   routes.post("/rooms/:roomId/agents", roomRoute(async (c, rooms, room) => {
     const body = await c.req.json().catch(() => null);
-    return changeAgent(c, rooms, room, body?.agentId, true);
+    try {
+      return await changeAgent(c, rooms, room, body?.agentId, true);
+    } catch (error) {
+      if (error instanceof RoomAgentConflict) return c.json({ error: error.message }, 409);
+      if (error instanceof RoomAgentUnavailable) return c.json({ error: error.message }, 400);
+      throw error;
+    }
   }, "owner"));
 
   routes.delete("/rooms/:roomId/agents/:agentId", roomRoute((c, rooms, room) =>
@@ -314,3 +361,5 @@ export function createRoomRoutes(deps: {
 function notFound(c: Context) {
   return c.json({ error: "Room not found" }, 404);
 }
+
+class RoomAgentUnavailable extends Error {}

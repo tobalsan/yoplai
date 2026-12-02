@@ -502,7 +502,7 @@ export function startServer(
     getExtensionRuntime: currentExtensionRuntime,
   };
   new WsBroker({ ...brokerOptions, durableWeb, rooms }).attach(server as import("http").Server, wsAuthAdapter);
-  server.once("close", startDeviceLinks());
+  server.once("close", startDeviceLinks(durableWeb.roomPeers, rooms.linked));
 
   setupGracefulShutdown(server);
 

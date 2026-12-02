@@ -17,8 +17,6 @@ import {
   type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
 import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
-import { formatProjectFiles } from "../chat-projects/file-context.js";
-import { projectNotesTail } from "../chat-projects/context-resolver.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { messageText, oneLine } from "../history/condense.js";
@@ -264,12 +262,13 @@ export class DurableHost {
           await setModelPolicy(tx, id, primary, fallback);
         };
       },
-      restore: async (conversation) => {
-        const { change } = await this.configureFor(conversation.id);
+      restore: async (conversation, mirror) => {
         const [current, live] = await Promise.all([
           this.harness.snapshot(AgentDoc, conversation.id, context),
           this.harness.snapshot(LiveDoc, conversation.id, context),
         ]);
+        // Already-admitted mirror work has a persisted prompt. Startup can recover it while its host is offline.
+        const { change } = await this.configureFor(conversation.id, mirror ? current?.instructions ?? null : undefined);
         await conversation.configure({
           ...change, model: current?.model ?? change.model,
           instructions: live?.run ? current?.instructions ?? change.instructions : change.instructions,
@@ -1256,7 +1255,7 @@ export class DurableHost {
     };
     if (thread.roomId) {
       if (this.roomStore?.room(thread.roomId)) {
-        this.roomStore.append(thread.roomId, `thread-note:${id}:${thread.generation}`,
+        await this.roomStore.appendFromAgent(thread.roomId, this.agent.id, `thread-note:${id}:${thread.generation}`,
           { id, name: "Thread digest" }, `[thread ${JSON.stringify(digest.title)} closed] ${digest.note}`, { kind: "digest" });
         await this.options.afterThreadNote?.();
       }
@@ -1504,7 +1503,7 @@ export class DurableHost {
     return inLane(this.conversationMutations, id, operation);
   }
 
-  private async configureFor(id: ConversationId) {
+  private async configureFor(id: ConversationId, storedRoomInstructions?: string | null) {
     const { agent, config, principal, roomProject, shared } = await this.tools.authority(id);
     if (agent.modelRouting?.enabled && !routingWarnings.has(agent.id)) {
       routingWarnings.add(agent.id);
@@ -1527,16 +1526,7 @@ export class DurableHost {
     const { installed, summary } = await this.tools.extensions(id);
     const provider = agent.model.provider;
     if (!provider) throw new Error("Durable requires model.provider to be set.");
-    let room: Parameters<typeof durableInstructions>[6];
-    if (roomProject) {
-      const { id, store } = roomProject;
-      const [project, notes, files] = await Promise.all([store.get(id), store.getNotes(id), store.listFiles(id)]);
-      room = {
-        instructions: project?.instructions,
-        notes: projectNotesTail(notes),
-        files: formatProjectFiles(files, "Additional files omitted from context. Use room_files_list to see every room file."),
-      };
-    }
+    const room = storedRoomInstructions === undefined ? await roomProject?.prompt() : undefined;
     const change: AgentChange = {
       model: { provider, modelId: agent.model.model },
       thinkingLevel: agent.reasoning ?? agent.thinkLevel ?? null,
@@ -1548,7 +1538,7 @@ export class DurableHost {
         ...(agent.codemode ? [this.codemode] : []),
         ...(agent.toolDeferral?.enabled !== false ? [toolSearch] : []),
       ],
-      instructions: await durableInstructions(agent, config, principal, this.runtime, shared, summary, room),
+      instructions: storedRoomInstructions ?? await durableInstructions(agent, config, principal, this.runtime, shared, summary, room),
     };
     const fallback = agent.fallback_model;
     return {

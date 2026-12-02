@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from "solid-js";
-import { roomMentionTokens } from "@yoplai/shared/room-mentions";
+import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
 import type { FeedItem, FeedWindow, RoomMention, RoomRunStatus, RoomRunTrace } from "@yoplai/shared/types";
 import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomRef } from "../../api/rooms";
 import { registerNova } from "../../lib/nova";
@@ -347,7 +347,7 @@ export function RoomMessageContent(props: {
     let last = 0;
     const segments = roomMentionTokens(text(), [...keys]).flatMap(({ agentId, index }) => {
       if (!keys.delete(agentId)) return [];
-      const literal = text().slice(index, index + agentId.length + 1);
+      const literal = text().slice(index, index + roomMentionId(agentId).length + 1);
       const prefix = text().slice(last, index);
       last = index + literal.length;
       return [{ agentId, literal, prefix, index }];
@@ -364,7 +364,7 @@ export function RoomMessageContent(props: {
           ? { ...current, state: "ended" as const } : current;
       };
       return <>{token().prefix}<MentionPill room={props.room} token={token().literal}
-        agent={agentOf(token().agentId)} name={agentOf(token().agentId)?.name ?? token().agentId}
+        agent={agentOf(token().agentId)} name={agentOf(token().agentId)?.name ?? roomMentionId(token().agentId)}
         requestedAt={props.item.timestamp} mention={mention()} messageId={props.item.id} run={run()}
         canStop={props.owner || (!!props.viewerId && props.viewerId === run()?.startedBy.id)}
         canCancel={props.owner || (!!props.viewerId && props.viewerId === props.item.senderId)}
