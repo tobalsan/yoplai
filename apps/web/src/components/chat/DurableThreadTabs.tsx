@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, type Accessor } from "solid-js";
-import { closeThread, deleteThread, fetchThreads, reopenThread, saveThreadOrder, startThread, type DurableThread } from "../../api/durable";
+import { closeThread, deleteThread, fetchThreads, renameThread, reopenThread, saveThreadOrder, startThread, type DurableThread } from "../../api/durable";
 import { agentActivity } from "../../lib/agent-activity";
 import { durableUnread, markDurableSeen, seedDurableSeen } from "../../lib/durable-activity";
 import { impersonationStatus } from "../ImpersonationBanner";
@@ -128,6 +128,7 @@ export function createDurableThreads(
     },
     start: (messageId: string) => change((id) => startThread(id, messageId), (thread) => select(thread.id)),
     createFromDraft: (onError: (message: string) => void) => change(startThread, undefined, onError),
+    rename: (thread: DurableThread, title: string) => change((id) => renameThread(id, thread.id, title)),
     close: (thread: DurableThread) => change((id) => closeThread(id, thread), () => { if (active() === thread.id) select(); }),
     async remove(thread: DurableThread, beforeRemove?: () => Promise<void>) {
       const id = agentId();
@@ -503,7 +504,7 @@ function ClosedThreadMenu(props: {
 export function DurableThreadTabs(props: {
   agentId: string;
   threads: Pick<ReturnType<typeof createDurableThreads>,
-    "items" | "active" | "select" | "unread" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove">;
+    "items" | "active" | "select" | "unread" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove" | "rename">;
 }) {
   const { threads } = props;
   const mainId = createUniqueId();
@@ -518,6 +519,7 @@ export function DurableThreadTabs(props: {
   const dragType = "application/x-yoplai-thread-tab";
   const [dragged, setDragged] = createSignal<string>();
   const [dropIndex, setDropIndex] = createSignal<number>();
+  const [renaming, setRenaming] = createSignal<string>();
   function endDrag() {
     setDragged(undefined);
     setDropIndex(undefined);
@@ -531,7 +533,24 @@ export function DurableThreadTabs(props: {
     }
   }
 
+  function startRename(id: string) {
+    if (canChange()) setRenaming(id);
+  }
+
+  function finishRename(thread: DurableThread, input: HTMLInputElement, save: boolean, refocus: boolean) {
+    if (renaming() !== thread.id) return;
+    setRenaming(undefined);
+    const title = input.value.trim();
+    if (save && title && title !== thread.title) void threads.rename(thread, title);
+    if (refocus) queueMicrotask(() => document.getElementById(mainId + thread.id)?.focus());
+  }
+
   function navigateTabs(event: KeyboardEvent, current?: string) {
+    if (event.key === "F2" && current && current !== draftId) {
+      event.preventDefault();
+      startRename(current);
+      return;
+    }
     const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
     if (direction && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
@@ -598,20 +617,33 @@ export function DurableThreadTabs(props: {
               void threads.move(key, target - Number(open().findIndex((item) => item.id === key) < target));
               endDrag();
             }}>
-            <button id={mainId + id} type="button" class="durable-thread-tab" role="tab"
-              aria-selected={active()} tabIndex={active() ? 0 : -1} title={thread().title}
-              aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight"
-              draggable={canChange()}
-              onDragStart={(event) => {
-                if (!canChange() || !event.dataTransfer) return;
-                setDragged(id);
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData(dragType, id);
-              }}
-              onDragEnd={endDrag}
-              onClick={() => threads.select(id)} onKeyDown={(event) => navigateTabs(event, id)}>
-              <span class="durable-thread-label">{thread().title}</span>
-            </button>
+            <Show when={renaming() === id} fallback={
+              <button id={mainId + id} type="button" class="durable-thread-tab" role="tab"
+                aria-selected={active()} tabIndex={active() ? 0 : -1} title={thread().title + "\nDouble-click to rename"}
+                aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight F2"
+                draggable={canChange()}
+                onDragStart={(event) => {
+                  if (!canChange() || !event.dataTransfer) return;
+                  setDragged(id);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData(dragType, id);
+                }}
+                onDragEnd={endDrag}
+                onClick={() => threads.select(id)} onDblClick={() => startRename(id)}
+                onKeyDown={(event) => navigateTabs(event, id)}>
+                <span class="durable-thread-label">{thread().title}</span>
+              </button>
+            }>
+              <input class="durable-thread-rename" type="text" aria-label="Rename thread" maxLength={80}
+                autocomplete="off" spellcheck={false} value={thread().title}
+                ref={(input) => queueMicrotask(() => { input.focus(); input.select(); })}
+                onKeyDown={(event) => {
+                  if (event.isComposing) return;
+                  if (event.key === "Enter") finishRename(thread(), event.currentTarget, true, true);
+                  else if (event.key === "Escape") finishRename(thread(), event.currentTarget, false, true);
+                }}
+                onBlur={(event) => finishRename(thread(), event.currentTarget, true, false)} />
+            </Show>
             <span class="durable-thread-end">
               <Show when={threads.unread(id)}>
                 <span class="durable-thread-dot" role="img" aria-label="Unread messages" />

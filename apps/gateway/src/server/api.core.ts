@@ -1717,6 +1717,13 @@ api.post("/agents/:id/threads/order", (c) => durableRoute(c, async (open, princi
   return c.body(null, 204);
 }));
 
+const renameThreadBody = z.object({ title: z.string() });
+api.post("/agents/:id/threads/:threadId/rename", (c) => durableRoute(c, async (open, principal) => {
+  const body = renameThreadBody.safeParse(await c.req.json().catch(() => undefined));
+  if (!body.success) return c.json({ error: "Invalid thread request" }, 400);
+  return c.json(await (await open()).renameThread(principal, c.req.param("threadId"), body.data.title));
+}));
+
 api.post("/agents/:id/threads/:threadId/reopen", (c) => durableRoute(c, async (open, principal) =>
   c.json(await (await open()).reopenThread(principal, c.req.param("threadId")))));
 
