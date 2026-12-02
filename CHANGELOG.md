@@ -12,10 +12,13 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Added
 
 - Open threads in a room for side conversations that every member sees. Agents run in a thread when @mentioned, and an idle or closed thread leaves one digest row in the room log. The gateway adds the thread routes and `threadId` on `subscribeRoomFeed`, also through linked gateways. Agents from linked gateways do not run in threads yet; mentioning one adds a short notice row (ALG-889).
+- Room agents can view image room files: `room_file_read` returns png, jpeg, gif and webp files as images, downscaled to fit model limits (ALG-902).
 
 - Rename a Durable thread by double-clicking its tab or pressing F2. The title shows in tabs and the Threads list, survives restarts, and is never replaced by the generated title (ALG-899).
 
 - Drag files onto the room panel's Files section to upload them, and upload `.mp4`, `.mov`, `.webm` and `.m4v` videos to rooms and chats. Agents get a video as a file path, never inline. Room agents' `room_files_list` and `room_file_read` now include each file's path (ALG-901).
+
+- Click a file in a room's Files list to preview it in the app: images, Markdown, text and PDF open in a dialog, and other types or files over the size cap show their details with Download (ALG-903).
 
 - Drag pinned agents and rooms into one sidebar order, or move them with Option+Up/Down. The order persists across reloads and gateway restarts (ALG-891).
 

@@ -1,0 +1,140 @@
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Portal } from "solid-js/web";
+import type { ChatProjectFile } from "../../api/chat-projects";
+import { roomFileHref, type RoomRef } from "../../api/rooms";
+import { apiFetch } from "../../api/core";
+import { formatFileSize } from "../../lib/attachments";
+import { renderMarkdown } from "../../lib/markdown";
+import { Button } from "../ui/Button";
+import { formatFeedDay } from "../chat/FeedTranscript";
+import "./RoomFilePreview.css";
+import { fileIcons, fileExtension, fileTypeLabel, roomFileBlobType, roomFileKind, type RoomFileKind } from "./roomFiles";
+
+const MB = 1024 * 1024;
+/** Largest file fetched for a preview, per kind (uploads go up to 25 MB). */
+export const PREVIEW_LIMITS: Record<Exclude<RoomFileKind, "other">, number> = { image: 10 * MB, pdf: 10 * MB, markdown: MB, text: MB };
+
+type Loaded = { kind: "image" | "pdf"; url: string } | { kind: "markdown"; html: string } | { kind: "text"; text: string };
+
+/** Reads the document colours off the page: the sandboxed frame cannot inherit custom properties. */
+function markdownDocument(body: string) {
+  const style = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  const ink = token("--text-primary", "#111827");
+  const muted = token("--text-muted", "#6b6b6b");
+  const line = token("--border-default", "#d4d4d4");
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<style>
+html { background: ${token("--bg-surface", "#fff")}; color: ${ink}; }
+body { margin: 0; padding: 24px; font: 15px/1.6 ${style.fontFamily || "system-ui, sans-serif"}; overflow-wrap: anywhere; }
+h1, h2, h3, h4 { line-height: 1.25; margin: 1.4em 0 .5em; }
+h1:first-child, h2:first-child, h3:first-child, p:first-child { margin-top: 0; }
+a { color: ${token("--accent", "#2563eb")}; }
+blockquote { margin: 1em 0; padding-left: 14px; border-left: 3px solid ${line}; color: ${muted}; }
+code, pre { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: ${token("--bg-raised", "#ebebeb")}; border-radius: 4px; }
+code { padding: 1px 5px; } pre { padding: 12px; overflow: auto; } pre code { padding: 0; background: none; }
+table { border-collapse: collapse; } th, td { border: 1px solid ${line}; padding: 6px 10px; } hr { border: 0; border-top: 1px solid ${line}; }
+</style></head><body>${body}</body></html>`;
+}
+
+async function load(room: RoomRef, file: ChatProjectFile, kind: "image" | "pdf" | "markdown" | "text", signal: AbortSignal): Promise<Loaded> {
+  const response = await apiFetch(roomFileHref(room, file.id), { signal });
+  if (!response.ok) throw new Error("Room file request failed (" + response.status + ")");
+  if (kind === "text") return { kind, text: await response.text() };
+  if (kind === "markdown") return { kind, html: markdownDocument(renderMarkdown(await response.text(), { filesAsText: true })) };
+  const blob = new Blob([await response.blob()], { type: roomFileBlobType(file, kind) });
+  signal.throwIfAborted();
+  return { kind, url: URL.createObjectURL(blob) };
+}
+
+/** What a file is, shown when there is nothing to render: an unsupported type, an oversized file or a failed load. */
+function Pane(props: { file: ChatProjectFile; note?: string }) {
+  const size = () => formatFileSize(props.file.size);
+  return <div class="room-file-pane">
+    <i class={"fa-solid room-file-pane-icon " + (fileIcons[fileExtension(props.file)] ?? "fa-file")} aria-hidden="true" />
+    <h2>{props.file.name}</h2>
+    <Show when={props.note}><p>{props.note}</p></Show>
+    <dl>
+      <dt>Type</dt><dd>{fileTypeLabel(props.file) || props.file.mimeType || "File"}</dd>
+      <Show when={size()}><dt>Size</dt><dd>{size()}</dd></Show>
+      <Show when={props.file.createdAt}><dt>Added</dt><dd>{formatFeedDay(props.file.createdAt!)}</dd></Show>
+    </dl>
+  </div>;
+}
+
+export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; onClose: () => void }) {
+  const href = () => roomFileHref(props.room, props.file.id);
+  const kind = roomFileKind(props.file);
+  const tooLarge = kind !== "other" && props.file.size > PREVIEW_LIMITS[kind];
+  const abort = new AbortController();
+  const fetchable = kind !== "other" && !tooLarge;
+  const [content, setContent] = createSignal<Loaded | "failed" | undefined>();
+  if (fetchable) {
+    load(props.room, props.file, kind, abort.signal).then(setContent, () => { if (!abort.signal.aborted) setContent("failed"); });
+  }
+  onCleanup(() => {
+    abort.abort();
+    const loaded = content();
+    if (typeof loaded === "object" && "url" in loaded) URL.revokeObjectURL(loaded.url);
+  });
+  const body = () => {
+    const state = content();
+    if (state === "failed") return <Pane file={props.file} note="Could not load the preview." />;
+    if (!state) return fetchable ? <p class="room-file-status" role="status">Loading preview…</p>
+      : <Pane file={props.file} note={tooLarge ? "Too large to preview" : undefined} />;
+    switch (state.kind) {
+      case "image": return <img class="image-lightbox-image" src={state.url} alt={props.file.name} />;
+      case "pdf": return <iframe class="room-file-frame" title={"Preview of " + props.file.name} src={state.url} />;
+      case "text": return <pre class="room-file-text">{state.text}</pre>;
+      case "markdown": return <iframe class="room-file-frame" sandbox="" title={"Preview of " + props.file.name} srcdoc={state.html} />;
+    }
+  };
+  let closeButton!: HTMLButtonElement;
+  let downloadLink!: HTMLAnchorElement;
+  onMount(() => {
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        props.onClose();
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        const active = document.activeElement;
+        const target = event.shiftKey
+          ? (active === closeButton ? downloadLink : closeButton)
+          : (active === downloadLink ? closeButton : downloadLink);
+        target.focus();
+      }
+    };
+    // A click into the Markdown or PDF frame would send every key, Escape included, to the frame. Take focus back
+    // so Escape keeps closing the dialog; the mouse still scrolls and zooms the frame.
+    const reclaimFocus = () => setTimeout(() => {
+      if (document.activeElement instanceof HTMLIFrameElement) closeButton.focus();
+    });
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", reclaimFocus);
+    closeButton.focus();
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", reclaimFocus);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    });
+  });
+  return <Portal>
+    <div class="image-lightbox-backdrop" onClick={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
+      <section class="image-lightbox" role="dialog" aria-modal="true" aria-label={props.file.name}>
+        <header class="image-lightbox-toolbar">
+          <span class="image-lightbox-name" title={props.file.name}>{props.file.name}</span>
+          <a ref={downloadLink} class="file-download" href={href()} download={props.file.name}>Download</a>
+          <Button ref={closeButton} onClick={props.onClose}>Close</Button>
+        </header>
+        {body()}
+      </section>
+    </div>
+  </Portal>;
+}
