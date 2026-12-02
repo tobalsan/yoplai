@@ -868,12 +868,18 @@ search, in agent activity or in Memory.
 `POST /api/rooms/:roomId/threads` opens an empty thread. With `{ messageId }` it opens the
 thread from that room message, and an ID that is not a message of the room log returns 404
 `Message not found`. Thread descriptions have shape
-`{ id, title, preview, createdAt, lastActivityAt, closed, generation, startedBy: { id, name }, working, fork? }`.
+`{ id, title, preview, createdAt, lastActivityAt, closed, generation, startedBy: { id, name }, working, replyCount, participants, workingAgents, lastReplyAt?, fork? }`.
 The title is the first line of the first message, at most 80 characters. A thread opened
 from a message takes the first line of that message. It is `New thread` until the first
 message. `preview` is the first line of the last message, at most 120 characters, and
 falls back to the fork message. `fork` is `{ messageId, authorName, text }` with the text
-capped at 500 characters. The thread feed holds only the thread's own messages, with IDs
+capped at 500 characters. `replyCount` counts the thread's own messages from people and
+agents, not the fork source, and is 0 before the first reply. `participants` is up to three
+distinct authors, newest message first, as `{ id, name, kind: "user" | "agent" }`.
+`workingAgents` is `{ id, name }` for each agent with a live run in the thread, and is empty
+when `working` is false. `lastReplyAt` is the time of the last message and is absent before
+the first one. `lastActivityAt` also moves on `reopen` and on a close by the sweeper, so use
+`lastReplyAt` for "last reply". The thread feed holds only the thread's own messages, with IDs
 such as `t_1` that are unique inside the thread. The list returns open and closed threads,
 newest activity first.
 

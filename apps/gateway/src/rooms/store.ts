@@ -40,6 +40,14 @@ export type RoomThreadFork = { messageId: string; authorName: string; text: stri
 export type RoomThreadDescription = {
   id: string; title: string; preview: string; createdAt: number; lastActivityAt: number; closed: boolean; generation: number;
   startedBy: { id: string; name: string }; working: boolean; fork?: RoomThreadFork;
+  /** Messages of the thread, from people and agents. The fork source is not counted. */
+  replyCount: number;
+  /** Up to three distinct authors, newest message first. */
+  participants: { id: string; name: string; kind: "user" | "agent" }[];
+  /** Agents with a live run in the thread. Empty when `working` is false. */
+  workingAgents: { id: string; name: string }[];
+  /** When the last message was posted. Absent before the first reply, unlike `lastActivityAt`, which a reopen also moves. */
+  lastReplyAt?: number;
 };
 /** The room position a thread branched at and the room message it came from. Agents seed from the room up to this point. */
 export type RoomThreadSource = { forkSeq: number; forkedFrom?: string };
@@ -147,6 +155,8 @@ export class RoomStore {
   linked?: LinkedRooms;
   /** Source of thread timestamps and idle checks. The Durable host replaces it with its injectable clock. */
   clock: () => number = Date.now;
+  /** Display name of a registered agent. The Durable host supplies the configured name. */
+  agentName: (agentId: string) => string = (agentId) => agentId;
   private readonly ready = new Map<string, Map<string, number>>();
   private readonly channelCommits = new Map<string, Set<Promise<void>>>();
   private readonly listeners = new Set<(event: RoomEvent) => void>();
@@ -893,6 +903,12 @@ export class RoomStore {
     const db = this.open();
     const last = db.prepare("SELECT text FROM room_thread_log WHERE threadId = ? ORDER BY seq DESC LIMIT 1")
       .pluck().get(thread.id) as string | undefined;
+    const replies = db.prepare("SELECT COUNT(*) AS count, MAX(timestamp) AS last FROM room_thread_log WHERE threadId = ?")
+      .get(thread.id) as { count: number; last: number | null };
+    const authors = db.prepare(`
+      SELECT agentId, authorId, authorName, MAX(seq) AS seq FROM room_thread_log WHERE threadId = ?
+      GROUP BY COALESCE(agentId, authorId) ORDER BY seq DESC LIMIT 3
+    `).all(thread.id) as { agentId: string | null; authorId: string; authorName: string }[];
     const source = thread.forkedFrom === null ? undefined : db.prepare(
       "SELECT authorName, text FROM room_log WHERE roomId = ? AND id = ?",
     ).get(thread.roomId, thread.forkedFrom) as { authorName: string; text: string } | undefined;
@@ -900,6 +916,13 @@ export class RoomStore {
       id: thread.id, title: thread.title ?? "New thread", preview: firstLine(last ?? source?.text ?? "", 120),
       createdAt: thread.createdAt, lastActivityAt: thread.lastActivityAt, closed: !!thread.closed, generation: thread.generation,
       startedBy: { id: thread.startedById, name: thread.startedByName }, working: this.runs.has("thread:" + thread.id),
+      replyCount: replies.count,
+      participants: authors.map((author) => author.agentId === null
+        ? { id: author.authorId, name: author.authorName, kind: "user" as const }
+        : { id: author.agentId, name: author.authorName, kind: "agent" as const }),
+      workingAgents: [...(this.runs.get("thread:" + thread.id)?.keys() ?? [])].sort()
+        .map((id) => ({ id, name: this.agentName(id) })),
+      ...(replies.last !== null && { lastReplyAt: replies.last }),
       ...(source && thread.forkedFrom !== null && { fork: { messageId: thread.forkedFrom, authorName: source.authorName, text: source.text.slice(0, 500) } }),
     };
   }

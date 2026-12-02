@@ -2199,6 +2199,27 @@ describe("desktop relay: chat relay", () => {
     });
   });
 
+  it("qualifies agent IDs in linked thread descriptions and keeps user IDs", async () => {
+    const thread = {
+      id: "th-1", title: "Pears", preview: "Done.", closed: false, generation: 1, working: true, replyCount: 3,
+      startedBy: { id: "u-1", name: "bob" },
+      participants: [{ id: "pom", name: "Pom", kind: "agent" }, { id: "u-1", name: "bob", kind: "user" }],
+      workingAgents: [{ id: "pom", name: "Pom" }],
+    };
+    await withFakeGateway("fake", (_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ items: [thread] }));
+    }, async () => {
+      const response = await fetch(localBase + "/api/relay/gateways/fake/api/rooms/orchard%40fake/threads");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ items: [{
+        ...thread,
+        participants: [{ id: "pom@fake", name: "Pom", kind: "agent" }, { id: "u-1", name: "bob", kind: "user" }],
+        workingAgents: [{ id: "pom@fake", name: "Pom" }],
+      }] });
+    });
+  });
+
   it("keeps a late frame of one linked room feed from updating or ending another", async () => {
     await withFakeGateway("fake", undefined, async (fake) => {
       const page = await openPage(localBase);

@@ -195,6 +195,13 @@ export function suffixRoomFields(value: unknown, gatewayName: string, summary = 
   if (typeof record.roomId === "string") record.roomId = addGatewaySuffix(record.roomId, gatewayName);
   if (typeof record.agentId === "string") record.agentId = addGatewaySuffix(record.agentId, gatewayName);
   if (summary && Array.isArray(record.agents)) record.agents = suffixRoomFields(record.agents, gatewayName, true);
+  // Thread descriptions name agents by `id`. A user author keeps the remote account ID.
+  if (Array.isArray(record.workingAgents)) record.workingAgents = record.workingAgents.map((agent: unknown) =>
+    agent && typeof agent === "object" && typeof (agent as { id?: unknown }).id === "string"
+      ? { ...agent, id: addGatewaySuffix((agent as { id: string }).id, gatewayName) } : agent);
+  if (Array.isArray(record.participants)) record.participants = record.participants.map((person: unknown) =>
+    person && typeof person === "object" && (person as { kind?: unknown }).kind === "agent" && typeof (person as { id?: unknown }).id === "string"
+      ? { ...person, id: addGatewaySuffix((person as { id: string }).id, gatewayName) } : person);
   for (const key of ["items", "upsert", "roomRuns", "roomQueued", "mentions"]) {
     if (Array.isArray(record[key])) record[key] = suffixRoomFields(record[key], gatewayName, key === "items" && summary);
   }

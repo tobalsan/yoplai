@@ -38,6 +38,7 @@ export class DurableWeb {
     this.unsubscribeRooms = rooms?.onEvent((event) => this.onRoomEvent(event));
     if (rooms) {
       if (options.now) rooms.clock = options.now;
+      rooms.agentName = (agentId) => getAgent(agentId)?.name ?? agentId;
       this.roomThreadSweep = setInterval(() => this.sweepRoomThreads(), options.threadSweepIntervalMs ?? 60_000);
       this.roomThreadSweep.unref();
     }

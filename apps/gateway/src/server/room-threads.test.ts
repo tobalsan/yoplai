@@ -36,9 +36,10 @@ it("opens an empty thread whose messages stay out of the room feed", async () =>
     const created = await post(gateway, "local", room.path + "/threads", {}, 201);
     expect(created).toMatchObject({
       title: "New thread", preview: "", closed: false, generation: 1, working: false,
-      startedBy: { id: "local", name: "Local user" },
+      startedBy: { id: "local", name: "Local user" }, replyCount: 0, participants: [], workingAgents: [],
     });
     expect(created).not.toHaveProperty("fork");
+    expect(created).not.toHaveProperty("lastReplyAt");
     const thread = room.path + "/threads/" + created.id;
 
     expect(await post(gateway, "local", thread + "/messages", { clientSendId: "t1", message: "Irrigation plan\nline two" }))
@@ -85,7 +86,11 @@ it("lets a Can chat member start, post to and close a thread that the owner sees
     // A thread message never lights the room's unread mark.
     expect((await get(gateway, "alice", "/api/rooms")).items[0]).toMatchObject({ unread: false, working: false });
     expect((await get(gateway, "alice", room.path + "/threads")).items).toMatchObject([
-      { id: created.id, title: "Pear trees are ready.", preview: "Friday." },
+      {
+        id: created.id, title: "Pear trees are ready.", preview: "Friday.", replyCount: 2, workingAgents: [],
+        participants: [{ id: gateway.accountId("alice"), name: "alice", kind: "user" }, { id: gateway.accountId("bob"), name: "bob", kind: "user" }],
+        lastReplyAt: expect.any(Number),
+      },
     ]);
 
     expect(await post(gateway, "bob", thread + "/close", { generation: 1 })).toMatchObject({ id: created.id, closed: true });
@@ -152,6 +157,9 @@ it("runs an agent only on a mention in a thread, with the room's scope, and keep
     const items = (await feed(gateway, "local", thread)).items;
     expect(items.map(({ text }) => text)).toEqual(["Which bed first?", "@pilot what do you think?", "The seedlings are ready."]);
     expect(items[1]).toMatchObject({ mentions: [{ agentId: "pilot", state: "replied", replyId: "t_3" }] });
+    expect((await get(gateway, "local", room.path + "/threads")).items[0]).toMatchObject({
+      replyCount: 3, participants: [{ id: "pilot", name: "pilot", kind: "agent" }, { id: "local", name: "Local user", kind: "user" }],
+    });
     expect((await feed(gateway, "local", room.path)).items.map(({ text }) => text)).toEqual(["Pear trees are ready.", "Later room news."]);
 
     // The run uses the room's instructions and files, and its public trace is readable from the thread.
@@ -223,7 +231,9 @@ it("shows a live thread run, lets only its starter or the owner stop it, and kee
     });
     expect((await feed(gateway, "dave", room.path)).roomRuns).toEqual([]);
     expect(await get(gateway, "dave", thread + "/agents/pilot/run")).toMatchObject({ runId: run!.runId });
-    expect((await get(gateway, "dave", room.path + "/threads")).items[0]).toMatchObject({ id, working: true });
+    expect((await get(gateway, "dave", room.path + "/threads")).items[0]).toMatchObject({
+      id, working: true, workingAgents: [{ id: "pilot", name: "pilot" }], replyCount: 1,
+    });
     expect((await get(gateway, "alice", "/api/rooms")).items[0]).toMatchObject({ unread: true, working: true });
 
     const stop = (user: User, body?: object) => gateway.request(user, thread + "/agents/pilot/stop", {
@@ -235,7 +245,7 @@ it("shows a live thread run, lets only its starter or the owner stop it, and kee
     expect(tool.aborts()).toBe(1);
     await vi.waitFor(async () => expect((await feed(gateway, "dave", thread)).roomRuns).toEqual([]));
     expect((await feed(gateway, "dave", thread)).items[0]).toMatchObject({ mentions: [{ agentId: "pilot", state: "ended" }] });
-    expect((await get(gateway, "dave", room.path + "/threads")).items[0]).toMatchObject({ working: false });
+    expect((await get(gateway, "dave", room.path + "/threads")).items[0]).toMatchObject({ working: false, workingAgents: [] });
     expect(await (await stop("alice")).json()).toEqual({ status: "already_finished" });
   } finally {
     release.resolve();
@@ -382,7 +392,10 @@ it("digests an idle thread once into the room log, reopens it on a message and d
     expect((await feed(gateway, "local", room.path)).items[0]).toMatchObject({ role: "user", sender: "Thread digest" });
 
     // Reopening restarts the clock: an immediate sweep keeps the thread open and writes nothing.
-    expect(await post(gateway, "local", thread + "/reopen")).toMatchObject({ closed: false, generation: 2 });
+    const lastReply = (await get(gateway, "local", room.path + "/threads")).items[0].lastReplyAt;
+    expect(lastReply).toEqual(expect.any(Number));
+    const reopened = await post(gateway, "local", thread + "/reopen");
+    expect(reopened).toMatchObject({ closed: false, generation: 2, lastReplyAt: lastReply, lastActivityAt: clock });
     await sweep();
     expect((await get(gateway, "local", room.path + "/threads")).items[0]).toMatchObject({ closed: false, generation: 2 });
     expect(await roomTexts()).toHaveLength(1);

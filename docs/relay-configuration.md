@@ -102,6 +102,8 @@ suffix from the agent ID in `threads/:threadId/agents/:agentId` and in
 the `threadId`. The relay drops a frame that names another room, another thread of the
 same room, or no thread when a thread is watched (and the reverse), so switching feeds
 never lets an old frame update or end the new one.
+Thread descriptions qualify the agent `id` in `workingAgents` and in `participants` entries
+of kind `agent`. A `user` participant keeps the remote account ID.
 
 Use JSON for room writes that take a body. The stop routes and thread creation accept an
 empty request. Stop also accepts JSON with `runId`, and thread creation accepts `messageId`. Pins and deletes use empty requests.
