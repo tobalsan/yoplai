@@ -28,7 +28,7 @@ export function describeThread(id: string, thread: ThreadRecord, items: readonly
   const first = own.find(({ role }) => role === "user");
   const last = own.at(-1);
   const fork = items.find(({ id }) => id === thread.forkedFrom);
-  const title = thread.title ?? (firstLine(first?.text ?? "", 80) || firstLine(fork?.text ?? "", 80) || "New thread");
+  const title = thread.title ?? (firstLine(first?.text ?? "", 80) || "New thread");
   return {
     id, title, preview: firstLine((last ?? fork)?.text ?? "", 120),
     createdAt: thread.createdAt, lastActivityAt: thread.lastActivityAt ?? last?.timestamp ?? thread.createdAt,

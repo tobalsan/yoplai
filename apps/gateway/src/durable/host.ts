@@ -1104,6 +1104,27 @@ export class DurableHost {
     });
   }
 
+  async renameThread(owner: string, id: string, title: string) {
+    if (id === DURABLE_MAIN_SESSION_ID || id === "main") throw new ThreadError(400, "Main cannot be renamed");
+    const clean = firstLine(title, 80);
+    if (!clean) throw new ThreadError(400, "Thread title is required");
+    const record = await this.requireThread(owner, id);
+    const conversation = await this.threadConversation(record);
+    return this.mutateConversation(conversation.id, async () => {
+      await this.requireThread(owner, id);
+      const stored = await conversation.commit(async (tx) => {
+        const thread = (await tx.doc(ThreadMap)).threads[id];
+        if (!thread || thread.deletedAt !== undefined) throw new ThreadError(404, "Thread not found");
+        thread.title = clean;
+        return { ...thread };
+      }, context);
+      if (this.listeners.has(owner) && await this.mayReadFeed(owner, owner)) {
+        this.publish(owner, { type: "history_updated", agentId: this.agent.id, sessionId: threadRef(id) });
+      }
+      return this.describeThread(id, stored);
+    });
+  }
+
   async reopenThread(owner: string, id: string) {
     const record = await this.requireThread(owner, id);
     const conversation = await this.threadConversation(record);

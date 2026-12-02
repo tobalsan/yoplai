@@ -25,6 +25,7 @@ type RoomFileData = { items: ChatProjectFile[] };
 const fileIcons: Record<string, string> = {
   pdf: "fa-file-pdf", xlsx: "fa-file-excel", xls: "fa-file-excel", csv: "fa-file-excel", md: "fa-file-lines", txt: "fa-file-lines",
   png: "fa-file-image", jpg: "fa-file-image", jpeg: "fa-file-image", gif: "fa-file-image", webp: "fa-file-image", svg: "fa-file-image",
+  mp4: "fa-file-video", mov: "fa-file-video", webm: "fa-file-video", m4v: "fa-file-video",
 };
 
 function fileExtension(file: ChatProjectFile) {
@@ -99,6 +100,30 @@ function Group(props: { title: string; count?: number; lead?: string; action?: J
     <Show when={props.lead}><p class="room-panel-lead">{props.lead}</p></Show>
     {props.children}
   </section>;
+}
+
+const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+/** Drop target for files: highlights while a file drag is over it and hands the dropped files to `onDropFiles`. */
+export function FileDropZone(props: { uploading: boolean; onDropFiles: (files: File[]) => void; children: JSX.Element }) {
+  const [depth, setDepth] = createSignal(0);
+  const active = () => depth() > 0 && !props.uploading;
+  // Enter/leave fire for every child element crossed, so count them instead of toggling.
+  const enter = (event: DragEvent) => { if (carriesFiles(event)) { event.preventDefault(); setDepth(depth() + 1); } };
+  const over = (event: DragEvent) => { if (carriesFiles(event)) event.preventDefault(); };
+  const leave = (event: DragEvent) => { if (carriesFiles(event)) setDepth(Math.max(0, depth() - 1)); };
+  const drop = (event: DragEvent) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    setDepth(0);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (!props.uploading && files.length) props.onDropFiles(files);
+  };
+  return <div class="room-panel-drop" classList={{ "room-panel-drop-on": active() }} role="group" aria-label="Files"
+    onDragEnter={enter} onDragOver={over} onDragLeave={leave} onDrop={drop}>
+    {props.children}
+    <Show when={active()}><span class="room-panel-drop-hint" aria-live="polite">Drop files to upload</span></Show>
+  </div>;
 }
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -277,6 +302,8 @@ export function RoomPanel(props: {
   onRefresh: (afterLeaving?: boolean) => Promise<boolean>;
   onRefreshFiles: () => void;
   onUpload: () => void;
+  onDropFiles: (files: File[]) => void;
+  uploading: boolean;
   onShare: () => void;
   onClose: () => void;
   onExit: () => void;
@@ -431,28 +458,30 @@ export function RoomPanel(props: {
       <div ref={filesGroup}>
         <Group title="Files" count={props.files?.items.length} lead="Every person and agent in the room can read and change these."
           action={<button type="button" class="room-panel-link" onClick={props.onUpload}><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true" />Upload</button>}>
-          <Show when={props.filesLoading && !props.files}><p class="room-panel-empty" role="status">Loading files…</p></Show>
-          <Show when={fileError()}><p class="room-panel-error" role="alert">{fileError()}</p></Show>
-          <Show when={props.filesError}><p class="room-panel-error" role="alert">Could not load files. <button type="button" class="room-panel-link" onClick={props.onRefreshFiles}>Retry</button></p></Show>
-          <Show when={props.files}>
-            <ul class="room-panel-list">
-              <For each={props.files?.items} fallback={<li class="room-panel-empty">No files yet.</li>}>{(file) => <li class="room-panel-file">
-                <span class="room-panel-fi"><i class={"fa-solid " + (fileIcons[fileExtension(file)] ?? "fa-file")} aria-hidden="true" /></span>
-                <span class="room-panel-copy">
-                  <a class="room-panel-nm" href={roomFileHref(props.room, file.id)} download={file.name}>{file.name}</a>
-                  <span class="room-panel-desc">{fileMeta(file)}</span>
-                </span>
-                <button type="button" class="room-panel-icon-btn room-panel-rm" aria-label={"Delete " + file.name} title="Delete" onClick={async (event) => {
-                  const button = event.currentTarget;
-                  button.disabled = true;
-                  setFileError("");
-                  try { await deleteRoomFile(props.room, file.id); props.onRefreshFiles(); }
-                  catch (reason) { setFileError(reason instanceof Error ? reason.message : "Could not delete the file."); }
-                  finally { button.disabled = false; }
-                }}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
-              </li>}</For>
-            </ul>
-          </Show>
+          <FileDropZone uploading={props.uploading} onDropFiles={props.onDropFiles}>
+            <Show when={props.filesLoading && !props.files}><p class="room-panel-empty" role="status">Loading files…</p></Show>
+            <Show when={fileError()}><p class="room-panel-error" role="alert">{fileError()}</p></Show>
+            <Show when={props.filesError}><p class="room-panel-error" role="alert">Could not load files. <button type="button" class="room-panel-link" onClick={props.onRefreshFiles}>Retry</button></p></Show>
+            <Show when={props.files}>
+              <ul class="room-panel-list">
+                <For each={props.files?.items} fallback={<li class="room-panel-empty">No files yet.</li>}>{(file) => <li class="room-panel-file">
+                  <span class="room-panel-fi"><i class={"fa-solid " + (fileIcons[fileExtension(file)] ?? "fa-file")} aria-hidden="true" /></span>
+                  <span class="room-panel-copy">
+                    <a class="room-panel-nm" href={roomFileHref(props.room, file.id)} download={file.name}>{file.name}</a>
+                    <span class="room-panel-desc">{fileMeta(file)}</span>
+                  </span>
+                  <button type="button" class="room-panel-icon-btn room-panel-rm" aria-label={"Delete " + file.name} title="Delete" onClick={async (event) => {
+                    const button = event.currentTarget;
+                    button.disabled = true;
+                    setFileError("");
+                    try { await deleteRoomFile(props.room, file.id); props.onRefreshFiles(); }
+                    catch (reason) { setFileError(reason instanceof Error ? reason.message : "Could not delete the file."); }
+                    finally { button.disabled = false; }
+                  }}><i class="fa-solid fa-xmark" aria-hidden="true" /></button>
+                </li>}</For>
+              </ul>
+            </Show>
+          </FileDropZone>
         </Group>
       </div>
       <RoomText room={props.room} section="notes" editable={editable()} />

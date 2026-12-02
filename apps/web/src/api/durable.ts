@@ -30,6 +30,8 @@ export const fetchThreads = (agentId: string) => request<DurableThread[]>(agentI
 export const startThread = (agentId: string, messageId?: string) => request<DurableThread>(agentId, "/threads", messageId ? { messageId } : {});
 export const closeThread = (agentId: string, { id, generation }: DurableThread) =>
   request<DurableThread>(agentId, `/threads/${encodeURIComponent(id)}/close`, { generation });
+export const renameThread = (agentId: string, id: string, title: string) =>
+  request<DurableThread>(agentId, `/threads/${encodeURIComponent(id)}/rename`, { title });
 export const reopenThread = (agentId: string, id: string) =>
   request<DurableThread>(agentId, `/threads/${encodeURIComponent(id)}/reopen`, {});
 export async function saveThreadOrder(agentId: string, ids: string[]) {

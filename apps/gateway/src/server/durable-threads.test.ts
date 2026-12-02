@@ -198,6 +198,83 @@ it("titles a fork from its own first exchange and publishes the change after per
   }
 }, 20_000);
 
+it("renames an open or closed thread and keeps the title across a restart", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  setSessionAutoTitleDepsForTests({ complete: async () => null });
+  try {
+    const thread = await create(gateway, {}, "alice");
+    gateway.script("Use a matte glaze.");
+    await send(gateway, "How do I glaze tile?", thread.id, "alice");
+    await idle(gateway, thread.id, "alice");
+    const rename = (id: string, body: object, user: User = "alice") => post(gateway, threads + "/" + id + "/rename", body, user);
+    const list = async () => (await (await gateway.request("alice", threads)).json()) as Thread[];
+
+    const renamed = await rename(thread.id, { title: "  Glaze plan\nsecond line  " });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toMatchObject({ id: thread.id, title: "Glaze plan" });
+    expect(await list()).toMatchObject([{ id: thread.id, title: "Glaze plan", closed: false }]);
+
+    const long = await rename(thread.id, { title: "k".repeat(100) });
+    expect((await long.json()).title).toBe("k".repeat(80));
+
+    const closed = await post(gateway, threads + "/" + thread.id + "/close", { generation: thread.generation }, "alice");
+    expect(closed.status).toBe(200);
+    const again = await rename(thread.id, { title: "Kiln notes" });
+    expect(await again.json()).toMatchObject({ title: "Kiln notes", closed: true });
+
+    await gateway.restart();
+    expect(await list()).toMatchObject([{ id: thread.id, title: "Kiln notes", closed: true }]);
+  } finally {
+    resetSessionAutoTitleDepsForTests();
+    await gateway.close();
+  }
+}, 20_000);
+
+it("never replaces a user's title with a generated one that was still pending", async () => {
+  const gateway = await startDurableTestGateway();
+  const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
+  const generated = deferred<string>();
+  const complete = vi.fn(() => generated.promise);
+  setSessionAutoTitleDepsForTests({ complete });
+  try {
+    const thread = await create(gateway);
+    gateway.script("Fire it slowly.");
+    await send(gateway, "How do I fire the kiln?", thread.id);
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+
+    const renamed = await post(gateway, threads + "/" + thread.id + "/rename", { title: "My kiln notes" });
+    expect(renamed.status).toBe(200);
+    generated.resolve("Kiln Firing Schedule");
+    await setTimeout(200);
+    expect(await (await gateway.request("local", threads)).json()).toMatchObject([{ id: thread.id, title: "My kiln notes" }]);
+  } finally {
+    generated.resolve("");
+    resetSessionAutoTitleDepsForTests();
+    await gateway.close();
+  }
+}, 20_000);
+
+it("refuses to rename Main, blank titles, bad bodies and other users' threads", async () => {
+  const gateway = await startDurableTestGateway({ multiUser: true });
+  try {
+    const thread = await create(gateway, {}, "alice");
+    const rename = (id: string, body: object, user: User = "alice") => post(gateway, threads + "/" + id + "/rename", body, user);
+
+    const main = await rename("main", { title: "Mine" });
+    expect(main.status).toBe(400);
+    expect(await main.json()).toEqual({ error: "Main cannot be renamed" });
+    expect((await rename(thread.id, { title: " \n " })).status).toBe(400);
+    const bad = await rename(thread.id, { title: 7 });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: "Invalid thread request" });
+    expect((await rename(thread.id, { title: "Not yours" }, "bob")).status).toBe(404);
+    expect(await (await gateway.request("alice", threads)).json()).toMatchObject([{ id: thread.id, title: "New thread" }]);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
 it("keeps an explicit dashboard title and retries a failed generation without a subscriber", async () => {
   const gateway = await startDurableTestGateway();
   const { resetSessionAutoTitleDepsForTests, setSessionAutoTitleDepsForTests } = await import("../maintenance/session-auto-title.js");
@@ -375,7 +452,7 @@ it("forks the complete settled Main answer, keeps its message IDs and lists only
     await send(gateway, "Main-only follow-up.");
     const fork = await create(gateway, { messageId: inheritedId });
     expect(fork).toMatchObject({
-      forkedFrom: inheritedId, title: "Checking the plan.", preview: "Checking the plan.", lastActivityAt: fork.createdAt,
+      forkedFrom: inheritedId, title: "New thread", preview: "Checking the plan.", lastActivityAt: fork.createdAt,
     });
     expect((await feed(gateway, fork.id)).items).toEqual(inherited);
 

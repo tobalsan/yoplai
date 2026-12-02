@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { isSafeChatProjectId, MAX_PROJECT_FILE_TEXT_CHARS, type ChatProjectStore } from "../chat-projects/store.js";
 import { isRawTextMimeType } from "../media/text-types.js";
 import { MAX_UPLOAD_SIZE_BYTES, resolveUploadMimeType, UploadTypeError } from "../media/upload.js";
@@ -79,14 +80,15 @@ export async function executeRoomFileTool(
   const input = args as { fileId?: unknown; name?: unknown; text?: unknown } | undefined;
   switch (name) {
     case "room_files_list":
-      return { items: (await store.listFiles(id)).map(({ id, name, mimeType, size, createdAt, text }) =>
-        ({ id, name, mimeType, size, createdAt, extracted: Boolean(text) })) };
+      return { items: (await store.listFiles(id)).map(({ id: fileId, name, mimeType, size, createdAt, text }) =>
+        ({ id: fileId, name, mimeType, size, createdAt, extracted: Boolean(text), path: path.join(store.filesDirectory(id), fileId) })) };
     case "room_file_read": {
       const fileId = input?.fileId;
       const file = typeof fileId === "string" && isSafeChatProjectId(fileId) &&
         (await store.listFiles(id)).find((item) => item.id === fileId);
       if (!file) return failure("File not found.");
-      return file.text || file.extractionError || file.extractionNote || "No text available.";
+      return file.text || file.extractionError || file.extractionNote ||
+        `No text available. Binary file at ${path.join(store.filesDirectory(id), file.id)}.`;
     }
     case "room_file_create":
     case "room_file_update": {

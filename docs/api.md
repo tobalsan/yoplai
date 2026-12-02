@@ -607,12 +607,18 @@ An unavailable agent or disabled Durable mode returns 404.
 | `POST /api/agents/:id/threads/order` | `{ ids: string[] }` in tab order | 204 with an empty body |
 | `POST /api/agents/:id/threads/:threadId/close` | `{ generation }` | 200 with the thread description (`closed: true`) |
 | `POST /api/agents/:id/threads/:threadId/reopen` | | 200 with the open thread |
+| `POST /api/agents/:id/threads/:threadId/rename` | `{ title }` | 200 with the thread description |
 | `DELETE /api/agents/:id/threads/:threadId` | | 204 with an empty body |
 
 Each response row has `id`, `title`, `preview`, `createdAt`, `lastActivityAt`, `order`,
 `closed`, `generation`, and optional `dashboardId` and `forkedFrom`. Dates are
-Unix milliseconds. By default, the title comes from the first new user message
-(up to 80 characters), then the forked message, then `New thread`. The preview
+Unix milliseconds. A stored title wins: a rename, or the generated title that
+lands after the first exchange. Until then the title comes from the first new
+user message (up to 80 characters), then `New thread`; a fork never borrows
+the forked message as its title. Rename keeps the first line of `title`, trimmed
+to 80 characters. It returns 400 for a blank title or for Main, and 404 for a
+thread the caller does not own. A renamed title is never replaced by the
+generated one, even if generation was already running. The preview
 comes from the latest new message (up to 120 characters), then the forked
 message, then an empty string. Activity starts at creation and follows the
 latest new message. `dashboardId` is a caller-provided string of 1–128

@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { expect, it, vi } from "vitest";
 import type { FeedWindow } from "@yoplai/shared";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -73,8 +75,8 @@ it("shares file uploads, lists, downloads and deletions only with current room m
   }
 }, 20_000);
 
-async function uploadText(gateway: Gateway, user: User, files: string, name: string, text: string) {
-  const response = await gateway.request(user, files, upload(name, text));
+async function uploadText(gateway: Gateway, user: User, files: string, name: string, text: string, type = "text/plain") {
+  const response = await gateway.request(user, files, upload(name, text, type));
   expect(response.status).toBe(201);
   return await response.json() as { id: string; name: string };
 }
@@ -167,6 +169,8 @@ it("lists and reads the current room files while keeping Main and other rooms pr
     const ledgerText = "x".repeat(4001) + "Ledger ends with seven pears.";
     const ledger = await uploadText(gateway, "bob", files, "ledger.txt", ledgerText);
     const empty = await uploadText(gateway, "bob", files, "empty.txt", "");
+    const mp4 = await uploadText(gateway, "bob", files, "harvest.mp4", "fake mp4 bytes", "video/mp4");
+    const mov = await uploadText(gateway, "bob", files, "tour.mov", "fake mov bytes", "video/quicktime");
     const privateIds: string[] = [];
     for (const [user, word] of [["alice", "PERSIMMON"], ["bob", "KUMQUAT"]] as const) {
       const media = upload("private-" + user + ".txt", word);
@@ -198,6 +202,8 @@ it("lists and reads the current room files while keeping Main and other rooms pr
       { tool: "room_files_list" },
       { tool: "room_file_read", args: { fileId: ledger.id } },
       { tool: "room_file_read", args: { fileId: empty.id } },
+      { tool: "room_file_read", args: { fileId: mp4.id } },
+      { tool: "room_file_read", args: { fileId: mov.id } },
       ...forbidden.map((fileId) => ({ tool: "room_file_read", args: { fileId } })),
     ], "Room files checked.");
     await roomRound(gateway, "bob", room, "reads", "Room files checked.");
@@ -209,17 +215,27 @@ it("lists and reads the current room files while keeping Main and other rooms pr
     expect(JSON.stringify(gateway.requests.slice(first))).not.toMatch(/PERSIMMON|KUMQUAT|Citrine gauge|private-alice|private-bob|workshop\.txt/);
 
     const results = toolResults(gateway);
-    expect(results).toHaveLength(7);
+    expect(results).toHaveLength(9);
     expect(results?.[0]).toMatchObject({ name: "room_files_list", isError: false });
-    expect(JSON.parse(results?.[0]?.text ?? "")).toEqual({ items: [
-      { id: ledger.id, name: "ledger.txt", size: 4030, mimeType: "text/plain", createdAt: expect.any(Number), extracted: true },
-      { id: empty.id, name: "empty.txt", size: 0, mimeType: "text/plain", createdAt: expect.any(Number), extracted: false },
+    const listing = JSON.parse(results?.[0]?.text ?? "") as { items: { id: string; path: string }[] };
+    const pathOf = (id: string) => listing.items.find((item) => item.id === id)?.path ?? "";
+    expect(listing).toEqual({ items: [
+      { id: ledger.id, name: "ledger.txt", size: 4030, mimeType: "text/plain", createdAt: expect.any(Number), extracted: true, path: pathOf(ledger.id) },
+      { id: empty.id, name: "empty.txt", size: 0, mimeType: "text/plain", createdAt: expect.any(Number), extracted: false, path: pathOf(empty.id) },
+      { id: mp4.id, name: "harvest.mp4", size: 14, mimeType: "video/mp4", createdAt: expect.any(Number), extracted: false, path: pathOf(mp4.id) },
+      { id: mov.id, name: "tour.mov", size: 14, mimeType: "video/quicktime", createdAt: expect.any(Number), extracted: false, path: pathOf(mov.id) },
     ] });
-    expect(results?.slice(1, 3)).toEqual([
+    for (const [item, bytes] of [[ledger, ledgerText], [empty, ""], [mp4, "fake mp4 bytes"], [mov, "fake mov bytes"]] as const) {
+      expect(isAbsolute(pathOf(item.id))).toBe(true);
+      expect(await readFile(pathOf(item.id), "utf8")).toBe(bytes);
+    }
+    expect(results?.slice(1, 5)).toEqual([
       { name: "room_file_read", isError: false, text: ledgerText },
-      { name: "room_file_read", isError: false, text: "No text available." },
+      { name: "room_file_read", isError: false, text: `No text available. Binary file at ${pathOf(empty.id)}.` },
+      { name: "room_file_read", isError: false, text: `No text available. Binary file at ${pathOf(mp4.id)}.` },
+      { name: "room_file_read", isError: false, text: `No text available. Binary file at ${pathOf(mov.id)}.` },
     ]);
-    expect(results?.slice(3)).toEqual(forbidden.map(() => ({
+    expect(results?.slice(5)).toEqual(forbidden.map(() => ({
       name: "room_file_read", isError: true, text: expect.stringContaining("File not found"),
     })));
   } finally {
