@@ -13,7 +13,7 @@ export type RoomMessage = {
   surface?: ChannelSurface | null;
   authorKind?: "user" | "agent" | "digest";
   agentId?: string | null;
-  ref?: { conversationId: number; answerId: number } | null;
+  ref?: { conversationId: number; answerId: number; toolCalls?: number } | null;
   mentions?: string[];
   mentionStates?: RoomMention[];
   replyTo?: string[];
@@ -22,7 +22,7 @@ export type RoomMessage = {
 export function projectRoomMessage(row: RoomMessage): FeedItem {
   const { id, text, timestamp } = row;
   if (row.authorKind === "agent") {
-    return { id, role: "assistant", text, timestamp, sender: row.authorName, toolCallCount: 0,
+    return { id, role: "assistant", text, timestamp, sender: row.authorName, toolCallCount: row.ref?.toolCalls ?? 0,
       ...(row.replyTo?.length && { replyTo: row.replyTo }) };
   }
   if (row.authorKind === "digest") {

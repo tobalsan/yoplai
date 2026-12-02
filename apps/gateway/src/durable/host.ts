@@ -264,7 +264,11 @@ export class DurableHost {
           instructions: live?.run ? current?.instructions ?? change.instructions : change.instructions,
         }, context);
       },
-      answer: (conversation, id) => this.publicAnswer(conversation, id),
+      answer: async (conversation, id) => {
+        const answer = await this.publicAnswer(conversation, id);
+        if (!answer?.text) return answer;
+        return { ...answer, toolCalls: (await this.feed.answerDetail(conversation, id))?.toolCalls.length };
+      },
       failure: (conversation, id, result) => this.recordFailure(conversation, id, result),
       enqueue: (tx, conversationId, id, routes) => this.deliveries.enqueue(tx, conversationId, id, routes, this.now()),
       beforeCommit: options.beforeRoomCommit,

@@ -794,7 +794,8 @@ have `id`, `text`, and `timestamp` (Unix milliseconds). Member messages have
 `received` means queued or waiting for delivery. `working` means placed in a run.
 `replied` includes the public answer ID. `ended` covers stop, failure, cancellation
 and agent removal. Public agent answers appear once with `role: "assistant"`,
-the agent name in `sender`, `toolCallCount: 0`, and optional `replyTo` with
+the agent name in `sender`, `toolCallCount` (the answer's tool calls, 0 for
+answers stored before it was recorded), and optional `replyTo` with
 the IDs of mention messages they answer. Thread digests have `role: "user"` and
 `sender: "Thread digest"`. Window `live` is null. The room-only `roomRuns`
 array contains `{ agentId, messageId, runId, startedBy: { id, name } }` for each working agent.
