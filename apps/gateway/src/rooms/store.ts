@@ -883,7 +883,17 @@ export class RoomStore {
         : { type: "threadAppended", roomId, threadId, row: result.row });
     }
     if (mentionChanges) this.emit({ type: "agentStatus", roomId, ...(threadId !== undefined && { threadId }) });
+    if (!result.duplicate && threadId !== undefined && metadata.kind === "user") this.noteRemoteMentions(roomId, threadId, result.row);
     return result;
+  }
+
+  /** Agents from linked gateways do not run in threads yet: say so in the thread instead of leaving the mention silent. */
+  private noteRemoteMentions(roomId: string, threadId: string, row: RoomMessage) {
+    const remote = this.memberships(roomId).filter((member) => member.peer && this.present(member)).map(({ agentId }) => agentId);
+    for (const agentId of roomMentions(row.text, remote)) {
+      this.append(roomId, `remote-agent-notice:${row.id}:${agentId}`, { id: "system", name: "System" },
+        `${agentId.split("@")[0]} can't answer in threads yet`, { kind: "digest" }, threadId);
+    }
   }
 
   async appendFromAgent(roomId: string, agentId: string, producerId: string, author: WebSender, text: string, metadata: AgentRoomAuthor, threadId?: string) {
@@ -901,12 +911,12 @@ export class RoomStore {
 
   private describeThread(thread: StoredThread): RoomThreadDescription {
     const db = this.open();
-    const last = db.prepare("SELECT text FROM room_thread_log WHERE threadId = ? ORDER BY seq DESC LIMIT 1")
+    const last = db.prepare("SELECT text FROM room_thread_log WHERE threadId = ? AND authorKind != 'digest' ORDER BY seq DESC LIMIT 1")
       .pluck().get(thread.id) as string | undefined;
-    const replies = db.prepare("SELECT COUNT(*) AS count, MAX(timestamp) AS last FROM room_thread_log WHERE threadId = ?")
+    const replies = db.prepare("SELECT COUNT(*) AS count, MAX(timestamp) AS last FROM room_thread_log WHERE threadId = ? AND authorKind != 'digest'")
       .get(thread.id) as { count: number; last: number | null };
     const authors = db.prepare(`
-      SELECT agentId, authorId, authorName, MAX(seq) AS seq FROM room_thread_log WHERE threadId = ?
+      SELECT agentId, authorId, authorName, MAX(seq) AS seq FROM room_thread_log WHERE threadId = ? AND authorKind != 'digest'
       GROUP BY COALESCE(agentId, authorId) ORDER BY seq DESC LIMIT 3
     `).all(thread.id) as { agentId: string | null; authorId: string; authorName: string }[];
     const source = thread.forkedFrom === null ? undefined : db.prepare(
