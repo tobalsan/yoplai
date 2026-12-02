@@ -226,6 +226,61 @@ it("opens the finished trace of a replied mention even when the feed has no tool
   expect(fetch).toHaveBeenCalledWith(path + "/feed/messages/r_8", expect.anything());
 });
 
+it("opens the run that produced each agent reply from its View run button", async () => {
+  const timestamp = Date.now();
+  const items = [
+    { id: "r_7", role: "user", sender: "Morgan", timestamp, text: "@pilot count pears, @scout count plums",
+      mentions: [{ agentId: "pilot", state: "replied", replyId: "r_8" }, { agentId: "scout", state: "replied", replyId: "r_9" }] },
+    { id: "r_8", role: "assistant", sender: "Pilot", timestamp, text: "Forty pears.", toolCallCount: 0 },
+    { id: "r_9", role: "assistant", sender: "Scout", timestamp, text: "Nine plums.", toolCallCount: 0 },
+  ];
+  routes((url) => {
+    if (url === path) return Response.json({ ...room, agents: [{ id: "pilot", name: "Pilot" }, { id: "scout", name: "Scout" }] });
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items });
+    if (url === path + "/feed/messages/r_8") return Response.json({
+      id: "r_8", timestamp, text: "Forty pears.", reasoning: ["Counted the pear crates."], toolCalls: [] });
+    if (url === path + "/feed/messages/r_9") return Response.json({
+      id: "r_9", timestamp, text: "Nine plums.", reasoning: ["Counted the plum baskets."], toolCalls: [] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  const buttons = await page.findAllByRole("button", { name: "View run" });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons[1]!);
+  const panel = within(await page.findByRole("complementary", { name: "Run" }));
+  expect(await panel.findByText("Counted the plum baskets.")).toBeTruthy();
+  expect(panel.queryByText("Counted the pear crates.")).toBeNull();
+  fireEvent.click(buttons[0]!);
+  expect(await within(await page.findByRole("complementary", { name: "Run" })).findByText("Counted the pear crates.")).toBeTruthy();
+});
+
+it("shows View run on replies loaded earlier, and only on replies linked to a request", async () => {
+  const timestamp = Date.now();
+  const request = { id: "r_1", role: "user", sender: "Morgan", timestamp, text: "@pilot count pears",
+    mentions: [{ agentId: "pilot", state: "replied", replyId: "r_2" }] };
+  const earlier = [request, { id: "r_2", role: "assistant", sender: "Pilot", timestamp, text: "Forty pears.", toolCallCount: 0 }];
+  const latest = [
+    { id: "r_5", role: "user", sender: "Morgan", timestamp, text: "@pilot and the plums?", mentions: [{ agentId: "pilot", state: "ended" }] },
+    { id: "r_6", role: "assistant", sender: "Pilot", timestamp, text: "Orphan answer.", toolCallCount: 0 },
+  ];
+  routes((url) => {
+    if (!url.startsWith(path + "/feed?")) return;
+    return Response.json(new URLSearchParams(url.split("?")[1]).has("before")
+      ? { ...feed, items: earlier, hasAfter: true } : { ...feed, hasBefore: true, items: latest });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByText("Orphan answer.");
+  expect(page.queryByRole("button", { name: "View run" })).toBeNull();
+  fireEvent.click(await page.findByRole("button", { name: "Load earlier messages" }));
+  await page.findByText("Forty pears.");
+  const run = await page.findByRole("button", { name: "View run" });
+  const owner = run.closest(".feed-row")!;
+  expect(owner.textContent).toContain("Forty pears.");
+  expect(page.getAllByRole("button", { name: "Copy reply" })).toHaveLength(2);
+  expect(page.queryByRole("button", { name: "Copy message" })).toBeNull();
+});
+
 it("reopens a linked room feed after a downgrade and returns to the sidebar when access is lost", async () => {
   const linked = "/api/relay/gateways/Mac%20Studio/api";
   const url = linked + path.slice(4);

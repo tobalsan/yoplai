@@ -526,6 +526,8 @@ export function FeedTranscript(props: TranscriptProps & {
   isViewer?: (item: Extract<FeedItem, { role: "user" }>) => boolean;
   showAssistantSender?: boolean;
   assistantAvatar?: (item: Extract<FeedItem, { role: "assistant" }>) => JSX.Element;
+  /** Extra buttons in a reply's action row, after Copy and the thread button. */
+  assistantActions?: (item: Extract<FeedItem, { role: "assistant" }>) => JSX.Element;
 }) {
   const live = createMemo(() => props.feed.detached() ? null : props.feed.live());
   const running = createMemo(() => !!live());
@@ -590,6 +592,13 @@ export function FeedTranscript(props: TranscriptProps & {
     if (live()) return false;
     const last = props.feed.items().at(-1);
     return !!props.feed.pendingSends().length || (props.sending && (!last || last.role === "user"));
+  };
+
+  // Without hover, a tap on a message shows its action row. One row is open at a time.
+  const [actionsOpen, setActionsOpen] = createSignal<string>();
+  const toggleActions = (key: string, event: MouseEvent) => {
+    if ((event.target as Element).closest("button, a, input, textarea, select, summary, [role=button]")) return;
+    setActionsOpen((open) => open === key ? undefined : key);
   };
 
   const StartThreadButton = (button: { id: string }) => (
@@ -709,14 +718,18 @@ export function FeedTranscript(props: TranscriptProps & {
               <Show when={bubble.footer && timedAssistant()}>{(message) => <>
                 <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
                 <Show when={!silent() && message().text}>
-                  <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
-                  <StartThreadButton id={message().id} />
+                  <span class="feed-reply-actions">
+                    <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
+                    <StartThreadButton id={message().id} />
+                    {props.assistantActions?.(message())}
+                  </span>
                 </Show>
               </>}</Show>
             </div>
           </Show>
         </div>;
-      return <div ref={observe} class="feed-row" data-feed-message={item()?.id} classList={{ "feed-flash": !!item() && props.flashing === item()?.id }}>
+      return <div ref={observe} class="feed-row" data-feed-message={item()?.id} onClick={(event) => toggleActions(key, event)}
+        classList={{ "feed-flash": !!item() && props.flashing === item()?.id, "feed-row-actions-open": actionsOpen() === key }}>
         <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <Show when={user()}>
           {(message) => <>

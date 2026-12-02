@@ -3098,6 +3098,7 @@ describe("ChatView abort handling", () => {
         expect(silentRow.queryByRole("button", { name })).toBeNull();
         expect(realRow.getByRole("button", { name })).toBeTruthy();
       }
+      expect(realRow.queryByRole("button", { name: "View run" })).toBeNull();
     },
   );
 

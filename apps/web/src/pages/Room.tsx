@@ -240,6 +240,10 @@ function RoomView(props: { room: RoomRef }) {
             // Agent answers carry only a display name. Their requests name the agent by ID.
             const repliers = createMemo(() => new Map(feed.items().flatMap((item) => item.role === "user"
               ? (item.mentions ?? []).flatMap(({ agentId, replyId }) => replyId ? [[replyId, agentId] as const] : []) : [])));
+            // The request each reply answers, so a reply can open its own run like the pill does.
+            const requests = createMemo(() => new Map(feed.items().flatMap((item) => item.role === "user"
+              ? (item.mentions ?? []).flatMap(({ agentId, replyId }) => replyId
+                ? [[replyId, { agentId, messageId: item.id }] as const] : []) : [])));
             const answerAgent = (item: Extract<FeedItem, { role: "assistant" }>) => {
               const agentId = repliers().get(item.id);
               return profiles().find((agent) => agent.id === agentId) ?? profiles().find((agent) => agent.name === item.sender)
@@ -303,6 +307,12 @@ function RoomView(props: { room: RoomRef }) {
                       image={context().people.find((person) => person.id === item.senderId)?.image} />}
                     isViewer={(item) => !!item.senderId && item.senderId === viewerId()}
                     assistantAvatar={(item) => <RoomAgentAvatar agent={answerAgent(item)} size={32} class="room-feed-avatar" />}
+                    assistantActions={(item) => <Show when={requests().get(item.id)}>{(request) =>
+                      <button type="button" class="copy-button" title="View run" aria-label="View run"
+                        onClick={() => setPanel({ agentId: request().agentId, messageId: request().messageId, replyId: item.id,
+                          name: profiles().find((agent) => agent.id === request().agentId)?.name ?? request().agentId })}>
+                        <i class="fa-solid fa-list-ul" aria-hidden="true" />
+                      </button>}</Show>}
                     userContent={(item) => <RoomMessageContent room={room} item={item()} agents={profiles()}
                       status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={setPanel} />} />
                   <Show when={feed.status() === "error"}>

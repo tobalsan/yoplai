@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Open the run behind an agent reply in a room with the new View run icon in the reply's action row, after Copy. It opens the same run panel as the mention pill and is hidden when the reply cannot be linked to its request (ALG-905).
+
 - Open threads in a room for side conversations that every member sees. Agents run in a thread when @mentioned, and an idle or closed thread leaves one digest row in the room log. The gateway adds the thread routes and `threadId` on `subscribeRoomFeed`, also through linked gateways. Agents from linked gateways do not run in threads yet; mentioning one adds a short notice row (ALG-889).
 - Room agents can view image room files: `room_file_read` returns png, jpeg, gif and webp files as images, downscaled to fit model limits (ALG-902).
 
@@ -141,6 +143,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Message action icons (Copy, start a thread) in rooms and agent chat now appear only when you hover a message or focus inside it, without moving the feed. The reply time and delivery labels stay visible. On touch, tap a message to show its actions, with 44 px targets (ALG-905).
 - A thread forked from a Main message shows "New thread" until its first exchange earns a generated title, instead of the forked message's text (ALG-899).
 - Show subagent reports as collapsible, Markdown-rendered events in Durable Main and private threads (ALG-892).
 - The Durable sidebar explains rooms and offers a "Create a room" action when the room list is empty. The Rooms and Agents heading buttons align, with more space between sections (ALG-886).
