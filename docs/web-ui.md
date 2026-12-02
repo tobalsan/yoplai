@@ -135,6 +135,14 @@ The Durable sidebar lists rooms above Agents. Use **+** beside Rooms to create o
 
 Mention a room agent in the composer to request a reply. Open the mention pill to check its status or view the run, or use **View run** in the action row under an agent reply. Message actions show on hover or keyboard focus, and on tap without hover. The **Room** button opens people, agents, instructions, shared files, and notes. Owners can share rooms on multi-user gateways. Owners and editors can edit instructions and notes.
 
+#### Room threads
+
+A bar under the room header holds the **Room** tab, one tab per open thread, **+** and a **Threads** menu. Every member sees every thread. **+** opens a Draft tab, and the first message creates the thread. **Reply in thread**, in the action row under any room message (a person's or an agent's), opens a thread from that message. The thread shows the source message, muted, above its feed. A message that already has a thread offers no second one. Once the thread has replies, a link under the source message shows who replied, the reply count, and either who is working or the time of the last reply. It opens the thread, and reopens a closed one.
+
+A thread feed follows the room rules: mention pills with live status, the hover card, **Open run**, **Stop** for the run starter or the owner, and **Cancel request** for the message author or the owner. The Room panel then reads "Status in this thread". Threads take no attachments and have no read marks, so the room's unread stays about the room log. Each tab keeps its own unsent text, and the open thread lives in the URL as `?thread=<id>`. An unknown or closed thread falls back to the Room tab.
+
+Close a thread with the **x** on its tab. Closing is refused while an agent runs or a mention waits in the thread. A thread idle for 24 hours closes by itself, leaves one digest row in the room log, and moves to the Threads menu, which also reopens closed threads. Without a push event for the thread list, the page re-reads it on open, on window focus, every 15 seconds and after each action. On a phone the tab strip shows only the Room tab and the open thread, the Threads menu lists every thread (open and closed, the open one checked), and the header names the open thread.
+
 ## Dashboards in chat
 
 Successful `dashboard_create` and `dashboard_update` calls show the dashboard

@@ -1,7 +1,7 @@
 import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { FeedDetail, FeedItem, FeedLive, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
 import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
-import { fetchRoomMessage, stopRoomRun, type RoomRef } from "../../api/rooms";
+import { fetchRoomMessage, stopRoomRun, type RoomScope } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { ChatSidePanel } from "../chat/ChatSidePanel";
 import { formatElapsed, watchRoomRun, type RoomRunSelection } from "./MentionPill";
@@ -13,7 +13,7 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-d
 type UserMessage = Extract<FeedItem, { role: "user" }>;
 
 export function RoomRunPanel(props: {
-  room: RoomRef;
+  room: RoomScope;
   selection: RoomRunSelection;
   agent?: RoomAgentProfile;
   /** Other room agents, to show display names in the request's mentions. */

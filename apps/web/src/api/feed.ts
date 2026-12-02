@@ -1,6 +1,6 @@
 import type { FeedDetail, FeedHit, FeedWindow, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
 import { addGatewaySuffix } from "@yoplai/shared/agent-id-wire";
-import { normalizeRoomFeed, type RoomRef } from "./rooms";
+import { normalizeRoomFeed, type RoomScope } from "./rooms";
 import { API_BASE, apiFetch } from "./core";
 import { subscribeToRealtime } from "./realtime-client";
 
@@ -65,7 +65,7 @@ export function subscribeToFeed(
 }
 
 export function subscribeToRoomFeed(
-  room: RoomRef,
+  room: RoomScope,
   limit: number,
   onFrame: (frame: WsRoomFeedMessage) => void,
   onClose: () => void,
@@ -73,7 +73,7 @@ export function subscribeToRoomFeed(
 ) {
   const roomId = room.gateway === undefined ? room.id : addGatewaySuffix(room.id, room.gateway);
   const stop = subscribeToRealtime({
-    interests: [{ type: "room-feed", roomId, limit }],
+    interests: [{ type: "room-feed", roomId, ...(room.threadId ? { threadId: room.threadId } : {}), limit }],
     onClose,
     onEvent(event) {
       if (event.type === "error") {

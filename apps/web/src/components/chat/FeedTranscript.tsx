@@ -517,6 +517,14 @@ export function FeedTranscript(props: TranscriptProps & {
   flashing?: string;
   showUserActions?: boolean;
   onStartThread?: (messageId: string) => void;
+  /** Label and tooltip of the thread button. Agent chat: "Start a thread from here". */
+  threadLabel?: string;
+  /** Font Awesome classes of the thread button icon. Agent chat: the code-branch icon. */
+  threadIcon?: string;
+  /** Per-row eligibility for the thread button. A message that already has a thread offers none. */
+  canStartThread?: (messageId: string) => boolean;
+  /** Rendered under a message, after its actions: the room's link to the thread that started there. */
+  threadLink?: (messageId: string) => JSX.Element;
   onReopenThread?: (threadId: string) => void;
   reopenable?: (threadId: string) => boolean;
   threadActionBusy?: boolean;
@@ -602,10 +610,11 @@ export function FeedTranscript(props: TranscriptProps & {
   };
 
   const StartThreadButton = (button: { id: string }) => (
-    <Show when={props.onStartThread}>
+    <Show when={props.onStartThread && (props.canStartThread?.(button.id) ?? true)}>
       <button type="button" class="copy-button feed-branch-button" disabled={props.threadActionBusy}
-        title="Start a thread from here" aria-label="Start a thread from here" onClick={() => props.onStartThread?.(button.id)}>
-        <i class="fa-solid fa-code-branch" aria-hidden="true" />
+        title={props.threadLabel ?? "Start a thread from here"} aria-label={props.threadLabel ?? "Start a thread from here"}
+        onClick={() => props.onStartThread?.(button.id)}>
+        <i class={props.threadIcon ?? "fa-solid fa-code-branch"} aria-hidden="true" />
       </button>
     </Show>
   );
@@ -753,6 +762,7 @@ export function FeedTranscript(props: TranscriptProps & {
                 <StartThreadButton id={message().id} />
               </div>
             </Show>
+            {props.threadLink?.(message().id)}
           </>}
         </Show>
         <Show when={key.startsWith("answer:")}>
@@ -776,6 +786,7 @@ export function FeedTranscript(props: TranscriptProps & {
               renderFooter={() => <Show when={assistant()?.deliveries?.length || plan()}><AnswerMessage footer /></Show>} />
           }</Show>
         </Show>
+        <Show when={key.startsWith("answer:") && assistant() && !isRunning()}>{props.threadLink?.(assistant()!.id)}</Show>
         <Show when={seam()}>{(marker) => <MemoryRefreshed seam={marker()} />}</Show>
         <Show when={event()}>
           {(current) => <FeedEventRow agentId={props.agentId} item={current()}

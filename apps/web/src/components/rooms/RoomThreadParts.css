@@ -1,0 +1,114 @@
+/* Thread link under a message: faces, count, status. The whole row opens the thread. */
+.room-thread-link {
+  --row-bg: var(--bg-base);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  min-height: 36px;
+  margin: 8px 0 0 -6px;
+  padding: 4px 10px 4px 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms, box-shadow 120ms;
+}
+
+.room-thread-link .room-thread-link-faces { --faces-ring: var(--row-bg); }
+.room-thread-link .room-thread-link-faces > * + * { margin-left: -5px; }
+.room-thread-link-count { color: var(--accent-text, var(--accent)); font-weight: 600; white-space: nowrap; }
+
+.room-thread-link-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-thread-link-meta.live { color: var(--accent-text, var(--accent)); }
+.room-thread-link-meta > span { overflow: hidden; text-overflow: ellipsis; }
+
+.room-thread-link-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.room-thread-link-go i { font-size: 10px; }
+
+.room-thread-link:hover,
+.room-thread-link:focus-visible {
+  --row-bg: var(--bg-surface);
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-default);
+}
+
+.room-thread-link:hover .room-thread-link-count { text-decoration: underline; text-underline-offset: 2px; }
+.room-thread-link:is(:hover, :focus-visible) .room-thread-link-go { opacity: 1; }
+.room-thread-link:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .room-thread-link { min-height: 44px; }
+  .room-thread-link-go { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-thread-link, .room-thread-link-go { transition: none; }
+}
+
+/* The source message above a thread's feed. */
+.room-thread-fork {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 12px;
+  margin-bottom: 2px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.room-thread-fork-lead { display: grid; justify-items: center; padding-top: 3px; }
+
+.room-thread-fork-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 1px 0 4px;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+
+.room-thread-fork-meta b { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+
+.room-thread-fork-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 14.5px;
+  line-height: 1.55;
+  text-wrap: pretty;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+@media (max-width: 720px) {
+  .room-thread-fork { grid-template-columns: minmax(0, 1fr); }
+  .room-thread-fork-lead { display: none; }
+}
