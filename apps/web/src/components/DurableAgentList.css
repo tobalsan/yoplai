@@ -48,7 +48,43 @@
   background: none;
 }
 
-.durable-agent-heading .session-actions i { font-size: 12px; }
+.durable-agents-heading { margin-top: 14px; }
+.durable-agent-heading .session-actions { gap: 0; }
+
+.durable-section-add {
+  position: absolute;
+  right: 4px;
+  padding: 0;
+  border: 0;
+}
+
+.durable-section-add,
+.durable-agent-heading .session-actions summary {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.durable-section-add:is(:hover, :focus-visible),
+.durable-agent-heading .session-actions summary:is(:hover, :focus-visible) {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.durable-section-add:focus-visible,
+.durable-agent-heading .session-actions summary:focus-visible,
+.durable-room-empty button:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: -2px;
+}
+
 .durable-agent-list.sidebar-sessions { gap: 4px; }
 
 .durable-group-header {
@@ -758,22 +794,35 @@ html.durable-agent-grabbing * {
   background: var(--accent);
 }
 
-.durable-room-add {
-  position: absolute;
-  right: 2px;
-  min-width: 28px;
+.durable-room-empty {
+  flex: none;
+  padding: 2px 6px 4px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 17px;
+  text-wrap: pretty;
+}
+
+.durable-room-empty p { margin: 0; }
+
+.durable-room-empty button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 28px;
+  padding: 5px 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  vertical-align: top;
   cursor: pointer;
 }
 
-.durable-room-add:is(:hover, :focus-visible) {
-  background: var(--bg-raised);
-  color: var(--text-primary);
-}
+.durable-room-empty button i { font-size: 10px; }
+.durable-room-empty button:hover { text-decoration: underline; }
 
 .new-room-form,
 .new-room-form > label {

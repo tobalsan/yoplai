@@ -388,3 +388,41 @@ it("does not offer a later run when an older page arrives with a stale working r
     expect(page.queryByRole("button", { name: "Stop" })).toBeNull();
   } finally { refreshed.resolve(Response.json({ ...request, mentions: [{ agentId: "pilot", state: "ended" }] })); }
 });
+
+it("replaces the first-room hint and keeps the heading create button after pinning the room", async () => {
+  let created = false;
+  let pinned = false;
+  routes((url, init) => {
+    if (url === path + "/pin" && init?.method === "PUT") {
+      pinned = true;
+      return Response.json({ pinned });
+    }
+    if (url !== "/api/rooms") return;
+    if (init?.method === "POST") {
+      created = true;
+      return Response.json(room, { status: 201 });
+    }
+    return Response.json({ items: created ? [{ ...room, pinned, unread: false, working: false }] : [] });
+  });
+  history.replaceState({}, "", "/agents");
+  dispose = render(() => <App />, root);
+  const sidebar = within(await within(root).findByRole("region", { name: "Your agents" }));
+  (await sidebar.findByRole("button", { name: "Create a room" })).click();
+  const dialog = within(await within(document.body).findByRole("dialog", { name: "New room" }));
+  await dialog.findByText("Agents (optional)");
+  fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "Orchard" } });
+  dialog.getByRole("button", { name: "Create room" }).click();
+
+  expect(await sidebar.findByRole("link", { name: /#\s*Orchard/ })).toBeTruthy();
+  expect(sidebar.getByRole("button", { name: "New room" })).toBeTruthy();
+  expect(sidebar.queryByRole("button", { name: "Create a room" })).toBeNull();
+  expect(sidebar.queryByText("No rooms yet.")).toBeNull();
+  expect(location.pathname).toBe("/rooms/orchard");
+
+  sidebar.getByLabelText("Orchard menu").click();
+  (await within(document.body).findByRole("button", { name: "Pin" })).click();
+  const shelf = within(await sidebar.findByRole("region", { name: "Pinned agents" }));
+  expect(await shelf.findByRole("link", { name: /Orchard/ })).toBeTruthy();
+  expect(sidebar.getByRole("button", { name: "New room" })).toBeTruthy();
+  expect(sidebar.queryByText("No rooms yet.")).toBeNull();
+});

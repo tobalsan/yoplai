@@ -430,10 +430,11 @@ describe("AgentSidebar", () => {
     try {
       const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
       const orchard = await sidebar.findByRole("link", { name: /#\s*Orchard.*@MS/ });
-      stalled.resolve(Response.json({ items: [] }));
       expect(orchard.getAttribute("href")).toBe("/rooms/Mac-Studio/orchard");
       expect(sidebar.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Pinned", "Rooms", "Agents"]);
       expect(sidebar.getByRole("button", { name: "New room" })).toBeTruthy();
+      expect(sidebar.queryByText("No rooms yet.")).toBeNull();
+      stalled.resolve(Response.json({ items: [] }));
       expect(within(orchard).getByLabelText("Unread")).toBeTruthy();
       expect(within(sidebar.getByRole("link", { name: /#\s*Grove/ })).queryByLabelText("Unread")).toBeNull();
       sidebar.getByLabelText("Orchard menu").click();
@@ -447,6 +448,85 @@ describe("AgentSidebar", () => {
       expect(fetch.mock.calls.some(([url, opts]) => String(url).endsWith("/me/sidebar-order") && opts?.method === "PUT")).toBe(false);
     } finally {
       stalled.resolve(Response.json({ items: [] }));
+      dispose();
+      container.remove();
+      resetCapabilitiesForTests();
+      fetch.mockRestore();
+    }
+  });
+
+  it("offers one create action after the empty room lists settle", async () => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: "empty-room-sidebar" } });
+    fetchAgentsMock.mockResolvedValue([{ id: "cedar", name: "Cedar" }]);
+    const linked = Promise.withResolvers<Response>();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
+      if (url === "/api/me/sidebar-order") return Response.json({ agentIds: [] });
+      if (url === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Offline" }] });
+      if (url === "/api/relay/gateways/Offline/api/rooms") return linked.promise;
+      return Response.json({ items: [] });
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    try {
+      const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
+      await sidebar.findByRole("heading", { name: "Rooms" });
+      expect(sidebar.queryByText("No rooms yet.")).toBeNull();
+      expect(sidebar.queryByRole("button", { name: "New room" })).toBeNull();
+
+      await vi.waitFor(() => {
+        expect(fetch).toHaveBeenCalledWith("/api/rooms", expect.anything());
+        expect(fetch).toHaveBeenCalledWith("/api/relay/gateways/Offline/api/rooms", expect.anything());
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sidebar.queryByText("No rooms yet.")).toBeNull();
+      expect(sidebar.queryByRole("button", { name: "New room" })).toBeNull();
+
+      linked.resolve(new Response(null, { status: 503 }));
+      expect(await sidebar.findByText("No rooms yet.")).toBeTruthy();
+      expect(sidebar.getByText("A room is one chat for people and agents.")).toBeTruthy();
+      expect(sidebar.queryByRole("button", { name: "New room" })).toBeNull();
+      sidebar.getByRole("button", { name: "Create a room" }).click();
+      expect(await within(document.body).findByRole("dialog", { name: "New room" })).toBeTruthy();
+    } finally {
+      linked.resolve(new Response(null, { status: 503 }));
+      dispose();
+      container.remove();
+      resetCapabilitiesForTests();
+      fetch.mockRestore();
+    }
+  });
+
+  it.each(["/api/rooms", "/api/relay/gateways"])("waits for a successful retry after %s fails", async (failedUrl) => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: failedUrl } });
+    fetchAgentsMock.mockResolvedValue([{ id: "cedar", name: "Cedar" }]);
+    const failure = Promise.withResolvers<Response>();
+    let recover = false;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
+      if (url === "/api/me/sidebar-order") return Response.json({ agentIds: [] });
+      if (url === failedUrl && !recover) return failure.promise;
+      if (url === "/api/relay/gateways") return Response.json({ gateways: [] });
+      return Response.json({ items: [] });
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
+    try {
+      const sidebar = within(await within(container).findByRole("region", { name: "Your agents" }));
+      await sidebar.findByRole("heading", { name: "Rooms" });
+      failure.resolve(new Response(null, { status: 503 }));
+      // Let the settled read publish any sidebar update before retrying.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sidebar.queryByText("No rooms yet.")).toBeNull();
+      expect(sidebar.queryByRole("button", { name: "New room" })).toBeNull();
+
+      recover = true;
+      window.dispatchEvent(new Event("focus"));
+      expect(await sidebar.findByRole("button", { name: "Create a room" })).toBeTruthy();
+    } finally {
+      failure.resolve(new Response(null, { status: 503 }));
       dispose();
       container.remove();
       resetCapabilitiesForTests();
@@ -476,7 +556,7 @@ describe("AgentSidebar", () => {
     const container = document.body.appendChild(document.createElement("div"));
     const dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
     try {
-      (await within(container).findByRole("button", { name: "New room" })).click();
+      (await within(container).findByRole("button", { name: "Create a room" })).click();
       const dialog = within(await within(document.body).findByRole("dialog", { name: "New room" }));
       const gateway = await dialog.findByLabelText<HTMLSelectElement>("Where it lives");
       await vi.waitFor(() => expect(gateway.value).toBe("Mac-Studio"));

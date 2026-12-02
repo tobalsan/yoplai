@@ -126,6 +126,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- The Durable sidebar explains rooms and offers a "Create a room" action when the room list is empty. The Rooms and Agents heading buttons align, with more space between sections (ALG-886).
+
 - Durable automatic compaction keeps deferred tools called in the retained tail and returns the others to `tool_search` (ALG-883).
 
 - The chat header shows the agent's avatar, name, linked gateway, and role on one line. The role gives way first; the gateway label appears whole or is hidden but stays in the accessible name. The working Nova sits on the avatar or beside the name when the avatar is hidden.

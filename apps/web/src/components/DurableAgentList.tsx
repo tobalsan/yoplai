@@ -11,7 +11,7 @@ import { registerNova } from "../lib/nova";
 import { gatewayInitials } from "../lib/gateway-initials";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 import { roomHref, setRoomPin } from "../api/rooms";
-import { refreshRooms, sidebarRooms, watchSidebarRooms, type SidebarRoom } from "../lib/rooms";
+import { refreshRooms, roomsLoaded, sidebarRooms, watchSidebarRooms, type SidebarRoom } from "../lib/rooms";
 import { showToast } from "../lib/toast";
 import { NewRoomDialog } from "./NewRoomDialog";
 import "./DurableAgentList.css";
@@ -173,6 +173,7 @@ export function DurableAgentList(props: {
   const [creatingRoom, setCreatingRoom] = createSignal(false);
   watchSidebarRooms(() => props.visible);
   const rooms = createMemo(() => new Map(sidebarRooms().map((room) => [roomHref(room), room])));
+  const showEmptyRooms = () => roomsLoaded() && rooms().size === 0;
   const roomPaths = (pinned: boolean) => [...rooms()].filter(([, room]) => room.pinned === pinned).map(([path]) => path);
   const pinnedRooms = () => roomPaths(true);
 
@@ -1150,12 +1151,23 @@ export function DurableAgentList(props: {
         </Show>
         <div class="durable-agent-heading">
           <h2>Rooms</h2>
-          <button class="durable-room-add" type="button" aria-label="New room" onClick={() => setCreatingRoom(true)}>
-            <i class="fa-solid fa-plus" aria-hidden="true" />
-          </button>
+          <Show when={rooms().size > 0}>
+            <button class="durable-section-add" type="button" aria-label="New room" onClick={() => setCreatingRoom(true)}>
+              <i class="fa-solid fa-plus" aria-hidden="true" />
+            </button>
+          </Show>
         </div>
+        <Show when={showEmptyRooms()}>
+          <div class="durable-room-empty">
+            <p><span>No rooms yet.</span><br /><span>A room is one chat for people and agents.</span></p>
+            <button type="button" onClick={() => setCreatingRoom(true)}>
+              <i class="fa-solid fa-plus" aria-hidden="true" />
+              Create a room
+            </button>
+          </div>
+        </Show>
         <For each={roomPaths(false)}>{(room) => renderRoom(room)}</For>
-        <div class="durable-agent-heading">
+        <div class="durable-agent-heading durable-agents-heading">
           <h2>Agents</h2>
           <props.Menu label="New agent or group" trigger={<i class="fa-solid fa-plus" aria-hidden="true" />}>
             <A class="session-action" href="/agents/new"><i class="fa-solid fa-user-plus" aria-hidden="true" />New agent</A>
