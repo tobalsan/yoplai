@@ -220,6 +220,15 @@ export function registerExtensionOAuthProviders(extensions: Extension[]): void {
   }
 }
 
+/** human-chat is always loaded so rooms can use it. It is a capability only when an agent opts in. */
+export function listsAsCapability(extensionId: string, config?: GatewayConfig): boolean {
+  if (extensionId !== "human-chat") return true;
+  return config?.agents.some((agent) => {
+    const block = (agent.extensions as Record<string, { enabled?: boolean } | null> | undefined)?.["human-chat"];
+    return block !== undefined && block?.enabled !== false;
+  }) === true;
+}
+
 export class ExtensionRuntime {
   #extensions: Extension[] = [];
   #agentRuntimes: ReadonlyMap<string, LoadedAgentRuntime> = new Map();
@@ -356,11 +365,11 @@ export class ExtensionRuntime {
     );
   }
 
-  reviewsReplies(agent: AgentConfig, config?: GatewayConfig): boolean {
+  reviewsReplies(agent: AgentConfig, config?: GatewayConfig, run?: { sessionId?: string }): boolean {
     return this.#extensions.some((extension) =>
       this.isEnabled(extension.id, config) &&
       agent.extensions?.[extension.id]?.enabled !== false &&
-      extension.reviewsReplies?.(agent) === true
+      extension.reviewsReplies?.(agent, run) === true
     );
   }
 
@@ -475,11 +484,12 @@ export class ExtensionRuntime {
     return this.getPromptContributions(agent, config, userId);
   }
 
-  getCapabilities(): ExtensionCapabilities {
+  getCapabilities(config?: GatewayConfig): ExtensionCapabilities {
     const visibleExtensions = this.#extensions.filter(
       (extension) =>
         extension.id !== "taskLifecycle" &&
-        extension.id !== "capabilityDiscovery"
+        extension.id !== "capabilityDiscovery" &&
+        listsAsCapability(extension.id, config)
     );
     return {
       extensions: Object.fromEntries(

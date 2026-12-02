@@ -66,7 +66,7 @@ function matchesMembership(room: RoomIdentity, membership: RoomMembership | unde
 type RoomHost = {
   active(): boolean;
   name(): string;
-  holdsReplies(): boolean;
+  holdsReplies(sessionId?: string): boolean;
   handoffMaxChars(): number;
   register(id: ConversationId, owner: string): Promise<void>;
   mutate<T>(id: ConversationId, action: () => Promise<T>): Promise<T>;
@@ -556,7 +556,7 @@ export class RoomConversations {
       const { anchor, content, eventIds, mentionIds } = batch;
       const mentioned = anchor !== undefined;
       const { run } = await tx.doc(LiveDoc, room.id);
-      if (run && (this.host.holdsReplies() || (run.afterRun && !mentioned))) return { idle: true } as const;
+      if (run && (this.host.holdsReplies("room:" + room.roomId) || (run.afterRun && !mentioned))) return { idle: true } as const;
       if (!run && !mentioned && (await tx.doc(InboxDoc, room.id)).items.some(({ mode }) => mode !== "write")) return;
       if (!this.current(room) || !this.host.active()) return;
       if (!run && mentioned) {

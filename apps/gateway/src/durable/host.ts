@@ -1399,7 +1399,7 @@ export class DurableHost {
           source.surface === "web" ? "" : source.attachmentPreview,
         ].filter(Boolean).join("\n\n"),
       );
-      const hold = this.review.holdsReplies();
+      const hold = this.review.holdsReplies(this.sessionRef(id));
       if (hold) await conversation.waitForIdle(context);
       const admit = (seenFailure: LiveState["runFailure"], configuration?: Awaited<ReturnType<DurableHost["configureFor"]>>) => this.mutateConversation(id, async () => {
         if (roomInput && eligible && !await eligible()) throw CHANNEL_NO_LONGER_ELIGIBLE;

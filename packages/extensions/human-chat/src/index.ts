@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { REASON_TYPES, lint, listOpenPlans, nudgeText, rulesText, type Limits, type LintResult, type ReplyMode } from "human-chat";
+import { REASON_TYPES, lint, listOpenPlans, nudgeText, resolveLimits, rulesText, type Limits, type LintResult, type ReplyMode } from "human-chat";
 import { DURABLE_MAIN_SESSION_ID, isNoReply, type AgentConfig, type Extension, type ExtensionReplyReviewer, type ExtensionReplyReviewVerdict, type ExtensionRunInfo } from "@yoplai/shared";
 
 const HUMAN_SOURCES = new Set(["web", "telegram", "discord", "slack", "mattermost", "irc"]);
@@ -18,11 +18,22 @@ function isHumanTurn(run?: ExtensionRunInfo): boolean {
   );
 }
 
-function shapeConfig(agent: AgentConfig): Record<string, unknown> | undefined {
+// A room session ref is "room:<roomId>". In a room every agent is held to the
+// short-reply rules, with or without a `human-chat` block, and long mode does not exist.
+const isRoom = (sessionId?: string) => sessionId?.startsWith("room:") === true;
+
+function shapeConfig(agent: AgentConfig, room = false): Record<string, unknown> | undefined {
   const extensions = agent.extensions as Record<string, unknown> | undefined;
-  if (!extensions || !("human-chat" in extensions)) return undefined;
+  if (!extensions || !("human-chat" in extensions)) return room ? {} : undefined;
   const config = (extensions["human-chat"] ?? {}) as Record<string, unknown>;
   return config.enabled === false ? undefined : config;
+}
+
+// The single spot for the room reply rule. Rules, nudge and rewrite hint all use it.
+function roomRule(limits: Partial<Limits>): string {
+  const { maxSentences, maxSentenceWords } = resolveLimits(limits);
+  return `Reply on one topic, in at most ${maxSentences} short sentences of at most ${maxSentenceWords} words each, ` +
+    "with at most one question, at the end, and no headings, lists or tables. Give the key point and offer more if asked.";
 }
 
 function limitsFromConfig(config: Record<string, unknown>): Partial<Limits> {
@@ -57,9 +68,10 @@ class HumanChatReviewer implements ExtensionReplyReviewer {
     private readonly sessionId: string,
     private readonly logPath: string,
     private readonly limits: Partial<Limits>,
-    private readonly userId?: string
+    private readonly userId?: string,
+    private readonly room = false
   ) {
-    this.nudge = nudgeText(limits);
+    this.nudge = room ? roomRule(limits) : nudgeText(limits);
   }
 
   begin(): void {
@@ -75,9 +87,13 @@ class HumanChatReviewer implements ExtensionReplyReviewer {
       this.result = undefined;
       return { ok: true } as const;
     }
-    const result = lint(draft, { mode: this.declaration ?? { mode: "short" }, limits: this.limits });
+    const result = lint(draft, { mode: (!this.room && this.declaration) || { mode: "short" }, limits: this.limits });
     this.result = result;
-    return result.ok ? { ok: true } as const : { ok: false, rewriteHint: result.hint } as const;
+    if (result.ok) return { ok: true } as const;
+    const rewriteHint = this.room
+      ? `Your reply breaks the room reply rules: ${result.violations.map((v) => `${v.rule} (${v.detail})`).join("; ")}. ${roomRule(this.limits)}`
+      : result.hint;
+    return { ok: false, rewriteHint } as const;
   }
 
   async done(verdict: ExtensionReplyReviewVerdict, info: { rewritten: boolean }): Promise<void> {
@@ -123,18 +139,22 @@ export const humanChatExtension: Extension = {
     if (!shapeConfig(agent) || !isHumanTurn({ ...context.run, sessionId: context.sessionId })) return [];
     return [{ command: "/topics", run: ({ workspaceDir }) => topicsReply(workspaceDir) }];
   },
-  reviewsReplies: (agent) => shapeConfig(agent) !== undefined,
+  reviewsReplies: (agent, run) => shapeConfig(agent, isRoom(run?.sessionId)) !== undefined,
   getReplyReviewer(agent, context) {
-    const config = shapeConfig(agent);
+    const room = isRoom(context.sessionId);
+    const config = shapeConfig(agent, room);
     if (!config || !isHumanTurn({ ...context.run, sessionId: context.sessionId })) return undefined;
     const log = typeof config.log === "string" ? config.log : path.join(context.workspaceDir, "data", "human-chat", "long-mode.jsonl");
-    return new HumanChatReviewer(agent.id, context.sessionId, log, limitsFromConfig(config), context.userId);
+    return new HumanChatReviewer(agent.id, context.sessionId, log, limitsFromConfig(config), context.userId, room);
   },
   getSystemPromptContributions(agent, hook) {
-    const config = shapeConfig(agent);
-    return config && isHumanTurn(hook?.run) ? rulesText(limitsFromConfig(config)) : undefined;
+    const room = isRoom(hook?.run?.sessionId);
+    const config = shapeConfig(agent, room);
+    if (!config || !isHumanTurn(hook?.run)) return undefined;
+    return room ? "## Room replies\n" + roomRule(limitsFromConfig(config)) : rulesText(limitsFromConfig(config));
   },
   getAgentTools(agent, hook) {
+    if (isRoom(hook?.run?.sessionId)) return [];
     if (!shapeConfig(agent) || (!hook?.execution && !isHumanTurn(hook?.run))) return [];
     return [{
       name: "reply_mode",
