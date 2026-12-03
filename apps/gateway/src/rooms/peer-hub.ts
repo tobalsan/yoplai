@@ -34,10 +34,19 @@ export async function roomCapabilities(access: RoomDeviceEndpoint["canAccessAgen
     if (!await canLendAgent(agent.id, access)) return undefined;
     // Same order as the agent list: role first, then description.
     const description = agent.role?.trim() || agent.description?.trim() || undefined;
-    const avatar = await portableAvatar(agent);
-    return { id: agent.id, name: agent.name, ...(description && { description }), ...(avatar && { avatar }) };
+    return { id: agent.id, name: agent.name, ...(description && { description }), ...await portableAvatar(agent) };
   }));
   return { agents: agents.filter((agent) => agent !== undefined) };
+}
+
+/**
+ * The avatar a browser shows for a lent agent: the lender's emoji, URL or inline image as advertised, else a
+ * gateway-relative URL that loads the stored image on demand. The agent is in the query, not the path, because
+ * the relay rewrites an agent path segment that ends in a relay target name.
+ */
+export function lentAvatar({ avatar }: { avatar?: string }, version: string | undefined, wireId: string, route: string) {
+  if (avatar) return { avatar };
+  return version ? { avatar: `${route}?agent=${encodeURIComponent(wireId)}&v=${encodeURIComponent(version)}` } : {};
 }
 
 export function roomDeviceName(deviceName: string | undefined) {
@@ -106,8 +115,20 @@ export class RoomPeerHub {
   }
 
   borrowableAgents(userId: string) {
-    return this.peers().flatMap((peer) => peer.userId === userId ? (peer.agents ?? []).flatMap(({ id, ...profile }) =>
-      /^[A-Za-z0-9_-]+$/.test(id) ? [{ id: addGatewaySuffix(id, peer.name), ...profile }] : []) : []);
+    return this.peers().flatMap((peer) => peer.userId === userId ? (peer.agents ?? []).flatMap(({ id, avatarVersion, ...profile }) => {
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) return [];
+      const wireId = addGatewaySuffix(id, peer.name);
+      return [{ id: wireId, ...profile, ...lentAvatar(profile, avatarVersion, wireId, "/api/rooms/borrowable-avatar") }];
+    }) : []);
+  }
+
+  /** The user's linked gateway that lends the agent with this wire ID (`iris@ridge`), and the agent's raw ID. */
+  lender(userId: string, wireId: string) {
+    for (const peer of this.peers()) {
+      const agent = peer.userId === userId ? peer.agents?.find(({ id }) =>
+        /^[A-Za-z0-9_-]+$/.test(id) && addGatewaySuffix(id, peer.name) === wireId) : undefined;
+      if (agent) return { peer, agent: agent.id };
+    }
   }
 
   onConnect(listener: (peer: RoomPeer) => void) {

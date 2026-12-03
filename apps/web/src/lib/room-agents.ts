@@ -33,7 +33,7 @@ export function agentRole(agent?: Pick<Agent, "role" | "description">) {
 export function joinRoomAgent(agent: RoomAgent, gateway: string | undefined, agents: readonly Agent[]): RoomAgentProfile {
   const wireId = qualifiedAgentId(agent.id, gateway);
   const match = agents.find((item) => item.id === wireId);
-  return { ...agent, name: agent.name || match?.name || agent.id, wireId, avatar: match?.avatar ?? agent.avatar, role: agentRole(match) ?? agent.description?.trim() };
+  return { ...agent, name: agent.name || match?.name || agent.id, wireId, avatar: agent.borrowed ? agent.avatar ?? match?.avatar : match?.avatar ?? agent.avatar, role: agentRole(match) ?? agent.description?.trim() };
 }
 
 /** Agents of one gateway, with raw room IDs, as pickers offer them. */

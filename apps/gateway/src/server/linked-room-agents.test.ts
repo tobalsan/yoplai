@@ -187,21 +187,43 @@ it("lists lending agents across the real device link", async () => {
 
 it("shows a borrowed agent's description and avatar in the offer and in room detail", async () => {
   const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-  const dataUrl = `data:image/png;base64,${pixel.toString("base64")}`;
-  const { hub, desktop } = await linkedGateways({ irisYaml: "role: Checks the beds\navatar: face.png", irisFiles: { "face.png": pixel } });
+  // A stored photo over the old 128 KiB inline cap: PNG signature, then filler the lender must not send inline.
+  const photo = Buffer.concat([pixel, Buffer.alloc(300 * 1024, 7)]);
+  const { hub, desktop } = await linkedGateways({ irisYaml: "role: Checks the beds\navatar: face.png", irisFiles: { "face.png": photo } });
   try {
-    await vi.waitFor(async () => {
+    const offered = await vi.waitFor(async () => {
       const response = await desktop.request("/api/rooms/borrowable-agents");
-      expect((await response.json() as { items: unknown[] }).items).toContainEqual(
-        { id: "iris@ridge", name: "Iris", description: "Checks the beds", avatar: dataUrl });
+      const items = (await response.json() as { items: { id: string; avatar: string }[] }).items;
+      expect(items).toContainEqual(expect.objectContaining({ id: "iris@ridge" }));
+      return items.find(({ id }) => id === "iris@ridge")!;
     }, { timeout: 12_000, interval: 200 });
+    expect(offered).toEqual({
+      id: "iris@ridge", name: "Iris", description: "Checks the beds",
+      avatar: expect.stringMatching(/^\/api\/rooms\/borrowable-avatar\?agent=iris%40ridge&v=[\w-]+$/),
+    });
 
     const creation = await desktop.request("/api/rooms", json("POST", { name: "Beds", agentIds: ["iris@ridge"] }));
     const { id } = await creation.json() as { id: string };
-    const detail = await (await desktop.request("/api/rooms/" + id)).json() as { agents: unknown[] };
-    expect(detail.agents).toEqual([
-      { id: "iris@ridge", name: "Iris", description: "Checks the beds", avatar: dataUrl, borrowed: true },
-    ]);
+    const detailResponse = await desktop.request("/api/rooms/" + id);
+    const detailText = await detailResponse.text();
+    expect(detailText.length).toBeLessThan(2_000);
+    const detail = JSON.parse(detailText) as { agents: unknown[] };
+    expect(detail.agents).toEqual([{
+      id: "iris@ridge", name: "Iris", description: "Checks the beds", borrowed: true,
+      avatar: expect.stringMatching(new RegExp(`^/api/rooms/${id}/agent-avatar\\?agent=iris%40ridge&v=[\\w-]+$`)),
+    }]);
+
+    for (const url of [offered.avatar, (detail.agents[0] as { avatar: string }).avatar]) {
+      const image = await desktop.request(url);
+      expect(image.status).toBe(200);
+      expect(image.headers.get("content-type")).toBe("image/png");
+      expect(Buffer.from(await image.arrayBuffer()).equals(photo)).toBe(true);
+    }
+
+    // The lender's file disappears while linked: the old URL answers 404 and the page keeps the default image.
+    await fs.rm(path.join(hub.home, "agents", "iris", "face.png"));
+    const gone = await desktop.request(offered.avatar);
+    expect([gone.status, gone.headers.get("cache-control")]).toEqual([404, "no-store"]);
   } finally {
     await desktop.close();
     await hub.close();

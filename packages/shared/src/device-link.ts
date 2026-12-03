@@ -26,6 +26,7 @@ const DeviceHelloSchema = z.object({
   rooms: z.object({
     agents: z.array(z.object({
       id: z.string(), name: z.string(), description: z.string().optional(), avatar: z.string().optional(),
+      avatarVersion: z.string().optional(),
     })).optional(),
   }).optional(),
 });

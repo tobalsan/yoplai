@@ -715,9 +715,11 @@ available independently of the Durable mode preference.
 | --- | --- | --- |
 | `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId, archived, pinned, unread, working }] }`. Lists live rooms only. `?archived=1` lists only archived rooms, each with `archivedAt` (ms). |
 | `POST /api/rooms` | `{ name, agentIds? }` | `{ id, name, role, ownerUserId, archived }` (201) |
-| `GET /api/rooms/borrowable-agents` | | `{ items: [{ id, name, description?, avatar? }] }` for the caller's connected lending gateways |
+| `GET /api/rooms/borrowable-agents` | | `{ items: [{ id, name, description?, avatar? }] }` for the caller's connected lending gateways. A stored image avatar is a URL to `borrowable-avatar`, never image bytes. |
+| `GET /api/rooms/borrowable-avatar?agent=<id>@<gateway>&v=<version>` | | The lent agent's image, fetched from the lender over the link (`Cache-Control: private, max-age=3600`). Only for the user who owns the link. 404 with `no-store` when the lender is offline or the file is unusable. |
 | `GET /api/rooms/recipients` | | `{ users: [{ id, name, email, image }] }` |
 | `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, archived, owner, shares, people, agents }` |
+| `GET /api/rooms/:roomId/agent-avatar?agent=<id>@<gateway>&v=<version>` | | A borrowed member's image, for any reader of the room. Same response as `borrowable-avatar`. |
 | `DELETE /api/rooms/:roomId` | | `{ ok: true }` |
 | `PATCH /api/rooms/:roomId/sharing` | `{ shares }` | `{ shares }` |
 | `GET /api/rooms/:roomId/{instructions,notes}` | | `{ text }` |

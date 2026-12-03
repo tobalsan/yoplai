@@ -10,7 +10,8 @@ import type { DurableWeb } from "../durable/web.js";
 import { feedWindowQuery } from "../server/feed-query.js";
 import { canUseRooms, roomPerson } from "./access.js";
 import { RoomAgentConflict, type RoomAgentInput, type RoomStore, type RoomSummary } from "./store.js";
-import { PeerOfflineError } from "./peer-hub.js";
+import { AVATAR_MIME_TYPES, MAX_AVATAR_BYTES } from "../server/agent-avatar.js";
+import { lentAvatar, PeerOfflineError, type RoomPeer, type RoomPeerHub } from "./peer-hub.js";
 
 const accessMode = z.enum(["read", "write"]);
 const sharing = z.object({ shares: z.array(z.discriminatedUnion("kind", [
@@ -108,6 +109,38 @@ export function createRoomRoutes(deps: {
     return c.json({ items: deps.getDurableWeb(c).roomPeers.borrowableAgents(userId) });
   });
 
+  /** Fetches the lender's stored image over the device link. Any failure is a 404, which an `<img>` shows as its default. */
+  async function lentAvatarResponse(c: Context, hub: RoomPeerHub, lender: { peer: RoomPeer; agent: string } | undefined) {
+    const missing = () => c.body(null, 404, { "Cache-Control": "no-store" });
+    if (!lender) return missing();
+    try {
+      const reply = await hub.request<{ mime?: unknown; data?: unknown }>(lender.peer.key, { op: "room_avatar", agent: lender.agent });
+      const { mime, data } = reply ?? {};
+      if (typeof mime !== "string" || !Object.values(AVATAR_MIME_TYPES).includes(mime) || typeof data !== "string") return missing();
+      const bytes = Buffer.from(data, "base64");
+      if (bytes.length === 0 || bytes.length > MAX_AVATAR_BYTES) return missing();
+      return c.body(bytes, 200, {
+        "Content-Type": mime, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
+        "Cache-Control": "private, max-age=3600", Vary: "Cookie, Authorization",
+      });
+    } catch {
+      return missing();
+    }
+  }
+
+  routes.get("/rooms/borrowable-avatar", async (c) => {
+    const userId = await principal(c);
+    if (userId === undefined) return c.json({ error: "forbidden" }, 403);
+    const hub = deps.getDurableWeb(c).roomPeers;
+    return lentAvatarResponse(c, hub, hub.lender(userId, c.req.query("agent") ?? ""));
+  });
+
+  routes.get("/rooms/:roomId/agent-avatar", roomRoute((c, rooms, room) => {
+    const wireId = c.req.query("agent") ?? "";
+    const member = rooms.memberships(room.id).find((member) => member.agentId === wireId && member.peer && rooms.present(member));
+    return lentAvatarResponse(c, deps.getDurableWeb(c).roomPeers, member && rooms.linked?.lender(member));
+  }));
+
   routes.get("/rooms/:roomId", roomRoute((c, rooms, room) => {
     const shares = rooms.shares(room.id);
     const owner = roomPerson(room.ownerUserId);
@@ -117,8 +150,11 @@ export function createRoomRoutes(deps: {
     const agents = members.filter((member) => rooms.present(member)).map((member) => {
       const id = member.agentId;
       if (!member.peer) return { id, name: getAgent(id)?.name ?? id };
-      const { name = id, description, avatar } = rooms.linked?.advertised(member) ?? {};
-      return { id, name, ...(description && { description }), ...(avatar && { avatar }), borrowed: true };
+      const { name = id, description, avatar, avatarVersion } = rooms.linked?.advertised(member) ?? {};
+      return {
+        id, name, ...(description && { description }), borrowed: true,
+        ...lentAvatar({ avatar }, avatarVersion, id, `/api/rooms/${room.id}/agent-avatar`),
+      };
     });
     return c.json({
       ...room, owner: { id: owner.id, name: owner.name }, shares, people, agents,

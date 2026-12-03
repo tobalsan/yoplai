@@ -173,6 +173,32 @@ describe("configuration transport", () => {
     expect(localCalls).toEqual([]);
   });
 
+  it("carries a lent agent's avatar request with its agent query intact, even when the agent suffix names the target", async () => {
+    const saved = fixture.gateways;
+    fixture.gateways = [{ name: "ridge", url: "https://ridge.test", token: "fake-ridge-bearer" }];
+    answer = () => new Response(new Uint8Array([137, 80, 78, 71]), {
+      headers: { "content-type": "image/png", "cache-control": "private, max-age=3600", vary: "Cookie, Authorization", "content-security-policy": "sandbox" },
+    });
+    try {
+      for (const path of [
+        "/api/rooms/borrowable-avatar?agent=iris%40ridge&v=1-2-3",
+        "/api/rooms/orchard/agent-avatar?agent=iris%40ridge&v=1-2-3",
+        "/api/rooms/orchard%40ridge/agent-avatar?agent=iris%40ridge&v=1-2-3",
+      ]) {
+        const response = await app.request(`${prefix("ridge")}${path}`);
+        expect(response.status).toBe(200);
+        expect(records.at(-1)?.url.href).toBe(`https://ridge.test${path.replace("%40ridge/", "/")}`);
+        expect(records.at(-1)?.headers.get("authorization")).toBe("Bearer fake-ridge-bearer");
+        expect(Object.fromEntries(["content-type", "cache-control", "vary", "content-security-policy"].map((name) => [name, response.headers.get(name)]))).toEqual({
+          "content-type": "image/png", "cache-control": "private, max-age=3600", vary: "Cookie, Authorization", "content-security-policy": "sandbox",
+        });
+        expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([137, 80, 78, 71]);
+      }
+      expect((await app.request(`${prefix("ridge")}/api/rooms/orchard/agent-avatar`, { method: "POST" })).status).toBe(405);
+      expect(localCalls).toEqual([]);
+    } finally { fixture.gateways = saved; }
+  });
+
   it("keeps exact local agent precedence", async () => {
     for (const path of ["/api/agents/same@east/extensions", "/api/mcp/servers?agent=same@east", "/api/schedules/same@east/job"]) {
       expect((await app.request(path, { method: path.includes("schedules/") ? "DELETE" : "GET" })).status).toBe(200);

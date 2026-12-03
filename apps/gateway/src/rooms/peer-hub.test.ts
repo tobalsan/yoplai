@@ -3,10 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDeviceLinkMessage } from "@yoplai/shared";
-import { clearConfigCacheForTests, loadConfig } from "../config/index.js";
-import { writeTestV3Config } from "../test-utils/v3-config.js";
+import { clearConfigCacheForTests } from "../config/index.js";
+import { lendingHome } from "../test-utils/lending-home.js";
 import { PeerOfflineError, RoomPeerHub, roomCapabilities } from "./peer-hub.js";
-import { INLINE_AVATAR_BYTES } from "../server/agent-avatar.js";
 
 it("rejects an unanswered room request when its connection drops", async () => {
   const hub = new RoomPeerHub();
@@ -41,22 +40,34 @@ it("times out an unanswered request and still carries the next request", async (
   } finally { vi.useRealTimers(); }
 });
 
-async function lendingHome(agents: { id: string; extraYaml?: string; files?: Record<string, Buffer | string> }[]) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-lend-"));
-  await writeTestV3Config(home, { agents, extraConfig: { rooms: { lendAgents: true } } });
-  for (const { id, files = {} } of agents) {
-    for (const [name, data] of Object.entries(files)) await fs.writeFile(path.join(home, "agents", id, name), data);
-  }
-  process.env.YOPLAI_HOME = home;
-  clearConfigCacheForTests();
-  loadConfig();
-  return home;
-}
-
 it("offers an agent of an older gateway that sends only an id and a name", () => {
   const hub = new RoomPeerHub();
   hub.connect({ key: "ridge#1", name: "ridge", userId: "local", agents: [{ id: "iris", name: "Iris" }] }, () => true);
   expect(hub.borrowableAgents("local")).toEqual([{ id: "iris@ridge", name: "Iris" }]);
+});
+
+describe("what a borrowing gateway offers", () => {
+  const offer = (agents: { id: string; name: string; avatar?: string; avatarVersion?: string }[]) => {
+    const hub = new RoomPeerHub();
+    hub.connect({ key: "ridge#1", name: "ridge", userId: "local", agents }, () => true);
+    return hub.borrowableAgents("local");
+  };
+
+  it("points a stored image at the picker route, with the version and no bytes", () => {
+    expect(offer([{ id: "iris", name: "Iris", avatarVersion: "17-5-90" }])).toEqual([
+      { id: "iris@ridge", name: "Iris", avatar: "/api/rooms/borrowable-avatar?agent=iris%40ridge&v=17-5-90" },
+    ]);
+  });
+
+  it("passes an inline avatar of an older gateway through", () => {
+    expect(offer([
+      { id: "iris", name: "Iris", avatar: "data:image/png;base64,AAAA" },
+      { id: "fox", name: "Fox", avatar: "🦊" },
+    ])).toEqual([
+      { id: "iris@ridge", name: "Iris", avatar: "data:image/png;base64,AAAA" },
+      { id: "fox@ridge", name: "Fox", avatar: "🦊" },
+    ]);
+  });
 });
 
 describe("what a lending gateway advertises", () => {
@@ -85,21 +96,42 @@ describe("what a lending gateway advertises", () => {
     ]);
   });
 
-  it("inlines a small stored image as a data URL", async () => {
-    const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-    const [agent] = (await lend([{ id: "iris", extraYaml: "avatar: face.png", files: { "face.png": pixel } }]))!;
-    expect(agent.avatar).toBe(`data:image/png;base64,${pixel.toString("base64")}`);
+  it("advertises a stored image of up to 4 MiB as a version, never as bytes", async () => {
+    const agents = await lend([
+      { id: "small", extraYaml: "avatar: face.png", files: { "face.png": Buffer.from("tiny") } },
+      { id: "photo", extraYaml: "avatar: photo.jpg", files: { "photo.jpg": Buffer.alloc(4 * 1024 * 1024) } },
+    ]);
+    expect(agents).toEqual([
+      { id: "photo", name: "photo", avatarVersion: expect.stringMatching(/^[\w-]{1,40}$/) },
+      { id: "small", name: "small", avatarVersion: expect.stringMatching(/^[\w-]{1,40}$/) },
+    ]);
+    expect(JSON.stringify(agents).length).toBeLessThan(500);
   });
 
-  it("sends no avatar for a file over INLINE_AVATAR_BYTES (128 KiB), an unmapped type, or a missing file", async () => {
+  it("advertises no avatar for a file over 4 MiB, an unmapped type, or a missing file", async () => {
     const agents = await lend([
-      { id: "big", extraYaml: "avatar: big.png", files: { "big.png": Buffer.alloc(INLINE_AVATAR_BYTES + 1) } },
-      { id: "edge", extraYaml: "avatar: edge.png", files: { "edge.png": Buffer.alloc(INLINE_AVATAR_BYTES) } },
+      { id: "big", extraYaml: "avatar: big.png", files: { "big.png": Buffer.alloc(4 * 1024 * 1024 + 1) } },
       { id: "icon", extraYaml: "avatar: face.ico", files: { "face.ico": Buffer.from("x") } },
       { id: "gone", extraYaml: "avatar: gone.png" },
     ]);
-    expect(agents?.map(({ id, avatar }) => [id, avatar?.startsWith("data:image/png;base64,")])).toEqual([
-      ["big", undefined], ["edge", true], ["gone", undefined], ["icon", undefined],
+    expect(agents).toEqual([
+      { id: "big", name: "big" }, { id: "gone", name: "gone" }, { id: "icon", name: "icon" },
+    ]);
+  });
+
+  it("advertises a new version when the file changes", async () => {
+    homes.push(await lendingHome([{ id: "iris", extraYaml: "avatar: face.png", files: { "face.png": "one" } }]));
+    const [before] = (await roomCapabilities(() => true)).agents!;
+    await fs.writeFile(path.join(process.env.YOPLAI_HOME!, "agents", "iris", "face.png"), "second image");
+    const [after] = (await roomCapabilities(() => true)).agents!;
+    expect(before?.avatarVersion).toBeTruthy();
+    expect(after?.avatarVersion).toBeTruthy();
+    expect(after?.avatarVersion).not.toBe(before?.avatarVersion);
+  });
+
+  it("keeps an http(s) avatar as is", async () => {
+    expect(await lend([{ id: "iris", extraYaml: "avatar: https://example.com/iris.png" }])).toEqual([
+      { id: "iris", name: "iris", avatar: "https://example.com/iris.png" },
     ]);
   });
 
