@@ -468,6 +468,28 @@ describe("Durable web Main", () => {
     }
   });
 
+  it("shows a safe image rejection in the chat feed and Durable failure log", async () => {
+    const gateway = await startDurableTestGateway();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const text = "400 invalid_request_error: An image in this conversation is too large for the model provider (image_dimensions_too_large). Try sending a smaller image.";
+    try {
+      gateway.script({ errorMessage: text });
+      const response = await gateway.send("local", "Check the image", { clientSendId: "image-rejected" });
+      expect(response.status).toBe(202);
+      await vi.waitFor(async () => {
+        expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ role: "failure", text });
+      });
+      const warnings = warn.mock.calls.flatMap(([line]) =>
+        typeof line === "string" && line.startsWith("{") ? [JSON.parse(line)] : []);
+      expect(warnings).toContainEqual(expect.objectContaining({
+        msg: "Durable turn failed", reason: "model_error", detail: text,
+      }));
+    } finally {
+      warn.mockRestore();
+      await gateway.close();
+    }
+  });
+
   it("records one model note and warning for a failed send, even when retried across a restart", async () => {
     const gateway = await startDurableTestGateway();
     const warn = vi.spyOn(console, "warn");
