@@ -457,6 +457,11 @@ export class DurableHost {
     this.rooms?.wake(roomId, threadId);
   }
 
+  /** Wakes the room and every thread of it where this agent holds a conversation or a pending mention. */
+  wakeRoomScopes(roomId: string) {
+    this.rooms?.wakeScopes(roomId);
+  }
+
   private async mainId(user: string): Promise<ConversationId | undefined> {
     const map = await this.harness.snapshot(MainMap, context);
     return map?.conversations[`main:${user}`] as ConversationId | undefined;

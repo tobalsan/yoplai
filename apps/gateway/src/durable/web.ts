@@ -207,8 +207,9 @@ export class DurableWeb {
     if (!this.rooms || this.closing || event.type === "accessChanged" || event.type === "agentStatus") return;
     const { roomId } = event;
     const threadId = event.type === "threadAppended" ? event.threadId : undefined;
+    // A reconnect also wakes the threads of the room, so an answer finished during the outage is published.
     const wake = (agentId: string, host: ReturnType<DurableWeb["host"]> | undefined) => {
-      void host?.then((opened) => opened.wakeRoom(roomId, threadId)).catch((error: unknown) => {
+      void host?.then((opened) => event.type === "mirrorSynced" ? opened.wakeRoomScopes(roomId) : opened.wakeRoom(roomId, threadId)).catch((error: unknown) => {
         logError("Could not open Durable room agent", error, { agentId, roomId });
       });
     };
@@ -230,9 +231,9 @@ export class DurableWeb {
 
   async roomDetail(roomId: string, agentId: string, ref: { conversationId: number; answerId: number }, threadId?: string): Promise<Pick<FeedDetail, "reasoning" | "toolCalls"> | undefined> {
     const membership = this.rooms?.membership(roomId, agentId);
-    if (membership?.peer && threadId === undefined) {
+    if (membership?.peer) {
       try {
-        return await this.rooms?.linked?.command(membership, { op: "room_detail", ref });
+        return await this.rooms?.linked?.command(membership, { op: "room_detail", ref, threadId });
       } catch (error) {
         if (!(error instanceof PeerOfflineError)) throw error;
         return;
@@ -245,7 +246,7 @@ export class DurableWeb {
 
   async roomRun(roomId: string, agentId: string, threadId?: string): Promise<RoomRunTrace | undefined> {
     const membership = this.rooms?.membership(roomId, agentId);
-    if (membership?.peer && threadId === undefined) return this.rooms?.linked?.command(membership, { op: "room_run" });
+    if (membership?.peer) return this.rooms?.linked?.command(membership, { op: "room_run", threadId });
     if (!membership || membership.peer || this.closing || this.suspendedAgents.has(agentId)) return;
     const agent = getAgent(agentId);
     if (durableAgentEligible(agent)) return (await this.host(agent)).roomRun(roomId, threadId);
@@ -253,12 +254,12 @@ export class DurableWeb {
 
   async stopRoom(roomId: string, agentId: string, userId: string, runId?: string, threadId?: string): Promise<DurableStopResult | { forbidden: true } | undefined> {
     const membership = this.rooms?.membership(roomId, agentId);
-    if (!membership || (membership.peer && threadId !== undefined)) return;
+    if (!membership) return;
     const eligible = () => this.rooms?.membership(roomId, agentId)?.generation === membership.generation &&
       this.rooms.mayAccess(roomId, userId);
     if (!eligible()) return;
     if (membership.peer) return this.rooms?.linked?.command(membership, {
-      op: "room_stop", runId, requester: { id: userId, owner: membership.ownerUserId === userId },
+      op: "room_stop", runId, threadId, requester: { id: userId, owner: membership.ownerUserId === userId },
     });
     const agent = getAgent(agentId);
     if (this.closing || this.suspendedAgents.has(agentId) || !durableAgentEligible(agent)) return { status: "already_finished" as const };
@@ -270,10 +271,9 @@ export class DurableWeb {
     if (!rooms || this.closing) return "missing";
     const member = rooms.membership(roomId, agentId);
     if (member?.peer) {
-      if (threadId !== undefined) return "missing";
       if (!rooms.mayAccess(roomId, userId) || !rooms.linked) return "missing";
       return rooms.linked.command(member, {
-        op: "room_cancel_mention", messageId, requester: { id: userId, owner: member.ownerUserId === userId },
+        op: "room_cancel_mention", messageId, threadId, requester: { id: userId, owner: member.ownerUserId === userId },
       });
     }
     const findHost = () => {

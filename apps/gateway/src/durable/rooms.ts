@@ -305,6 +305,14 @@ export class RoomConversations {
     for (const { roomId, threadId } of scopes.values()) this.wake(roomId, threadId);
   }
 
+  wakeScopes(roomId: string) {
+    const threads = new Set<string>();
+    for (const room of this.byRoom.values()) if (room.roomId === roomId && room.threadId !== undefined) threads.add(room.threadId);
+    for (const pending of this.store.pendingThreads(this.agentId)) if (pending.roomId === roomId) threads.add(pending.threadId);
+    this.wake(roomId);
+    for (const threadId of threads) this.wake(roomId, threadId);
+  }
+
   wake(roomId: string, threadId?: string) {
     if (this.shutdown.signal.aborted) return;
     const key = scopeKey(roomId, threadId);
@@ -386,6 +394,9 @@ export class RoomConversations {
       const current = this.store.localMembership(room.roomId, this.agentId);
       if (!current || current.generation !== membership.generation ||
           mirrorMembershipId(current) !== mirrorMembershipId(membership)) return;
+      // A replica can lose its thread rows with its last mirror member. Seeding now would save the room position as the
+      // thread cursor and skip a later mention, so wait for the thread rows: their arrival wakes this scope again.
+      if (room.threadId !== undefined && !this.store.threadSource(room.roomId, room.threadId)) return;
       await this.seed(room, conversation, membership);
     }
     if (!this.current(room) || !this.host.active()) return;

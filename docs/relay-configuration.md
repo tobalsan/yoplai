@@ -131,6 +131,13 @@ run is still active. Messages sent during the outage don't trigger new runs
 for that agent. Room file tool requests through the link have a 9 MiB
 serialized size limit.
 
+Agents from linked gateways also run in [room threads](api.md#room-threads), like local
+agents. The room's host keeps the thread and replicates its rows to the agent's gateway,
+which runs the thread there. The answer lands in the thread, and stop, cancel, the live run
+and the run detail reach the agent's gateway. Thread messages sent during an outage arrive
+as context after the link returns, in order, and start no run. Upgrade both gateways
+together: there is no version negotiation for the thread frames.
+
 ## Remote requester context
 
 `GET /api/relay/gateways/:name/api/capabilities` supplies safe requester context. No other remote endpoint is needed.
