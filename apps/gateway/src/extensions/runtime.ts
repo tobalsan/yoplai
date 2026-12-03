@@ -115,6 +115,13 @@ export type LoadedExtensionAgentTool = ExtensionAgentTool & {
   extensionDescription?: string;
 };
 
+/** A reply reviewer failed to start; carries the extension that owns it. */
+export class ReplyReviewerStartError extends Error {
+  constructor(readonly extensionId: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
 export type LoadedReplyReviewer = { extensionId: string; reviewer: ExtensionReplyReviewer };
 
 export type LoadedAgentRuntime = { extensionId: string; runtime: AgentRuntime };
@@ -381,10 +388,15 @@ export class ExtensionRuntime {
     for (const extension of this.#extensions) {
       if (!extension.getReplyReviewer || !this.isEnabled(extension.id, config) || agent.extensions?.[extension.id]?.enabled === false) continue;
       const scoped = resolveExtensionTokenConfig(extension, agent, config, userId);
-      const reviewer = await extension.getReplyReviewer(scoped.agent, {
-        ...buildHookContext(scoped.agent, scoped.config, userId, { ...identity, sessionId }),
-        workspaceDir, sessionId,
-      });
+      let reviewer;
+      try {
+        reviewer = await extension.getReplyReviewer(scoped.agent, {
+          ...buildHookContext(scoped.agent, scoped.config, userId, { ...identity, sessionId }),
+          workspaceDir, sessionId,
+        });
+      } catch (error) {
+        throw new ReplyReviewerStartError(extension.id, error);
+      }
       if (reviewer) reviewers.push({ extensionId: extension.id, reviewer });
     }
     return reviewers;

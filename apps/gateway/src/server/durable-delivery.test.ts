@@ -850,7 +850,7 @@ it("recovers the pending fallback after restarting between the primary failure a
   }
 });
 
-it("publishes failure notices and suppresses rejected drafts without a channel post", async () => {
+it("publishes failure notices and posts the rewrite of a rejected draft, never the draft", async () => {
   const gateway = await startDeliveryFixture({
     extraYaml: "retryMaxAttempts: 1",
     reviewer: { begin() {}, end() {}, async review() { return { ok: false, rewriteHint: "" }; } },
@@ -867,9 +867,9 @@ it("publishes failure notices and suppresses rejected drafts without a channel p
     });
     expect((await gateway.window()).items).toMatchObject([
       { role: "user", text: "Check the seedlings." }, { role: "failure" },
-      { role: "user", text: "Check the nursery." },
+      { role: "user", text: "Check the nursery." }, { role: "assistant", text: "Rejected rewrite." },
     ]);
-    expect(await gateway.posts()).toEqual([]);
+    expect(await gateway.posts()).toMatchObject([{ text: "Rejected rewrite." }]);
   } finally {
     await gateway.close();
   }

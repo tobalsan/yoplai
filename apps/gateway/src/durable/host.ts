@@ -51,7 +51,7 @@ import { createMemoryTools } from "./memory-tools.js";
 import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
-import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData, type StoredSubagentReport } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, type FailureNoteData, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData, type StoredSubagentReport } from "./state.js";
 import { describeThread, firstLine, SURFACE_THREAD_IDLE_MS, threadMessages, threadOrder, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
@@ -1937,7 +1937,10 @@ export class DurableHost {
     const input = await conversation.commit((tx) => tx.entry(original.entry!), context);
     const answer = await this.publicAnswer(conversation, result.answer);
     await this.writeChildDigest(conversation.id, "done", answer?.text ?? WITHHELD_REPLY);
-    if (!answer) throw new Error(WITHHELD_REPLY);
+    if (!answer) {
+      await this.recordWithheld(conversation, submission.id, result.answer);
+      throw new Error(WITHHELD_REPLY);
+    }
     const { text } = answer;
     return {
       answerTask: answer.task,
@@ -1953,6 +1956,38 @@ export class DurableHost {
     };
   }
 
+  /** Writes a failure note once per requestId; the feed shows it when `data.userMessage` or the kind has text. */
+  private writeFailureNote(conversation: Conversation, requestId: string, phrase: string, data: FailureNoteData) {
+    return conversation.commit(async (tx) => {
+      if (await tx.submissionByRequest(conversation.id, requestId)) return false;
+      await conversation.submit(tx, {
+        type: "write",
+        requestId,
+        entry: {
+          kind: FailureNoteEntry.kind,
+          data,
+          // A model-visible write would place kept room inputs at an idle
+          // boundary and could start a turn without a mention.
+          ...(this.rooms?.sessionRef(conversation.id) === undefined && {
+            model: [{ role: "user", content: `[previous reply failed: ${phrase}]`, timestamp: Date.now() }],
+          }),
+        },
+      });
+      return true;
+    }, context);
+  }
+
+  /** A withheld reply must not look like a crash: leave a notice in the thread, naming the reviewer when known. */
+  private async recordWithheld(conversation: Conversation, submissionId: SubmissionId, answerId: EntryId) {
+    const answer = await conversation.commit((tx) => tx.entry(answerId), context);
+    const review = await this.harness.snapshot(ReviewDoc, conversation.id, context);
+    const by = answer?.byTaskId === undefined ? undefined : review?.byTask[answer.byTaskId]?.by;
+    await this.writeFailureNote(conversation, "withheld:" + submissionId, "reply withheld by review", {
+      submissionId, kind: "generic",
+      userMessage: "Reply withheld by review: reviewer " + (by ? by + " " : "") + "unavailable",
+    });
+  }
+
   private async recordFailure(conversation: Conversation, submissionId: SubmissionId, result: Extract<SettledSubmissionRecord, { status: "unanswered" }>) {
     const kind = result.reason === "no_model" ||
       (result.reason === "model_error" && typeof result.detail === "string" && result.detail.startsWith("Provider is not configured:"))
@@ -1963,25 +1998,10 @@ export class DurableHost {
     const accessError = result.reason === "model_error" &&
       typeof result.detail === "string" && isSafeModelAccessError(result.detail) ? result.detail : undefined;
     const userMessage = result.reason === "model_error" ? runtimeFailureMessage(result.detail) : undefined;
-    const requestId = "failed:" + submissionId;
-    const recorded = await conversation.commit(async (tx) => {
-      if (await tx.submissionByRequest(conversation.id, requestId)) return false;
-      const phrase = durableKind === "provider_not_configured" ? "model provider not configured" : "model error";
-      await conversation.submit(tx, {
-        type: "write",
-        requestId,
-        entry: {
-          kind: FailureNoteEntry.kind,
-          data: { submissionId, kind: durableKind, ...(accessError && { accessError }), ...(userMessage !== undefined && { userMessage }) },
-          // A model-visible write would place kept room inputs at an idle
-          // boundary and could start a turn without a mention.
-          ...(this.rooms?.sessionRef(conversation.id) === undefined && {
-            model: [{ role: "user", content: `[previous reply failed: ${phrase}]`, timestamp: Date.now() }],
-          }),
-        },
-      });
-      return true;
-    }, context);
+    const phrase = durableKind === "provider_not_configured" ? "model provider not configured" : "model error";
+    const recorded = await this.writeFailureNote(conversation, "failed:" + submissionId, phrase, {
+      submissionId, kind: durableKind, ...(accessError && { accessError }), ...(userMessage !== undefined && { userMessage }),
+    });
     if (recorded) {
       logWarn("Durable turn failed", {
         agentId: this.agent.id, conversationId: conversation.id, submissionId,

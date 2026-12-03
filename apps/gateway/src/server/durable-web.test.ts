@@ -374,7 +374,7 @@ describe("Durable web Main", () => {
     }
   });
 
-  it.each(["local", "alice"] as const)("withholds both rejected drafts for %s, including after restart", async (user) => {
+  it.each(["local", "alice"] as const)("publishes %s's rewrite when it still fails review, including after restart", async (user) => {
     const review = vi.fn(() => ({ ok: false, rewriteHint: "State the result briefly." }) as const);
     const gateway = await startDurableTestGateway({
       multiUser: user === "alice", reviewer: { begin() {}, end() {}, review },
@@ -382,20 +382,38 @@ describe("Durable web Main", () => {
     try {
       gateway.script("First rejected answer.", "Second rejected answer.");
       const observer = await gateway.subscribe(user);
-      const sender = await gateway.send(user, "Check the greenhouse", { clientSendId: "withheld" }, "ws");
-      await vi.waitFor(() => expect(sender.events).toEqual([{ type: "error", message: "The reply was withheld by review." }]));
+      const sender = await gateway.send(user, "Check the greenhouse", { clientSendId: "rewrite-fails" }, "ws");
+      await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
+      expect(sender.events.filter(({ type }) => type === "text")).toEqual([{ type: "text", data: "Second rejected answer." }]);
       await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({ type: "history_updated" })));
-      expect(JSON.stringify(observer.events)).not.toMatch(/(First|Second) rejected answer/);
-      const expected = [{ role: "user", content: "Check the greenhouse" }];
+      expect(JSON.stringify(observer.events)).not.toContain("First rejected answer.");
+      const expected = [{ role: "user", content: "Check the greenhouse" }, { role: "assistant", content: "Second rejected answer." }];
       expect((await gateway.history(user)).messages).toMatchObject(expected);
       await gateway.restart();
-      expect((await gateway.history(user)).messages).toMatchObject(expected);
-
-      const retry = await gateway.send(user, "Check the greenhouse", { clientSendId: "withheld" });
-      expect(retry.status).toBe(202);
-      expect((await gateway.history(user)).messages).toMatchObject(expected);
+      const { messages } = await gateway.history(user);
+      expect(messages).toMatchObject(expected);
+      expect(JSON.stringify(messages)).not.toContain("First rejected answer.");
       expect(review.mock.calls).toEqual([["First rejected answer."], ["Second rejected answer."]]);
       expect(gateway.callCount()).toBe(2);
+    } finally {
+      await gateway.close();
+    }
+  });
+
+  it("shows a visible notice, not the draft, when the reviewer cannot start", async () => {
+    const begin = vi.fn(() => { throw new Error("reviewer offline"); });
+    const gateway = await startDurableTestGateway({ reviewer: { begin, end() {}, review: () => ({ ok: true }) } });
+    try {
+      gateway.script("Private draft.");
+      const sender = await gateway.send("local", "Check the greenhouse", { clientSendId: "reviewer-down" }, "ws");
+      const message = "The reply was withheld by review.";
+      await vi.waitFor(() => expect(sender.events).toEqual([{ type: "error", message }]));
+      const notice = { role: "failure", text: "Reply withheld by review: reviewer fixture-reviewer unavailable" };
+      expect((await gateway.waitForIdle("local")).items).toMatchObject([{ role: "user", text: "Check the greenhouse" }, notice]);
+      await gateway.restart();
+      const { items } = await gateway.waitForIdle("local");
+      expect(items).toMatchObject([{ role: "user", text: "Check the greenhouse" }, notice]);
+      expect(JSON.stringify(items)).not.toContain("Private draft.");
     } finally {
       await gateway.close();
     }
