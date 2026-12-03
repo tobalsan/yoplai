@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, getByRole, queryByRole, within } from "@testing-library/dom";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
+import { createSignal, Show, type Accessor } from "solid-js";
 import { render } from "solid-js/web";
 
 window.matchMedia = () => ({ matches: false }) as MediaQueryList;
@@ -17,20 +18,28 @@ vi.stubGlobal("WebSocket", OfflineSocket);
 const { LeftNavShell } = await import("./LeftNavShell");
 const { ChatView } = await import("./ChatView");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../lib/capabilities");
-const { setSidebarCollapsedPersistent, sidebarCollapsed } = await import("../lib/layout");
+const { setSidebarCollapsedPersistent, sidebarCollapsed, toggleSidebarCollapsed } = await import("../lib/layout");
 const { startAgentActivity } = await import("../lib/agent-activity");
 const { refreshScheduleAlerts } = await import("../lib/schedule-alerts");
+const { sectionSidebars } = await import("./SectionSidebars");
+const { SidebarChild, SidebarGroup, SidebarItem, SidebarNav } = await import("./SidebarLayout");
 
-function mountShell(response = (_path: string): unknown => ({ items: [] }), history = createMemoryHistory()) {
+function mountShell(
+  response = (_path: string): unknown => ({ items: [] }),
+  history = createMemoryHistory(),
+  pendingLocation?: Accessor<{ pathname: string; search: string } | undefined>,
+) {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => Response.json(response(String(input))));
   return render(() => (
     <MemoryRouter history={history}>
-      <Route path="*" component={() => <LeftNavShell />} />
+      <Route path="*" component={() => <LeftNavShell pendingLocation={pendingLocation} />} />
     </MemoryRouter>
   ), document.body);
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   resetCapabilitiesForTests();
   setSidebarCollapsedPersistent(false);
@@ -169,7 +178,7 @@ it("orders the rail Chats, Search, Board, Orchestrator, Agents, Skills, Dashboar
     expect(railButtons()).toEqual(["Chats", "Search", "Board", "Orchestrator", "Agents", "Skills", "Dashboards", "Settings"]);
     const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
     expect(rail.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/projects", "/orchestrator", "/agents", "/skills", "/dashboards",
+      "/", "/projects", "/orchestrator", "/agents", "/skills", "/dashboards",
     ]);
     expect(rail.queryByRole("link", { name: "Admin" })).toBeNull();
     expect(rail.queryByRole("link", { name: "Teams" })).toBeNull();
@@ -240,8 +249,12 @@ describe("gear", () => {
 });
 
 const rail = () => within(getByRole(document.body, "navigation", { name: "Primary" }));
-const slot = () => document.querySelector<HTMLElement>(".agent-sidebar-slot");
-const pointerOver = (target: Element) => fireEvent(target, new MouseEvent("pointerover", { bubbles: true }));
+function pointer(target: Element, type: "pointerover" | "pointerout" | "pointerdown", relatedTarget: EventTarget | null = null, pointerType = "mouse") {
+  const event = new MouseEvent(type, { bubbles: true, relatedTarget });
+  Object.defineProperty(event, "pointerType", { value: pointerType });
+  fireEvent(target, event);
+}
+const pointerOver = (target: Element) => pointer(target, "pointerover");
 
 it("labels Chats and Agents and marks the current page", async () => {
   setCapabilitiesForTests({});
@@ -251,7 +264,7 @@ it("labels Chats and Agents and marks the current page", async () => {
   try {
     const agents = rail().getByRole("link", { name: "Agents" });
     expect(agents.getAttribute("href")).toBe("/agents");
-    expect(rail().getByRole("button", { name: "Chats" }).getAttribute("aria-current")).toBe("page");
+    expect(rail().getByRole("link", { name: "Chats" }).getAttribute("aria-current")).toBe("page");
     expect(agents.getAttribute("aria-current")).toBeNull();
     history.set({ value: "/agents/sage/edit" });
     await vi.waitFor(() => expect(agents.getAttribute("aria-current")).toBe("page"));
@@ -268,196 +281,521 @@ it("shows the schedule alert dot on Agents, not Chats", async () => {
     await refreshScheduleAlerts();
     await vi.waitFor(() => expect(rail().getByRole("img", { name: "Jobs paused for credentials" })).toBeTruthy());
     expect(within(rail().getByRole("link", { name: "Agents" })).getByRole("img", { name: "Jobs paused for credentials" })).toBeTruthy();
-    expect(within(rail().getByRole("button", { name: "Chats" })).queryByRole("img")).toBeNull();
+    expect(within(rail().getByRole("link", { name: "Chats" })).queryByRole("img")).toBeNull();
   } finally {
     dispose();
   }
 });
 
-describe("Chats peek", () => {
-  const open = async () => {
-    setCapabilitiesForTests({});
-    setSidebarCollapsedPersistent(true);
-    const dispose = mountShell();
-    const chats = rail().getByRole("button", { name: "Chats" });
-    chats.click();
-    await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-    return { dispose, chats };
-  };
-  afterEach(() => {
-    vi.useRealTimers();
-    document.querySelectorAll(".session-menu").forEach((el) => el.remove());
-  });
+describe("collapsed rail hover peek", () => {
+  const agentSidebar = () => queryByRole(document.body, "complementary", { name: "Agent sidebar" });
 
-  it("is a button that peeks without changing the persisted state", async () => {
-    setCapabilitiesForTests({});
-    setSidebarCollapsedPersistent(true);
-    const dispose = mountShell();
-    try {
-      const chats = rail().getByRole("button", { name: "Chats" });
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-      expect(slot()!.getAttribute("aria-hidden")).toBe("true");
-      chats.click();
-      await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-      expect(chats.getAttribute("aria-controls")).toBe(slot()!.id);
-      expect(slot()!.classList.contains("agent-sidebar-peek")).toBe(true);
-      expect(slot()!.getAttribute("aria-hidden")).toBeNull();
-      expect(sidebarCollapsed()).toBe(true);
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
-      chats.click();
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-    } finally {
-      dispose();
-    }
-  });
-
-  it("switches a docked sidebar to auto-collapse and turns it into the overlay in place", async () => {
-    setCapabilitiesForTests({});
-    setSidebarCollapsedPersistent(false);
-    const history = createMemoryHistory();
-    history.set({ value: "/chat/x" });
-    const dispose = mountShell(undefined, history);
-    try {
-      const chats = rail().getByRole("button", { name: "Chats" });
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-      chats.click();
-      await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-      expect(sidebarCollapsed()).toBe(true);
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
-      expect(slot()!.classList.contains("agent-sidebar-peek")).toBe(true);
-      expect(slot()!.classList.contains("agent-sidebar-peek-static")).toBe(true);
-      expect(history.get()).toBe("/chat/x");
-      vi.useFakeTimers();
-      pointerOver(slot()!);
-      pointerOver(document.body);
-      vi.advanceTimersByTime(251);
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-    } finally {
-      dispose();
-    }
-  });
-
-  it("dismisses the peek when selecting the current Durable agent without leaving it", async () => {
-    setCapabilitiesForTests({ multiUser: true, user: { id: "rail-current-agent" } });
-    setSidebarCollapsedPersistent(true);
-    const history = createMemoryHistory();
-    history.set({ value: "/chat/sage" });
-    const dispose = mountShell((path) => {
-      if (path.endsWith("/top-extensions")) return { extensions: [], mcp: [] };
-      if (path.endsWith("/me/durable-mode")) return { enabled: true };
-      if (path.endsWith("/me/sidebar-order")) return { agentIds: ["sage"] };
-      if (path.endsWith("/agents")) return [{ id: "sage", name: "Sage" }];
-      return { items: [] };
-    }, history);
-    try {
-      const chats = rail().getByRole("button", { name: "Chats" });
-      chats.click();
-      await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-      const agent = await within(slot()!).findByRole("link", { name: "Sage" });
-      pointerOver(agent);
-      fireEvent.click(agent, { ctrlKey: true });
-      expect(chats.getAttribute("aria-expanded")).toBe("true");
-      agent.click();
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-      expect(history.get()).toBe("/chat/sage");
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
-    } finally {
-      dispose();
-    }
-  });
-
-  it("closes 250 ms after the pointer leaves, unless it comes back", async () => {
-    const { dispose, chats } = await open();
-    vi.useFakeTimers();
-    try {
-      pointerOver(slot()!);
-      pointerOver(document.body);
-      vi.advanceTimersByTime(200);
-      pointerOver(chats);
-      vi.advanceTimersByTime(500);
-      expect(chats.getAttribute("aria-expanded")).toBe("true");
-      pointerOver(document.body);
-      vi.advanceTimersByTime(249);
-      expect(chats.getAttribute("aria-expanded")).toBe("true");
-      vi.advanceTimersByTime(2);
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-    } finally {
-      dispose();
-    }
-  });
-
-  it("stays open while a menu is open and closes once it is gone", async () => {
-    const { dispose, chats } = await open();
-    vi.useFakeTimers();
-    try {
-      const menu = document.body.appendChild(document.createElement("div"));
-      menu.className = "session-menu";
-      pointerOver(slot()!);
-      pointerOver(document.body);
-      vi.advanceTimersByTime(1000);
-      expect(chats.getAttribute("aria-expanded")).toBe("true");
-      menu.remove();
-      vi.advanceTimersByTime(250);
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-    } finally {
-      dispose();
-    }
-  });
-
-  it("closes on Escape and returns focus to Chats", async () => {
-    const { dispose, chats } = await open();
-    try {
-      fireEvent.keyDown(document.body, { key: "Escape" });
-      expect(chats.getAttribute("aria-expanded")).toBe("false");
-      expect(document.activeElement).toBe(chats);
-    } finally {
-      dispose();
-    }
-  });
-
-  it("closes on navigation", async () => {
-    setCapabilitiesForTests({});
-    setSidebarCollapsedPersistent(true);
-    const history = createMemoryHistory();
-    const dispose = mountShell(undefined, history);
-    try {
-      const chats = rail().getByRole("button", { name: "Chats" });
-      chats.click();
-      await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-      history.set({ value: "/chat/other" });
-      await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("false"));
-    } finally {
-      dispose();
-    }
-  });
-
-  it.each(["/agents", "/skills", "/dashboards", "/account/settings"])("is a plain link on %s that leaves the collapsed state alone", async (path) => {
-    setCapabilitiesForTests({});
+  function mountCollapsed(path = "/", response?: (path: string) => unknown) {
     setSidebarCollapsedPersistent(true);
     const history = createMemoryHistory();
     history.set({ value: path });
-    const dispose = mountShell(undefined, history);
+    return { dispose: mountShell(response, history), history };
+  }
+
+  function hoverChats() {
+    const chats = rail().getByRole("link", { name: "Chats" });
+    pointerOver(chats);
+    vi.advanceTimersByTime(75);
+    return chats;
+  }
+
+  afterEach(() => {
+    delete sectionSidebars.skills;
+    delete sectionSidebars.dashboards;
+    delete sectionSidebars.admin;
+    delete sectionSidebars.account;
+  });
+
+
+  it("holds the overlay with a focused gateway picker, including a native select", () => {
+    vi.useFakeTimers();
+    sectionSidebars.skills = () => (
+      <nav aria-label="Skills sidebar">
+        <select aria-label="Gateway"><option>Local</option></select>
+        <button type="button" aria-haspopup="listbox" aria-expanded="true">Pick gateway</button>
+        <button type="button" aria-expanded="true">Projects</button>
+      </nav>
+    );
+    setSidebarCollapsedPersistent(true);
+    const dispose = mountShell();
     try {
-      expect(rail().queryByRole("button", { name: "Chats" })).toBeNull();
-      const chats = rail().getByRole("link", { name: "Chats" });
-      expect(chats.getAttribute("href")).toBe("/");
-      expect(chats.getAttribute("aria-current")).toBeNull();
-      chats.click();
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
-      expect(slot()).toBeNull();
+      pointerOver(rail().getByRole("link", { name: "Skills" }));
+      vi.advanceTimersByTime(75);
+      const skills = getByRole(document.body, "navigation", { name: "Skills sidebar" });
+      within(skills).getByRole("combobox", { name: "Gateway" }).focus();
+      pointer(skills, "pointerout", document.body);
+      vi.advanceTimersByTime(600);
+      expect(skills.closest("[aria-hidden='true']")).toBeNull();
+      within(skills).getByRole("button", { name: "Pick gateway" }).focus();
+      vi.advanceTimersByTime(300);
+      expect(skills.closest("[aria-hidden='true']")).toBeNull();
+      within(skills).getByRole("button", { name: "Projects" }).focus();
+      vi.advanceTimersByTime(300);
+      expect(queryByRole(document.body, "navigation", { name: "Skills sidebar" })).toBeNull();
     } finally {
       dispose();
     }
   });
 
-  it("docks when the sidebar is toggled while peeking", async () => {
-    const { dispose } = await open();
+  it("docks Chats at its home via the shortcut even when the current toolbar toggle is disabled", async () => {
+    vi.useFakeTimers();
+    setSidebarCollapsedPersistent(true);
+    const history = createMemoryHistory();
+    history.set({ value: "/agents" });
+    const dispose = mountShell(undefined, history);
     try {
-      getByRole(document.body, "button", { name: "Toggle sidebar" }).click();
-      await vi.waitFor(() => expect(sidebarCollapsed()).toBe(false));
-      expect(rail().getByRole("button", { name: "Chats" }).getAttribute("aria-expanded")).toBe("false");
-      expect(slot()!.classList.contains("agent-sidebar-hidden")).toBe(false);
-      expect(slot()!.getAttribute("aria-hidden")).toBeNull();
+      pointerOver(rail().getByRole("link", { name: "Chats" }));
+      vi.advanceTimersByTime(75);
+      expect(getByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeTruthy();
+      expect((getByRole(document.body, "button", { name: "Toggle sidebar" }) as HTMLButtonElement).disabled).toBe(true);
+      toggleSidebarCollapsed();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(history.get()).toBe("/");
+      expect(sidebarCollapsed()).toBe(false);
+      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("false");
+      expect(getByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeTruthy();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("only marks shared sidebar rows current when their sidebar belongs to the current section", () => {
+    vi.useFakeTimers();
+    const stub = (label: string) => () => (
+      <SidebarNav label={label}>
+        <SidebarGroup>
+          <SidebarItem href="/skills" current>All items</SidebarItem>
+          <SidebarChild href="/skills" current>My items</SidebarChild>
+        </SidebarGroup>
+      </SidebarNav>
+    );
+    sectionSidebars.skills = stub("Skills sidebar");
+    sectionSidebars.dashboards = stub("Dashboards sidebar");
+    setSidebarCollapsedPersistent(true);
+    const history = createMemoryHistory();
+    history.set({ value: "/skills" });
+    const dispose = mountShell(undefined, history);
+    try {
+      pointerOver(rail().getByRole("link", { name: "Dashboards" }));
+      vi.advanceTimersByTime(75);
+      const dashboards = within(getByRole(document.body, "navigation", { name: "Dashboards sidebar" }));
+      expect(dashboards.getAllByRole("link").map((link) => link.getAttribute("aria-current"))).toEqual([null, null]);
+      pointerOver(rail().getByRole("link", { name: "Skills" }));
+      const skills = within(getByRole(document.body, "navigation", { name: "Skills sidebar" }));
+      expect(skills.getAllByRole("link").map((link) => link.getAttribute("aria-current"))).toEqual(["page", "page"]);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("switches instantly from Chats to a registered sidebar without remounting the current section", () => {
+    vi.useFakeTimers();
+    sectionSidebars.skills = () => <nav aria-label="Skills sidebar">Skills</nav>;
+    setSidebarCollapsedPersistent(true);
+    const history = createMemoryHistory();
+    history.set({ value: "/skills" });
+    const dispose = mountShell(undefined, history);
+    try {
+      const skillsPanel = getByRole(document.body, "navigation", { name: "Skills sidebar", hidden: true });
+      const chats = rail().getByRole("link", { name: "Chats" });
+      const skills = rail().getByRole("link", { name: "Skills" });
+      pointerOver(chats);
+      vi.advanceTimersByTime(75);
+      expect(getByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeTruthy();
+      expect(skillsPanel.closest<HTMLElement>("[aria-hidden='true']")?.inert).toBe(true);
+      expect(skills.getAttribute("aria-current")).toBe("page");
+      pointer(chats, "pointerout", skills);
+      pointer(skills, "pointerover", chats);
+      expect(getByRole(document.body, "navigation", { name: "Skills sidebar" })).toBe(skillsPanel);
+      expect(queryByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeNull();
+      expect(history.get()).toBe("/skills");
+    } finally {
+      dispose();
+    }
+  });
+
+  it("waits 75 ms before revealing the collapsed Chats sidebar", () => {
+    vi.useFakeTimers();
+    setSidebarCollapsedPersistent(true);
+    const dispose = mountShell();
+    try {
+      const chats = rail().getByLabelText("Chats");
+      pointerOver(chats);
+      vi.advanceTimersByTime(74);
+      expect(queryByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(getByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeTruthy();
+      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
+    } finally {
+      dispose();
+    }
+  });
+
+  it("cancels the opening delay on exit and ignores keyboard focus and touch", () => {
+    vi.useFakeTimers();
+    const { dispose } = mountCollapsed();
+    try {
+      const chats = rail().getByRole("link", { name: "Chats" });
+      pointerOver(chats);
+      vi.advanceTimersByTime(74);
+      pointer(chats, "pointerout", document.body);
+      vi.advanceTimersByTime(500);
+      expect(agentSidebar()).toBeNull();
+
+      chats.focus();
+      vi.advanceTimersByTime(500);
+      expect(agentSidebar()).toBeNull();
+
+      pointer(chats, "pointerover", null, "touch");
+      chats.click();
+      vi.advanceTimersByTime(500);
+      expect(agentSidebar()).toBeNull();
+      expect(sidebarCollapsed()).toBe(true);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("waits 300 ms outside the rail and overlay and cancels that delay on re-entry", () => {
+    vi.useFakeTimers();
+    const { dispose } = mountCollapsed();
+    try {
+      const chats = hoverChats();
+      const sidebar = agentSidebar()!;
+      pointer(chats, "pointerout", document.body);
+      vi.advanceTimersByTime(299);
+      expect(agentSidebar()).toBe(sidebar);
+      pointer(sidebar, "pointerover", document.body);
+      vi.advanceTimersByTime(300);
+      expect(agentSidebar()).toBe(sidebar);
+      pointer(sidebar, "pointerout", null);
+      vi.advanceTimersByTime(299);
+      expect(agentSidebar()).toBe(sidebar);
+      vi.advanceTimersByTime(1);
+      expect(agentSidebar()).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each(["Search", "Agents", "Board", "Orchestrator", "Settings"])("dismisses after 120 ms on %s", (label) => {
+    vi.useFakeTimers();
+    setCapabilitiesForTests({ extensions: { projects: true, orchestrator: true } });
+    const { dispose } = mountCollapsed();
+    try {
+      const chats = hoverChats();
+      const target = rail().getByLabelText(label);
+      pointer(chats, "pointerout", target);
+      pointer(target, "pointerover", chats);
+      vi.advanceTimersByTime(119);
+      expect(agentSidebar()).toBeTruthy();
+      vi.advanceTimersByTime(1);
+      expect(agentSidebar()).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("highlights the peeked rail icon and hides only its tooltip", () => {
+    vi.useFakeTimers();
+    const { dispose } = mountCollapsed("/agents");
+    try {
+      const chats = hoverChats();
+      const agents = rail().getByRole("link", { name: "Agents", current: "page" });
+      vi.advanceTimersByTime(450);
+      expect(chats.hasAttribute("data-peeked")).toBe(true);
+      expect(chats.getAttribute("aria-current")).toBeNull();
+      expect(queryByRole(document.body, "tooltip")).toBeNull();
+      pointer(chats, "pointerout", agents);
+      pointer(agents, "pointerover", chats);
+      vi.advanceTimersByTime(450);
+      expect(getByRole(document.body, "tooltip").textContent).toBe("Agents");
+      expect(chats.hasAttribute("data-peeked")).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each([
+    ["portalled session menu", "session-menu", null, true],
+    ["drag card", "durable-agent-drag-card", null, true],
+    ["dialog", "", "dialog", false],
+    ["delete confirmation", "durable-agent-confirm", null, false],
+  ] as const)("keeps the overlay open while a %s is active, then resumes dismissal", (_label, className, role, portalled) => {
+    vi.useFakeTimers();
+    const { dispose } = mountCollapsed();
+    const task = document.createElement("div");
+    task.className = className;
+    if (role) task.setAttribute("role", role);
+    try {
+      const chats = hoverChats();
+      const sidebar = agentSidebar()!;
+      (portalled ? document.body : sidebar).appendChild(task);
+      pointer(chats, "pointerout", document.body);
+      vi.advanceTimersByTime(600);
+      expect(agentSidebar()).toBe(sidebar);
+      task.remove();
+      vi.advanceTimersByTime(300);
+      expect(agentSidebar()).toBeNull();
+    } finally {
+      task.remove();
+      dispose();
+    }
+  });
+
+  it("preserves an inline rename when crossing the rail and switches after editing ends", () => {
+    vi.useFakeTimers();
+    sectionSidebars.skills = () => {
+      const [editing, setEditing] = createSignal(false);
+      return <nav aria-label="Skills sidebar">
+        <Show when={editing()} fallback={<button onClick={() => setEditing(true)}>Rename</button>}>
+          <input aria-label="Skill name" value="Old name" />
+          <button onClick={() => setEditing(false)}>Done</button>
+        </Show>
+      </nav>;
+    };
+    const { dispose } = mountCollapsed();
+    try {
+      const chats = rail().getByRole("link", { name: "Chats" });
+      const skills = rail().getByRole("link", { name: "Skills" });
+      pointerOver(skills);
+      vi.advanceTimersByTime(75);
+      const skillsSidebar = within(getByRole(document.body, "navigation", { name: "Skills sidebar" }));
+      skillsSidebar.getByRole("button", { name: "Rename" }).click();
+      const input = skillsSidebar.getByRole("textbox", { name: "Skill name" }) as HTMLInputElement;
+      input.focus();
+      fireEvent.input(input, { target: { value: "New name" } });
+      pointer(skills, "pointerout", chats);
+      pointer(chats, "pointerover", skills);
+      expect(agentSidebar()).toBeNull();
+      expect(skillsSidebar.getByRole("textbox", { name: "Skill name" })).toBe(input);
+      expect(input.value).toBe("New name");
+      skillsSidebar.getByRole("button", { name: "Done" }).click();
+      pointer(chats, "pointerout", skills);
+      pointer(skills, "pointerover", chats);
+      pointer(skills, "pointerout", chats);
+      pointer(chats, "pointerover", skills);
+      expect(agentSidebar()).toBeTruthy();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("returns overlay focus to the peeked icon on Escape and otherwise leaves focus alone", () => {
+    vi.useFakeTimers();
+    const { dispose } = mountCollapsed();
+    try {
+      const chats = hoverChats();
+      within(agentSidebar()!).getByRole("button", { name: "New project" }).focus();
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(agentSidebar()).toBeNull();
+      expect(document.activeElement).toBe(chats);
+
+      hoverChats();
+      const search = rail().getByRole("button", { name: "Search" });
+      search.focus();
+      fireEvent.keyDown(search, { key: "Escape" });
+      expect(agentSidebar()).toBeNull();
+      expect(document.activeElement).toBe(search);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("lets focus move from the overlay to the toolbar and then dismisses", () => {
+    vi.useFakeTimers();
+    const { dispose } = mountCollapsed();
+    try {
+      hoverChats();
+      within(agentSidebar()!).getByRole("button", { name: "New project" }).focus();
+      const toolbar = getByRole(document.body, "button", { name: "Toggle sidebar" });
+      toolbar.focus();
+      expect(document.activeElement).toBe(toolbar);
+      expect(agentSidebar()).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("dismisses immediately with reduced motion", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" }) as MediaQueryList,
+    );
+    const { dispose } = mountCollapsed("/agents");
+    try {
+      hoverChats();
+      const sidebar = agentSidebar()!;
+      expect(sidebar.isConnected).toBe(true);
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(sidebar.isConnected).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("dismisses on navigation even when the new page is also in Chats", async () => {
+    vi.useFakeTimers();
+    const { dispose, history } = mountCollapsed("/chat/cypress");
+    try {
+      hoverChats();
+      expect(agentSidebar()).toBeTruthy();
+      history.set({ value: "/chat/cedar" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(agentSidebar()).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("dismisses when the shell accepts a pending navigation and links to the full pending chat URL", () => {
+    vi.useFakeTimers();
+    setSidebarCollapsedPersistent(true);
+    const history = createMemoryHistory();
+    history.set({ value: "/agents?tab=overview" });
+    const [pendingLocation, setPendingLocation] = createSignal<{ pathname: string; search: string }>();
+    const dispose = mountShell(undefined, history, pendingLocation);
+    try {
+      hoverChats();
+      expect(agentSidebar()).toBeTruthy();
+      setPendingLocation({ pathname: "/chat/cedar", search: "?session=hello" });
+      expect(agentSidebar()).toBeNull();
+      expect(rail().getByRole("link", { name: "Chats" }).getAttribute("href")).toBe("/chat/cedar?session=hello");
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each([
+    ["/", "/"], ["/chat/cypress?session=abc", "/chat/cypress?session=abc"], ["/agents", "/"],
+    ["/skills", "/"], ["/dashboards", "/"], ["/account/settings", "/"],
+  ])("keeps Chats a plain link on %s and leaves the collapsed state alone", async (path, href) => {
+    const { dispose, history } = mountCollapsed(path);
+    try {
+      const chats = rail().getByRole("link", { name: "Chats" });
+      expect(chats.getAttribute("href")).toBe(href);
+      expect(chats.getAttribute("aria-expanded")).toBeNull();
+      expect(chats.getAttribute("aria-controls")).toBeNull();
+      chats.click();
+      await vi.waitFor(() => expect(history.get()).toBe(href));
+      expect(agentSidebar()).toBeNull();
+      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
+    } finally {
+      dispose();
+    }
+  });
+
+  it("dismisses an open peek when clicking a rail link to the current page", () => {
+    vi.useFakeTimers();
+    const { dispose } = mountCollapsed();
+    try {
+      const chats = hoverChats();
+      expect(agentSidebar()).toBeTruthy();
+      chats.click();
+      expect(agentSidebar()).toBeNull();
+      expect(sidebarCollapsed()).toBe(true);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("docks the registered foreign sidebar at its default page via the shortcut", async () => {
+    vi.useFakeTimers();
+    sectionSidebars.skills = () => <nav aria-label="Skills sidebar" />;
+    const { dispose, history } = mountCollapsed("/chat/cypress");
+    try {
+      pointerOver(rail().getByRole("link", { name: "Skills" }));
+      vi.advanceTimersByTime(75);
+      expect(getByRole(document.body, "navigation", { name: "Skills sidebar" })).toBeTruthy();
+      toggleSidebarCollapsed();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(history.get()).toBe("/skills");
+      expect(sidebarCollapsed()).toBe(false);
+      expect(getByRole(document.body, "navigation", { name: "Skills sidebar" })).toBeTruthy();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("docks the current sidebar when the toolbar pointerdown first dismisses a foreign peek", async () => {
+    vi.useFakeTimers();
+    sectionSidebars.skills = () => <nav aria-label="Skills sidebar" />;
+    const { dispose, history } = mountCollapsed("/chat/cypress");
+    try {
+      pointerOver(rail().getByRole("link", { name: "Skills" }));
+      vi.advanceTimersByTime(75);
+      expect(getByRole(document.body, "navigation", { name: "Skills sidebar" })).toBeTruthy();
+      const toolbar = getByRole(document.body, "button", { name: "Toggle sidebar" });
+      pointer(toolbar, "pointerdown");
+      toolbar.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(history.get()).toBe("/chat/cypress");
+      expect(sidebarCollapsed()).toBe(false);
+      expect(agentSidebar()).toBeTruthy();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("cannot peek Admin or Account settings even if they register sidebars", () => {
+    vi.useFakeTimers();
+    sectionSidebars.admin = () => <nav aria-label="Admin sidebar" />;
+    sectionSidebars.account = () => <nav aria-label="Account sidebar" />;
+    const { dispose } = mountCollapsed();
+    try {
+      const settings = rail().getByRole("button", { name: "Settings" });
+      pointerOver(settings);
+      vi.advanceTimersByTime(500);
+      expect(queryByRole(document.body, "navigation", { name: "Admin sidebar" })).toBeNull();
+      expect(queryByRole(document.body, "navigation", { name: "Account sidebar" })).toBeNull();
+      settings.click();
+      for (const name of ["Admin", "Account settings"]) {
+        pointerOver(getByRole(document.body, "menuitem", { name }));
+        vi.advanceTimersByTime(500);
+        expect(queryByRole(document.body, "navigation", { name: "Admin sidebar" })).toBeNull();
+        expect(queryByRole(document.body, "navigation", { name: "Account sidebar" })).toBeNull();
+      }
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each(["/agents", "/chat/cedar"])("shows local and linked agents while peeking from %s and dismisses on selection", async (path) => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: `rail-peek-${path}` } });
+    const { dispose, history } = mountCollapsed(path, (request) => {
+      if (request.endsWith("/top-extensions")) return { extensions: [], mcp: [] };
+      if (request.endsWith("/me/durable-mode")) return { enabled: true };
+      if (request.endsWith("/me/sidebar-order")) return { agentIds: ["cedar", "birch@remote"] };
+      if (request.endsWith("/agents")) return [
+        { id: "cedar", name: "Cedar", durable: true },
+        { id: "birch@remote", name: "Birch", gateway: "remote", durable: true },
+      ];
+      return { items: [] };
+    });
+    try {
+      vi.useFakeTimers();
+      const chats = hoverChats();
+      vi.useRealTimers();
+      const list = within(agentSidebar()!);
+      const cedar = await list.findByRole("link", { name: "Cedar" });
+      expect(cedar.getAttribute("aria-current")).toBe(path === "/chat/cedar" ? "page" : null);
+      const birch = list.getByRole("link", { name: "Birch, on remote" });
+      expect(birch.getAttribute("href")).toBe("/chat/birch%40remote");
+      expect(birch.getAttribute("aria-current")).toBeNull();
+
+      const selected = path === "/chat/cedar" ? cedar : birch;
+      fireEvent.click(selected, { ctrlKey: true });
+      expect(chats.hasAttribute("data-peeked")).toBe(true);
+      selected.click();
+      await vi.waitFor(() => expect(history.get()).toBe(path === "/chat/cedar" ? "/chat/cedar" : "/chat/birch%40remote"));
+      expect(agentSidebar()).toBeNull();
+      expect(sidebarCollapsed()).toBe(true);
+      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
     } finally {
       dispose();
     }

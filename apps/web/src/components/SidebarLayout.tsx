@@ -1,5 +1,5 @@
-import { A } from "@solidjs/router";
-import { Show, type JSX } from "solid-js";
+import { A, useHref, useResolvedPath } from "@solidjs/router";
+import { Show, createContext, useContext, type Accessor, type JSX } from "solid-js";
 import "./SidebarLayout.css";
 
 /** The panel of one section's sidebar: a landmark named after the section. */
@@ -40,16 +40,31 @@ export function SidebarGroup(props: { label?: string; children: JSX.Element }) {
 
 type RowProps = { href: string; current?: boolean; children: JSX.Element };
 
+export const SidebarCurrentSection = createContext<Accessor<boolean>>(() => true);
+
+function SidebarLink(props: RowProps & { class: string }) {
+  const isCurrentSection = useContext(SidebarCurrentSection);
+  const to = useResolvedPath(() => props.href);
+  const href = useHref(to);
+  return (
+    <Show when={isCurrentSection()} fallback={
+      <a link class={props.class} href={href() || props.href}>{props.children}</a>
+    }>
+      <A class={props.class} href={props.href} aria-current={props.current ? "page" : undefined}>{props.children}</A>
+    </Show>
+  );
+}
+
 export function SidebarItem(props: RowProps & { icon?: string; count?: number }) {
   return (
     <li>
-      <A class="sidebar-item" href={props.href} aria-current={props.current ? "page" : undefined}>
+      <SidebarLink class="sidebar-item" href={props.href} current={props.current}>
         <Show when={props.icon}>{(icon) => <i class={`fa-solid ${icon()} sidebar-item-icon`} aria-hidden="true" />}</Show>
         <span class="sidebar-item-label">{props.children}</span>
         <Show when={props.count !== undefined}>
           <span class="sidebar-item-count" role="img" aria-label={`${props.count} ${props.count === 1 ? "item" : "items"}`}>{props.count}</span>
         </Show>
-      </A>
+      </SidebarLink>
     </li>
   );
 }
@@ -58,10 +73,10 @@ export function SidebarItem(props: RowProps & { icon?: string; count?: number })
 export function SidebarChild(props: RowProps & { avatar?: JSX.Element }) {
   return (
     <li>
-      <A class="sidebar-item sidebar-child" href={props.href} aria-current={props.current ? "page" : undefined}>
+      <SidebarLink class="sidebar-item sidebar-child" href={props.href} current={props.current}>
         {props.avatar}
         <span class="sidebar-item-label">{props.children}</span>
-      </A>
+      </SidebarLink>
     </li>
   );
 }

@@ -1,29 +1,69 @@
-import { Show, batch, createEffect, createSignal, createUniqueId, on, onCleanup, onMount } from "solid-js";
-import { useLocation } from "@solidjs/router";
-import type { Accessor, JSX } from "solid-js";
+import { Show, batch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { useLocation, useNavigate } from "@solidjs/router";
+import type { Accessor, Component, JSX } from "solid-js";
 import { PageToolbarSlot } from "./PageToolbar";
 import { Dynamic } from "solid-js/web";
 import { NavRail } from "./NavRail";
-import { sectionSidebars } from "./SectionSidebars";
-import { sectionForPath } from "../lib/sections";
+import { sectionSidebars, type SectionSidebarProps } from "./SectionSidebars";
+import { SidebarCurrentSection } from "./SidebarLayout";
+import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
 import { stripBase } from "../lib/path";
 import {
   sidebarCollapsed,
   setSidebarCollapsedPersistent,
+  setSidebarPeekDockable,
   setSidebarToggleable,
   sidebarToggleable,
   toggleSidebarCollapsed,
   zenMode,
 } from "../lib/layout";
 
+type PeekPhase = "opening" | "open" | "closing";
+
+function SidebarSlot(props: {
+  sidebar: Component<SectionSidebarProps>;
+  isCurrentSection: boolean;
+  ref: (element: HTMLDivElement) => void;
+  collapsed: boolean;
+  collapseWidth?: boolean;
+  peek?: PeekPhase;
+  instantDock?: boolean;
+  pendingLocation: SectionSidebarProps["pendingLocation"];
+  onSelect: () => void;
+}) {
+  const hidden = () => props.collapsed && (!props.peek || props.peek === "closing");
+  return (
+    <div
+      ref={props.ref}
+      class="agent-sidebar-slot"
+      classList={{
+        "agent-sidebar-hidden": props.collapseWidth,
+        "agent-sidebar-peek": !!props.peek,
+        "agent-sidebar-peek-opening": props.peek === "opening",
+        "agent-sidebar-peek-closing": props.peek === "closing",
+        "agent-sidebar-instant": props.instantDock,
+      }}
+      inert={hidden()}
+      aria-hidden={hidden() || undefined}
+    >
+      <SidebarCurrentSection.Provider value={() => props.isCurrentSection}>
+        <Dynamic component={props.sidebar} collapsed={hidden} isCurrentSection={props.isCurrentSection}
+          pendingLocation={props.pendingLocation} onSelect={props.onSelect} />
+      </SidebarCurrentSection.Provider>
+    </div>
+  );
+}
+
 export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: Accessor<Pick<Location, "pathname" | "search"> | undefined> }) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const activeLocation = () => props.pendingLocation?.() ?? location;
   const [isMobile, setIsMobile] = createSignal(false);
   const [retainDrawer, setRetainDrawer] = createSignal(false);
   let main!: HTMLDivElement;
 
   // The section decides which sidebar the host shows. A section without one gets a full-width page.
-  const section = () => sectionForPath(stripBase((props.pendingLocation?.() ?? location).pathname));
+  const section = () => sectionForPath(stripBase(activeLocation().pathname));
   const sidebar = () => sectionSidebars[section().id];
   // On mobile the toggle always opens the drawer, which holds the rail even when there is no sidebar.
   createEffect(() => setSidebarToggleable(isMobile() || !!sidebar()));
@@ -50,132 +90,153 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     if (isMobile()) setSidebarCollapsedPersistent(true);
   };
 
-  // Peek: on desktop the rail's Chats button shows the agent list as an overlay that slides
-  // away when the pointer leaves. With the sidebar docked, it first switches to the hidden
-  // (auto-collapse) mode and turns the docked list into the overlay in place.
-  const slotId = createUniqueId();
-  let slot: HTMLDivElement | undefined;
-  let chatsButton: HTMLButtonElement | undefined;
-  const [peekOpen, setPeekOpen] = createSignal(false);
-  const [peekClosing, setPeekClosing] = createSignal(false);
+  let drawer: HTMLDivElement | undefined;
+  let currentSlot: HTMLDivElement | undefined;
+  let otherSlot: HTMLDivElement | undefined;
+  const [peek, setPeek] = createSignal<{ section: SectionId; slideIn: boolean }>();
+  const peekedSection = () => peek()?.section;
+  createEffect(() => setSidebarPeekDockable(!!peekedSection()));
+  const [closingSection, setClosingSection] = createSignal<SectionId>();
+  const overlaySection = () => peekedSection() ?? closingSection();
+  const otherSection = () => {
+    const overlay = overlaySection();
+    return overlay !== section().id ? overlay : undefined;
+  };
+  const overlaySlot = () => peekedSection() === section().id ? currentSlot : otherSlot;
+  const peekPhase = (): PeekPhase => closingSection() ? "closing" : peek()?.slideIn ? "opening" : "open";
   const [instantDock, setInstantDock] = createSignal(false);
-  const [peekInPlace, setPeekInPlace] = createSignal(false);
-  // Click-to-peek is kept for Chats until the hover peek replaces it. Other sections link to Chats.
-  const peekAvailable = () => !isMobile() && section().id === "chats";
-  const peekEnabled = () => peekAvailable() && sidebarCollapsed();
+  const peekEnabled = () => !isMobile() && !zenMode() && sidebarCollapsed();
   const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let closingTimer: ReturnType<typeof setTimeout> | undefined;
-  let pointerInside = false;
+  let dockTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Menus are portalled to <body>, so they count as part of the hover/focus zone.
+  const railIconAt = (target: EventTarget | null) => {
+    const icon = target instanceof Element ? target.closest<HTMLElement>(".nav-rail .nav-rail-button") : null;
+    return icon && drawer?.contains(icon) ? icon : undefined;
+  };
+  // Session menus are portalled to the body and remain part of the hover and focus zone.
   const inZone = (target: EventTarget | null) =>
-    target instanceof Node && (
-      !!chatsButton?.contains(target) || !!slot?.contains(target) ||
-      (target instanceof Element && !!target.closest(".session-menu"))
-    );
-  // The user is mid-task inside the list: an open menu, dialog, inline rename, delete confirm or drag.
-  const peekBusy = () =>
-    !!document.querySelector(".session-menu, .durable-agent-drag-card") ||
-    !!slot?.querySelector(".ui-modal-overlay, [role='dialog'], [role='alertdialog'], .durable-agent-confirm") ||
-    (document.activeElement instanceof HTMLInputElement && !!slot?.contains(document.activeElement));
+    target instanceof Node && (!!drawer?.contains(target) ||
+      (target instanceof Element && !!target.closest(".session-menu")));
+
+  const peekBusy = () => {
+    const slot = overlaySlot();
+    const active = document.activeElement;
+    return !!document.querySelector(".session-menu, .durable-agent-drag-card") ||
+      !!slot?.querySelector(".ui-modal-overlay, [role='dialog'], [role='alertdialog'], .durable-agent-confirm") ||
+      (!!active && !!slot?.contains(active) && active.matches("input, select, [aria-haspopup='listbox'][aria-expanded='true']"));
+  };
 
   function closePeek(restoreFocus = false) {
+    clearTimeout(openTimer);
     clearTimeout(closeTimer);
-    pointerInside = false;
-    if (!peekOpen()) return;
-    setPeekOpen(false);
-    if (restoreFocus) chatsButton?.focus();
-    if (!sidebarCollapsed() || reducedMotion()) return;
-    setPeekClosing(true);
-    clearTimeout(closingTimer);
-    closingTimer = setTimeout(() => setPeekClosing(false), 100);
-  }
-
-  function scheduleClose() {
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => (peekBusy() ? scheduleClose() : closePeek()), 250);
-  }
-
-  function openPeek(viaKeyboard: boolean, inPlace = false) {
-    clearTimeout(closingTimer);
-    setPeekInPlace(inPlace);
-    setPeekClosing(false);
-    setPeekOpen(true);
-    // A click leaves the pointer on the Chats button, which is already part of the zone.
-    pointerInside = !viaKeyboard;
-    if (!viaKeyboard) return;
-    queueMicrotask(() => {
-      const target = slot?.querySelector<HTMLElement>(".session-row.active") ??
-        slot?.querySelector<HTMLElement>(".sessions-list :is(a[href], button:not(:disabled))");
-      target?.focus({ preventScroll: true });
+    const peeked = peekedSection();
+    if (!peeked) return;
+    if (restoreFocus && overlaySlot()?.contains(document.activeElement)) {
+      drawer?.querySelector<HTMLElement>(`[data-peek-section="${peeked}"]`)?.focus({ preventScroll: true });
+    }
+    batch(() => {
+      if (peekEnabled() && !reducedMotion()) {
+        setClosingSection(peeked);
+        closingTimer = setTimeout(() => setClosingSection(undefined), 75);
+      }
+      setPeek(undefined);
     });
   }
 
-  createEffect(on(peekOpen, (open) => {
-    if (!open) return;
+  function openPeek(next: SectionId) {
+    const slideIn = !peekedSection() && !reducedMotion();
+    clearTimeout(closingTimer);
+    batch(() => {
+      setClosingSection(undefined);
+      setPeek({ section: next, slideIn });
+    });
+  }
+
+  function scheduleClose(delay: number) {
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => (peekBusy() ? scheduleClose(delay) : closePeek()), delay);
+  }
+
+  createEffect(on(peekEnabled, (enabled) => {
+    if (!enabled) {
+      const peeked = peekedSection();
+      const docking = !!peeked && !sidebarCollapsed() && !isMobile() && !zenMode();
+      if (docking && peeked === section().id) {
+        setInstantDock(true);
+        clearTimeout(dockTimer);
+        dockTimer = setTimeout(() => setInstantDock(false), 250);
+      }
+      closePeek();
+      clearTimeout(closingTimer);
+      setClosingSection(undefined);
+      if (docking && peeked !== section().id) navigate(sectionHome(peeked));
+      return;
+    }
+
     const onPointerOver = (event: PointerEvent) => {
-      if (event.pointerType === "touch") return;
-      if (inZone(event.target)) {
-        pointerInside = true;
-        clearTimeout(closeTimer);
-      } else if (pointerInside) {
-        pointerInside = false;
-        scheduleClose();
+      if (event.pointerType === "touch" || !inZone(event.target)) return;
+      const icon = railIconAt(event.target);
+      if (icon && icon === railIconAt(event.relatedTarget)) return;
+      clearTimeout(openTimer);
+      clearTimeout(closeTimer);
+      const next = icon?.dataset.peekSection as SectionId | undefined;
+      if (next) {
+        const current = peekedSection();
+        if (!current) openTimer = setTimeout(() => openPeek(next), 75);
+        else if (current !== next && !peekBusy()) openPeek(next);
+      } else if (icon && peekedSection()) {
+        scheduleClose(120);
       }
     };
     const onPointerOut = (event: PointerEvent) => {
-      // Leaving the window entirely.
-      if (event.pointerType !== "touch" && !event.relatedTarget && pointerInside) {
-        pointerInside = false;
-        scheduleClose();
+      if (event.pointerType === "touch" || !inZone(event.target)) return;
+      if (!inZone(event.relatedTarget)) {
+        clearTimeout(openTimer);
+        if (peekedSection()) scheduleClose(300);
+      } else if (railIconAt(event.target) !== railIconAt(event.relatedTarget)) {
+        clearTimeout(openTimer);
       }
     };
-    const onPointerDown = (event: PointerEvent) => {
-      if (!inZone(event.target) && !peekBusy()) closePeek();
+    const onOutside = (event: Event) => {
+      if (!inZone(event.target) && (!peekedSection() || !peekBusy())) closePeek();
     };
-    const onFocusIn = (event: FocusEvent) => {
-      if (!inZone(event.target) && !peekBusy()) closePeek();
-    };
-    // Capture phase: runs before list menus/dialogs handle Escape, so an open menu wins.
+    // Capture phase lets the busy check see menus and dialogs before they consume Escape.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !peekBusy()) closePeek(true);
+      if (event.key === "Escape" && !event.defaultPrevented && (!peekedSection() || !peekBusy())) closePeek(true);
     };
     document.addEventListener("pointerover", onPointerOver);
     document.addEventListener("pointerout", onPointerOut);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("pointerdown", onOutside, true);
+    document.addEventListener("focusin", onOutside);
     window.addEventListener("keydown", onKeyDown, true);
     onCleanup(() => {
+      clearTimeout(openTimer);
       clearTimeout(closeTimer);
       document.removeEventListener("pointerover", onPointerOver);
       document.removeEventListener("pointerout", onPointerOut);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("pointerdown", onOutside, true);
+      document.removeEventListener("focusin", onOutside);
       window.removeEventListener("keydown", onKeyDown, true);
     });
   }));
-  // Docking (toolbar or ⌘B) while peeking turns the overlay into the docked sidebar without sliding.
-  createEffect(on(peekEnabled, (enabled) => {
-    if (enabled) return;
-    if (peekOpen()) {
-      setInstantDock(true);
-      setTimeout(() => setInstantDock(false), 250);
-    }
-    clearTimeout(closingTimer);
-    setPeekOpen(false);
-    setPeekClosing(false);
-  }, { defer: true }));
-  createEffect(on([() => location.pathname, () => location.search], () => closePeek(), { defer: true }));
+  createEffect(on([() => activeLocation().pathname, () => activeLocation().search], () => closePeek(), { defer: true }));
   onCleanup(() => {
-    clearTimeout(closeTimer);
+    setSidebarPeekDockable(false);
     clearTimeout(closingTimer);
+    clearTimeout(dockTimer);
   });
 
   createEffect(on([() => location.pathname, () => location.search], closeDrawer, { defer: true }));
   createEffect(on(() => location.pathname, () => { main.scrollTop = 0; }, { defer: true }));
 
   const drawerClosed = () => isMobile() && sidebarCollapsed();
+  const selectSidebarItem = () => {
+    closeDrawer();
+    closePeek();
+  };
   createEffect(on(drawerClosed, (closed) => {
     if (!closed) {
       setRetainDrawer(isMobile());
@@ -221,6 +282,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
       <div class="left-nav-content">
         <Show when={!zenMode()}>
           <div
+            ref={drawer}
             class="left-nav-drawer"
             classList={{ "drawer-closed": drawerClosed(), "drawer-rail-only": !sidebar() }}
             inert={drawerClosed()}
@@ -229,52 +291,37 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
               if (
                 !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
                 event.target instanceof Element && event.target.closest('a[href], [role="menuitem"]')
-              ) closeDrawer();
+              ) {
+                closeDrawer();
+                if (railIconAt(event.target)) closePeek();
+              }
             }}
           >
             <Show when={!drawerClosed() || retainDrawer()}>
-              <NavRail pendingLocation={props.pendingLocation} showUnread={!isMobile() && sidebarCollapsed()} peek={{
-                get enabled() { return peekAvailable(); },
-                get open() { return peekOpen(); },
-                controls: slotId,
-                toggle: (viaKeyboard) => {
-                  if (peekOpen()) return closePeek();
-                  if (!sidebarCollapsed()) {
-                    // Docked: switch to auto-collapse; the visible list becomes the overlay without sliding.
-                    return batch(() => {
-                      setSidebarCollapsedPersistent(true);
-                      openPeek(viaKeyboard, true);
-                    });
-                  }
-                  openPeek(viaKeyboard);
-                },
-                ref: (element) => { chatsButton = element; },
-              }} />
+              <NavRail pendingLocation={props.pendingLocation} showUnread={!isMobile() && sidebarCollapsed()} peekedSection={peekedSection()} />
               <Show when={sidebar()}>{(Sidebar) => (
-                <div
-                  ref={slot}
-                  id={slotId}
-                  class="agent-sidebar-slot"
-                  classList={{
-                    "agent-sidebar-hidden": !isMobile() && sidebarCollapsed(),
-                    "agent-sidebar-peek": peekOpen() || peekClosing(),
-                    "agent-sidebar-peek-closing": peekClosing(),
-                    "agent-sidebar-instant": instantDock(),
-                    "agent-sidebar-peek-static": peekInPlace(),
-                  }}
-                  inert={sidebarCollapsed() && !peekOpen()}
-                  aria-hidden={(sidebarCollapsed() && !peekOpen()) || undefined}
-                >
-                  <Dynamic
-                    component={Sidebar()}
-                    collapsed={() => sidebarCollapsed() && !peekOpen()}
-                    pendingLocation={props.pendingLocation}
-                    onSelect={() => {
-                      closeDrawer();
-                      closePeek();
-                    }}
-                  />
-                </div>
+                <SidebarSlot
+                  sidebar={Sidebar()}
+                  isCurrentSection
+                  ref={(element) => { currentSlot = element; }}
+                  collapsed={sidebarCollapsed()}
+                  collapseWidth={!isMobile() && sidebarCollapsed()}
+                  peek={overlaySection() === section().id ? peekPhase() : undefined}
+                  instantDock={instantDock()}
+                  pendingLocation={props.pendingLocation}
+                  onSelect={selectSidebarItem}
+                />
+              )}</Show>
+              <Show when={otherSection()} keyed>{(other) => (
+                <SidebarSlot
+                  sidebar={sectionSidebars[other]!}
+                  isCurrentSection={false}
+                  ref={(element) => { otherSlot = element; }}
+                  collapsed
+                  peek={peekPhase()}
+                  pendingLocation={props.pendingLocation}
+                  onSelect={selectSidebarItem}
+                />
               )}</Show>
             </Show>
           </div>
@@ -303,7 +350,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           flex: none;
           padding: 0 10px 0 5px;
           background: var(--bg-base);
-          border-bottom: 1px solid var(--border-default);
+          box-shadow: inset 0 -1px var(--border-default);
         }
         .desktop-window .shell-toolbar {
           padding-inline-start: var(--desktop-buttons-width);
@@ -354,6 +401,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           font-weight: 700;
         }
         .left-nav-content {
+          --nav-rail-width: 56px;
           --agent-sidebar-width: 280px;
           display: flex;
           position: relative;
@@ -374,20 +422,23 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         }
         .agent-sidebar-slot.agent-sidebar-hidden { width: 0; }
         .agent-sidebar-slot.agent-sidebar-instant { transition: none; }
-        .agent-sidebar-slot.agent-sidebar-peek { overflow: visible; }
-        .agent-sidebar-peek > .agent-sidebar {
+        .agent-sidebar-slot.agent-sidebar-peek {
           position: absolute;
-          inset: 0 auto 0 0;
-          background: var(--bg-base);
-          /* Two layers of the theme shadow: a single --shadow-md layer is too faint in light mode to read as floating. */
-          box-shadow: 2px 0 6px var(--shadow-md), 12px 0 32px var(--shadow-md);
-          animation: agent-sidebar-peek-in 140ms ease-out;
+          inset: 0 auto 0 var(--nav-rail-width);
+          /* Keep the collapsed width at zero so closing never animates space back into the page. */
+          min-width: var(--agent-sidebar-width);
+          overflow: visible;
+          background: var(--bg-surface);
+          box-shadow: 8px 0 24px rgb(0 0 0 / 12%), 1px 0 0 rgb(0 0 0 / 4%);
+          transition: none;
         }
-        .agent-sidebar-peek-closing > .agent-sidebar {
+        .agent-sidebar-slot.agent-sidebar-peek-opening {
+          animation: agent-sidebar-peek-in 75ms ease-out;
+        }
+        .agent-sidebar-slot.agent-sidebar-peek-closing {
           transform: translateX(-100%);
-          animation: agent-sidebar-peek-out 100ms ease-in;
+          animation: agent-sidebar-peek-out 75ms ease-out;
         }
-        .agent-sidebar-peek-static:not(.agent-sidebar-peek-closing) > .agent-sidebar { animation: none; }
         @keyframes agent-sidebar-peek-in { from { transform: translateX(-100%); } }
         @keyframes agent-sidebar-peek-out { from { transform: none; } }
         .left-nav-main {
@@ -452,7 +503,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         }
         @media (prefers-reduced-motion: reduce) {
           .left-nav-drawer, .agent-sidebar-slot { transition: none; }
-          .agent-sidebar-peek > .agent-sidebar { animation: none; }
+          .agent-sidebar-slot.agent-sidebar-peek { animation: none; }
         }
         @media (max-width: 480px) {
           .shell-dev-badge { display: none; }

@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Hover Chats on the collapsed desktop rail to peek at the agent list from any page (ALG-871). Click a row to open it and keep the sidebar collapsed, press Escape to dismiss, or press ⌘B to dock.
+
 - New rail and section-aware sidebar (ALG-870). The rail is Chats, Search, Board and Orchestrator (when on), Agents, Skills, Dashboards, with the gear in the footer. The "Yo" brand button and the Teams item are gone (`/teams` still opens). Only Chats shows the agent list; Agents, Board, Orchestrator, Skills, Dashboards, Admin and Account settings are full-width pages for now. One collapsed state serves every screen with a sidebar; on a screen without one the toggle is disabled and ⌘B does nothing. On a phone, a page with no toolbar of its own names its section in the top bar. The gear is highlighted on Admin and Account pages, and its menu is now Admin, Account settings, Archive (Durable off), Theme, who you are and Sign out. **Pairings, Link gateway and Linked devices left the menu**: open `/account/connections`, `/remote-gateways` and `/account/gateway-links` by URL until Account settings gets its sidebar.
 
 ### Added

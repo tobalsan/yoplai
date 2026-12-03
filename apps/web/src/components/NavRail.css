@@ -2,7 +2,7 @@
   position: relative;
   z-index: 41;
   flex: none;
-  width: 56px;
+  width: var(--nav-rail-width, 56px);
   padding: 8px 0 10px;
   display: flex;
   flex-direction: column;
@@ -30,7 +30,7 @@
   transition: color 120ms, background-color 120ms, transform 100ms;
 }
 
-.nav-rail-button:is(:hover, [aria-current="page"], [aria-expanded="true"]) {
+.nav-rail-button:is(:hover, [aria-current="page"], [data-peeked], .sidebar-account-toggle[aria-expanded="true"]) {
   background: var(--bg-raised);
   color: var(--text-primary);
 }

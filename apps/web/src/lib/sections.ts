@@ -15,6 +15,22 @@ const titles: Record<SectionId, string> = {
   account: "Account settings",
 };
 
+const homes: Record<SectionId, string> = {
+  chats: "/",
+  agents: "/agents",
+  board: "/projects",
+  orchestrator: "/orchestrator",
+  skills: "/skills",
+  dashboards: "/dashboards",
+  admin: "/admin/extensions",
+  account: "/account/settings",
+};
+
+/** The default destination when entering a section. */
+export function sectionHome(section: SectionId): string {
+  return homes[section];
+}
+
 // First path segment (after the base path) to section. Anything not listed belongs to Chats,
 // so rooms, projects, shared chats, Archive, Teams and extension routes keep the agent list.
 const owners: Record<string, SectionId> = {
