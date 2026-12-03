@@ -427,6 +427,18 @@ it("offers Reply in thread to a Can chat member but not on a thread digest row",
   expect(page.getByRole("button", { name: "New thread" })).toBeTruthy();
 });
 
+it("offers no Reply in thread in an archived room", async () => {
+  routes((url) => {
+    if (url === path) return Response.json({ ...room, archived: true });
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [person, answer] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByText("This room is archived.");
+  await page.findByText("Twelve crates.");
+  expect(page.queryByRole("button", { name: "Reply in thread" })).toBeNull();
+});
+
 it("shows the agents' status of the visible thread in the Room panel", async () => {
   history.replaceState({}, "", "/rooms/orchard?thread=th_3");
   routes((url) => {

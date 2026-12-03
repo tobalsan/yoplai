@@ -407,7 +407,7 @@ function RoomView(props: { room: RoomRef }) {
                   <Show when={feed.hasBefore()}><Button onClick={() => { setFollowing(false); void feed.loadBefore(); }}>Load earlier messages</Button></Show>
                   <FeedTranscript agentId="" feed={feed} details={details} sending={false}
                     mode="simple" appViews={appViews} onUserMessage={async () => {}} showAssistantSender showUserActions
-                    onStartThread={threadId || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
+                    onStartThread={threadId || context().archived || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
                     threadLabel="Reply in thread" threadIcon="fa-regular fa-message" canStartThread={canReply}
                     threadActionBusy={threads.busy()} threadLink={threadId ? undefined : sourceLink}
                     userAvatar={(item) => <RoomPersonAvatar name={item.sender} size={32} class="room-feed-avatar"
