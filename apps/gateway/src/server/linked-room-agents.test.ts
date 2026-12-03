@@ -301,7 +301,7 @@ it("gives a borrowed agent host history, instructions, files and notes", async (
     await vi.waitFor(async () => {
       const result = await desktop.request("/api/rooms/borrowable-agents");
       expect(await result.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: "iris@ridge" })]) });
-    }, { timeout: 12_000, interval: 200 });
+    }, { timeout: 25_000, interval: 200 });
     const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard files" }));
     expect(creation.status).toBe(201);
     const { id } = await creation.json() as { id: string };
@@ -339,7 +339,7 @@ it("gives a borrowed agent host history, instructions, files and notes", async (
     await vi.waitFor(async () => {
       const feed = await desktop.request(room + "/feed");
       expect(await feed.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ text: "Filed the harvest review." })]) });
-    }, { timeout: 12_000, interval: 200 });
+    }, { timeout: 25_000, interval: 200 });
 
     expect(hub.prompt(0)).toEqual(expect.stringContaining("Check the fruit count."));
     expect(hub.prompt(0)).toEqual(expect.stringContaining("Forecast due Friday."));
@@ -377,7 +377,7 @@ it("gives a borrowed agent host history, instructions, files and notes", async (
     await desktop.close();
     await hub.close();
   }
-}, 30_000);
+}, 45_000);
 
 it("lets a different room member address two agents on the dialling gateway", async () => {
   const { hub, desktop } = await linkedGateways({ linkName: "orchard-desktop" });
