@@ -12,7 +12,7 @@ export const AVATAR_MIME_TYPES: Record<string, string> = {
 };
 
 /** Largest stored avatar sent inline to a linked gateway. */
-export const INLINE_AVATAR_BYTES = 48 * 1024;
+export const INLINE_AVATAR_BYTES = 128 * 1024;
 
 function inside(root: string, file: string) {
   const relative = path.relative(root, file);

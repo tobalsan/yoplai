@@ -6,6 +6,7 @@ import { parseDeviceLinkMessage } from "@yoplai/shared";
 import { clearConfigCacheForTests, loadConfig } from "../config/index.js";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 import { PeerOfflineError, RoomPeerHub, roomCapabilities } from "./peer-hub.js";
+import { INLINE_AVATAR_BYTES } from "../server/agent-avatar.js";
 
 it("rejects an unanswered room request when its connection drops", async () => {
   const hub = new RoomPeerHub();
@@ -90,10 +91,10 @@ describe("what a lending gateway advertises", () => {
     expect(agent.avatar).toBe(`data:image/png;base64,${pixel.toString("base64")}`);
   });
 
-  it("sends no avatar for a file over 48 KiB, an unmapped type, or a missing file", async () => {
+  it("sends no avatar for a file over INLINE_AVATAR_BYTES (128 KiB), an unmapped type, or a missing file", async () => {
     const agents = await lend([
-      { id: "big", extraYaml: "avatar: big.png", files: { "big.png": Buffer.alloc(48 * 1024 + 1) } },
-      { id: "edge", extraYaml: "avatar: edge.png", files: { "edge.png": Buffer.alloc(48 * 1024) } },
+      { id: "big", extraYaml: "avatar: big.png", files: { "big.png": Buffer.alloc(INLINE_AVATAR_BYTES + 1) } },
+      { id: "edge", extraYaml: "avatar: edge.png", files: { "edge.png": Buffer.alloc(INLINE_AVATAR_BYTES) } },
       { id: "icon", extraYaml: "avatar: face.ico", files: { "face.ico": Buffer.from("x") } },
       { id: "gone", extraYaml: "avatar: gone.png" },
     ]);

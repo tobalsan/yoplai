@@ -128,7 +128,7 @@ suffix while retaining the borrowed agent's suffix on the member ID.
 Each lent agent advertises its `id` and `name`, plus an optional `description`
 (its role, else its description) and `avatar`. An emoji or `http(s)` avatar is
 sent as is. A stored png, jpg, gif, svg or webp avatar inside the agent's
-workspace is sent as a `data:` URL when it is 48 KiB or smaller. Any other
+workspace is sent as a `data:` URL when it is 128 KiB or smaller. Any other
 avatar is left out and the borrowing side shows the default one. An older
 gateway that sends only `id` and `name` keeps working.
 
