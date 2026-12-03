@@ -372,9 +372,11 @@ it("sends a 1:1 draft unlinted when a steer is queued at the final answer, then 
   }
 }, 20_000);
 
-it("steers an agent in a room while another agent's draft is under review", async () => {
+it("steers a running room agent with each member's message while another agent's draft is under review", async () => {
   const judging = latch();
   const verdict = latch();
+  const release = latch();
+  const tool = heldTool(release);
   const slowPilot: Extension = {
     id: "slow-pilot-reviewer", displayName: "Slow pilot reviewer", description: "", dependencies: [], routePrefixes: [],
     configSchema: z.object({}), validateConfig: () => ({ valid: true, errors: [] }), registerRoutes() {},
@@ -387,22 +389,64 @@ it("steers an agent in a room while another agent's draft is under review", asyn
   };
   const { humanChatExtension } = await import("@yoplai/extension-human-chat");
   const gateway = await startGateway({
+    multiUser: true, fixture: tool.fixture,
     fixtureExtensions: [humanChatExtension, slowPilot],
     additionalAgents: [{ id: "scout", model: { provider: "faux", model: "fixture" } }],
   });
   try {
-    const room = await roomWith(gateway, "pilot", "scout");
-    gateway.script("Pilot says plant pears.", "Scout says check the water.");
-    await say(gateway, room, "pilot", "@pilot What should we plant?");
+    const { id } = await postAs(gateway, "alice", "/api/chat-projects", { name: "Orchard" }) as { id: string };
+    const room = `/api/rooms/${id}`;
+    await postAs(gateway, "alice", room + "/agents", { agentId: "pilot" });
+    await postAs(gateway, "alice", room + "/agents", { agentId: "scout" });
+    await postAs(gateway, "alice", room + "/members", { userId: gateway.accountId("bob") });
+    gateway.script("Pilot says plant pears.", { tool: "hold_orchard" }, "Scout says check the water.");
+    await postAs(gateway, "alice", room + "/messages", { clientSendId: "pilot", message: "@pilot What should we plant?" });
     await judging.promise;
-    await say(gateway, room, "scout", "@scout What about water?");
-    await vi.waitFor(async () => expect(await feedTexts(gateway, room)).toContain("scout: Scout says check the water."), { timeout: 10_000 });
-    expect(await feedTexts(gateway, room)).not.toContain("pilot: Pilot says plant pears.");
+    await postAs(gateway, "alice", room + "/messages", { clientSendId: "scout", message: "@scout Check the beds." });
+    await tool.running;
+    await postAs(gateway, "alice", room + "/messages", { clientSendId: "steer-a", message: "@scout Start with the east bed." });
+    await postAs(gateway, "bob", room + "/messages", { clientSendId: "steer-b", message: "@scout Add one pear tree." });
+    release.resolve();
+    await vi.waitFor(async () => expect(await feedAs(gateway, "alice", room)).toContain("scout: Scout says check the water."), { timeout: 10_000 });
+
+    // Scout took both corrections at its next tool boundary while Pilot's verdict was still pending.
+    expect(verdict.settled()).toBe(false);
+    expect(userInputs(gateway, 2)).toContain("Start with the east bed.");
+    expect(userInputs(gateway, 2)).toContain("Add one pear tree.");
+    expect(await feedAs(gateway, "alice", room)).not.toContain("pilot: Pilot says plant pears.");
     verdict.resolve();
-    await vi.waitFor(async () => expect(await feedTexts(gateway, room)).toContain("pilot: Pilot says plant pears."), { timeout: 10_000 });
-    expect(gateway.callCount()).toBe(2);
+    await vi.waitFor(async () => expect(await feedAs(gateway, "alice", room)).toContain("pilot: Pilot says plant pears."), { timeout: 10_000 });
+    expect(gateway.callCount()).toBe(3);
   } finally {
+    release.resolve();
     verdict.resolve();
+    await gateway.close();
+  }
+}, 20_000);
+
+it("sends a rewritten room draft once when a mention is queued while it is generated, then answers that mention", async () => {
+  const drafting = latch();
+  const release = latch();
+  const queued = latch();
+  const gateway = await startGateway({ afterRoomCommit({ lastSeq }) { if (lastSeq === 2) queued.resolve(); } });
+  try {
+    const room = await roomWith(gateway, "pilot");
+    gateway.script(LONG, async () => { drafting.resolve(); await release.promise; return LONG; }, "Figs need heat.");
+    await say(gateway, room, "first", "@pilot What should we plant?");
+    await drafting.promise;
+    await say(gateway, room, "second", "@pilot And what about figs?");
+    await queued.promise;
+    release.resolve();
+    await vi.waitFor(async () => expect(await feedTexts(gateway, room)).toContain("pilot: Figs need heat."), { timeout: 10_000 });
+
+    expect(await feedTexts(gateway, room)).toEqual([
+      "Local user: @pilot What should we plant?", "Local user: @pilot And what about figs?",
+      "pilot: " + LONG, "pilot: Figs need heat.",
+    ]);
+    expect(gateway.callCount()).toBe(3);
+    expect(lastUserInput(gateway, 1)).toContain("too_many_sentences");
+  } finally {
+    release.resolve();
     await gateway.close();
   }
 }, 20_000);

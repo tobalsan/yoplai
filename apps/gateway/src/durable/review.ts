@@ -173,8 +173,9 @@ export function createReplyReview(
 
           const hint = await getHarness().commit(async (tx) => {
             const stored = await tx.doc(ReviewDoc, api.conversationId);
-            // Checked again with the verdict: an input queued while judging also wins over the rewrite.
-            const superseded = wanted !== undefined && reviewers.length > 0 && hasQueuedInput((await tx.doc(InboxDoc, api.conversationId)).items);
+            // Checked again with the verdict: an input queued while judging wins over the rewrite, and a rejected
+            // draft is never hidden behind it.
+            const superseded = !approved && reviewers.length > 0 && hasQueuedInput((await tx.doc(InboxDoc, api.conversationId)).items);
             const hint = superseded ? undefined : wanted;
             const hiddenTools = stored.byTask[api.taskId]?.hiddenTools;
             stored.byTask[api.taskId] = approved || superseded
