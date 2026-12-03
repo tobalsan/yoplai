@@ -374,6 +374,37 @@ it.each(["slack", "discord"] as const)("sets the first %s mention as the history
   }
 });
 
+it.each(["slack", "discord"] as const)("shows a %s channel thread's root on its first turn only, even with missed messages", async (surface) => {
+  const now = Date.UTC(2026, 11, 3);
+  const thread = surface === "discord" ? "420" : "98.000001";
+  const root = "Pilot: Nightly backup failed. Retry it?";
+  const read = vi.fn<import("@yoplai/shared").ChannelHistoryReader>();
+  read.mockImplementation(({ ingress }) => ({
+    messages: ingress.thread ? [{ id: "r1", timestamp: now + 2, author: "Reid", text: "Retry sounds right." }] : [],
+    more: false,
+  }));
+  const gateway = await startSharedGateway({ startChannels(ctx) { ctx.registerChannelHistoryReader?.(surface, read); } });
+  try {
+    gateway.script("Main acknowledged.", "Retrying.", "Retried again.");
+    expect(await gateway.submit(mention("channel", "Hello agent.", now, undefined, surface))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+
+    const reply = (text: string, timestamp: number) => ({ ...mention("channel", text, timestamp, thread, surface), threadRoot: root });
+    expect(await gateway.submit(reply("yes go", now + 3))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
+    const first = JSON.stringify(gateway.requests[1]?.messages);
+    expect(first.match(/Thread started from: Pilot: Nightly backup failed\. Retry it\?/g)).toHaveLength(1);
+    expect(first).toContain("yes go");
+    expect(first).toContain("Reid: Retry sounds right.");
+
+    expect(await gateway.submit(reply("and again", now + 4))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(3));
+    expect(JSON.stringify(gateway.requests[2]?.messages).match(/Thread started from/g)).toHaveLength(1);
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("digests an idle Discord thread into the channel parent and keeps Main separate", async () => {
   let now = Date.UTC(2026, 10, 29);
   let written!: () => void;

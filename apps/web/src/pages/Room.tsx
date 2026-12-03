@@ -1,10 +1,10 @@
-import { Navigate, useNavigate, useParams } from "@solidjs/router";
-import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { Navigate, useNavigate, useParams, useSearchParams } from "@solidjs/router";
+import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { FeedItem, FeedWindow } from "@yoplai/shared/types";
 import { getDurableMode, useDurableMode } from "../api/durable-mode";
 import { subscribeToRoomFeed } from "../api/feed";
 import { archiveRoom, fetchRoom, fetchRoomFeed, fetchRoomFiles, fetchRoomMessage, fetchRoomRecipients, markRoomRead, postRoomMessage,
-  roomAgentMention, roomHref, saveRoomSharing, uploadRoomFile, type RoomRef } from "../api/rooms";
+  roomAgentMention, roomHref, saveRoomSharing, uploadRoomFile, type RoomRef, type RoomScope, type RoomThread } from "../api/rooms";
 import { RoomMessageContent, type RoomRunSelection } from "../components/rooms/MentionPill";
 import { RoomAgentAvatar, RoomFaces, RoomPersonAvatar } from "../components/rooms/RoomAgentAvatar";
 import { useRequester } from "../lib/requester";
@@ -15,6 +15,11 @@ import { createFeedDetails, FeedTranscript } from "../components/chat/FeedTransc
 import { DashboardAccessDialog } from "../components/DashboardAccessDialog";
 import { ChatSidePanel } from "../components/chat/ChatSidePanel";
 import { RoomRunPanel } from "../components/rooms/RoomRunPanel";
+import { RoomThreadFork, RoomThreadLink } from "../components/rooms/RoomThreadParts";
+import { roomThreadApi } from "../components/rooms/room-threads";
+import { createDurableThreads, DurableThreadTabs } from "../components/chat/DurableThreadTabs";
+import { impersonationStatus } from "../components/ImpersonationBanner";
+import { namesSentence } from "../lib/names-sentence";
 import { copyTranscriptCode } from "../components/chat/RunTranscript";
 import { RoomPanel } from "../components/rooms/RoomPanel";
 import { RoomComposer } from "../components/rooms/RoomComposer";
@@ -29,12 +34,6 @@ import { decodeRouteParam, stripBase } from "../lib/path";
 
 import chatViewStyles from "../components/chat/ChatView.css?inline";
 import "./Room.css";
-
-/** "Ray", "Ray and Connie", "Ray, Connie and 2 more". */
-export function namesSentence(names: string[]) {
-  if (names.length <= 2) return names.join(" and ");
-  return names.slice(0, 2).join(", ") + " and " + (names.length - 2) + " more";
-}
 
 export function RoomRoute() {
   const params = useParams<{ roomId: string; gateway?: string }>();
@@ -68,6 +67,55 @@ function RoomView(props: { room: RoomRef }) {
   const profiles = createMemo(() => detail()?.agents.map(directory.profile) ?? []);
   const [panel, setPanel] = createSignal<"room" | "instructions" | "files" | RoomRunSelection>();
   const [attempt, setAttempt] = createSignal(1);
+  const [searchParams] = useSearchParams();
+  const threadParam = createMemo(() => typeof searchParams.thread === "string" && searchParams.thread ? searchParams.thread : undefined);
+  function switchThread(id?: string) {
+    if (id === threadParam()) return;
+    const query = new URLSearchParams(location.search);
+    if (id) query.set("thread", id);
+    else query.delete("thread");
+    navigate(location.pathname + (query.size ? `?${query}` : ""), { scroll: false });
+  }
+  const threads = createDurableThreads(() => roomHref(room), threadParam, switchThread, undefined, roomThreadApi(room, () => !detail()?.archived));
+  const roomThreads = () => threads.items() as RoomThread[];
+  const activeThread = () => roomThreads().find((thread) => thread.id === threadParam());
+  /** Which feed the view shows: the room, a thread, or the draft of a thread not started yet. */
+  const pane = createMemo(() => threads.draftActive() ? "draft" : threadParam() ?? "room");
+  // A thread link waits for the list: an unknown or closed thread sends the view back to the room instead of loading a feed.
+  const paneKey = () => {
+    const id = threadParam();
+    if (id && (!threads.settled() || (threads.known() && !threads.items().some((thread) => thread.id === id && !thread.closed)))) return undefined;
+    return attempt() + "|" + pane();
+  };
+  // The thread opened from each message, to show its link there and to offer no second thread.
+  const threadAt = createMemo(() => new Map(roomThreads().flatMap((thread) => thread.fork ? [[thread.fork.messageId, thread] as const] : [])));
+  // Unsent text stays with its tab.
+  const unsent = new Map<string, string>();
+  // The thread a draft already created when its first message failed to post: a retry reuses it.
+  let startedByDraft: { id: string } | undefined;
+  createEffect(() => { if (!threads.hasDraft()) startedByDraft = undefined; });
+  // A tab the member closed here is no news. A thread that closes under the view (idle sweep, another member) is.
+  const closedHere = new Set<string>();
+  const barThreads = { ...threads, async close(thread: Parameters<typeof threads.close>[0]) {
+    closedHere.add(thread.id);
+    return threads.close(thread);
+  } };
+  createEffect(() => {
+    for (const thread of threads.items()) if (!thread.closed) closedHere.delete(thread.id);
+    const id = threadParam();
+    if (!id || !threads.known()) return;
+    const thread = threads.items().find((item) => item.id === id);
+    if (thread && !thread.closed) return;
+    if (thread && !closedHere.has(id)) showToast("That thread was closed. Find it under Threads.");
+    switchThread();
+  });
+  const archivedNotice = (context: NonNullable<ReturnType<typeof detail>>) =>
+    <div class="room-archived" role="status">
+      <span><i class="fa-solid fa-box-archive" aria-hidden="true" /> This room is archived.</span>
+      <Show when={context.role === "owner"}>
+        <Button onClick={() => void restore()} disabled={restoring()}>Restore</Button>
+      </Show>
+    </div>;
   const [roomStatus, setRoomStatus] = createSignal<Pick<FeedWindow, "roomRuns" | "roomQueued">>({});
   const [sharing, setSharing] = createSignal(false);
   const [uploading, setUploading] = createSignal(false);
@@ -108,6 +156,8 @@ function RoomView(props: { room: RoomRef }) {
       setRestoring(false);
     }
   }
+  // A run panel belongs to the feed it was opened from.
+  createEffect(on(pane, () => setPanel((current) => typeof current === "string" ? current : undefined), { defer: true }));
   function closePanel() {
     setPanel(undefined);
     roomButton?.focus();
@@ -177,7 +227,11 @@ function RoomView(props: { room: RoomRef }) {
   });
   onMount(() => {
     void loadDetail();
-    const refresh = () => { if (!document.hidden) void loadDetail(); };
+    const refresh = () => {
+      if (document.hidden) return;
+      void loadDetail();
+      threads.refresh(true);
+    };
     const timer = setInterval(refresh, 15_000);
     window.addEventListener("focus", refresh);
     onCleanup(() => {
@@ -191,7 +245,8 @@ function RoomView(props: { room: RoomRef }) {
     <style>{chatViewStyles}</style>
     <PageToolbar>
       <div class="room-toolbar">
-        <h1><span class="room-toolbar-hash" aria-hidden="true">#</span><span class="room-toolbar-name">{detail()?.name ?? "Room"}</span>
+        <h1><span class="room-toolbar-hash" aria-hidden="true">#</span><span class="room-toolbar-name" classList={{ "room-toolbar-name-in-thread": !!activeThread() }}>{detail()?.name ?? "Room"}</span>
+          <Show when={activeThread()}>{(thread) => <span class="room-toolbar-thread">{thread().title}</span>}</Show>
           <Show when={detail()}><span class="room-toolbar-sub">{subtitle()}</span></Show></h1>
         <button ref={roomButton} type="button" class="room-pill" aria-pressed={typeof panel() === "string"}
           onClick={() => typeof panel() === "string" ? closePanel() : setPanel("room")}>
@@ -216,7 +271,37 @@ function RoomView(props: { room: RoomRef }) {
     <Show when={detail()} fallback={<Show when={!detailError()}><p role="status">Loading room…</p></Show>}>
       {(context) => <div class="chat-view hero-sent room-view">
         <main class="chat-main">
-          <Show when={attempt()} keyed>{(_generation) => {
+          <DurableThreadTabs threads={barThreads} />
+          <Show when={paneKey()} keyed
+            fallback={<p role="status" class="room-thread-loading">Loading thread…</p>}>{(_generation) => {
+            const threadId = untrack(() => { const current = pane(); return current === "room" || current === "draft" ? undefined : current; });
+            const paneName = untrack(pane);
+            const scope: RoomScope = { ...room, threadId };
+            if (paneName === "draft") {
+              // An empty draft has no agents at work.
+              setRoomStatus({});
+              return <>
+              <div class="chat-body room-body"><div class="messages room-messages" aria-label="New thread" /></div>
+              <Show when={!context().archived} fallback={archivedNotice(context())}>
+              <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={false}
+                placeholder={"Start a thread in " + context().name} initialText={unsent.get(paneName)} onTextChange={(text) => unsent.set(paneName, text)}
+                registerInsert={(insert) => { insertMention = insert; }}
+                onSend={async (message, id) => {
+                  if (!startedByDraft) {
+                    let failure = "";
+                    startedByDraft = await threads.createFromDraft((error) => { failure = error; });
+                    if (!startedByDraft) throw new Error(failure || "Could not start the thread.");
+                  }
+                  // A failed post leaves the draft and its text for a retry, without a second thread.
+                  await postRoomMessage({ ...room, threadId: startedByDraft.id }, id, message);
+                  unsent.delete(paneName);
+                  threads.select(startedByDraft.id);
+                  threads.closeDraft();
+                  threads.refresh(true);
+                }} />
+              </Show>
+              </>;
+            }
             let connected = false;
             const feedLifetime = new AbortController();
             onCleanup(() => feedLifetime.abort());
@@ -246,9 +331,11 @@ function RoomView(props: { room: RoomRef }) {
               });
             }
             const feed = createFeedWindow((selector) =>
-              fetchRoomFeed(room, selector, FEED_PAGE_SIZE, AbortSignal.any([signal(), feedLifetime.signal])), preserveScroll);
+              fetchRoomFeed(scope, selector, FEED_PAGE_SIZE, AbortSignal.any([signal(), feedLifetime.signal])), preserveScroll);
             createEffect(() => setRoomStatus(feed.roomStatus()));
-            const details = createFeedDetails((id, abort) => fetchRoomMessage(room, id, abort), () => {});
+            // A run starting or ending in this feed changes which threads are working.
+            createEffect(on(() => JSON.stringify([feed.roomStatus().roomRuns, feed.roomStatus().roomQueued]), () => threads.refresh(true), { defer: true }));
+            const details = createFeedDetails((id, abort) => fetchRoomMessage(scope, id, abort), () => {});
             const appViews = createAppViews(() => null, () => []);
             // Agent answers carry only a display name. Their requests name the agent by ID.
             const repliers = createMemo(() => new Map(feed.items().flatMap((item) => item.role === "user"
@@ -276,7 +363,7 @@ function RoomView(props: { room: RoomRef }) {
             });
             onMount(() => {
               void feed.openTail();
-              const stop = subscribeToRoomFeed(room, FEED_PAGE_SIZE, (frame) => {
+              const stop = subscribeToRoomFeed(scope, FEED_PAGE_SIZE, (frame) => {
                 connected = frame.type !== "feed_end";
                 feed.onFrame(frame);
                 if (frame.type === "feed_end" && frame.reason === "forbidden") {
@@ -296,7 +383,8 @@ function RoomView(props: { room: RoomRef }) {
             });
             createEffect(() => {
               readRetry();
-              if (feed.status() !== "ready" || feed.hasAfter() || !following() || !inForeground()) return;
+              // Threads have no read marks: the room's unread stays about the room log.
+              if (threadId || feed.status() !== "ready" || feed.hasAfter() || !following() || !inForeground()) return;
               const seq = Number(feed.items().at(-1)?.id.match(/^r_(\d+)$/)?.[1]);
               if (!seq || seq <= Math.max(acknowledged, pending)) return;
               pending = seq;
@@ -305,17 +393,32 @@ function RoomView(props: { room: RoomRef }) {
                 void refreshRooms();
               }, () => {}).finally(() => { if (pending === seq) pending = 0; });
             });
+            // Reply in thread: on a message of the room log that has no thread yet. Not in a thread, not on digest rows.
+            const canReply = (id: string) => {
+              const item = feed.items().find((row) => row.id === id);
+              return !!item && /^r_\d+$/.test(id) && !(item.role === "user" && item.sender === "Thread digest") && !threadAt().has(id);
+            };
+            const sourceLink = (id: string) => {
+              const linked = threadAt().get(id);
+              return linked && linked.replyCount ? <RoomThreadLink thread={linked} agents={profiles()} people={context().people}
+                onOpen={() => void threads.open(linked.id)} /> : undefined;
+            };
             return <>
               <div class="chat-body room-body">
-                <div class="messages room-messages" ref={scroller} aria-label="Room feed" onClick={(event) => void copyTranscriptCode(event)}
+                <div class="messages room-messages" ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
                   onScroll={(event) => {
                     if (scrollFrame) return;
                     const el = event.currentTarget;
                     setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60 && !feed.hasAfter());
                   }}>
+                  <Show when={threadId ? activeThread()?.fork : undefined}>{(fork) =>
+                    <RoomThreadFork fork={fork()} agents={profiles()} people={context().people} />}</Show>
                   <Show when={feed.hasBefore()}><Button onClick={() => { setFollowing(false); void feed.loadBefore(); }}>Load earlier messages</Button></Show>
                   <FeedTranscript agentId="" feed={feed} details={details} sending={false}
-                    mode="simple" appViews={appViews} onUserMessage={async () => {}} showAssistantSender
+                    mode="simple" appViews={appViews} onUserMessage={async () => {}} showAssistantSender showUserActions
+                    onStartThread={threadId || context().archived || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
+                    threadLabel="Reply in thread" threadIcon="fa-regular fa-message" canStartThread={canReply}
+                    threadActionBusy={threads.busy()} threadLink={threadId ? undefined : sourceLink}
                     userAvatar={(item) => <RoomPersonAvatar name={item.sender} size={32} class="room-feed-avatar"
                       image={context().people.find((person) => person.id === item.senderId)?.image} />}
                     isViewer={(item) => !!item.senderId && item.senderId === viewerId()}
@@ -326,7 +429,7 @@ function RoomView(props: { room: RoomRef }) {
                           name: profiles().find((agent) => agent.id === request().agentId)?.name ?? request().agentId })}>
                         <i class="fa-solid fa-list-ul" aria-hidden="true" />
                       </button>}</Show>}
-                    userContent={(item) => <RoomMessageContent room={room} item={item()} agents={profiles()}
+                    userContent={(item) => <RoomMessageContent room={scope} item={item()} agents={profiles()}
                       status={feed.roomStatus()} viewerId={viewerId()} owner={context().role === "owner"} onOpenRun={setPanel} />} />
                   <Show when={feed.status() === "error"}>
                     <Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
@@ -335,7 +438,7 @@ function RoomView(props: { room: RoomRef }) {
                   <Show when={!following() && (feed.hasAfter() || feed.newCount())}>
                     <Button onClick={() => { setFollowing(true); void feed.jumpToLatest(); }}>Jump to latest</Button>
                   </Show>
-                  <Show when={feed.status() === "ready" && !feed.items().length}>
+                  <Show when={!threadId && feed.status() === "ready" && !feed.items().length}>
                     <div class="room-empty">
                       <span class="room-empty-tile" aria-hidden="true">#</span>
                       <h2>{context().name}</h2>
@@ -368,18 +471,13 @@ function RoomView(props: { room: RoomRef }) {
                   </Show>
                 </div>
               </div>
-              <Show when={!context().archived} fallback={
-                <div class="room-archived" role="status">
-                  <span><i class="fa-solid fa-box-archive" aria-hidden="true" /> This room is archived.</span>
-                  <Show when={context().role === "owner"}>
-                    <Button onClick={() => void restore()} disabled={restoring()}>Restore</Button>
-                  </Show>
-                </div>
-              }>
+              <Show when={!context().archived} fallback={archivedNotice(context())}>
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
-                onAttach={() => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
+                placeholder={threadId ? "Reply in thread" : undefined} initialText={unsent.get(paneName)} onTextChange={(text) => unsent.set(paneName, text)}
+                onAttach={threadId ? undefined : () => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
                 onSend={async (message, id) => {
-                  await postRoomMessage(room, id, message);
+                  await postRoomMessage(scope, id, message);
+                  if (threadId) threads.refresh(true);
                   if (!connected && !feedLifetime.signal.aborted && !feed.lost()) {
                     feed.disconnected();
                     void feed.openTail();
@@ -397,7 +495,7 @@ function RoomView(props: { room: RoomRef }) {
         <Show when={typeof panel() === "string"}>
           <button type="button" class="room-sheet-backdrop" aria-hidden="true" tabIndex={-1} onClick={closePanel} />
           <ChatSidePanel label="Room" durableShell defaultWidth={400}>
-            <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()}
+            <RoomPanel room={room} detail={context()} agents={profiles()} directory={directory} viewerId={viewerId()} multiUser={requester().multiUser} status={roomStatus()} inThread={!!threadParam()}
               initialSection={panel() === "instructions" ? "instructions" : panel() === "files" ? "files" : undefined}
               files={files.error ? undefined : files.latest} filesLoading={files.loading} filesError={!!files.error}
               onRefresh={loadDetail} onRefreshFiles={() => void refreshFiles()} onUpload={() => input.click()} onDropFiles={(dropped) => void upload(dropped)} uploading={uploading()} onShare={openShare}
@@ -405,7 +503,7 @@ function RoomView(props: { room: RoomRef }) {
           </ChatSidePanel>
         </Show>
         <Show when={selectedRun()} keyed>{(selection) =>
-          <RoomRunPanel room={room} selection={selection} onClose={closePanel}
+          <RoomRunPanel room={{ ...room, threadId: threadParam() }} selection={selection} onClose={closePanel}
             agent={profiles().find((agent) => agent.id === selection.agentId)} agents={profiles()} status={roomStatus()} viewerId={viewerId()}
             owner={context().role === "owner"} />
         }</Show>

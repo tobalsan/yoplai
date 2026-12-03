@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from "solid-js";
 import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
 import type { FeedItem, FeedWindow, RoomMention, RoomRunStatus, RoomRunTrace } from "@yoplai/shared/types";
-import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomRef } from "../../api/rooms";
+import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomScope } from "../../api/rooms";
 import { registerNova } from "../../lib/nova";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
@@ -11,7 +11,7 @@ import "./MentionPill.css";
 export type RoomRunSelection = { agentId: string; name: string; messageId: string } &
   ({ runId: string; replyId?: undefined } | { replyId: string; runId?: undefined });
 
-export function watchRoomRun(room: RoomRef, agentId: string, runId: string, callbacks: {
+export function watchRoomRun(room: RoomScope, agentId: string, runId: string, callbacks: {
   onTrace: (trace: RoomRunTrace) => void;
   onEnd?: () => void;
   onError?: () => void;
@@ -57,7 +57,7 @@ export function mentionStatusLine(state: RoomMention["state"], detail: { elapsed
 }
 
 function MentionPill(props: {
-  room: RoomRef;
+  room: RoomScope;
   token: string;
   name: string;
   agent?: RoomAgentProfile;
@@ -266,7 +266,7 @@ function MentionPill(props: {
 type UserMessage = Extract<FeedItem, { role: "user" }>;
 
 export function RoomMessageContent(props: {
-  room: RoomRef;
+  room: RoomScope;
   item: UserMessage;
   agents: RoomAgentProfile[];
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;

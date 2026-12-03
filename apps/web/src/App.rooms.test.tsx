@@ -43,6 +43,7 @@ function routes(handler?: (url: string, init?: RequestInit) => Response | Promis
     if (url === "/api/relay/gateways") return Response.json({ gateways: [] });
     if (url === "/api/rooms") return Response.json({ items: [{ ...room, pinned: false, unread: false, working: false }] });
     if (url === path) return Response.json(room);
+    if (url === path + "/threads") return Response.json({ items: [] });
     if (url.startsWith(path + "/feed?")) return Response.json(feed);
     return Response.json([]);
   }));

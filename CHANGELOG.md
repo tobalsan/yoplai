@@ -14,7 +14,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Archive a room from its sidebar menu (owner only). An archived room leaves every member's list, keeps its history and becomes read-only, and appears under "Archived rooms" in Account settings, where the owner can open, restore or delete it. The room menu now reads "Pin to top" / "Unpin" and also offers "Delete room…" with a confirmation. New `PUT|DELETE /api/rooms/:roomId/archive` routes and `GET /api/rooms?archived=1` (ALG-900).
 - Room replies stay short for every agent. In a room, each agent gets the short-reply rules in its prompt and on the incoming message, an over-long draft is sent back once for rewrite before it posts, and `reply_mode` (long mode) is not offered. Agents without a `human-chat` block use the library defaults, and agents with one keep their own limits. 1:1 chats, channels and background runs are unchanged, and `human-chat.enabled: false` on an agent still excludes it (ALG-904).
 - Open the run behind an agent reply in a room with the new View run icon in the reply's action row, after Copy. It opens the same run panel as the mention pill and is hidden when the reply cannot be linked to its request (ALG-905).
-
+- Threads in web rooms: a thread bar under the room header with the Room tab, one tab per open thread, **+** and a Threads menu. Start a thread from **+** or with **Reply in thread** on any room message. A message with a thread shows a link with its faces, reply count and live status. Mentions, Stop and Cancel request work in a thread as in the room, and a thread closed by the idle sweep moves to the Threads menu. On a phone the Threads menu lists every thread (ALG-897).
 - Open threads in a room for side conversations that every member sees. Agents run in a thread when @mentioned, and an idle or closed thread leaves one digest row in the room log. The gateway adds the thread routes and `threadId` on `subscribeRoomFeed`, also through linked gateways (ALG-889).
 - Agents from linked gateways run in room threads like local agents. An @mention in a thread starts a run on the agent's own gateway, and the answer, mention states, live run, trace, stop and cancel work in the thread. The room's gateway still owns the thread, its digest, close and reopen. Upgrade both gateways together (ALG-906).
 - Room agents can view image room files: `room_file_read` returns png, jpeg, gif and webp files as images, downscaled to fit model limits (ALG-902).
@@ -181,6 +181,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Channel thread replies in Mattermost, Slack and Discord now show the agent the thread's first post (author and text, including the agent's own post) on the thread's first turn, together with any missed messages. Later turns do not repeat it (ALG-907).
 - Route resumed subagent reports to the Durable conversation that resumed the run (ALG-898).
 - Show Durable chat messages, tool activity, file cards, and memory refresh dividers in turn order, with a timestamp for each message (ALG-896).
 - Route asynchronous web interview submissions into their original Durable Main or private thread, with retry deduplication (ALG-895).

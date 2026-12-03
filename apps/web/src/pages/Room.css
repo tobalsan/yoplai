@@ -276,3 +276,18 @@
   border: 1px solid var(--border-default); border-radius: 10px;
   background: var(--bg-surface); color: var(--text-secondary); font-size: 14px;
 }
+
+/* Reply in thread sits under a room message, left-aligned with its text like the agent replies' actions. */
+.room-view .feed-user-actions { justify-content: flex-start; margin: 0 0 0 38px; }
+.room-view .feed-user-actions .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
+.room-view .feed-row:has(> .feed-user-actions) { gap: 0; }
+
+.room-thread-loading { padding: 16px; color: var(--text-secondary); font-size: 13px; }
+
+/* On a phone the header names the open thread instead of the room. */
+.room-toolbar-thread { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 720px) {
+  .room-toolbar-name-in-thread { display: none; }
+  .room-toolbar-thread { display: block; }
+  .room-toolbar-hash:has(+ .room-toolbar-name-in-thread) { display: none; }
+}

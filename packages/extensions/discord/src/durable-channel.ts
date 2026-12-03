@@ -35,6 +35,23 @@ export function discordMessageContent(data: MessageData, config: DiscordConfig, 
   return { ...mention, command, isCommandText: !!command || /^![a-z]/i.test(mention.cleanedContent) };
 }
 
+/** "<author>: <text>" of the message a thread was started from, if there is one. */
+async function discordThreadRoot(client: CarbonClient, data: MessageData, agentId: string, botId: string | undefined) {
+  const { parent_channel_id: parent, channel_id: thread } = data;
+  if (!parent || data.id === thread) return undefined;
+  try {
+    const root = await client.rest.get(`/channels/${parent}/messages/${thread}`) as
+      { content?: string; author?: { id: string; username?: string } };
+    const text = root.content?.trim();
+    if (!text || !root.author) return undefined;
+    const own = root.author.id === botId;
+    return `${own ? getDiscordContext().getAgents().find(({ id }) => id === agentId)?.name ?? agentId : root.author.username ?? root.author.id}: ${text}`;
+  } catch {
+    console.debug(`[discord:${agentId}] Could not resolve thread root`);
+    return undefined;
+  }
+}
+
 export async function offerDiscordMessage({
   client, data, channelType, agentId, config, botId, bound,
   content: { mentioned, cleanedContent, command, isCommandText }, isDirectMessage, collectFiles,
@@ -93,6 +110,7 @@ export async function offerDiscordMessage({
   const text = gate.isDm ? gate.normalizedContent : cleanedContent;
   const files = gate.isDm ? await collectFiles() : undefined;
   if (gate.isDm && !text && !files?.attachments.length) return true;
+  const threadRoot = gate.isDm ? undefined : await discordThreadRoot(client, data, agentId, botId);
   const message = {
     ...input,
     requestId: `discord:${guild}:${channel}:${data.id}`,
@@ -100,7 +118,7 @@ export async function offerDiscordMessage({
     ...(files?.attachments.length && { attachments: files.attachments }),
   };
   const shared: ChannelMessageInput = {
-    ...message, kind, mentioned: !gate.isDm && mentioned && !isCommandText,
+    ...message, ...(threadRoot && { threadRoot }), kind, mentioned: !gate.isDm && mentioned && !isCommandText,
     message: { id: data.id, timestamp: discordTimestamp(data.id, data.timestamp) },
   };
   return (await ctx.submitChannelInput(owner ? { ...message, owner } : shared)).status !== "not_durable";

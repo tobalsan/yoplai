@@ -855,6 +855,28 @@
   opacity: .5;
 }
 
+/* The room's Reply in thread names itself in a tooltip below the icon, never over the text. */
+.feed-branch-button[data-tip] { position: relative; }
+.feed-branch-button[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 3;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+@media (hover: hover) {
+  .feed-branch-button[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; }
+}
+
 /* Without hover the rows take no space until a message is tapped (FeedTranscript toggles the class). */
 @media (hover: none) {
   .feed-user-actions,
@@ -1309,4 +1331,90 @@
   .memory-topic-open,
   .memory-topic-circle span,
   .memory-topic-circle span::after { transition: none; }
+}
+
+/* The working indicator on a thread tab or row. It sits where the unread dot sits, and the × replaces it on hover. */
+.durable-thread-nova {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transition: opacity 120ms;
+  --e1: var(--accent);
+  --e2: oklch(from var(--accent) calc(l + 0.1) c calc(h + 155));
+  --e3: oklch(from var(--accent) calc(l + 0.04) c calc(h - 60));
+}
+.durable-thread-nova canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.durable-thread-end .durable-thread-nova {
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .durable-thread-item:hover:has(.durable-thread-close:enabled) .durable-thread-nova {
+    opacity: 0;
+  }
+}
+.durable-thread-item:focus-within:has(.durable-thread-close:enabled) .durable-thread-nova {
+  opacity: 0;
+}
+@media (hover: none) {
+  .durable-thread-item.selected .durable-thread-nova {
+    opacity: 0;
+  }
+}
+
+/* A menu that lists every thread (rooms on a phone) marks the open one and splits Open from Closed. */
+.durable-thread-row .durable-thread-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.durable-thread-row-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.durable-thread-here {
+  flex: none;
+  font-size: 11px;
+  color: var(--accent-text, var(--accent));
+}
+.durable-thread-row.current {
+  background: var(--bg-raised);
+}
+.durable-thread-pop-section {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+/* Rooms: on a phone the tab strip keeps only Room and the open thread, and every thread lives in the Threads menu. */
+@media (max-width: 720px) {
+  .durable-thread-bar-menu-all {
+    padding-inline: 4px 0;
+    gap: 0;
+  }
+  .durable-thread-bar-menu-all .durable-thread-item:not(.durable-thread-main):not(.selected) {
+    display: none;
+  }
+  .durable-thread-bar-menu-all .durable-thread-tabs {
+    flex: 0 1 auto;
+  }
+  .durable-thread-bar-menu-all .durable-thread-item,
+  .durable-thread-bar-menu-all .durable-thread-trigger {
+    min-height: 44px;
+  }
+  .durable-thread-bar-menu-all .durable-thread-action {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .durable-thread-bar-menu-all .durable-thread-menu {
+    margin-left: auto;
+  }
 }

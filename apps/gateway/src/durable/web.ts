@@ -145,7 +145,7 @@ export class DurableWeb {
       const host = await this.host(agent);
       if (!eligible()) return { status: "ignored" };
       return host.submitRoomThread({
-        ...input, attachments: undefined, attachmentPreview: undefined, threadRoot: undefined,
+        ...input, attachments: undefined, attachmentPreview: undefined,
         route: delivery.route, requestId: `${key}:${message.id}`, delivery, notBefore: binding.createdAt,
         readHistory: (after) => readChannelHistory(channels, input, binding.createdAt, after),
       }, membership, eligible);
