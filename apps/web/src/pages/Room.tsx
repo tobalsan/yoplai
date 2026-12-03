@@ -76,7 +76,7 @@ function RoomView(props: { room: RoomRef }) {
     else query.delete("thread");
     navigate(location.pathname + (query.size ? `?${query}` : ""), { scroll: false });
   }
-  const threads = createDurableThreads(() => roomHref(room), threadParam, switchThread, undefined, roomThreadApi(room));
+  const threads = createDurableThreads(() => roomHref(room), threadParam, switchThread, undefined, roomThreadApi(room, () => !detail()?.archived));
   const roomThreads = () => threads.items() as RoomThread[];
   const activeThread = () => roomThreads().find((thread) => thread.id === threadParam());
   /** Which feed the view shows: the room, a thread, or the draft of a thread not started yet. */
@@ -109,6 +109,13 @@ function RoomView(props: { room: RoomRef }) {
     if (thread && !closedHere.has(id)) showToast("That thread was closed. Find it under Threads.");
     switchThread();
   });
+  const archivedNotice = (context: NonNullable<ReturnType<typeof detail>>) =>
+    <div class="room-archived" role="status">
+      <span><i class="fa-solid fa-box-archive" aria-hidden="true" /> This room is archived.</span>
+      <Show when={context.role === "owner"}>
+        <Button onClick={() => void restore()} disabled={restoring()}>Restore</Button>
+      </Show>
+    </div>;
   const [roomStatus, setRoomStatus] = createSignal<Pick<FeedWindow, "roomRuns" | "roomQueued">>({});
   const [sharing, setSharing] = createSignal(false);
   const [uploading, setUploading] = createSignal(false);
@@ -275,6 +282,7 @@ function RoomView(props: { room: RoomRef }) {
               setRoomStatus({});
               return <>
               <div class="chat-body room-body"><div class="messages room-messages" aria-label="New thread" /></div>
+              <Show when={!context().archived} fallback={archivedNotice(context())}>
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={false}
                 placeholder={"Start a thread in " + context().name} initialText={unsent.get(paneName)} onTextChange={(text) => unsent.set(paneName, text)}
                 registerInsert={(insert) => { insertMention = insert; }}
@@ -291,6 +299,7 @@ function RoomView(props: { room: RoomRef }) {
                   threads.closeDraft();
                   threads.refresh(true);
                 }} />
+              </Show>
               </>;
             }
             let connected = false;
@@ -462,14 +471,7 @@ function RoomView(props: { room: RoomRef }) {
                   </Show>
                 </div>
               </div>
-              <Show when={!context().archived} fallback={
-                <div class="room-archived" role="status">
-                  <span><i class="fa-solid fa-box-archive" aria-hidden="true" /> This room is archived.</span>
-                  <Show when={context().role === "owner"}>
-                    <Button onClick={() => void restore()} disabled={restoring()}>Restore</Button>
-                  </Show>
-                </div>
-              }>
+              <Show when={!context().archived} fallback={archivedNotice(context())}>
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
                 placeholder={threadId ? "Reply in thread" : undefined} initialText={unsent.get(paneName)} onTextChange={(text) => unsent.set(paneName, text)}
                 onAttach={threadId ? undefined : () => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}

@@ -439,6 +439,45 @@ it("offers no Reply in thread in an archived room", async () => {
   expect(page.queryByRole("button", { name: "Reply in thread" })).toBeNull();
 });
 
+it("starts no thread from an archived room, by + or by Threads > New thread", async () => {
+  const requests: string[] = [];
+  routes((url, init) => {
+    if (init?.method === "POST") requests.push(url);
+    if (url === path) return Response.json({ ...room, archived: true });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByText("This room is archived.");
+  const plus = page.getByRole("button", { name: "New thread" }) as HTMLButtonElement;
+  expect(plus.disabled).toBe(true);
+  fireEvent.click(plus);
+  fireEvent.click(page.getByRole("button", { name: /Threads/ }));
+  const row = await page.findByRole("menuitem", { name: /New thread/ }) as HTMLButtonElement;
+  expect(row.disabled).toBe(true);
+  fireEvent.click(row);
+  expect(page.queryByRole("tab", { name: /Draft|New thread/ })).toBeNull();
+  expect(requests).toEqual([]);
+});
+
+it("takes the composer from a draft that is open when the room becomes archived", async () => {
+  const requests: string[] = [];
+  let archived = false;
+  routes((url, init) => {
+    if (init?.method === "POST") requests.push(url);
+    if (url === path) return Response.json({ ...room, archived });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  fireEvent.click(await page.findByRole("button", { name: "New thread" }));
+  const composer = await page.findByPlaceholderText("Start a thread in Orchard");
+  fireEvent.input(composer, { target: { value: "Count the pears" } });
+  archived = true;
+  fireEvent.focus(window);
+  await page.findByText("This room is archived.");
+  expect(page.queryByPlaceholderText("Start a thread in Orchard")).toBeNull();
+  expect(requests).toEqual([]);
+});
+
 it("shows the agents' status of the visible thread in the Room panel", async () => {
   history.replaceState({}, "", "/rooms/orchard?thread=th_3");
   routes((url) => {

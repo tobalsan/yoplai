@@ -24,9 +24,10 @@ export function createDurableThreads(
     if (id === active()) setDraft((current) => current?.selected ? { ...current, selected: false } : current);
     return selectThread(id);
   }
+  const canStart = () => api.canStart?.() ?? true;
   function openDraft() {
     const agent = agentId();
-    if (!agent || busy() || impersonationStatus()?.active) return;
+    if (!agent || busy() || impersonationStatus()?.active || !canStart()) return;
     setDraft({ agent, selected: true, from: active() });
     selectThread();
   }
@@ -126,6 +127,7 @@ export function createDurableThreads(
     allThreadsInMenu: api.allThreadsInMenu,
     canRename: !!api.rename,
     canRemove: !!api.remove,
+    canStart,
     canReorder: !!api.reorder,
     closeDraft: () => setDraft(undefined),
     /** A quiet refresh keeps a failed read silent and the last list on screen. */
@@ -207,7 +209,7 @@ function ClosedThreadMenu(props: {
   all: Accessor<boolean>;
   current: Accessor<string | undefined>;
   canChange: Accessor<boolean>;
-  threads: Pick<ReturnType<typeof createDurableThreads>, "open" | "remove" | "openDraft" | "canRemove">;
+  threads: Pick<ReturnType<typeof createDurableThreads>, "open" | "remove" | "openDraft" | "canRemove" | "canStart">;
 }) {
   const menuId = createUniqueId();
   const [open, setOpen] = createSignal(false);
@@ -537,7 +539,7 @@ function ClosedThreadMenu(props: {
             </Show>
           </div>
           <div class="durable-thread-pop-foot">
-            <button type="button" role="menuitem" tabIndex={-1} class="durable-thread-new-row" ref={footer} disabled={disabled()}
+            <button type="button" role="menuitem" tabIndex={-1} class="durable-thread-new-row" ref={footer} disabled={disabled() || !props.threads.canStart()}
               onClick={() => { props.threads.openDraft(); closePopup(); }}>
               <i class="fa-solid fa-plus" aria-hidden="true" /> New thread
             </button>
@@ -552,10 +554,10 @@ export function DurableThreadTabs(props: {
   agentId?: string;
   threads: Pick<ReturnType<typeof createDurableThreads>,
     "items" | "active" | "select" | "unread" | "error" | "busy" | "openTabs" | "move" | "hasDraft" | "draftActive" | "openDraft" | "closeDraft" | "close" | "open" | "remove" | "rename">
-    & Partial<Pick<ReturnType<typeof createDurableThreads>, "rootLabel" | "tablistLabel" | "allThreadsInMenu" | "canRename" | "canRemove" | "canReorder">>;
+    & Partial<Pick<ReturnType<typeof createDurableThreads>, "rootLabel" | "tablistLabel" | "allThreadsInMenu" | "canRename" | "canRemove" | "canReorder" | "canStart">>;
 }) {
   // A bar given no scope facts is the agent chat's: Main, rename, delete and reorder.
-  const threads = { rootLabel: "Main", tablistLabel: "Conversation and threads", allThreadsInMenu: false, canRename: true, canRemove: true, canReorder: true, ...props.threads };
+  const threads = { rootLabel: "Main", tablistLabel: "Conversation and threads", allThreadsInMenu: false, canRename: true, canRemove: true, canReorder: true, canStart: () => true, ...props.threads };
   const phone = createPhone();
   const menuAll = () => threads.allThreadsInMenu && phone();
   const mainId = createUniqueId();
@@ -732,7 +734,7 @@ export function DurableThreadTabs(props: {
         </Show>
       </div>
       <button type="button" class="durable-thread-action" title="New thread" aria-label="New thread"
-        disabled={!canChange()} onClick={threads.openDraft}><i class="fa-solid fa-plus" aria-hidden="true" /></button>
+        disabled={!canChange() || !threads.canStart()} onClick={threads.openDraft}><i class="fa-solid fa-plus" aria-hidden="true" /></button>
       <ClosedThreadMenu items={menuItems} all={menuAll} current={() => threads.draftActive() ? undefined : threads.active() ?? ""} canChange={canChange} threads={threads} />
     </div>
     <Show when={threads.error()}><div role="alert" class="durable-thread-error">{threads.error()}</div></Show>

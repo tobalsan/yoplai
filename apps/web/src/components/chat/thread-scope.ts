@@ -22,6 +22,8 @@ export type ThreadApi = {
   unreadMarks: boolean;
   /** On a phone the Threads menu lists open threads too, because the tab strip is hidden. */
   allThreadsInMenu: boolean;
+  /** The conversation takes no new thread (an archived room). Starting one is refused, existing threads stay readable. */
+  canStart?(): boolean;
   list(key: string): Promise<ThreadRow[]>;
   start(key: string, messageId?: string): Promise<ThreadRow>;
   close(key: string, thread: ThreadRow): Promise<ThreadRow>;
