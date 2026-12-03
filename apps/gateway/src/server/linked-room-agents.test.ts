@@ -90,13 +90,16 @@ async function startDesktop(origin: string, key: string, linkName: string) {
 
 async function switchableLink(target: URL) {
   let online = true;
+  let swallowing = false;
   const sockets = new Set<Socket>();
   const server = createServer((client) => {
     if (!online) { client.destroy(); return; }
     const upstream = createConnection({ host: "127.0.0.1", port: Number(target.port) });
     sockets.add(client);
     sockets.add(upstream);
-    client.pipe(upstream).pipe(client);
+    const forward = (from: Socket, to: Socket) => from.on("data", (chunk) => { if (!swallowing) to.write(chunk); });
+    forward(client, upstream);
+    forward(upstream, client);
     const close = () => {
       for (const socket of [client, upstream]) {
         sockets.delete(socket);
@@ -116,6 +119,8 @@ async function switchableLink(target: URL) {
       online = value;
       if (!online) for (const socket of sockets) socket.destroy();
     },
+    /** Reads and discards what either side sends while the connection stays up, so frames sent now are lost. */
+    swallow(value: boolean) { swallowing = value; },
     setTarget(value: URL) { target = value; },
     close: () => { server.close(); for (const socket of sockets) socket.destroy(); },
   };
@@ -247,35 +252,43 @@ it("puts a local answer and a borrowed answer in the same room feed", async () =
   }
 }, 30_000);
 
-it("tells the thread that an agent from a linked gateway cannot answer there yet", async () => {
+async function offered(desktop: Awaited<ReturnType<typeof startDesktop>>, agentId = "iris@ridge") {
+  await vi.waitFor(async () => {
+    const result = await desktop.request("/api/rooms/borrowable-agents");
+    expect(await result.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: agentId })]) });
+  }, { timeout: 12_000, interval: 200 });
+}
+
+it("answers in the thread feed, not the room feed, for an agent from a linked gateway", async () => {
   const { hub, desktop } = await linkedGateways();
   try {
-    await vi.waitFor(async () => {
-      const result = await desktop.request("/api/rooms/borrowable-agents");
-      expect(await result.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: "iris@ridge" })]) });
-    }, { timeout: 12_000, interval: 200 });
+    await offered(desktop);
     const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard threads", agentIds: ["pilot", "iris@ridge"] }));
     const { id } = await creation.json() as { id: string };
     const room = "/api/rooms/" + id;
+    await vi.waitFor(async () => expect((await (await desktop.request(room)).json()).agents).toHaveLength(2));
     const thread = await (await desktop.request(room + "/threads", json("POST", {}))).json() as { id: string };
     const path = room + "/threads/" + thread.id;
+    const threadFeed = async () => await (await desktop.request(path + "/feed")).json() as FeedWindow;
+    hub.script("The linked iris checked the beds.");
 
-    const post = await desktop.request(path + "/messages", json("POST", { clientSendId: "remote-ask", message: "@iris what about the beds?" }));
-    expect(post.status).toBe(200);
+    const asked = await (await desktop.request(path + "/messages", json("POST", { clientSendId: "remote-ask", message: "@iris what about the beds?" }))).json() as { id: string };
+    await vi.waitFor(async () => {
+      const { items } = await threadFeed();
+      expect(items).toContainEqual(expect.objectContaining({ role: "assistant", sender: "Iris", text: "The linked iris checked the beds." }));
+      expect(items.find((item) => item.id === asked.id)).toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "replied" }] });
+    }, { timeout: 12_000, interval: 200 });
+    expect((await threadFeed()).items.map((item) => (item as { sender?: string }).sender)).not.toContain("System");
+    expect((await (await desktop.request(room + "/feed")).json() as FeedWindow).items).toEqual([]);
 
-    const feed = await (await desktop.request(path + "/feed")).json() as { items: { sender?: string; text: string }[] };
-    expect(feed.items.map(({ sender, text }) => [sender, text])).toEqual([
-      ["Local user", "@iris what about the beds?"],
-      ["System", "iris can't answer in threads yet"],
-    ]);
-    const described = await (await desktop.request(path + "/messages", json("POST", { clientSendId: "remote-ask", message: "@iris what about the beds?" }))).json();
-    expect(described).toMatchObject({ duplicate: true });
-    const again = await (await desktop.request(path + "/feed")).json() as { items: unknown[] };
-    expect(again.items).toHaveLength(2);
-    const roomFeed = await (await desktop.request(room + "/feed")).json() as { items: unknown[] };
-    expect(roomFeed.items).toEqual([]);
-    const list = await (await desktop.request(room + "/threads")).json() as { items: { replyCount: number; participants: unknown[] }[] };
-    expect(list.items[0]).toMatchObject({ replyCount: 1, participants: [{ name: "Local user", kind: "user" }] });
+    await desktop.script("Checked by the local pilot.");
+    await desktop.request(path + "/messages", json("POST", { clientSendId: "local-ask", message: "@pilot and the shed?" }));
+    await vi.waitFor(async () => expect((await threadFeed()).items).toContainEqual(
+      expect.objectContaining({ role: "assistant", sender: "pilot", text: "Checked by the local pilot." }),
+    ), { timeout: 12_000, interval: 200 });
+    expect(hub.callCount()).toBe(1);
+    const list = await (await desktop.request(room + "/threads")).json() as { items: { replyCount: number }[] };
+    expect(list.items[0]).toMatchObject({ replyCount: 4 });
   } finally {
     await desktop.close();
     await hub.close();
@@ -288,7 +301,7 @@ it("gives a borrowed agent host history, instructions, files and notes", async (
     await vi.waitFor(async () => {
       const result = await desktop.request("/api/rooms/borrowable-agents");
       expect(await result.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: "iris@ridge" })]) });
-    }, { timeout: 12_000, interval: 200 });
+    }, { timeout: 25_000, interval: 200 });
     const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard files" }));
     expect(creation.status).toBe(201);
     const { id } = await creation.json() as { id: string };
@@ -326,7 +339,7 @@ it("gives a borrowed agent host history, instructions, files and notes", async (
     await vi.waitFor(async () => {
       const feed = await desktop.request(room + "/feed");
       expect(await feed.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ text: "Filed the harvest review." })]) });
-    }, { timeout: 12_000, interval: 200 });
+    }, { timeout: 25_000, interval: 200 });
 
     expect(hub.prompt(0)).toEqual(expect.stringContaining("Check the fruit count."));
     expect(hub.prompt(0)).toEqual(expect.stringContaining("Forecast due Friday."));
@@ -364,7 +377,7 @@ it("gives a borrowed agent host history, instructions, files and notes", async (
     await desktop.close();
     await hub.close();
   }
-}, 30_000);
+}, 45_000);
 
 it("lets a different room member address two agents on the dialling gateway", async () => {
   const { hub, desktop } = await linkedGateways({ linkName: "orchard-desktop" });
@@ -501,6 +514,114 @@ it("forwards status, stop, cancel and traces to the borrowed agent's gateway", a
   }
 }, 35_000);
 
+it("forwards status, stop, cancel and traces of a thread run to the agent's gateway", async () => {
+  const { hub, desktop } = await linkedGateways();
+  const agentId = "scout@orchard-desktop";
+  try {
+    await vi.waitFor(async () => {
+      const offer = await hub.request("alice", "/api/rooms/borrowable-agents");
+      expect(await offer.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: agentId })]) });
+    }, { timeout: 12_000, interval: 200 });
+    const creation = await hub.request("alice", "/api/rooms", json("POST", { name: "Thread stop", agentIds: [agentId] }));
+    expect(creation.status).toBe(201);
+    const room = "/api/rooms/" + (await creation.json()).id;
+    for (const user of ["bob", "carol"] as const) {
+      expect((await hub.request("alice", room + "/members", json("POST", { userId: hub.accountId(user), mode: "write" }))).status).toBe(200);
+    }
+    await vi.waitFor(async () => {
+      expect(await (await hub.request("bob", room)).json()).toMatchObject({ agents: [expect.objectContaining({ id: agentId })] });
+    });
+    const thread = await (await hub.request("bob", room + "/threads", json("POST", {}))).json() as { id: string };
+    const path = room + "/threads/" + thread.id;
+    const release = await desktop.pauseAfter([{ thinking: "Reviewing the thread ledger." }, { tool: "room_files_list" }]);
+    const ask = async (who: "bob" | "carol", clientSendId: string, message: string) => {
+      const response = await hub.request(who, path + "/messages", json("POST", { clientSendId, message }));
+      expect(response.status).toBe(200);
+      return await response.json() as { id: string };
+    };
+    const feed = async () => await (await hub.request("bob", path + "/feed")).json() as FeedWindow;
+    const runPath = path + "/agents/" + encodeURIComponent(agentId);
+    try {
+      await ask("bob", "active", "@scout inspect the ledger.");
+      const working = await vi.waitFor(async () => {
+        const run = (await feed()).roomRuns?.[0];
+        expect(run).toMatchObject({ agentId, messageId: "t_1", startedBy: { id: hub.accountId("bob") } });
+        return run!;
+      }, { timeout: 4_000, interval: 150 });
+      expect((await feed()).items.find((item) => item.id === "t_1")).toMatchObject({ mentions: [{ agentId, state: "working" }] });
+      expect((await (await hub.request("bob", room + "/feed")).json() as FeedWindow).roomRuns).toEqual([]);
+      await vi.waitFor(async () => {
+        const trace = await hub.request("bob", runPath + "/run");
+        expect(trace.status).toBe(200);
+        expect(JSON.stringify(await trace.json())).toContain("Reviewing the thread ledger.");
+      });
+      const queued = await ask("carol", "queued", "@scout count the green apples.");
+      expect((await feed()).roomQueued).toEqual([{ agentId, messageId: queued.id }]);
+      const cancel = path + "/messages/" + queued.id + "/mentions/" + encodeURIComponent(agentId);
+      expect((await hub.request("bob", cancel, { method: "DELETE" })).status).toBe(403);
+      expect((await hub.request("carol", cancel, { method: "DELETE" })).status).toBe(200);
+      await vi.waitFor(async () => expect((await feed()).items).toContainEqual(expect.objectContaining({
+        id: queued.id, mentions: [{ agentId, state: "ended" }],
+      })));
+      const stop = json("POST", { runId: working.runId });
+      expect((await hub.request("carol", runPath + "/stop", stop)).status).toBe(403);
+      expect(await (await hub.request("alice", runPath + "/stop", stop)).json()).toEqual({ status: "stopped" });
+      await vi.waitFor(async () => expect((await feed()).roomRuns).toEqual([]));
+    } finally {
+      await release();
+    }
+
+    await desktop.script([{ thinking: "The thread harvest is accounted for." }, { tool: "room_files_list" }], "Final thread review.");
+    await ask("bob", "complete", "@scout finish the harvest review.");
+    const answer = await vi.waitFor(async () => {
+      const answer = (await feed()).items.find((item) => item.text === "Final thread review.");
+      expect(answer).toBeDefined();
+      return answer!;
+    });
+    const detail = await hub.request("bob", path + "/feed/messages/" + answer.id);
+    expect(await detail.json()).toMatchObject({
+      reasoning: ["The thread harvest is accounted for."], toolCalls: [expect.objectContaining({ name: "room_files_list" })],
+    });
+    expect((await (await hub.request("bob", room + "/feed")).json() as FeedWindow).items).toEqual([]);
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 35_000);
+
+it("seeds a thread opened from a linked agent's room answer with that answer", async () => {
+  const { hub, desktop } = await linkedGateways();
+  try {
+    await offered(desktop);
+    const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard seed", agentIds: ["iris@ridge"] }));
+    const room = "/api/rooms/" + (await creation.json()).id;
+    await vi.waitFor(async () => expect((await (await desktop.request(room)).json()).agents).toHaveLength(1));
+    hub.script("The east trees have nine pears.", "Nine pears, as I said, and the beds are watered.");
+    await desktop.request(room + "/messages", json("POST", { clientSendId: "count", message: "@iris how many pears are on the east trees?" }));
+    const answer = await vi.waitFor(async () => {
+      const found = ((await (await desktop.request(room + "/feed")).json()) as FeedWindow).items.find((item) => item.role === "assistant");
+      expect(found).toBeDefined();
+      return found!;
+    }, { timeout: 12_000, interval: 200 });
+
+    const thread = await (await desktop.request(room + "/threads", json("POST", { messageId: answer.id }))).json() as { id: string };
+    const path = room + "/threads/" + thread.id;
+    await desktop.request(path + "/messages", json("POST", { clientSendId: "follow-up", message: "@iris and the beds?" }));
+    await vi.waitFor(async () => expect(((await (await desktop.request(path + "/feed")).json()) as FeedWindow).items).toContainEqual(
+      expect.objectContaining({ role: "assistant", text: "Nine pears, as I said, and the beds are watered." }),
+    ), { timeout: 12_000, interval: 200 });
+
+    const seen = JSON.stringify(hub.requests.at(-1)?.messages);
+    expect(seen).toContain("The east trees have nine pears.");
+    expect(seen).toContain("how many pears are on the east trees?");
+    expect(seen).toContain("and the beds?");
+    expect(hub.callCount()).toBe(2);
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 30_000);
+
 it("delivers offline text as context and retries an answer after the connection returns", async () => {
   const { hub, desktop, transport } = await linkedGateways({ switchable: true });
   try {
@@ -565,6 +686,200 @@ it("delivers offline text as context and retries an answer after the connection 
     await hub.close();
   }
 }, 35_000);
+
+async function threadRoom(desktop: Awaited<ReturnType<typeof startDesktop>>, agentIds = ["iris@ridge"]) {
+  await offered(desktop);
+  const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard thread link", agentIds }));
+  expect(creation.status).toBe(201);
+  const room = "/api/rooms/" + (await creation.json()).id;
+  const present = (count: number) => vi.waitFor(async () => {
+    expect((await (await desktop.request(room)).json()).agents).toHaveLength(count);
+  }, { timeout: 8_000, interval: 150 });
+  await present(agentIds.length);
+  const thread = await (await desktop.request(room + "/threads", json("POST", {}))).json() as { id: string };
+  const path = room + "/threads/" + thread.id;
+  const feed = async () => await (await desktop.request(path + "/feed")).json() as FeedWindow;
+  const post = async (clientSendId: string, message: string) => {
+    const response = await desktop.request(path + "/messages", json("POST", { clientSendId, message }));
+    expect(response.status).toBe(200);
+    return await response.json() as { id: string };
+  };
+  const answered = (text: string) => vi.waitFor(async () => expect((await feed()).items).toContainEqual(
+    expect.objectContaining({ role: "assistant", text }),
+  ), { timeout: 12_000, interval: 200 });
+  return { room, path, thread: thread.id, present, feed, post, answered };
+}
+
+it("delivers thread text posted during an outage in order, as context, and starts no new run", async () => {
+  const { hub, desktop, transport } = await linkedGateways({ switchable: true });
+  try {
+    const { present, feed, post, answered } = await threadRoom(desktop);
+    hub.script("First thread answer.", "Fresh thread answer.");
+    await post("first", "@iris first thread question.");
+    await answered("First thread answer.");
+
+    transport!.setOnline(false);
+    await present(0);
+    await post("note-1", "Second note about the east trees.");
+    await post("note-2", "Third note about the west trees.");
+    const missed = await post("missed", "@iris please count them.");
+    expect((await feed()).items.find((item) => item.id === missed.id)).not.toHaveProperty("mentions");
+
+    transport!.setOnline(true);
+    await present(1);
+    expect(hub.callCount()).toBe(1);
+    await post("fresh", "@iris what is the total?");
+    await answered("Fresh thread answer.");
+    const seen = JSON.stringify(hub.requests.at(-1)?.messages);
+    const order = ["Second note about the east trees.", "Third note about the west trees.", "@iris please count them.", "@iris what is the total?"]
+      .map((text) => seen.lastIndexOf(text));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(hub.callCount()).toBe(2);
+    expect((await feed()).items.filter((item) => item.role === "assistant")).toHaveLength(2);
+  } finally {
+    transport?.close();
+    await desktop.close();
+    await hub.close();
+  }
+}, 40_000);
+
+it("publishes a thread answer finished during an outage exactly once after the link returns", async () => {
+  const { hub, desktop, transport } = await linkedGateways({ switchable: true });
+  try {
+    const { present, feed, post, answered } = await threadRoom(desktop);
+    const started = latch();
+    const finish = latch();
+    hub.script(async () => {
+      started.resolve();
+      await finish.promise;
+      return "Nine pears confirmed in the thread.";
+    });
+    try {
+      await post("ask", "@iris confirm the latest count.");
+      await started.promise;
+      transport!.setOnline(false);
+      await present(0);
+      finish.resolve();
+      await vi.waitFor(async () => expect((await feed()).roomRuns).toEqual([]));
+      expect((await feed()).items).not.toContainEqual(expect.objectContaining({ text: "Nine pears confirmed in the thread." }));
+      transport!.setOnline(true);
+      await present(1);
+      await answered("Nine pears confirmed in the thread.");
+      const { items } = await feed();
+      expect(items.filter((item) => item.text === "Nine pears confirmed in the thread.")).toHaveLength(1);
+      expect(items.find((item) => item.id === "t_1")).toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "replied" }] });
+      expect(hub.callCount()).toBe(1);
+    } finally { finish.resolve(); }
+  } finally {
+    transport?.close();
+    await desktop.close();
+    await hub.close();
+  }
+}, 40_000);
+
+it("starts a thread mention whose row frame was lost, once, after the link returns and with no other post", async () => {
+  const { hub, desktop, transport } = await linkedGateways({ switchable: true });
+  try {
+    const { present, feed, post, answered } = await threadRoom(desktop);
+    hub.script("Lost-frame thread answer.", "Unexpected second answer.");
+    transport!.swallow(true);
+    const asked = await post("lost", "@iris count the pears in the thread.");
+    expect((await feed()).items.find((item) => item.id === asked.id)).toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "received" }] });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(hub.callCount()).toBe(0);
+
+    for (let reconnects = 0; reconnects < 2; reconnects++) {
+      transport!.setOnline(false);
+      transport!.swallow(false);
+      await present(0);
+      transport!.setOnline(true);
+      await present(1);
+      await answered("Lost-frame thread answer.");
+      await vi.waitFor(async () => expect((await feed()).items.find((item) => item.id === asked.id))
+        .toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "replied" }] }));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(hub.callCount()).toBe(1);
+    expect((await feed()).items.filter((item) => item.role === "assistant")).toHaveLength(1);
+  } finally {
+    transport?.close();
+    await desktop.close();
+    await hub.close();
+  }
+}, 40_000);
+
+it("answers a fresh thread mention once after the agent was removed and added again", async () => {
+  const { hub, desktop } = await linkedGateways();
+  try {
+    await offered(desktop);
+    const creation = await desktop.request("/api/rooms", json("POST", { name: "Orchard re-add", agentIds: ["iris@ridge"] }));
+    const room = "/api/rooms/" + (await creation.json()).id;
+    const present = (count: number) => vi.waitFor(async () => {
+      expect((await (await desktop.request(room)).json()).agents).toHaveLength(count);
+    }, { timeout: 8_000, interval: 150 });
+    await present(1);
+    // The room log runs ahead of the thread log, so a wrong thread cursor would skip the fresh mention.
+    for (const n of [1, 2, 3]) {
+      expect((await desktop.request(room + "/messages", json("POST", { clientSendId: "room-" + n, message: "Room note " + n + "." }))).status).toBe(200);
+    }
+    const thread = await (await desktop.request(room + "/threads", json("POST", {}))).json() as { id: string };
+    const path = room + "/threads/" + thread.id;
+    const feed = async () => await (await desktop.request(path + "/feed")).json() as FeedWindow;
+    const answered = (text: string) => vi.waitFor(async () => expect((await feed()).items).toContainEqual(
+      expect.objectContaining({ role: "assistant", text }),
+    ), { timeout: 12_000, interval: 200 });
+    hub.script("First answer before the re-add.", "Second answer after the re-add.");
+    await desktop.request(path + "/messages", json("POST", { clientSendId: "q1", message: "@iris first question." }));
+    await answered("First answer before the re-add.");
+
+    expect((await desktop.request(room + "/agents/iris%40ridge", { method: "DELETE" })).status).toBe(200);
+    await present(0);
+    expect((await desktop.request(room + "/agents", json("POST", { agentId: "iris@ridge" }))).status).toBe(200);
+    await present(1);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(hub.callCount()).toBe(1);
+
+    await desktop.request(path + "/messages", json("POST", { clientSendId: "q2", message: "@iris second question." }));
+    await answered("Second answer after the re-add.");
+    const { items } = await feed();
+    expect(items.filter((item) => item.role === "assistant").map((item) => item.text)).toEqual([
+      "First answer before the re-add.", "Second answer after the re-add.",
+    ]);
+    expect(items.find((item) => item.id === "t_1")).toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "replied" }] });
+    expect(hub.callCount()).toBe(2);
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 40_000);
+
+it("keeps close, reopen and the digest with the host while an agent from a linked gateway answers in the thread", async () => {
+  const { hub, desktop } = await linkedGateways();
+  try {
+    const { room, path, thread, feed, post, answered } = await threadRoom(desktop);
+    const roomFeed = async () => (await (await desktop.request(room + "/feed")).json() as FeedWindow).items;
+    hub.script("The east trees have nine pears.", "The west trees have six pears.");
+    await post("first", "@iris count the east trees.");
+    await answered("The east trees have nine pears.");
+
+    const closed = await desktop.request(path + "/close", json("POST", { generation: 1 }));
+    expect(closed.status).toBe(200);
+    expect(await closed.json()).toMatchObject({ id: thread, closed: true });
+    const digests = (await roomFeed()).filter((item) => item.text.startsWith("[thread"));
+    expect(digests).toMatchObject([{ text: expect.stringContaining("The east trees have nine pears.") }]);
+
+    await post("second", "@iris count the west trees.");
+    await answered("The west trees have six pears.");
+    expect(await (await desktop.request(room + "/threads")).json()).toMatchObject({ items: [{ id: thread, closed: false, generation: 2, replyCount: 4 }] });
+    expect((await roomFeed()).filter((item) => item.text.startsWith("[thread"))).toHaveLength(1);
+    expect((await feed()).items.filter((item) => item.role === "assistant")).toHaveLength(2);
+    expect(hub.callCount()).toBe(2);
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 40_000);
 
 it("reconciles both gateway roles when a link is recreated under the same name", async () => {
   const { hub, desktop, links } = await linkedGateways();

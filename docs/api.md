@@ -896,9 +896,9 @@ room, and answer in the thread. A thread conversation starts with the room up to
 position where the thread branched: the selected message, or the end of the room log when
 the thread was created. Later room messages do not reach it. Mention states, `roomRuns`
 and `roomQueued`, stop, cancel and the run trace follow the room rules, with the thread's
-runs and queue. Agents from linked gateways do not run in threads yet (a follow-up, ALG-906). A
-mention of one in a thread adds a short `System` row, "<agent> can't answer in threads yet", to
-the thread feed; it does not count as a reply and starts no run.
+runs and queue. Agents from linked gateways run in threads like local ones: the room's host
+keeps the thread and the agent's own gateway runs it, so the answer shows in the thread feed
+and not in the room feed.
 
 After 24 hours without a message, or when a member closes it, a thread writes one digest
 row into the room log: `[thread "<title>" closed] <first line of the last agent answer, or

@@ -39,3 +39,17 @@ it("attributes each channel mention to its platform", () => {
     "[from Morgan via slack]\nUse the north bed\n\n[from Jules via mattermost]\nWater the pears",
   );
 });
+
+it("delivers an already answered mention as context and never as a new trigger", () => {
+  const rows = [
+    event(1, "Alice", "@pilot check the shed", { mentions: ["pilot"], mentionStates: [{ agentId: "pilot", state: "replied", replyId: "r_2" }] }),
+    event(2, "Pilot", "The shed is locked", { authorKind: "agent", agentId: "pilot" }),
+    event(3, "Bob", "@pilot and the barn?", { mentions: ["pilot"], mentionStates: [{ agentId: "pilot", state: "received" }] }),
+  ];
+  expect(roomInput(rows, "pilot")).toEqual({
+    eventIds: ["r_1", "r_3"],
+    anchor: "r_3",
+    mentionIds: ["r_3"],
+    content: "[from Alice via web]\n@pilot check the shed\n\n[from Bob via web]\n@pilot and the barn?",
+  });
+});

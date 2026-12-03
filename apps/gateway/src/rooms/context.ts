@@ -13,7 +13,8 @@ export function roomInput(rows: RoomMessage[], agentId: string, history?: Readon
   const events = visibleTo(rows, agentId);
   if (!events.length) return;
   const mentionIds = events.filter((row) => row.authorKind !== "agent" && row.authorKind !== "digest" &&
-    row.mentions?.includes(agentId) && !row.mentionStates?.some((mention) => mention.agentId === agentId && mention.state === "ended"))
+    row.mentions?.includes(agentId) && !row.mentionStates?.some((mention) => mention.agentId === agentId &&
+      (mention.state === "ended" || mention.state === "replied")))
     .map(({ id }) => id);
   return {
     eventIds: events.map(({ id }) => id),

@@ -49,6 +49,10 @@ export type RoomThreadDescription = {
   /** When the last message was posted. Absent before the first reply, unlike `lastActivityAt`, which a reopen also moves. */
   lastReplyAt?: number;
 };
+/** What a home gateway needs to hold a read replica of a room thread. */
+export type RoomThreadMirror = {
+  threadId: string; forkSeq: number; forkedFrom: string | null; createdAt: number; startedById: string; startedByName: string;
+};
 /** The room position a thread branched at and the room message it came from. Agents seed from the room up to this point. */
 export type RoomThreadSource = { forkSeq: number; forkedFrom?: string };
 
@@ -637,28 +641,33 @@ export class RoomStore {
     return this.runs.size > 0 && this.threadIds(roomId).some((id) => this.runs.has("thread:" + id));
   }
 
-  agentProgress(roomId: string, agentId: string, messageIds?: string[]) {
+  agentProgress(roomId: string, agentId: string, messageIds?: string[], threadId?: string) {
     const db = this.open();
-    const base = "SELECT messageId, state FROM room_mentions WHERE roomId = ? AND agentId = ? AND state IN ('working', 'ended')";
-    const mentions = messageIds === undefined ? db.prepare(base).all(roomId, agentId)
-      : messageIds.flatMap((id) => db.prepare(base + " AND messageId = ?").all(roomId, agentId, id));
-    const run = this.runs.get(roomId)?.get(agentId);
+    const { mentions: table, key } = scopeOf(threadId);
+    const base = `SELECT messageId, state FROM ${table} WHERE ${key} = ? AND agentId = ? AND state IN ('working', 'ended')`;
+    const scopeId = threadId ?? roomId;
+    const mentions = messageIds === undefined ? db.prepare(base).all(scopeId, agentId)
+      : messageIds.flatMap((id) => db.prepare(base + " AND messageId = ?").all(scopeId, agentId, id));
+    const run = this.runs.get(threadId === undefined ? roomId : "thread:" + threadId)?.get(agentId);
     return { run, mentions: mentions as RoomMentionProgress[] };
   }
 
-  applyRemoteProgress(member: RoomMembership, run: RoomAgentRun | undefined, mentions: RoomMentionProgress[]) {
+  applyRemoteProgress(member: RoomMembership, run: RoomAgentRun | undefined, mentions: RoomMentionProgress[], threadId?: string) {
     const { roomId, agentId } = member;
     const db = this.open();
+    const { mentions: table, key } = scopeOf(threadId);
     const changed = db.transaction(() => {
       const update = db.prepare(`
-        UPDATE room_mentions SET state = @state WHERE roomId = @roomId AND agentId = @agentId AND messageId = @messageId
+        UPDATE ${table} SET state = @state WHERE ${key} = @scope AND agentId = @agentId AND messageId = @messageId
         AND (state = 'received' OR (@state = 'ended' AND state = 'working'))
       `);
-      return mentions.reduce((count, item) => count + update.run({ roomId, agentId, ...item }).changes, 0);
+      return mentions.reduce((count, item) => count + update.run({ scope: threadId ?? roomId, agentId, ...item }).changes, 0);
     }).immediate();
-    const author = run && this.messageAuthor(roomId, run.messageId);
-    if (this.present(member)) this.setRun(roomId, agentId, author && run ? { ...run, startedBy: { id: author.id, name: author.name } } : undefined);
-    if (changed) this.emit({ type: "agentStatus", roomId });
+    const author = run && this.messageAuthor(roomId, run.messageId, threadId);
+    if (this.present(member)) {
+      this.setRun(roomId, agentId, author && run ? { ...run, startedBy: { id: author.id, name: author.name } } : undefined, threadId);
+    }
+    if (changed) this.emit({ type: "agentStatus", roomId, ...(threadId !== undefined && { threadId }) });
   }
 
   endSeededMentions({ roomId, agentId }: RoomMembership, through: number) {
@@ -837,6 +846,74 @@ export class RoomStore {
     return last;
   }
 
+  /**
+   * Copies host rows of one thread onto the replica, in order, creating the thread on first sight.
+   * Thread sequence numbers are their own namespace, so mentions need no join check.
+   */
+  applyMirrorThreadRows(roomId: string, thread: RoomThreadMirror, rows: readonly RoomMessage[]): number {
+    if (!this.room(roomId)?.hostPeer) throw new Error("Mirror room required");
+    const db = this.open();
+    const inserted: RoomMessage[] = [];
+    const members = new Set(this.memberships(roomId).map((member) => member.agentId));
+    const last = db.transaction(() => {
+      db.prepare(`
+        INSERT OR IGNORE INTO room_threads (id, roomId, startedById, startedByName, createdAt, lastActivityAt, forkSeq, forkedFrom)
+        VALUES (@threadId, @roomId, @startedById, @startedByName, @createdAt, @createdAt, @forkSeq, @forkedFrom)
+      `).run({ ...thread, roomId });
+      if (!this.threadRow(roomId, thread.threadId)) throw new Error("Thread belongs to another room");
+      let seq = this.lastSeq(roomId, thread.threadId);
+      for (const row of rows) {
+        if (row.roomId !== roomId || row.seq > seq + 1) break;
+        if (row.seq <= seq) continue;
+        const { mentions, ref } = row;
+        this.insertLog({
+          ...row, authorKind: row.authorKind ?? "user", agentId: row.agentId ?? null, surface: row.surface ?? null,
+          mentions: JSON.stringify(mentions ?? []), ref: ref ? JSON.stringify(ref) : null,
+        }, thread.threadId);
+        const addMention = db.prepare(
+          "INSERT INTO room_thread_mentions (roomId, threadId, messageId, agentId, state, replyId) VALUES (?, ?, ?, ?, ?, ?)");
+        for (const agentId of new Set(mentions ?? [])) {
+          if (!members.has(agentId)) continue;
+          const status = row.mentionStates?.find((entry) => entry.agentId === agentId);
+          addMention.run(roomId, thread.threadId, row.id, agentId, status?.state ?? "received", status?.replyId ?? null);
+        }
+        if (row.agentId && row.replyTo?.length) {
+          const reply = db.prepare("UPDATE room_thread_mentions SET state = 'replied', replyId = ? WHERE threadId = ? AND messageId = ? AND agentId = ?");
+          for (const id of row.replyTo) reply.run(row.id, thread.threadId, id, row.agentId);
+        }
+        inserted.push(row);
+        seq = row.seq;
+      }
+      return seq;
+    }).immediate();
+    for (const row of inserted) this.emit({ type: "threadAppended", roomId, threadId: thread.threadId, row });
+    return last;
+  }
+
+  /** The descriptor a replica needs for one thread of a room. */
+  mirrorThread(roomId: string, threadId: string): RoomThreadMirror | undefined {
+    const thread = this.threadRow(roomId, threadId);
+    return thread && {
+      threadId, forkSeq: thread.forkSeq, forkedFrom: thread.forkedFrom, createdAt: thread.createdAt,
+      startedById: thread.startedById, startedByName: thread.startedByName,
+    };
+  }
+
+  /** Open threads of a room with their last sequence, for a reconnecting replica. */
+  openMirrorThreads(roomId: string): (RoomThreadMirror & { lastSeq: number })[] {
+    return (this.open().prepare("SELECT id FROM room_threads WHERE roomId = ? AND closed = 0 ORDER BY createdAt, id")
+      .pluck().all(roomId) as string[]).flatMap((id) => {
+      const thread = this.mirrorThread(roomId, id);
+      return thread ? [{ ...thread, lastSeq: this.lastSeq(roomId, id) }] : [];
+    });
+  }
+
+  /** Threads where the agent has any mention. */
+  mentionedThreads(roomId: string, agentId: string): string[] {
+    return this.open().prepare("SELECT DISTINCT threadId FROM room_thread_mentions WHERE roomId = ? AND agentId = ?")
+      .pluck().all(roomId, agentId) as string[];
+  }
+
   append(roomId: string, producerId: string, author: WebSender, text: string, metadata: RoomAuthor = { kind: "user" }, threadId?: string) {
     if (this.room(roomId)?.hostPeer) throw new Error("Mirror rooms require a host append");
     const db = this.open();
@@ -859,7 +936,7 @@ export class RoomStore {
         ref: metadata.kind === "agent" ? JSON.stringify(metadata.ref) : null,
         mentions: JSON.stringify(metadata.kind === "user"
           ? metadata.mentions ?? roomMentions(text, this.memberships(roomId).filter((member) => this.present(member) &&
-              (threadId === undefined ? member.peer || !member.agentId.includes("@") : !member.peer)).map(({ agentId }) => agentId)) : []),
+              (member.peer || !member.agentId.includes("@"))).map(({ agentId }) => agentId)) : []),
       };
       this.insertLog(row, threadId);
       if (threadId !== undefined) this.touchThread(threadId, row, metadata.kind === "user");
@@ -895,23 +972,13 @@ export class RoomStore {
         : { type: "threadAppended", roomId, threadId, row: result.row });
     }
     if (mentionChanges) this.emit({ type: "agentStatus", roomId, ...(threadId !== undefined && { threadId }) });
-    if (!result.duplicate && threadId !== undefined && metadata.kind === "user") this.noteRemoteMentions(roomId, threadId, result.row);
     return result;
   }
 
-  /** Agents from linked gateways do not run in threads yet: say so in the thread instead of leaving the mention silent. */
-  private noteRemoteMentions(roomId: string, threadId: string, row: RoomMessage) {
-    const remote = this.memberships(roomId).filter((member) => member.peer && this.present(member)).map(({ agentId }) => agentId);
-    for (const agentId of roomMentions(row.text, remote)) {
-      this.append(roomId, `remote-agent-notice:${row.id}:${agentId}`, { id: "system", name: "System" },
-        `${agentId.split("@")[0]} can't answer in threads yet`, { kind: "digest" }, threadId);
-    }
-  }
-
   async appendFromAgent(roomId: string, agentId: string, producerId: string, author: WebSender, text: string, metadata: AgentRoomAuthor, threadId?: string) {
-    if (threadId === undefined && this.room(roomId)?.hostPeer) {
+    if (this.room(roomId)?.hostPeer) {
       if (!this.linked) throw new Error("Linked rooms unavailable");
-      return this.linked.append(roomId, agentId, producerId, author, text, metadata);
+      return this.linked.append(roomId, agentId, producerId, author, text, metadata, threadId);
     }
     return this.append(roomId, producerId, author, text, metadata, threadId).row;
   }
@@ -1050,11 +1117,15 @@ export class RoomStore {
     return { status: "closed", thread: this.thread(roomId, threadId)! };
   }
 
-  /** Closes every thread idle for 24 hours and finishes a close that stopped before its digest. */
+  /**
+   * Closes every thread idle for 24 hours and finishes a close that stopped before its digest.
+   * Only rooms this gateway hosts: a replica holds the host's thread rows and never closes them.
+   */
   sweepThreads() {
     const due = this.open().prepare(`
-      SELECT roomId, id, generation FROM room_threads
-      WHERE (closed = 0 AND lastActivityAt <= ?) OR (closed = 1 AND digestedGeneration < generation)
+      SELECT roomId, room_threads.id AS id, generation FROM room_threads JOIN rooms ON rooms.id = room_threads.roomId
+      WHERE rooms.hostPeer IS NULL
+        AND ((closed = 0 AND lastActivityAt <= ?) OR (closed = 1 AND digestedGeneration < generation))
     `).all(this.clock() - SURFACE_THREAD_IDLE_MS) as { roomId: string; id: string; generation: number }[];
     for (const { roomId, id, generation } of due) this.closeThread(roomId, id, generation);
   }
