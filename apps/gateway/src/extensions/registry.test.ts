@@ -160,6 +160,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "human-chat",
       "scheduler",
       "heartbeat",
     ]);
@@ -169,6 +170,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "human-chat",
       "scheduler",
       "heartbeat",
     ]);
@@ -284,6 +286,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "human-chat",
       "multiUser",
     ]);
     expect(isExtensionLoaded("multiUser")).toBe(true);
@@ -314,6 +317,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "human-chat",
       "heartbeat",
     ]);
     expect(isExtensionLoaded("heartbeat")).toBe(true);
@@ -422,6 +426,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "human-chat",
       "scheduler",
     ]);
     expect(isExtensionLoaded("scheduler")).toBe(true);
@@ -452,6 +457,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "human-chat",
       "scheduler",
       "heartbeat",
     ]);
@@ -481,6 +487,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "human-chat",
       "heartbeat",
     ]);
   });

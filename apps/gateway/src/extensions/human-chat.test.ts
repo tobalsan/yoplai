@@ -20,9 +20,9 @@ async function loadedIds(extensions?: Record<string, unknown>) {
 }
 
 describe("human-chat registration", () => {
-  it("is off by default and when disabled", async () => {
-    expect(await loadedIds()).not.toContain("human-chat");
-    expect(await loadedIds({ "human-chat": { enabled: false } })).not.toContain("human-chat");
+  it("is always loaded, so rooms can use it for agents without configuration", async () => {
+    expect(await loadedIds()).toContain("human-chat");
+    expect(await loadedIds({ "human-chat": { enabled: false } })).toContain("human-chat");
   });
   it("loads when an agent has the block", async () => {
     expect(await loadedIds({ "human-chat": {} })).toContain("human-chat");

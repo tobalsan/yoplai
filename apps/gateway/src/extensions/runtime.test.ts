@@ -267,6 +267,19 @@ describe("ExtensionRuntime", () => {
     });
   });
 
+  it("lists human-chat as a capability only when an agent opts in", () => {
+    const runtime = new ExtensionRuntime();
+    runtime.load([extension({ id: "human-chat" })]);
+    const withAgents = (extensions: Record<string, unknown> | undefined) => GatewayConfigSchema.parse({
+      version: 2,
+      agents: [{ id: "a", name: "A", workspace: ".", model: { provider: "anthropic", model: "claude" }, extensions }],
+    });
+    expect(runtime.getCapabilities(withAgents(undefined)).extensions).toEqual({});
+    expect(runtime.getCapabilities(withAgents({ "human-chat": { enabled: false } })).extensions).toEqual({});
+    expect(runtime.getCapabilities(withAgents({ "human-chat": {} })).extensions).toEqual({ "human-chat": true });
+    expect(runtime.getCapabilities(withAgents({ "human-chat": null })).capabilities).toEqual({ "human-chat": [] });
+  });
+
   it("builds route matchers from metadata", () => {
     const runtime = new ExtensionRuntime([
       {

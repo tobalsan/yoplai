@@ -52,6 +52,93 @@ describe("human-chat through the extension runtime", () => {
       .toContain("## Chat replies");
   });
 
+  describe("in a room", () => {
+    const room = { source: "web", sessionId: "room:r1" };
+    const bare = GatewayConfigSchema.parse({ ...config, agents: [{ ...agent, extensions: undefined }] }).agents[0];
+
+    it("gives an agent without configuration the room rules and no long mode", async () => {
+      const rules = (await runtime.getPromptContributions(bare, config, undefined, room)).join("\n");
+      expect(rules).toContain("at most 5 short sentences of at most 25 words");
+      expect(rules).not.toMatch(/long mode|topic plan/i);
+      expect(await runtime.getTools(bare, config, undefined, room)).toEqual([]);
+    });
+
+    it("nudges with the full rule and sends an over-long draft back once, with no long-mode offer", async () => {
+      const [{ reviewer }] = await runtime.getReplyReviewers(bare, config, "/tmp/workspace", "room:r1", undefined, room);
+      expect(reviewer.nudge).toBe(
+        "Reply on one topic, in at most 5 short sentences of at most 25 words each, with at most one question, " +
+        "at the end, and no headings, lists or tables. Give the key point and offer more if asked."
+      );
+      reviewer.begin();
+      try {
+        const verdict = await reviewer.review(longReply);
+        expect(verdict).toMatchObject({ ok: false, rewriteHint: expect.stringContaining("too_many_sentences (6 sentences, max 5)") });
+        expect(JSON.stringify(verdict)).not.toMatch(/long mode|topic plan/i);
+        expect(await reviewer.review("Here is the short answer.")).toEqual({ ok: true });
+      } finally {
+        reviewer.end();
+      }
+    });
+
+    it("ignores a long-mode marker in the draft", async () => {
+      const [{ reviewer }] = await runtime.getReplyReviewers(bare, config, "/tmp/workspace", "room:r1", undefined, room);
+      reviewer.begin();
+      try {
+        expect(await reviewer.review(`<!-- reply-mode: long | type: steps | note: many steps here -->\n${longReply}`))
+          .toMatchObject({ ok: false });
+      } finally {
+        reviewer.end();
+      }
+    });
+
+    it("holds replies for a room session only", async () => {
+      expect(runtime.reviewsReplies(bare, config, { sessionId: "room:r1" })).toBe(true);
+      expect(runtime.reviewsReplies(bare, config, { sessionId: "s1" })).toBe(false);
+      expect(runtime.reviewsReplies(bare, config)).toBe(false);
+    });
+
+    it("keeps an agent excluded by enabled: false", async () => {
+      const off = configured({ enabled: false });
+      expect(runtime.reviewsReplies(off, config, { sessionId: "room:r1" })).toBe(false);
+      expect(await runtime.getPromptContributions(off, config, undefined, room)).toEqual([]);
+      expect(await runtime.getReplyReviewers(off, config, "/tmp/workspace", "room:r1", undefined, room)).toEqual([]);
+    });
+
+    it("applies an agent's own limits and withholds reply_mode even from a configured agent", async () => {
+      const custom = configured({ max_sentences: 2, sentence_leeway: 0 });
+      expect((await runtime.getPromptContributions(custom, config, undefined, room)).join("\n")).toContain("at most 2 short sentences");
+      expect(await runtime.getTools(custom, config, undefined, room)).toEqual([]);
+      expect(await runtime.getTool(custom, "reply_mode", config, undefined, room)).toBeUndefined();
+      const [{ reviewer }] = await runtime.getReplyReviewers(custom, config, "/tmp/workspace", "room:r1", undefined, room);
+      reviewer.begin();
+      try {
+        expect(await reviewer.review("One. Two. Three.")).toMatchObject({ ok: false });
+        expect(await reviewer.review("One. Two.")).toEqual({ ok: true });
+      } finally {
+        reviewer.end();
+      }
+    });
+
+    it("still logs a failed rewrite for an agent without configuration", async () => {
+      const directory = await workspace();
+      const [{ reviewer }] = await runtime.getReplyReviewers(bare, config, directory, "room:r1", undefined, room);
+      reviewer.begin();
+      try {
+        await reviewer.done?.(await reviewer.review(longReply), { rewritten: true });
+        expect(JSON.parse((await fs.readFile(path.join(directory, "data", "human-chat", "long-mode.jsonl"), "utf8")).trim()))
+          .toMatchObject({ agent: "main", session: "room:r1", event: "rewrite_failed", rules: ["too_many_sentences"] });
+      } finally {
+        reviewer.end();
+      }
+    });
+
+    it("stays inert outside a room for an agent without configuration", async () => {
+      const run = { source: "web", sessionId: "s1" };
+      expect(await runtime.getPromptContributions(bare, config, undefined, run)).toEqual([]);
+      expect(await runtime.getReplyReviewers(bare, config, "/tmp/workspace", "s1", undefined, run)).toEqual([]);
+    });
+  });
+
   it("reviews human replies with a nudge and an actionable rewrite hint", async () => {
     const [{ reviewer }] = await runtime.getReplyReviewers(
       agent, config, "/tmp/workspace", "s1", undefined, { source: "web", sessionId: "s1" }

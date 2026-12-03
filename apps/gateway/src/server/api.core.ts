@@ -9,6 +9,7 @@ import { createModelAccess } from "../desktop/model-access.js";
 import { allowsCatalogWriteOrigin } from "./extension-catalog-policy.js";
 import { CatalogOperationError, installFromCatalog, listReleaseCatalog, removeFromCatalog } from "../extensions/release-catalog.js";
 import { ExtensionOperationBusyError, withExtensionMutation } from "../extensions/registry.js";
+import { listsAsCapability } from "../extensions/runtime.js";
 import { agentManagementModeBody, readAgentManagementMode, writeAgentManagementMode } from "../agent-management/mode.js";
 import { agentManagementRequest } from "../agent-management/request.js";
 import { desktopSetupAllowed } from "../desktop/guard.js";
@@ -759,7 +760,8 @@ api.get("/capabilities", async (c) => {
       .filter(
         (extension) =>
           extension.id !== "taskLifecycle" &&
-          extension.id !== "capabilityDiscovery"
+          extension.id !== "capabilityDiscovery" &&
+          listsAsCapability(extension.id, loadConfig())
       )
       .map((extension) => [extension.id, true])
   );
