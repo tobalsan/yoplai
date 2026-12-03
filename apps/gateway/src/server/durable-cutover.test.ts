@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { MattermostBot } from "../../../../packages/extensions/mattermost/src/bot.js";
-import { ALICE, DM_CHANNEL, FakeMattermost, FakeSocketFactory, TOKEN } from "../../../../packages/extensions/mattermost/src/test-fakes.js";
+import { ALICE, BOT, DM_CHANNEL, FakeMattermost, FakeSocketFactory, TOKEN } from "../../../../packages/extensions/mattermost/src/test-fakes.js";
 import type { DmChannelInput, ExtensionContext, FeedWindow, JobTickInput, WebhookInput } from "@yoplai/shared";
 import { afterEach, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -511,6 +511,86 @@ it("runs a real Mattermost DM once on the old chat and answers its retry after t
   expect(gateway.callCount()).toBe(0);
   expect(server.created()).toEqual([{ channel_id: DM_CHANNEL, message: "Legacy reply" }]);
 }, 15_000);
+
+it("runs a paired account's real Mattermost DM once across a flip in both directions on a multi-user gateway", async () => {
+  const peer = new FakeMattermost();
+  const alice = { ...ALICE, email: "alice@example.test" };
+  peer.users.set(alice.id, alice);
+  peer.channelMembers.set(DM_CHANNEL, new Set([alice.id, BOT.id]));
+  const server = "https://orchard.example.test";
+  const sockets = new FakeSocketFactory();
+  let bot!: MattermostBot;
+  const requests: DmChannelInput[] = [];
+  const gateway = await startDurableTestGateway({
+    multiUser: true,
+    legacyAnswer: "Legacy reply",
+    async startChannels(ctx) {
+      const { createMattermostBot } = await import("@yoplai/extension-mattermost");
+      const registry = await import("../../../../packages/extensions/mattermost/src/bot-registry.js");
+      const { createMattermostDeliverySink } = await import("../../../../packages/extensions/mattermost/src/agent-tools.js");
+      const { setMattermostContext, clearMattermostContext } = await import("../../../../packages/extensions/mattermost/src/context.js");
+      const submit = ctx.submitChannelInput!;
+      ctx.submitChannelInput = (input) => { if (input.owner !== undefined) requests.push(input); return submit(input); };
+      setMattermostContext(ctx);
+      bot = createMattermostBot(ctx.getAgents(), { token: TOKEN, url: server, dm: { agent: "pilot" } }, {
+        fetch: (url, init) => peer.fetch(url, init),
+        createSocket: (...args) => {
+          const socket = sockets.create(...args);
+          queueMicrotask(() => { socket.open(); socket.hello("orchard-connection"); });
+          return socket;
+        },
+      })!;
+      await bot.start();
+      registry.registerComponentBot(bot);
+      ctx.registerChannelOwnerResolver!("mattermost", registry.resolveMattermostDmOwner);
+      ctx.registerDeliverySink("mattermost", createMattermostDeliverySink(ctx));
+      return async () => { await bot.stop(); registry.clearActiveBots(); clearMattermostContext(); };
+    },
+  });
+  close = gateway.close;
+  const { getSurfaceLinkService } = await import("@yoplai/shared");
+  const link = await getSurfaceLinkService()!.issue({ surface: "mattermost", scope: server, externalId: ALICE.id, username: "alice" });
+  const paired = await gateway.request("alice", new URL(link).pathname, { method: "POST", headers: { Origin: "http://localhost:3000" } });
+  expect(paired.status).toBe(200);
+  const putAs = (enabled: boolean) => gateway.request("alice", "/api/me/durable-mode", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
+  });
+  const dm = (message: string) => {
+    const post = peer.addPost({ channel_id: DM_CHANNEL, user_id: ALICE.id, message });
+    return { id: post.id, event: { event: "posted", data: { post: JSON.stringify(post), channel_type: "D", sender_name: "@alice" } } };
+  };
+  const aliceId = gateway.accountId("alice");
+
+  // Durable first: one run and one reply. The retry reaches the gateway through a restarted bot after the rollback.
+  const first = dm("Water the ferns.");
+  await bot.handleEvent(first.event);
+  await vi.waitFor(() => expect(peer.created()).toEqual([{ channel_id: DM_CHANNEL, message: "The seedlings are ready." }]), 5000);
+  await gateway.waitForIdle("alice");
+  expect((await putAs(false)).status).toBe(200);
+  await gateway.restart();
+  await bot.handleEvent(first.event);
+  expect(requests.map(({ requestId, owner }) => [requestId, owner])).toEqual([
+    [`mm:${server}:${first.id}`, aliceId], [`mm:${server}:${first.id}`, aliceId],
+  ]);
+  expect(gateway.callCount()).toBe(1);
+  expect(peer.created()).toHaveLength(1);
+
+  // Old chat next: one legacy reply. The retry after switching back on is a duplicate.
+  const second = dm("Prune the roses.");
+  await bot.handleEvent(second.event);
+  await vi.waitFor(() => expect(peer.created()).toHaveLength(2), 5000);
+  expect(peer.created()[1]).toEqual({ channel_id: DM_CHANNEL, message: "Legacy reply" });
+  expect((await putAs(true)).status).toBe(200);
+  await gateway.restart();
+  await bot.handleEvent(second.event);
+  expect(requests.map(({ requestId }) => requestId).slice(2)).toEqual([`mm:${server}:${second.id}`, `mm:${server}:${second.id}`]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(gateway.callCount()).toBe(1);
+  expect(peer.created()).toHaveLength(2);
+  const feed = await (await gateway.request("alice", "/api/agents/pilot/feed")).json() as FeedWindow;
+  expect(feed.items.filter((item) => item.role === "user").map((item) => item.text)).toEqual(["Water the ferns."]);
+  expect(feed.items.filter((item) => item.role === "assistant").map((item) => item.text)).toEqual(["The seedlings are ready."]);
+}, 30_000);
 
 it("pins the legacy handoff when pairing changes while the host admits, so the retry is a duplicate", async () => {
   const gateway = await startCutoverFixture();
