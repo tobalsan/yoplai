@@ -114,6 +114,7 @@ import { createDurableModeRoutes } from "../durable-mode/routes.js";
 import { createAgentActivityRoutes } from "../durable-mode/agent-activity.js";
 import { createSidebarOrderRoutes } from "../durable-mode/sidebar-order.js";
 import { ingressFence } from "../durable-mode/fence.js";
+import { logError } from "../logging.js";
 import { durableAgentEligible, durableModeEnabledFor, durableModeFor } from "../durable-mode/resolve.js";
 import { feedWindowQuery } from "./feed-query.js";
 import { createRoomRoutes } from "../rooms/routes.js";
@@ -147,6 +148,7 @@ api.use("/agent-management/*", checkManagementWriteOrigin);
 api.use("/agents/:id", checkManagementWriteOrigin);
 api.use("/agents/:id/settings/*", checkManagementWriteOrigin);
 api.use("/admin/agent-management", checkManagementWriteOrigin);
+api.use("/admin/durable/backup", checkManagementWriteOrigin);
 
 async function checkManagementWriteOrigin(c: Context, next: () => Promise<void>) {
   if (c.req.method !== "GET" && c.req.method !== "HEAD" && !allowsCatalogWriteOrigin(c.req.header("Origin"))) {
@@ -284,8 +286,18 @@ async function isSuperadminRequest(c: Context): Promise<boolean> {
 api.get("/ops/metrics", async (c) => {
   if (!(await isSuperadminRequest(c))) return c.json({ error: "forbidden" }, 403);
   c.header("Cache-Control", "no-store");
-  const opsMetrics = (c.env as { opsMetrics?: OpsMetrics } | undefined)?.opsMetrics;
-  return c.json({ metrics: opsMetrics?.snapshot() ?? [] });
+  const { opsMetrics, durableWeb } = (c.env as { opsMetrics?: OpsMetrics; durableWeb?: DurableWeb } | undefined) ?? {};
+  const metrics: Array<{ id: string; agentId: string; value: number; at?: string }> = opsMetrics?.snapshot() ?? [];
+  if (durableWeb) {
+    const { queueAgeSeconds, uncertain } = await durableWeb.deliveryMetrics();
+    metrics.push(
+      { id: "queue_age_seconds", agentId: "*", value: queueAgeSeconds },
+      { id: "uncertain_deliveries", agentId: "*", value: uncertain },
+    );
+  }
+  const restore = await opsMetrics?.restoreOutcome;
+  if (restore) metrics.push({ id: "restore_outcome", agentId: "*", value: restore.outcome === "ok" ? 1 : 0, at: restore.at });
+  return c.json({ metrics });
 });
 
 api.get("/admin/durable/delivery", async (c) => {
@@ -293,6 +305,19 @@ api.get("/admin/durable/delivery", async (c) => {
   c.header("Cache-Control", "no-store");
   const durableWeb = (c.env as { durableWeb?: DurableWeb } | undefined)?.durableWeb;
   return c.json(await durableWeb?.deliveryMetrics() ?? { queueAgeSeconds: 0, pending: 0, uncertain: 0 });
+});
+
+api.post("/admin/durable/backup", async (c) => {
+  if (!(await isSuperadminRequest(c))) return c.json({ error: "forbidden" }, 403);
+  c.header("Cache-Control", "no-store");
+  const durableWeb = (c.env as { durableWeb?: DurableWeb } | undefined)?.durableWeb;
+  if (!durableWeb) return c.json({ error: "Gateway is unavailable for backup." }, 503);
+  try {
+    return c.json(await durableWeb.backup());
+  } catch (error) {
+    logError("Durable backup failed", error);
+    return c.json({ error: "Durable backup failed. See the gateway log." }, 503);
+  }
 });
 
 async function getAgentManagementRequest(c: Context) {

@@ -77,11 +77,10 @@ Back up:
 
 - `$YOPLAI_HOME/yoplai.json`, `.env`, agent workspaces, auth/OAuth stores
 - canonical `history/` and session maps
-- media and scheduler outputs if needed
-- project and board content roots
+- scheduler outputs and board content roots
 - `auth.db` when multi-user mode is enabled
 
-Protect backups as secrets. Stop gateway or use filesystem/database-consistent snapshot tooling when exact consistency matters.
+Use [Durable backup and restore](durable-operations.md#back-up-durable) for the agent stores, room log, media, conversation files and chat projects. Protect backups as secrets. Stop the gateway or use storage-aware snapshots for the additional data listed above.
 
 ## Container isolation
 

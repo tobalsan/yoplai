@@ -86,7 +86,7 @@ Media download permissions are unchanged: the shared UI renders filenames only.
 
 ## Ops metrics
 
-`GET /api/ops/metrics` returns counters for the current gateway process.
+`GET /api/ops/metrics` returns counters and the latest Durable delivery and restore metrics.
 Multi-user gateways require a superadmin. Other authenticated accounts receive
 403. The route is available to the local caller in single-user mode.
 
@@ -98,6 +98,8 @@ Multi-user gateways require a superadmin. Other authenticated accounts receive
 interrupted. Counters reset on each restart and rows appear when the counter
 first increments. Nested calls inside Code Mode are outside the count.
 
+`queue_age_seconds` and `uncertain_deliveries` report the current Durable delivery queue for the gateway. Both use `agentId: "*"`. `restore_outcome` also uses `agentId: "*"` and includes an ISO timestamp in `at` when a restore report was present at startup. Its value is `1` for success and `0` for failure.
+
 `GET /api/admin/durable/delivery` reports persistent delivery state across
 agents. Multi-user gateways require a superadmin. Single-user gateways expose
 it to the local caller. `pending` counts routes awaiting settlement and effects
@@ -107,6 +109,10 @@ the queue is empty. `uncertain` counts effects without a confirmed outcome.
 ```json
 { "queueAgeSeconds": 21.5, "pending": 2, "uncertain": 1 }
 ```
+
+## Durable backup
+
+`POST /api/admin/durable/backup` creates a backup under the gateway's `backups/` directory and returns `{ folder, manifest }` with HTTP 200. Send an empty body. Multi-user gateways require a superadmin and return 403 for other authenticated accounts. The route is available locally in single-user mode. A busy gateway, failed snapshot or 30-second database pause timeout returns 503. See [Durable operations](durable-operations.md#back-up-durable).
 
 ## Desktop setup and model access
 

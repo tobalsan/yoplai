@@ -44,6 +44,7 @@ vi.mock("../extensions/registry.js", () => ({
   loadExtensions,
   getExtensionRuntime,
   setExtensionActivator,
+  stopCurrentExtensions: vi.fn(),
 }));
 
 vi.mock("../extensions/context.js", () => ({
@@ -110,6 +111,7 @@ describe("startGatewayCommand", () => {
     createExtensionContext.mockReturnValue({ ctx: true });
     startServer.mockImplementation(() => {
       order.push("startServer");
+      return { listening: true, closeStores: async () => {} };
     });
 
     const { startGatewayCommand } = await import("./gateway.js");
@@ -127,7 +129,7 @@ describe("startGatewayCommand", () => {
       gateway: { port: 4003 },
       ui: { enabled: true, port: 3003 },
     });
-    expect(startServer).toHaveBeenCalledWith(undefined, undefined, { runtime: true }, { channelContext: { ctx: true } });
+    expect(startServer).toHaveBeenCalledWith(undefined, undefined, { runtime: true }, expect.objectContaining({ channelContext: { ctx: true } }));
     expect(setLoadedConfig).toHaveBeenCalledWith(config);
     expect(result.actualPort).toBe(4003);
     expect(result.uiPort).toBe(3003);
@@ -136,6 +138,7 @@ describe("startGatewayCommand", () => {
     const activated = { id: "external", registerRoutes: vi.fn(), start: vi.fn(async () => {}) };
     await setExtensionActivator.mock.calls[0][0](activated);
     expect(activated.start).toHaveBeenCalledWith({ ctx: true, extensionId: "external" });
+    await result.closeDurableHosts();
   });
 
   it("sets single-agent mode before starting extensions", async () => {
@@ -171,12 +174,14 @@ describe("startGatewayCommand", () => {
     });
     startServer.mockImplementation(() => {
       order.push("startServer");
+      return { listening: true, closeStores: async () => {} };
     });
 
     const { startGatewayCommand } = await import("./gateway.js");
-    await startGatewayCommand({ agentId: "alpha" });
+    const result = await startGatewayCommand({ agentId: "alpha" });
 
     expect(order).toEqual(["singleAgent", "start:multiUser", "startServer"]);
     expect(setSingleAgentMode).toHaveBeenCalledWith("alpha");
+    await result.closeDurableHosts();
   });
 });

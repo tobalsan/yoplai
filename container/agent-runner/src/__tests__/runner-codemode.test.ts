@@ -262,7 +262,10 @@ describe("Container Pi codemode", () => {
       await expect(run()).resolves.toMatchObject({ text: "done", aborted: false });
       const result = codemodeResult(events);
       expect(result).toMatchObject({ isError: true });
-      expect(result.content).toContain("Script timed out: Execution timed out after 200 ms");
+      // Pi reports the time left after admitting the script to a worker.
+      const timeoutMs = Number(result.content.match(/^Script timed out: Execution timed out after (\d+) ms$/m)?.[1]);
+      expect(timeoutMs).toBeGreaterThan(0);
+      expect(timeoutMs).toBeLessThanOrEqual(200);
       expect(result.content).toContain("lead 1 found");
       expect(result.content).toContain("Tool calls made before the failure (they are not undone): fixture_count (cancelled)");
       expect(result.content).not.toContain("never");

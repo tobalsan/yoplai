@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { SubmissionId } from "@earendil-works/pi-durable";
 import { channelWorkspace, type AgentConfig, type ChannelAddress, type ChannelAdmission, type ChannelCommand, type ChannelMessageInput, type DurableStopResult, type FeedDetail, type HistoryViewMode, type RoomRunTrace } from "@yoplai/shared";
@@ -7,6 +8,8 @@ import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { ingressFence } from "../durable-mode/fence.js";
+import { backupHome, roomDatabase, snapshotAgents } from "../durable-mode/backup.js";
+import { MaintenancePause } from "../durable-mode/maintenance.js";
 import { registerDurableDrain } from "../durable-mode/flip.js";
 import { ProducerPins } from "../durable-mode/producer-pins.js";
 import { logError } from "../logging.js";
@@ -18,6 +21,7 @@ import { channelHistoryContext, readChannelHistory } from "./channel-history.js"
 import type { RoomEvent, RoomStore } from "../rooms/store.js";
 import { PeerOfflineError, RoomPeerHub } from "../rooms/peer-hub.js";
 import { LinkedRooms } from "../rooms/linked-rooms.js";
+import { ReceiptLedger } from "./receipt-ledger.js";
 
 export class DurableWeb {
   readonly roomPeers = new RoomPeerHub();
@@ -26,12 +30,15 @@ export class DurableWeb {
   private readonly activityListeners = new Set<(agentId: string, owner: string) => void>();
   private readonly channelAdmissions = new Map<string, Promise<ChannelAdmission>>();
   private closing?: Promise<void>;
+  private backupTask?: ReturnType<typeof backupHome>;
   private recovering?: Promise<void>;
   private recovered = false;
   private readonly delivery?: DeliveryWorker;
   private readonly unsubscribeRooms?: () => void;
   private roomThreadSweep?: ReturnType<typeof setInterval>;
   private readonly pins = new ProducerPins(CONFIG_DIR);
+  private readonly receipts = new ReceiptLedger(CONFIG_DIR);
+  private readonly maintenance = new MaintenancePause();
   private readonly unregisterDrain = registerDurableDrain((owner) => this.quiescent(owner));
 
   constructor(
@@ -52,11 +59,11 @@ export class DurableWeb {
     if (!channels) return;
     this.delivery = new DeliveryWorker(async (signal) => {
       for (const opening of this.hosts.values()) {
-        if (signal.aborted) return;
+        if (signal.aborted || this.maintenance.paused) return;
         const host = await opening.catch(() => undefined);
         await host?.deliveries.scan(channels, signal);
       }
-    });
+    }, this.maintenance);
     const checkChannel = ({ agentId, owner, actor, route }: Pick<ChannelCommand, "agentId" | "actor" | "route"> & { owner: string }) => async () => {
       if (this.closing) throw new Error("Gateway is shutting down.");
       const allowed = await mayUseChannel(agentId, owner, actor, route, channels);
@@ -64,15 +71,15 @@ export class DurableWeb {
       return allowed;
     };
     channels.connectChannelInput(async (input) => {
-      if (input.owner === undefined) {
-        if (input.kind === undefined || (input.kind === "channel" && rooms?.channelBinding(channelAddress(input.route.ingress)))) {
-          return this.submitRoomChannel(input);
-        }
-        return this.submitSharedChannel({ ...input, kind: input.kind }, channels);
-      }
-      const { owner, agentId, requestId } = input;
-      const release = await ingressFence.enter(owner);
+      const release = await ingressFence.enter(input.owner ?? "local");
       try {
+        if (input.owner === undefined) {
+          if (input.kind === undefined || (input.kind === "channel" && rooms?.channelBinding(channelAddress(input.route.ingress)))) {
+            return await this.submitRoomChannel(input);
+          }
+          return await this.submitSharedChannel({ ...input, kind: input.kind }, channels);
+        }
+        const { owner, agentId, requestId } = input;
         const agent = getAgent(agentId);
         const eligible = checkChannel(input);
         const durable = !!agent && input.surface === input.actor.surface && await eligible();
@@ -160,7 +167,7 @@ export class DurableWeb {
     });
     channels.connectJobTick(async (input) => {
       // A tick runs until its child settles, so its section ends at admission, not here.
-      const release = input.owner === undefined ? () => {} : await ingressFence.enter(input.owner);
+      const release = await ingressFence.enter(input.owner ?? "local");
       try {
         const agent = await this.backgroundAgent(input.agentId, input.owner, input.team);
         return agent ? await (await this.host(agent)).runJobTick(input, release) : { status: "not_durable" };
@@ -267,7 +274,7 @@ export class DurableWeb {
 
   /** Closes web room threads that were idle for 24 hours and writes their digest rows into the room log. */
   private sweepRoomThreads() {
-    if (this.closing) return;
+    if (this.closing || this.maintenance.paused) return;
     try {
       this.rooms?.sweepThreads();
     } catch (error) {
@@ -413,6 +420,8 @@ export class DurableWeb {
     if (!host) {
       host = import("./host.js").then(({ DurableHost }) => DurableHost.open(CONFIG_DIR, agent, this.runtime, this.metrics, {
         ...this.options,
+        receipts: this.receipts,
+        maintenance: this.maintenance,
         onActivity: (owner) => {
           for (const listener of this.activityListeners) listener(agent.id, owner);
         },
@@ -471,12 +480,38 @@ export class DurableWeb {
           if (error.code !== "ENOENT") throw error;
         });
         // Shutdown can begin while the filesystem check is pending.
-        const hasRoomEvents = this.rooms?.roomsForAgent(agent.id).some(({ roomId }) => this.rooms!.lastSeq(roomId) > 0);
+        const rooms = this.rooms;
+        const hasRoomEvents = rooms && (rooms.roomsForAgent(agent.id).some(({ roomId }) => rooms.lastSeq(roomId) > 0) ||
+          rooms.pendingThreads(agent.id).length > 0);
         if ((store?.isFile() || hasRoomEvents) && !this.closing) await this.host(agent);
       } catch (error) {
         logError("Could not resume Durable agent", error, { agentId: agent.id });
       }
     }));
+  }
+
+  backup() {
+    const rooms = this.rooms;
+    if (!rooms || this.closing) throw new Error("Gateway is unavailable for backup.");
+    if (this.backupTask) throw new Error("A Durable backup is already running.");
+    return this.backupTask = backupHome(CONFIG_DIR, (root) =>
+      this.maintenance.snapshot(async (signal) => {
+        const openHosts = await Promise.all([...this.hosts.values()].map((opening) => opening.catch(() => undefined)));
+        signal.throwIfAborted();
+        const agents = await snapshotAgents(CONFIG_DIR, root, signal);
+        await this.options.afterBackupAgentSnapshots?.(signal);
+        signal.throwIfAborted();
+        const roomSequences = await rooms.backup(path.join(root, roomDatabase), signal);
+        const watermarks = [];
+        for (const host of openHosts) {
+          if (host) watermarks.push(...await host.roomWatermarks());
+        }
+        return { agents, watermarks, roomSequences };
+      }, this.options.backupPauseMs),
+    ).finally(() => {
+      this.backupTask = undefined;
+      this.delivery?.wake();
+    });
   }
 
   async deliveryMetrics() {
@@ -527,6 +562,7 @@ export class DurableWeb {
   }
 
   private async closeHosts() {
+    await this.backupTask?.catch(() => undefined);
     this.unregisterDrain();
     clearInterval(this.roomThreadSweep);
     this.unsubscribeRooms?.();
@@ -537,5 +573,6 @@ export class DurableWeb {
       await host?.close();
     }));
     this.pins.close();
+    this.receipts.close();
   }
 }

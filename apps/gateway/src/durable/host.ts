@@ -56,6 +56,8 @@ import { describeThread, firstLine, SURFACE_THREAD_IDLE_MS, threadMessages, thre
 import { durableStorePath } from "./store-path.js";
 import { DeliveryQueue, type DeliveryFixture } from "./outbox.js";
 import { RoomConversations, type RoomDelivery } from "./rooms.js";
+import type { ReceiptLedger } from "./receipt-ledger.js";
+import type { MaintenancePause } from "../durable-mode/maintenance.js";
 import { channelHistoryContext } from "./channel-history.js";
 import { mayDeliverToRoom, sharedParentKey, sharedPlaceEligible, type RoomDeliveryRoute, type SharedDeliveryRoute } from "./delivery.js";
 import type { RoomMembership, RoomStore } from "../rooms/store.js";
@@ -122,6 +124,9 @@ export type DurableHostOptions = {
   /** Test fixture: runs after an input commit and its producer pin, before the admission returns. */
   afterInputCommit?: () => void | Promise<void>;
   beforeRoomCommit?: (delivery: RoomDelivery, signal: AbortSignal) => void | Promise<void>;
+  beforeRoomFanout?: (scope: Omit<RoomDelivery, "lastSeq">, signal: AbortSignal) => void | Promise<void>;
+  afterBackupAgentSnapshots?: (signal: AbortSignal) => void | Promise<void>;
+  backupPauseMs?: number;
   afterRoomCommit?: (delivery: RoomDelivery, signal: AbortSignal) => void | Promise<void>;
   afterChildSettlement?: () => void | Promise<void>;
   afterThreadArchive?: () => void | Promise<void>;
@@ -132,6 +137,8 @@ export type DurableHostOptions = {
   wakeDelivery?: () => void;
   onActivity?: (owner: string) => void;
   deliveryFixture?: DeliveryFixture;
+  receipts?: ReceiptLedger;
+  maintenance?: MaintenancePause;
   keeper?: KeeperOptions;
 };
 
@@ -239,7 +246,7 @@ export class DurableHost {
       if (answer?.text) return { text: answer.text, plan: await this.feed.answerPlan(conversation, id) };
     }, (conversation, id) => this.feed.answerFiles(conversation, id), (id) => {
       for (const changed of this.feedListeners.get(id) ?? []) changed();
-    }, options.deliveryFixture, roomStore);
+    }, options.deliveryFixture, roomStore, options.receipts, options.maintenance);
     this.feed = new DurableFeed(harness, agent, (selected) => {
       const names = tools.invisibleNames(selected);
       for (const name of options.fixture?.invisibleTools ?? []) names.add(name);
@@ -293,9 +300,14 @@ export class DurableHost {
       },
       failure: (conversation, id, result) => this.recordFailure(conversation, id, result),
       enqueue: (tx, conversationId, id, routes) => this.deliveries.enqueue(tx, conversationId, id, routes, this.now()),
+      beforeFanout: options.beforeRoomFanout,
       beforeCommit: options.beforeRoomCommit,
       afterCommit: options.afterRoomCommit,
-    });
+    }, options.maintenance);
+  }
+
+  async roomWatermarks() {
+    return await this.rooms?.watermarks() ?? [];
   }
 
   static async open(home: string, agent: AgentConfig, runtime: ExtensionRuntime, metrics: OpsMetrics, options: DurableHostOptions, rooms?: RoomStore, channels?: GatewayExtensionContext) {
@@ -1230,16 +1242,25 @@ export class DurableHost {
     const now = this.now();
     for (const [id, candidate] of Object.entries(map?.threads ?? {})) {
       if (!surfaceThreadDue(candidate, now) || this.conversationMutations.has(candidate.conversationId)) continue;
-      await this.mutateConversation(candidate.conversationId, async () => {
-        const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[id];
-        if (!thread || !surfaceThreadDue(thread, this.now())) return;
-        const conversation = await this.threadConversation(thread);
-        if (thread.closed || await this.archiveThread(conversation, id, true)) {
-          await this.finishThreadClose(id, { ...thread, closed: true }, conversation);
-        }
-      }).catch((error: unknown) => {
+      // A room thread close updates both stores. Channel input holds the ingress
+      // fence while recovering a close, but the idle sweep enters on its own.
+      const maintenance = candidate.roomId ? this.options.maintenance : undefined;
+      const release = maintenance?.tryEnter();
+      if (maintenance && !release) continue;
+      try {
+        await this.mutateConversation(candidate.conversationId, async () => {
+          const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[id];
+          if (!thread || !surfaceThreadDue(thread, this.now())) return;
+          const conversation = await this.threadConversation(thread);
+          if (thread.closed || await this.archiveThread(conversation, id, true)) {
+            await this.finishThreadClose(id, { ...thread, closed: true }, conversation);
+          }
+        });
+      } catch (error) {
         logError("Could not close Durable channel thread", error, { agentId: this.agent.id, threadId: id });
-      });
+      } finally {
+        release?.();
+      }
     }
     const links = (await this.harness.snapshot(ThreadMap, context))?.groupLinks ?? {};
     for (const [key, link] of Object.entries(links)) {

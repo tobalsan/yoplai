@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { readEnv, type Extension, type GatewayConfig } from "@yoplai/shared";
 import {
   loadConfig,
@@ -13,6 +14,7 @@ import {
   getExtensionRuntime,
   loadExtensions,
   setExtensionActivator,
+  stopCurrentExtensions,
 } from "../extensions/registry.js";
 import { resetActiveTurns } from "../agents/active-turns.js";
 import { cleanupOrphanScriptContainers } from "../agents/container.js";
@@ -23,6 +25,8 @@ import {
   resolveStartupConfig,
 } from "../config/validate.js";
 import { startGatewayHotReload } from "../config/hot-reload.js";
+import { acquireHomeLock, type HomeLock } from "../durable-mode/home-lock.js";
+import { assertRestoreComplete } from "../durable-mode/restore.js";
 
 export type GatewayCommandOptions = {
   port?: string;
@@ -43,6 +47,17 @@ export type StartedGateway = {
 export async function startGatewayCommand(
   opts: GatewayCommandOptions
 ): Promise<StartedGateway> {
+  const homeLock = acquireHomeLock(CONFIG_DIR);
+  try {
+    assertRestoreComplete(CONFIG_DIR);
+    return await startLockedGateway(opts, homeLock);
+  } catch (error) {
+    homeLock.release();
+    throw error;
+  }
+}
+
+async function startLockedGateway(opts: GatewayCommandOptions, homeLock: HomeLock): Promise<StartedGateway> {
   const rawConfig = loadConfig();
   const resolvedStartupConfig = await resolveStartupConfig(rawConfig);
   const extensions = await loadExtensions(resolvedStartupConfig);
@@ -93,34 +108,43 @@ export async function startGatewayCommand(
       console.warn(`Could not clean up prior sandbox script containers: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  const extensionContext = createExtensionContext(runtimeConfig);
-  for (const extension of extensions) {
-    await extension.start(bindExtensionContext(extensionContext, extension));
+  const context = createExtensionContext(runtimeConfig);
+  let server: ReturnType<typeof startServer> | undefined;
+  try {
+    for (const extension of extensions) {
+      await extension.start(bindExtensionContext(context, extension));
+    }
+
+    // Let extensions enabled by config edits start without a gateway restart.
+    setExtensionActivator(async (extension) => {
+      await extension.start(bindExtensionContext(context, extension));
+    }, buildInnerApi, innerApi);
+
+    const listener = server = startServer(port, opts.host, extensionRuntime, { channelContext: context, homeLock });
+    if (!listener.listening) await once(listener, "listening");
+    (await import("../dream/service.js")).startDreamTimers();
+    (await import("../model-quota/runtime.js")).startModelQuotaPollers(config.modelQuota?.enabled === true);
+    startGatewayHotReload(runtimeConfig, {
+      onError(error) {
+        console.warn(
+          `[hot-reload] Reload failed; keeping last good config: ${error instanceof Error ? error.message : String(error)}`
+        );
+      },
+    });
+
+    return {
+      actualPort,
+      config,
+      extensions,
+      uiEnabled: config.ui?.enabled !== false,
+      uiPort,
+      closeDurableHosts: () => listener.closeStores().finally(() => homeLock.release()),
+    };
+  } catch (error) {
+    server?.close();
+    await stopCurrentExtensions();
+    if (server) await server.closeStores();
+    else context.roomStore.close();
+    throw error;
   }
-  (await import("../dream/service.js")).startDreamTimers();
-  (await import("../model-quota/runtime.js")).startModelQuotaPollers(config.modelQuota?.enabled === true);
-
-  // Allow extensions enabled at runtime (via the per-agent PATCH endpoint or a
-  // config-file edit) to be brought online without a restart.
-  setExtensionActivator(async (extension) => {
-    await extension.start(bindExtensionContext(extensionContext, extension));
-  }, buildInnerApi, innerApi);
-
-  const server = startServer(port, opts.host, extensionRuntime, { channelContext: extensionContext });
-  startGatewayHotReload(runtimeConfig, {
-    onError(error) {
-      console.warn(
-        `[hot-reload] Reload failed; keeping last good config: ${error instanceof Error ? error.message : String(error)}`
-      );
-    },
-  });
-
-  return {
-    actualPort,
-    config,
-    extensions,
-    uiEnabled: config.ui?.enabled !== false,
-    uiPort,
-    closeDurableHosts: () => server.durableWeb.close(),
-  };
 }

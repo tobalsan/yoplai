@@ -12,6 +12,10 @@ import { WebSocket } from "ws";
 const feed = "/api/agents/pilot/feed";
 const history = "/api/agents/pilot/history?view=full";
 const metrics = "/api/ops/metrics";
+const deliveryMetrics = [
+  { id: "queue_age_seconds", agentId: "*", value: 0 },
+  { id: "uncertain_deliveries", agentId: "*", value: 0 },
+];
 const warning = "A tool was interrupted by a restart and may have partly run. Check its effects.";
 const entry = fileURLToPath(new URL("../test-utils/durable-crash-child.ts", import.meta.url));
 
@@ -91,6 +95,19 @@ function enableDurable(gateway: Gateway, cookie = "") {
 function send(gateway: Gateway, message: string, clientSendId: string, cookie = "") {
   return gateway.request("/api/agents/pilot/messages", post("POST", { message, clientSendId }, cookie));
 }
+
+it("refuses a second gateway on the same home and starts after the holder is killed", async () => {
+  const fixture = await crashFixture();
+  try {
+    const holder = await fixture.start("resume");
+    await expect(fixture.start("resume")).rejects.toThrow(/Another gateway \(pid \d+\) holds /);
+    expect(await holder.kill()).toEqual([null, "SIGKILL"]);
+    const replacement = await fixture.start("resume");
+    expect((await replacement.request("/health")).status).toBe(200);
+  } finally {
+    await fixture.close();
+  }
+}, 45_000);
 
 it("starts the kept input after restarting during a marked abort", async () => {
   const fixture = await crashFixture();
@@ -173,7 +190,7 @@ it.each([false, true])("resumes a killed model stream before receiving a request
         { role: "assistant", text: "The greenhouse is accounted for." },
       ]);
     });
-    expect(await json(await recovered.request(metrics, owner))).toEqual({ metrics: [] });
+    expect(await json(await recovered.request(metrics, owner))).toEqual({ metrics: deliveryMetrics });
   } finally {
     await fixture.close();
   }
@@ -247,7 +264,7 @@ it.each([false, true])("recovers a killed tool exactly once and scopes the notic
     }
 
     expect(await json(await recovered.request(metrics, owner))).toEqual({
-      metrics: [{ id: "interrupted_tool_calls", agentId: "pilot", value: 1 }],
+      metrics: [{ id: "interrupted_tool_calls", agentId: "pilot", value: 1 }, ...deliveryMetrics],
     });
     expect(await fixture.exists("agents/spare/durable/agent.sqlite")).toBe(false);
     if (multiUser) {
@@ -260,7 +277,7 @@ it.each([false, true])("recovers a killed tool exactly once and scopes the notic
     expect(await recovered.kill()).toEqual([null, "SIGKILL"]);
     const settled = await fixture.start("settled");
     expect(await json(await settled.request(feed, owner))).toEqual(window);
-    expect(await json(await settled.request(metrics, owner))).toEqual({ metrics: [] });
+    expect(await json(await settled.request(metrics, owner))).toEqual({ metrics: deliveryMetrics });
     expect(await fixture.read("tool-executions.txt")).toBe("Recorded seedlings.\n");
     expect(await fixture.exists("model-settled.jsonl")).toBe(false);
   } finally {

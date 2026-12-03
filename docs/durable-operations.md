@@ -1,6 +1,6 @@
 # Durable operations
 
-How to move a user onto Durable and back, and what to expect while you do. Backup and restore are not covered here yet.
+Move users onto Durable and back, back up a running gateway, or restore its Durable data offline.
 
 Durable mode is a per-user setting ([configuration](configuration.md#durable-mode)). On a single-user gateway the one user is `local`. Moving a user is an ordered procedure, and a message retried by its producer across it never runs twice.
 
@@ -54,6 +54,34 @@ Two gaps are accepted and not mitigated:
 | Stale Durable tab | Legacy | After a rollback. Sends to `durable-main` or `thread:<id>` are rejected. |
 
 After a rollback the legacy runner continues the legacy session history only. It does not see turns that exist only in Durable. Those turns are readable by their owner in the read-only chats and by nobody else.
+
+## Back up Durable
+
+Call `POST /api/admin/durable/backup` on the gateway with an empty body. In multi-user mode, authenticate as a superadmin. Use the local gateway in single-user mode.
+
+```sh
+curl --fail-with-body --request POST http://127.0.0.1:4000/api/admin/durable/backup
+```
+
+The response gives the folder under `$YOPLAI_HOME/backups/` and its manifest. The gateway pauses new submissions, room delivery and publication, and channel sends for the SQLite snapshots. Running turns continue. The SQLite backup includes committed WAL data. The gateway resumes traffic on success, error or a 30-second timeout, then copies the attachment directories on success. Run the backup during a quiet period if exact attachment versions matter. Concurrent edits can leave a file missing or newer than the snapshots.
+
+Keep the entire folder, including `manifest.json`, with access restricted to operators. The manifest is the final file written and records the gateway and Pi Durable versions, agent stores, attachment paths and room watermarks. See [Self-hosting backups](self-hosting.md#backups) for config, auth, legacy history and other data to back up separately.
+
+## Restore Durable
+
+1. Stop the gateway or its supervisor and select a completed backup.
+2. With the gateway's data home selected, run `yoplai durable restore /path/to/backup-folder`. The command checks the installed Pi Durable version and restores every agent store, the room database and attachments together.
+3. Check `restore-report.json` or the command output for an `ok` outcome. Start the gateway and check restored rooms and agent feeds. Room events still waiting at the saved watermarks replay in order.
+
+Current files, including stores created after the backup, are kept beside the live paths with a common `.pre-restore-…` suffix. Keep that set together if you need to undo the restore. If the command is interrupted during replacement, rerun it while the gateway is stopped. It rolls back the interrupted replacement before starting again.
+
+The gateway keeps `delivery-receipts.sqlite` across restores. A previously confirmed send with the same destination, answer identity and text is marked sent without a second post. The saved input or bound-channel message also matches a replay that produces the same text under a new answer ID. A recorded attempt without a receipt becomes uncertain. An unanswered turn in the snapshot may run again and send a different answer. Provider history and linked rooms can supply later events when the gateway reconnects.
+
+Before upgrading Pi Durable, rehearse a restore on an isolated copy of the gateway home with the version recorded in the manifest. Use an isolated host or environment with the same absolute home path to rehearse opening media from feeds. Verify the feeds, attachment bytes and `restore_outcome` in [Ops metrics](api.md#ops-metrics). Keep a copy and the matching gateway build so you can repeat the restore if the upgrade fails.
+
+## Gateway home lock
+
+Startup and offline restore take the same exclusive lock. `Another gateway (pid N) holds …` means you must stop that gateway before you try again. A killed process releases the OS lock, so the next start can take ownership without manual file cleanup.
 
 ## Limits
 

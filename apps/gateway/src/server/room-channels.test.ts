@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createSession, defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryDoc } from "../durable/memory.js";
@@ -222,6 +223,44 @@ function threadMention(timestamp: number, text: string) {
   const input = mention(timestamp, { text });
   return { ...input, route: { ...input.route, ingress: { ...input.route.ingress, thread: "1795910400.100000" } } };
 }
+
+it("keeps an idle bound-channel thread digest out of the room snapshot until backup resumes", async () => {
+  const snapshotted = latch();
+  const resumeBackup = latch();
+  const archived = latch();
+  const gateway = await channelGateway({
+    threadSweepIntervalMs: 20,
+    afterThreadArchive: archived.release,
+    async afterBackupAgentSnapshots() {
+      snapshotted.release();
+      await resumeBackup.promise;
+    },
+  });
+  let backup: Promise<Response> | undefined;
+  try {
+    const { id, room, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    gateway.script("Three pears counted.");
+    expect(await gateway.submit(threadMention(gateway.advance(), "Count the pears."))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    backup = gateway.request("local", "/api/admin/durable/backup", { method: "POST" });
+    await snapshotted.promise;
+    gateway.advance(day);
+    expect(await Promise.race([archived.promise.then(() => "archived"), delay(125, "held")])).toBe("held");
+    expect(await gateway.feed("local", room)).toEqual([]);
+    resumeBackup.release();
+    const response = await backup;
+    expect(response.status).toBe(200);
+    expect((await response.json()).manifest.roomSequences).toContainEqual({ roomId: id, lastSeq: 0 });
+    await vi.waitFor(async () => expect(await gateway.feed("local", room)).toMatchObject([
+      { sender: "Thread digest", text: expect.stringContaining("Three pears counted.") },
+    ]));
+  } finally {
+    resumeBackup.release();
+    await backup?.catch(() => undefined);
+    await gateway.close();
+  }
+}, 15_000);
 
 it("keeps report origin out of a room thread shell and falls back to the owner's Main", async () => {
   let ctx!: ExtensionContext;

@@ -580,8 +580,8 @@ const gatewayCmd = program
         if (tailscaleServeEnabled && tailscaleServeResetOnExit) {
           resetTailscaleServe();
         }
-        await closeDurableHosts().catch((error) => logError("Durable host shutdown failed", error));
         await stopCurrentExtensions();
+        await closeDurableHosts().catch((error) => logError("Durable host shutdown failed", error));
         process.exit(0);
       };
 
@@ -594,6 +594,18 @@ const gatewayCmd = program
   });
 
 registerGatewayServiceCommands(gatewayCmd);
+
+program.command("durable").description("Manage Durable storage")
+  .command("restore <backup>").description("Restore an entire gateway backup while the gateway is stopped")
+  .action(async (backup: string) => {
+    try {
+      const { restoreHome } = await import("../durable-mode/restore.js");
+      console.log(JSON.stringify(await restoreHome(CONFIG_DIR, backup), null, 2));
+    } catch (error) {
+      logError("Durable restore failed", error);
+      process.exitCode = 1;
+    }
+  });
 
 program
   .command("agent")

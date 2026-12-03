@@ -1,6 +1,7 @@
 import type { EntryDraft } from "@earendil-works/pi-durable";
 import type { DurableHostOptions } from "../durable/host.js";
 import type { DurableModelsFactory } from "../durable/models.js";
+import type { HomeLock } from "../durable-mode/home-lock.js";
 import { once } from "node:events";
 import fs from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
@@ -20,8 +21,8 @@ type ModelLimits = Partial<{ contextWindow: number; maxTokens: number }>;
 export type RealTestModel = { provider: string; model: string; limits?: ModelLimits; apiKey?: string };
 
 export async function startDurableTestGateway({
-  multiUser = false, additionalAgents = [], beforeRoomCommit, afterRoomCommit, extraYaml = "", enableDurableMode = true, reviewer, legacyAnswer, tokensPerSecond, fixtureExtensions = [], modelFixture, customModel, extraConfig, appViews = false, feedSendComplete, recheckMs, fixture, startChannels, deliveryFixture, keeper, realModel, fauxLimits, fauxApi, wrapModels, afterThreadArchive, afterThreadNote, now, threadSweepIntervalMs, afterChildSettlement, afterInputCommit, legacyGate,
-}: { multiUser?: boolean; additionalAgents?: Parameters<typeof writeTestAgent>[1][]; beforeRoomCommit?: DurableHostOptions["beforeRoomCommit"]; afterRoomCommit?: DurableHostOptions["afterRoomCommit"]; extraYaml?: string; enableDurableMode?: boolean; reviewer?: ExtensionReplyReviewer | (() => ExtensionReplyReviewer); legacyAnswer?: string; tokensPerSecond?: number; fixtureExtensions?: Extension[] | (() => Promise<Extension[]>); modelFixture?: { provider: string; model: string; observeKey: (key?: string) => void }; customModel?: CustomModel; extraConfig?: Record<string, unknown>; appViews?: boolean; feedSendComplete?: () => Promise<void>; recheckMs?: number; fixture?: DurableHostOptions["fixture"]; startChannels?: (ctx: ExtensionContext, home: string) => (() => void | Promise<void>) | void | Promise<(() => void | Promise<void>) | void>; deliveryFixture?: DurableHostOptions["deliveryFixture"]; keeper?: DurableHostOptions["keeper"]; realModel?: RealTestModel; fauxLimits?: ModelLimits; fauxApi?: string; wrapModels?: (factory: DurableModelsFactory) => DurableModelsFactory; afterThreadArchive?: DurableHostOptions["afterThreadArchive"]; afterThreadNote?: DurableHostOptions["afterThreadNote"]; now?: DurableHostOptions["now"]; threadSweepIntervalMs?: number; afterChildSettlement?: DurableHostOptions["afterChildSettlement"]; afterInputCommit?: DurableHostOptions["afterInputCommit"]; legacyGate?: () => Promise<void> } = {}) {
+  multiUser = false, additionalAgents = [], beforeRoomCommit, beforeRoomFanout, afterRoomCommit, afterBackupAgentSnapshots, backupPauseMs, extraYaml = "", enableDurableMode = true, reviewer, legacyAnswer, tokensPerSecond, fixtureExtensions = [], modelFixture, customModel, extraConfig, appViews = false, feedSendComplete, recheckMs, fixture, startChannels, deliveryFixture, keeper, realModel, fauxLimits, fauxApi, wrapModels, afterThreadArchive, afterThreadNote, now, threadSweepIntervalMs, afterChildSettlement, afterInputCommit, legacyGate,
+}: { multiUser?: boolean; additionalAgents?: Parameters<typeof writeTestAgent>[1][]; beforeRoomCommit?: DurableHostOptions["beforeRoomCommit"]; beforeRoomFanout?: DurableHostOptions["beforeRoomFanout"]; afterRoomCommit?: DurableHostOptions["afterRoomCommit"]; afterBackupAgentSnapshots?: DurableHostOptions["afterBackupAgentSnapshots"]; backupPauseMs?: number; extraYaml?: string; enableDurableMode?: boolean; reviewer?: ExtensionReplyReviewer | (() => ExtensionReplyReviewer); legacyAnswer?: string; tokensPerSecond?: number; fixtureExtensions?: Extension[] | (() => Promise<Extension[]>); modelFixture?: { provider: string; model: string; observeKey: (key?: string) => void }; customModel?: CustomModel; extraConfig?: Record<string, unknown>; appViews?: boolean; feedSendComplete?: () => Promise<void>; recheckMs?: number; fixture?: DurableHostOptions["fixture"]; startChannels?: (ctx: ExtensionContext, home: string) => (() => void | Promise<void>) | void | Promise<(() => void | Promise<void>) | void>; deliveryFixture?: DurableHostOptions["deliveryFixture"]; keeper?: DurableHostOptions["keeper"]; realModel?: RealTestModel; fauxLimits?: ModelLimits; fauxApi?: string; wrapModels?: (factory: DurableModelsFactory) => DurableModelsFactory; afterThreadArchive?: DurableHostOptions["afterThreadArchive"]; afterThreadNote?: DurableHostOptions["afterThreadNote"]; now?: DurableHostOptions["now"]; threadSweepIntervalMs?: number; afterChildSettlement?: DurableHostOptions["afterChildSettlement"]; afterInputCommit?: DurableHostOptions["afterInputCommit"]; legacyGate?: () => Promise<void> } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-durable-"));
   const sockets = new Set<WebSocket>();
   const users = new Map<TestUser, { id: string; cookie: string }>([["local", { id: "local", cookie: "" }]]);
@@ -32,6 +33,7 @@ export async function startDurableTestGateway({
   let stopAuth: (() => Promise<void>) | undefined;
   let restoreLegacy: (() => void) | undefined;
   let stopChannels: (() => void | Promise<void>) | void;
+  let homeLock: HomeLock | undefined;
 
   let appsPort: number | undefined;
   if (appViews) {
@@ -68,6 +70,7 @@ export async function startDurableTestGateway({
   if (realModel?.apiKey) await seedModelKeys({ [realModel.provider]: realModel.apiKey });
   vi.resetModules();
   const { startServer } = await import("../server/index.js");
+  const { acquireHomeLock } = await import("../durable-mode/home-lock.js");
   const { loadConfig, reloadConfig, setSingleAgentMode } = await import("../config/index.js");
   const { getExtensionRuntime } = await import("../extensions/registry.js");
   const { createExtensionContext } = await import("../extensions/context.js");
@@ -115,6 +118,8 @@ export async function startDurableTestGateway({
   }
 
   async function open() {
+    homeLock = acquireHomeLock(home);
+    await startAuth?.();
     const channels = startChannels && createExtensionContext(loadConfig());
     if (channels) stopChannels = await startChannels?.(channels, home);
     server = startServer(0, "127.0.0.1", runtime, {
@@ -123,6 +128,7 @@ export async function startDurableTestGateway({
       deliveryFixture,
       keeper,
       channelContext: channels,
+      homeLock,
       afterThreadArchive,
       afterThreadNote,
       now,
@@ -130,7 +136,10 @@ export async function startDurableTestGateway({
       afterChildSettlement,
       afterInputCommit,
       beforeRoomCommit,
+      beforeRoomFanout,
       afterRoomCommit,
+      afterBackupAgentSnapshots,
+      backupPauseMs,
       afterMainCommit() {
         if (!fault) return;
         fault = false;
@@ -142,13 +151,19 @@ export async function startDurableTestGateway({
   }
 
   async function stop() {
-    for (const socket of sockets) socket.terminate();
-    if (server?.listening) {
-      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    try {
+      for (const socket of sockets) socket.terminate();
+      if (server?.listening) {
+        await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      }
+      await server?.closeStores();
+      await stopChannels?.();
+      stopChannels = undefined;
+      await stopAuth?.();
+    } finally {
+      homeLock?.release();
+      homeLock = undefined;
     }
-    await server?.durableWeb.close();
-    await stopChannels?.();
-    stopChannels = undefined;
   }
 
   function cookie(user: TestUser) {
@@ -193,7 +208,6 @@ export async function startDurableTestGateway({
   async function cleanUp() {
     try {
       await stop();
-      await stopAuth?.();
     } finally {
       restoreLegacy?.();
       vi.unstubAllEnvs();
@@ -202,7 +216,6 @@ export async function startDurableTestGateway({
   }
 
   try {
-    await startAuth?.();
     await open();
     if (multiUser) {
       for (const user of ["alice", "bob", "carol", "dave"] as const) {
@@ -311,14 +324,13 @@ export async function startDurableTestGateway({
       await writeTestAgent(home, { id: "pilot", model: { provider: realModel?.provider ?? modelFixture?.provider ?? "faux", model, source }, extraYaml: yaml });
       reloadConfig();
     },
-    async restart(model?: string) {
+    async restart(model?: string, offline?: () => Promise<void>) {
       await stop();
-      await stopAuth?.();
+      await offline?.();
       if (model) {
         await writeTestAgent(home, { id: "pilot", model: { provider: "faux", model }, extraYaml });
         reloadConfig();
       }
-      await startAuth?.();
       await open();
     },
     appendRoomDigest(roomId: string, threadId: string, generation: number, text: string) {
