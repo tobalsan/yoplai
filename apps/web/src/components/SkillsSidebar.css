@@ -1,0 +1,62 @@
+.skills-agent-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  font-size: 12px;
+}
+
+.skills-agent-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.skills-add {
+  position: fixed;
+  inset: auto;
+  z-index: 10;
+  width: min(260px, calc(100vw - 16px));
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-overlay, var(--bg-surface));
+  box-shadow: 0 12px 32px var(--shadow-md);
+}
+
+.skills-add button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skills-add button i {
+  width: 16px;
+  text-align: center;
+  color: var(--text-tertiary);
+}
+
+.skills-add button:hover,
+.skills-add button:focus-visible {
+  background: var(--bg-raised);
+  outline: none;
+}
+
+@media (max-width: 768px) {
+  .skills-add button { min-height: 44px; font-size: 16px; }
+}

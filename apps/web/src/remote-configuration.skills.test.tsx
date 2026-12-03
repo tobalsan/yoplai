@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render } from "solid-js/web";
-import { Suspense, type JSX } from "solid-js";
-import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
+import { Dynamic, render } from "solid-js/web";
+import { Show, Suspense, type JSX } from "solid-js";
+import { MemoryRouter, Route, createMemoryHistory, useLocation } from "@solidjs/router";
 import { createFakeGateways, relayPrefix, type FakeAnswer } from "./remote-gateway.fixture";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "./lib/capabilities";
 import { encodeSkillId as wire } from "@yoplai/shared/skill-id-wire";
 import { Skills } from "./pages/Skills";
+import { sectionSidebars } from "./components/SectionSidebars";
 import AdminSkills from "./pages/admin/Skills";
 
 vi.mock("./auth/client", () => ({ useSession: () => () => ({ isPending: false, data: null }) }));
@@ -38,12 +39,25 @@ const select = () => container.querySelector<HTMLSelectElement>('select[aria-lab
 const choose = (name: string) => { select().value = name; select().dispatchEvent(new Event("change", { bubbles: true })); };
 const log = () => gateways.log();
 const writes = () => gateways.requests.filter((request) => request.method !== "GET");
+const sidebar = () => container.querySelector('nav[aria-label="Skills"]');
+const sidebarLink = (href: string) => Array.from(sidebar()?.querySelectorAll<HTMLAnchorElement>("a") ?? []).find((item) => item.getAttribute("href") === href);
+const current = () => sidebar()?.querySelectorAll('[aria-current="page"]');
+
+function SkillsLayout(props: { children?: JSX.Element }) {
+  const location = useLocation();
+  return <Suspense>
+    <Show when={location.pathname === "/skills" || location.pathname.startsWith("/skills/")}>
+      <Dynamic component={sectionSidebars.skills} collapsed={() => false} isCurrentSection />
+    </Show>
+    {props.children}
+  </Suspense>;
+}
 
 function mount(path: string) {
   history = createMemoryHistory();
   history.set({ value: path, replace: true });
   dispose = render(() => (
-    <MemoryRouter history={history} root={(props: { children?: JSX.Element }) => <Suspense>{props.children}</Suspense>}>
+    <MemoryRouter history={history} root={SkillsLayout}>
       <Route path="/skills" component={Skills} />
       <Route path="/skills/:id" component={Skills} />
       <Route path="/admin/skills" component={AdminSkills} />
@@ -64,6 +78,7 @@ beforeEach(() => {
   gateways.on("GET", `${east}/api/skills`, { json: groups(skill("same-id", "East Skill")) });
   gateways.on("GET", `${west}/api/skills`, { json: groups(skill("same-id", "West Skill")) });
   vi.stubGlobal("fetch", gateways.fetchMock);
+  vi.stubGlobal("scrollTo", vi.fn());
   container = document.createElement("div");
   document.body.appendChild(container);
 });
@@ -80,6 +95,178 @@ afterEach(() => {
 });
 
 describe("skills of a chosen gateway", () => {
+  it("uses counted sidebar links to show all agent workspaces or one encoded agent ID", async () => {
+    const hr = { ...skill("agent:hr:leave", "Leave calendar"), kind: "agent", agentId: "hr", agentName: "HR" };
+    const pom = { ...skill("agent:pom@quiet:notes", "Meeting notes"), kind: "agent", agentId: "pom@quiet", agentName: "Pom" };
+    gateways.on("GET", `${west}/api/skills`, { json: { mine: [], sharedWithMe: [], agent: [pom, hr] } });
+    mount("/skills?view=agents&gateway=west");
+    await vi.waitFor(() => expect(sidebarLink("/skills?view=agents&gateway=west")?.querySelector('[aria-label="2 items"]')).toBeTruthy());
+    expect(sidebarLink("/skills?view=shared&gateway=west")?.querySelector('[aria-label="0 items"]')).toBeTruthy();
+    expect(Array.from(current() ?? [], (item) => item.textContent)).toEqual(["Agent skills2"]);
+    expect(container.querySelector("main")?.textContent).toContain("Leave calendar");
+    expect(container.querySelector("main")?.textContent).toContain("Meeting notes");
+
+    sidebarLink("/skills?view=agents&agent=pom%40quiet&gateway=west")?.click();
+    await vi.waitFor(() => expect(container.querySelector("main h1")?.textContent).toBe("Pom’s skills"));
+    expect(history.get()).toBe("/skills?view=agents&agent=pom%40quiet&gateway=west");
+    expect(Array.from(current() ?? [], (item) => item.getAttribute("href"))).toEqual(["/skills?view=agents&agent=pom%40quiet&gateway=west"]);
+    expect(container.querySelector("main")?.textContent).toContain("Meeting notes");
+    expect(container.querySelector("main")?.textContent).not.toContain("Leave calendar");
+    history.back();
+    await vi.waitFor(() => expect(container.querySelector("main h1")?.textContent).toBe("Agent skills"));
+  });
+
+  it("keeps a focused workspace link focused when its count refreshes", async () => {
+    const pom = skill("agent:pom:daily-check", "Daily check", { kind: "agent", agentId: "pom", agentName: "Pom" });
+    const setWorkspaceRows = (...agent: ReturnType<typeof skill>[]) =>
+      gateways.on("GET", `${east}/api/skills`, { json: { mine: [], sharedWithMe: [], agent } });
+    const child = () => sidebarLink("/skills?view=agents&agent=pom&gateway=east");
+    setWorkspaceRows(pom);
+    mount("/skills?view=agents&gateway=east");
+    await vi.waitFor(() => expect(child()?.querySelector('[aria-label="1 item"]')).toBeTruthy());
+    child()?.focus();
+    expect(document.activeElement).toBe(child());
+
+    setWorkspaceRows(pom, { ...pom, id: "agent:pom:weekly-review", name: "Weekly review" });
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(child()?.querySelector('[aria-label="2 items"]')).toBeTruthy());
+    expect(document.activeElement).toBe(child());
+  });
+
+  it("shows only the shared category of the gateway named in the URL", async () => {
+    gateways.on("GET", `${east}/api/skills`, {
+      json: { mine: [skill("mine", "East Personal")], sharedWithMe: [skill("shared", "East Shared")], agent: [] },
+    });
+    mount("/skills?view=shared&gateway=east");
+    await vi.waitFor(() => expect(container.querySelector("main h1")?.textContent).toBe("Shared with me"));
+    expect(container.querySelector("main a[href='/skills/shared?gateway=east']")?.textContent).toBe("East Shared");
+    expect(container.querySelector("main")?.textContent).not.toContain("East Personal");
+  });
+
+  it("marks the agent on a cold detail load and uses the chosen gateway’s avatar", async () => {
+    const id = "agent:pom:daily-check";
+    gateways.on("GET", "/api/agents", { json: [
+      { id: "pom", name: "Local Pom", avatar: "/local-pom.png" },
+      { id: "pom@east", name: "East Pom", avatar: "/east-pom.png" },
+    ] });
+    gateways.on("GET", `${east}/api/skill-ids/${wire(id)}`, { json: {
+      ...skill(id, "Daily check"), kind: "agent", agentId: "pom", agentName: "East Pom", skillMd: "Read this", files: [],
+    } });
+    mount(`/skills/${encodeURIComponent(id)}?gateway=east`);
+    const child = () => sidebarLink("/skills?view=agents&agent=pom&gateway=east");
+    await vi.waitFor(() => expect(child()?.querySelector("img")?.getAttribute("src")).toBe("/east-pom.png"));
+    expect(Array.from(current() ?? [])).toEqual([child()]);
+    expect(child()?.textContent).toBe("East Pom");
+    expect(sidebar()?.querySelector('[role="img"]')).toBeNull();
+    expect(log().filter((line) => line.includes("/api/skill"))).toEqual([`GET ${east}/api/skill-ids/${wire(id)}`]);
+  });
+
+  it("keeps the counted agent link when the relay qualifies the detail’s agent ID", async () => {
+    const id = "agent:pom:daily-check";
+    const workspaceSkill = skill(id, "Daily check", { kind: "agent", agentId: "pom", agentName: "East Pom" });
+    gateways.on("GET", `${east}/api/skills`, { json: { mine: [], sharedWithMe: [], agent: [workspaceSkill] } });
+    gateways.on("GET", `${east}/api/skill-ids/${wire(id)}`, { json: {
+      ...workspaceSkill, agentId: "pom@east", skillMd: "Read this", files: [],
+    } });
+    const childHref = "/skills?view=agents&agent=pom&gateway=east";
+    mount(childHref);
+    await vi.waitFor(() => expect(link("Daily check")).toBeTruthy());
+    link("Daily check")?.click();
+    await vi.waitFor(() => expect(container.querySelector("main h1")?.textContent).toBe("Daily check"));
+    await vi.waitFor(() => expect(Array.from(current() ?? [], (item) => item.getAttribute("href"))).toEqual([childHref]));
+    expect(sidebarLink(childHref)?.querySelector('[aria-label="1 item"]')).toBeTruthy();
+    expect(sidebarLink("/skills?view=agents&agent=pom%40east&gateway=east")).toBeUndefined();
+  });
+
+  it("recovers both the page and its picker after a failed gateway list", async () => {
+    gateways.on("GET", "/api/relay/gateways", { status: 500, json: {} });
+    mount("/skills?view=agents&agent=pom&gateway=east");
+    await vi.waitFor(() => expect(text()).toContain("Could not read the linked gateways."));
+    const picker = () => sidebar()?.querySelector<HTMLSelectElement>('select[aria-label="Gateway"]');
+    expect(Array.from(picker()?.options ?? [], (option) => option.textContent)).toEqual(["This computer", "east"]);
+    expect(select().value).toBe("east");
+    expect(container.querySelector("main select")).toBeNull();
+    expect(log().some((line) => line.endsWith("/api/skills"))).toBe(false);
+    gateways.on("GET", "/api/relay/gateways", { json: { gateways: [{ name: "east" }, { name: "west" }] } });
+    button("Retry")?.click();
+    await vi.waitFor(() => expect(Array.from(picker()?.options ?? [], (option) => option.textContent)).toEqual(["This computer", "east", "west"]));
+    await vi.waitFor(() => expect(text()).toContain("No skills in this workspace."));
+    expect(log().filter((line) => line.endsWith("/api/relay/gateways"))).toHaveLength(2);
+    choose("west");
+    await vi.waitFor(() => expect(history.get()).toBe("/skills?view=agents&gateway=west"));
+    expect(current()?.[0]?.getAttribute("href")).toBe("/skills?view=agents&gateway=west");
+  });
+
+  it("uses This computer throughout Skills when the URL names multiple gateways", async () => {
+    mount("/skills?gateway=east&gateway=west");
+    await vi.waitFor(() => expect(text()).toContain("Local Skill"));
+    expect(select().value).toBe("");
+    expect(Array.from(current() ?? [], (item) => item.getAttribute("href"))).toEqual(["/skills"]);
+    expect(sidebarLink("/skills")?.querySelector('[aria-label="1 item"]')).toBeTruthy();
+    expect(sidebar()?.querySelector<HTMLButtonElement>('button[aria-label="Add skill"]')?.disabled).toBe(false);
+    expect(log().some((line) => line.startsWith(`GET ${east}/`) || line.startsWith(`GET ${west}/`))).toBe(false);
+  });
+
+  it("uses the page’s upload action from the sidebar and blocks another write until a read succeeds", async () => {
+    let finishUpload!: (answer: FakeAnswer) => void;
+    gateways.on("POST", `${east}/api/skills`, () => new Promise((resolve) => { finishUpload = resolve; }));
+    mount("/skills?gateway=east");
+    const add = () => sidebar()?.querySelector<HTMLButtonElement>('button[aria-label="Add skill"]');
+    await vi.waitFor(() => expect(add()?.disabled).toBe(false));
+    add()?.click();
+    expect(Array.from(sidebar()?.querySelectorAll('[role="menuitem"]') ?? [], (item) => item.textContent)).toEqual([
+      "Upload zip", "Upload folder", "Import from Claude or ChatGPT",
+    ]);
+    const input = labelled("Skill zip file") as HTMLInputElement;
+    const openFile = vi.spyOn(input, "click").mockImplementation(() => undefined);
+    sidebar()?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click();
+    expect(openFile).toHaveBeenCalledOnce();
+    Object.defineProperty(input, "files", { value: [new File(["zip"], "skill.zip")] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(add()?.getAttribute("aria-busy")).toBe("true"));
+    expect(add()?.disabled).toBe(true);
+    expect(button("Add skill")?.disabled).toBe(true);
+    add()?.click();
+    expect(sidebar()?.querySelector('[role="menu"]')).toBeNull();
+    gateways.on("GET", `${east}/api/skills`, { status: 503, json: {} });
+    finishUpload({ status: 502, json: {} });
+    await vi.waitFor(() => expect(add()?.hasAttribute("aria-busy")).toBe(false));
+    expect(add()?.disabled).toBe(true);
+    expect(writes()).toHaveLength(1);
+    expect(sidebarLink("/skills?gateway=east")?.querySelector('[aria-label="1 item"]')).toBeTruthy();
+    gateways.on("GET", `${east}/api/skills`, { json: groups() });
+    button("Retry")?.click();
+    await vi.waitFor(() => expect(add()?.disabled).toBe(false));
+  });
+
+  it("keeps an upload busy when Retry appears during a failed background read", async () => {
+    let finishUpload!: (answer: FakeAnswer) => void;
+    gateways.on("POST", `${east}/api/skills`, () => new Promise((resolve) => { finishUpload = resolve; }));
+    mount("/skills?gateway=east");
+    const add = () => sidebar()?.querySelector<HTMLButtonElement>('button[aria-label="Add skill"]');
+    await vi.waitFor(() => expect(add()?.disabled).toBe(false));
+    const input = labelled("Skill zip file") as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [new File(["zip"], "skill.zip")] });
+    const selectFile = () => input.dispatchEvent(new Event("change", { bubbles: true }));
+    selectFile();
+    await vi.waitFor(() => expect(add()?.getAttribute("aria-busy")).toBe("true"));
+    gateways.on("GET", `${east}/api/skills`, { status: 503, json: {} });
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(button("Retry")).toBeDefined());
+
+    gateways.on("GET", `${east}/api/skills`, { json: groups() });
+    button("Retry")?.click();
+    await tick();
+    selectFile();
+    expect(button("Retry")?.disabled).toBe(true);
+    expect(add()?.getAttribute("aria-busy")).toBe("true");
+    expect(button("Add skill")?.disabled).toBe(true);
+    expect(writes()).toHaveLength(1);
+
+    finishUpload({ status: 201, json: { id: "created", name: "Skill" } });
+    await vi.waitFor(() => expect(add()?.disabled).toBe(false));
+  });
+
   it("lists every configured gateway, starts on Local, and keeps equal skill IDs apart", async () => {
     mount("/skills");
     await vi.waitFor(() => expect(text()).toContain("Local Skill"));
@@ -734,7 +921,7 @@ describe("nested skill IDs through the alias", () => {
   });
 
   it("links to the encoded ID with its gateway, and opens the same ID on Local, east, and west apart", async () => {
-    mount("/skills?gateway=east");
+    mount("/skills?view=agents&gateway=east");
     await vi.waitFor(() => expect(link("East Nested")?.getAttribute("href")).toBe(`/skills/${encodedNested}?gateway=east`));
     link("East Nested")!.click();
     await vi.waitFor(() => expect(text()).toContain("Instructions of East Nested"));
@@ -753,7 +940,7 @@ describe("nested skill IDs through the alias", () => {
     mount(`/skills/${encodedNested}?gateway=east`);
     await vi.waitFor(() => expect(text()).toContain("Instructions of East Nested"));
     expect(link("All skills")?.getAttribute("href")).toBe("/skills?gateway=east");
-    history.set({ value: "/skills?gateway=west" });
+    history.set({ value: "/skills?view=agents&gateway=west" });
     await vi.waitFor(() => expect(text()).toContain("West Nested"));
     history.back();
     await vi.waitFor(() => expect(text()).toContain("Instructions of East Nested"));

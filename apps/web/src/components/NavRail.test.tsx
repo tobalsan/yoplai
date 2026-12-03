@@ -23,6 +23,7 @@ const { startAgentActivity } = await import("../lib/agent-activity");
 const { refreshScheduleAlerts } = await import("../lib/schedule-alerts");
 const { sectionSidebars } = await import("./SectionSidebars");
 const { SidebarChild, SidebarGroup, SidebarItem, SidebarNav } = await import("./SidebarLayout");
+const { Skills } = await import("../pages/Skills");
 
 function mountShell(
   response = (_path: string): unknown => ({ items: [] }),
@@ -195,6 +196,34 @@ it("leaves out Board and Orchestrator when their extensions are off", () => {
   } finally {
     dispose();
   }
+});
+
+it("returns to the last Skills gateway from the rail and lets the URL reset it", async () => {
+  const history = createMemoryHistory();
+  history.set({ value: "/skills?view=agents&gateway=east" });
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const path = String(input);
+    if (path === "/api/relay/gateways") return Response.json({ gateways: [{ name: "east" }] });
+    if (path.endsWith("/api/skills")) return Response.json({ mine: [], sharedWithMe: [], agent: [] });
+    return Response.json({});
+  });
+  const dispose = render(() => (
+    <MemoryRouter history={history} root={(props) => <LeftNavShell>{props.children}</LeftNavShell>}>
+      <Route path="/skills" component={Skills} />
+      <Route path="/agents" component={() => <h1>Agents</h1>} />
+    </MemoryRouter>
+  ), document.body);
+  try {
+    const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
+    rail.getByRole("link", { name: "Agents" }).click();
+    await vi.waitFor(() => expect(history.get()).toBe("/agents"));
+    expect(rail.getByRole("link", { name: "Skills" }).getAttribute("href")).toBe("/skills?gateway=east");
+    rail.getByRole("link", { name: "Skills" }).click();
+    await vi.waitFor(() => expect(history.get()).toBe("/skills?gateway=east"));
+    history.set({ value: "/skills" });
+    await vi.waitFor(() => expect(rail.getByRole("link", { name: "Skills" }).getAttribute("href")).toBe("/skills"));
+  } finally { dispose(); }
 });
 
 it.each([false, true])("has no brand button, in the browser or the desktop window (desktop=%s)", (desktop) => {

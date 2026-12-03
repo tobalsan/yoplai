@@ -3,6 +3,8 @@ import { For, Show, Suspense, createEffect, createSignal, createUniqueId, lazy, 
 import { capabilities, isExtensionEnabled } from "../lib/capabilities";
 import { mainChatReadingAgentId, stripBase, withBase } from "../lib/path";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
+import { useSectionGateways } from "../lib/section-gateway";
+import { skillsPath } from "../api/skills";
 import { useDurableMode } from "../api/durable-mode";
 import { hasUnreadAgent } from "../lib/agent-activity";
 import { anyScheduleAlert } from "../lib/schedule-alerts";
@@ -28,6 +30,7 @@ export function NavRail(props: {
   peekedSection?: SectionId;
 }) {
   const location = useLocation();
+  const gateways = useSectionGateways();
   const activeLocation = () => props.pendingLocation?.() ?? location;
   const durable = useDurableMode();
   const unread = () => {
@@ -77,7 +80,7 @@ export function NavRail(props: {
     const current = () => section() === item.section;
     return (
       <Show when={item.enabled?.() ?? true}>
-        <a link href={withBase(sectionHome(item.section))} class="nav-rail-button"
+        <a link href={withBase(item.section === "skills" ? skillsPath(gateways.chosen("skills")) : sectionHome(item.section))} class="nav-rail-button"
           aria-current={current() ? "page" : undefined}
           aria-label={item.label}
           aria-describedby={agents && anyScheduleAlert() ? scheduleAlertId : undefined}

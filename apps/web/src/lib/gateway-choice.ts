@@ -13,9 +13,15 @@ export type GatewaySelection =
   | { state: "ready"; gateway: string }
   | { state: "missing"; gateway: string; reason: "unknown" | "unavailable" | "failed" };
 
+/** Accept a single nonempty gateway, whether it comes from the router or a pending URL. */
+export function namedGateway(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value.length === 1 ? value[0] || undefined : undefined;
+  return value || undefined;
+}
+
 export function useGatewayChoice() {
   const [search, setSearch] = useSearchParams();
-  const named = () => (typeof search.gateway === "string" && search.gateway ? search.gateway : undefined);
+  const named = () => namedGateway(search.gateway);
   const [list, { refetch }] = createResource<GatewayList | { state: "failed" }>(async () => {
     try { return await fetchGatewayList(); }
     catch { return { state: "failed" as const }; }
