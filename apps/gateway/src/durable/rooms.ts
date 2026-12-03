@@ -1,4 +1,4 @@
-import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
 import {
   AssistantEntry, defineDoc, defineEntry, InboxDoc, LiveDoc,
   type Conversation, type ConversationId, type EntryId, type Harness, type HarnessInspection,
@@ -66,7 +66,8 @@ function matchesMembership(room: RoomIdentity, membership: RoomMembership | unde
 type RoomHost = {
   active(): boolean;
   name(): string;
-  holdsReplies(sessionId?: string): boolean;
+  reviewWindowOpen(id: ConversationId): boolean;
+  waitForReviewWindow(conversation: Conversation, context: Context): Promise<void>;
   handoffMaxChars(): number;
   register(id: ConversationId, owner: string): Promise<void>;
   mutate<T>(id: ConversationId, action: () => Promise<T>): Promise<T>;
@@ -97,6 +98,7 @@ export class RoomConversations {
   private readonly watches = new Map<ConversationId, ConversationWatch>();
   private readonly waiting = new Set<SubmissionId>();
   private readonly waitingForIdle = new Set<ConversationId>();
+  private readonly waitingForWindow = new Set<ConversationId>();
   private readonly shutdown = new AbortController();
 
   constructor(
@@ -556,7 +558,8 @@ export class RoomConversations {
       const { anchor, content, eventIds, mentionIds } = batch;
       const mentioned = anchor !== undefined;
       const { run } = await tx.doc(LiveDoc, room.id);
-      if (run && (this.host.holdsReplies("room:" + room.roomId) || (run.afterRun && !mentioned))) return { idle: true } as const;
+      if (run && this.host.reviewWindowOpen(room.id)) return { window: true } as const;
+      if (run?.afterRun && !mentioned) return { idle: true } as const;
       if (!run && !mentioned && (await tx.doc(InboxDoc, room.id)).items.some(({ mode }) => mode !== "write")) return;
       if (!this.current(room) || !this.host.active()) return;
       if (!run && mentioned) {
@@ -611,6 +614,7 @@ export class RoomConversations {
       }
     }
     if (admitted?.idle) this.waitForIdle(room, conversation);
+    if (admitted?.window) this.waitForReviewWindow(room, conversation);
   }
 
   async finishTurn(id: ConversationId) {
@@ -667,6 +671,19 @@ export class RoomConversations {
         this.wake(room.roomId, room.threadId);
       }, (error: unknown) => {
         this.waitingForIdle.delete(room.id);
+        this.report(error, room.roomId);
+      });
+  }
+
+  private waitForReviewWindow(room: RoomIdentity, conversation: Conversation) {
+    if (this.waitingForWindow.has(room.id) || this.shutdown.signal.aborted) return;
+    this.waitingForWindow.add(room.id);
+    void this.host.waitForReviewWindow(conversation, withAbortSignal(this.shutdown.signal, context))
+      .then(() => {
+        this.waitingForWindow.delete(room.id);
+        this.wake(room.roomId, room.threadId);
+      }, (error: unknown) => {
+        this.waitingForWindow.delete(room.id);
         this.report(error, room.roomId);
       });
   }

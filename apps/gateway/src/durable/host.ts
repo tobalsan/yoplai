@@ -64,6 +64,7 @@ import { handoffTranscript } from "./background.js";
 
 const CHILD_DIGEST_CHARS = 500;
 const context = BACKGROUND_CONTEXT;
+const REVIEW_WINDOW_OPEN = Symbol("review window open");
 const toolSearch = createToolSearchExtension();
 const routingWarnings = new Set<string>();
 
@@ -241,7 +242,8 @@ export class DurableHost {
     if (roomStore) this.rooms = new RoomConversations(harness, roomStore, agent.id, {
       active: () => durableAgentEligible(getAgent(agent.id)),
       name: () => (getAgent(agent.id) ?? agent).name,
-      holdsReplies: review.holdsReplies,
+      reviewWindowOpen: review.reviewWindowOpen,
+      waitForReviewWindow: review.waitForReviewWindow,
       handoffMaxChars: () => {
         const current = getAgent(agent.id) ?? agent;
         const fallback = isPiSdk(current.sdk) && current.fallback_model;
@@ -1343,13 +1345,13 @@ export class DurableHost {
       if (eligible && !await eligible()) throw CHANNEL_NO_LONGER_ELIGIBLE;
       const submission = await this.harness.submission(existing.id, context);
       if (!submission) throw new Error("Could not find the admitted Durable input.");
-      return { submission, duplicate: true, hold: false };
+      return { submission, duplicate: true };
     };
     const existing = await findDuplicate();
     if (existing) return existing;
 
-    // An inbox item supersedes an onYield continuation in Durable. Give reviewed
-    // replies their rewrite before admitting a distinct input into that Main.
+    // An inbox item supersedes an onYield continuation in Durable, so a distinct
+    // input waits out the review window (see waitForReviewWindow), and steers otherwise.
     const previous = this.admissions.get(id) ?? Promise.resolve();
     const admission = previous.then(async () => {
       const roomInput = "notBefore" in source ? source : undefined;
@@ -1398,8 +1400,6 @@ export class DurableHost {
           source.surface === "web" ? "" : source.attachmentPreview,
         ].filter(Boolean).join("\n\n"),
       );
-      const hold = this.review.holdsReplies(this.sessionRef(id));
-      if (hold) await conversation.waitForIdle(context);
       const admit = (seenFailure: LiveState["runFailure"], configuration?: Awaited<ReturnType<DurableHost["configureFor"]>>) => this.mutateConversation(id, async () => {
         if (roomInput && eligible && !await eligible()) throw CHANNEL_NO_LONGER_ELIGIBLE;
         const threadId = this.threadIds.get(id);
@@ -1418,6 +1418,8 @@ export class DurableHost {
         return conversation.commit(async (tx) => {
           const existing = await tx.submissionByRequest(conversation.id, requestId);
           if (existing) return { submissionId: existing.id, duplicate: true };
+          // Checked inside the commit: a window can open after the wait in the loop below.
+          if (this.review.reviewWindowOpen(id)) return REVIEW_WINDOW_OPEN;
           const live = await tx.doc(LiveDoc, id);
           if (live.run?.afterRun) return undefined;
           if (!live.run) {
@@ -1483,6 +1485,10 @@ export class DurableHost {
       });
       let admission;
       while (!admission) {
+        if (this.review.reviewWindowOpen(id)) {
+          await this.review.waitForReviewWindow(conversation, context);
+          continue;
+        }
         const live = await this.harness.snapshot(LiveDoc, id, context);
         if (live?.run?.afterRun) {
           await conversation.waitForIdle(context);
@@ -1499,7 +1505,9 @@ export class DurableHost {
           }
         }
         const configuration = live?.run ? undefined : await this.configureFor(id);
-        admission = await admit(live?.runFailure, configuration);
+        const admitted = await admit(live?.runFailure, configuration);
+        if (admitted === REVIEW_WINDOW_OPEN) await this.review.waitForReviewWindow(conversation, context);
+        else admission = admitted;
       }
       const { submissionId, duplicate } = admission;
       const submission = await this.harness.submission(submissionId, context);
@@ -1507,11 +1515,9 @@ export class DurableHost {
       if (!duplicate && source.surface === "web" && source.deviceTurnToken && (this.mainIds.has(id) || this.threadIds.has(id))) {
         this.deviceTurnTokens.set(id, source.deviceTurnToken);
       }
-      return { submission, duplicate, hold };
+      return { submission, duplicate };
     });
-    const tail = admission.then(async ({ submission, duplicate, hold }) => {
-      if (hold && !duplicate) await submission.wait(context);
-    }).catch(() => { /* The sender receives the admission or settlement error. */ });
+    const tail = admission.then(() => undefined, () => { /* The sender receives the admission error. */ });
     this.admissions.set(id, tail);
     void tail.then(() => {
       if (this.admissions.get(id) === tail) this.admissions.delete(id);
