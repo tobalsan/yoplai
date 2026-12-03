@@ -2,6 +2,8 @@ import { CODEMODE_OPTIONS_PREFIX, parseCodemodeSource } from "@earendil-works/pi
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { codemodeScriptBudget } from "@yoplai/shared";
 
+const SCRIPT_MARGIN_SECONDS = 0.1;
+
 /**
  * Gives every top-level codemode script a `timeout_ms`: its own `@options` value or 300 s,
  * trimmed to the turn deadline. Pi then stops only that script with a "Script timed out" error,
@@ -22,10 +24,11 @@ export function createCodemodeDeadlineExtension(turnDeadlineAt?: number): Extens
         return;
       }
       const requested = codemodeScriptBudget(input.code);
-      // Leave one second for the error to reach the gateway watchdog, like gateway tools.
+      // Leave one second for the error to reach the gateway watchdog, like gateway tools, plus a
+      // margin so the script stops before a gateway tool inside it hits the same deadline.
       const available = turnDeadlineAt === undefined
         ? requested
-        : Math.max(0, (turnDeadlineAt - Date.now()) / 1000 - 1);
+        : Math.max(0, (turnDeadlineAt - Date.now()) / 1000 - 1 - SCRIPT_MARGIN_SECONDS);
       const budget = Math.min(requested, available);
       const timeoutMs = Math.floor(budget * 1000);
       if (timeoutMs <= 0) return { block: true, reason: "timeout reduced to 0s: turn time limit" };
