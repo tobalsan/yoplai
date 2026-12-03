@@ -992,7 +992,7 @@ it("keeps a short older request ahead of a digest when a newer request cannot fi
   }
 }, 20_000);
 
-it("writes a failure digest and only the public withheld notice for a rejected reply", async () => {
+it("writes a failure digest, then a digest carrying the rewrite of a rejected reply", async () => {
   let ctx!: ExtensionContext;
   const gateway = await startDurableTestGateway({
     extraYaml: "retryMaxAttempts: 1",
@@ -1003,11 +1003,11 @@ it("writes a failure digest and only the public withheld notice for a rejected r
     gateway.script({ errorMessage: "Fixture provider unavailable" });
     await expect(ctx.runJobTick!(tick)).rejects.toThrow();
     gateway.script("First rejected draft.", "Second rejected draft.");
-    await expect(ctx.runJobTick!({ ...tick, tickTime: tick.tickTime + 1 })).rejects.toThrow("The reply was withheld by review.");
+    await expect(ctx.runJobTick!({ ...tick, tickTime: tick.tickTime + 1 })).resolves.toMatchObject({ status: "done" });
     const { items }: FeedWindow = await (await gateway.request("local", feed)).json();
     expect(items).toMatchObject([
       { role: "event", kind: "background", status: "unanswered", text: "" },
-      { role: "event", kind: "background", status: "done", text: "The reply was withheld by review." },
+      { role: "event", kind: "background", status: "done", text: "Second rejected draft." },
     ]);
   } finally {
     await gateway.close();

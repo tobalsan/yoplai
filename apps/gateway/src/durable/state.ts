@@ -81,7 +81,8 @@ export const ChildDigestEntry = defineEntry<{
   key: string;
   status: "done" | "unanswered" | "aborted";
 }>("yoplai.child-digest");
-export const FailureNoteEntry = defineEntry<{ submissionId: SubmissionId; kind: RunFailureKind; accessError?: string; userMessage?: string }>("yoplai.failure-note");
+export type FailureNoteData = { submissionId: SubmissionId; kind: RunFailureKind; accessError?: string; userMessage?: string };
+export const FailureNoteEntry = defineEntry<FailureNoteData>("yoplai.failure-note");
 
 export const AbortedRuns = defineDoc<{ byFirst: Record<string, number[]> }>({
   kind: "yoplai.aborted-runs",
@@ -93,7 +94,7 @@ export const AbortedRuns = defineDoc<{ byFirst: Record<string, number[]> }>({
   checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 });
 
-export type ReviewDecision = { state: "stream" | "held" | "approved" | "rejected"; hint?: string; digest?: string; answeredAt?: number; hiddenTools?: string[] };
+export type ReviewDecision = { state: "stream" | "held" | "approved" | "rejected"; hint?: string; digest?: string; answeredAt?: number; hiddenTools?: string[]; by?: string };
 
 export const ReviewDoc = defineDoc<{
   byTask: Record<string, ReviewDecision>;

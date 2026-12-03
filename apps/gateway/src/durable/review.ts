@@ -6,7 +6,7 @@ import {
 import { withAbortSignal, type Context } from "@earendil-works/chord/context";
 import type { AgentConfig } from "@yoplai/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
-import type { ExtensionRuntime, LoadedReplyReviewer } from "../extensions/runtime.js";
+import { ReplyReviewerStartError, type ExtensionRuntime, type LoadedReplyReviewer } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";
 import type { createDurableTools } from "./tools.js";
 import { ReviewDoc } from "./state.js";
@@ -92,7 +92,11 @@ export function createReplyReview(
     active.set(api.conversationId, { first, reviewers: started });
     for (const item of reviewers) {
       started.push(item);
-      item.reviewer.begin();
+      try {
+        item.reviewer.begin();
+      } catch (error) {
+        throw new ReplyReviewerStartError(item.extensionId, error);
+      }
     }
     return started;
   }
@@ -118,12 +122,13 @@ export function createReplyReview(
           if (last?.role === "user" && typeof last.content === "string") {
             return { messages: [...request.messages.slice(0, -1), { ...last, content: last.content + "\n\n" + nudge }] };
           }
-        } catch {
+        } catch (error) {
           context.abortSignal?.throwIfAborted();
           // Streaming and history both require an affirmative stored decision.
           // When reviewer initialization fails, the generation remains private.
+          const by = error instanceof ReplyReviewerStartError ? error.extensionId : undefined;
           await getHarness().commit(async (tx) => {
-            (await tx.doc(ReviewDoc, api.conversationId)).byTask[api.taskId] = { state: "held", hiddenTools };
+            (await tx.doc(ReviewDoc, api.conversationId)).byTask[api.taskId] = { state: "held", hiddenTools, ...(by && { by }) };
           }, context);
           end(api.conversationId);
         }
@@ -166,7 +171,8 @@ export function createReplyReview(
             : await untilAbort(() => Promise.all(reviewers.map(({ reviewer }) => reviewer.review(draft))), context.abortSignal);
           const hints = (verdicts ?? []).flatMap((verdict, index) =>
             verdict.ok ? [] : ["[" + reviewers[index].extensionId + "] " + verdict.rewriteHint]);
-          const approved = reviewers.length > 0 && hints.length === 0;
+          // After the one rewrite round no verdict hides the answer: the last draft is published.
+          const approved = reviewers.length > 0 && (hints.length === 0 || rewritten);
           const wanted = !rewritten && first !== undefined && hints.length
             ? "Rewrite your last reply using this feedback:\n" + hints.join("\n\n")
             : undefined;
