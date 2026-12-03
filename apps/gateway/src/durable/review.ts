@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import {
-  AgentDoc, defineExtension, GenerationTask, hook, LiveDoc,
-  type ConversationId, type EntryId, type Harness, type HookApi,
+  AgentDoc, defineExtension, GenerationTask, hook, InboxDoc, LiveDoc,
+  type Conversation, type ConversationId, type EntryId, type Harness, type HookApi,
 } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord/context";
+import { withAbortSignal, type Context } from "@earendil-works/chord/context";
 import type { AgentConfig } from "@yoplai/shared";
-import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
+import { resolveWorkspaceDir } from "../config/index.js";
 import type { ExtensionRuntime, LoadedReplyReviewer } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";
 import type { createDurableTools } from "./tools.js";
@@ -13,6 +13,10 @@ import { ReviewDoc } from "./state.js";
 
 export function draftDigest(content: unknown): string {
   return createHash("sha256").update(JSON.stringify(content)).digest("hex");
+}
+
+function hasQueuedInput(items: readonly { mode: string }[] | undefined) {
+  return items?.some(({ mode }) => mode !== "write") ?? false;
 }
 
 export const WITHHELD_REPLY = "The reply was withheld by review.";
@@ -38,6 +42,23 @@ export function createReplyReview(
   getHarness: () => Harness,
 ) {
   const active = new Map<ConversationId, { first: EntryId; reviewers: LoadedReplyReviewer[] }>();
+  // The review window: from the moment a draft goes to the reviewer until its
+  // verdict, and the rewrite continuation if any, is taken. Inputs wait it out,
+  // because an inbox item would win over the continuation and lose the rewrite.
+  const windows = new Map<ConversationId, { closed: Promise<void>; close: () => void }>();
+
+  function openWindow(conversationId: ConversationId) {
+    if (windows.has(conversationId)) return;
+    let close!: () => void;
+    const closed = new Promise<void>((resolve) => { close = resolve; });
+    windows.set(conversationId, { closed, close });
+  }
+
+  function closeWindow(conversationId: ConversationId) {
+    const window = windows.get(conversationId);
+    windows.delete(conversationId);
+    window?.close();
+  }
 
   function end(conversationId: ConversationId) {
     const entries = active.get(conversationId)?.reviewers;
@@ -80,6 +101,7 @@ export function createReplyReview(
     name: "yoplai-web-reply-review",
     hooks: [hook(GenerationTask, {
       async beforeRequest(request, api, context) {
+        closeWindow(api.conversationId); // A rewrite continuation has been taken.
         const selected = (await api.snapshot(AgentDoc, api.conversationId, context))?.extensions;
         const hiddenTools = [...invisibleNames(Array.isArray(selected) ? selected : [])];
         try {
@@ -108,6 +130,7 @@ export function createReplyReview(
       },
       afterResponse(message, api) {
         if (message.stopReason === "error" || message.stopReason === "aborted") {
+          closeWindow(api.conversationId);
           end(api.conversationId);
         }
       },
@@ -131,29 +154,37 @@ export function createReplyReview(
             return prior.hint ? { continue: prior.hint } : undefined;
           }
 
+          openWindow(api.conversationId);
           const reviewers = await begin(api, context);
           const live = await api.snapshot(LiveDoc, api.conversationId, context);
           const first = live?.run?.first;
           const rewritten = first !== undefined && doc?.rewriteFor === first && !prior?.hint;
           const draft = answer.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
-          const verdicts = await untilAbort(() => Promise.all(reviewers.map(({ reviewer }) => reviewer.review(draft))), context.abortSignal);
-          const hints = verdicts.flatMap((verdict, index) =>
+          // An input queued at the final answer wins over a rewrite, so the draft goes out unlinted.
+          const queued = hasQueuedInput((await api.snapshot(InboxDoc, api.conversationId, context))?.items);
+          const verdicts = queued ? undefined
+            : await untilAbort(() => Promise.all(reviewers.map(({ reviewer }) => reviewer.review(draft))), context.abortSignal);
+          const hints = (verdicts ?? []).flatMap((verdict, index) =>
             verdict.ok ? [] : ["[" + reviewers[index].extensionId + "] " + verdict.rewriteHint]);
           const approved = reviewers.length > 0 && hints.length === 0;
-          const hint = !rewritten && first !== undefined && hints.length
+          const wanted = !rewritten && first !== undefined && hints.length
             ? "Rewrite your last reply using this feedback:\n" + hints.join("\n\n")
             : undefined;
 
-          await getHarness().commit(async (tx) => {
+          const hint = await getHarness().commit(async (tx) => {
             const stored = await tx.doc(ReviewDoc, api.conversationId);
+            // Checked again with the verdict: an input queued while judging also wins over the rewrite.
+            const superseded = wanted !== undefined && reviewers.length > 0 && hasQueuedInput((await tx.doc(InboxDoc, api.conversationId)).items);
+            const hint = superseded ? undefined : wanted;
             const hiddenTools = stored.byTask[api.taskId]?.hiddenTools;
-            stored.byTask[api.taskId] = approved
+            stored.byTask[api.taskId] = approved || superseded
               ? { state: "approved", digest, answeredAt: api.now(), ...(hiddenTools && { hiddenTools }) }
               : { state: "rejected", digest, ...(hiddenTools && { hiddenTools }), ...(hint ? { hint } : {}) };
             if (hint !== undefined) stored.rewriteFor = first;
+            return hint;
           }, context);
 
-          if (!hint) {
+          if (!hint && verdicts && wanted === undefined) {
             for (const [index, { reviewer, extensionId }] of reviewers.entries()) {
               try {
                 await untilAbort(() => reviewer.done?.(verdicts[index], { rewritten }), context.abortSignal);
@@ -166,20 +197,39 @@ export function createReplyReview(
           continuing = hint !== undefined;
           return hint ? { continue: hint } : undefined;
         } finally {
-          if (!continuing) end(api.conversationId);
+          if (!continuing) {
+            closeWindow(api.conversationId);
+            end(api.conversationId);
+          }
         }
       },
     })],
   });
   return {
     extension,
-    holdsReplies(sessionId?: string) {
-      const current = getAgent(agent.id) ?? agent;
-      const config = loadConfig();
-      return runtime.getLoadedExtensions().some((entry) => entry.getReplyReviewer &&
-        runtime.isEnabled(entry.id, config) && current.extensions?.[entry.id]?.enabled !== false &&
-        entry.reviewsReplies?.(current, { sessionId }) !== false);
+    /** Whether a draft is being judged, or its rewrite is about to start, in this conversation. */
+    reviewWindowOpen(conversationId: ConversationId) {
+      return windows.has(conversationId);
     },
-    close() { for (const task of active.keys()) end(task); },
+    /**
+     * Resolves once the review window is closed. A window outliving its run (an
+     * abort, a dropped continuation) is closed here, so it can never stick open.
+     */
+    async waitForReviewWindow(conversation: Conversation, context: Context) {
+      const window = windows.get(conversation.id);
+      if (!window) return;
+      const stop = new AbortController();
+      const idle = conversation.waitForIdle(withAbortSignal(stop.signal, context)).then(() => true);
+      idle.catch(() => undefined); // Aborted below once the window closes first.
+      try {
+        if (await Promise.race([window.closed.then(() => false), idle])) closeWindow(conversation.id);
+      } finally {
+        stop.abort();
+      }
+    },
+    close() {
+      for (const task of active.keys()) end(task);
+      for (const task of [...windows.keys()]) closeWindow(task);
+    },
   };
 }

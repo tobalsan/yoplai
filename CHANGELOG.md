@@ -180,6 +180,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Agents under reply review, including every agent in a room, take a message sent while they work at the next tool boundary again, instead of starting a new turn after the whole run. A new input waits only while a draft is being judged. One already queued at the final answer wins over the rewrite, so the draft goes out unlinted (ALG-909).
 - Channel thread replies in Mattermost, Slack and Discord now show the agent the thread's first post (author and text, including the agent's own post) on the thread's first turn, together with any missed messages. Later turns do not repeat it (ALG-907).
 - Route resumed subagent reports to the Durable conversation that resumed the run (ALG-898).
 - Show Durable chat messages, tool activity, file cards, and memory refresh dividers in turn order, with a timestamp for each message (ALG-896).
