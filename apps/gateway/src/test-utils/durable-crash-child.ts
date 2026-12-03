@@ -60,6 +60,8 @@ const { loadConfig, setSingleAgentMode } = await import("../config/index.js");
 const { getExtensionRuntime } = await import("../extensions/registry.js");
 const { createDurableFaux } = await import("../durable/faux.js");
 const { startServer } = await import("../server/index.js");
+const { acquireHomeLock } = await import("../durable-mode/home-lock.js");
+const homeLock = acquireHomeLock(home);
 setSingleAgentMode(activeAgent ?? null);
 const requests = path.join(home, "model-" + phase + ".jsonl");
 const faux = createDurableFaux(phase === "stream" ? 20 : undefined, undefined, (request) =>
@@ -107,6 +109,7 @@ if (multiUser) {
   runtime.load([]);
 }
 
-const server = startServer(0, "127.0.0.1", runtime, { createModels: faux.createModels, fixture: { extension } });
+const server = startServer(0, "127.0.0.1", runtime, { createModels: faux.createModels, fixture: { extension }, homeLock });
+server.once("close", () => { void server.closeStores().finally(() => homeLock.release()); });
 if (!server.listening) await once(server, "listening");
 process.send?.((server.address() as AddressInfo).port);

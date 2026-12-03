@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { roomMentionId, roomMentions, type ChannelAddress, type ChannelMessage, type ChannelSurface, type FeedDetail, type FeedWindow, type RoomMention, type RoomRunStatus } from "@yoplai/shared";
 import type { FeedSelector } from "../durable/feed.js";
 import type { RoomDeliveryRoute } from "../durable/delivery.js";
+import { snapshotDatabase } from "../durable-mode/backup.js";
 import type { WebSender } from "../durable/contract.js";
 import { projectRoomMessage, type RoomMessage } from "./projection.js";
 import { ChatProjectStore, isSafeChatProjectId } from "../chat-projects/store.js";
@@ -336,6 +337,26 @@ export class RoomStore {
     this.closed = true;
     this.db?.close();
     this.db = undefined;
+  }
+
+  async backup(destination: string, signal: AbortSignal) {
+    this.open();
+    const db = new Database(this.filename, { readonly: true, fileMustExist: true, timeout: 0 });
+    try {
+      await snapshotDatabase(db, destination, signal);
+    } finally {
+      db.close();
+    }
+    // Read the sequence list from the copy so it reflects exactly what was saved.
+    const snapshot = new Database(destination, { readonly: true });
+    try {
+      return snapshot.prepare(`
+        SELECT rooms.id AS roomId, COALESCE(MAX(room_log.seq), 0) AS lastSeq
+        FROM rooms LEFT JOIN room_log ON room_log.roomId = rooms.id GROUP BY rooms.id ORDER BY rooms.id
+      `).all() as { roomId: string; lastSeq: number }[];
+    } finally {
+      snapshot.close();
+    }
   }
 
   onEvent(listener: (event: RoomEvent) => void): () => void {

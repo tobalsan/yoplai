@@ -1,4 +1,6 @@
 import { RoomStore } from "../rooms/store.js";
+import { acquireHomeLock, type HomeLock } from "../durable-mode/home-lock.js";
+import { assertRestoreComplete } from "../durable-mode/restore.js";
 import { ownsExtensionCatalogPath } from "./extension-catalog-policy.js";
 import { createInstructionWriter } from "../desktop/agent-instructions.js";
 import { createAgentRoutes } from "../desktop/agent-create.js";
@@ -166,7 +168,7 @@ app.use("/api/*", async (c, next) => {
   const runtime = currentExtensionRuntime();
   for (const matcher of runtime.getRouteMatchers()) {
     // These core routes are also available without multi-user.
-    if (matcher.extension === "multiUser" && (path === "/api/me/main-agent" || path === "/api/me/durable-mode" || path === "/api/me/sidebar-order" || path === "/api/me/agent-activity" || path === "/api/me/agent-read" || path === "/api/me/agent-focus" || path === "/api/admin/top-extensions" || path === "/api/admin/model-quota" || path === "/api/admin/agent-management" || path === "/api/admin/durable/delivery" || ownsExtensionCatalogPath(path))) continue;
+    if (matcher.extension === "multiUser" && (path === "/api/me/main-agent" || path === "/api/me/durable-mode" || path === "/api/me/sidebar-order" || path === "/api/me/agent-activity" || path === "/api/me/agent-read" || path === "/api/me/agent-focus" || path === "/api/admin/top-extensions" || path === "/api/admin/model-quota" || path === "/api/admin/agent-management" || path === "/api/admin/durable/delivery" || path === "/api/admin/durable/backup" || ownsExtensionCatalogPath(path))) continue;
     if (!matcher.matches(path)) continue;
     if (isExtensionEnabled(config, matcher.extension, runtime)) break;
     if (matcher.allowWhenDisabled && runtime.isEnabled(matcher.extension))
@@ -370,12 +372,36 @@ function setupGracefulShutdown(server: ReturnType<typeof serve>): void {
   });
 }
 
+type GatewayServerOptions = DurableHostOptions & {
+  channelContext?: import("../extensions/context.js").GatewayExtensionContext;
+  /** The caller already holds and will release the home lock. */
+  homeLock?: HomeLock;
+};
+
 export function startServer(
   port?: number,
   host?: string,
   runtime: ExtensionRuntime = getExtensionRuntime(),
-  durableOptions?: DurableHostOptions & { channelContext?: import("../extensions/context.js").GatewayExtensionContext },
+  durableOptions?: GatewayServerOptions,
   brokerOptions?: { feedSendComplete?: () => Promise<void>; recheckMs?: number },
+) {
+  const lock = durableOptions?.homeLock ? undefined : acquireHomeLock(CONFIG_DIR);
+  try {
+    assertRestoreComplete(CONFIG_DIR);
+    return startLockedServer(port, host, runtime, durableOptions, brokerOptions, lock);
+  } catch (error) {
+    lock?.release();
+    throw error;
+  }
+}
+
+function startLockedServer(
+  port: number | undefined,
+  host: string | undefined,
+  runtime: ExtensionRuntime,
+  durableOptions: GatewayServerOptions | undefined,
+  brokerOptions: { feedSendComplete?: () => Promise<void>; recheckMs?: number } | undefined,
+  lock: HomeLock | undefined,
 ) {
   activeExtensionRuntime = runtime;
   const config = loadConfig();
@@ -423,7 +449,7 @@ export function startServer(
   // Port 0 (tests) means "any free port". It is not a valid env port, and loadConfig refuses it.
   if (resolvedPort !== 0) process.env.YOPLAI_GATEWAY_PORT = String(resolvedPort);
 
-  const opsMetrics = new OpsMetrics();
+  const opsMetrics = new OpsMetrics(CONFIG_DIR);
   const rooms = durableOptions?.channelContext?.roomStore ?? new RoomStore(CONFIG_DIR);
   const durableWeb = new DurableWeb(runtime, opsMetrics, durableOptions, durableOptions?.channelContext, rooms);
   const server = serve({
@@ -455,8 +481,16 @@ export function startServer(
       : undefined
   );
   server.once("close", stopApps);
+  let closed: Promise<void> | undefined;
+  const closeStores = () => closed ??= durableWeb.close().finally(() => {
+    try {
+      rooms.close();
+    } finally {
+      lock?.release();
+    }
+  });
   server.once("close", () => {
-    void durableWeb.close().catch((error) => logError("Durable host shutdown failed", error)).finally(() => rooms.close());
+    void closeStores().catch((error) => logError("Durable host shutdown failed", error));
   });
 
   if (webDist) {
@@ -508,7 +542,7 @@ export function startServer(
 
   void startConfiguredInternalSocket(config, resolveHomeDir());
 
-  return Object.assign(server, { durableWeb, rooms });
+  return Object.assign(server, { durableWeb, rooms, closeStores });
 }
 
 export { app };

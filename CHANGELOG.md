@@ -17,6 +17,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Durable backup and offline restore for agent stores, rooms and attachments, with an exclusive gateway home lock, channel receipt deduplication and restore metrics. See [Durable operations](docs/durable-operations.md#back-up-durable) (ALG-911).
+
 - Move a user to Durable or back without double answers. A flip now fences that user's new events, waits up to 30 seconds for the old backend (queued legacy messages, or Durable runs and their channel replies), then writes the setting. A Slack, Mattermost or Discord DM or a webhook delivery retried across the flip is answered as a duplicate for an hour, also after a restart. If an admission does not finish in 30 seconds the flip is abandoned and `PUT /api/me/durable-mode` returns 503. After a rollback the old web chat lists the user's Durable Main and private threads as read-only chats, and sends to them are rejected. New operator guide: [Durable operations](docs/durable-operations.md) (ALG-768).
 
 - Archive a room from its sidebar menu (owner only). An archived room leaves every member's list, keeps its history and becomes read-only, and appears under "Archived rooms" in Account settings, where the owner can open, restore or delete it. The room menu now reads "Pin to top" / "Unpin" and also offers "Delete room…" with a confirmation. New `PUT|DELETE /api/rooms/:roomId/archive` routes and `GET /api/rooms?archived=1` (ALG-900).

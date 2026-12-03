@@ -25,6 +25,11 @@
 | `auth.db`                    | Multi-user Better Auth SQLite database          |
 | `rooms.sqlite`               | Gateway-wide chat room membership, agent registrations, channel bindings, and message log (SQLite WAL) |
 | `producer-pins.sqlite`       | Which backend (Durable or legacy) took each channel DM or webhook delivery in the last hour, so a retry across a Durable mode flip does not run twice (SQLite WAL, pruned on write) |
+| `delivery-receipts.sqlite`   | Durable send attempts and receipts, kept across backup and restore |
+| `gateway-lock.sqlite`, `gateway-lock.json` | Exclusive gateway and offline restore lock, with the holder's PID and acquisition time |
+| `backups/<timestamp>-<suffix>/` | Durable SQLite snapshots, attachments and `manifest.json` |
+| `restore-report.json`        | Latest offline Durable restore result |
+| `restore-in-progress.json`   | Recovery journal present while a restore is replacing live paths |
 | `audit.db`                   | Gateway settings audit, created on first change; secret values redacted |
 | `projects.json`              | Project numeric ID counter                      |
 | `threadit/<agentId>/delivering/` | Threadit reply-in-flight markers, one file per board message |
@@ -42,8 +47,7 @@ agent. The gateway owns writes to that store and closes it on shutdown.
 Each account maps to a permanent Main in a session-scoped document. Single-user
 mode uses the fixed key `main:local`. Main creation and its mapping commit
 together, before the separately committed input. Durable web history is
-projected directly from the store. Include it in stopped-gateway snapshots with
-the rest of the agent's data.
+projected directly from the store. [Durable backups](durable-operations.md#back-up-durable) snapshot these stores together with the room log.
 
 ## Chat rooms
 

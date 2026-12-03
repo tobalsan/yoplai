@@ -9,6 +9,8 @@ import type { RoomStore } from "../rooms/store.js";
 import { channelAddress, mayDeliverToRoom, mayUseChannel, mayUseSharedPlace, sharedParentKey, sharedPlaceEligible, type DeliveryRoute, type RoomDeliveryRoute, type SharedDeliveryRoute } from "./delivery.js";
 import { MainMap, ThreadMap } from "./state.js";
 import { formatTurnPlan } from "./turn-plan.js";
+import type { ReceiptLedger } from "./receipt-ledger.js";
+import type { MaintenancePause } from "../durable-mode/maintenance.js";
 
 type PendingRoute = Pick<DeliveryRoute, "actor" | "route"> & {
   conversationId: ConversationId;
@@ -39,8 +41,12 @@ const DeliveryDoc = defineDoc<{ routes: Record<string, PendingRoute | PendingRou
   checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 });
 
-function effectKey(answerId: EntryId, { conversationId, route: { ingress } }: PendingRoute) {
-  return JSON.stringify([conversationId, answerId, ingress.surface, channelWorkspace(ingress), ingress.botKey, ingress.channel, ingress.replyUnder ?? ingress.thread]);
+function destinationKey({ ingress }: PendingRoute["route"]) {
+  return [ingress.surface, channelWorkspace(ingress), ingress.botKey, ingress.channel, ingress.replyUnder ?? ingress.thread];
+}
+
+function effectKey(answerId: EntryId, { conversationId, route }: PendingRoute) {
+  return JSON.stringify([conversationId, answerId, ...destinationKey(route)]);
 }
 
 async function sendOnce(sink: DeliverySink, input: Parameters<DeliverySink>[0]) {
@@ -67,6 +73,8 @@ export class DeliveryQueue {
     private readonly changed: (conversationId: ConversationId) => void,
     private readonly fixture?: DeliveryFixture,
     private readonly rooms?: RoomStore,
+    private readonly receipts?: ReceiptLedger,
+    private readonly maintenance?: MaintenancePause,
   ) {}
 
   async forFeed(conversationId: ConversationId) {
@@ -123,7 +131,7 @@ export class DeliveryQueue {
     const queue = await this.harness.snapshot(DeliveryDoc, context);
     if (!queue) return;
     for (const [id, queued] of Object.entries(queue.routes)) {
-      if (signal.aborted) return;
+      if (signal.aborted || this.maintenance?.paused) return;
       const items = Array.isArray(queued) ? queued : [queued];
       const [first] = items;
       if (!first) continue;
@@ -160,8 +168,8 @@ export class DeliveryQueue {
     }
     const effects = (await this.harness.snapshot(DeliveryDoc, context))?.effects ?? {};
     for (const [key, effect] of Object.entries(effects)) {
+      if (signal.aborted || this.maintenance?.paused) return;
       if (effect.state === "sending") await this.transition(key, "sending", "uncertain");
-      if (signal.aborted) return;
       if (effect.state === "pending") await this.send(channels, key, effect, signal);
     }
   }
@@ -169,10 +177,29 @@ export class DeliveryQueue {
   private async send(channels: GatewayExtensionContext, key: string, effect: Effect, signal: AbortSignal) {
     await this.fixture?.beforeSend?.(signal);
     if (signal.aborted) return;
+    const release = this.maintenance?.tryEnter();
+    if (this.maintenance && !release) return;
+    try {
+      await this.deliver(channels, key, effect, signal);
+    } finally {
+      release?.();
+    }
+  }
+
+  private async deliver(channels: GatewayExtensionContext, key: string, effect: Effect, signal: AbortSignal) {
     const { route, owner, actor, answerId, conversationId } = effect;
     const conversation = await this.harness.conversation(conversationId, context);
     const answer = conversation && await this.publicAnswer(conversation, answerId);
     const { ingress } = route;
+    const text = answer?.plan ? answer.text + "\n\n" + formatTurnPlan(answer.plan) : answer?.text;
+    const ledger = text && this.receipts
+      ? this.receipts.delivery(this.agentId, effectKey(answerId, effect), text, await this.requestKeys(effect))
+      : undefined;
+    const previous = ledger?.lookup();
+    if (previous) {
+      await this.transition(key, "pending", previous.state === "sent" ? "sent" : "uncertain", previous.receipt ?? undefined);
+      return;
+    }
     const allowed = answer?.text && (effect.room
       ? mayDeliverToRoom(this.agentId, effect.room, ingress, this.rooms) && await channels.verifyChannel({
         ...channelAddress(ingress), agentId: this.agentId, botKey: ingress.botKey, verifyDestination: true,
@@ -183,7 +210,7 @@ export class DeliveryQueue {
         : owner && await mayUseChannel(this.agentId, owner, actor, route, channels, true).catch(() => false));
     const agent = getAgent(this.agentId);
     const sink = channels.getDeliverySink(route.sink);
-    if (!conversation || !answer?.text || !allowed || !agent || !sink) {
+    if (!conversation || !text || !allowed || !agent || !sink) {
       await this.transition(key, "pending", "dropped");
       return;
     }
@@ -199,19 +226,37 @@ export class DeliveryQueue {
       await this.transition(key, "sending", "dropped");
       return;
     }
+    ledger?.attempted();
     const result = await sendOnce(sink, {
-      agent, text: answer.plan ? answer.text + "\n\n" + formatTurnPlan(answer.plan) : answer.text,
+      agent, text,
       destination: route.destination, durable: { ingress: route.ingress, feedUrl },
     });
+    const receipt = typeof result?.receipt === "string" && result.receipt.trim() ? result.receipt : undefined;
+    if (receipt) ledger?.sent(receipt);
     if (this.fixture?.afterSend) {
       await this.fixture.afterSend(signal);
       if (signal.aborted) return;
     }
-    const receipt = typeof result?.receipt === "string" && result.receipt.trim() ? result.receipt : undefined;
     const sent = await this.transition(key, "sending", receipt ? "sent" : "uncertain", receipt);
     if (sent && receipt && (ingress.surface === "slack" || ingress.surface === "mattermost")) {
       await this.sendFiles(conversation, effect, agent, sink, signal);
     }
+  }
+
+  private async requestKeys({ room, conversationId, route, submissions }: Effect) {
+    // A bound root mention has its own provider message id. The Durable
+    // submission id can change if replay groups different room events.
+    if (room && !route.ingress.thread && route.ingress.replyUnder) {
+      return [JSON.stringify(["room", room.id, ...destinationKey(route)])];
+    }
+    // An admitted input keeps its request id across restore, even if its answer
+    // receives a different id because intervening work was rolled back.
+    const keys = await Promise.all(submissions.map(async (id) => {
+      const submission = await this.harness.submission(id, context);
+      const requestId = (await submission?.status(context))?.requestId;
+      if (requestId) return JSON.stringify([conversationId, requestId, ...destinationKey(route)]);
+    }));
+    return keys.filter((key) => key !== undefined);
   }
 
   private async sendFiles(

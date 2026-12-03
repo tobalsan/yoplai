@@ -5,6 +5,7 @@ import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";
+import type { MaintenancePause } from "../durable-mode/maintenance.js";
 
 export type DeliveryRoute = { actor: ChannelActor; route: ChannelRoute } & (
   | { owner: string; room?: never; shared?: never }
@@ -71,12 +72,15 @@ export class DeliveryWorker {
   private readonly timer: ReturnType<typeof setInterval>;
   private scanning?: Promise<void>;
 
-  constructor(private readonly scan: (signal: AbortSignal) => Promise<void>) {
+  constructor(
+    private readonly scan: (signal: AbortSignal) => Promise<void>,
+    private readonly maintenance?: MaintenancePause,
+  ) {
     this.timer = setInterval(this.wake, 250).unref();
   }
 
   wake = () => {
-    if (this.abort.signal.aborted || this.scanning) return;
+    if (this.abort.signal.aborted || this.scanning || this.maintenance?.paused) return;
     this.scanning = this.scan(this.abort.signal).catch(() => {
       logWarn("Durable channel delivery scan failed");
     }).finally(() => { this.scanning = undefined; });

@@ -716,10 +716,16 @@ describe("MCP Apps gateway views", () => {
 
   it("keeps the gateway healthy and reports apps unavailable when the apps port is occupied", async () => {
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { startServer } = await import("../server/index.js");
-    const second = startServer(0, "127.0.0.1");
+    const secondHome = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-app-views-occupied-"));
+    let second: typeof server | undefined;
     try {
-      await new Promise<void>((resolve) => second.listening ? resolve() : second.once("listening", resolve));
+      await writeTestV3Config(secondHome, { agents: [{ id: "main" }], extraConfig: { apps: { port: appsPort } } });
+      await fs.cp(path.join(home, "history"), path.join(secondHome, "history"), { recursive: true });
+      process.env.YOPLAI_HOME = secondHome;
+      vi.resetModules();
+      const { startServer } = await import("../server/index.js");
+      const listener = second = startServer(0, "127.0.0.1");
+      await new Promise<void>((resolve) => listener.listening ? resolve() : listener.once("listening", resolve));
       const url = `http://127.0.0.1:${(second.address() as AddressInfo).port}`;
       await vi.waitFor(() => expect(warning.mock.calls.some(([line]) => String(line).includes("MCP Apps listener unavailable"))).toBe(true));
       expect((await fetch(url + "/health")).status).toBe(200);
@@ -729,7 +735,13 @@ describe("MCP Apps gateway views", () => {
         expect(await response.json()).toEqual({ available: false, reason: "apps_unavailable" });
       }
     } finally {
-      await new Promise<void>((resolve) => second.close(() => resolve()));
+      const listener = second;
+      if (listener) {
+        await new Promise<void>((resolve) => listener.close(() => resolve()));
+        await listener.closeStores();
+      }
+      process.env.YOPLAI_HOME = home;
+      await fs.rm(secondHome, { recursive: true, force: true });
       warning.mockRestore();
     }
   });

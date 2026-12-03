@@ -6,6 +6,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { DurableStopResult } from "@yoplai/shared";
 import { buildHandoff } from "../history/handoff.js";
+import type { MaintenancePause } from "../durable-mode/maintenance.js";
 import { logError } from "../logging.js";
 import { roomHandoffTranscript, roomInput } from "../rooms/context.js";
 import type { RoomMembership, RoomStore, RoomThreadSource } from "../rooms/store.js";
@@ -76,6 +77,7 @@ type RoomHost = {
   answer(conversation: Conversation, id: EntryId): Promise<{ text: string; toolCalls?: number } | undefined>;
   failure(conversation: Conversation, id: SubmissionId, result: Extract<SettledSubmissionRecord, { status: "unanswered" }>): Promise<unknown>;
   enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, routes: RoomDeliveryRoute[]): Promise<void>;
+  beforeFanout?(scope: Omit<RoomDelivery, "lastSeq">, signal: AbortSignal): void | Promise<void>;
   beforeCommit?(delivery: RoomDelivery, signal: AbortSignal): void | Promise<void>;
   afterCommit?(delivery: RoomDelivery, signal: AbortSignal): void | Promise<void>;
 };
@@ -106,7 +108,17 @@ export class RoomConversations {
     private readonly store: RoomStore,
     private readonly agentId: string,
     private readonly host: RoomHost,
+    private readonly maintenance?: MaintenancePause,
   ) {}
+
+  async watermarks() {
+    const result = [];
+    for (const { id, roomId, threadId } of this.byRoom.values()) {
+      const progress = await this.harness.snapshot(RoomProgress, id, context);
+      if (progress) result.push({ agentId: this.agentId, roomId, threadId, delivered: progress.delivered });
+    }
+    return result;
+  }
 
   sessionRef(id: ConversationId) {
     const room = this.byConversation.get(id);
@@ -333,7 +345,13 @@ export class RoomConversations {
     try {
       do {
         work.again = false;
+        let release: (() => void) | undefined;
         try {
+          if (this.host.beforeFanout) {
+            await this.host.beforeFanout({ roomId, threadId, agentId: this.agentId }, this.shutdown.signal);
+          }
+          if (this.maintenance) release = await this.maintenance.enter(this.shutdown.signal);
+          if (this.shutdown.signal.aborted) return;
           if (threadId === undefined) {
             // Child threads and web room threads stop when their membership generation is gone.
             for (const thread of this.byConversation.values()) {
@@ -361,6 +379,8 @@ export class RoomConversations {
           });
         } catch (error) {
           this.report(error, roomId);
+        } finally {
+          release?.();
         }
       } while (work.again && !this.shutdown.signal.aborted);
     } finally {

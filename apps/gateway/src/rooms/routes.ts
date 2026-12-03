@@ -6,6 +6,7 @@ import { deleteChatProject, validName } from "../chat-projects/routes.js";
 import { getAgent, getAgents } from "../config/index.js";
 import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { parseDurableWebSend, type WebSender } from "../durable/contract.js";
+import { ingressFence } from "../durable-mode/fence.js";
 import type { DurableWeb } from "../durable/web.js";
 import { feedWindowQuery } from "../server/feed-query.js";
 import { canUseRooms, roomPerson } from "./access.js";
@@ -378,12 +379,19 @@ export function createRoomRoutes(deps: {
     return { author, producerId: "web:" + author.id + ":" + parsed.input.clientSendId, message: parsed.input.message };
   }
 
-  routes.post("/rooms/:roomId/messages", roomRoute(async (c, rooms, room, userId) => {
-    const input = await memberMessage(c, rooms, room, userId);
-    if (input instanceof Response) return input;
-    const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message);
-    return c.json({ id: row.id, seq: row.seq, duplicate });
-  }));
+  async function submitMessage(c: Context, rooms: RoomStore, room: RoomSummary, userId: string, threadId?: string) {
+    const release = await ingressFence.enter(userId);
+    try {
+      const input = await memberMessage(c, rooms, room, userId);
+      if (input instanceof Response) return input;
+      const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message, { kind: "user" }, threadId);
+      return c.json({ id: row.id, seq: row.seq, duplicate });
+    } finally {
+      release();
+    }
+  }
+
+  routes.post("/rooms/:roomId/messages", roomRoute(submitMessage));
 
   routes.delete("/rooms/:roomId/messages/:messageId/mentions/:agentId", roomRoute((c, _rooms, room, userId) =>
     cancelMention(c, room, userId)));
@@ -459,12 +467,7 @@ export function createRoomRoutes(deps: {
     return c.json(detail);
   }));
 
-  routes.post("/rooms/:roomId/threads/:threadId/messages", threadRoute(async (c, rooms, room, userId, threadId) => {
-    const input = await memberMessage(c, rooms, room, userId);
-    if (input instanceof Response) return input;
-    const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message, { kind: "user" }, threadId);
-    return c.json({ id: row.id, seq: row.seq, duplicate });
-  }));
+  routes.post("/rooms/:roomId/threads/:threadId/messages", threadRoute(submitMessage));
 
   routes.post("/rooms/:roomId/threads/:threadId/close", threadRoute(async (c, rooms, room, userId, threadId) => {
     const body = await c.req.json().catch(() => null);
