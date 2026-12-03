@@ -27,9 +27,14 @@ export function RoomComposer(props: {
   hasAgents?: boolean;
   registerInsert: (insert: (agent: RoomAgentProfile) => void) => void;
   onSend: (text: string, clientSendId: string) => Promise<void>;
-  onAttach: () => void;
+  /** Without it the composer offers no attach button (threads take no attachments). */
+  onAttach?: () => void;
   uploading: boolean;
   roomName: string;
+  placeholder?: string;
+  /** Unsent text to start with, and a way to keep it when the view switches to another thread. */
+  initialText?: string;
+  onTextChange?: (text: string) => void;
   onAddAgent?: () => void;
 }) {
   let textarea!: HTMLTextAreaElement;
@@ -37,7 +42,8 @@ export function RoomComposer(props: {
   let list: HTMLDivElement | undefined;
   let measure!: HTMLSpanElement;
   const listId = createUniqueId();
-  const [message, setMessage] = createSignal("");
+  const [message, setMessage] = createSignal(props.initialText ?? "");
+  createEffect(() => props.onTextChange?.(message()));
   const [cursor, setCursor] = createSignal(0);
   const [picking, setPicking] = createSignal(false);
   const [highlighted, setHighlighted] = createSignal(0);
@@ -161,10 +167,12 @@ export function RoomComposer(props: {
             }</For>
           </div>
         </Show>
-        <button type="button" class="room-comp-icon" aria-label="Attach files" onClick={props.onAttach} disabled={props.uploading}>
-          <i class="fa-solid fa-paperclip" aria-hidden="true" />
-        </button>
-        <textarea ref={textarea} aria-label="Message" placeholder={`Message ${props.roomName}`} rows={1} value={message()}
+        <Show when={props.onAttach}>
+          <button type="button" class="room-comp-icon" aria-label="Attach files" onClick={props.onAttach} disabled={props.uploading}>
+            <i class="fa-solid fa-paperclip" aria-hidden="true" />
+          </button>
+        </Show>
+        <textarea ref={textarea} aria-label="Message" placeholder={props.placeholder ?? `Message ${props.roomName}`} rows={1} value={message()}
           role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open()} aria-controls={open() ? listId : undefined}
           aria-activedescendant={open() && active() ? optionId(active()!) : undefined}
           onInput={(event) => { setMessage(event.currentTarget.value); sync(event.currentTarget); }}

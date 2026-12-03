@@ -4,7 +4,7 @@ import { getWsUrl, type WsStreamEvent } from "./ws";
 export type RealtimeInterest =
   | { type: "session"; agentId: string; sessionKey: string; sessionId?: string; deviceChat?: string }
   | { type: "feed"; agentId: string; limit: number }
-  | { type: "room-feed"; roomId: string; limit: number }
+  | { type: "room-feed"; roomId: string; threadId?: string; limit: number }
   | { type: "status" }
   | { type: "project"; projectId?: string }
   | { type: "subagents" }
@@ -71,7 +71,7 @@ function shouldDeliver(
 ): boolean {
   if (event.type === "feed_snapshot" || event.type === "feed_delta" || event.type === "feed_end") {
     return interests.some((interest) => "roomId" in event
-      ? interest.type === "room-feed" && interest.roomId === event.roomId
+      ? interest.type === "room-feed" && interest.roomId === event.roomId && interest.threadId === event.threadId
       : interest.type === "feed" && interest.agentId === event.agentId);
   }
   if (event.type === "status" || event.type === "agent_activity") return hasInterest(interests, "status");
@@ -136,7 +136,7 @@ export function subscribeToRealtime({
       } else if (interest.type === "feed") {
         socket.send(JSON.stringify({ type: "subscribeFeed", agentId: interest.agentId, limit: interest.limit }));
       } else if (interest.type === "room-feed") {
-        socket.send(JSON.stringify({ type: "subscribeRoomFeed", roomId: interest.roomId, limit: interest.limit }));
+        socket.send(JSON.stringify({ type: "subscribeRoomFeed", roomId: interest.roomId, ...(interest.threadId ? { threadId: interest.threadId } : {}), limit: interest.limit }));
       } else if (interest.type === "status") {
         socket.send(JSON.stringify({ type: "subscribeStatus" }));
       }

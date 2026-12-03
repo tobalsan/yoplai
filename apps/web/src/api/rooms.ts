@@ -20,6 +20,13 @@ function roomPath(room: RoomRef, suffix: string) {
   return gatewayApiPath(room.gateway, `/api/rooms/${encodeURIComponent(room.id)}${suffix}`);
 }
 
+/** A room, or one of its threads. Feed, message, send, run, stop and cancel routes follow the scope. */
+export type RoomScope = RoomRef & { threadId?: string };
+
+function scopedPath(scope: RoomScope, suffix: string) {
+  return roomPath(scope, (scope.threadId === undefined ? "" : "/threads/" + encodeURIComponent(scope.threadId)) + suffix);
+}
+
 async function roomRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(path, { signal: AbortSignal.timeout(15_000), ...init });
   if (!response.ok) {
@@ -113,28 +120,28 @@ export function normalizeRoomFeed<T extends RoomFeedPayload>(payload: T, gateway
     : { ...metadata, upsert: items(metadata.upsert) };
 }
 
-export async function fetchRoomFeed(room: RoomRef, selector: FeedSelector, limit: number, signal: AbortSignal) {
+export async function fetchRoomFeed(room: RoomScope, selector: FeedSelector, limit: number, signal: AbortSignal) {
   const query = new URLSearchParams({ limit: String(limit), ...selector });
-  const payload = await roomRequest<FeedWindow>(roomPath(room, "/feed?" + query), { signal });
+  const payload = await roomRequest<FeedWindow>(scopedPath(room, "/feed?" + query), { signal });
   return normalizeRoomFeed(payload, room.gateway);
 }
-export async function fetchRoomMessage(room: RoomRef, id: string, signal: AbortSignal) {
-  const item = await roomRequest<FeedDetail & FeedItem>(roomPath(room, "/feed/messages/" + encodeURIComponent(id)), { signal });
+export async function fetchRoomMessage(room: RoomScope, id: string, signal: AbortSignal) {
+  const item = await roomRequest<FeedDetail & FeedItem>(scopedPath(room, "/feed/messages/" + encodeURIComponent(id)), { signal });
   return normalizeRoomMessage(item, room.gateway);
 }
 export const markRoomRead = (room: RoomRef, seq: number) =>
   roomRequest<{ ok: true }>(roomPath(room, "/read"), json("PUT", { seq }));
-export const postRoomMessage = (room: RoomRef, clientSendId: string, message: string) =>
-  roomRequest<{ id: string; seq: number; duplicate: boolean }>(roomPath(room, "/messages"), json("POST", { clientSendId, message }));
-export const fetchRoomRun = (room: RoomRef, agentId: string, signal: AbortSignal) =>
-  roomRequest<RoomRunTrace>(roomPath(room, `/agents/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}/run`), { signal });
-export const stopRoomRun = (room: RoomRef, agentId: string, runId: string) =>
+export const postRoomMessage = (room: RoomScope, clientSendId: string, message: string) =>
+  roomRequest<{ id: string; seq: number; duplicate: boolean }>(scopedPath(room, "/messages"), json("POST", { clientSendId, message }));
+export const fetchRoomRun = (room: RoomScope, agentId: string, signal: AbortSignal) =>
+  roomRequest<RoomRunTrace>(scopedPath(room, `/agents/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}/run`), { signal });
+export const stopRoomRun = (room: RoomScope, agentId: string, runId: string) =>
   roomRequest<{ status: "stopped" | "already_finished" }>(
-    roomPath(room, `/agents/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}/stop`), json("POST", { runId }),
+    scopedPath(room, `/agents/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}/stop`), json("POST", { runId }),
   );
-export const cancelRoomMention = (room: RoomRef, messageId: string, agentId: string) =>
+export const cancelRoomMention = (room: RoomScope, messageId: string, agentId: string) =>
   roomRequest<{ ok: true }>(
-    roomPath(room, `/messages/${encodeURIComponent(messageId)}/mentions/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}`), { method: "DELETE" },
+    scopedPath(room, `/messages/${encodeURIComponent(messageId)}/mentions/${encodeURIComponent(roomAgentWireId(agentId, room.gateway))}`), { method: "DELETE" },
   );
 export const fetchRoomText = (room: RoomRef, section: "instructions" | "notes") =>
   roomRequest<{ text: string }>(roomPath(room, "/" + section));
@@ -163,3 +170,46 @@ export const fetchRoomRecipients = (gateway: GatewayName) =>
   roomRequest<{ users: DashboardRecipient[] }>(gatewayApiPath(gateway, "/api/rooms/recipients"));
 export const saveRoomSharing = (room: RoomRef, shares: DashboardShare[]) =>
   roomRequest<{ shares: DashboardShare[] }>(roomPath(room, "/sharing"), json("PATCH", { shares }));
+
+/** A room thread as the gateway describes it. There is no `order`: open tabs sort by `createdAt`. */
+export type RoomThread = {
+  id: string;
+  title: string;
+  preview: string;
+  createdAt: number;
+  lastActivityAt: number;
+  closed: boolean;
+  generation: number;
+  startedBy: { id: string; name: string };
+  working: boolean;
+  /** The thread's own messages, not the source message. 0 before the first reply. */
+  replyCount: number;
+  /** Up to three distinct authors, newest message first. */
+  participants: { id: string; name: string; kind: "user" | "agent" }[];
+  workingAgents: { id: string; name: string }[];
+  lastReplyAt?: number;
+  fork?: { messageId: string; authorName: string; text: string };
+};
+
+function rawRoomThread(thread: RoomThread, gateway: GatewayName): RoomThread {
+  if (gateway === undefined) return thread;
+  return { ...thread,
+    participants: thread.participants.map((who) => who.kind === "agent" ? { ...who, id: rawAgentId(who.id, gateway) } : who),
+    workingAgents: thread.workingAgents.map((who) => ({ ...who, id: rawAgentId(who.id, gateway) })) };
+}
+
+export async function fetchRoomThreads(room: RoomRef) {
+  const { items } = await roomRequest<{ items: RoomThread[] }>(roomPath(room, "/threads"));
+  if (!Array.isArray(items)) throw new Error("Invalid thread list");
+  return items.map((thread) => rawRoomThread(thread, room.gateway));
+}
+/** Opens an empty thread, or the thread of a room message. */
+export async function startRoomThread(room: RoomRef, messageId?: string) {
+  return rawRoomThread(await roomRequest<RoomThread>(roomPath(room, "/threads"), json("POST", messageId ? { messageId } : {})), room.gateway);
+}
+export async function closeRoomThread(room: RoomRef, { id, generation }: Pick<RoomThread, "id" | "generation">) {
+  return rawRoomThread(await roomRequest<RoomThread>(roomPath(room, `/threads/${encodeURIComponent(id)}/close`), json("POST", { generation })), room.gateway);
+}
+export async function reopenRoomThread(room: RoomRef, id: string) {
+  return rawRoomThread(await roomRequest<RoomThread>(roomPath(room, `/threads/${encodeURIComponent(id)}/reopen`), json("POST", {})), room.gateway);
+}

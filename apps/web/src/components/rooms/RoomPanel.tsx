@@ -275,6 +275,8 @@ export function RoomPanel(props: {
   viewerId?: string;
   multiUser: boolean;
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
+  /** The status follows a thread feed, not the room. */
+  inThread?: boolean;
   initialSection?: "instructions" | "files";
   files?: RoomFileData;
   filesLoading: boolean;
@@ -412,7 +414,7 @@ export function RoomPanel(props: {
           </p>
         </Group>
       </Show>
-      <Group title="Agents" count={props.agents.length} action={
+      <Group title="Agents" count={props.agents.length} lead={props.inThread ? "Status in this thread." : undefined} action={
         <Show when={owner()}>
           <AddAgent options={availableAgents()} loading={props.directory.loading()} disabled={busy()} onAdd={(id) => void updateAgent(id, true)} />
         </Show>}>
