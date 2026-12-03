@@ -702,7 +702,7 @@ available independently of the Durable mode preference.
 | --- | --- | --- |
 | `GET /api/rooms` | | `{ items: [{ id, name, role, ownerUserId, archived, pinned, unread, working }] }`. Lists live rooms only. `?archived=1` lists only archived rooms, each with `archivedAt` (ms). |
 | `POST /api/rooms` | `{ name, agentIds? }` | `{ id, name, role, ownerUserId, archived }` (201) |
-| `GET /api/rooms/borrowable-agents` | | `{ items: [{ id, name }] }` for the caller's connected lending gateways |
+| `GET /api/rooms/borrowable-agents` | | `{ items: [{ id, name, description?, avatar? }] }` for the caller's connected lending gateways |
 | `GET /api/rooms/recipients` | | `{ users: [{ id, name, email, image }] }` |
 | `GET /api/rooms/:roomId` | | `{ id, name, role, ownerUserId, archived, owner, shares, people, agents }` |
 | `DELETE /api/rooms/:roomId` | | `{ ok: true }` |
@@ -768,7 +768,7 @@ agent after losing access to it.
 
 Create and add-agent requests accept borrowed IDs returned by `borrowable-agents`,
 such as `scout@workstation`. Use `@scout` in message text. Detail includes
-`borrowed: true` on these agents and lists them after their home gateway is
+`borrowed: true` and the lender's `description` and `avatar` (when sent) on these agents and lists them after their home gateway is
 ready. When either agent is borrowed, equal mention IDs ignoring case return
 409. This check also includes agents whose gateways are offline. An unavailable
 agent on create or add returns 400.

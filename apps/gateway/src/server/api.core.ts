@@ -137,6 +137,7 @@ import { getAuditActor, listSettingsChanges, recordSettingsChange } from "../aud
 import { diffSettings } from "../audit/diff.js";
 import { modelQuotaStore } from "../model-quota/runtime.js";
 import { fiveHourState, pace } from "../model-quota/policy.js";
+import { AVATAR_MIME_TYPES } from "./agent-avatar.js";
 import { getLinkCallbackPort, isRelayEnabled } from "../relay/state.js";
 
 const api = new Hono();
@@ -1525,15 +1526,7 @@ api.get("/agents/:id/avatar", async (c) => {
     const stat = await fs.stat(filePath);
     if (!stat.isFile()) return c.json({ error: "Not found" }, 404);
     const ext = path.extname(filePath).toLowerCase();
-    const mimeMap: Record<string, string> = {
-      ".png": "image/png",
-      ".jpg": "image/jpeg",
-      ".jpeg": "image/jpeg",
-      ".gif": "image/gif",
-      ".svg": "image/svg+xml",
-      ".webp": "image/webp",
-    };
-    const contentType = mimeMap[ext] ?? "application/octet-stream";
+    const contentType = AVATAR_MIME_TYPES[ext] ?? "application/octet-stream";
     const stream = createReadStream(filePath);
     c.header("Content-Type", contentType);
     c.header("X-Content-Type-Options", "nosniff");

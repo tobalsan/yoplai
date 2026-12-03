@@ -139,18 +139,21 @@ async function deviceKey(hub: Gateway, user: "alice" | "bob") {
 }
 
 type LinkFixtureOptions = Pick<NonNullable<Parameters<typeof startDurableTestGateway>[0]>, "afterRoomCommit" | "fixture">
-  & { switchable?: boolean; lends?: boolean; linkName?: string };
+  & { switchable?: boolean; lends?: boolean; linkName?: string; irisYaml?: string; irisFiles?: Record<string, Buffer> };
 
-async function linkedGateways({ switchable, lends = true, linkName = "ridge", ...options }: LinkFixtureOptions = {}) {
+async function linkedGateways(
+  { switchable, lends = true, linkName = "ridge", irisYaml = "", irisFiles = {}, ...options }: LinkFixtureOptions = {},
+) {
   const hub = await startDurableTestGateway({
     multiUser: true,
     extraConfig: lends ? { rooms: { lendAgents: true } } : {},
     ...options,
     fixtureExtensions: async () => [(await import("../session-history/index.js")).sessionHistoryExtension],
     additionalAgents: [{
-      id: "iris", name: "Iris", model: { provider: "faux", model: "fixture" }, extraYaml: "toolDeferral: { enabled: false }",
+      id: "iris", name: "Iris", model: { provider: "faux", model: "fixture" }, extraYaml: "toolDeferral: { enabled: false }\n" + irisYaml,
     }],
   });
+  for (const [name, data] of Object.entries(irisFiles)) await fs.writeFile(path.join(hub.home, "agents", "iris", name), data);
   let desktop: Awaited<ReturnType<typeof startDesktop>> | undefined;
   let transport: Awaited<ReturnType<typeof switchableLink>> | undefined;
   try {
@@ -176,6 +179,29 @@ it("lists lending agents across the real device link", async () => {
         items: expect.arrayContaining([{ id: "iris@ridge", name: "Iris" }]),
       });
     }, { timeout: 12_000, interval: 200 });
+  } finally {
+    await desktop.close();
+    await hub.close();
+  }
+}, 30_000);
+
+it("shows a borrowed agent's description and avatar in the offer and in room detail", async () => {
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const dataUrl = `data:image/png;base64,${pixel.toString("base64")}`;
+  const { hub, desktop } = await linkedGateways({ irisYaml: "role: Checks the beds\navatar: face.png", irisFiles: { "face.png": pixel } });
+  try {
+    await vi.waitFor(async () => {
+      const response = await desktop.request("/api/rooms/borrowable-agents");
+      expect((await response.json() as { items: unknown[] }).items).toContainEqual(
+        { id: "iris@ridge", name: "Iris", description: "Checks the beds", avatar: dataUrl });
+    }, { timeout: 12_000, interval: 200 });
+
+    const creation = await desktop.request("/api/rooms", json("POST", { name: "Beds", agentIds: ["iris@ridge"] }));
+    const { id } = await creation.json() as { id: string };
+    const detail = await (await desktop.request("/api/rooms/" + id)).json() as { agents: unknown[] };
+    expect(detail.agents).toEqual([
+      { id: "iris@ridge", name: "Iris", description: "Checks the beds", avatar: dataUrl, borrowed: true },
+    ]);
   } finally {
     await desktop.close();
     await hub.close();

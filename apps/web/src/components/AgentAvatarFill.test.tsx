@@ -31,6 +31,11 @@ describe("AgentAvatarFill", () => {
     expect(avatarImage(mount("/api/agents/alpha/avatar", "alpha"))?.getAttribute("src")).toBe("/api/agents/alpha/avatar");
   });
 
+  it("shows an inline image of a linked gateway", () => {
+    const avatar = "data:image/png;base64,iVBORw0KGgo=";
+    expect(avatarImage(mount(avatar, "iris@ridge"))?.getAttribute("src")).toBe(avatar);
+  });
+
   it("shows an emoji as text with no image", () => {
     const root = mount("🦊", "alpha");
     expect(root.textContent).toBe("🦊");

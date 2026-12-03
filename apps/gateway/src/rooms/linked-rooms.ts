@@ -129,9 +129,14 @@ export class LinkedRooms {
     return { id, peer: peer.key };
   }
 
-  agentName(member: RoomMembership) {
+  /** What the member's gateway advertises for the agent: name, description, avatar. */
+  advertised(member: RoomMembership) {
     const peer = this.hub.peers().find((peer) => peer.key === member.peer && peer.userId === member.ownerUserId);
-    return peer?.agents?.find((agent) => agent.id === roomMentionId(member.agentId))?.name;
+    return peer?.agents?.find((agent) => agent.id === roomMentionId(member.agentId));
+  }
+
+  agentName(member: RoomMembership) {
+    return this.advertised(member)?.name;
   }
 
   private membershipsFor(peer: RoomPeer) {

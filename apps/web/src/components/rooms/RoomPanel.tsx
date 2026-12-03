@@ -234,7 +234,7 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
   </Group>;
 }
 
-function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean; disabled: boolean; onAdd: (id: string) => void }) {
+export function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean; disabled: boolean; onAdd: (id: string) => void }) {
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal("");
   let root!: HTMLSpanElement;

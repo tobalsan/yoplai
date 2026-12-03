@@ -3,6 +3,7 @@ import { isPiSdk, type DeviceHello, type DeviceRoom } from "@yoplai/shared";
 import { addGatewaySuffix } from "@yoplai/shared/agent-id-wire";
 import { getActiveAgents, getAgent, getLoadedConfig } from "../config/index.js";
 import { durableAgentEligible } from "../durable-mode/resolve.js";
+import { portableAvatar } from "../server/agent-avatar.js";
 
 export const ROOM_FRAME_BYTES = 9 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -29,8 +30,13 @@ export async function canLendAgent(id: string, access: RoomDeviceEndpoint["canAc
 
 export async function roomCapabilities(access: RoomDeviceEndpoint["canAccessAgent"]): Promise<RoomCapabilities> {
   if (!getLoadedConfig()?.rooms?.lendAgents) return {};
-  const agents = await Promise.all(getActiveAgents().map(async ({ id, name }) =>
-    await canLendAgent(id, access) ? { id, name } : undefined));
+  const agents = await Promise.all(getActiveAgents().map(async (agent) => {
+    if (!await canLendAgent(agent.id, access)) return undefined;
+    // Same order as the agent list: role first, then description.
+    const description = agent.role?.trim() || agent.description?.trim() || undefined;
+    const avatar = await portableAvatar(agent);
+    return { id: agent.id, name: agent.name, ...(description && { description }), ...(avatar && { avatar }) };
+  }));
   return { agents: agents.filter((agent) => agent !== undefined) };
 }
 
@@ -100,8 +106,8 @@ export class RoomPeerHub {
   }
 
   borrowableAgents(userId: string) {
-    return this.peers().flatMap((peer) => peer.userId === userId ? (peer.agents ?? []).flatMap(({ id, name }) =>
-      /^[A-Za-z0-9_-]+$/.test(id) ? [{ id: addGatewaySuffix(id, peer.name), name }] : []) : []);
+    return this.peers().flatMap((peer) => peer.userId === userId ? (peer.agents ?? []).flatMap(({ id, ...profile }) =>
+      /^[A-Za-z0-9_-]+$/.test(id) ? [{ id: addGatewaySuffix(id, peer.name), ...profile }] : []) : []);
   }
 
   onConnect(listener: (peer: RoomPeer) => void) {

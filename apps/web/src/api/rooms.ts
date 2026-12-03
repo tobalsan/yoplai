@@ -63,14 +63,18 @@ function json(method: string, body: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
-export type RoomAgent = { id: string; name: string; borrowed?: boolean };
+/** `description` and `avatar` come from the lending gateway for a borrowed agent. */
+export type RoomAgent = { id: string; name: string; borrowed?: boolean; description?: string; avatar?: string };
 
 export function roomAgentMention(agent: RoomAgent) {
   return agent.borrowed ? roomMentionId(agent.id) : agent.id;
 }
 
 export function roomAgentLabel(agent: RoomAgent) {
-  return agent.borrowed ? `${agent.name} · ${agent.id.slice(roomAgentMention(agent).length + 1)}` : agent.name;
+  if (!agent.borrowed) return agent.name;
+  // The suffix is the device hostname: show the part before the first dot.
+  const gateway = agent.id.slice(roomAgentMention(agent).length + 1).split(".")[0];
+  return gateway ? `${agent.name} · ${gateway}` : agent.name;
 }
 
 // The outer suffix identifies the relay target. Keep the member's own suffix intact.
@@ -80,7 +84,7 @@ function roomAgentWireId(id: string, gateway: GatewayName) {
 
 export async function fetchBorrowableRoomAgents(gateway: GatewayName): Promise<RoomAgent[]> {
   const { items } = await roomRequest<{ items: RoomAgent[] }>(gatewayApiPath(gateway, "/api/rooms/borrowable-agents"));
-  return (items ?? []).map(({ id, name }) => ({ id: rawAgentId(id, gateway), name, borrowed: true }));
+  return (items ?? []).map(({ id, ...profile }) => ({ ...profile, id: rawAgentId(id, gateway), borrowed: true }));
 }
 export type RoomPerson = { id: string; name: string; image?: string | null };
 export type RoomDetail = RoomSummary & {
