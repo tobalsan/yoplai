@@ -88,7 +88,7 @@ const rules: Rule[] = [
   { methods: ["DELETE"], path: /^\/api\/dashboards\/[^/]+$/ },
   { methods: ["GET"], path: /^\/api\/rooms(?:\/[^/]+)?$/ },
   { methods: ["POST"], path: /^\/api\/rooms$/, json: true },
-  { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/(?:instructions|notes|channels|files|feed)$/ },
+  { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/(?:instructions|notes|channels|files|feed|agent-avatar)$/ },
   { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/(?:files\/[^/]+|feed\/messages\/[^/]+|agents\/[^/]+\/run)$/ },
   { methods: ["GET"], path: /^\/api\/rooms\/[^/]+\/threads(?:\/[^/]+\/(?:feed|agents\/[^/]+\/run)|\/[^/]+\/feed\/messages\/[^/]+)?$/ },
   { methods: ["PUT"], path: /^\/api\/rooms\/[^/]+\/(?:instructions|notes|channels|read)$/, json: true },
@@ -453,7 +453,7 @@ export async function relayConfiguration(request: Request, gateways: RemoteGatew
     const target = splitGatewaySuffix(id, [gatewayName]);
     if (isSupportedRemoteAgentId(target.agentId)) return target.agentId;
   };
-  if (roomRoute && path !== "/api/rooms/recipients" && path !== "/api/rooms/borrowable-agents") {
+  if (roomRoute && path !== "/api/rooms/recipients" && path !== "/api/rooms/borrowable-agents" && path !== "/api/rooms/borrowable-avatar") {
     const segments = path.split("/");
     if (segments[3]) {
       const target = splitGatewaySuffix(decodeURIComponent(segments[3]), gatewayNames);

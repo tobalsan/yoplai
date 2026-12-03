@@ -301,6 +301,7 @@ export async function startDurableTestGateway({
       storePersonalExtensionTokens(new CredentialStore(), users.get(user)!.id, extension, { apiToken });
     },
     close: cleanUp,
+    get roomPeers() { return server.durableWeb.roomPeers; },
     failBetweenCommits() { fault = true; },
     home,
     seedModelKeys,

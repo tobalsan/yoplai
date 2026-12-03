@@ -82,9 +82,14 @@ function roomAgentWireId(id: string, gateway: GatewayName) {
   return id.includes("@") ? qualifiedAgentId(id, gateway) : id;
 }
 
+/** A lent agent's image loads from the gateway that lists it, so a gateway-relative URL takes the relay prefix. */
+function roomAvatar<T extends { avatar?: string }>(agent: T, gateway: GatewayName): T {
+  return agent.avatar?.startsWith("/api/rooms/") ? { ...agent, avatar: gatewayApiPath(gateway, agent.avatar) } : agent;
+}
+
 export async function fetchBorrowableRoomAgents(gateway: GatewayName): Promise<RoomAgent[]> {
   const { items } = await roomRequest<{ items: RoomAgent[] }>(gatewayApiPath(gateway, "/api/rooms/borrowable-agents"));
-  return (items ?? []).map(({ id, ...profile }) => ({ ...profile, id: rawAgentId(id, gateway), borrowed: true }));
+  return (items ?? []).map(({ id, ...profile }) => ({ ...roomAvatar(profile, gateway), id: rawAgentId(id, gateway), borrowed: true }));
 }
 export type RoomPerson = { id: string; name: string; image?: string | null };
 export type RoomDetail = RoomSummary & {
@@ -100,7 +105,7 @@ export async function fetchRoom(room: RoomRef, signal?: AbortSignal) {
   const gateway = room.gateway;
   if (gateway === undefined) return detail;
   return { ...detail, id: rawAgentId(detail.id, gateway),
-    agents: detail.agents.map((agent) => ({ ...agent, id: rawAgentId(agent.id, gateway) })) };
+    agents: detail.agents.map((agent) => ({ ...roomAvatar(agent, gateway), id: rawAgentId(agent.id, gateway) })) };
 }
 
 type RoomFeedPayload = Pick<FeedWindow, "roomRuns" | "roomQueued"> & ({ items: FeedItem[] } | { upsert: FeedItem[] });

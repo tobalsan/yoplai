@@ -1,6 +1,7 @@
 import { roomMentionId, type DurableStopResult, type FeedDetail, type RoomRunTrace } from "@yoplai/shared";
 import { z } from "zod";
 import { getAgent } from "../config/index.js";
+import { readPortableAvatar } from "../server/agent-avatar.js";
 import type { WebSender } from "../durable/contract.js";
 import { canLendAgent, fitRoomText, fitsRoomFrame, PeerOfflineError, RoomFrameSizeError, type RoomPeer, type RoomPeerHub } from "./peer-hub.js";
 import type { RoomMessage } from "./projection.js";
@@ -46,6 +47,7 @@ const mentionProgress = z.object({ messageId: z.string(), state: z.enum(["workin
 
 const frames = z.discriminatedUnion("op", [
   z.object({ op: z.literal("room_attach_check"), agent: rawAgent }),
+  z.object({ op: z.literal("room_avatar"), agent: rawAgent }),
   member.extend({ op: z.literal("room_attach"), owner: z.string() }),
   z.object({ op: z.literal("room_sync"), rooms: z.array(hostedRoom) }),
   z.object({ op: z.literal("room_ready"), ...binding, seq, seededThrough: seq.optional() }),
@@ -129,10 +131,17 @@ export class LinkedRooms {
     return { id, peer: peer.key };
   }
 
+  /** The member's gateway and its raw agent ID, while that gateway belongs to the owner and still lends the agent. */
+  lender(member: RoomMembership) {
+    const agent = roomMentionId(member.agentId);
+    const peer = this.hub.peers().find((peer) => peer.key === member.peer && peer.userId === member.ownerUserId);
+    return peer?.agents?.some(({ id }) => id === agent) ? { peer, agent } : undefined;
+  }
+
   /** What the member's gateway advertises for the agent: name, description, avatar. */
   advertised(member: RoomMembership) {
-    const peer = this.hub.peers().find((peer) => peer.key === member.peer && peer.userId === member.ownerUserId);
-    return peer?.agents?.find((agent) => agent.id === roomMentionId(member.agentId));
+    const lender = this.lender(member);
+    return lender?.peer.agents?.find(({ id }) => id === lender.agent);
   }
 
   agentName(member: RoomMembership) {
@@ -245,6 +254,12 @@ export class LinkedRooms {
       case "room_attach_check":
         if (!await this.canLend(peer, frame.agent)) throw new Error("Agent is not available for linked rooms");
         return true;
+      case "room_avatar": {
+        if (!await this.canLend(peer, frame.agent)) throw new Error("Agent is not available for linked rooms");
+        const avatar = await readPortableAvatar(getAgent(frame.agent)!);
+        if (!avatar) throw new Error("Agent has no avatar image");
+        return avatar;
+      }
       case "room_ready": {
         const membership = this.hostMembership(peer, frame);
         const last = this.store.lastSeq(frame.roomId);

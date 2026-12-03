@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
+import { fireEvent } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { within } from "@testing-library/dom";
 import { AgentAvatarFill } from "./AgentAvatarFill";
@@ -34,6 +35,14 @@ describe("AgentAvatarFill", () => {
   it("shows an inline image of a linked gateway", () => {
     const avatar = "data:image/png;base64,iVBORw0KGgo=";
     expect(avatarImage(mount(avatar, "iris@ridge"))?.getAttribute("src")).toBe(avatar);
+  });
+
+  it("falls back to the default image when the avatar image fails to load", () => {
+    const root = mount("/api/rooms/orchard/agent-avatar?agent=iris%40ridge&v=1", "iris@ridge");
+    const image = avatarImage(root)!;
+    expect(image.getAttribute("src")).toBe("/api/rooms/orchard/agent-avatar?agent=iris%40ridge&v=1");
+    fireEvent.error(image);
+    expect(avatarImage(root)?.getAttribute("src")).toBe(defaultAvatarUrl("iris@ridge"));
   });
 
   it("shows an emoji as text with no image", () => {

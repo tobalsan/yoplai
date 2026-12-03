@@ -128,9 +128,20 @@ suffix while retaining the borrowed agent's suffix on the member ID.
 Each lent agent advertises its `id` and `name`, plus an optional `description`
 (its role, else its description) and `avatar`. An emoji or `http(s)` avatar is
 sent as is. A stored png, jpg, gif, svg or webp avatar inside the agent's
-workspace is sent as a `data:` URL when it is 128 KiB or smaller. Any other
-avatar is left out and the borrowing side shows the default one. An older
-gateway that sends only `id` and `name` keeps working.
+workspace (real-path contained, up to 4 MiB) is not sent as bytes: the agent
+advertises an opaque `avatarVersion` (file time, inode and size) instead. The
+borrowing gateway lists such an agent with a gateway-relative `avatar` URL:
+`/api/rooms/borrowable-avatar?agent=<id>@<name>&v=<version>` in the picker and
+`/api/rooms/<roomId>/agent-avatar?agent=<id>@<name>&v=<version>` in room
+detail. The browser loads the image only when it shows it. The borrowing
+gateway asks the lender for the file with a `room_avatar` request over the
+link and serves it under its own origin with `Cache-Control: private,
+max-age=3600`. A changed file gets a new version after the link reconnects.
+The agent is in the query, not the path, because the relay strips a path
+suffix that equals its target name. Any other avatar, an offline lender, a
+missing file or a file over 4 MiB answers 404 and the browser shows the
+default image. An older gateway that sends an inline `data:` avatar or only
+`id` and `name` keeps working.
 
 An agent disappears from the room while its gateway is disconnected. After
 reconnecting, it reads the missing messages as context, or as steering if its
