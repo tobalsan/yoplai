@@ -15,7 +15,7 @@ export function durableModeTime(updatedAt: unknown): number {
 export class DurableModeStore {
   private readonly file: string;
 
-  constructor(dataDir: string, userId?: string) {
+  constructor(dataDir: string, readonly userId?: string) {
     if (userId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(userId)) throw new Error("Invalid user id");
     this.file = path.join(path.dirname(getUserSessionsPath(userId, dataDir)), "durable-mode.json");
   }

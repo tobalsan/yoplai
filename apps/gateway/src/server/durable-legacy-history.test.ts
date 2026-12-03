@@ -352,7 +352,7 @@ it("omits legacy history unless the trusted Durable caller opts in", () => {
   expect(durableCoreTools(config).map(({ name }) => name)).not.toContain("legacy_history");
 });
 
-it("keeps legacy history out of the legacy runner even with a Durable-looking session ID", async () => {
+it("keeps legacy history out of the legacy runner and rejects a send to the read-only Durable Main", async () => {
   const offered = new Map<string, string[]>();
   const provider = createServer(async (request, response) => {
     let body = "";
@@ -379,15 +379,15 @@ it("keeps legacy history out of the legacy runner even with a Durable-looking se
       extraYaml: "toolDeferral: { enabled: false }",
     });
     try {
-      for (const sessionId of ["archive", "durable-main"]) {
-        const result = await gateway.send("local", `Verify legacy dispatch ${sessionId}.`, { sessionId });
-        expect(result.status).toBe(200);
-        expect(await result.json()).toMatchObject({ payloads: [{ text: "Legacy reply." }], meta: { sessionId } });
-      }
-      for (const sessionId of ["archive", "durable-main"]) {
-        expect(offered.get(sessionId)).toContain("session_history");
-        expect(offered.get(sessionId)).not.toContain("legacy_history");
-      }
+      const result = await gateway.send("local", "Verify legacy dispatch archive.", { sessionId: "archive" });
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({ payloads: [{ text: "Legacy reply." }], meta: { sessionId: "archive" } });
+      expect(offered.get("archive")).toContain("session_history");
+      expect(offered.get("archive")).not.toContain("legacy_history");
+      // With Durable mode off the Durable Main is read-only: a send to it never becomes a legacy session.
+      const rejected = await gateway.send("local", "Verify legacy dispatch durable-main.", { sessionId: "durable-main" });
+      expect(rejected.status).toBe(409);
+      expect(offered.has("durable-main")).toBe(false);
     } finally {
       await gateway.close();
     }

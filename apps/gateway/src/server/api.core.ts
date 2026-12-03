@@ -20,7 +20,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { isPiSdk, resolveDefaultProjectManager, resolveHomeDir } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, isPiSdk, resolveDefaultProjectManager, resolveHomeDir } from "@yoplai/shared";
 import { eligibleMainAgents } from "@yoplai/shared/main-agent";
 import { readMcpServerSources } from "../capabilities/catalog.js";
 import { aggregateMcpCandidates, readMcpIconCache, readSharedMcpServerSources, readTopExtensions, sanitizeTopExtensions, writeTopExtensions } from "../extensions/top-extensions.js";
@@ -80,7 +80,7 @@ import {
   getMediaFileMetadata,
   resolveMediaFilePath,
 } from "../media/metadata.js";
-import { DurableAttachmentError, durableWebSender, isDurableStopCommand, parseDurableWebSend, targetsDurableMain, ThreadError } from "../durable/contract.js";
+import { DurableAttachmentError, durableWebSender, isDurableChatId, isDurableStopCommand, parseDurableWebSend, targetsDurableMain, ThreadError } from "../durable/contract.js";
 import type { DurableHost } from "../durable/host.js";
 import type { DurableWeb } from "../durable/web.js";
 import type { OpsMetrics } from "./ops-metrics.js";
@@ -113,7 +113,8 @@ import { createMainAgentRoutes } from "../main-agent/routes.js";
 import { createDurableModeRoutes } from "../durable-mode/routes.js";
 import { createAgentActivityRoutes } from "../durable-mode/agent-activity.js";
 import { createSidebarOrderRoutes } from "../durable-mode/sidebar-order.js";
-import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
+import { ingressFence } from "../durable-mode/fence.js";
+import { durableAgentEligible, durableModeEnabledFor, durableModeFor } from "../durable-mode/resolve.js";
 import { feedWindowQuery } from "./feed-query.js";
 import { createRoomRoutes } from "../rooms/routes.js";
 import type { RoomStore } from "../rooms/store.js";
@@ -937,12 +938,30 @@ async function listSidebarSessions(
   return items.filter((item): item is NonNullable<typeof item> => item !== null);
 }
 
+/**
+ * Rollback rows: while the caller's Durable setting is off, the Durable Main and private threads they
+ * already have stay listed as read-only chats. Agents without a Durable store add nothing and get none.
+ */
+async function readOnlyDurableSessions(c: Context, agents: AgentConfig[], userId: string | undefined) {
+  const durableWeb = (c.env as { durableWeb?: DurableWeb } | undefined)?.durableWeb;
+  if (!durableWeb || await durableModeEnabledFor(userId)) return [];
+  const rows = await Promise.all(agents.filter(durableAgentEligible).map(async (agent) => {
+    const avatar = resolveAvatarForApi(agent);
+    return (await durableWeb.readOnlyChats(agent, userId ?? "local")).map((chat) => ({
+      ...chat, agentId: agent.id, pinned: null, archived: null, projectId: null, isMain: false, readOnly: true as const,
+      ...(avatar ? { avatar } : {}),
+    }));
+  }));
+  return rows.flat();
+}
+
 // GET /api/agents/sessions - list past lead-agent sessions
 api.get("/agents/sessions", async (c) => {
-  const sessions = await listSidebarSessions(
-    await getVisibleAgents(c), await getRequestUserId(c), { includeArchived: c.req.query("includeArchived") === "1" },
-  );
-  return c.json({ items: sessions.sort((a, b) => b.lastActivity - a.lastActivity) });
+  const agents = await getVisibleAgents(c);
+  const userId = await getRequestUserId(c);
+  const sessions = await listSidebarSessions(agents, userId, { includeArchived: c.req.query("includeArchived") === "1" });
+  const readOnly = await readOnlyDurableSessions(c, agents, userId);
+  return c.json({ items: [...sessions, ...readOnly].sort((a, b) => b.lastActivity - a.lastActivity) });
 });
 
 // GET /api/agents/sessions/search - search the caller's sidebar history.
@@ -1567,9 +1586,16 @@ api.post("/agents/:id/messages", async (c) => {
     return c.json({ error: "Agent not found" }, 404);
   }
 
+  // The fence section ends once the send is admitted (Durable) or handed to the old runner, not when the turn ends.
+  let release = () => {};
   try {
     const body = await c.req.json();
     const authContext = await getRequestAuthContext(c);
+    release = await ingressFence.enter(authContext?.session.userId ?? "local");
+    // A Durable chat is read-only while the setting is off. It must never run as a legacy session.
+    if (isDurableChatId(body?.sessionId) && !await durableModeFor(authContext?.session.userId, agent)) {
+      return c.json({ error: "This Durable chat is read-only." }, body.sessionId === DURABLE_MAIN_SESSION_ID ? 409 : 404);
+    }
     const stop = isDurableStopCommand(body?.message);
     const threadId = typeof body?.sessionId === "string" && body.sessionId.startsWith("thread:") ? body.sessionId.slice("thread:".length) : undefined;
     if (threadId !== undefined || stop || body?.clientSendId !== undefined) {
@@ -1600,6 +1626,7 @@ api.post("/agents/:id/messages", async (c) => {
       return c.json(normalized.result);
     }
 
+    release();
     const result = await runAgent(normalized.params);
     return c.json(result);
   } catch (err) {
@@ -1609,6 +1636,8 @@ api.post("/agents/:id/messages", async (c) => {
       { error: err instanceof Error ? err.message : String(err) },
       500
     );
+  } finally {
+    release();
   }
 });
 
@@ -1871,6 +1900,18 @@ api.get("/agents/:id/history", async (c) => {
     const host = await (c.env as { durableWeb: DurableWeb }).durableWeb.host(agent);
     const history = await host.history(userId ?? "local", view, limit, c.req.query("before"));
     return c.json(history, history.error ? 400 : 200);
+  }
+  if (isDurableChatId(explicitSessionId) && durableAgentEligible(agent)) {
+    // Rollback: the owner's Durable chats stay readable while the setting is off.
+    const limitQuery = c.req.query("limit");
+    const limit = limitQuery ? Number(limitQuery) : undefined;
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 200)) {
+      return c.json({ error: "History limit must be between 1 and 200" }, 400);
+    }
+    const history = await (c.env as { durableWeb: DurableWeb }).durableWeb.readOnlyHistory(
+      agent, userId ?? "local", explicitSessionId!, view, limit, c.req.query("before"),
+    );
+    return c.json(history, "error" in history ? 400 : 200);
   }
   const entry = explicitSessionId
     ? null

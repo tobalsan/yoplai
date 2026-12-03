@@ -174,7 +174,12 @@ agent stays in Durable and its next turn shows the availability notice in Main
 or the private-thread feed.
 
 Turning it off sends new messages through the legacy runner and preserves
-your Durable transcripts for when you turn it back on. Sandboxed agents,
+your Durable transcripts for when you turn it back on. The gateway first waits
+up to 30 seconds for your Durable turns to finish and deliver (turning on waits
+for your queued legacy messages the same way), and the old web chat keeps your
+Durable Main and private threads as read-only chats. A message retried by its
+channel across the switch runs once. See [Durable operations](durable-operations.md).
+Sandboxed agents,
 scheduled jobs, and channel posts continue through the legacy runner.
 The gateway ignores the deprecated `durable` key in `agent.yaml` and warns
 once per agent per process.

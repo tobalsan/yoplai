@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { isTrustedRequest } from "../relay/state.js";
+import { FlipBusyError, setDurableMode } from "./flip.js";
 import { DurableModeStore, durableModeTime } from "./store.js";
 import { durableModeSync } from "./sync.js";
 
@@ -33,7 +34,13 @@ export function createDurableModeRoutes(deps: DurableModeRouteDeps): Hono {
     if (updatedAt !== undefined && (typeof updatedAt !== "string" || durableModeTime(updatedAt) === -Infinity)) {
       return c.json({ error: "UpdatedAt must be a valid date string" }, 400);
     }
-    const saved = await store.set(enabled, updatedAt);
+    let saved;
+    try {
+      saved = await setDurableMode(store, enabled, updatedAt);
+    } catch (error) {
+      if (error instanceof FlipBusyError) return c.json({ error: error.message }, 503);
+      throw error;
+    }
     if (updatedAt !== undefined || !canSync(c)) return c.json(saved);
     const unsynced = await durableModeSync.pushToLinks(saved);
     return c.json({ ...saved, ...(unsynced.length ? { unsynced } : {}) });

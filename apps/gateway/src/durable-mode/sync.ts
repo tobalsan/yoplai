@@ -1,4 +1,5 @@
 import { createLinkedSync, readLinkedSetting, writeLinkedSetting, type ReconcileOptions } from "./linked-sync.js";
+import { setDurableMode } from "./flip.js";
 import { durableModeTime, type DurableMode, type DurableModeStore } from "./store.js";
 
 const route = "/api/me/durable-mode";
@@ -17,7 +18,7 @@ export const durableModeSync = {
       const localTime = durableModeTime(local.updatedAt);
       const remoteTime = durableModeTime(remote.updatedAt);
       if (remoteTime > localTime) {
-        await store.set(remote.enabled, remote.updatedAt);
+        await setDurableMode(store, remote.enabled, remote.updatedAt);
       } else if (localTime > remoteTime) {
         await writeLinkedSetting(gateway, route, local, signal);
       }

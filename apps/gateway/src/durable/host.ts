@@ -12,7 +12,7 @@ import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-searc
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
-  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, runFailureMessage, type AgentConfig, type AgentMemory, type FeedWindow, type FileAttachment, type FullHistoryMessage,
+  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
   type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
   type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
@@ -119,6 +119,8 @@ function nextThreadOrder(threads: Record<string, ThreadRecord>, owner: string, n
 export type DurableHostOptions = {
   createModels?: DurableModelsFactory;
   afterMainCommit?: () => void | Promise<void>;
+  /** Test fixture: runs after an input commit and its producer pin, before the admission returns. */
+  afterInputCommit?: () => void | Promise<void>;
   beforeRoomCommit?: (delivery: RoomDelivery, signal: AbortSignal) => void | Promise<void>;
   afterRoomCommit?: (delivery: RoomDelivery, signal: AbortSignal) => void | Promise<void>;
   afterChildSettlement?: () => void | Promise<void>;
@@ -133,6 +135,15 @@ export type DurableHostOptions = {
   keeper?: KeeperOptions;
 };
 
+/** A Durable chat the old client lists after a rollback. It carries the fields of a legacy session row. */
+export type ReadOnlyChat = {
+  sessionId: string;
+  title: string;
+  createdAt: number;
+  lastActivity: number;
+  messageCount: number;
+  firstUserMessage: string;
+};
 type WebSubmission = DurableWebInput & { threadId?: string; subagent?: StoredSubagentReport };
 type Admission = {
   surface: "web";
@@ -167,6 +178,7 @@ type ChildAdmission = {
   text: string;
   deliveryId?: string;
   signal?: AbortSignal;
+  onCommitted?: () => void | Promise<void>;
 };
 
 export class DurableHost {
@@ -486,8 +498,10 @@ export class DurableHost {
     input: DurableWebInput & { threadId?: string },
     onEvent?: (event: StreamEvent) => void,
     deviceTurnToken?: string,
+    onAdmitted?: () => void,
   ): Promise<RunAgentResult> {
     const { conversation, submission, duplicate } = await this.admitWebInput(sender, input, deviceTurnToken);
+    onAdmitted?.();
     try {
       const wait = await this.attachSubmission(conversation, submission, sender.id, !duplicate, onEvent);
       return await wait();
@@ -570,21 +584,21 @@ export class DurableHost {
     return { conversation, ...admitted };
   }
 
-  submitChannel(input: DmChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {
+  submitChannel(input: DmChannelInput, eligible: () => Promise<boolean>, onCommitted?: () => void | Promise<void>): Promise<ChannelAdmission> {
     const key = sharedParentKey("dm", input.actor, input.route.ingress);
     return inLane(this.sharedAdmissions, key, async () => {
       if (!await eligible()) return { status: "not_durable" };
       await this.digestPairedDm(key, input.owner, eligible);
-      return this.submitPairedChannel(input, eligible);
+      return this.submitPairedChannel(input, eligible, onCommitted);
     });
   }
 
-  private async submitPairedChannel(input: DmChannelInput, eligible: () => Promise<boolean>): Promise<ChannelAdmission> {
+  private async submitPairedChannel(input: DmChannelInput, eligible: () => Promise<boolean>, onCommitted?: () => void | Promise<void>): Promise<ChannelAdmission> {
     const { ingress } = input.route;
     const conversation = ingress.thread
       ? await this.openSurfaceThread(input.owner, ingress)
       : await this.openMain(input.owner);
-    const admitted = await this.admit(conversation, input, eligible).catch((error: unknown) => {
+    const admitted = await this.admit(conversation, input, eligible, onCommitted).catch((error: unknown) => {
       if (error !== CHANNEL_NO_LONGER_ELIGIBLE && !(error instanceof DurableAccessDenied)) throw error;
     });
     if (!admitted) return { status: "not_durable" };
@@ -719,18 +733,18 @@ export class DurableHost {
     return { status: "admitted", duplicate: admitted.duplicate };
   }
 
-  async submitWebhook(input: WebhookInput): Promise<WebhookAdmission> {
+  async submitWebhook(input: WebhookInput, onCommitted?: () => void | Promise<void>): Promise<WebhookAdmission> {
     const key = `webhook:${encodeURIComponent(input.name)}:${encodeURIComponent(input.deliveryId ?? input.requestId)}`;
     const child = await this.admitChild({
       key, scope: input.team ? { teamParent: "hook:" + input.name } : { owner: input.owner },
-      kind: "webhook", name: input.name, text: input.text, deliveryId: input.deliveryId,
+      kind: "webhook", name: input.name, text: input.text, deliveryId: input.deliveryId, onCommitted,
     });
     if (!child) return { status: "admitted", duplicate: true };
     void this.waitForChild(child.conversation, child.submission, input.owner ?? "").catch(() => { /* Failures are digested. */ });
     return { status: "admitted", duplicate: child.duplicate };
   }
 
-  async runJobTick(input: JobTickInput): Promise<JobTickResult> {
+  async runJobTick(input: JobTickInput, afterAdmission?: () => void): Promise<JobTickResult> {
     const key = `job:${input.jobId}:${input.tickTime}`;
     input.signal.throwIfAborted();
     input.onAdmitted?.(key);
@@ -738,6 +752,7 @@ export class DurableHost {
       key, scope: input.team ? { teamParent: "teamjob:" + input.jobId } : { owner: input.owner },
       kind: "job", name: input.jobName, text: input.prompt, signal: input.signal,
     });
+    afterAdmission?.();
     if (!admitted) throw new Error("Durable tick belongs to another owner.");
     const { conversation, submission } = admitted;
     let aborting: Promise<void> | undefined;
@@ -758,7 +773,7 @@ export class DurableHost {
     }
   }
 
-  private async admitChild({ key, scope, kind, name, text, deliveryId, signal }: ChildAdmission) {
+  private async admitChild({ key, scope, kind, name, text, deliveryId, signal, onCommitted }: ChildAdmission) {
     const { owner, teamParent } = scope;
     signal?.throwIfAborted();
     const identity = await this.harness.commit(async (tx) => {
@@ -820,6 +835,8 @@ export class DurableHost {
       }, context);
       return { submissionId, duplicate: false };
     });
+    await onCommitted?.();
+    await this.options.afterInputCommit?.();
     const submission = await this.harness.submission(submissionId, context);
     if (!submission) throw new Error("Could not find the admitted Durable background input.");
     return { conversation, submission, duplicate };
@@ -1340,7 +1357,18 @@ export class DurableHost {
     return conversation;
   }
 
-  private async admit(conversation: Conversation, source: Admission, eligible?: () => boolean | Promise<boolean>) {
+  private async admit(
+    conversation: Conversation, source: Admission, eligible?: () => boolean | Promise<boolean>,
+    onCommitted?: () => void | Promise<void>,
+  ) {
+    const admitted = await this.admitInput(conversation, source, eligible);
+    // Right after the input is committed, so a failure later still leaves the producer pin.
+    await onCommitted?.();
+    await this.options.afterInputCommit?.();
+    return admitted;
+  }
+
+  private async admitInput(conversation: Conversation, source: Admission, eligible?: () => boolean | Promise<boolean>) {
     const { requestId, surface, text } = source;
     const name = source.surface === "web" ? source.sender.name : source.actor.name;
     const id = conversation.id;
@@ -2212,6 +2240,21 @@ export class DurableHost {
     }, context);
   }
 
+  /**
+   * True when the owner's Main, private threads and channel threads hold no run or queued input,
+   * and no reply of theirs waits for delivery. Webhook and job children are background work and do not count.
+   */
+  async quiescent(owner: string) {
+    const threads = await Promise.all(Object.values(await this.threadsFor(owner)).map((thread) => this.threadConversation(thread)));
+    const main = await this.mainFor(owner);
+    const ids = [...(main ? [main.id] : []), ...threads.map(({ id }) => id)];
+    const busy = await this.harness.commit(async (tx) => {
+      for (const id of ids) if (await hasWork(tx, id)) return true;
+      return false;
+    }, context);
+    return !busy && await this.deliveries.settledFor(owner);
+  }
+
   private async conversationActivity(owner: string) {
     if (!await this.mayReadFeed(owner, owner)) return;
     const main = await this.mainFor(owner);
@@ -2504,6 +2547,48 @@ export class DurableHost {
   async history(user: string, view: HistoryViewMode, limit?: number, before?: string) {
     const id = await this.mainId(user);
     const conversation = id === undefined ? undefined : await this.harness.conversation(id, context);
+    return this.projectHistory(conversation, DURABLE_MAIN_SESSION_ID, view, limit, before);
+  }
+
+  /**
+   * Rollback read path: the owner's Durable Main or one private thread in the legacy history shape.
+   * It never checks the live Durable setting, only that the chat is the owner's, and it never creates a conversation.
+   */
+  async readOnlyHistory(owner: string, sessionId: string, view: HistoryViewMode, limit?: number, before?: string) {
+    let conversation: Conversation | undefined;
+    if (sessionId === DURABLE_MAIN_SESSION_ID) {
+      conversation = await this.mainFor(owner);
+    } else if (sessionId.startsWith("thread:")) {
+      const thread = (await this.threadsFor(owner))[sessionId.slice("thread:".length)];
+      conversation = thread && await this.threadConversation(thread);
+    }
+    return this.projectHistory(conversation, sessionId, view, limit, before, false);
+  }
+
+  /** One read-only row for the owner's Main and one per private thread, for the old sidebar. Chats without messages are left out. */
+  async readOnlyChats(owner: string) {
+    const rows: ReadOnlyChat[] = [];
+    const add = (sessionId: string, title: string, items: readonly FeedItem[], createdAt?: number) => {
+      const messages = items.filter(isFeedMessage);
+      const first = messages.find(({ role }) => role === "user");
+      if (!messages.length) return;
+      rows.push({
+        sessionId, title, createdAt: createdAt ?? messages[0]!.timestamp, lastActivity: messages.at(-1)!.timestamp,
+        messageCount: messages.length, firstUserMessage: first?.text ?? "",
+      });
+    };
+    const main = await this.mainFor(owner);
+    if (main) add(DURABLE_MAIN_SESSION_ID, "Durable chat (read-only)", feedItems((await this.feed.read(main)).records));
+    for (const [id, thread] of Object.entries(await this.threadsFor(owner))) {
+      const items = feedItems((await this.feed.read(await this.threadConversation(thread))).records);
+      add(threadRef(id), `${describeThread(id, thread, items).title} (Durable thread, read-only)`, items, thread.createdAt);
+    }
+    return rows;
+  }
+
+  private async projectHistory(
+    conversation: Conversation | undefined, sessionId: string, view: HistoryViewMode, limit?: number, before?: string, live = true,
+  ) {
     if (!conversation) return { messages: [], view };
     const observed = await this.feed.observe(conversation);
     const projection = await this.feed.read(conversation, undefined, observed);
@@ -2527,10 +2612,10 @@ export class DurableHost {
     return {
       ...page,
       activeContextUsage: projection.contextUsage,
-      sessionId: DURABLE_MAIN_SESSION_ID,
+      sessionId,
       view,
-      isStreaming: activeTurn !== null,
-      activeTurn,
+      isStreaming: live && activeTurn !== null,
+      activeTurn: live ? activeTurn : null,
     };
   }
 

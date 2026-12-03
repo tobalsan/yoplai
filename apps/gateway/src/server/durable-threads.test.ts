@@ -1360,6 +1360,8 @@ it("keeps a reused tool call ID from attaching Main's file view to a thread", as
 }, 20_000);
 
 it("leaves kept inputs archived at startup and runs them when reopened", async () => {
+  // The run stays busy on purpose, so the rollback drain would otherwise wait its full 30 seconds.
+  vi.stubEnv("YOPLAI_FLIP_DRAIN_MS", "100");
   const aborting = deferred<void>();
   const release = deferred<void>();
   const gateway = await startDurableTestGateway({

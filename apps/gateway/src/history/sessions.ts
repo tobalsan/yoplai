@@ -22,6 +22,8 @@ export type SessionSummary = {
   projectId: string | null;
   avatar?: string;
   isMain: boolean;
+  /** A Durable chat listed after a rollback. The old client shows it without a composer. */
+  readOnly?: true;
   lastWebCompletion?: WebCompletion;
 };
 
