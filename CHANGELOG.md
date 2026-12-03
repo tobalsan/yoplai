@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Archive a room from its sidebar menu (owner only). An archived room leaves every member's list, keeps its history and becomes read-only, and appears under "Archived rooms" in Account settings, where the owner can open, restore or delete it. The room menu now reads "Pin to top" / "Unpin" and also offers "Delete room…" with a confirmation. New `PUT|DELETE /api/rooms/:roomId/archive` routes and `GET /api/rooms?archived=1` (ALG-900).
 - Room replies stay short for every agent. In a room, each agent gets the short-reply rules in its prompt and on the incoming message, an over-long draft is sent back once for rewrite before it posts, and `reply_mode` (long mode) is not offered. Agents without a `human-chat` block use the library defaults, and agents with one keep their own limits. 1:1 chats, channels and background runs are unchanged, and `human-chat.enabled: false` on an agent still excludes it (ALG-904).
 - Open the run behind an agent reply in a room with the new View run icon in the reply's action row, after Copy. It opens the same run panel as the mention pill and is hidden when the reply cannot be linked to its request (ALG-905).
 

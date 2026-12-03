@@ -365,7 +365,7 @@ describe("AgentSidebar", () => {
       const order = () => shelf.getAllByRole("link").map((link) => link.getAttribute("href"));
       await sidebar().findByRole("link", { name: /Garden/ });
       sidebar().getByLabelText("Garden menu").click();
-      (await within(document.body).findByRole("button", { name: "Pin" })).click();
+      (await within(document.body).findByRole("button", { name: "Pin to top" })).click();
       await vi.waitFor(() => expect(layoutWrites[0]?.pinned).toEqual(["alpha", "birch", "room//garden"]));
       expect(order()).toEqual(["/chat/alpha", "/chat/birch", "/rooms/garden"]);
 
@@ -564,7 +564,7 @@ describe("AgentSidebar", () => {
       expect(within(orchard).getByLabelText("Unread")).toBeTruthy();
       expect(within(sidebar.getByRole("link", { name: /#\s*Grove/ })).queryByLabelText("Unread")).toBeNull();
       sidebar.getByLabelText("Orchard menu").click();
-      (await within(document.body).findByRole("button", { name: "Pin" })).click();
+      (await within(document.body).findByRole("button", { name: "Pin to top" })).click();
       const shelf = within(sidebar.getByRole("region", { name: "Pinned" }));
       await vi.waitFor(() => expect(shelf.getAllByRole("link").map((link) => link.getAttribute("href")))
         .toEqual(["/chat/cedar", "/rooms/Mac-Studio/orchard"]));

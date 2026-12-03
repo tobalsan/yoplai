@@ -37,7 +37,7 @@ export function createRoomRoutes(deps: {
   routes.get("/rooms", async (c) => {
     const userId = await principal(c);
     if (userId === undefined) return c.json({ error: "forbidden" }, 403);
-    return c.json({ items: await deps.getRooms(c).list(userId) });
+    return c.json({ items: await deps.getRooms(c).list(userId, { archived: c.req.query("archived") === "1" }) });
   });
 
   routes.post("/rooms", async (c) => {
@@ -176,6 +176,11 @@ export function createRoomRoutes(deps: {
     rooms.setPinned(room.id, userId, pinned);
     return c.json({ ok: true, pinned });
   }));
+  routes.on(["PUT", "DELETE"], "/rooms/:roomId/archive", roomRoute((c, rooms, room) => {
+    const archived = c.req.method === "PUT";
+    rooms.setArchived(room.id, archived);
+    return c.json({ ok: true, archived });
+  }, "owner"));
   routes.put("/rooms/:roomId/read", roomRoute(async (c, rooms, room, userId) => {
     const body = await c.req.json().catch(() => null);
     if (!Number.isSafeInteger(body?.seq) || body.seq < 0) return c.json({ error: "Invalid room sequence" }, 400);
@@ -332,6 +337,7 @@ export function createRoomRoutes(deps: {
     if ("stop" in parsed) return c.json({ error: "Rooms do not support stop commands" }, 400);
     const author = await deps.getSender(c);
     if (!rooms.mayAccess(room.id, userId)) return notFound(c);
+    if (rooms.isArchived(room.id)) return c.json({ error: "Room is archived" }, 409);
     return { author, producerId: "web:" + author.id + ":" + parsed.input.clientSendId, message: parsed.input.message };
   }
 

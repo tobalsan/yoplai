@@ -792,3 +792,23 @@ it("delivers a shared thread answer to a new binding when a fresh mention steere
     await gateway.close();
   }
 });
+
+it("ignores top-level and threaded channel mentions while the room is archived", async () => {
+  const gateway = await channelGateway();
+  try {
+    const { room, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    expect((await gateway.request("local", room + "/archive", { method: "PUT" })).ok).toBe(true);
+    gateway.script("Back again.");
+    expect(await gateway.submit(mention(gateway.advance(), { text: "Water the pears." }))).toEqual({ status: "ignored" });
+    expect(await gateway.submit(threadMention(gateway.advance(), "Water the pears in a thread."))).toEqual({ status: "ignored" });
+    expect(await gateway.feed("local", room)).toEqual([]);
+    expect(gateway.callCount()).toBe(0);
+
+    expect((await gateway.request("local", room + "/archive", { method: "DELETE" })).ok).toBe(true);
+    expect(await gateway.submit(mention(gateway.advance(), { text: "Water the pears." }))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+  } finally {
+    await gateway.close();
+  }
+});

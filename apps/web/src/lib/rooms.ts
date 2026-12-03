@@ -77,6 +77,24 @@ async function readLists(account: string) {
   }
 }
 
+/** Archived rooms of the default gateway and every linked gateway. A linked gateway that fails is named in `failed`. */
+export async function listArchivedRooms(): Promise<{ rooms: SidebarRoom[]; failed: string[] }> {
+  const [local, links] = await Promise.all([
+    listRooms(undefined, { archived: true }),
+    fetchGatewayList(AbortSignal.timeout(10_000)).catch(() => undefined),
+  ]);
+  const names = links?.state === "ready" ? links.names : [];
+  const linked = await Promise.allSettled(names.map((gateway) => listRooms(gateway, { archived: true })));
+  // An unreadable gateway list is a failure too: linked gateways may hold archived rooms.
+  const failed: string[] = links ? [] : ["linked gateways"];
+  const rooms = [local, ...linked.map((result, index) => {
+    if (result.status === "fulfilled") return result.value.map((room): SidebarRoom => ({ ...room, gateway: names[index] }));
+    failed.push(names[index]!);
+    return [];
+  })].flat();
+  return { rooms, failed };
+}
+
 export function refreshRooms(): Promise<void> {
   const account = owner();
   if (!account) return Promise.resolve();

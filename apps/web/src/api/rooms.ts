@@ -9,8 +9,8 @@ import { gatewayApiPath, qualifiedAgentId, rawAgentId, type GatewayName } from "
 /** Room routes and composer tokens use raw IDs, scoped by a separate gateway name. */
 export type RoomRef = { id: string; gateway?: string };
 export type RoomRole = "owner" | "write" | "read";
-export type RoomSummary = { id: string; name: string; role: RoomRole; ownerUserId: string };
-export type RoomListRow = RoomSummary & { pinned: boolean; unread: boolean; working: boolean };
+export type RoomSummary = { id: string; name: string; role: RoomRole; ownerUserId: string; archived?: boolean };
+export type RoomListRow = RoomSummary & { pinned: boolean; unread: boolean; working: boolean; archivedAt?: number };
 
 export function roomHref({ id, gateway }: RoomRef) {
   return `/rooms/${gateway === undefined ? "" : encodeURIComponent(gateway) + "/"}${encodeURIComponent(id)}`;
@@ -29,8 +29,8 @@ async function roomRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json();
 }
 
-export async function listRooms(gateway: GatewayName) {
-  const { items } = await roomRequest<{ items: RoomListRow[] }>(gatewayApiPath(gateway, "/api/rooms"));
+export async function listRooms(gateway: GatewayName, { archived = false } = {}) {
+  const { items } = await roomRequest<{ items: RoomListRow[] }>(gatewayApiPath(gateway, archived ? "/api/rooms?archived=1" : "/api/rooms"));
   if (!Array.isArray(items) || items.some((room) => typeof room?.id !== "string" || typeof room.name !== "string")) {
     throw new Error("Invalid room list");
   }
@@ -39,6 +39,10 @@ export async function listRooms(gateway: GatewayName) {
 
 export function setRoomPin(room: RoomRef, pinned: boolean) {
   return roomRequest<{ pinned: boolean }>(roomPath(room, "/pin"), { method: pinned ? "PUT" : "DELETE" });
+}
+
+export function archiveRoom(room: RoomRef, archived: boolean) {
+  return roomRequest<{ archived: boolean }>(roomPath(room, "/archive"), { method: archived ? "PUT" : "DELETE" });
 }
 
 export async function createRoom(gateway: GatewayName, name: string, agentIds: string[]) {

@@ -2,6 +2,7 @@ import { Match, Show, Switch, createResource, createSignal } from "solid-js";
 import { getDurableMode, saveDurableMode } from "../api/durable-mode";
 import { showToast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
+import { ArchivedRooms } from "../components/ArchivedRooms";
 
 export function AccountSettings() {
   const [mode, { mutate, refetch }] = createResource(getDurableMode);
@@ -35,6 +36,7 @@ export function AccountSettings() {
         </Match>
         <Match when={mode()}>
           {(setting) => (
+            <>
             <div class="account-settings-row">
               <div>
                 <strong id="durable-mode-label">Durable mode</strong>
@@ -59,6 +61,8 @@ export function AccountSettings() {
                 <span aria-hidden="true" />
               </button>
             </div>
+            <Show when={setting().enabled}><ArchivedRooms /></Show>
+            </>
           )}
         </Match>
       </Switch>

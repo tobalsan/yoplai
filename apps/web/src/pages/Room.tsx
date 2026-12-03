@@ -3,7 +3,7 @@ import { createEffect, createMemo, createResource, createSignal, For, on, onClea
 import type { FeedItem, FeedWindow } from "@yoplai/shared/types";
 import { getDurableMode, useDurableMode } from "../api/durable-mode";
 import { subscribeToRoomFeed } from "../api/feed";
-import { fetchRoom, fetchRoomFeed, fetchRoomFiles, fetchRoomMessage, fetchRoomRecipients, markRoomRead, postRoomMessage,
+import { archiveRoom, fetchRoom, fetchRoomFeed, fetchRoomFiles, fetchRoomMessage, fetchRoomRecipients, markRoomRead, postRoomMessage,
   roomAgentMention, roomHref, saveRoomSharing, uploadRoomFile, type RoomRef } from "../api/rooms";
 import { RoomMessageContent, type RoomRunSelection } from "../components/rooms/MentionPill";
 import { RoomAgentAvatar, RoomFaces, RoomPersonAvatar } from "../components/rooms/RoomAgentAvatar";
@@ -95,6 +95,19 @@ function RoomView(props: { room: RoomRef }) {
     return (room.gateway ? "@" + room.gateway + " · " : "") + who;
   };
   const openShare = () => setSharing(true);
+  const [restoring, setRestoring] = createSignal(false);
+  async function restore() {
+    setRestoring(true);
+    try {
+      await archiveRoom(room, false);
+      await loadDetail();
+      void refreshRooms();
+    } catch {
+      showToast("Room could not be restored.", "error");
+    } finally {
+      setRestoring(false);
+    }
+  }
   function closePanel() {
     setPanel(undefined);
     roomButton?.focus();
@@ -355,6 +368,14 @@ function RoomView(props: { room: RoomRef }) {
                   </Show>
                 </div>
               </div>
+              <Show when={!context().archived} fallback={
+                <div class="room-archived" role="status">
+                  <span><i class="fa-solid fa-box-archive" aria-hidden="true" /> This room is archived.</span>
+                  <Show when={context().role === "owner"}>
+                    <Button onClick={() => void restore()} disabled={restoring()}>Restore</Button>
+                  </Show>
+                </div>
+              }>
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
                 onAttach={() => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
                 onSend={async (message, id) => {
@@ -364,6 +385,7 @@ function RoomView(props: { room: RoomRef }) {
                     void feed.openTail();
                   }
                 }} />
+              </Show>
             </>;
           }}</Show>
         </main>
