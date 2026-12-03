@@ -1370,7 +1370,7 @@ export class DurableHost {
         const notBefore = roomInput?.notBefore ?? sharedHistory!.first.timestamp;
         if (!sharedHistory || before.timestamp > notBefore) {
           const result = roomInput ? await roomInput.readHistory(after) : await sharedHistory!.read(notBefore, after);
-          const history = result && sharedHistory && thread
+          const history = result && thread
             ? { ...result, messages: result.messages.filter(({ id }) => id !== thread) }
             : result;
           missed = channelHistoryContext(history, { notBefore, before, after });
