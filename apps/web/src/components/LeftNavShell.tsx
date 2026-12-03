@@ -256,7 +256,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
                   id={slotId}
                   class="agent-sidebar-slot"
                   classList={{
-                    "agent-sidebar-hidden": peekEnabled(),
+                    "agent-sidebar-hidden": !isMobile() && sidebarCollapsed(),
                     "agent-sidebar-peek": peekOpen() || peekClosing(),
                     "agent-sidebar-peek-closing": peekClosing(),
                     "agent-sidebar-instant": instantDock(),

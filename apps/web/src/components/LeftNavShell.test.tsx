@@ -18,6 +18,7 @@ const { LeftNavShell } = await import("./LeftNavShell");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../lib/capabilities");
 const { PageToolbar } = await import("./PageToolbar");
 const { setSidebarCollapsedPersistent, toggleSidebarCollapsed, sidebarCollapsed } = await import("../lib/layout");
+const { sectionSidebars } = await import("./SectionSidebars");
 
 function mountShell(path: string, history = createMemoryHistory()) {
   history.set({ value: path });
@@ -140,6 +141,34 @@ describe("collapsed state", () => {
       await vi.waitFor(() => expect(toggle().disabled).toBe(false));
       toggleSidebarCollapsed();
       expect(stored()).toBe("true");
+    } finally {
+      dispose();
+    }
+  });
+});
+
+describe("a section that registers its own sidebar", () => {
+  const skillsSidebar = () => queryByRole(document.body, "navigation", { name: "Skills sidebar", hidden: true });
+  const slotOf = () => skillsSidebar()!.closest<HTMLElement>(".agent-sidebar-slot")!;
+  // The slot only has width when it carries no "hidden" class (the stylesheet sets it to 0 for that class).
+  const takesSpace = () => !slotOf().classList.contains("agent-sidebar-hidden");
+
+  afterEach(() => { delete sectionSidebars.skills; });
+
+  it("gives its space back when collapsed and takes it again when docked, like Chats", () => {
+    sectionSidebars.skills = () => <nav aria-label="Skills sidebar">Skills</nav>;
+    setCapabilitiesForTests({});
+    setSidebarCollapsedPersistent(false);
+    const { dispose } = mountShell("/skills");
+    try {
+      expect(toggle().disabled).toBe(false);
+      expect(takesSpace()).toBe(true);
+      toggle().click();
+      expect(takesSpace()).toBe(false);
+      expect(slotOf().getAttribute("aria-hidden")).toBe("true");
+      toggle().click();
+      expect(takesSpace()).toBe(true);
+      expect(slotOf().getAttribute("aria-hidden")).toBeNull();
     } finally {
       dispose();
     }
