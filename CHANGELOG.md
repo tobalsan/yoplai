@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Changed
+
+- New rail and section-aware sidebar (ALG-870). The rail is Chats, Search, Board and Orchestrator (when on), Agents, Skills, Dashboards, with the gear in the footer. The "Yo" brand button and the Teams item are gone (`/teams` still opens). Only Chats shows the agent list; Agents, Board, Orchestrator, Skills, Dashboards, Admin and Account settings are full-width pages for now. One collapsed state serves every screen with a sidebar; on a screen without one the toggle is disabled and ⌘B does nothing. On a phone, a page with no toolbar of its own names its section in the top bar. The gear is highlighted on Admin and Account pages, and its menu is now Admin, Account settings, Archive (Durable off), Theme, who you are and Sign out. **Pairings, Link gateway and Linked devices left the menu**: open `/account/connections`, `/remote-gateways` and `/account/gateway-links` by URL until Account settings gets its sidebar.
+
 ### Added
 
 - Move a user to Durable or back without double answers. A flip now fences that user's new events, waits up to 30 seconds for the old backend (queued legacy messages, or Durable runs and their channel replies), then writes the setting. A Slack, Mattermost or Discord DM or a webhook delivery retried across the flip is answered as a duplicate for an hour, also after a restart. If an admission does not finish in 30 seconds the flip is abandoned and `PUT /api/me/durable-mode` returns 503. After a rollback the old web chat lists the user's Durable Main and private threads as read-only chats, and sends to them are rejected. New operator guide: [Durable operations](docs/durable-operations.md) (ALG-768).

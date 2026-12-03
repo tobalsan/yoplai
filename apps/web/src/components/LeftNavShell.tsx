@@ -2,11 +2,16 @@ import { Show, batch, createEffect, createSignal, createUniqueId, on, onCleanup,
 import { useLocation } from "@solidjs/router";
 import type { Accessor, JSX } from "solid-js";
 import { PageToolbarSlot } from "./PageToolbar";
-import { AgentSidebar } from "./AgentSidebar";
+import { Dynamic } from "solid-js/web";
 import { NavRail } from "./NavRail";
+import { sectionSidebars } from "./SectionSidebars";
+import { sectionForPath } from "../lib/sections";
+import { stripBase } from "../lib/path";
 import {
   sidebarCollapsed,
   setSidebarCollapsedPersistent,
+  setSidebarToggleable,
+  sidebarToggleable,
   toggleSidebarCollapsed,
   zenMode,
 } from "../lib/layout";
@@ -16,6 +21,13 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
   const [isMobile, setIsMobile] = createSignal(false);
   const [retainDrawer, setRetainDrawer] = createSignal(false);
   let main!: HTMLDivElement;
+
+  // The section decides which sidebar the host shows. A section without one gets a full-width page.
+  const section = () => sectionForPath(stripBase((props.pendingLocation?.() ?? location).pathname));
+  const sidebar = () => sectionSidebars[section().id];
+  // On mobile the toggle always opens the drawer, which holds the rail even when there is no sidebar.
+  createEffect(() => setSidebarToggleable(isMobile() || !!sidebar()));
+  onCleanup(() => setSidebarToggleable(true));
 
   onMount(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -42,13 +54,15 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
   // away when the pointer leaves. With the sidebar docked, it first switches to the hidden
   // (auto-collapse) mode and turns the docked list into the overlay in place.
   const slotId = createUniqueId();
-  let slot!: HTMLDivElement;
+  let slot: HTMLDivElement | undefined;
   let chatsButton: HTMLButtonElement | undefined;
   const [peekOpen, setPeekOpen] = createSignal(false);
   const [peekClosing, setPeekClosing] = createSignal(false);
   const [instantDock, setInstantDock] = createSignal(false);
   const [peekInPlace, setPeekInPlace] = createSignal(false);
-  const peekEnabled = () => !isMobile() && sidebarCollapsed();
+  // Click-to-peek is kept for Chats until the hover peek replaces it. Other sections link to Chats.
+  const peekAvailable = () => !isMobile() && section().id === "chats";
+  const peekEnabled = () => peekAvailable() && sidebarCollapsed();
   const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let closingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -57,14 +71,14 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
   // Menus are portalled to <body>, so they count as part of the hover/focus zone.
   const inZone = (target: EventTarget | null) =>
     target instanceof Node && (
-      !!chatsButton?.contains(target) || slot.contains(target) ||
+      !!chatsButton?.contains(target) || !!slot?.contains(target) ||
       (target instanceof Element && !!target.closest(".session-menu"))
     );
   // The user is mid-task inside the list: an open menu, dialog, inline rename, delete confirm or drag.
   const peekBusy = () =>
     !!document.querySelector(".session-menu, .durable-agent-drag-card") ||
-    !!slot.querySelector(".ui-modal-overlay, [role='dialog'], [role='alertdialog'], .durable-agent-confirm") ||
-    (document.activeElement instanceof HTMLInputElement && slot.contains(document.activeElement));
+    !!slot?.querySelector(".ui-modal-overlay, [role='dialog'], [role='alertdialog'], .durable-agent-confirm") ||
+    (document.activeElement instanceof HTMLInputElement && !!slot?.contains(document.activeElement));
 
   function closePeek(restoreFocus = false) {
     clearTimeout(closeTimer);
@@ -92,8 +106,8 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     pointerInside = !viaKeyboard;
     if (!viaKeyboard) return;
     queueMicrotask(() => {
-      const target = slot.querySelector<HTMLElement>(".session-row.active") ??
-        slot.querySelector<HTMLElement>(".sessions-list :is(a[href], button:not(:disabled))");
+      const target = slot?.querySelector<HTMLElement>(".session-row.active") ??
+        slot?.querySelector<HTMLElement>(".sessions-list :is(a[href], button:not(:disabled))");
       target?.focus({ preventScroll: true });
     });
   }
@@ -175,7 +189,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     onCleanup(() => clearTimeout(timer));
   }));
 
-  return <PageToolbarSlot>{(toolbar) => (
+  return <PageToolbarSlot>{(toolbar, toolbarRegistered) => (
     <div class="left-nav-shell">
       <header class="shell-toolbar">
         <Show when={!zenMode()}>
@@ -183,6 +197,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
             class="sidebar-toggle"
             type="button"
             onClick={toggleSidebarCollapsed}
+            disabled={!sidebarToggleable()}
             aria-label="Toggle sidebar"
             aria-expanded={!sidebarCollapsed()}
             title={sidebarCollapsed() ? "Expand sidebar" : "Collapse sidebar"}
@@ -193,7 +208,12 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
             </svg>
           </button>
         </Show>
-        <div class="shell-toolbar-content">{toolbar()}</div>
+        <div class="shell-toolbar-content">
+          {/* The drawer hides the sidebar title on mobile, so a page without a toolbar names its section. */}
+          <Show when={isMobile() && !toolbarRegistered() && section().id !== "chats"} fallback={toolbar()}>
+            <h1 class="shell-toolbar-title">{section().title}</h1>
+          </Show>
+        </div>
         <Show when={import.meta.env.VITE_YOPLAI_DEV === "true" || import.meta.env.VITE_AIHUB_DEV === "true"}>
           <span class="shell-dev-badge">DEV</span>
         </Show>
@@ -202,7 +222,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         <Show when={!zenMode()}>
           <div
             class="left-nav-drawer"
-            classList={{ "drawer-closed": drawerClosed() }}
+            classList={{ "drawer-closed": drawerClosed(), "drawer-rail-only": !sidebar() }}
             inert={drawerClosed()}
             aria-hidden={drawerClosed() || undefined}
             onClick={(event) => {
@@ -214,7 +234,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           >
             <Show when={!drawerClosed() || retainDrawer()}>
               <NavRail pendingLocation={props.pendingLocation} showUnread={!isMobile() && sidebarCollapsed()} peek={{
-                get enabled() { return !isMobile(); },
+                get enabled() { return peekAvailable(); },
                 get open() { return peekOpen(); },
                 controls: slotId,
                 toggle: (viaKeyboard) => {
@@ -230,25 +250,32 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
                 },
                 ref: (element) => { chatsButton = element; },
               }} />
-              <div
-                ref={slot}
-                id={slotId}
-                class="agent-sidebar-slot"
-                classList={{
-                  "agent-sidebar-hidden": peekEnabled(),
-                  "agent-sidebar-peek": peekOpen() || peekClosing(),
-                  "agent-sidebar-peek-closing": peekClosing(),
-                  "agent-sidebar-instant": instantDock(),
-                  "agent-sidebar-peek-static": peekInPlace(),
-                }}
-                inert={sidebarCollapsed() && !peekOpen()}
-                aria-hidden={(sidebarCollapsed() && !peekOpen()) || undefined}
-              >
-                <AgentSidebar collapsed={() => sidebarCollapsed() && !peekOpen()} pendingLocation={props.pendingLocation} onSelect={() => {
-                  closeDrawer();
-                  closePeek();
-                }} />
-              </div>
+              <Show when={sidebar()}>{(Sidebar) => (
+                <div
+                  ref={slot}
+                  id={slotId}
+                  class="agent-sidebar-slot"
+                  classList={{
+                    "agent-sidebar-hidden": !isMobile() && sidebarCollapsed(),
+                    "agent-sidebar-peek": peekOpen() || peekClosing(),
+                    "agent-sidebar-peek-closing": peekClosing(),
+                    "agent-sidebar-instant": instantDock(),
+                    "agent-sidebar-peek-static": peekInPlace(),
+                  }}
+                  inert={sidebarCollapsed() && !peekOpen()}
+                  aria-hidden={(sidebarCollapsed() && !peekOpen()) || undefined}
+                >
+                  <Dynamic
+                    component={Sidebar()}
+                    collapsed={() => sidebarCollapsed() && !peekOpen()}
+                    pendingLocation={props.pendingLocation}
+                    onSelect={() => {
+                      closeDrawer();
+                      closePeek();
+                    }}
+                  />
+                </div>
+              )}</Show>
             </Show>
           </div>
         </Show>
@@ -294,14 +321,23 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
           color: var(--text-secondary);
           cursor: pointer;
         }
-        .sidebar-toggle:hover,
-        .sidebar-toggle:active {
+        .sidebar-toggle:hover:not(:disabled),
+        .sidebar-toggle:active:not(:disabled) {
           background: var(--bg-raised);
           color: var(--text-primary);
         }
         .sidebar-toggle:focus-visible {
           outline: 2px solid var(--text-secondary);
           outline-offset: -2px;
+        }
+        .sidebar-toggle:disabled {
+          opacity: .4;
+          cursor: default;
+        }
+        .shell-toolbar-title {
+          margin: 0;
+          font-size: 15px;
+          font-weight: 600;
         }
         .shell-toolbar-content {
           flex: 1;
@@ -408,6 +444,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
             box-shadow: 12px 0 24px var(--shadow-md);
             transition: transform 200ms ease-out, visibility 200ms;
           }
+          .left-nav-drawer.drawer-rail-only { width: 56px; }
           .left-nav-drawer.drawer-closed {
             transform: translateX(-100%);
             visibility: hidden;

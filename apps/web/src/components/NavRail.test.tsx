@@ -159,29 +159,88 @@ it.each([
   }
 });
 
-it("shows enabled destinations in the rail and keeps Admin out of navigation", () => {
-  setCapabilitiesForTests({
-    extensions: { projects: true, orchestrator: true },
-    multiUser: true,
-    user: { id: "rail-owner", role: "admin" },
-  });
+const railButtons = () => Array.from(document.querySelectorAll<HTMLElement>(".nav-rail .nav-rail-button"))
+  .map((button) => button.getAttribute("aria-label"));
+
+it("orders the rail Chats, Search, Board, Orchestrator, Agents, Skills, Dashboards, with the gear last", () => {
+  setCapabilitiesForTests({ extensions: { projects: true, orchestrator: true } });
   const dispose = mountShell();
   try {
+    expect(railButtons()).toEqual(["Chats", "Search", "Board", "Orchestrator", "Agents", "Skills", "Dashboards", "Settings"]);
     const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
-    const links = rail.getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/", "/projects", "/orchestrator", "/agents", "/skills", "/dashboards", "/teams",
+    expect(rail.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/projects", "/orchestrator", "/agents", "/skills", "/dashboards",
     ]);
-    expect(rail.getByRole("button", { name: "Search" })).toBeTruthy();
-    expect(rail.getByRole("button", { name: "Chats" })).toBeTruthy();
     expect(rail.queryByRole("link", { name: "Admin" })).toBeNull();
+    expect(rail.queryByRole("link", { name: "Teams" })).toBeNull();
   } finally {
     dispose();
   }
 });
 
+it("leaves out Board and Orchestrator when their extensions are off", () => {
+  setCapabilitiesForTests({ extensions: {} });
+  const dispose = mountShell();
+  try {
+    expect(railButtons()).toEqual(["Chats", "Search", "Agents", "Skills", "Dashboards", "Settings"]);
+  } finally {
+    dispose();
+  }
+});
+
+it.each([false, true])("has no brand button, in the browser or the desktop window (desktop=%s)", (desktop) => {
+  if (desktop) document.documentElement.setAttribute("data-yoplai-desktop", "");
+  setCapabilitiesForTests({ branding: { name: "Acme", logo: "/logo.png" } });
+  const dispose = mountShell();
+  try {
+    expect(railButtons()).not.toContain("Acme");
+    expect(railButtons()).not.toContain("Yoplai");
+    expect(document.querySelector(".nav-rail img")).toBeNull();
+  } finally {
+    dispose();
+    document.documentElement.removeAttribute("data-yoplai-desktop");
+  }
+});
+
+describe("gear", () => {
+  const gear = () => within(getByRole(document.body, "navigation", { name: "Primary" })).getByRole("button", { name: "Settings" });
+
+  it.each([
+    ["/admin/users", true], ["/admin/extensions", true], ["/account/settings", true], ["/account/connections", true],
+    ["/account/gateway-links", true], ["/remote-gateways", true],
+    ["/", false], ["/chat/x", false], ["/agents", false], ["/skills", false], ["/archive", false],
+  ])("on %s is current: %s", (path, current) => {
+    setCapabilitiesForTests({});
+    const history = createMemoryHistory();
+    history.set({ value: path });
+    const dispose = mountShell(undefined, history);
+    try {
+      expect(gear().getAttribute("aria-current")).toBe(current ? "page" : null);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("lists Admin, Account settings, Archive, Theme and who you are, and nothing about pairings or linked gateways", async () => {
+    setCapabilitiesForTests({ relayLink: { available: true } });
+    const dispose = mountShell((path) => path.endsWith("/gateways") ? { gateways: [{ name: "east" }] } : { items: [] });
+    try {
+      gear().click();
+      const menu = getByRole(document.body, "menu");
+      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual(["Admin", "Account settings", "Archive"]);
+      expect(within(menu).getByRole("menuitem", { name: "Account settings" }).getAttribute("href")).toBe("/account/settings");
+      expect(within(menu).getByRole("menuitem", { name: "Archive" }).getAttribute("href")).toBe("/archive");
+      expect(within(menu).getByRole("radiogroup", { name: "Theme" })).toBeTruthy();
+      expect(menu.lastElementChild?.textContent).toBe("LocalSingle-user mode");
+      for (const gone of ["Pairings", "Link gateway", "Linked devices"]) expect(within(menu).queryByRole("menuitem", { name: gone })).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+});
+
 const rail = () => within(getByRole(document.body, "navigation", { name: "Primary" }));
-const slot = () => document.querySelector<HTMLElement>(".agent-sidebar-slot")!;
+const slot = () => document.querySelector<HTMLElement>(".agent-sidebar-slot");
 const pointerOver = (target: Element) => fireEvent(target, new MouseEvent("pointerover", { bubbles: true }));
 
 it("labels Chats and Agents and marks the current page", async () => {
@@ -190,14 +249,13 @@ it("labels Chats and Agents and marks the current page", async () => {
   history.set({ value: "/chat/x" });
   const dispose = mountShell(undefined, history);
   try {
-    const chats = rail().getByRole("button", { name: "Chats" });
     const agents = rail().getByRole("link", { name: "Agents" });
     expect(agents.getAttribute("href")).toBe("/agents");
-    expect(chats.getAttribute("aria-current")).toBe("page");
+    expect(rail().getByRole("button", { name: "Chats" }).getAttribute("aria-current")).toBe("page");
     expect(agents.getAttribute("aria-current")).toBeNull();
     history.set({ value: "/agents/sage/edit" });
     await vi.waitFor(() => expect(agents.getAttribute("aria-current")).toBe("page"));
-    expect(chats.getAttribute("aria-current")).toBeNull();
+    expect(rail().getByRole("link", { name: "Chats" }).getAttribute("aria-current")).toBeNull();
   } finally {
     dispose();
   }
@@ -238,12 +296,12 @@ describe("Chats peek", () => {
     try {
       const chats = rail().getByRole("button", { name: "Chats" });
       expect(chats.getAttribute("aria-expanded")).toBe("false");
-      expect(slot().getAttribute("aria-hidden")).toBe("true");
+      expect(slot()!.getAttribute("aria-hidden")).toBe("true");
       chats.click();
       await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-      expect(chats.getAttribute("aria-controls")).toBe(slot().id);
-      expect(slot().classList.contains("agent-sidebar-peek")).toBe(true);
-      expect(slot().getAttribute("aria-hidden")).toBeNull();
+      expect(chats.getAttribute("aria-controls")).toBe(slot()!.id);
+      expect(slot()!.classList.contains("agent-sidebar-peek")).toBe(true);
+      expect(slot()!.getAttribute("aria-hidden")).toBeNull();
       expect(sidebarCollapsed()).toBe(true);
       expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
       chats.click();
@@ -266,11 +324,11 @@ describe("Chats peek", () => {
       await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
       expect(sidebarCollapsed()).toBe(true);
       expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
-      expect(slot().classList.contains("agent-sidebar-peek")).toBe(true);
-      expect(slot().classList.contains("agent-sidebar-peek-static")).toBe(true);
+      expect(slot()!.classList.contains("agent-sidebar-peek")).toBe(true);
+      expect(slot()!.classList.contains("agent-sidebar-peek-static")).toBe(true);
       expect(history.get()).toBe("/chat/x");
       vi.useFakeTimers();
-      pointerOver(slot());
+      pointerOver(slot()!);
       pointerOver(document.body);
       vi.advanceTimersByTime(251);
       expect(chats.getAttribute("aria-expanded")).toBe("false");
@@ -295,7 +353,7 @@ describe("Chats peek", () => {
       const chats = rail().getByRole("button", { name: "Chats" });
       chats.click();
       await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-      const agent = await within(slot()).findByRole("link", { name: "Sage" });
+      const agent = await within(slot()!).findByRole("link", { name: "Sage" });
       pointerOver(agent);
       fireEvent.click(agent, { ctrlKey: true });
       expect(chats.getAttribute("aria-expanded")).toBe("true");
@@ -312,7 +370,7 @@ describe("Chats peek", () => {
     const { dispose, chats } = await open();
     vi.useFakeTimers();
     try {
-      pointerOver(slot());
+      pointerOver(slot()!);
       pointerOver(document.body);
       vi.advanceTimersByTime(200);
       pointerOver(chats);
@@ -334,7 +392,7 @@ describe("Chats peek", () => {
     try {
       const menu = document.body.appendChild(document.createElement("div"));
       menu.className = "session-menu";
-      pointerOver(slot());
+      pointerOver(slot()!);
       pointerOver(document.body);
       vi.advanceTimersByTime(1000);
       expect(chats.getAttribute("aria-expanded")).toBe("true");
@@ -366,8 +424,27 @@ describe("Chats peek", () => {
       const chats = rail().getByRole("button", { name: "Chats" });
       chats.click();
       await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("true"));
-      history.set({ value: "/skills" });
+      history.set({ value: "/chat/other" });
       await vi.waitFor(() => expect(chats.getAttribute("aria-expanded")).toBe("false"));
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each(["/agents", "/skills", "/dashboards", "/account/settings"])("is a plain link on %s that leaves the collapsed state alone", async (path) => {
+    setCapabilitiesForTests({});
+    setSidebarCollapsedPersistent(true);
+    const history = createMemoryHistory();
+    history.set({ value: path });
+    const dispose = mountShell(undefined, history);
+    try {
+      expect(rail().queryByRole("button", { name: "Chats" })).toBeNull();
+      const chats = rail().getByRole("link", { name: "Chats" });
+      expect(chats.getAttribute("href")).toBe("/");
+      expect(chats.getAttribute("aria-current")).toBeNull();
+      chats.click();
+      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
+      expect(slot()).toBeNull();
     } finally {
       dispose();
     }
@@ -379,8 +456,8 @@ describe("Chats peek", () => {
       getByRole(document.body, "button", { name: "Toggle sidebar" }).click();
       await vi.waitFor(() => expect(sidebarCollapsed()).toBe(false));
       expect(rail().getByRole("button", { name: "Chats" }).getAttribute("aria-expanded")).toBe("false");
-      expect(slot().classList.contains("agent-sidebar-hidden")).toBe(false);
-      expect(slot().getAttribute("aria-hidden")).toBeNull();
+      expect(slot()!.classList.contains("agent-sidebar-hidden")).toBe(false);
+      expect(slot()!.getAttribute("aria-hidden")).toBeNull();
     } finally {
       dispose();
     }

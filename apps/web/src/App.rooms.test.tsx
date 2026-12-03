@@ -462,7 +462,7 @@ it("replaces the first-room hint and keeps the heading create button after pinni
     }
     return Response.json({ items: created ? [{ ...room, pinned, unread: false, working: false }] : [] });
   });
-  history.replaceState({}, "", "/agents");
+  history.replaceState({}, "", "/");
   dispose = render(() => <App />, root);
   const sidebar = within(await within(root).findByRole("region", { name: "Your agents" }));
   (await sidebar.findByRole("button", { name: "Create a room" })).click();
@@ -631,7 +631,7 @@ it("offers borrowed agents in both pickers and uses the raw mention in a room", 
       return Response.json({ ok: true });
     }
   });
-  history.replaceState({}, "", "/agents");
+  history.replaceState({}, "", "/");
   dispose = render(() => <App />, root);
   const page = within(root);
   (await page.findByRole("button", { name: "Create a room" })).click();
@@ -768,7 +768,7 @@ async function openRoomMenu(name: string, role: "owner" | "write" | "read", pinn
     if (url === `/api/rooms/${id}` && init?.method === "DELETE") { calls.push("DELETE room"); gone = true; return Response.json({ ok: true }); }
     if (url === "/api/rooms") return Response.json({ items: gone ? [] : [own] });
   });
-  history.replaceState({}, "", "/agents");
+  history.replaceState({}, "", "/");
   dispose = render(() => <App />, root);
   const sidebar = within(await within(root).findByRole("region", { name: "Your agents" }));
   (await sidebar.findByLabelText(name + " menu")).click();

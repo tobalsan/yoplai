@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { findByRole } from "@testing-library/dom";
+import { findByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import App from "./App";
 import { resetCapabilitiesForTests } from "./lib/capabilities";
@@ -35,12 +35,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows the linked gateways of a local gateway at /remote-gateways, and a link control in the sidebar", async () => {
+it("shows the linked gateways of a local gateway at /remote-gateways, with the gear current and no link entry in its menu", async () => {
   history.replaceState({}, "", "/remote-gateways");
   dispose = render(() => <App />, root);
   expect(await findByRole(root, "heading", { name: "Linked gateways" })).toBeTruthy();
   expect(await findByRole(root, "button", { name: "Disconnect work" })).toBeTruthy();
-  (await findByRole(root, "button", { name: "Settings" })).click();
+  const gear = await findByRole(root, "button", { name: "Settings" });
+  expect(gear.getAttribute("aria-current")).toBe("page");
+  gear.click();
   const menu = await findByRole(root, "menu");
-  expect(await findByRole(menu, "menuitem", { name: "Link gateway" })).toBeTruthy();
+  expect(queryByRole(menu, "menuitem", { name: "Link gateway" })).toBeNull();
+  expect(queryByRole(root, "complementary")).toBeNull();
 });

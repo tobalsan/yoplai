@@ -3,6 +3,8 @@ import { For, Show, createEffect, createSignal, on, onCleanup, type JSX } from "
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
 import { capabilities } from "../lib/capabilities";
 import { hasStaffRole } from "../lib/roles";
+import { stripBase } from "../lib/path";
+import { sectionForPath } from "../lib/sections";
 import "./SidebarAccountMenu.css";
 
 const themes = [
@@ -29,17 +31,18 @@ function ThemeIcon(props: { choice: ThemeChoice }) {
   );
 }
 
+/** The gear and its menu: Admin, Account settings, Archive, Theme, who you are, and Sign out when given. */
 export function SidebarAccountMenu(props: {
   avatar: JSX.Element;
-  settings?: boolean;
   name: string;
   detail?: string | null;
-  children: JSX.Element;
+  /** Archive moves into the app when Durable is on, so the menu leaves it out. */
+  hideArchive?: boolean;
   logout?: JSX.Element;
 }) {
   const location = useLocation();
   const [open, setOpen] = createSignal(false);
-  const label = () => props.settings ? "Settings" : "Account and settings";
+  const inSettings = () => ["admin", "account"].includes(sectionForPath(stripBase(location.pathname)).id);
   const radios: HTMLButtonElement[] = [];
   let menu: HTMLDivElement | undefined;
   let trigger: HTMLButtonElement | undefined;
@@ -99,8 +102,9 @@ export function SidebarAccountMenu(props: {
         ref={trigger}
         class="nav-rail-button sidebar-account-toggle"
         type="button"
-        aria-label={label()}
-        data-rail-tip={label()}
+        aria-label="Settings"
+        data-rail-tip="Settings"
+        aria-current={inSettings() ? "page" : undefined}
         aria-haspopup="menu"
         aria-expanded={open()}
         onClick={() => setOpen(!open())}
@@ -112,9 +116,7 @@ export function SidebarAccountMenu(props: {
           (event.key === "ArrowDown" ? choices[0] : choices.at(-1))?.focus();
         }}
       >
-        <Show when={props.settings} fallback={props.avatar}>
-          <i class="fa-solid fa-gear" aria-hidden="true" />
-        </Show>
+        <i class="fa-solid fa-gear" aria-hidden="true" />
       </button>
       <Show when={open()}>
         <div ref={menu} class="account-menu" role="menu" onKeyDown={moveFocus} onClick={(event) => {
@@ -125,9 +127,17 @@ export function SidebarAccountMenu(props: {
               <i class="fa-solid fa-shield-halved" aria-hidden="true" />
               Admin
             </A>
-            <hr class="account-menu-separator" />
           </Show>
-          {props.children}
+          <A href="/account/settings" class="account-menu-item" role="menuitem">
+            <i class="fa-solid fa-gear" aria-hidden="true" />
+            Account settings
+          </A>
+          <Show when={!props.hideArchive}>
+            <A href="/archive" class="account-menu-item" role="menuitem">
+              <i class="fa-solid fa-box-archive" aria-hidden="true" />
+              Archive
+            </A>
+          </Show>
           <hr class="account-menu-separator" />
           <div class="account-theme-row">
             <span><i class="fa-solid fa-circle-half-stroke" aria-hidden="true" />Theme</span>
@@ -150,7 +160,6 @@ export function SidebarAccountMenu(props: {
             </div>
           </div>
           <hr class="account-menu-separator" />
-          {props.logout}
           <div class="account-menu-identity">
             {props.avatar}
             <div class="sidebar-account-body">
@@ -158,6 +167,7 @@ export function SidebarAccountMenu(props: {
               <div class="sidebar-account-detail">{props.detail}</div>
             </div>
           </div>
+          {props.logout}
         </div>
       </Show>
     </div>

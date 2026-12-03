@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { getByRole } from "@testing-library/dom";
+import { getByRole, queryByRole, within } from "@testing-library/dom";
 
 // matchMedia must exist before theme.ts module-level code runs
 window.matchMedia = vi.fn().mockReturnValue({ matches: false });
@@ -11,7 +11,6 @@ const sessionDataSignal = createSignal<{
   data?: { user?: { name?: string; email?: string; image?: string } | null };
 }>({ data: { user: { name: "Test User", email: "test@example.com" } } });
 
-const navigateMock = vi.fn();
 const [pathname, setPathname] = createSignal("/");
 
 vi.mock("./client", () => ({
@@ -21,7 +20,6 @@ vi.mock("./client", () => ({
 
 vi.mock("@solidjs/router", () => ({
   A: (props: Record<string, unknown>) => <a {...props} />,
-  useNavigate: () => navigateMock,
   useLocation: () => ({
     get pathname() {
       return pathname();
@@ -38,15 +36,22 @@ const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import(
 describe("SidebarAccountPanel", () => {
   afterEach(() => {
     document.body.innerHTML = "";
-    navigateMock.mockReset();
     resetCapabilitiesForTests();
+    setPathname("/");
     sessionDataSignal[1]({ data: { user: { name: "Test User", email: "test@example.com" } } });
   });
+
+  const openMenu = () => {
+    const toggle = getByRole(document.body, "button", { name: "Settings" }) as HTMLButtonElement;
+    toggle.click();
+    return { toggle, menu: getByRole(document.body, "menu") };
+  };
 
   it("shows the current photo, falls back on failure, and retries a changed photo", () => {
     sessionDataSignal[1]({ data: { user: { name: "Test User", image: "https://lh3.googleusercontent.com/old-photo" } } });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
-    const avatar = document.querySelector(".sidebar-account-avatar")!;
+    openMenu();
+    const avatar = document.querySelector(".account-menu-identity .sidebar-account-avatar")!;
     expect(avatar.querySelector("img")?.getAttribute("src")).toBe("https://lh3.googleusercontent.com/old-photo");
     avatar.querySelector("img")!.dispatchEvent(new Event("error"));
     expect(avatar.querySelector("img")).toBeNull();
@@ -56,108 +61,71 @@ describe("SidebarAccountPanel", () => {
     dispose();
   });
 
-  it("renders menu toggle in multi-user mode", () => {
+  it("is a gear in multi-user mode, with identity and Sign out only inside the menu", () => {
     setCapabilitiesForTests({ multiUser: true });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
-    
-    expect(document.body.textContent).toContain("TU");
-    
-    // Should have menu button
-    const toggle = document.querySelector(".sidebar-account-toggle");
-    expect(toggle).not.toBeNull();
-    expect(toggle?.getAttribute("aria-haspopup")).toBe("menu");
-    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-    
-    // Should NOT have inline links/buttons
-    expect(document.body.textContent).not.toContain("Pairings");
+    const toggle = getByRole(document.body, "button", { name: "Settings" });
+    expect(toggle.querySelector(".fa-gear")).not.toBeNull();
+    expect(toggle.getAttribute("aria-haspopup")).toBe("menu");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.body.textContent).not.toContain("TU");
     expect(document.body.textContent).not.toContain("Sign out");
-    
+    expect(queryByRole(document.body, "menu")).toBeNull();
     dispose();
   });
 
-  it("opens menu on toggle click in multi-user mode", () => {
+  it("lists Account settings and Archive as links, then Theme, who you are, and Sign out last", () => {
     setCapabilitiesForTests({ multiUser: true });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
-    
-    const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;
-    expect(toggle).not.toBeNull();
-    
-    // Menu should not be visible initially
-    expect(document.querySelector(".account-menu")).toBeNull();
-    
-    // Click to open
-    toggle.click();
-    
-    // Menu should now be visible
-    const menu = document.querySelector(".account-menu");
-    expect(menu).not.toBeNull();
+    const { toggle, menu } = openMenu();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    
-    // Check menu items
-    expect(document.body.textContent).toContain("Pairings");
-    expect(document.body.textContent).toContain("Archive");
-    expect(document.body.textContent).toContain("Sign out");
-    
-    // Check icons
-    expect(menu?.querySelector(".fa-box-archive")).not.toBeNull();
-    expect(menu?.querySelector(".fa-right-from-bracket")).not.toBeNull();
-    
-    // Check separator
-    expect(menu?.querySelector(".account-menu-separator")).not.toBeNull();
-    
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent?.trim())).toEqual(["Account settings", "Archive", "Sign out"]);
+    expect(items[0].getAttribute("href")).toBe("/account/settings");
+    expect(items[1].getAttribute("href")).toBe("/archive");
+    expect(menu.querySelector(".fa-box-archive")).not.toBeNull();
+    expect(menu.querySelector(".fa-right-from-bracket")).not.toBeNull();
+    const rows = Array.from(menu.children).map((row) => row.textContent?.trim());
+    expect(rows.slice(-2)).toEqual(["TUTest Usertest@example.com", "Sign out"]);
+    expect(within(menu).getByRole("radiogroup", { name: "Theme" })).toBeTruthy();
+    expect(menu.querySelector(".account-menu-separator")).not.toBeNull();
     dispose();
   });
 
-  it("navigates to /account/connections when menu item clicked", () => {
+  it("no longer offers Pairings or Linked devices", () => {
     setCapabilitiesForTests({ multiUser: true });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
-    
-    // Open menu
-    const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;
-    toggle.click();
-    
-    // Click Pairings
-    const items = document.querySelectorAll(".account-menu-item");
-    const connectionsItem = Array.from(items).find((item) =>
-      item.textContent?.includes("Pairings")
-    ) as HTMLButtonElement;
-    expect(connectionsItem).not.toBeNull();
-    
-    connectionsItem.click();
-    
-    expect(navigateMock).toHaveBeenCalledWith("/account/connections");
-    
+    const { menu } = openMenu();
+    for (const gone of ["Pairings", "Linked devices", "Link gateway"]) {
+      expect(within(menu).queryByRole("menuitem", { name: gone })).toBeNull();
+    }
     dispose();
   });
 
-  it("opens the list of linked devices from the account menu", () => {
+  it("leaves Archive out when asked", () => {
     setCapabilitiesForTests({ multiUser: true });
-    const dispose = render(() => <SidebarAccountPanel />, document.body);
-    getByRole(document.body, "button", { name: "Account and settings" }).click();
-    getByRole(document.body, "menuitem", { name: "Linked devices" }).click();
-    expect(navigateMock).toHaveBeenCalledWith("/account/gateway-links");
+    const dispose = render(() => <SidebarAccountPanel hideArchive />, document.body);
+    const { menu } = openMenu();
+    expect(within(menu).queryByRole("menuitem", { name: "Archive" })).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: "Account settings" })).toBeTruthy();
     dispose();
   });
 
-  it("navigates to /archive when Archive menu item clicked", () => {
-    setCapabilitiesForTests({ multiUser: true });
+  it("offers Admin first to staff only", () => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: "u1", role: "admin" } });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
-    
-    // Open menu
-    const toggle = document.querySelector(".sidebar-account-toggle") as HTMLButtonElement;
-    toggle.click();
-    
-    // Click Archive
-    const items = document.querySelectorAll(".account-menu-item");
-    const archiveItem = Array.from(items).find((item) =>
-      item.textContent?.includes("Archive") && !item.textContent?.includes("box-archive")
-    ) as HTMLButtonElement;
-    expect(archiveItem).not.toBeNull();
-    
-    archiveItem.click();
-    
-    expect(navigateMock).toHaveBeenCalledWith("/archive");
-    
+    const { menu } = openMenu();
+    const admin = within(menu).getAllByRole("menuitem")[0];
+    expect(admin.textContent?.trim()).toBe("Admin");
+    expect(admin.getAttribute("href")).toBe("/admin/users");
+    dispose();
+  });
+
+  it.each([["/admin/users", true], ["/account/settings", true], ["/chat/agent", false]])("marks the gear current on %s: %s", async (path, current) => {
+    setCapabilitiesForTests({ multiUser: true });
+    setPathname(path);
+    const dispose = render(() => <SidebarAccountPanel />, document.body);
+    expect(getByRole(document.body, "button", { name: "Settings" }).getAttribute("aria-current")).toBe(current ? "page" : null);
     dispose();
   });
 

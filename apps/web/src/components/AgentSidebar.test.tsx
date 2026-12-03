@@ -970,10 +970,10 @@ describe("AgentSidebar", () => {
       const themes = within(menu.getByRole("radiogroup", { name: "Theme" }));
       expect(document.activeElement).toBe(admin);
       fireEvent.keyDown(admin, { key: "ArrowDown" });
-      expect(document.activeElement).toBe(archive);
-      fireEvent.keyDown(archive, { key: "ArrowDown" });
       expect(document.activeElement).toBe(settings);
       fireEvent.keyDown(settings, { key: "ArrowDown" });
+      expect(document.activeElement).toBe(archive);
+      fireEvent.keyDown(archive, { key: "ArrowDown" });
 
       const light = themes.getByRole("radio", { name: "Light", checked: false });
       expect(document.activeElement).toBe(themes.getByRole("radio", { checked: true }));
@@ -1014,6 +1014,7 @@ describe("AgentSidebar", () => {
   });
 
   it("keeps one toolbar toggle in both sidebar states", () => {
+    setPathname("/chat/x");
     setSidebarCollapsedPersistent(false);
     const container = document.body.appendChild(document.createElement("div"));
     const dispose = render(() => <LeftNavShell><h1>Agents</h1></LeftNavShell>, container);
@@ -1056,8 +1057,8 @@ describe("AgentSidebar", () => {
     const dispose = render(() => <LeftNavShell />, container);
     try {
       const sidebar = within(container);
-      const toggle = await sidebar.findByRole("button", { name: "Account and settings" });
-      expect(within(toggle).getByText("TU")).toBeTruthy();
+      const toggle = await sidebar.findByRole("button", { name: "Settings" });
+      expect(within(toggle).queryByText("TU")).toBeNull();
       expect(sidebar.queryByRole("radiogroup", { name: "Theme" })).toBeNull();
       const connect = await sidebar.findByRole("button", { name: "Connect tools" });
       expect(within(sidebar.getByRole("complementary", { name: "Agent sidebar" })).getByRole("button", { name: "Connect tools" })).toBe(connect);
@@ -1067,27 +1068,14 @@ describe("AgentSidebar", () => {
       const menu = within(popup);
       expect(menu.getAllByRole("menuitem")[0]).toBe(menu.getByRole("menuitem", { name: "Admin" }));
       expect(menu.getByRole("menuitem", { name: "Admin" }).getAttribute("href")).toBe("/admin/users");
-      expect(popup.lastElementChild?.textContent).toContain("Test Usertest@example.com");
+      expect(popup.lastElementChild?.textContent).toBe("Sign out");
+      expect(menu.getByText("Test User").closest(".account-menu-identity")?.textContent).toContain("TU");
       expect(document.activeElement).toBe(menu.getByRole("menuitem", { name: "Sign out" }));
       fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
       expect(document.activeElement).toBe(menu.getByRole("radio", { checked: true }));
     } finally {
       dispose();
       container.remove();
-    }
-  });
-
-  it.each([["a browser", false, true], ["an Electron user agent without the Yoplai bridge", false, true], ["the Yoplai window", true, false]])("shows the brand text in %s when expected", (_label, marked, visible) => {
-    if (marked) document.documentElement.setAttribute("data-yoplai-desktop", "");
-    const container = document.body.appendChild(document.createElement("div"));
-    const dispose = render(() => <NavRail showUnread={false} />, container);
-    try {
-      const home = queryByRole(container, "link", { name: "Yoplai" });
-      expect(home?.getAttribute("href") ?? null).toBe(visible ? "/" : null);
-      expect(getByRole(container, "navigation", { name: "Primary" })).toBeTruthy();
-    } finally {
-      dispose();
-      document.documentElement.removeAttribute("data-yoplai-desktop");
     }
   });
 
@@ -1821,7 +1809,7 @@ describe("AgentSidebar", () => {
     dispose();
   });
 
-  it("shows Teams in multi-user mode", () => {
+  it("keeps Teams out of the rail in multi-user mode", () => {
     setCapabilitiesForTests({
       multiUser: true,
       extensions: {},
@@ -1834,8 +1822,7 @@ describe("AgentSidebar", () => {
       container
     );
 
-    const teamsLink = getByRole(container, "link", { name: "Teams" });
-    expect(teamsLink?.querySelector(".fa-users")?.getAttribute("aria-hidden")).toBe("true");
+    expect(queryByRole(container, "link", { name: "Teams" })).toBeNull();
 
     dispose();
   });
@@ -2052,52 +2039,6 @@ describe("AgentSidebar", () => {
     dispose();
     setSidebarCollapsedPersistent(false);
     container.remove();
-  });
-
-  it("shows a Link gateway entry when the gateway can link, also with no saved gateway, and none otherwise", async () => {
-    vi.useFakeTimers();
-    fetchAgentSessionsMock.mockResolvedValue({ items: [] });
-    setPathname("/chat/alpha");
-    const render_ = async (capabilities: Parameters<typeof setCapabilitiesForTests>[0]) => {
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ gateways: [] }), { status: 200 }));
-      setCapabilitiesForTests(capabilities);
-      const container = document.createElement("div");
-      document.body.appendChild(container);
-      const dispose = render(() => <NavRail showUnread={false} />, container);
-      await vi.advanceTimersByTimeAsync(5);
-      getByRole(container, "button", { name: "Settings" }).click();
-      const link = queryByRole(container, "menuitem", { name: "Link gateway" });
-      dispose();
-      container.remove();
-      return link?.getAttribute("href");
-    };
-    expect(await render_({ multiUser: false, relayLink: { available: true } })).toBe("/remote-gateways");
-    expect(await render_({ multiUser: false, relayLink: { available: false } })).toBeUndefined();
-    expect(await render_({ multiUser: false })).toBeUndefined();
-  });
-
-  it("shows a Pairings entry for a local user with linked gateways, and no entry for a multi-user gateway or without links", async () => {
-    vi.useFakeTimers();
-    fetchAgentSessionsMock.mockResolvedValue({ items: [] });
-    setPathname("/chat/alpha");
-    const render_ = async (multiUser: boolean, answer: Response) => {
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(answer);
-      setCapabilitiesForTests({ multiUser });
-      const container = document.createElement("div");
-      document.body.appendChild(container);
-      const dispose = render(() => <NavRail showUnread={false} />, container);
-      await vi.advanceTimersByTimeAsync(5);
-      if (!multiUser) getByRole(container, "button", { name: "Settings" }).click();
-      const link = queryByRole(container, "menuitem", { name: "Pairings" });
-      dispose();
-      container.remove();
-      return link?.getAttribute("href");
-    };
-    const list = () => new Response(JSON.stringify({ gateways: [{ name: "east side" }, { name: "west" }] }), { status: 200, headers: { "content-type": "application/json" } });
-    expect(await render_(false, list())).toBe("/account/connections?gateway=east%20side");
-    expect(await render_(false, new Response(JSON.stringify({ error: "relay_unavailable" }), { status: 403 }))).toBeUndefined();
-    expect(await render_(false, new Response(JSON.stringify({ gateways: [] }), { status: 200 }))).toBeUndefined();
-    expect(await render_(true, list())).toBeUndefined();
   });
 
   it("closes session menu on outside click", async () => {

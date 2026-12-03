@@ -3,7 +3,7 @@ import { children, createContext, createSignal, onCleanup, useContext, type Acce
 const ToolbarContext = createContext<(content: Accessor<JSX.Element>) => void>();
 
 /** The active page owns the toolbar content. Its layout owns the header. */
-export function PageToolbarSlot(props: { children: (toolbar: Accessor<JSX.Element>) => JSX.Element }) {
+export function PageToolbarSlot(props: { children: (toolbar: Accessor<JSX.Element>, registered: Accessor<boolean>) => JSX.Element }) {
   const [toolbar, setToolbar] = createSignal<Accessor<JSX.Element>>();
   const register = (content: Accessor<JSX.Element>) => {
     setToolbar(() => content);
@@ -11,7 +11,7 @@ export function PageToolbarSlot(props: { children: (toolbar: Accessor<JSX.Elemen
   };
 
   return <ToolbarContext.Provider value={register}>
-    {props.children(() => toolbar()?.())}
+    {props.children(() => toolbar()?.(), () => toolbar() !== undefined)}
   </ToolbarContext.Provider>;
 }
 
