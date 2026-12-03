@@ -10,7 +10,7 @@ export function AgentAvatarFill(props: { avatar?: string | null; agentId: string
   return (
     <Show when={props.avatar} fallback={<img src={defaultAvatarUrl(props.agentId)} alt="" draggable={props.draggable} />}>
       {(avatar) => (
-        <Show when={avatar().startsWith("/") || /^https?:\/\//i.test(avatar())} fallback={avatar()}>
+        <Show when={avatar().startsWith("/") || /^(https?:\/\/|data:image\/)/i.test(avatar())} fallback={avatar()}>
           <img src={avatar()} alt="" draggable={props.draggable} />
         </Show>
       )}

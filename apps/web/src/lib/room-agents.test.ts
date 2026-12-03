@@ -24,6 +24,18 @@ describe("room agent join", () => {
       .toEqual({ id: "ghost", name: "ghost", wireId: "ghost@Mac-Studio", avatar: undefined, role: undefined });
   });
 
+  it("keeps the avatar and description a borrowed agent brings when the client list has no match", () => {
+    const iris = { id: "iris@ridge", name: "Iris", borrowed: true, avatar: "data:image/png;base64,AAAA", description: "Checks the beds" };
+    expect(joinRoomAgent(iris, undefined, agents)).toMatchObject({
+      wireId: "iris@ridge", avatar: "data:image/png;base64,AAAA", role: "Checks the beds",
+    });
+  });
+
+  it("prefers the client list over what a borrowed agent brings", () => {
+    expect(joinRoomAgent({ id: "ray", name: "Ray", avatar: "🦊", description: "Other" }, undefined, agents))
+      .toMatchObject({ avatar: "/avatars/ray.webp", role: "Portfolio advisor" });
+  });
+
   it("lists one gateway's agents with raw room ids", () => {
     expect(gatewayAgents("Mac-Studio", agents).map(({ id, wireId }) => [id, wireId]))
       .toEqual([["connie", "connie@Mac-Studio"], ["ray", "ray@Mac-Studio"]]);

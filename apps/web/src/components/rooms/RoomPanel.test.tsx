@@ -4,7 +4,7 @@ import { fireEvent, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { RoomDetail } from "../../api/rooms";
 import type { createRoomDirectory } from "../../lib/room-agents";
-import { FileDropZone, Menu, RoomPanel } from "./RoomPanel";
+import { AddAgent, FileDropZone, Menu, RoomPanel } from "./RoomPanel";
 
 let root: HTMLElement;
 let dispose: (() => void) | undefined;
@@ -121,4 +121,22 @@ it("still opens the file dialog from the Files Upload button", () => {
   expect(onUpload).toHaveBeenCalledOnce();
   stop();
   host.remove();
+});
+
+it("shows a borrowed agent in the add picker with its avatar, short gateway label and description", () => {
+  const borrowed = {
+    id: "iris@Thinhs-MacBook-Pro.local", name: "Iris", borrowed: true, wireId: "iris@Thinhs-MacBook-Pro.local",
+    avatar: "data:image/png;base64,iVBORw0KGgo=", role: "Checks the beds",
+  };
+  const view = document.createElement("div");
+  document.body.append(view);
+  const stop = render(() => <AddAgent options={[borrowed]} loading={false} disabled={false} onAdd={() => {}} />, view);
+  try {
+    fireEvent.click(within(view).getByRole("button", { name: "Add" }));
+    const row = within(view).getByRole("button", { name: /Iris/ });
+    expect(within(row).getByText("Iris · Thinhs-MacBook-Pro")).toBeTruthy();
+    expect(within(row).getByText("Checks the beds")).toBeTruthy();
+    expect(within(row).getByRole("presentation", { hidden: true }).getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+    expect(row.textContent).not.toContain(".local");
+  } finally { stop(); view.remove(); }
 });

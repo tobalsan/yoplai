@@ -125,6 +125,13 @@ shows the agent's gateway and room messages address the agent by its short
 mention, such as `@scout`. A relay request removes the room gateway's outer
 suffix while retaining the borrowed agent's suffix on the member ID.
 
+Each lent agent advertises its `id` and `name`, plus an optional `description`
+(its role, else its description) and `avatar`. An emoji or `http(s)` avatar is
+sent as is. A stored png, jpg, gif, svg or webp avatar inside the agent's
+workspace is sent as a `data:` URL when it is 48 KiB or smaller. Any other
+avatar is left out and the borrowing side shows the default one. An older
+gateway that sends only `id` and `name` keeps working.
+
 An agent disappears from the room while its gateway is disconnected. After
 reconnecting, it reads the missing messages as context, or as steering if its
 run is still active. Messages sent during the outage don't trigger new runs

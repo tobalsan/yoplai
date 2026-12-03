@@ -24,7 +24,9 @@ const DeviceHelloSchema = z.object({
   protocolVersion: z.number(),
   deviceName: z.string().optional(),
   rooms: z.object({
-    agents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+    agents: z.array(z.object({
+      id: z.string(), name: z.string(), description: z.string().optional(), avatar: z.string().optional(),
+    })).optional(),
   }).optional(),
 });
 

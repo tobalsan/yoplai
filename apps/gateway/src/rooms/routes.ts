@@ -116,8 +116,9 @@ export function createRoomRoutes(deps: {
     const members = rooms.memberships(room.id);
     const agents = members.filter((member) => rooms.present(member)).map((member) => {
       const id = member.agentId;
-      return member.peer ? { id, name: rooms.linked?.agentName(member) ?? id, borrowed: true }
-        : { id, name: getAgent(id)?.name ?? id };
+      if (!member.peer) return { id, name: getAgent(id)?.name ?? id };
+      const { name = id, description, avatar } = rooms.linked?.advertised(member) ?? {};
+      return { id, name, ...(description && { description }), ...(avatar && { avatar }), borrowed: true };
     });
     return c.json({
       ...room, owner: { id: owner.id, name: owner.name }, shares, people, agents,

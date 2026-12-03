@@ -182,6 +182,7 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Fixed
 
 - Durable replies are no longer hidden when the rewrite of a rejected draft still fails the reply review: the rewrite is published. When a reply is withheld because its reviewer failed to start, the thread now shows "Reply withheld by review: …" instead of a stopped turn (ALG-869).
+- Room agent picker: the list no longer scrolls sideways and has a thin vertical scrollbar. Agents borrowed from a linked gateway now show their avatar and description in the picker, New room dialog, member list and mentions, and the title shows the gateway name without `.local`. Lending gateways advertise optional `description` and `avatar` (stored images up to 48 KiB as `data:` URLs); older gateways keep working (ALG-910).
 - Agents under reply review, including every agent in a room, take a message sent while they work at the next tool boundary again, instead of starting a new turn after the whole run. A new input waits only while a draft is being judged. One already queued at the final answer wins over the rewrite, so the draft goes out unlinted (ALG-909).
 - Channel thread replies in Mattermost, Slack and Discord now show the agent the thread's first post (author and text, including the agent's own post) on the thread's first turn, together with any missed messages. Later turns do not repeat it (ALG-907).
 - Route resumed subagent reports to the Durable conversation that resumed the run (ALG-898).

@@ -98,9 +98,10 @@
 .room-panel-search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); color: var(--text-tertiary); font-size: 12px; }
 .room-panel-search:focus-within { border-color: color-mix(in srgb, var(--text-primary) 40%, var(--border-default)); }
 .room-panel-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; }
-.room-panel-pop-list { display: grid; margin-top: 6px; max-height: 220px; overflow-y: auto; }
-.room-panel-pop-list .room-panel-empty { padding: 10px 4px; }
-.room-panel-pick { width: calc(100% + 16px); margin: 0 -8px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* Edge to edge in the popover so the row highlight reaches its sides. Never scrolls sideways. */
+.room-panel-pop-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 6px -8px 0; max-height: 220px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.room-panel-pop-list .room-panel-empty { padding: 10px 12px; }
+.room-panel-pick { width: 100%; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .room-panel-pick:hover, .room-panel-pick:focus-visible { background: var(--bg-raised); outline: none; }
 
 @media (max-width: 720px) {
