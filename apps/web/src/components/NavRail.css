@@ -44,23 +44,6 @@
   transform: scale(.94);
 }
 
-.nav-rail-brand > :is(img, span) {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-}
-
-.nav-rail-brand > span {
-  display: grid;
-  place-items: center;
-  color: var(--text-primary);
-  font-weight: 700;
-}
-
-.nav-rail-search {
-  margin-bottom: 8px;
-}
-
 .nav-rail-footer {
   margin-top: auto;
 }

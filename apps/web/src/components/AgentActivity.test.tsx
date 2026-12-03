@@ -55,7 +55,7 @@ async function mountChat(collapsed = false) {
   setSidebarCollapsedPersistent(collapsed);
   const host = document.body.appendChild(document.createElement("div"));
   disposers.push(render(() => <Router root={(props) => <><LeftNavShell>{props.children}</LeftNavShell><TurnNotifier enabled={true} /></>}>
-    <Route path="/agents" component={() => <h1>Agents</h1>} />
+    <Route path="/" component={() => <h1>Home</h1>} />
     <Route path="/chat/:agentId" component={ChatView} />
   </Router>, host));
   return host;
@@ -67,7 +67,7 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  window.history.replaceState(null, "", "/agents");
+  window.history.replaceState(null, "", "/");
   localStorage.clear();
   continuous = true;
   groups = [];
@@ -515,7 +515,7 @@ it("waits for focus before opening an unread agent in its thread", async () => {
   getByRole(view, "link", { name: /^Local/ }).click();
   await flush();
   expect(fetch).toHaveBeenCalledWith("/api/me/agent-focus?agentId=local", expect.any(Object));
-  expect(window.location.pathname).toBe("/agents");
+  expect(window.location.pathname).toBe("/");
   expect(reads).toEqual([]);
 
   finishLookup(Response.json({ thread: "orchard #1" }));
@@ -544,7 +544,7 @@ it.each(["error", "timeout"])("opens Main when the focus lookup hits a %s", asyn
   getByRole(view, "link", { name: /^Local/ }).click();
   if (failure === "timeout") {
     await vi.advanceTimersByTimeAsync(1_999);
-    expect(window.location.pathname).toBe("/agents");
+    expect(window.location.pathname).toBe("/");
     await vi.advanceTimersByTimeAsync(1);
   }
   await flush();
@@ -631,7 +631,7 @@ it.each(["offline", "stalled", "waiting on a mode save"])("opens linked Main whi
   disposers.push(render(() => <Router root={(props) => <LeftNavShell>
     <ErrorBoundary fallback={<p role="alert">Could not load this page.</p>}>{props.children}</ErrorBoundary>
   </LeftNavShell>}>
-    <Route path="/agents" component={() => <h1>Agents</h1>} />
+    <Route path="/" component={() => <h1>Home</h1>} />
     <Route path="/chat/:agentId" component={ChatView} />
   </Router>, view));
   await flush();
@@ -679,7 +679,7 @@ it("waits for a pending focus save before looking up the same agent", async () =
   await flush();
   getByRole(view, "link", { name: /^Local/ }).click();
   await flush();
-  expect(window.location.pathname).toBe("/agents");
+  expect(window.location.pathname).toBe("/");
   expect(fetch).not.toHaveBeenCalledWith("/api/me/agent-focus?agentId=local", expect.any(Object));
 
   finishSave(Response.json({ ok: true }));

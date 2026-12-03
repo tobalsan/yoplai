@@ -27,7 +27,12 @@ export function setSidebarCollapsedPersistent(value: boolean): void {
   persistBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY, value);
 }
 
+/** False while the current screen has no sidebar to collapse. The shell keeps it current. */
+export const [sidebarToggleable, setSidebarToggleable] = createSignal(true);
+
+/** The one way to collapse or dock the sidebar (toolbar button and ⌘B). Does nothing on a screen without one. */
 export function toggleSidebarCollapsed(): void {
+  if (!sidebarToggleable()) return;
   setSidebarCollapsedPersistent(!sidebarCollapsed());
 }
 

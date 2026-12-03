@@ -82,7 +82,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("keeps the loaded Recent and Projects lists when navigating from Agents to Skills", async () => {
+it("keeps the loaded Recent and Projects lists when opening a chat from the Chats sidebar", async () => {
+  history.replaceState({}, "", "/");
   dispose = render(() => <App />, root);
   const sidebar = within(await findByRole(root, "complementary"));
   const conversation = await sidebar.findByRole("button", { name: "Demo conversation" });
@@ -90,8 +91,8 @@ it("keeps the loaded Recent and Projects lists when navigating from Agents to Sk
   const recent = sidebar.getByRole("region", { name: "Recent" });
   const projects = sidebar.getByRole("region", { name: "Projects" });
 
-  getByRole(root, "link", { name: "Skills" }).click();
-  await findByRole(root, "heading", { name: "Skills" });
+  conversation.click();
+  await findByRole(root, "region", { name: "Chat transcript" });
 
   const current = within(getByRole(root, "complementary"));
   expect(current.getByRole("region", { name: "Recent" })).toBe(recent);
@@ -112,8 +113,7 @@ it("keeps the Agents page visible until Skills loads without showing the boot sp
   const skillsRequest = holdResponse("/api/skills");
   dispose = render(() => <App />, root);
   const source = await findByText(root, agent.name, { exact: true });
-  const sidebar = getByRole(root, "complementary");
-  await within(sidebar).findByRole("button", { name: "Demo conversation" });
+  expect(queryByRole(root, "complementary"), "Agents is a full-width page").toBeNull();
   const splashes: Element[] = [];
   const observer = new MutationObserver((records) => {
     for (const record of records) {
@@ -129,13 +129,11 @@ it("keeps the Agents page visible until Skills loads without showing the boot sp
     await Promise.resolve();
     expect(splashes).toHaveLength(0);
     expect(source.isConnected, "Agents content remains in the document while Skills loads").toBe(true);
-    expect(getByRole(root, "complementary")).toBe(sidebar);
     expect(queryByText(root, "Your skills", { exact: true })).toBeNull();
 
     skillsRequest.release(skills);
     await findByRole(root, "heading", { name: "Your skills" });
     expect(source.isConnected).toBe(false);
-    expect(getByRole(root, "complementary")).toBe(sidebar);
     expect(splashes).toHaveLength(0);
   } finally {
     skillsRequest.release(skills);
@@ -148,14 +146,12 @@ it("holds the Agents page while the lazy Admin page loads users", async () => {
   const users = holdResponse("/api/admin/users");
   dispose = render(() => <App />, root);
   const source = await findByRole(root, "link", { name: "Edit Demo agent" });
-  const sidebar = getByRole(root, "complementary");
 
   try {
-    (await findByRole(root, "button", { name: "Account and settings" })).click();
+    (await findByRole(root, "button", { name: "Settings" })).click();
     getByRole(root, "menuitem", { name: "Admin" }).click();
     await users.requested;
     expect(source.isConnected).toBe(true);
-    expect(getByRole(root, "complementary")).toBe(sidebar);
 
     users.release({ users: [{ ...user, name: "Admin navigation fixture" }] });
     await findByText(root, "Admin navigation fixture", { exact: true });
@@ -171,14 +167,12 @@ it("holds Agents while an agent card opens the chat and then swaps the header to
   dispose = render(() => <App />, root);
   const card = await findByText(root, agent.name, { exact: true });
   const header = getByRole(root, "button", { name: "Toggle sidebar" }).closest("header")!;
-  const sidebar = getByRole(root, "complementary");
 
   try {
     card.click();
     await chat.requested;
     expect(card.isConnected).toBe(true);
     expect(within(header).getByRole("heading", { name: "Agents" })).toBeTruthy();
-    expect(getByRole(root, "complementary")).toBe(sidebar);
 
     chat.release(agent);
     await findByRole(root, "region", { name: "Chat transcript" });
@@ -325,20 +319,21 @@ it("closes the expanded mobile sidebar after navigating", async () => {
 
 it("keeps the current page and sidebar contents visible during a pending sidebar poll", async () => {
   multiUser = true;
+  history.replaceState({}, "", "/chat/demo");
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   dispose = render(() => <App />, root);
-  const source = await findByRole(root, "link", { name: "Edit Demo agent" });
+  const source = await findByRole(root, "region", { name: "Chat transcript" });
   const recent = await findByRole(root, "button", { name: "Demo conversation" });
   const poll = holdResponse("/api/agents/sessions");
   try {
     await vi.advanceTimersByTimeAsync(3_000);
     await poll.requested;
-    expect(getByRole(root, "link", { name: "Edit Demo agent" })).toBe(source);
+    expect(getByRole(root, "region", { name: "Chat transcript" })).toBe(source);
     expect(getByRole(root, "button", { name: "Demo conversation" })).toBe(recent);
 
     poll.release({ items: [session, { ...session, sessionId: "second-chat", title: "Second demo conversation" }] });
     await findByRole(root, "button", { name: "Second demo conversation" });
-    expect(getByRole(root, "link", { name: "Edit Demo agent" })).toBe(source);
+    expect(getByRole(root, "region", { name: "Chat transcript" })).toBe(source);
   } finally {
     poll.release({ items: [session] });
     vi.useRealTimers();
@@ -349,7 +344,6 @@ it("opens a second destination while the first destination request is hung", asy
   const hung = holdResponse("/api/skills");
   dispose = render(() => <App />, root);
   const source = await findByRole(root, "link", { name: "Edit Demo agent" });
-  const sidebar = getByRole(root, "complementary");
   try {
     getByRole(root, "link", { name: "Skills" }).click();
     await hung.requested;
@@ -357,7 +351,6 @@ it("opens a second destination while the first destination request is hung", asy
 
     getByRole(root, "link", { name: "Dashboards" }).click();
     await findByRole(root, "heading", { name: "Dashboards" });
-    expect(getByRole(root, "complementary")).toBe(sidebar);
     expect(source.isConnected).toBe(false);
   } finally {
     hung.release(skills);
@@ -368,7 +361,6 @@ it("keeps navigation available when opening a chat fails", async () => {
   const chat = holdResponse("/api/agents/demo");
   dispose = render(() => <App />, root);
   const card = await findByText(root, agent.name, { exact: true });
-  const sidebar = getByRole(root, "complementary");
 
   try {
     card.click();
@@ -377,7 +369,6 @@ it("keeps navigation available when opening a chat fails", async () => {
     chat.release({}, 404);
 
     await findByText(root, "Could not load this page.");
-    expect(getByRole(root, "complementary")).toBe(sidebar);
     getByRole(root, "link", { name: "Skills" }).click();
     await findByRole(root, "heading", { name: "Your skills" });
     expect(queryByText(root, "Could not load this page.")).toBeNull();
@@ -405,4 +396,28 @@ it("opens agent settings during an unrelated session refresh on a single-user ga
     auth.setPending(false);
     extensions.release({ extensions: [] });
   }
+});
+
+const pressCmdB = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", metaKey: true, cancelable: true }));
+
+it("toggles the sidebar with ⌘B on a Chats screen and does nothing on a screen without one", async () => {
+  history.replaceState({}, "", "/chat/demo");
+  dispose = render(() => <App />, root);
+  await findByRole(root, "region", { name: "Chat transcript" });
+  const stored = () => localStorage.getItem("yoplai:sidebar-collapsed");
+  pressCmdB();
+  expect(stored()).toBe("true");
+  pressCmdB();
+  expect(stored()).toBe("false");
+
+  getByRole(root, "link", { name: "Agents" }).click();
+  await findByRole(root, "link", { name: "Edit Demo agent" });
+  expect(queryByRole(root, "complementary")).toBeNull();
+  pressCmdB();
+  expect(stored()).toBe("false");
+  expect((getByRole(root, "button", { name: "Toggle sidebar" }) as HTMLButtonElement).disabled).toBe(true);
+
+  setSidebarCollapsedPersistent(true);
+  pressCmdB();
+  expect(stored()).toBe("true");
 });

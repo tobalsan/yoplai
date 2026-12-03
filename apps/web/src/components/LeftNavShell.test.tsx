@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getByRole, queryByRole, within } from "@testing-library/dom";
+import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
+import { render } from "solid-js/web";
+
+window.matchMedia = () => ({ matches: false }) as MediaQueryList;
+// The shell opens realtime sockets; keep them offline so a dev server on jsdom's origin cannot answer.
+class OfflineSocket {
+  readyState = 0;
+  onopen = null; onclose = null; onerror = null; onmessage = null;
+  send() {}
+  close() {}
+}
+vi.stubGlobal("WebSocket", OfflineSocket);
+
+const { LeftNavShell } = await import("./LeftNavShell");
+const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../lib/capabilities");
+const { PageToolbar } = await import("./PageToolbar");
+const { setSidebarCollapsedPersistent, toggleSidebarCollapsed, sidebarCollapsed } = await import("../lib/layout");
+
+function mountShell(path: string, history = createMemoryHistory()) {
+  history.set({ value: path });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ items: [] }));
+  const dispose = render(() => (
+    <MemoryRouter history={history} root={(props) => <LeftNavShell>{props.children}</LeftNavShell>}>
+      <Route path="/agents" component={() => <PageToolbar><h1>Agents</h1></PageToolbar>} />
+      <Route path="*" component={() => null} />
+    </MemoryRouter>
+  ), document.body);
+  return { dispose, history };
+}
+
+const agentSidebar = () => queryByRole(document.body, "complementary", { name: "Agent sidebar", hidden: true });
+const toggle = () => getByRole(document.body, "button", { name: "Toggle sidebar" }) as HTMLButtonElement;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetCapabilitiesForTests();
+  localStorage.removeItem("yoplai:sidebar-collapsed");
+  setSidebarCollapsedPersistent(false);
+});
+
+describe("sidebar host", () => {
+  it.each(["/", "/chat/x", "/rooms/r1", "/archive"])("shows the agent list on %s", (path) => {
+    setCapabilitiesForTests({});
+    const { dispose } = mountShell(path);
+    try {
+      expect(agentSidebar()).toBeTruthy();
+      expect(toggle().disabled).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/skills", "/dashboards", "/admin/users", "/account/settings"])(
+    "shows no sidebar on %s and disables the toggle", (path) => {
+      setCapabilitiesForTests({});
+      const { dispose } = mountShell(path);
+      try {
+        expect(agentSidebar()).toBeNull();
+        expect(getByRole(document.body, "navigation", { name: "Primary" })).toBeTruthy();
+        expect(toggle().disabled).toBe(true);
+      } finally {
+        dispose();
+      }
+    });
+});
+
+const stored = () => localStorage.getItem("yoplai:sidebar-collapsed");
+
+describe("collapsed state", () => {
+  it("is one state shared by every section and survives navigation between them", async () => {
+    setCapabilitiesForTests({});
+    const hidden = () => agentSidebar()?.closest(".agent-sidebar-slot")?.getAttribute("aria-hidden") ?? null;
+    for (const collapsed of [true, false]) {
+      setSidebarCollapsedPersistent(collapsed);
+      const { dispose, history } = mountShell("/chat/x");
+      try {
+        for (const [path, hasSidebar] of [["/agents", false], ["/skills", false], ["/account/settings", false], ["/", true], ["/chat/y", true]] as const) {
+          history.set({ value: path });
+          await vi.waitFor(() => expect(agentSidebar() !== null).toBe(hasSidebar));
+          expect(stored()).toBe(String(collapsed));
+          if (hasSidebar) expect(hidden()).toBe(collapsed ? "true" : null);
+        }
+      } finally {
+        dispose();
+      }
+    }
+  });
+
+  it("makes a collapsed sidebar inert and hidden from screen readers, and a docked one reachable", () => {
+    setCapabilitiesForTests({});
+    setSidebarCollapsedPersistent(true);
+    const { dispose } = mountShell("/chat/x");
+    try {
+      const slot = agentSidebar()!.closest<HTMLElement>(".agent-sidebar-slot")!;
+      expect((slot as HTMLElement & { inert?: boolean }).inert).toBe(true);
+      expect(slot.getAttribute("aria-hidden")).toBe("true");
+      toggle().click();
+      expect((slot as HTMLElement & { inert?: boolean }).inert).toBeFalsy();
+      expect(slot.getAttribute("aria-hidden")).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("toggles on a screen with a sidebar and persists it", () => {
+    setCapabilitiesForTests({});
+    const { dispose } = mountShell("/chat/x");
+    try {
+      toggle().click();
+      expect(stored()).toBe("true");
+      toggleSidebarCollapsed();
+      expect(stored()).toBe("false");
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each([false, true])("does nothing on a screen without a sidebar, from the button or the shortcut (collapsed=%s)", (collapsed) => {
+    setCapabilitiesForTests({});
+    setSidebarCollapsedPersistent(collapsed);
+    const { dispose } = mountShell("/agents");
+    try {
+      toggle().click();
+      toggleSidebarCollapsed();
+      expect(stored()).toBe(String(collapsed));
+      expect(sidebarCollapsed()).toBe(collapsed);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("toggles again once the user is back on a screen with a sidebar", async () => {
+    setCapabilitiesForTests({});
+    const { dispose, history } = mountShell("/agents");
+    try {
+      history.set({ value: "/chat/x" });
+      await vi.waitFor(() => expect(toggle().disabled).toBe(false));
+      toggleSidebarCollapsed();
+      expect(stored()).toBe("true");
+    } finally {
+      dispose();
+    }
+  });
+});
+
+describe("mobile drawer", () => {
+  const mobile = () => vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+
+  it.each(["/agents", "/skills", "/account/settings"])("opens a rail-only drawer on %s with the toggle enabled", (path) => {
+    mobile();
+    setCapabilitiesForTests({});
+    const { dispose } = mountShell(path);
+    try {
+      expect(toggle().disabled).toBe(false);
+      toggle().click();
+      expect(getByRole(document.body, "navigation", { name: "Primary" })).toBeTruthy();
+      expect(agentSidebar()).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("holds the rail and the agent list on Chats", async () => {
+    mobile();
+    setCapabilitiesForTests({});
+    const { dispose } = mountShell("/chat/x");
+    try {
+      toggle().click();
+      expect(getByRole(document.body, "navigation", { name: "Primary" })).toBeTruthy();
+      expect(agentSidebar()).toBeTruthy();
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each([["/skills", "Skills"], ["/dashboards", "Dashboards"], ["/admin/users", "Admin"], ["/account/settings", "Account settings"]])(
+    "names the section in the top bar on %s", (path, title) => {
+      mobile();
+      setCapabilitiesForTests({});
+      const { dispose } = mountShell(path);
+      try {
+        const bar = within(document.querySelector<HTMLElement>(".shell-toolbar")!);
+        expect(bar.getByRole("heading", { name: title })).toBeTruthy();
+      } finally {
+        dispose();
+      }
+    });
+
+  it("keeps the page's own toolbar, and shows no section name on Chats", () => {
+    mobile();
+    setCapabilitiesForTests({});
+    const agents = mountShell("/agents");
+    expect(within(document.querySelector<HTMLElement>(".shell-toolbar")!).getAllByRole("heading")).toHaveLength(1);
+    agents.dispose();
+    const chats = mountShell("/chat/x");
+    try {
+      expect(within(document.querySelector<HTMLElement>(".shell-toolbar")!).queryByRole("heading")).toBeNull();
+    } finally {
+      chats.dispose();
+    }
+  });
+
+  it("shows no section name in the top bar on desktop", () => {
+    setCapabilitiesForTests({});
+    const { dispose } = mountShell("/skills");
+    try {
+      expect(within(document.querySelector<HTMLElement>(".shell-toolbar")!).queryByRole("heading")).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+});

@@ -1,10 +1,9 @@
-import { A, useLocation, type Location } from "@solidjs/router";
-import { For, Show, Suspense, createResource, createSignal, createUniqueId, lazy, onCleanup, type Accessor } from "solid-js";
+import { useLocation, type Location } from "@solidjs/router";
+import { For, Show, Suspense, createSignal, createUniqueId, lazy, onCleanup, type Accessor } from "solid-js";
 import { capabilities, isExtensionEnabled } from "../lib/capabilities";
-import { isDesktopWindow } from "../lib/desktop-window";
 import { mainChatReadingAgentId, stripBase, withBase } from "../lib/path";
+import { sectionForPath, type SectionId } from "../lib/sections";
 import { useDurableMode } from "../api/durable-mode";
-import { fetchGatewayList } from "../api/gateway";
 import { hasUnreadAgent } from "../lib/agent-activity";
 import { anyScheduleAlert } from "../lib/schedule-alerts";
 import { ScheduleAlertDot } from "./ScheduleAlertDot";
@@ -12,19 +11,18 @@ import { openSessionSearch } from "./SessionSearch";
 import { SidebarAccountMenu } from "./SidebarAccountMenu";
 import "./NavRail.css";
 
-const destinations = [
-  { href: "/projects", label: "Board", icon: "fa-folder-tree", enabled: () => isExtensionEnabled("projects") },
-  { href: "/orchestrator", label: "Orchestrator", icon: "fa-diagram-project", enabled: () => isExtensionEnabled("orchestrator") },
-  { href: "/agents", label: "Agents", icon: "fa-address-book" },
-  { href: "/skills", label: "Skills", icon: "fa-book-open" },
-  { href: "/dashboards", label: "Dashboards", icon: "fa-chart-line" },
-  { href: "/teams", label: "Teams", icon: "fa-users", enabled: () => capabilities.multiUser },
+const destinations: { href: string; label: string; icon: string; section: SectionId; enabled?: () => boolean }[] = [
+  { href: "/projects", label: "Board", icon: "fa-folder-tree", section: "board", enabled: () => isExtensionEnabled("projects") },
+  { href: "/orchestrator", label: "Orchestrator", icon: "fa-diagram-project", section: "orchestrator", enabled: () => isExtensionEnabled("orchestrator") },
+  { href: "/agents", label: "Agents", icon: "fa-address-book", section: "agents" },
+  { href: "/skills", label: "Skills", icon: "fa-book-open", section: "skills" },
+  { href: "/dashboards", label: "Dashboards", icon: "fa-chart-line", section: "dashboards" },
 ];
 
 const SidebarAccountPanel = lazy(() => import("../auth/SidebarAccountPanel"));
 
 export type ChatsPeek = {
-  /** Desktop: Chats toggles the agent list overlay (docked sidebar switches to auto-collapse). Mobile: a link. */
+  /** Desktop on a Chats page: Chats toggles the agent list overlay (docked sidebar switches to auto-collapse). Elsewhere: a link. */
   enabled: boolean;
   open: boolean;
   controls: string;
@@ -39,25 +37,13 @@ export function NavRail(props: {
 }) {
   const location = useLocation();
   const durable = useDurableMode();
-  const [relayGateways] = createResource(
-    () => !capabilities.multiUser,
-    async () => {
-      try {
-        const list = await fetchGatewayList();
-        return list.state === "ready" ? list.names : [];
-      } catch {
-        return [];
-      }
-    },
-    { initialValue: [] },
-  );
   const unread = () => {
     if (!props.showUnread || !durable()) return false;
     return hasUnreadAgent(mainChatReadingAgentId(location.pathname, location.search));
   };
-  const desktopWindow = isDesktopWindow();
   const scheduleAlertId = createUniqueId();
   const path = () => stripBase((props.pendingLocation?.() ?? location).pathname);
+  const section = () => sectionForPath(path()).id;
   let rail!: HTMLElement;
   const [tip, setTip] = createSignal<{ label: string; shortcut?: string; y: number }>();
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -85,7 +71,9 @@ export function NavRail(props: {
 
   onCleanup(() => clearTimeout(hoverTimer));
 
-  const chatsCurrent = () => path() === "/" || path().startsWith("/chat/");
+  // The link target: stay on an open chat (a no-op that still closes the drawer), else go to "/".
+  const onChat = () => path() === "/" || path().startsWith("/chat/");
+  const chatsCurrent = () => section() === "chats";
   const chatsContent = () => <>
     <i class="fa-solid fa-comments" aria-hidden="true" />
     <Show when={unread() && !props.peek?.open}>
@@ -94,7 +82,7 @@ export function NavRail(props: {
   </>;
   const destination = (item: (typeof destinations)[number]) => {
     const agents = item.href === "/agents";
-    const current = () => path() === item.href || path().startsWith(item.href + "/");
+    const current = () => section() === item.section;
     return (
       <Show when={item.enabled?.() ?? true}>
         <a link href={withBase(item.href)} class="nav-rail-button"
@@ -135,34 +123,11 @@ export function NavRail(props: {
       onFocusOut={hideTip}
       onClick={hideTip}
     >
-      <Show when={!desktopWindow || capabilities.branding?.logo}>
-        <A
-          class="nav-rail-button nav-rail-brand"
-          href="/"
-          aria-label={capabilities.branding?.name ?? "Yoplai"}
-          data-rail-tip={capabilities.branding?.name ?? "Yoplai"}
-        >
-          <Show when={capabilities.branding?.logo} fallback={<span aria-hidden="true">{capabilities.branding?.name?.slice(0, 2).toUpperCase() ?? "Yo"}</span>}>
-            {(logo) => <img src={logo()} alt="" />}
-          </Show>
-        </A>
-      </Show>
-      <button
-        class="nav-rail-button nav-rail-search"
-        type="button"
-        aria-label="Search"
-        aria-keyshortcuts="Meta+K Control+K"
-        data-rail-tip="Search"
-        data-rail-shortcut="⌘K"
-        onClick={openSessionSearch}
-      >
-        <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
-      </button>
-      <For each={destinations.slice(0, 2)}>{(item) => destination(item)}</For>
       <Show when={props.peek?.enabled} fallback={
-        // Mobile: the list is already in the drawer. On a chat, link to the current URL (a no-op that
-        // still closes the drawer) instead of "/", which would remount the chat and drop the draft.
-        <a link href={chatsCurrent() ? withBase(path()) + location.search : withBase("/")} class="nav-rail-button"
+        // Mobile, or another section: a plain link, so a click never touches the collapsed state. On a chat,
+        // link to the current URL (a no-op that still closes the drawer) instead of "/", which would
+        // remount the chat and drop the draft.
+        <a link href={onChat() ? withBase(path()) + location.search : withBase("/")} class="nav-rail-button"
           aria-current={chatsCurrent() ? "page" : undefined}
           aria-label={unread() ? "Chats, New messages" : "Chats"}
           data-rail-tip="Chats">
@@ -180,38 +145,26 @@ export function NavRail(props: {
           {chatsContent()}
         </button>
       </Show>
-      <For each={destinations.slice(2)}>{(item) => destination(item)}</For>
+      <button
+        class="nav-rail-button nav-rail-search"
+        type="button"
+        aria-label="Search"
+        aria-keyshortcuts="Meta+K Control+K"
+        data-rail-tip="Search"
+        data-rail-shortcut="⌘K"
+        onClick={openSessionSearch}
+      >
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+      </button>
+      <For each={destinations}>{(item) => destination(item)}</For>
       <div class="nav-rail-footer">
         <Show when={capabilities.multiUser} fallback={
           <SidebarAccountMenu
-            settings
+            hideArchive={durable()}
             avatar={<span class="sidebar-account-avatar" aria-hidden="true"><i class="fa-solid fa-user" /></span>}
             name="Local"
             detail="Single-user mode"
-          >
-            <Show when={relayGateways.latest[0]}>{(gateway) => (
-              <A href={`/account/connections?gateway=${encodeURIComponent(gateway())}`} class="account-menu-item" role="menuitem" title="Pairings of a linked gateway">
-                <i class="fa-solid fa-user-group" aria-hidden="true" />
-                Pairings
-              </A>
-            )}</Show>
-            <Show when={capabilities.relayLink?.available === true}>
-              <A href="/remote-gateways" class="account-menu-item" role="menuitem" title="Link a remote gateway">
-                <i class="fa-solid fa-link" aria-hidden="true" />
-                Link gateway
-              </A>
-            </Show>
-            <Show when={!durable()}>
-              <A href="/archive" class="account-menu-item" role="menuitem">
-                <i class="fa-solid fa-box-archive" aria-hidden="true" />
-                Archive
-              </A>
-            </Show>
-            <A href="/account/settings" class="account-menu-item" role="menuitem">
-              <i class="fa-solid fa-gear" aria-hidden="true" />
-              Account settings
-            </A>
-          </SidebarAccountMenu>
+          />
         }>
           <Suspense><SidebarAccountPanel hideArchive={durable()} /></Suspense>
         </Show>

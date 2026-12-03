@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { sectionForPath } from "./sections";
+
+describe("sectionForPath", () => {
+  it.each([
+    ["/", "chats", "Chats"],
+    ["/chat/sage", "chats", "Chats"],
+    ["/chat/sage@east/threads", "chats", "Chats"],
+    ["/rooms/r1", "chats", "Chats"],
+    ["/rooms/east/r1", "chats", "Chats"],
+    ["/p/proj", "chats", "Chats"],
+    ["/shared/tok", "chats", "Chats"],
+    ["/archive", "chats", "Chats"],
+    ["/teams", "chats", "Chats"],
+    ["/some-extension-route", "chats", "Chats"],
+    ["/agents", "agents", "Agents"],
+    ["/agents/new", "agents", "Agents"],
+    ["/agents/sage/edit", "agents", "Agents"],
+    ["/agents/sage/schedules/j/runs", "agents", "Agents"],
+    ["/projects", "board", "Board"],
+    ["/projects/ALG-1", "board", "Board"],
+    ["/orchestrator", "orchestrator", "Orchestrator"],
+    ["/orchestrator/run", "orchestrator", "Orchestrator"],
+    ["/skills", "skills", "Skills"],
+    ["/skills/pdf", "skills", "Skills"],
+    ["/dashboards", "dashboards", "Dashboards"],
+    ["/remote-dashboards/east/d1", "dashboards", "Dashboards"],
+    ["/admin/users", "admin", "Admin"],
+    ["/admin/extensions", "admin", "Admin"],
+    ["/account/settings", "account", "Account settings"],
+    ["/account/connections", "account", "Account settings"],
+    ["/account/gateway-links", "account", "Account settings"],
+    ["/remote-gateways", "account", "Account settings"],
+  ])("%s belongs to %s", (path, id, title) => {
+    expect(sectionForPath(path)).toEqual({ id, title });
+  });
+
+  it("does not match a longer first segment", () => {
+    expect(sectionForPath("/agentsmith").id).toBe("chats");
+    expect(sectionForPath("/skillset").id).toBe("chats");
+  });
+});
