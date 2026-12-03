@@ -6,6 +6,8 @@ import { AgentSidebar } from "./AgentSidebar";
 export type SectionSidebarProps = {
   /** True while the sidebar is hidden (collapsed and not peeking). */
   collapsed: Accessor<boolean>;
+  /** False when this sidebar is peeking over another section's page. */
+  isCurrentSection: boolean;
   pendingLocation?: Accessor<Pick<Location, "pathname" | "search"> | undefined>;
   /** Call after the user picks an item, so the shell can close a drawer or peek. */
   onSelect?: () => void;

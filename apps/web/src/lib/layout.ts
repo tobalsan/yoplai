@@ -30,9 +30,12 @@ export function setSidebarCollapsedPersistent(value: boolean): void {
 /** False while the current screen has no sidebar to collapse. The shell keeps it current. */
 export const [sidebarToggleable, setSidebarToggleable] = createSignal(true);
 
-/** The one way to collapse or dock the sidebar (toolbar button and ⌘B). Does nothing on a screen without one. */
+/** The shortcut can dock an open peek even when the current screen has no sidebar. */
+export const [sidebarPeekDockable, setSidebarPeekDockable] = createSignal(false);
+
+/** The shared sidebar toggle for the toolbar button and ⌘B. */
 export function toggleSidebarCollapsed(): void {
-  if (!sidebarToggleable()) return;
+  if (!sidebarToggleable() && !sidebarPeekDockable()) return;
   setSidebarCollapsedPersistent(!sidebarCollapsed());
 }
 
