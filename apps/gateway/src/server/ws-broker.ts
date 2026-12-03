@@ -12,8 +12,9 @@ import { agentEventBus, runAgent } from "../agents/index.js";
 import { getSessionEntry } from "../sessions/index.js";
 import { getSession, isLiveSessionHiddenFrom } from "../agents/sessions.js";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
-import { DurableAttachmentError, durableWebSender, isDurableStopCommand, parseDurableWebSend, targetsDurableMain } from "../durable/contract.js";
+import { DurableAttachmentError, durableWebSender, isDurableChatId, isDurableStopCommand, parseDurableWebSend, targetsDurableMain } from "../durable/contract.js";
 import type { DurableWeb } from "../durable/web.js";
+import { ingressFence } from "../durable-mode/fence.js";
 import { durableModeEnabledFor, durableModeFor } from "../durable-mode/resolve.js";
 import { canUseRooms } from "../rooms/access.js";
 import type { RoomStore } from "../rooms/store.js";
@@ -453,6 +454,8 @@ export class WsBroker {
     let finish: (() => void) | undefined;
     let queued = false;
     const failed = "Yoplai could not complete the turn.";
+    // The fence section ends when the send is admitted (Durable) or handed to the old runner, not when the turn ends.
+    let release = () => {};
     const rejectSend = (message: string) => this.send(ws, { type: "error", code: "send_rejected", message, userMessage: message });
     try {
       const agent = getAgent(msg.agentId);
@@ -485,6 +488,12 @@ export class WsBroker {
         return;
       }
 
+      release = await ingressFence.enter(userId ?? "local");
+      // A Durable chat is read-only while the setting is off. It must never run as a legacy session.
+      if (isDurableChatId(msg.sessionId) && !await durableModeFor(userId, agent)) {
+        rejectSend("This Durable chat is read-only.");
+        return;
+      }
       if (this.options.durableWeb && mayTargetMain && await durableModeFor(userId, agent)) {
         const parsed = parseDurableWebSend(msg);
         if (!parsed.ok) {
@@ -510,7 +519,7 @@ export class WsBroker {
           await host.submitWeb(durableWebSender(authContext), parsed.input, (event) => {
             if (event.type === "error" || event.type === "done") terminalEventSent = true;
             this.send(ws, event);
-          }, deviceTurnToken);
+          }, deviceTurnToken, release);
         } finally {
           pending.delete(key);
         }
@@ -552,6 +561,7 @@ export class WsBroker {
         }
         normalized.params.onDeferredResult = finish;
       }
+      release();
       const result = await runAgent(normalized.params);
       queued = result?.meta.queued === true;
     } catch (err) {
@@ -565,6 +575,7 @@ export class WsBroker {
         message: tagged ? failed : err instanceof Error ? err.message : String(err),
       });
     } finally {
+      release();
       if (!queued) finish?.();
     }
   }

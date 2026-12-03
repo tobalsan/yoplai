@@ -243,7 +243,12 @@ Multi-user gateways require authentication and use the caller's account,
 including when a link key authenticates the caller.
 
 `PUT /api/me/durable-mode` accepts `{ enabled: boolean, updatedAt?: string }`
-and returns the stored setting. A missing or non-boolean `enabled`, or an
+and returns the stored setting. A change of `enabled` fences the user's new
+events, waits up to 30 seconds for the old backend to go quiet, writes the
+setting and releases the fence ([Durable operations](durable-operations.md)).
+If an admission does not finish within 30 seconds, the setting is unchanged and
+the route returns 503. A newer link sync that changes `enabled` follows the same
+steps. A missing or non-boolean `enabled`, or an
 invalid `updatedAt`, returns 400. A PUT without a timestamp saves with the
 current time and immediately pushes the change to linked gateways on a
 trusted device request. A timestamped PUT applies only to the receiving
@@ -372,6 +377,14 @@ The WebSocket `send` message and `POST /api/agents/:id/messages` accept
 underscores or hyphens. Reuse that id to retry a composed send and mint a fresh
 id for each new send. It deduplicates admission within the caller's Durable
 Main, including after a gateway restart.
+
+With Durable mode off, `GET /api/agents/:id/history?sessionId=durable-main` or
+`sessionId=thread:<id>` reads the caller's own Durable Main or private thread in
+the legacy message shape, read-only, and `GET /api/agents/sessions` lists them as
+rows with `readOnly: true`. Agents and users without a Durable store get no rows
+and no store is created. A send to `durable-main` returns 409, a send to `thread:<id>` returns 404,
+and a WebSocket send gets `send_rejected`. Such a send never becomes a legacy
+session.
 
 With Durable mode on, send, history, and subscribe select the caller's Main
 for active non-sandboxed agents when `sessionId` is absent or equals

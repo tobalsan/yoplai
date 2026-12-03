@@ -269,6 +269,19 @@ export function getAllSessionsForAgent(agentId: string): AgentSession[] {
   return result;
 }
 
+/**
+ * True when a legacy session of the user still holds work queued for a later run. Running turns do not count:
+ * they finish on the legacy path. A single-user session stores no owner, or a null one.
+ */
+export function hasPendingLegacyWork(userId: string | undefined): boolean {
+  for (const session of sessions.values()) {
+    const owner = session.storageOwnerId ?? undefined;
+    if (owner !== userId) continue;
+    if (session.pendingMessages.length > 0 || session.pendingUserMessages.length > 0) return true;
+  }
+  return false;
+}
+
 export function getAgentStatuses(agentIds?: string[]): Record<string, "streaming" | "idle"> {
   const statuses: Record<string, "streaming" | "idle"> = {};
   if (agentIds && agentIds.length > 0) {

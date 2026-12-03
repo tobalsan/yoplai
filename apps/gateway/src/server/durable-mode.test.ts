@@ -199,6 +199,8 @@ it("keeps implicit Pi, explicit Pi and extension runtimes eligible outside a san
 });
 
 it("reopens Main for an opted-in account with an opted-out account's turn pending", async () => {
+  // The run stays busy on purpose, so the rollback drain would otherwise wait its full 30 seconds.
+  vi.stubEnv("YOPLAI_FLIP_DRAIN_MS", "100");
   const review = vi.fn(async (_draft: string) => ({ ok: true }) as const)
     .mockImplementationOnce(() => new Promise(() => {}));
   const gateway = await startDurableTestGateway({ multiUser: true, reviewer: { begin() {}, end() {}, review } });

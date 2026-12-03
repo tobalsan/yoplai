@@ -1483,6 +1483,11 @@ export function targetsDurableMain(enabled: boolean, sessionId: unknown): boolea
   return enabled && (sessionId === undefined || sessionId === DURABLE_MAIN_SESSION_ID);
 }
 
+/** True for the session ids of Durable chats: the Main and private threads. The old client lists them read-only after a rollback. */
+export function isDurableChatId(sessionId: unknown): sessionId is string {
+  return typeof sessionId === "string" && (sessionId === DURABLE_MAIN_SESSION_ID || sessionId.startsWith("thread:"));
+}
+
 export type SessionEntry = {
   sessionId: string;
   updatedAt: number;

@@ -102,6 +102,16 @@ export class DeliveryQueue {
     return { pending, uncertain, oldest };
   }
 
+  /** True when none of the owner's replies is waiting to be sent. Sent, dropped and uncertain replies are settled. */
+  async settledFor(owner: string) {
+    const queue = await this.harness.snapshot(DeliveryDoc, context);
+    for (const routes of Object.values(queue?.routes ?? {})) {
+      if ((Array.isArray(routes) ? routes : [routes]).some((route) => route.owner === owner)) return false;
+    }
+    return !Object.values(queue?.effects ?? {}).some((effect) =>
+      effect.owner === owner && (effect.state === "pending" || effect.state === "sending"));
+  }
+
   async enqueue(tx: Tx, conversationId: ConversationId, id: SubmissionId, routes: DeliveryRoute | DeliveryRoute[], queuedAt: number) {
     const queue = await tx.doc(DeliveryDoc);
     queue.routes[id] = (Array.isArray(routes) ? routes : [routes]).map(({ actor, route, owner, room, shared }) => ({

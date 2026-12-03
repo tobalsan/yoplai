@@ -497,6 +497,8 @@ it("stops promptly when a reviewer and a later send are both waiting", async () 
 });
 
 it("resumes a kept input after restart if Durable mode was turned off during abort", async () => {
+  // The run stays busy on purpose, so the rollback drain would otherwise wait its full 30 seconds.
+  vi.stubEnv("YOPLAI_FLIP_DRAIN_MS", "100");
   const toolStarted = latch();
   const aborting = latch();
   const releaseAbort = latch();

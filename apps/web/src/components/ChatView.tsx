@@ -1,4 +1,4 @@
-import { DURABLE_MAIN_SESSION_ID, targetsDurableMain } from "@yoplai/shared/types";
+import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@yoplai/shared/types";
 import { AgentSettingsSidebar } from "./agent-management/AgentSettingsSidebar";
 import { createDiscardPrompt } from "./agent-management/discard";
 import { stripBase } from "../lib/path";
@@ -180,10 +180,19 @@ export function ChatView() {
       return { agentId: current.id, sessionId };
     }
   });
+  // After a rollback the old shell lists the Durable chats read-only. They open in the viewer, never in the live chat.
+  const durableChat = createMemo(() => {
+    const sessionId = searchParams.session;
+    if (!isDurableChatId(sessionId) || agent.error) return;
+    const current = agent.latest;
+    if (current?.id === params.agentId && !current.durable && !current.gateway) {
+      return { agentId: current.id, sessionId };
+    }
+  });
   // Capabilities lists local IDs, including ones that look like linked agents.
   // Only linked chats can start their live controller before agent details arrive.
   const linked = () => params.agentId.includes("@") && !capabilities.agents.includes(params.agentId);
-  const ready = () => olderId() === undefined || linked() ||
+  const ready = () => (olderId() === undefined && !isDurableChatId(searchParams.session)) || linked() ||
     (!agent.error && (!agent.loading || agent.latest?.id === params.agentId));
   // Composers belong to the chat route, so a run visit keeps drafts and attachments.
   const composers = new Map<string, Composer>();
@@ -193,16 +202,20 @@ export function ChatView() {
     <Show when={run()} keyed fallback={
       <Show when={ready()} fallback={<p role="status">{agent.error ? "This chat is not available." : "Loading chat…"}</p>}>
         <Show when={legacy()} keyed fallback={
-          <Show when={unavailable()} fallback={
-            <Show when={!linkedMain() || agent()?.id === params.agentId}>
-              <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} composers={composers} />
+          <Show when={durableChat()} keyed fallback={
+            <Show when={unavailable()} fallback={
+              <Show when={!linkedMain() || agent()?.id === params.agentId}>
+                <LiveChatView params={params} agent={agent} setAgent={setAgent} explicitSessionId={explicitSessionId} linked={linked} composers={composers} />
+              </Show>
+            }>
+              {(target) => <section class="page-loading">
+                <h1>{target().name} · Main</h1>
+                <p role="status">Connect to the gateway to load chat history.</p>
+                <Button onClick={() => void refetchAgent()}>Retry connection</Button>
+              </section>}
             </Show>
           }>
-            {(target) => <section class="page-loading">
-              <h1>{target().name} · Main</h1>
-              <p role="status">Connect to the gateway to load chat history.</p>
-              <Button onClick={() => void refetchAgent()}>Retry connection</Button>
-            </section>}
+            {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} durable />}
           </Show>
         }>
           {(chat) => <LegacyChatViewer agentId={chat.agentId} sessionId={chat.sessionId} />}

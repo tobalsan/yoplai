@@ -24,6 +24,7 @@
 | `webhook-secrets.json`       | Webhook URL secrets                             |
 | `auth.db`                    | Multi-user Better Auth SQLite database          |
 | `rooms.sqlite`               | Gateway-wide chat room membership, agent registrations, channel bindings, and message log (SQLite WAL) |
+| `producer-pins.sqlite`       | Which backend (Durable or legacy) took each channel DM or webhook delivery in the last hour, so a retry across a Durable mode flip does not run twice (SQLite WAL, pruned on write) |
 | `audit.db`                   | Gateway settings audit, created on first change; secret values redacted |
 | `projects.json`              | Project numeric ID counter                      |
 | `threadit/<agentId>/delivering/` | Threadit reply-in-flight markers, one file per board message |

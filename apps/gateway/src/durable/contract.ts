@@ -1,5 +1,5 @@
 import { FileAttachmentSchema, SendMessageRequestSchema, type FileAttachment } from "@yoplai/shared";
-export { targetsDurableMain } from "@yoplai/shared";
+export { isDurableChatId, targetsDurableMain } from "@yoplai/shared";
 
 export type WebSender = { id: string; name: string };
 export type DurableWebInput = { message: string; clientSendId: string; attachments?: FileAttachment[] };

@@ -1193,6 +1193,29 @@ describe("AgentSidebar", () => {
     dispose();
   });
 
+  it("lists a read-only Durable chat without the session menu", async () => {
+    vi.useFakeTimers();
+    actualRouter = true;
+    const now = Date.now();
+    const chats = [
+      { agentId: "alpha", sessionId: "durable-main", title: "Durable chat (read-only)", createdAt: now, lastActivity: now, messageCount: 2, isMain: false, readOnly: true },
+      { agentId: "alpha", sessionId: "older", title: "Older plan", createdAt: now, lastActivity: now - 1000, messageCount: 1, isMain: false },
+    ];
+    const actualApi = await vi.importActual<typeof import("../api")>("../api");
+    const actualProjects = await vi.importActual<typeof import("../api/chat-projects")>("../api/chat-projects");
+    fetchAgentSessionsMock.mockImplementation(actualApi.fetchAgentSessions);
+    fetchChatProjectsMock.mockImplementation(actualProjects.fetchChatProjects);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => Response.json({ items: String(input).endsWith("/agents/sessions") ? chats : [] }));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const dispose = render(() => <Router><Route path="*" component={() => <AgentSidebar collapsed={() => false} />} /></Router>, container);
+    await vi.advanceTimersByTimeAsync(1);
+    const wraps = Array.from(container.querySelectorAll<HTMLElement>(".session-row-wrap"));
+    expect(wraps.map((wrap) => wrap.querySelector(".session-title-text")?.textContent)).toEqual(["Durable chat (read-only)", "Older plan"]);
+    expect(wraps.map((wrap) => wrap.querySelector('[aria-label="Session menu"]') !== null)).toEqual([false, true]);
+    dispose();
+  });
+
   it("shows one card after pointer rest and dismisses it when interaction moves on", async () => {
     vi.useFakeTimers();
     actualRouter = true;

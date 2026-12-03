@@ -1,11 +1,14 @@
 import fs from "node:fs/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { SubmissionId } from "@earendil-works/pi-durable";
-import { channelWorkspace, type AgentConfig, type ChannelAddress, type ChannelAdmission, type ChannelCommand, type ChannelMessageInput, type DurableStopResult, type FeedDetail, type RoomRunTrace } from "@yoplai/shared";
+import { channelWorkspace, type AgentConfig, type ChannelAddress, type ChannelAdmission, type ChannelCommand, type ChannelMessageInput, type DurableStopResult, type FeedDetail, type HistoryViewMode, type RoomRunTrace } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
+import { ingressFence } from "../durable-mode/fence.js";
+import { registerDurableDrain } from "../durable-mode/flip.js";
+import { ProducerPins } from "../durable-mode/producer-pins.js";
 import { logError } from "../logging.js";
 import type { OpsMetrics } from "../server/ops-metrics.js";
 import type { DurableHostOptions } from "./host.js";
@@ -24,9 +27,12 @@ export class DurableWeb {
   private readonly channelAdmissions = new Map<string, Promise<ChannelAdmission>>();
   private closing?: Promise<void>;
   private recovering?: Promise<void>;
+  private recovered = false;
   private readonly delivery?: DeliveryWorker;
   private readonly unsubscribeRooms?: () => void;
   private roomThreadSweep?: ReturnType<typeof setInterval>;
+  private readonly pins = new ProducerPins(CONFIG_DIR);
+  private readonly unregisterDrain = registerDurableDrain((owner) => this.quiescent(owner));
 
   constructor(
     private readonly runtime: ExtensionRuntime,
@@ -64,10 +70,28 @@ export class DurableWeb {
         }
         return this.submitSharedChannel({ ...input, kind: input.kind }, channels);
       }
-      const agent = getAgent(input.agentId);
-      const eligible = checkChannel(input);
-      if (!agent || input.surface !== input.actor.surface || !await eligible()) return { status: "not_durable" };
-      return (await this.host(agent)).submitChannel(input, eligible);
+      const { owner, agentId, requestId } = input;
+      const release = await ingressFence.enter(owner);
+      try {
+        const agent = getAgent(agentId);
+        const eligible = checkChannel(input);
+        const durable = !!agent && input.surface === input.actor.surface && await eligible();
+        const duplicate = this.pinnedElsewhere(owner, agentId, requestId, durable);
+        if (duplicate) return duplicate;
+        if (!durable) {
+          if (agent) this.pins.claim(owner, agentId, requestId, "legacy");
+          return { status: "not_durable" };
+        }
+        const admission = await (await this.host(agent)).submitChannel(input, eligible, () => { this.pins.claim(owner, agentId, requestId, "durable"); });
+        if (admission.status !== "not_durable") return admission;
+        // Eligibility can change while the host admits, so the handoff to the legacy path is decided here too.
+        const late = this.pinnedElsewhere(owner, agentId, requestId, false);
+        if (late) return late;
+        this.pins.claim(owner, agentId, requestId, "legacy");
+        return admission;
+      } finally {
+        release();
+      }
     });
     channels.connectChannelCommand(async (input) => {
       const agent = getAgent(input.agentId);
@@ -81,27 +105,75 @@ export class DurableWeb {
         if (input.command === "ignored") return { status: await eligible() ? "ignored" : "not_durable" };
         return (await this.host(agent)).stopSharedChannel(input, eligible);
       }
-      const eligible = checkChannel(input);
-      if (!agent || !await eligible()) return { status: "not_durable" };
-      if (input.command === "ignored") return { status: "ignored" };
-      return (await this.host(agent)).stopChannel(input, eligible);
+      const release = await ingressFence.enter(input.owner);
+      try {
+        const eligible = checkChannel(input);
+        if (!agent || !await eligible()) return { status: "not_durable" };
+        if (input.command === "ignored") return { status: "ignored" };
+        return await (await this.host(agent)).stopChannel(input, eligible);
+      } finally {
+        release();
+      }
     });
     channels.connectWebhookInput(async (input) => {
-      const agent = await this.backgroundAgent(input.agentId, input.owner, input.team);
-      return agent ? (await this.host(agent)).submitWebhook(input) : { status: "not_durable" };
+      if (input.owner === undefined) {
+        const agent = await this.backgroundAgent(input.agentId, undefined, input.team);
+        return agent ? (await this.host(agent)).submitWebhook(input) : { status: "not_durable" };
+      }
+      const { owner, agentId } = input;
+      const release = await ingressFence.enter(owner);
+      try {
+        const agent = await this.backgroundAgent(agentId, owner);
+        // A delivery without an id gets no dedupe, as before.
+        const producerId = input.deliveryId === undefined ? undefined : `webhook:${input.name}:${input.deliveryId}`;
+        if (producerId !== undefined) {
+          const duplicate = this.pinnedElsewhere(owner, agentId, producerId, !!agent);
+          if (duplicate) return duplicate;
+        }
+        if (!agent) {
+          if (producerId !== undefined && getAgent(agentId)) this.pins.claim(owner, agentId, producerId, "legacy");
+          return { status: "not_durable" };
+        }
+        return await (await this.host(agent)).submitWebhook(input, producerId === undefined ? undefined
+          : () => { this.pins.claim(owner, agentId, producerId, "durable"); });
+      } finally {
+        release();
+      }
     });
     channels.connectSubagentReport(async (input) => {
-      const agent = await this.backgroundAgent(input.agentId, input.owner);
-      return agent ? (await this.host(agent)).submitSubagentReport(input) : { status: "not_durable" };
+      const release = await ingressFence.enter(input.owner);
+      try {
+        const agent = await this.backgroundAgent(input.agentId, input.owner);
+        return agent ? await (await this.host(agent)).submitSubagentReport(input) : { status: "not_durable" };
+      } finally {
+        release();
+      }
     });
     channels.connectExtensionInput(async (input) => {
-      const agent = await this.backgroundAgent(input.agentId, input.owner);
-      return agent ? (await this.host(agent)).submitExtensionInput(input) : { status: "not_durable" };
+      const release = await ingressFence.enter(input.owner);
+      try {
+        const agent = await this.backgroundAgent(input.agentId, input.owner);
+        return agent ? await (await this.host(agent)).submitExtensionInput(input) : { status: "not_durable" };
+      } finally {
+        release();
+      }
     });
     channels.connectJobTick(async (input) => {
-      const agent = await this.backgroundAgent(input.agentId, input.owner, input.team);
-      return agent ? (await this.host(agent)).runJobTick(input) : { status: "not_durable" };
+      // A tick runs until its child settles, so its section ends at admission, not here.
+      const release = input.owner === undefined ? () => {} : await ingressFence.enter(input.owner);
+      try {
+        const agent = await this.backgroundAgent(input.agentId, input.owner, input.team);
+        return agent ? await (await this.host(agent)).runJobTick(input, release) : { status: "not_durable" };
+      } finally {
+        release();
+      }
     });
+  }
+
+  /** A retry that now maps to the other backend than the one that took the event is a duplicate. */
+  private pinnedElsewhere(owner: string, agentId: string, producerId: string, durable: boolean): { status: "admitted"; duplicate: true } | undefined {
+    const pinned = this.pins.pinned(owner, agentId, producerId);
+    if (pinned !== undefined && pinned !== (durable ? "durable" : "legacy")) return { status: "admitted", duplicate: true };
   }
 
   private async submitSharedChannel(input: ChannelMessageInput & { kind: NonNullable<ChannelMessageInput["kind"]> }, channels: GatewayExtensionContext): Promise<ChannelAdmission> {
@@ -367,6 +439,17 @@ export class DurableWeb {
     if (exists?.isFile() && !this.suspendedAgents.has(agent.id) && getAgent(agent.id)) return this.host(agent);
   }
 
+  /** Read-only Durable chats of the owner for the old client. Opens an existing store only. */
+  async readOnlyChats(agent: AgentConfig, owner: string) {
+    const host = await this.existingHost(agent);
+    return host ? host.readOnlyChats(owner) : [];
+  }
+
+  async readOnlyHistory(agent: AgentConfig, owner: string, sessionId: string, view: HistoryViewMode, limit?: number, before?: string) {
+    const host = await this.existingHost(agent);
+    return host ? host.readOnlyHistory(owner, sessionId, view, limit, before) : { messages: [], view };
+  }
+
   async activity(agent: AgentConfig, owner: string) {
     const host = await this.existingHost(agent);
     return host ? host.activity(owner) : { running: false, lastResponseAt: 0, lastResponseThread: null, replies: { main: 0, threads: {} }, excerpt: "" };
@@ -378,7 +461,7 @@ export class DurableWeb {
   }
 
   resumeExisting(agents: readonly AgentConfig[]) {
-    return this.recovering ??= this.openExisting(agents);
+    return this.recovering ??= this.openExisting(agents).finally(() => { this.recovered = true; });
   }
 
   private async openExisting(agents: readonly AgentConfig[]) {
@@ -431,7 +514,20 @@ export class DurableWeb {
     }
   }
 
+  /** True when no Durable run, queued input or pending reply of the owner remains on any agent. */
+  private async quiescent(owner: string) {
+    // Stores still being reopened at startup can hold queued inputs and replies that no host reports yet.
+    if (this.recovering && !this.recovered) return false;
+    this.delivery?.wake();
+    for (const opening of [...this.hosts.values()]) {
+      const host = await opening.catch(() => undefined);
+      if (host && !await host.quiescent(owner)) return false;
+    }
+    return true;
+  }
+
   private async closeHosts() {
+    this.unregisterDrain();
     clearInterval(this.roomThreadSweep);
     this.unsubscribeRooms?.();
     this.rooms?.linked?.close();
@@ -440,5 +536,6 @@ export class DurableWeb {
       const host = await opening.catch(() => undefined);
       await host?.close();
     }));
+    this.pins.close();
   }
 }

@@ -341,6 +341,8 @@ export function AgentSidebar(props: AgentSidebarProps) {
           </span>
         </button>
         <span id={descriptionId} class="session-description">{sessionDetails(session)}</span>
+        {/* A read-only Durable chat has no session file to pin, rename, move, archive or delete. */}
+        <Show when={!session.readOnly}>
         <SidebarMenu label="Session menu">
           <button
             type="button"
@@ -431,6 +433,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
             Delete
           </button>
         </SidebarMenu>
+        </Show>
       </div>
     );
   };

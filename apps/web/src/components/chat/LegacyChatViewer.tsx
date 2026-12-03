@@ -1,18 +1,19 @@
 import { useLocation, useNavigate } from "@solidjs/router";
 import { createResource, createSignal, onCleanup, Show } from "solid-js";
-import { continueLegacyChat, fetchLegacyChat } from "../../api/legacy-sessions";
+import { continueLegacyChat, fetchDurableChat, fetchLegacyChat } from "../../api/legacy-sessions";
 import { Button } from "../ui/Button";
 import { ReadOnlyTranscript } from "./ReadOnlyTranscript";
 import chatViewStyles from "./ChatView.css?inline";
 
-export function LegacyChatViewer(props: { agentId: string; sessionId: string }) {
+/** An older chat in the Durable shell, or, with `durable`, a Durable chat in the old shell after a rollback. Both are read-only. */
+export function LegacyChatViewer(props: { agentId: string; sessionId: string; durable?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const lifetime = new AbortController();
   onCleanup(() => lifetime.abort());
   const requestSignal = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]);
   const [loadFailed, setLoadFailed] = createSignal(false);
-  const [chat] = createResource(() => fetchLegacyChat(props.agentId, props.sessionId, requestSignal()).catch(() => {
+  const [chat] = createResource(() => (props.durable ? fetchDurableChat : fetchLegacyChat)(props.agentId, props.sessionId, requestSignal()).catch(() => {
     if (!lifetime.signal.aborted) setLoadFailed(true);
     return null;
   }));
@@ -45,7 +46,7 @@ export function LegacyChatViewer(props: { agentId: string; sessionId: string }) 
   return <div class="chat-view hero-sent legacy-chat">
     <style>{chatViewStyles}</style>
     <main class="chat-main">
-      <Show when={!chat.loading} fallback={<p class="legacy-chat-status" role="status">Loading older chat…</p>}>
+      <Show when={!chat.loading} fallback={<p class="legacy-chat-status" role="status">Loading chat…</p>}>
         <Show when={chat()} fallback={
           <p class="legacy-chat-status" role={loadFailed() ? "alert" : "status"}>
             {loadFailed() ? "Could not load older chat. Reload to try again." : "This older chat is not available."}
@@ -54,12 +55,14 @@ export function LegacyChatViewer(props: { agentId: string; sessionId: string }) 
           {(current) => <>
             <header class="legacy-chat-banner">
               <div class="legacy-chat-heading">
-                <span>Older chat, read-only</span>
+                <span>{props.durable ? "Durable chat, read-only" : "Older chat, read-only"}</span>
                 <Show when={current().title}><h1>{current().title}</h1></Show>
               </div>
-              <Button variant="primary" loading={continuing()} loadingLabel="Continuing…" disabled={continuing()} onClick={() => void continueChat()}>
-                Continue
-              </Button>
+              <Show when={!props.durable}>
+                <Button variant="primary" loading={continuing()} loadingLabel="Continuing…" disabled={continuing()} onClick={() => void continueChat()}>
+                  Continue
+                </Button>
+              </Show>
             </header>
             <Show when={continueFailed()}>
               <p class="legacy-chat-status" role="alert">Could not continue older chat. Try again.</p>
