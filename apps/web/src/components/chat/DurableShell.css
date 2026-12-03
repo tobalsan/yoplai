@@ -822,11 +822,28 @@
   justify-content: flex-end;
   align-items: center;
   gap: 4px;
-  opacity: 0;
 }
 
-.feed-row:is(:hover, :focus-within) .feed-user-actions {
+.feed-reply-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Hidden at rest but keeping their space, so showing them never moves the feed. */
+.feed-user-actions,
+.feed-reply-actions {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.feed-row:is(:hover, :focus-within) :is(.feed-user-actions, .feed-reply-actions) {
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed-user-actions,
+  .feed-reply-actions { transition: none; }
 }
 
 .feed-branch-button {
@@ -838,8 +855,20 @@
   opacity: .5;
 }
 
+/* Without hover the rows take no space until a message is tapped (FeedTranscript toggles the class). */
 @media (hover: none) {
-  .feed-user-actions { opacity: 1; }
+  .feed-user-actions,
+  .feed-reply-actions { display: none; }
+
+  .feed-row-actions-open .feed-user-actions { display: flex; opacity: 1; }
+  .feed-row-actions-open .feed-reply-actions { display: inline-flex; opacity: 1; }
+
+  .feed-row-actions-open :is(.feed-user-actions, .feed-reply-actions) .copy-button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .memory-toolbar-button {

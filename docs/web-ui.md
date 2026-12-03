@@ -133,7 +133,7 @@ All previews and downloads use the existing authenticated media route.
 
 The Durable sidebar lists rooms above Agents. Use **+** beside Rooms to create one and choose its gateway. If a linked multi-user gateway is available, it is selected by default. Pin a room from its row menu to keep it near the top.
 
-Mention a room agent in the composer to request a reply. Open the mention pill to check its status or view the run. The **Room** button opens people, agents, instructions, shared files, and notes. Owners can share rooms on multi-user gateways. Owners and editors can edit instructions and notes.
+Mention a room agent in the composer to request a reply. Open the mention pill to check its status or view the run, or use **View run** in the action row under an agent reply. Message actions show on hover or keyboard focus, and on tap without hover. The **Room** button opens people, agents, instructions, shared files, and notes. Owners can share rooms on multi-user gateways. Owners and editors can edit instructions and notes.
 
 ## Dashboards in chat
 

@@ -1,5 +1,6 @@
+import type { ComponentProps } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getByRole, getByText, queryAllByRole, queryByRole, queryByText, waitFor } from "@testing-library/dom";
+import { fireEvent, getByRole, getByText, queryAllByRole, queryByRole, queryByText, waitFor, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { RunViewer } from "./RunViewer";
@@ -40,7 +41,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(load: (id: string, signal: AbortSignal) => Promise<FeedDetail>, mode: HistoryViewMode, room = false) {
+function mount(load: (id: string, signal: AbortSignal) => Promise<FeedDetail>, mode: HistoryViewMode, room = false,
+  extra: Partial<ComponentProps<typeof FeedTranscript>> = {}) {
   let feed!: ReturnType<typeof createFeedWindow>;
   let appViews!: ReturnType<typeof createAppViews>;
   dispose = render(() => {
@@ -48,7 +50,7 @@ function mount(load: (id: string, signal: AbortSignal) => Promise<FeedDetail>, m
     const details = createFeedDetails(load, () => {});
     appViews = createAppViews(() => "orchard", () => feedAppViewCalls(feed, details));
     return <FeedTranscript feed={feed} details={details} agentId="orchard" mode={mode} appViews={appViews}
-      sessionId="orchard" sending={false} onUserMessage={async () => {}} showAssistantSender={room} />;
+      sessionId="orchard" sending={false} onUserMessage={async () => {}} showAssistantSender={room} {...extra} />;
   }, root);
   let seq = 0;
   return {
@@ -92,6 +94,50 @@ it.each(["simple", "full"] as const)("shows the stored trace, messages and file 
     "2026-10-01T10:00:00.000Z", "2026-10-01T10:03:00.000Z", "2026-10-01T10:05:00.000Z",
   ]);
   expectOrder(last, getByRole(root, "button", { name: "Copy reply" }));
+});
+
+it("keeps a reply's time and delivery labels visible while its buttons sit in the hover row", async () => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", false, { onStartThread: () => {} });
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Forty pears.", toolCallCount: 0,
+    deliveries: [{ surface: "slack", state: "sent" }] } as FeedItem]);
+  const copy = await waitFor(() => getByRole(root, "button", { name: "Copy reply" }));
+  const row = copy.closest<HTMLElement>(".feed-reply-actions")!;
+  expect(row).not.toBeNull();
+  expect(within(row).getByRole("button", { name: "Start a thread from here" })).toBeTruthy();
+  for (const label of [root.querySelector("time")!, getByText(root, "slack · sent")]) {
+    expect(label.closest(".feed-reply-actions")).toBeNull();
+  }
+});
+
+it("puts the assistantActions buttons after Copy in the same hover row, only for replies with text", async () => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", true, {
+    assistantActions: (item) => <button type="button" aria-label="View run">{item.id}</button>,
+  });
+  frame([{ id: "m_2", role: "assistant", sender: "Pilot", timestamp: started, text: "Forty pears.", toolCallCount: 0 }]);
+  const run = await waitFor(() => getByRole(root, "button", { name: "View run" }));
+  expect(run.closest(".feed-reply-actions")).toBe(getByRole(root, "button", { name: "Copy reply" }).closest(".feed-reply-actions"));
+  expectOrder(getByRole(root, "button", { name: "Copy reply" }), run);
+});
+
+it("opens one message's actions at a time on tap, closes them on a second tap, and ignores taps on buttons", async () => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple");
+  frame([
+    { id: "m_1", role: "assistant", timestamp: started, text: "Forty pears.", toolCallCount: 0 },
+    { id: "m_2", role: "assistant", timestamp: later, text: "Nine plums.", toolCallCount: 0 },
+  ]);
+  await waitFor(() => getByText(root, "Nine plums."));
+  const first = root.querySelector<HTMLElement>('[data-feed-message="m_1"]')!;
+  const second = root.querySelector<HTMLElement>('[data-feed-message="m_2"]')!;
+  const open = () => [...root.querySelectorAll("[data-feed-message]")].filter((row) => row.classList.contains("feed-row-actions-open"));
+  expect(open()).toEqual([]);
+  fireEvent.click(getByText(first, "Forty pears."));
+  expect(open()).toEqual([first]);
+  fireEvent.click(getByText(second, "Nine plums."));
+  expect(open()).toEqual([second]);
+  fireEvent.click(getByRole(second, "button", { name: "Copy reply" }));
+  expect(open()).toEqual([second]);
+  fireEvent.click(getByText(second, "Nine plums."));
+  expect(open()).toEqual([]);
 });
 
 it("holds unordered live calls while detail loads and reconciles each call in stored order", async () => {
