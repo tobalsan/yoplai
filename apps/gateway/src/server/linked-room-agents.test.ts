@@ -90,13 +90,16 @@ async function startDesktop(origin: string, key: string, linkName: string) {
 
 async function switchableLink(target: URL) {
   let online = true;
+  let swallowing = false;
   const sockets = new Set<Socket>();
   const server = createServer((client) => {
     if (!online) { client.destroy(); return; }
     const upstream = createConnection({ host: "127.0.0.1", port: Number(target.port) });
     sockets.add(client);
     sockets.add(upstream);
-    client.pipe(upstream).pipe(client);
+    const forward = (from: Socket, to: Socket) => from.on("data", (chunk) => { if (!swallowing) to.write(chunk); });
+    forward(client, upstream);
+    forward(upstream, client);
     const close = () => {
       for (const socket of [client, upstream]) {
         sockets.delete(socket);
@@ -116,6 +119,8 @@ async function switchableLink(target: URL) {
       online = value;
       if (!online) for (const socket of sockets) socket.destroy();
     },
+    /** Reads and discards what either side sends while the connection stays up, so frames sent now are lost. */
+    swallow(value: boolean) { swallowing = value; },
     setTarget(value: URL) { target = value; },
     close: () => { server.close(); for (const socket of sockets) socket.destroy(); },
   };
@@ -766,6 +771,37 @@ it("publishes a thread answer finished during an outage exactly once after the l
       expect(items.find((item) => item.id === "t_1")).toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "replied" }] });
       expect(hub.callCount()).toBe(1);
     } finally { finish.resolve(); }
+  } finally {
+    transport?.close();
+    await desktop.close();
+    await hub.close();
+  }
+}, 40_000);
+
+it("starts a thread mention whose row frame was lost, once, after the link returns and with no other post", async () => {
+  const { hub, desktop, transport } = await linkedGateways({ switchable: true });
+  try {
+    const { present, feed, post, answered } = await threadRoom(desktop);
+    hub.script("Lost-frame thread answer.", "Unexpected second answer.");
+    transport!.swallow(true);
+    const asked = await post("lost", "@iris count the pears in the thread.");
+    expect((await feed()).items.find((item) => item.id === asked.id)).toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "received" }] });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(hub.callCount()).toBe(0);
+
+    for (let reconnects = 0; reconnects < 2; reconnects++) {
+      transport!.setOnline(false);
+      transport!.swallow(false);
+      await present(0);
+      transport!.setOnline(true);
+      await present(1);
+      await answered("Lost-frame thread answer.");
+      await vi.waitFor(async () => expect((await feed()).items.find((item) => item.id === asked.id))
+        .toMatchObject({ mentions: [{ agentId: "iris@ridge", state: "replied" }] }));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(hub.callCount()).toBe(1);
+    expect((await feed()).items.filter((item) => item.role === "assistant")).toHaveLength(1);
   } finally {
     transport?.close();
     await desktop.close();
