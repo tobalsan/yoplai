@@ -1757,8 +1757,14 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     const kind = bound ? "channel" : await classifyPlace(channel, data.channel_type);
     const name = data.userName ?? (mentioned && bound ? await getSlackUserDisplayName(clientForDm(), user) : undefined);
     const input = sharedRoute(target.agent.id, team, channel, user, thread);
+    const parent = await getThreadParent(eventClient, channel, thread, ts, team);
+    const rootAuthor = !parent ? undefined
+      : (botUserId && parent.userId === botUserId) || (botId && parent.botId === botId) ? target.agent.name
+        : await getSlackUserDisplayName(eventClient, parent.userId) ?? parent.author;
+    const threadRoot = parent?.content.trim() ? `${rootAuthor}: ${parent.content.trim()}` : undefined;
     const result = await ctx.submitChannelInput({
       ...input, kind, surface: "slack", text, mentioned, message: { id: ts, timestamp: Number(ts) * 1000 },
+      ...(threadRoot && { threadRoot }),
       requestId: `slack:${team}:${channel}:${ts}`, externallyShared,
       actor: { ...input.actor, name: name ?? user },
     });

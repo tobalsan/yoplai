@@ -159,6 +159,30 @@ describe("Mattermost bot", () => {
     expect(server.created()).toEqual([]);
   });
 
+  it("sends the thread root with author and text on a channel thread reply", async () => {
+    const ctx = await startComponent({ [CHANNEL]: { agent: "support" } });
+    const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+    ctx.submitChannelInput = submit;
+    const botRoot = userPost("Nightly backup failed. Retry it?", { user_id: BOT.id, create_at: 1795910401000 });
+    sockets.last().posted(userPost("@yoplai yes go", { root_id: botRoot.id, create_at: 1795910402000 }), 1);
+    await flush();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      text: "yes go", threadRoot: "Support: Nightly backup failed. Retry it?",
+    }));
+
+    const aliceRoot = userPost("Check the orchard", { create_at: 1795910403000 });
+    sockets.last().posted(userPost("@yoplai water the pears", { root_id: aliceRoot.id, create_at: 1795910404000 }), 2);
+    await flush();
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      text: "water the pears", threadRoot: `${ALICE.username}: Check the orchard`,
+    }));
+
+    sockets.last().posted(userPost("@yoplai top level", { create_at: 1795910405000 }), 3);
+    await flush();
+    expect(submit.mock.lastCall?.[0]).not.toHaveProperty("threadRoot");
+  });
+
   it("verifies private channel membership and imports only one bounded history page", async () => {
     await startComponent({ [CHANNEL]: { agent: "support", users: [ALICE.id] }, [OTHER_CHANNEL]: { agent: "sales" } });
     registerComponentBot(bot!);

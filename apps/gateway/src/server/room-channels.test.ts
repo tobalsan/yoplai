@@ -323,6 +323,24 @@ it("seeds a room thread once, reopens it on mention, and digests only into its r
   }
 });
 
+it("shows a room thread's root on its first turn only", async () => {
+  const gateway = await channelGateway({ multiUser: true });
+  try {
+    const { channels } = await createRoom(gateway, "alice");
+    expect((await gateway.request("alice", channels, json("PUT", channel))).ok).toBe(true);
+    gateway.script("Retrying.", "Retried again.");
+    const reply = (text: string) => ({ ...threadMention(gateway.advance(), text), threadRoot: "Pilot: Nightly backup failed. Retry it?" });
+    expect(await gateway.submit(reply("yes go"))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    expect(modelUserText(gateway, 0)).toContain("Thread started from: Pilot: Nightly backup failed. Retry it?");
+    expect(await gateway.submit(reply("and again"))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
+    expect(modelUserText(gateway, 1).match(/Thread started from/g)).toHaveLength(1);
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("reads Discord thread history from the binding on the first mention and digests only to the room", async () => {
   const gateway = await channelGateway({
     threadSweepIntervalMs: 15,
