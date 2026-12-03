@@ -3,6 +3,7 @@ import { fetchGatewayCapabilities, fetchGatewayList } from "../api/gateway";
 import { createRoom, roomAgentLabel, type RoomRef } from "../api/rooms";
 import type { Agent } from "../api/types";
 import { createBorrowableRoomAgents, gatewayAgents } from "../lib/room-agents";
+import { createScrollReveal } from "../lib/scroll-reveal";
 import { RoomAgentAvatar, RoomFaces } from "./rooms/RoomAgentAvatar";
 import { Button } from "./ui/Button";
 import { Modal } from "./ui/Modal";
@@ -17,6 +18,7 @@ export function NewRoomDialog(props: {
   const [selectedGateway, setSelectedGateway] = createSignal<string>();
   const [selectedAgents, setSelectedAgents] = createSignal<string[]>([]);
   const [query, setQuery] = createSignal("");
+  const picksReveal = createScrollReveal();
   const nameId = createUniqueId();
   const formId = createUniqueId();
   const whereId = createUniqueId();
@@ -120,7 +122,7 @@ export function NewRoomDialog(props: {
           <label class="nr-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
             <input type="search" aria-label="Search agents" placeholder="Search agents" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
           </label>
-          <div class="nr-picks">
+          <div class="nr-picks" classList={{ scrolling: picksReveal.scrolling() }} onScroll={picksReveal.onScroll}>
             <For each={shownAgents()} fallback={<p class="nr-empty">No agents available.</p>}>{(agent) => {
               const checked = () => selectedAgents().includes(agent.id);
               return <button type="button" role="checkbox" class="nr-pk" aria-checked={checked()} aria-label={roomAgentLabel(agent)}

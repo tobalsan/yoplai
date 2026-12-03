@@ -12,6 +12,7 @@ import { setSidebarRoomPin } from "../../lib/sidebar-order";
 import { showToast } from "../../lib/toast";
 import { withBase } from "../../lib/path";
 import { createBorrowableRoomAgents, type createRoomDirectory, type RoomAgentProfile } from "../../lib/room-agents";
+import { createScrollReveal } from "../../lib/scroll-reveal";
 import { AssistantText } from "../chat/ChatBlocks";
 import { formatFeedDay } from "../chat/FeedTranscript";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -237,6 +238,7 @@ function RoomText(props: { room: RoomRef; section: TextSection; editable: boolea
 export function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean; disabled: boolean; onAdd: (id: string) => void }) {
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal("");
+  const reveal = createScrollReveal();
   let root!: HTMLSpanElement;
   let trigger!: HTMLButtonElement;
   const close = (restoreFocus: boolean) => { setOpen(false); setQuery(""); if (restoreFocus) trigger.focus(); };
@@ -255,7 +257,7 @@ export function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean;
             onInput={(event) => setQuery(event.currentTarget.value)}
             ref={(element) => queueMicrotask(() => element.focus())} />
         </label>
-        <div class="room-panel-pop-list">
+        <div class="room-panel-pop-list" classList={{ scrolling: reveal.scrolling() }} onScroll={reveal.onScroll}>
           <For each={matches()} fallback={<p class="room-panel-empty">{props.loading ? "Loading agents…" : props.options.length ? "No agent matches." : "No other agents available."}</p>}>{(agent) =>
             <button type="button" class="room-panel-row room-panel-pick" onClick={() => { setOpen(false); setQuery(""); props.onAdd(agent.id); }}>
               <RoomAgentAvatar agent={agent} size={28} />

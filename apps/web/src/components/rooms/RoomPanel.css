@@ -99,7 +99,13 @@
 .room-panel-search:focus-within { border-color: color-mix(in srgb, var(--text-primary) 40%, var(--border-default)); }
 .room-panel-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; }
 /* Edge to edge in the popover so the row highlight reaches its sides. Never scrolls sideways. */
-.room-panel-pop-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 6px -8px 0; max-height: 220px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.room-panel-pop-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 6px -8px 0; max-height: 220px; overflow-x: hidden; overflow-y: auto; }
+/* Scrollbar hidden until the list scrolls, like the chat history list (createScrollReveal). */
+.room-panel-pop-list { scrollbar-width: thin; scrollbar-color: transparent transparent; transition: scrollbar-color 300ms ease; }
+.room-panel-pop-list::-webkit-scrollbar { width: 6px; }
+.room-panel-pop-list::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+.room-panel-pop-list.scrolling { scrollbar-color: var(--border-default) transparent; }
+.room-panel-pop-list.scrolling::-webkit-scrollbar-thumb { background: var(--border-default); }
 .room-panel-pop-list .room-panel-empty { padding: 10px 12px; }
 .room-panel-pick { width: 100%; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .room-panel-pick:hover, .room-panel-pick:focus-visible { background: var(--bg-raised); outline: none; }

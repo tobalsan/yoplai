@@ -151,6 +151,11 @@
 .room-view .room-assistant-attribution .room-feed-avatar { left: -44px; }
 
 .room-messages > .room-empty { flex: 1; }
+/* Scrollbar hidden until the feed scrolls, like the chat history list (createScrollReveal). */
+.room-view .room-messages { scrollbar-width: thin; scrollbar-color: transparent transparent; transition: scrollbar-color 300ms ease; }
+.room-view .room-messages::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+.room-view .room-messages.scrolling { scrollbar-color: var(--border-default) transparent; }
+.room-view .room-messages.scrolling::-webkit-scrollbar-thumb { background: var(--border-default); }
 
 .room-empty {
   width: 100%;

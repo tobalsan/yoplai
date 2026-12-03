@@ -30,6 +30,7 @@ import { showToast } from "../lib/toast";
 import { documentTitle } from "../lib/document-title";
 import { capabilities } from "../lib/capabilities";
 import { captureFeedScroll } from "../components/chat/feed-scroll";
+import { createScrollReveal } from "../lib/scroll-reveal";
 import { decodeRouteParam, stripBase } from "../lib/path";
 
 import chatViewStyles from "../components/chat/ChatView.css?inline";
@@ -403,10 +404,12 @@ function RoomView(props: { room: RoomRef }) {
               return linked && linked.replyCount ? <RoomThreadLink thread={linked} agents={profiles()} people={context().people}
                 onOpen={() => void threads.open(linked.id)} /> : undefined;
             };
+            const reveal = createScrollReveal();
             return <>
               <div class="chat-body room-body">
-                <div class="messages room-messages" ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
+                <div class="messages room-messages" classList={{ scrolling: reveal.scrolling() }} ref={scroller} aria-label={threadId ? "Thread feed" : "Room feed"} onClick={(event) => void copyTranscriptCode(event)}
                   onScroll={(event) => {
+                    reveal.onScroll();
                     if (scrollFrame) return;
                     const el = event.currentTarget;
                     setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60 && !feed.hasAfter());
