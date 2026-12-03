@@ -2,6 +2,9 @@ import type { SlackThreadPolicy, SlackWebClient } from "../types.js";
 
 export type ThreadParentInfo = {
   author: string;
+  /** Slack user and bot IDs of the post, when Slack returned them. */
+  userId?: string;
+  botId?: string;
   content: string;
   timestamp: number;
 };
@@ -43,6 +46,8 @@ export async function getThreadParent(
 
     const info: ThreadParentInfo = {
       author: parent.username ?? parent.user ?? "unknown",
+      userId: parent.user,
+      botId: parent.bot_id,
       content: parent.text ?? "",
       timestamp: slackTsToMs(parent.ts),
     };

@@ -158,7 +158,9 @@ along with the bot key, channel, and optional
 `ingress.thread` parent ID. Pass saved inbound files as `attachments`, even
 when the typed `text` is empty. A failed text-file download can supply
 `attachmentPreview` for model context. Pass available parent text as
-`threadRoot` for the child's first input. An `admitted`
+`threadRoot` for the child's first input. Channel thread replies carry it too, as
+`"<author>: <text>"` of the thread's first post (the agent's name when it wrote it);
+omit it when the post cannot be fetched. An `admitted`
 result transfers delivery to the gateway, including on duplicate admission.
 A `not_durable` result uses the legacy route.
 The verified envelope establishes the DM at admission. The resolver also

@@ -172,6 +172,25 @@ function createBot(params: {
     }
   };
 
+  /** "<author>: <text>" of a channel thread's first post, for the agent's first turn there. */
+  const channelThreadRoot = async (
+    route: MattermostRoute,
+    post: MattermostPost
+  ): Promise<string | undefined> => {
+    if (!post.root_id) return undefined;
+    try {
+      const root = await rest.getPost(post.root_id);
+      const text = root.message?.trim();
+      if (!text || root.channel_id !== post.channel_id) return undefined;
+      let author = root.user_id === identity?.id ? route.agent.name : userNames.get(root.user_id)?.replace(/^@/, "");
+      author ??= (await rest.getUser(root.user_id)).username || root.user_id;
+      return `${author}: ${text}`;
+    } catch {
+      console.debug(`${route.logPrefix} Could not resolve thread root`);
+      return undefined;
+    }
+  };
+
   const handleInbound = async (inbound: InboundPost): Promise<void> => {
     if (!identity) return;
     const { post } = inbound;
@@ -235,8 +254,9 @@ function createBot(params: {
         if (ctx.submitChannelInput && (gate.shouldReply || gate.reason === "mention_required" || gate.reason === "empty_message")) {
           if (!bound && !seen.claim(post.id)) return;
           try {
+            const threadRoot = await channelThreadRoot(route, post);
             const result = await ctx.submitChannelInput({
-              ...input, surface, text: gate.text,
+              ...input, surface, text: gate.text, ...(threadRoot && { threadRoot }),
               mentioned: mentionsBot(post, inbound.mentions, identity) && !/^![a-z]/i.test(gate.text) && !command,
               message: { id: post.id, timestamp: post.create_at }, requestId: `mm:${server}:${post.id}`, externallyShared,
             });

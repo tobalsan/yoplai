@@ -323,6 +323,52 @@ it("seeds a room thread once, reopens it on mention, and digests only into its r
   }
 });
 
+it("shows a room thread's root on its first turn only", async () => {
+  const gateway = await channelGateway({ multiUser: true });
+  try {
+    const { channels } = await createRoom(gateway, "alice");
+    expect((await gateway.request("alice", channels, json("PUT", channel))).ok).toBe(true);
+    gateway.script("Retrying.", "Retried again.");
+    const reply = (text: string) => ({ ...threadMention(gateway.advance(), text), threadRoot: "Pilot: Nightly backup failed. Retry it?" });
+    expect(await gateway.submit(reply("yes go"))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    expect(modelUserText(gateway, 0)).toContain("Thread started from: Pilot: Nightly backup failed. Retry it?");
+    expect(await gateway.submit(reply("and again"))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
+    expect(modelUserText(gateway, 1).match(/Thread started from/g)).toHaveLength(1);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("shows a human room-thread root once beside missed replies", async () => {
+  const gateway = await channelGateway({
+    startChannels(ctx) {
+      ctx.registerChannelHistoryReader?.("slack", ({ ingress, before }) => ({
+        messages: ingress.thread ? [
+          { id: ingress.thread, timestamp: before.timestamp - 200, author: "Jules", text: "Ship the pear crates?" },
+          { id: "missed-reply", timestamp: before.timestamp - 100, author: "Morgan", text: "Crates are packed." },
+        ] : [],
+        more: false,
+      }));
+    },
+  });
+  try {
+    const { channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    gateway.script("Shipping.");
+    const input = { ...threadMention(gateway.advance(), "yes go"), threadRoot: "Jules: Ship the pear crates?" };
+    expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    const text = modelUserText(gateway, 0);
+    expect(text.match(/Ship the pear crates\?/g)).toHaveLength(1);
+    expect(text).toContain("Thread started from: Jules: Ship the pear crates?");
+    expect(text).toContain("Crates are packed.");
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("reads Discord thread history from the binding on the first mention and digests only to the room", async () => {
   const gateway = await channelGateway({
     threadSweepIntervalMs: 15,

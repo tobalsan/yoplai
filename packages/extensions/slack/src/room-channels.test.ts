@@ -77,6 +77,47 @@ it("submits both channel event types with real mention gating and suppresses bou
   }
 });
 
+it("sends a channel thread's root with author and text, and still submits when the root cannot be fetched", async () => {
+  const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+  setSlackContext({
+    getConfig: () => ({ agents: [orchard] }), subscribe: () => () => {}, logger: { error: vi.fn(), warn: vi.fn() },
+    submitChannelInput: submit,
+  } as unknown as ExtensionContext);
+  const bot = createSlackBot([orchard], { token: "test-bot", appToken: "test-app", channels: {
+    [channelId]: { agent: orchard.id, requireMention: false },
+  } })!;
+  const app = apps[0];
+  app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
+  await bot.start();
+  try {
+    const reply = (thread: string, ts: string) => getMessageHandler(app)({
+      message: { ts, thread_ts: thread, channel: channelId, channel_type: "channel", user: "U-morgan", text: "yes go" },
+      client: app.client, body: { team_id: team, event_id: `Ev-${ts}` },
+    });
+    app.client.conversations.history.mockResolvedValueOnce({
+      messages: [{ ts: "1795910400.100000", user: "Ubot", bot_id: "Bbot", text: "Nightly backup failed. Retry it?" }],
+    });
+    await reply("1795910400.100000", "1795910401.000000");
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      text: "yes go", threadRoot: "Orchard: Nightly backup failed. Retry it?",
+    }));
+
+    app.client.conversations.history.mockResolvedValueOnce({
+      messages: [{ ts: "1795910400.200000", user: "U-iris", text: "Check the orchard" }],
+    });
+    await reply("1795910400.200000", "1795910402.000000");
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ threadRoot: "U-iris: Check the orchard" }));
+
+    app.client.conversations.history.mockRejectedValueOnce(new Error("missing_scope"));
+    await reply("1795910400.300000", "1795910403.000000");
+    expect(submit).toHaveBeenCalledTimes(3);
+    expect(submit.mock.lastCall?.[0]).toMatchObject({ text: "yes go" });
+    expect(submit.mock.lastCall?.[0]).not.toHaveProperty("threadRoot");
+  } finally {
+    await bot.stop();
+  }
+});
+
 it("verifies the linked owner, channel and bot with Slack and filters one history page", async () => {
   let channel: Record<string, unknown> = { id: channelId, is_channel: true, is_private: true, is_member: true };
   let members = ["Ubot", "U-morgan"];

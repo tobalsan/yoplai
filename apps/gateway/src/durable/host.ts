@@ -156,7 +156,6 @@ type RoomThreadAdmission = ChannelMessageInput & {
   readHistory(after?: ChannelMessage): Promise<ChannelHistoryResult | undefined>;
   attachments?: never;
   attachmentPreview?: never;
-  threadRoot?: never;
 };
 const CHANNEL_NO_LONGER_ELIGIBLE = Symbol("channel-no-longer-eligible");
 type ChildAdmission = {
@@ -1371,7 +1370,7 @@ export class DurableHost {
         const notBefore = roomInput?.notBefore ?? sharedHistory!.first.timestamp;
         if (!sharedHistory || before.timestamp > notBefore) {
           const result = roomInput ? await roomInput.readHistory(after) : await sharedHistory!.read(notBefore, after);
-          const history = result && sharedHistory && thread
+          const history = result && thread
             ? { ...result, messages: result.messages.filter(({ id }) => id !== thread) }
             : result;
           missed = channelHistoryContext(history, { notBefore, before, after });
@@ -1446,8 +1445,8 @@ export class DurableHost {
             ? oneLine(source.threadRoot ?? "").slice(0, 500)
             : "";
           if (thread?.surfaceKey) thread.lastActivityAt = this.now();
-          const inputText = missed ? `${modelText}\n\n${missed}`
-            : root ? `Thread started from: ${root}\n\n${modelText}` : modelText;
+          const withRoot = root ? `Thread started from: ${root}\n\n${modelText}` : modelText;
+          const inputText = missed ? `${withRoot}\n\n${missed}` : withRoot;
           const content = images.length ? [{ type: "text" as const, text: inputText }, ...images.map(({ block }) => block)] : inputText;
           const submissionId = await conversation.submit(tx, {
             type: "input",

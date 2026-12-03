@@ -94,6 +94,35 @@ it("offers a mentioned thread message under its parent channel", async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
+it("sends the thread's starter message as the root, and still submits when there is none", async () => {
+  const { submit } = await start();
+  const reply = (thread: string, id: string) => {
+    discord.channels.set(thread, { id: thread, type: 11, parent_id: "415", guild_id: "401" });
+    return discord.message({
+      id, type: 0, channel_id: thread, guild_id: "401", content: "<@900> yes go",
+      author: { id: "409", username: "morgan" }, mentions: [{ id: "900" }],
+    });
+  };
+  discord.resources.set("/channels/415/messages/420", {
+    id: "420", channel_id: "415", content: "Nightly backup failed. Retry it?", author: { id: "900", username: "garden-bot", bot: true },
+  });
+  await reply("420", "421");
+  expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+    text: "yes go", threadRoot: "Garden: Nightly backup failed. Retry it?",
+  }));
+
+  discord.resources.set("/channels/415/messages/430", {
+    id: "430", channel_id: "415", content: "Check the ferns.", author: { id: "408", username: "reid" },
+  });
+  await reply("430", "431");
+  expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ threadRoot: "reid: Check the ferns." }));
+
+  await reply("440", "441");
+  expect(submit).toHaveBeenCalledTimes(3);
+  expect(submit.mock.lastCall?.[0]).toMatchObject({ text: "yes go" });
+  expect(submit.mock.lastCall?.[0]).not.toHaveProperty("threadRoot");
+});
+
 it.each([
   ["live first", "stopped"],
   ["thread first", "stopped"],
