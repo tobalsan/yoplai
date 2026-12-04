@@ -43,12 +43,12 @@ const actions = () => click("Actions for meeting-notes");
 async function mount() { dispose = render(() => <Router><Route path="/skills" component={Skills} /><Route path="/skills/:id" component={Skills} /></Router>, root); await vi.waitFor(() => expect(root.textContent).toContain("meeting-notes guidance")); }
 
 describe("Skills", () => {
-  it("groups and searches skills and points to the chat settings", async () => {
+  it("shows Your skills for an unknown category and searches within it", async () => {
+    history.replaceState({}, "", "/skills?view=unknown");
     await mount();
-    expect(Array.from(root.querySelectorAll("h2"), (heading) => heading.textContent)).toEqual(["Your skills", "Agent skills"]);
-    expect(control("img", "Skills you upload, create or import.")).toBeDefined();
+    expect(root.querySelector("h1")?.textContent).toBe("Your skills");
     expect(root.querySelector('[role="switch"]')).toBeNull();
-    expect(root.textContent).toContain("Turn your skills on for an agent in the settings of that agent's chat.");
+    expect(root.textContent).toContain("Turn your skills on for an agent in the settings of that agent’s chat.");
     const search = control<HTMLInputElement>("searchbox", "Search skills"); search.value = "dashboard"; search.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await vi.waitFor(() => expect(root.textContent).not.toContain("meeting-notes guidance"));
   });
@@ -155,26 +155,25 @@ describe("Skills", () => {
     await vi.waitFor(() => expect(control<HTMLElement>("button", "Actions for meeting-notes").getAttribute("aria-expanded")).toBe("false"));
   });
   it("opens the detail page of a skill whose id needs URL encoding", async () => {
-    const notes = row("agent:hr:notes", "notes", { kind: "agent", agentName: "HR", locked: true, canWrite: false, canManage: false });
+    const notes = row("agent:hr:notes", "notes", { kind: "agent", agentId: "hr", agentName: "HR", locked: true, canWrite: false, canManage: false });
     respond = (path) => path === "/api/skills" ? Response.json({ mine, sharedWithMe: [], agent: [notes] }) : path === "/api/skills/agent%3Ahr%3Anotes" ? Response.json({ ...notes, skillMd: "Notes instructions", files: [{ path: "SKILL.md", size: 18 }] }) : undefined;
-    await mount(); control<HTMLAnchorElement>("link", "notes").click();
+    history.replaceState({}, "", "/skills?view=agents");
+    dispose = render(() => <Router><Route path="/skills" component={Skills} /><Route path="/skills/:id" component={Skills} /></Router>, root);
+    await vi.waitFor(() => expect(root.querySelector('a[href="/skills/agent%3Ahr%3Anotes"]')).toBeTruthy());
+    control<HTMLAnchorElement>("link", "notes").click();
     await vi.waitFor(() => expect(root.textContent).toContain("Notes instructions"));
     expect(root.textContent).not.toContain("Unable to load skills");
   });
-  it("shows agent skills in one tab for each agent", async () => {
+  it("keeps the selected workspace while refreshing and searches within it", async () => {
     const agentRow = (agentId: string, agentName: string, name: string) => row(`agent:${agentId}:${name}`, name, { kind: "agent", agentId, agentName, locked: true, canWrite: false, canManage: false });
     respond = (path) => path === "/api/skills" ? Response.json({ mine, sharedWithMe: [], agent: [agentRow("sales", "Sales", "pitch"), agentRow("hr", "HR", "onboarding"), agentRow("hr", "HR", "leave")] }) : undefined;
-    await mount();
-    const tabs = () => Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-    expect(tabs().map((tab) => tab.textContent)).toEqual(["🦊HR2", "Sales1"]);
-    expect(tabs()[0].getAttribute("aria-selected")).toBe("true");
-    expect(root.textContent).toContain("onboarding guidance");
-    expect(root.textContent).not.toContain("pitch guidance");
-    expect(root.textContent).not.toContain("HR workspace");
-    tabs()[1].click();
+    history.replaceState({}, "", "/skills?view=agents&agent=sales");
+    dispose = render(() => <Router><Route path="/skills" component={Skills} /></Router>, root);
     await vi.waitFor(() => expect(root.textContent).toContain("pitch guidance"));
+    expect(root.querySelector("h1")?.textContent).toBe("Sales’s skills");
     expect(root.textContent).not.toContain("onboarding guidance");
-    expect(control("tabpanel", "Sales")).toBeDefined();
+    expect(root.textContent).not.toContain("Sales workspace");
+    expect(root.querySelector('[role="tablist"]')).toBeNull();
     window.dispatchEvent(new Event("focus"));
     await vi.waitFor(() => expect(requests.filter((request) => request.path === "/api/skills").length).toBeGreaterThan(1));
     const search = control<HTMLInputElement>("searchbox", "Search skills");
@@ -238,9 +237,9 @@ describe("Skills", () => {
   });
   it("lets a named writer replace by id without offering ownership actions", async () => {
     respond = (path) => path === "/api/skills" ? Response.json({ mine: [], sharedWithMe: [row("shared1", "meeting-notes", { canManage: false, ownerName: "Bob" })], agent: [] }) : undefined;
+    history.replaceState({}, "", "/skills?view=shared");
     await mount(); actions();
-    expect(root.textContent).toContain("No skills yet. Use Add skill to upload, create or import one.");
-    expect(Array.from(root.querySelectorAll("h2"), (heading) => heading.textContent)).toContain("Shared with me");
+    expect(root.querySelector("h1")?.textContent).toBe("Shared with me");
     expect(root.textContent).toContain("Can edit");
     expect(Array.from(root.querySelectorAll("button")).some((button) => button.textContent === "Share" || button.textContent === "Delete")).toBe(false);
     click("Update meeting-notes"); click("Update from folder");

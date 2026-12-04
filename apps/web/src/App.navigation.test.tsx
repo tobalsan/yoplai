@@ -129,10 +129,14 @@ it("keeps the Agents page visible until Skills loads without showing the boot sp
     await Promise.resolve();
     expect(splashes).toHaveLength(0);
     expect(source.isConnected, "Agents content remains in the document while Skills loads").toBe(true);
-    expect(queryByText(root, "Your skills", { exact: true })).toBeNull();
+    const sidebar = within(getByRole(root, "navigation", { name: "Skills" }));
+    expect(sidebar.getByRole("link", { name: "Your skills" })).toBeTruthy();
+    expect(sidebar.queryByRole("img", { name: "0 items" })).toBeNull();
 
     skillsRequest.release(skills);
     await findByRole(root, "heading", { name: "Your skills" });
+    const loadedSidebar = within(getByRole(root, "navigation", { name: "Skills" }));
+    await findByRole(loadedSidebar.getByRole("link", { name: /Your skills/ }), "img", { name: "0 items" });
     expect(source.isConnected).toBe(false);
     expect(splashes).toHaveLength(0);
   } finally {
