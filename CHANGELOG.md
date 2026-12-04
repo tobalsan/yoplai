@@ -35,6 +35,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- CLI runtime extensions can use Yoplai tools, share files, and receive extension and conversation-file instructions through a turn-scoped MCP bridge (ALG-713).
+
 - Account settings → Your teams shows your teams, colleagues, and agents across multi-user gateways. Local team managers can edit members, and the Account drawer keeps its rows compact on phones (ALG-877).
 
 - The Durable sandbox shipping gate checks binary transfers and ordered output streaming, then verifies container cleanup and `bash` write recovery after a gateway crash (ALG-771).

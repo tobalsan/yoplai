@@ -4,6 +4,8 @@ import type {
   ContainerDeliveryContext,
   FileAttachment,
   HistoryEvent,
+  McpAppView,
+  McpAppViewReference,
   RequiredModelConfig,
   RunOrigin,
   SdkId,
@@ -24,6 +26,16 @@ export type SdkRunResult = {
   aborted?: boolean;
 };
 
+export type RuntimeToolDisplay<View extends McpAppView> = { name: string; view?: View; hidden?: boolean };
+
+export type RuntimeMcp = {
+  url: string;
+  token: string;
+  /** Resolve the name advertised by tools/list, after removing any CLI server prefix. */
+  resolveTool(name: string, callId: string, phase: "call"): RuntimeToolDisplay<McpAppView> | undefined;
+  resolveTool(name: string, callId: string, phase: "result"): RuntimeToolDisplay<McpAppViewReference> | undefined;
+};
+
 export type RuntimeHost = {
   sessionMeta: {
     read(key: string): Promise<unknown>;
@@ -31,6 +43,8 @@ export type RuntimeHost = {
   };
   systemPrompt(): Promise<{ text: string; renderedContext?: string }>;
   normalizeAttachments(list: FileAttachment[]): Promise<FileAttachment[]>;
+  /** Open the turn-scoped MCP endpoint on a gateway that supports tool bridging. */
+  mcp?(): Promise<RuntimeMcp>;
 };
 
 export type RuntimeRunParams = {

@@ -38,6 +38,19 @@ export function claimToolDescriptor<T extends Descriptor>(descriptor: T, used: S
   };
 }
 
+export function gatewayToolResult(result: unknown, outputSchema?: Record<string, unknown>) {
+  const withImages = imageResult(result);
+  if (withImages) {
+    return { output: [{ type: "text" as const, text: withImages.text }, ...withImages.images], details: withImages.text, isError: false };
+  }
+  const details = JSON.parse(JSON.stringify(result ?? null)) as JsonValue;
+  const isError = Boolean(result && typeof result === "object" && "isError" in result && result.isError === true);
+  return {
+    output: [{ type: "text" as const, text: typeof result === "string" ? result : JSON.stringify(details) }],
+    details, isError, ...(outputSchema && !isError ? { structuredOutput: details } : {}),
+  };
+}
+
 export function defineGatewayTool(
   { name, description, parameters, outputSchema, deferred }: Descriptor & { deferred: boolean },
   execute: (args: unknown, api: ToolExecutionApi, context: Context) => Promise<unknown>,
@@ -46,18 +59,7 @@ export function defineGatewayTool(
     name, description, parameters, structuredOutputSchema: outputSchema,
     deferred: deferred ? true : undefined,
     async execute(args, api, context) {
-      const result = await execute(args, api, context);
-      const withImages = imageResult(result);
-      if (withImages) {
-        return { output: [{ type: "text", text: withImages.text }, ...withImages.images], details: withImages.text, isError: false };
-      }
-      const details = JSON.parse(JSON.stringify(result ?? null)) as JsonValue;
-      const isError = Boolean(result && typeof result === "object" && "isError" in result && result.isError === true);
-      return {
-        output: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(details) }],
-        details, isError,
-        ...(outputSchema && !isError ? { structuredOutput: details } : {}),
-      };
+      return gatewayToolResult(await execute(args, api, context), outputSchema);
     },
   });
 }

@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentConfigSchema, type AgentRuntime, type Extension } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type AgentRuntime, type Extension } from "@yoplai/shared";
+import { setLoadedConfig } from "../config/index.js";
 import { ExtensionRuntime } from "../extensions/runtime.js";
 import { getSdkAdapter, listAgentRuntimes } from "./registry.js";
 import type { SdkRunParams } from "./types.js";
@@ -75,6 +76,8 @@ it("passes through attributed input and nudge and builds the runtime prompt in h
       workspace: workspaceDir, sdk: "echo", system_files: ["PERSONA.md"],
       reflect: true, skills: { disabled: ["disabled"] },
     });
+    setLoadedConfig(GatewayConfigSchema.parse({ agents: [agent] }));
+    vi.stubEnv("YOPLAI_HOME", home);
     const message = "[from Alex via web]\nFirst input\n\n[from Bea via web]\nSecond input";
     const nudge = "Review the draft before sending.";
     const observed: unknown[] = [];
@@ -101,16 +104,54 @@ it("passes through attributed input and nudge and builds the runtime prompt in h
     expect(first.renderedContext).toBe(rendered);
     expect(first.text).toMatch(/^You are Scout, a Yoplai agent\.\nRole: Reader\nExplains local files\./);
     expect(first.text).toContain(`Workspace: ${workspaceDir}\nRuntime: Local Echo`);
-    const sections = ["Runtime: Local Echo", "Persona from system files.", rendered, "This appears to be your first launch", `- visible: Visible fixture skill (${visible})`];
+    const sections = ["Runtime: Local Echo", "Persona from system files.", rendered, "This appears to be your first launch", "Extension-only marker", "## Self-improvement", "Conversation files: ", `- visible: Visible fixture skill (${visible})`];
     const positions = sections.map((section) => first.text.indexOf(section));
     expect(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1]))).toBe(true);
     expect(first.text).not.toContain("Disabled fixture skill");
     expect(first.text).not.toContain("Global fixture skill");
-    expect(first.text).not.toMatch(/Extension-only marker|Conversation files:|self-improvement/i);
+    expect(first.text).toContain(`Conversation files: ${home}${path.sep}conversation-files${path.sep}`);
+    expect(first.text).toContain("Download and edit files here; use send_file to share the result with the user.");
     expect(second.text).not.toContain("This appears to be your first launch");
     expect(second.text).toContain(`- global-skill: Global fixture skill (${global})`);
   } finally {
     homeDir.mockRestore();
+    vi.unstubAllEnvs();
     await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+it.each(["return", "throw", "abort"])("revokes the legacy runtime's MCP endpoint after %s", async (end) => {
+  const { closeRuntimeToolServer } = await import("../runtime-tools/server.js");
+  const abort = new AbortController();
+  let ping: (() => Promise<Response>) | undefined;
+  publish({
+    ...echo,
+    async run({ host }) {
+      const mcp = await host.mcp?.();
+      if (!mcp) throw new Error("Runtime has no MCP endpoint");
+      ping = () => fetch(mcp.url, {
+        method: "POST", headers: { authorization: `Bearer ${mcp.token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+      expect(await ping()).toHaveProperty("status", 200);
+      if (end === "throw") throw new Error("fixture failed");
+      if (end === "abort") {
+        abort.abort();
+        expect(await ping()).toHaveProperty("status", 401);
+      }
+      return { text: "done", aborted: end === "abort" };
+    },
+  });
+  const agent = AgentConfigSchema.parse({ id: "reader", name: "Reader", sdk: "echo", workspace: "." });
+  const result = () => getSdkAdapter("echo").run({
+    agentId: agent.id, agent, sessionId: "orchard", workspaceDir: process.cwd(), message: "Check tools",
+    extensionRuntime: extensions, abortSignal: abort.signal, onEvent() {}, onHistoryEvent() {},
+  });
+  try {
+    if (end === "throw") await expect(result()).rejects.toThrow("fixture failed");
+    else await expect(result()).resolves.toEqual({ text: "done", aborted: end === "abort" });
+    expect(await ping?.()).toHaveProperty("status", 401);
+  } finally {
+    await closeRuntimeToolServer();
   }
 });

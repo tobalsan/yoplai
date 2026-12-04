@@ -15,6 +15,12 @@ const turnPlanInstructions = [
   "Single-command answers and plain conversation need no plan. Use `plan_update` for long-lived goals and `turn_plan` for this turn's steps.",
 ].join("\n");
 
+export function durablePromptContributions(
+  agent: AgentConfig, config: GatewayConfig, principal: ReturnType<typeof mainPrincipal>, runtime: ExtensionRuntime, shared: boolean,
+) {
+  return runtime.getPromptContributions(agent, config, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) }, shared ? "deviceTools" : undefined);
+}
+
 export async function durableInstructions(
   agent: AgentConfig,
   config: GatewayConfig,
@@ -28,7 +34,7 @@ export async function durableInstructions(
   const firstRun = await ensureWorkspaceFiles(workspaceDir);
   const [files, contributions] = await Promise.all([
     resolveSystemFiles({ workspaceDir, systemFiles: agent.system_files }),
-    runtime.getPromptContributions(agent, config, principal.userId, { ...principal, env: durableExtensionEnv(agent, config) }, shared ? "deviceTools" : undefined),
+    durablePromptContributions(agent, config, principal, runtime, shared),
   ]);
   return [
     PI_SYSTEM_PROMPT,

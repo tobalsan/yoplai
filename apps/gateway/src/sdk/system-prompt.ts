@@ -3,6 +3,7 @@ import path from "node:path";
 import { renderAgentContext, type AgentConfig, type AgentContext } from "@yoplai/shared";
 import { filterDisabledWorkspaceSkills } from "@yoplai/shared/node/skills";
 import { resolveSystemFiles } from "@yoplai/shared/node/system-files";
+import { selfImprovementPrompt } from "../agents/self-improvement.js";
 import { FIRST_RUN_BOOTSTRAP_PROMPT } from "../agents/workspace.js";
 import { logWarn } from "../logging.js";
 
@@ -43,6 +44,7 @@ export async function buildRuntimeSystemPrompt(
   displayName: string,
   context: AgentContext | undefined,
   firstRun: boolean,
+  tools: { contributions: string[]; runtimePath: string },
 ): Promise<{ text: string; renderedContext?: string }> {
   const { loadSkillsFromDir } = await import("@earendil-works/pi-coding-agent");
   const workspaceSkillsDir = path.join(workspaceDir, "skills");
@@ -66,6 +68,9 @@ export async function buildRuntimeSystemPrompt(
     ...files.map((file) => file.content),
     renderedContext,
     bootstrap,
+    ...tools.contributions,
+    selfImprovementPrompt(agent),
+    `Conversation files: ${tools.runtimePath}. Download and edit files here; use send_file to share the result with the user.`,
     skillList && `Available skills:\n${skillList}`,
   ].filter(Boolean).join("\n\n");
   return { text, renderedContext: renderedContext || undefined };

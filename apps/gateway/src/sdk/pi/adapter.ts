@@ -123,11 +123,18 @@ function stringifyToolResult(result: unknown): string {
   return typeof result === "string" ? result : JSON.stringify(result ?? null);
 }
 
-async function createPiExtensionTools(
+type PiExtensionTool = Omit<ToolDefinition, "execute"> & {
+  execute(toolCallId: string, args: unknown, signal?: AbortSignal): ReturnType<ToolDefinition["execute"]>;
+};
+
+const builtInTools = ["read", "bash", "edit", "write"];
+export const piReservedToolNames = () => new Set([...builtInTools, "tool_search", "codemode"]);
+
+export async function createPiExtensionTools(
   agent: AgentConfig,
   usedToolNames: Set<string>,
   params: SdkRunParams,
-  includeDescribeImage = false
+  options: { includeDescribeImage?: boolean; dropAbortedProgress?: boolean } = {},
 ) {
   const config = loadConfig();
   const env = resolveAgentEnv(agent, config);
@@ -142,7 +149,7 @@ async function createPiExtensionTools(
   const invisibleToolNames = new Set<string>();
   const mcpViews = new Map<string, McpAppView>();
   const descriptors: Parameters<typeof createToolDeferralCatalog>[0][number][] = [];
-  const piTools: ToolDefinition[] = tools.map((tool): ToolDefinition => {
+  const piTools: PiExtensionTool[] = tools.map((tool): PiExtensionTool => {
     const name = claimAgentToolName(tool.name, usedToolNames);
     if (tool.mcp?.ui?.resourceUri) mcpViews.set(name, {
       server: tool.mcp.server, tool: tool.mcp.tool, resourceUri: tool.mcp.ui.resourceUri,
@@ -156,6 +163,7 @@ async function createPiExtensionTools(
       parameters: tool.parameters as unknown as ToolDefinition["parameters"],
       ...(tool.outputSchema ? { outputSchema: tool.outputSchema as ToolDefinition["outputSchema"] } : {}),
       execute: async (toolCallId, toolParams, signal) => {
+        const callSignal = signal ? AbortSignal.any([signal, params.abortSignal]) : params.abortSignal;
         const result = await tool.execute(toolParams, {
           agent,
           config,
@@ -169,10 +177,11 @@ async function createPiExtensionTools(
           requesterId: params.requesterId,
           origin: params.origin,
           run: { source: params.source, sender: params.sender, background: params.background, requiresDevice: params.requiresDevice, deviceTurnToken: params.deviceTurnToken },
-          signal: signal ? AbortSignal.any([signal, params.abortSignal]) : params.abortSignal,
+          signal: callSignal,
           conversationFiles,
-          emitProgress: (event) =>
-            params.onEvent({ type: "progress", ...event }),
+          emitProgress: (event) => {
+            if (!options.dropAbortedProgress || !callSignal.aborted) params.onEvent({ type: "progress", ...event });
+          },
         });
         return {
           content: [{ type: "text", text: stringifyToolResult(result) }],
@@ -273,7 +282,7 @@ async function createPiExtensionTools(
       });
     }
   }
-  if (includeDescribeImage && config.imageDescription?.enabled === true) {
+  if (options.includeDescribeImage && config.imageDescription?.enabled === true) {
     const name = claimAgentToolName("describe_image", usedToolNames);
     descriptors.push({ name, extensionId: "imageDescription", core: true });
     piTools.push({
@@ -489,7 +498,6 @@ export const piAdapter: SdkAdapter = {
 
       // Enable Pi's built-in coding tools plus extension custom tools for the run workspace.
       // Pi treats `tools` as an allowlist when provided, so custom tool names must be included.
-      const builtInTools = ["read", "bash", "edit", "write"];
       const configuredFallback = params.agent.fallback_model
         ? modelRuntime.getModel(
             params.agent.fallback_model.provider,
@@ -501,13 +509,13 @@ export const piAdapter: SdkAdapter = {
       const turnSupportsImages =
         modelSupportsImages(model) &&
         (!configuredFallback || modelSupportsImages(configuredFallback));
-      const usedToolNames = new Set([...builtInTools, "tool_search", "codemode"]);
+      const usedToolNames = piReservedToolNames();
       const { tools: extensionTools, invisibleToolNames, descriptors, mcpViews } =
         await createPiExtensionTools(
           agent,
           usedToolNames,
           params,
-          !turnSupportsImages
+          { includeDescribeImage: !turnSupportsImages },
         );
       const tools = [
         ...builtInTools,

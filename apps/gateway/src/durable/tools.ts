@@ -3,20 +3,21 @@ import type { Context } from "@earendil-works/chord/context";
 import { AgentDoc, defineExtension, hook, ToolTask, type ConversationId, type HookApi, type Registry, type TaskId, type ToolNamespace } from "@earendil-works/pi-durable";
 import { renderToolSignature } from "@earendil-works/pi-codemode";
 import { createToolDeferralCatalog } from "@yoplai/shared/tool-deferral";
-import { DURABLE_MAIN_SESSION_ID, type ExtensionAgentTool, type McpAppViewReference } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, type ExtensionAgentTool, type ExtensionAgentToolContext, type McpAppViewReference } from "@yoplai/shared";
 import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent, loadConfig } from "../config/index.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
-import { getMcpAppView } from "../mcp-apps/capture.js";
+import { getMcpAppView, yoplaiFileView } from "../mcp-apps/capture.js";
 import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
+import type { RuntimeTool } from "../runtime-tools/server.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
 import { ContainerExecutionEnv } from "./sandbox/container-env.js";
 import { mainPrincipal } from "./principal.js";
-import { claimToolDescriptor, defineGatewayTool } from "./tool-definition.js";
+import { claimToolDescriptor, defineGatewayTool, gatewayToolResult } from "./tool-definition.js";
 import { TURN_PLAN, turnPlanNudge } from "./turn-plan.js";
 
 export class DurableAccessDenied extends Error {
@@ -99,14 +100,88 @@ export function createDurableTools(
       ...durableCoreTools(config, legacyHistoryEnabled)
         .map((tool) => ({ ...tool, kind: "core" as const, extensionId: "core", core: true })),
     ];
-    return all.map(({ name, description, parameters, outputSchema, extensionId, kind, core, namespace, extensionDescription }) => claimToolDescriptor(
-      { name, description, parameters, outputSchema, extensionId, kind, core, namespace, extensionDescription }, names,
+    return all.map(({ name, description, parameters, outputSchema, extensionId, kind, core, namespace, extensionDescription, mcp }) => claimToolDescriptor(
+      { name, description, parameters, outputSchema, extensionId, kind, core, namespace, extensionDescription, mcp }, names,
     ));
   }
 
   type Descriptor = Awaited<ReturnType<typeof describe>>[number];
   type Registered = Descriptor & { deferred: boolean };
   const registered = new Map<string, Registered[]>();
+
+  async function execute(id: ConversationId, tool: Descriptor, args: unknown, {
+    callId, signal, emitProgress, sandboxFileAccess,
+  }: {
+    callId: string;
+    signal?: AbortSignal;
+    emitProgress?: ExtensionAgentToolContext["emitProgress"];
+    sandboxFileAccess?: () => ReturnType<ContainerExecutionEnv["fileAccess"]> | undefined;
+  }) {
+    const { agent, config, principal, legacyHistoryEnabled, roomProject } = await authority(id);
+    const { kind, canonicalName, extensionId } = tool;
+    if (kind === "room") {
+      if (!roomProject) return { isError: true, error: "Tool is no longer available." };
+      signal?.throwIfAborted();
+      const mayWrite = () => roomMembership(id) === true && !signal?.aborted;
+      return roomProject.execute(canonicalName, args, agent.name, mayWrite);
+    }
+    if (kind === "core") {
+      if (canonicalName === "legacy_history" && !legacyHistoryEnabled) {
+        return { isError: true, error: "Tool is no longer available." };
+      }
+      return executeDurableCoreTool(canonicalName, args, config, principal, agent.id, callId, signal);
+    }
+    if (!runtime.isEnabled(extensionId, config) || agent.extensions?.[extensionId]?.enabled === false) {
+      return { isError: true, error: "Tool is no longer available." };
+    }
+    if (extensionId === "sessionHistory" && canonicalName === "session_history") {
+      signal?.throwIfAborted();
+      return sessionHistory(id, args);
+    }
+    const sandboxFiles = sandboxFileAccess?.();
+    if (agent.sandbox?.enabled && !sandboxFiles) return { isError: true, error: "Sandbox container is unavailable." };
+    const { found, result } = await executeExtensionAgentTool(
+      agent, canonicalName, args, config, runtime, principal.sessionId, principal.userId,
+      emitProgress, signal,
+      { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: callId, deviceTurnToken: deviceTurnToken(id) },
+    );
+    return found ? result : { isError: true, error: "Tool is no longer available." };
+  }
+
+  async function checkCall(id: ConversationId, descriptor?: Descriptor) {
+    if (roomMembership(id) === false) return { block: "Room agent membership changed." };
+    const { agent, config, principal } = await authority(id);
+    await requireActorExecution(agent.id, config, principal.userId, principal);
+    if (descriptor && !(await describe(id)).some(({ canonicalName, extensionId, kind }) =>
+      canonicalName === descriptor.canonicalName && extensionId === descriptor.extensionId && kind === descriptor.kind)) {
+      return { block: "Tool is no longer available." };
+    }
+    return { agent };
+  }
+
+  async function runtimeTools(id: ConversationId, emitProgress: ExtensionAgentToolContext["emitProgress"]) {
+    const { principal } = await authority(id);
+    const descriptors = await describe(id);
+    return {
+      tools: descriptors.map((tool): RuntimeTool => ({
+        name: tool.name, description: tool.description, inputSchema: tool.parameters,
+        hidden: tool.extensionId === "taskLifecycle",
+        view: tool.kind === "core" && tool.canonicalName === "send_file" ? yoplaiFileView
+          : tool.mcp?.ui?.resourceUri ? { server: tool.mcp.server, tool: tool.mcp.tool, resourceUri: tool.mcp.ui.resourceUri } : undefined,
+        async call(args, callId, signal) {
+          const { block } = await checkCall(id, tool);
+          if (block) throw new Error(block);
+          signal.throwIfAborted();
+          const result = await execute(id, tool, args, {
+            callId, signal, emitProgress: (event) => { if (!signal.aborted) emitProgress?.(event); },
+          });
+          const { output, isError } = gatewayToolResult(result);
+          return { content: output, isError };
+        },
+      })),
+      resultView: (callId: string) => getMcpAppView({ ...principal, agentId }, callId),
+    };
+  }
 
   async function extensions(id: ConversationId) {
     const { agent } = await authority(id);
@@ -131,37 +206,10 @@ export function createDurableTools(
       const extension = defineExtension({
         name,
         namespace,
-        tools: descriptors.map((tool) => defineGatewayTool(tool, async (args, api, context) => {
-          const { agent, config, principal, legacyHistoryEnabled, roomProject } = await authority(api.conversationId);
-          const { kind, canonicalName, extensionId } = tool;
-          if (kind === "room") {
-            if (!roomProject) return { isError: true, error: "Tool is no longer available." };
-            context.abortSignal?.throwIfAborted();
-            const mayWrite = () => roomMembership(api.conversationId) === true && !context.abortSignal?.aborted;
-            return roomProject.execute(canonicalName, args, agent.name, mayWrite);
-          }
-          if (kind === "core") {
-            if (canonicalName === "legacy_history" && !legacyHistoryEnabled) {
-              return { isError: true, error: "Tool is no longer available." };
-            }
-            return executeDurableCoreTool(canonicalName, args, config, principal, agent.id, api.callId, context.abortSignal);
-          }
-          if (!runtime.isEnabled(extensionId, config) || agent.extensions?.[extensionId]?.enabled === false) {
-            return { isError: true, error: "Tool is no longer available." };
-          }
-          if (extensionId === "sessionHistory" && canonicalName === "session_history") {
-            context.abortSignal?.throwIfAborted();
-            return sessionHistory(api.conversationId, args);
-          }
-          const sandboxFiles = api.env instanceof ContainerExecutionEnv ? api.env.fileAccess(context) : undefined;
-          if (agent.sandbox?.enabled && !sandboxFiles) return { isError: true, error: "Sandbox container is unavailable." };
-          const { found, result } = await executeExtensionAgentTool(
-            agent, canonicalName, args, config, runtime, principal.sessionId, principal.userId,
-            ({ label }) => api.output(label + "\n"), context.abortSignal,
-            { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: api.callId, deviceTurnToken: deviceTurnToken(api.conversationId) },
-          );
-          return found ? result : { isError: true, error: "Tool is no longer available." };
-        })),
+        tools: descriptors.map((tool) => defineGatewayTool(tool, (args, api, context) => execute(api.conversationId, tool, args, {
+          callId: api.callId, signal: context.abortSignal, emitProgress: ({ label }) => api.output(label + "\n"),
+          sandboxFileAccess: () => api.env instanceof ContainerExecutionEnv ? api.env.fileAccess(context) : undefined,
+        }))),
       });
       registered.set(name, descriptors);
       registry.install(extension);
@@ -182,18 +230,12 @@ export function createDurableTools(
     name: "yoplai-tool-permission",
     hooks: [hook(ToolTask, {
       async beforeTool(call, api, context) {
-        if (roomMembership(api.conversationId) === false) return { block: "Room agent membership changed." };
-        const { agent, config, principal } = await authority(api.conversationId);
-        await requireActorExecution(agent.id, config, principal.userId, principal);
+        const descriptor = (await selectedDescriptors(api, context)).find(({ name }) => name === call.name);
+        const access = await checkCall(api.conversationId, descriptor);
+        if (access.block !== undefined) return { block: access.block };
+        const { agent } = access;
         if ((call.name === "codemode" && !agent.codemode) || (call.name === "tool_search" && agent.toolDeferral?.enabled === false)) {
           return { block: "Tool is no longer available." };
-        }
-        const descriptor = (await selectedDescriptors(api, context)).find(({ name }) => name === call.name);
-        if (descriptor) {
-          const current = await describe(api.conversationId);
-          if (!current.some(({ canonicalName, extensionId, kind }) => canonicalName === descriptor.canonicalName && extensionId === descriptor.extensionId && kind === descriptor.kind)) {
-            return { block: "Tool is no longer available." };
-          }
         }
         if (call.name === "codemode" && !call.parent && !nestedViews.has(api.taskId)) nestedViews.set(api.taskId, new Map());
       },
@@ -241,7 +283,7 @@ export function createDurableTools(
   });
 
   return {
-    authority, extensions, gate,
+    authority, extensions, gate, runtimeTools,
     invisibleNames(selected: readonly string[]) {
       return new Set([TURN_PLAN, ...selected.flatMap((name) => registered.get(name) ?? [])
         .filter(({ extensionId }) => extensionId === "taskLifecycle")

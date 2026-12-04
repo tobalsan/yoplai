@@ -10,6 +10,7 @@ import { serve } from "@hono/node-server";
 import path from "node:path";
 import { Hono } from "hono";
 import { startAppsListener } from "../mcp-apps/views.js";
+import { closeRuntimeToolServer } from "../runtime-tools/server.js";
 import { startUiListener } from "./ui-listener.js";
 import { logError } from "../logging.js";
 import { OpsMetrics } from "./ops-metrics.js";
@@ -482,7 +483,7 @@ function startLockedServer(
   );
   server.once("close", stopApps);
   let closed: Promise<void> | undefined;
-  const closeStores = () => closed ??= durableWeb.close().finally(() => {
+  const closeStores = () => closed ??= Promise.all([closeRuntimeToolServer(), durableWeb.close()]).then(() => undefined).finally(() => {
     try {
       rooms.close();
     } finally {
