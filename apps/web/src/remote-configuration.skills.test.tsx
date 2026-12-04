@@ -49,6 +49,9 @@ function SkillsLayout(props: { children?: JSX.Element }) {
     <Show when={location.pathname === "/skills" || location.pathname.startsWith("/skills/")}>
       <Dynamic component={sectionSidebars.skills} collapsed={() => false} isCurrentSection />
     </Show>
+    <Show when={location.pathname === "/admin/skills"}>
+      <Dynamic component={sectionSidebars.admin} collapsed={() => false} isCurrentSection />
+    </Show>
     {props.children}
   </Suspense>;
 }
@@ -546,8 +549,13 @@ describe("skill administration of a chosen gateway", () => {
     await vi.waitFor(() => expect(text()).toContain("East Admin Skill"));
     expect(text()).not.toContain("Local Admin Skill");
     expect(link("East Admin Skill")?.getAttribute("href")).toBe("/skills/same-id?gateway=east");
-    // The tab bar of a gateway shows only the pages that follow it.
-    expect(Array.from(container.querySelectorAll("nav a")).map((item) => item.textContent)).toEqual(["Extensions", "MCP servers", "Skills"]);
+    const adminLinks = Array.from(container.querySelectorAll('nav[aria-label="Admin"] a'));
+    expect(adminLinks.map((item) => [item.textContent, item.getAttribute("href")])).toEqual([
+      ["Extensions", "/admin/extensions?gateway=east"],
+      ["MCP servers", "/admin/mcp-servers?gateway=east"],
+      ["Skills", "/admin/skills?gateway=east"],
+    ]);
+    expect(adminLinks.filter((item) => item.getAttribute("aria-current") === "page").map((item) => item.textContent)).toEqual(["Skills"]);
   });
 
   it("disables and restores a platform-wide skill, transfers it, and deletes it through the gateway", async () => {

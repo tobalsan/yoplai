@@ -162,7 +162,6 @@ export default function AdminExtensionsPage() {
   return (
     <AdminLayout
       title="Extensions"
-      gateway={gateway()}
       description={multiUser()
         ? "Star Top extensions and MCP servers to promote them. Mark system items to hide them from users and admins on agent configuration pages."
         : "Star the extensions and MCP servers your team should connect first. They sort first and users are prompted to connect them."}

@@ -790,7 +790,7 @@ function TeamlessUserRow(props: { user: TeamlessUser; teams: Team[]; onAdded: (u
   );
 }
 
-export function Teams() {
+export function Teams(props: { embedded?: boolean }) {
   const session = useSession();
   const [teams, { refetch }] = createResource(() => fetchTeams());
   const [modalTeam, setModalTeam] = createSignal<Team | null | undefined>(
@@ -828,24 +828,28 @@ export function Teams() {
   };
 
   return (
-    <div class="teams-page">
-      <header class="teams-header">
-        <div>
-          <h1 class="teams-heading">Teams</h1>
-          <p class="teams-subtext">
-            Organize agents and users into teams.
-          </p>
-        </div>
-        <Show when={isSuperadmin()}>
-          <button
-            type="button"
-            class="team-button team-button--primary"
-            onClick={() => setModalTeam(null)}
-          >
-            <i class="fa-solid fa-plus" aria-hidden="true" /> New team
-          </button>
-        </Show>
-      </header>
+    <div class="teams-page" classList={{ "teams-page--embedded": props.embedded }}>
+      <Show when={!props.embedded || isSuperadmin()}>
+        <header class="teams-header">
+          <Show when={!props.embedded}>
+            <div>
+              <h1 class="teams-heading">Teams</h1>
+              <p class="teams-subtext">
+                Organize agents and users into teams.
+              </p>
+            </div>
+          </Show>
+          <Show when={isSuperadmin()}>
+            <button
+              type="button"
+              class="team-button team-button--primary"
+              onClick={() => setModalTeam(null)}
+            >
+              <i class="fa-solid fa-plus" aria-hidden="true" /> New team
+            </button>
+          </Show>
+        </header>
+      </Show>
 
       <Show
         when={!teams.loading}
@@ -962,6 +966,14 @@ export function Teams() {
       <style>{`
         .teams-page {
           padding: 24px;
+        }
+
+        .teams-page--embedded {
+          padding: 0;
+        }
+
+        .teams-page--embedded .teams-header {
+          justify-content: flex-end;
         }
 
         .teams-no-team {

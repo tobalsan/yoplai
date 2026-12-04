@@ -63,7 +63,7 @@ export default function AgentManagement() {
   const gateway = () => typeof params.gateway === "string" && params.gateway ? params.gateway : undefined;
   const permitted = () => gateway() === undefined && capabilities.multiUser && isSuperadmin(capabilities.user?.role);
   const [setting, { mutate, refetch }] = createResource(permitted, fetchManagementMode);
-  return <AdminLayout title="Agent management" gateway={gateway()}>
+  return <AdminLayout title="Agent management">
     <Show when={permitted()} fallback={<p role="alert">Local superadmin access required.</p>}>
       <Show when={setting.loading}><p role="status">Loading agent management…</p></Show>
       <Show when={setting.error}><p role="alert">Could not load agent management. <Button onClick={() => void refetch()}>Retry</Button></p></Show>

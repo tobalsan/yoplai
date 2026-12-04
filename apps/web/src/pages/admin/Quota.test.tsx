@@ -4,8 +4,6 @@ import { render } from "solid-js/web";
 import { getByRole, queryByRole, queryByText } from "@testing-library/dom";
 const m = vi.hoisted(() => ({ fetchModelQuota: vi.fn() }));
 vi.mock("../../api/model-quota", () => m);
-vi.mock("@solidjs/router", () => ({ A: (props: Record<string, unknown>) => <a {...props} />, useLocation: () => ({ pathname: "/admin/quota" }) }));
-const { default: AdminLayout } = await import("./AdminLayout");
 const { default: Quota } = await import("./Quota");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../../lib/capabilities");
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
@@ -144,15 +142,6 @@ describe("Quota", () => {
     await vi.advanceTimersByTimeAsync(20000);
     const pendingSignal = m.fetchModelQuota.mock.calls[3][0] as AbortSignal;
     dispose(); expect(pendingSignal.aborted).toBe(true); expect(vi.getTimerCount()).toBe(0);
-  });
-  it("shows the Quota tab only to single-user operators and superadmins", () => {
-    for (const [caps, expected] of [[{ multiUser: false }, true], [{ multiUser: true, user: { role: "superadmin" } }, true], [{ multiUser: true, user: { role: "admin" } }, false], [{ multiUser: true, user: { role: "member" } }, false]] as const) {
-      setCapabilitiesForTests(caps as never);
-      const container = document.createElement("div"); document.body.append(container);
-      dispose = render(() => <AdminLayout title="Admin" description="" />, container);
-      expect(container.querySelector('a[href="/admin/quota"]') !== null).toBe(expected);
-      dispose(); container.remove();
-    }
   });
   it("denies admins, members and anonymous users without reading quota", async () => {
     for (const role of ["admin", "member", undefined]) {

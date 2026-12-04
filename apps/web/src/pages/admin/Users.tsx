@@ -209,6 +209,7 @@ export default function AdminUsersPage() {
       </Show>
       <style>{`
         .admin-panel {
+          position: relative;
           border: 1px solid var(--border-default);
           border-radius: 18px;
           background: color-mix(in srgb, var(--bg-surface) 92%, transparent);

@@ -3,8 +3,8 @@ import { For, Show, createContext, useContext, type Accessor, type JSX } from "s
 import "./SidebarLayout.css";
 
 /** The panel of one section's sidebar: a landmark named after the section. */
-export function SidebarNav(props: { label: string; children: JSX.Element }) {
-  return <nav class="sidebar-nav" aria-label={props.label}>{props.children}</nav>;
+export function SidebarNav(props: { label: string; class?: string; children: JSX.Element }) {
+  return <nav class={props.class ? `sidebar-nav ${props.class}` : "sidebar-nav"} aria-label={props.label}>{props.children}</nav>;
 }
 
 export function SidebarHeader(props: {
@@ -80,11 +80,16 @@ type RowProps = { href: string; current?: boolean; children: JSX.Element };
 
 export const SidebarCurrentSection = createContext<Accessor<boolean>>(() => true);
 
-function SidebarLink(props: RowProps & { class: string }) {
+function SidebarLink(props: RowProps & { class: string; onSelect?: () => void }) {
   const isCurrentSection = useContext(SidebarCurrentSection);
   const to = useResolvedPath(() => props.href);
   const href = useHref(to);
-  return <a link class={props.class} href={href() || props.href} aria-current={isCurrentSection() && props.current ? "page" : undefined}>{props.children}</a>;
+  return <a link class={props.class} href={href() || props.href} aria-current={isCurrentSection() && props.current ? "page" : undefined}
+    onClick={(event) => {
+      if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        props.onSelect?.();
+      }
+    }}>{props.children}</a>;
 }
 
 function SidebarCount(props: { count?: number }) {
@@ -99,6 +104,7 @@ export function SidebarItem(props: Omit<RowProps, "href"> & {
   icon?: string;
   avatar?: JSX.Element;
   count?: number;
+  onSelect?: () => void;
 }) {
   const content = () => <>
     <Show when={props.icon}>{(icon) => <i class={`fa-solid ${icon()} sidebar-item-icon`} aria-hidden="true" />}</Show>
@@ -108,7 +114,7 @@ export function SidebarItem(props: Omit<RowProps, "href"> & {
   </>;
   return <li>
     <Show when={props.href} fallback={<span class="sidebar-item sidebar-item-static">{content()}</span>}>{(href) =>
-      <Show when={props.external} fallback={<SidebarLink class="sidebar-item" href={href()} current={props.current}>{content()}</SidebarLink>}>
+      <Show when={props.external} fallback={<SidebarLink class="sidebar-item" href={href()} current={props.current} onSelect={props.onSelect}>{content()}</SidebarLink>}>
         <a class="sidebar-item" href={href()} target="_blank" rel="noopener noreferrer">{content()}</a>
       </Show>
     }</Show>

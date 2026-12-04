@@ -1,6 +1,7 @@
 import type { Accessor, Component } from "solid-js";
 import type { Location } from "@solidjs/router";
 import type { SectionId } from "../lib/sections";
+import { AdminSidebar } from "./AdminSidebar";
 import { AgentSidebar } from "./AgentSidebar";
 import { DashboardsSidebar } from "./DashboardsSidebar";
 import { SkillsSidebar } from "./SkillsSidebar";
@@ -23,4 +24,5 @@ export const sectionSidebars: Partial<Record<SectionId, Component<SectionSidebar
   chats: AgentSidebar,
   skills: SkillsSidebar,
   dashboards: DashboardsSidebar,
+  admin: AdminSidebar,
 };
