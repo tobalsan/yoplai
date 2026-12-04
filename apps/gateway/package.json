@@ -1,6 +1,6 @@
 {
   "name": "@yoplai/gateway",
-  "version": "0.11.0",
+  "version": "0.30.0-dev",
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
