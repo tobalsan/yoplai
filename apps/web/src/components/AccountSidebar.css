@@ -5,3 +5,18 @@
 .account-sidebar .sidebar-item-icon {
   font-size: 16px;
 }
+
+@media (max-width: 768px) {
+  .account-sidebar .sidebar-item {
+    min-height: 34px;
+    font-size: 14px;
+  }
+
+  .account-sidebar .sidebar-item-icon {
+    font-size: 13px;
+  }
+
+  .account-sidebar .sidebar-item-count {
+    font-size: 12px;
+  }
+}
