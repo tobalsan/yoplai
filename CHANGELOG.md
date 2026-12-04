@@ -197,6 +197,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Saving or removing a secret in agent settings restarts that agent's Durable sandbox containers when `.env` changes, so the next tool call starts with `.env` masked (ALG-915).
+
 - Deleting a dashboard updates pinned shortcuts and counts across cached gateway scopes (ALG-873).
 
 - Agents lent to a room on a linked gateway show their real avatar whatever its size (stored images up to 4 MiB). The lender advertises a small `avatarVersion` instead of image bytes, and the browser loads the image on demand through the borrowing gateway (`/api/rooms/borrowable-avatar`, `/api/rooms/:roomId/agent-avatar`), cached for an hour. `hello`, room detail and `borrowable-agents` stay small. When the lender is offline or the file is missing, the default avatar shows. Older lenders that send inline `data:` avatars keep working; an older borrower shows the default avatar for stored images (ALG-912).
