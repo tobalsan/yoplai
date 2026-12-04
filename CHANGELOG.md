@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts, and Retry for each offline gateway (ALG-873).
+
 - Skills has a sidebar with category and agent counts, Add skill, and a gateway picker that remembers the last gateway for the app session (ALG-872).
 
 - Hover Chats on the collapsed desktop rail to peek at the agent list from any page (ALG-871). Click a row to open it and keep the sidebar collapsed, press Escape to dismiss, or press ⌘B to dock.

@@ -354,7 +354,7 @@ it("opens a second destination while the first destination request is hung", asy
     expect(source.isConnected).toBe(true);
 
     getByRole(root, "link", { name: "Dashboards" }).click();
-    await findByRole(root, "heading", { name: "Dashboards" });
+    await findByRole(root, "heading", { name: "Your dashboards", level: 1 });
     expect(source.isConnected).toBe(false);
   } finally {
     hung.release(skills);

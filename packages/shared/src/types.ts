@@ -5,6 +5,8 @@ import type { Hono } from "hono";
 import type { CredentialScope } from "./oauth/types.js";
 import type { WsDeviceApprovalAnswer, WsDeviceApprovalRequest, WsDeviceApprovalResolved } from "./device-link.js";
 
+export const THIS_COMPUTER_GATEWAY = "_local";
+
 // Think levels
 export const ThinkLevelSchema = z.enum([
   "off",

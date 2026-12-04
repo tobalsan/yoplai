@@ -141,7 +141,7 @@
   transition: background-color 120ms, color 120ms;
 }
 
-.sidebar-item:hover {
+.sidebar-item:not(.sidebar-item-static):hover {
   background: var(--bg-raised);
   color: var(--text-primary);
 }
@@ -214,4 +214,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar-item { transition: none; }
+}
+
+.sidebar-item-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  font-size: 12px;
 }

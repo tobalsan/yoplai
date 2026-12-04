@@ -36,6 +36,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/api/capabilities") return Response.json({ multiUser: false, extensions: [], agents: [], apps: { available: false }, version: "test" });
+    if (path === "/api/relay/gateways") return Response.json({ gateways: [{ name: "east" }] });
     if (path === "/api/relay/dashboard-views") {
       const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
       prepareBodies.push(body);
@@ -92,6 +93,21 @@ it("serves the public remote dashboard route, prepares from its query, and follo
   expect(prepareBodies[2]).toMatchObject({ dashboardId: ID, query: "week=3" });
   await waitFor(() => expect(shell().getAttribute("src")).toContain(handleOf(3)));
   expect(queryByRole(root, "link", { name: "Chat" })).toBeNull();
+});
+
+it("keeps remote dashboard parameters intact while the cold sidebar uses All gateways", async () => {
+  history.replaceState({}, "", `/remote-dashboards/east/${ID}?gateway=_local&view=shared`);
+  dispose = render(() => <App />, root);
+  await waitFor(() => expect(prepareBodies[0]).toMatchObject({
+    gateway: "east", dashboardId: ID, query: "gateway=_local&view=shared",
+  }));
+  const sidebar = within(getByRole(root, "navigation", { name: "Dashboards" }));
+  await waitFor(() => expect((sidebar.getByRole("combobox", { name: "Gateway" }) as HTMLSelectElement).value).toBe(""));
+  expect(sidebar.getByRole("link", { name: "Your dashboards" }).getAttribute("href")).toBe("/dashboards");
+  expect(sidebar.getByRole("link", { name: "Shared with me" }).getAttribute("href")).toBe("/dashboards?view=shared");
+  expect(sidebar.queryByRole("link", { current: "page" })).toBeNull();
+  expect(sidebar.queryByRole("heading", { name: "Pinned" })).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => /\/api\/dashboards$/.test(String(url)))).toHaveLength(0);
 });
 
 it("shows a visible failure with Reload on the public route when the gateway refuses", async () => {

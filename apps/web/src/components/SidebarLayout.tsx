@@ -39,16 +39,27 @@ export function SidebarPickerSlot(props: { children?: JSX.Element }) {
   return <div class="sidebar-picker-slot">{props.children}</div>;
 }
 
-export function SidebarGatewayPicker(props: { value?: string; names: readonly string[]; onChange: (gateway?: string) => void }) {
-  const options = () => props.value && !props.names.includes(props.value) ? [...props.names, props.value] : props.names;
+export function SidebarGatewayPicker(props: {
+  value?: string;
+  names: readonly string[];
+  allGateways?: { localValue: string };
+  onChange: (gateway?: string) => void;
+}) {
+  const options = () => props.value && props.value !== props.allGateways?.localValue && !props.names.includes(props.value)
+    ? [...props.names, props.value] : props.names;
+  const isAll = () => !!props.allGateways && props.value === undefined;
+  const isLocal = () => props.value === props.allGateways?.localValue;
+  const label = () => isAll() ? "All gateways" : isLocal() ? "This computer" : props.value;
+  const icon = () => isAll() ? "fa-layer-group" : isLocal() ? "fa-desktop" : "fa-server";
   return <Show when={options().length}>
     <label class="sidebar-gateway-picker">
-      <i class={`fa-solid ${props.value ? "fa-server" : "fa-desktop"} sidebar-gateway-icon`} aria-hidden="true" />
+      <i class={`fa-solid ${icon()} sidebar-gateway-icon`} aria-hidden="true" />
       <span class="sidebar-gateway-label" aria-hidden="true">Gateway</span>
-      <span class="sidebar-gateway-value" aria-hidden="true">{props.value ?? "This computer"}</span>
+      <span class="sidebar-gateway-value" aria-hidden="true">{label()}</span>
       <i class="fa-solid fa-chevron-down sidebar-gateway-chevron" aria-hidden="true" />
       <select aria-label="Gateway" onChange={(event) => props.onChange(event.currentTarget.value || undefined)}>
-        <option value="" selected={props.value === undefined}>This computer</option>
+        <Show when={props.allGateways}><option value="" selected={isAll()}>All gateways</option></Show>
+        <option value={props.allGateways?.localValue ?? ""} selected={isLocal()}>This computer</option>
         <For each={options()}>{(name) => <option value={name} selected={name === props.value}>{name}</option>}</For>
       </select>
     </label>
@@ -82,16 +93,26 @@ function SidebarCount(props: { count?: number }) {
   </Show>;
 }
 
-export function SidebarItem(props: RowProps & { icon?: string; count?: number }) {
-  return (
-    <li>
-      <SidebarLink class="sidebar-item" href={props.href} current={props.current}>
-        <Show when={props.icon}>{(icon) => <i class={`fa-solid ${icon()} sidebar-item-icon`} aria-hidden="true" />}</Show>
-        <span class="sidebar-item-label">{props.children}</span>
-        <SidebarCount count={props.count} />
-      </SidebarLink>
-    </li>
-  );
+export function SidebarItem(props: Omit<RowProps, "href"> & {
+  href?: string;
+  external?: boolean;
+  icon?: string;
+  avatar?: JSX.Element;
+  count?: number;
+}) {
+  const content = () => <>
+    <Show when={props.icon}>{(icon) => <i class={`fa-solid ${icon()} sidebar-item-icon`} aria-hidden="true" />}</Show>
+    {props.avatar}
+    <span class="sidebar-item-label">{props.children}</span>
+    <SidebarCount count={props.count} />
+  </>;
+  return <li>
+    <Show when={props.href} fallback={<span class="sidebar-item sidebar-item-static">{content()}</span>}>{(href) =>
+      <Show when={props.external} fallback={<SidebarLink class="sidebar-item" href={href()} current={props.current}>{content()}</SidebarLink>}>
+        <a class="sidebar-item" href={href()} target="_blank" rel="noopener noreferrer">{content()}</a>
+      </Show>
+    }</Show>
+  </li>;
 }
 
 /** An item nested under another, with an avatar instead of an icon. */

@@ -7,7 +7,7 @@ type RowDashboard = Pick<DashboardRow,
 > & Partial<Pick<DashboardRow, "id" | "agentId" | "shared" | "shares" | "agentName" | "pinned">>;
 
 /** The open, chat, and copy targets of a row. A remote row uses only local routes. */
-function rowTargets(dashboard: RowDashboard, gateway: string | undefined): { open: string | undefined; chat: string | null } {
+export function rowTargets(dashboard: RowDashboard, gateway: string | undefined): { open: string | undefined; chat: string | null } {
   if (gateway === undefined) return { open: dashboard.link, chat: dashboard.chatHref };
   if (!dashboard.id || !dashboard.agentId) return { open: undefined, chat: null };
   return remoteRowTargets({ id: dashboard.id, agentId: dashboard.agentId, chatHref: dashboard.chatHref }, gateway);
@@ -25,7 +25,7 @@ export function ownershipLabel(dashboard: Pick<RowDashboard, "legacy" | "isOwner
   return dashboard.shared ? `Shared by ${owner}` : `Owned by ${owner}`;
 }
 
-const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+export const dashboardDateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 type Access = { label: string; title?: string; icon: string; shared: boolean };
 
@@ -35,7 +35,7 @@ function sharingSummary(shares: NonNullable<RowDashboard["shares"]>): Access {
   return { label: shares.length === 1 ? "1 person" : `${shares.length} people`, icon: "fa-user-group", shared: true };
 }
 
-function accessOf(dashboard: RowDashboard): Access | undefined {
+export function accessOf(dashboard: RowDashboard): Access | undefined {
   if (dashboard.isOwner) return sharingSummary(dashboard.shares ?? []);
   if (dashboard.legacy) return undefined;
   return dashboard.mode === "write"
@@ -179,7 +179,7 @@ export function DashboardListRow(props: {
     const dashboard = props.dashboard;
     const parts = [ownershipLabel(dashboard)];
     const when = dashboard.updatedAt ?? dashboard.publishedAt;
-    if (when) parts.push(dateFormat.format(new Date(when)));
+    if (when) parts.push(dashboardDateFormat.format(new Date(when)));
     if (props.showAgent && dashboard.agentName) parts.push(dashboard.agentName);
     if (dashboard.params.length) parts.push(`Needs ${dashboard.params.join(", ")}`);
     return parts.join(" · ");
