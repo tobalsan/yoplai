@@ -21,7 +21,7 @@ export function packFixture(files: Record<string, string>, types: Record<string,
   return gzipSync(Buffer.concat([...chunks, Buffer.alloc(1024)]));
 }
 
-export function fixtureRelease(base: string, version: string, options: { id?: string; dependencies?: string[]; failStart?: boolean; failSecondStart?: boolean; readOnStop?: boolean; reportPagePrefix?: boolean; failConfig?: boolean; failStop?: boolean; failReload?: boolean; failRoutesOnMarker?: boolean; writeOnStart?: boolean; oauthTokenUrl?: string; providerId?: string; runtimeId?: string } = {}) {
+export function fixtureRelease(base: string, version: string, options: { id?: string; dependencies?: string[]; failStart?: boolean; failSecondStart?: boolean; readOnStop?: boolean; reportPagePrefix?: boolean; failConfig?: boolean; failStop?: boolean; failReload?: boolean; failRoutesOnMarker?: boolean; writeOnStart?: boolean; oauthTokenUrl?: string; providerId?: string; runtimeId?: string; runtimeStatus?: boolean } = {}) {
   const id = options.id ?? "sample";
   const metadata = { id, name: "Sample Extension", description: "A local fixture.", tagline: "Read a sample", category: "developer", version, minYoplai: "0.11.0" };
   const bundle = packFixture({
@@ -33,6 +33,7 @@ export function fixtureRelease(base: string, version: string, options: { id?: st
       import { existsSync, readFileSync } from "node:fs";
       let starts = 0;
       let pagePrefix;
+      let context;
       let runningVersion;
       const version = ${JSON.stringify(version)};
       let gateReleased = false;
@@ -68,6 +69,12 @@ export function fixtureRelease(base: string, version: string, options: { id?: st
         ],
         getRuntimes: () => [{
           id: ${JSON.stringify(options.runtimeId)}, displayName: "Echo",
+          ${options.runtimeStatus ? `status: async () => {
+            const path = context.getConfig().extensions?.[${JSON.stringify(id)}]?.path;
+            if (path === "/cli/throws") throw new Error("Status failed");
+            if (path === "/cli/hangs") return new Promise(() => {});
+            return { installed: true, binaryPath: path ?? "/detected/echo" };
+          },` : ""}
           capabilities: { queueWhileStreaming: true, interrupt: true, toolEvents: false, fullHistory: false },
           resolveDisplayModel: (agent) => agent.model,
           queueMessage: async (key, message) => {
@@ -120,6 +127,7 @@ export function fixtureRelease(base: string, version: string, options: { id?: st
           },
         }],` : ""}
         start: async (ctx) => {
+          context = ctx;
           pagePrefix = ctx.pageRoutePrefix;
           const sibling = readFileSync(new URL("LICENSE", import.meta.url), "utf8");
           console.log(${JSON.stringify(id + " start")}, ${JSON.stringify(version)}, sibling);

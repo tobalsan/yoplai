@@ -89,9 +89,9 @@ restore. With the gateway stopped, check the backup's `.install.json` under
 `<extensionsPath>/<id>` is absent, move the matching backup folder back to
 that path and restart the gateway. Do not overwrite an existing folder.
 
-Enable the extension on an agent after installation if the agent does not
-already use it. In multi-user mode, you need permission to manage the agent to
-enable the extension for the team.
+Runtime extensions become available to all eligible agents after installation.
+Enable other extensions on each agent that needs them. In multi-user mode,
+you need permission to manage the agent to enable an extension for the team.
 
 See [Configuration](configuration.md#extension-catalog) and the
 [catalog API](api.md#extension-catalog).
@@ -100,9 +100,19 @@ See [Configuration](configuration.md#extension-catalog) and the
 
 An extension can return `AgentRuntime[]` from `getRuntimes()`. The gateway calls the hook while loading the extension, before it calls `start()`. An agent selects a runtime by ID in `agent.yaml`, for example `sdk: field-notes`. Runtime IDs use lowercase letters, digits and hyphens. The gateway rejects conflicting IDs at extension load and names both owners. Core reserves `pi`, `claude` and `openclaw`.
 
+An installed external extension that returns at least one runtime loads with
+an empty config by default. If that config fails validation, the gateway logs a
+warning and skips the extension. Set `extensions.<id>.enabled: false` in
+`yoplai.json` to disable it on the gateway, or in `agent.yaml` to opt out one agent.
+
 Import `AgentRuntime`, `RuntimeRunParams`, `RuntimeHost`, `SdkRunResult` and `SdkCapabilities` from `@yoplai/shared`. A runtime supplies an ID, display name, capabilities, `resolveDisplayModel(agent)` and `run(params)`. Use `features` to opt in to `modelRouting`, `fallbackModel`, `codemode`, `toolDeferral` or `autoTitle`. Omitted flags default to false. Model routing can select `params.model` per turn, and auto-title runs a separate host completion. Web compaction, managed skill selection per turn and sandbox execution are Pi-only.
 
-Set `singleUserOnly: true` to restrict the runtime to a single-user gateway. An optional `validateAgentConfig(agent)` returns `{ valid, errors }`. Optional `status()` returns `RuntimeStatus` with `installed` and optional `version`, `signedIn` and `loginCommand`. Optional `listModels()` returns `RuntimeModel[]` with an `id` and optional `label` per model. The latter two hooks can reject. Gateway code can discover installed runtimes and their feature and hook flags through `listAgentRuntimes()`.
+Set `singleUserOnly: true` to restrict the runtime to a single-user gateway. An optional `validateAgentConfig(agent)` returns `{ valid, errors }`. Optional `status()` returns `RuntimeStatus` with `installed` and optional `binaryPath`, `version`, `signedIn` and `loginCommand`. `binaryPath` is the resolved executable, whether detected or overridden. Optional `listModels()` returns `RuntimeModel[]` with an `id` and optional `label` per model. The latter two hooks can reject. Gateway code can discover installed runtimes and their feature and hook flags through `listAgentRuntimes()`.
+
+A runtime extension that detects its binary reads the optional gateway override
+at `extensions.<id>.path` in `yoplai.json`. An absent key means auto-detect.
+Admins can set **Binary path** on the installed catalog row. **Clear** removes
+the key and restores detection.
 
 #### Turn contract
 

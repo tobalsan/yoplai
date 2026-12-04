@@ -187,13 +187,20 @@ reusing a saved request ID).
 | POST | `/api/admin/extension-catalog/refresh` | Catalog list after a refresh |
 | POST | `/api/admin/extension-catalog/:id/install` | Catalog row after an install or update |
 | DELETE | `/api/admin/extension-catalog/:id` | `{ ok: true }` |
+| GET | `/api/admin/extension-catalog/:id/runtime` | `{ override, runtimes: [{ id, displayName, status }] }` |
+| PUT | `/api/admin/extension-catalog/:id/runtime` | `{ override }` |
 
-Send no request body. Use the extension ID from the catalog row for `:id`.
+Use the extension ID from the catalog row for `:id`. Send a body only for
+the runtime PUT. Use `{ path: string | null }` with a path of up to 4096 characters.
+`null` or an empty string clears the override. Runtime routes return `404`
+when the extension does not provide a loaded runtime. Runtime status is `null`
+when the hook is absent, fails, or exceeds eight seconds.
 
 The catalog list returns `{ source, fetchedAt, stale, error?, entries }`.
 `source` is the catalog URL. `fetchedAt` is an ISO timestamp or `null`.
 Each row includes `id`, `usedByAgents`, and `state`: `available`, `installed`,
 `update`, `manual`, or `incompatible`. A row can also include `installedVersion`.
+`runtime: true` identifies an installed extension with a loaded runtime.
 Catalog metadata includes `name`, `tagline`, `description`, `category`, `version`,
 `minYoplai`, `url`, `size`, `sha256`, and optional `iconUrl` and `docsUrl`.
 List and refresh rows include `iconDataUri` when the gateway can fetch a PNG
@@ -206,6 +213,7 @@ return only local entries and set `fetchedAt` to `null`.
 
 | Status | Meaning |
 | ------ | ------- |
+| `400` | The runtime path is missing or invalid. |
 | `403` | The caller is not a superadmin in multi-user mode, or the write has an untrusted `Origin`. |
 | `404` | The catalog is disabled, or the extension ID is unknown. |
 | `409` | The gateway is busy with another extension change, or the operation fails. |
@@ -215,8 +223,9 @@ Errors return `{ error: "<message>" }`. If a write supplies an `Origin` header,
 it must match an allowed origin.
 
 For a linked gateway, add `/api/relay/gateways/:name` before the full route.
-The relay checks the browser origin before it forwards a write. It rejects a
-write with a body (`400`). The linked gateway checks the linked user's role.
+The relay checks the browser origin before it forwards a write. It requires
+JSON for the runtime PUT and rejects bodies on the other writes. The linked
+gateway checks the linked user's role.
 
 ## Extension route groups
 

@@ -814,13 +814,28 @@ describe("media and list redirect refusals", () => {
 
 describe("linked extension catalog", () => {
   const collection = "/api/admin/extension-catalog";
+  const runtime = `${collection}/sample/runtime`;
   it.each([
     ["GET", collection], ["POST", `${collection}/refresh`],
-    ["POST", `${collection}/sample/install`], ["DELETE", `${collection}/sample`],
+    ["POST", `${collection}/sample/install`], ["DELETE", `${collection}/sample`], ["GET", runtime],
   ])("forwards %s %s with the linked bearer", async (method, path) => {
     expect((await app.request(`${prefix()}${path}`, { method, headers: { origin } })).status).toBe(200);
     expect(records.map((record) => [record.url.pathname, record.headers.get("authorization"), record.headers.get("origin")]))
       .toEqual([[path, "Bearer fake-east-bearer", null]]);
+  });
+
+  it("forwards a runtime override as JSON and rejects other runtime methods and paths", async () => {
+    const body = { path: "/opt/bin/cli" };
+    const target = `${prefix()}${runtime}`;
+    expect((await app.request(target, { ...json(body), method: "PUT" })).status).toBe(200);
+    expect(records.map((record) => [record.url.pathname, record.init.method, JSON.parse(record.body)]))
+      .toEqual([[runtime, "PUT", body]]);
+    for (const [method, path] of [["PATCH", target], ["POST", target], ["DELETE", target], ["GET", `${target}/status`],
+      ["GET", `${prefix()}${collection}/bad.id/runtime`]]) {
+      expect((await app.request(path, { method, headers: { origin } })).status).toBe(405);
+    }
+    expect((await app.request(target, { method: "PUT", body: "plain text", headers: { origin } })).status).toBe(415);
+    expect(records).toHaveLength(1);
   });
 
   it("refuses a catalog write with a body before forwarding", async () => {

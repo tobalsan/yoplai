@@ -403,7 +403,7 @@ it.each(["removed", "disabled"] as const)("keeps queued, Main and thread sends i
   }).mockResolvedValue({ text: "Runtime restored." });
   const fixture = runtimeFixture(run);
   const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [fixture] });
-  const unavailable = "sdk: echo is not available: install and enable the extension that provides it";
+  const unavailable = "sdk: echo is not available: install the extension that provides it";
   try {
     const thread = await createThread(gateway);
     const sessionId = "thread:" + thread.id;

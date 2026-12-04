@@ -13,6 +13,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Admin remembers the selected gateway and shows the pages available to your linked account. Manage Users, Teams, and Agent management on linked multi-user gateways (ALG-878).
 
+- Runtime extensions activate on install for all eligible agents. Admins can view the detected CLI path and set or clear a gateway-wide override in the catalog (ALG-924).
+
 - Device tabs in the model picker run the local CLI when its runtime extension is installed (ALG-916).
 
 - General, Pairings, Linked gateways, and Linked devices share the Account settings layout. Pairings uses the sidebar gateway picker, and Pairings and Linked devices share the Dashboards empty-state design (ALG-919).

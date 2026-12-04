@@ -13,6 +13,7 @@ import {
   getExternalExtensionsPath,
   hasAgentRootConfig,
 } from "./registry.js";
+import { isRuntimeExtension } from "./runtime.js";
 import { resolveAgentEnv } from "../config/index.js";
 import { extensionSecretFields, getPersonalExtensionTokens, overlayOAuthPersonalSettings, resolveExtensionTokenConfig } from "../credentials/extension-tokens.js";
 import { CredentialStore } from "../credentials/store.js";
@@ -370,7 +371,7 @@ export async function buildExtensionCatalog(
   for (const { extension, path: extensionDir } of external) {
     if (seen.has(extension.id)) continue;
     seen.add(extension.id);
-    if (extension.factory === true || extension.id === "mcp") continue;
+    if (extension.factory === true || extension.id === "mcp" || isRuntimeExtension(extension)) continue;
     entries.push(
       toCatalogEntry(extension, false, config, agent, extensionDir, entryOptions)
     );

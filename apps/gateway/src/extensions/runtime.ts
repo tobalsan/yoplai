@@ -22,6 +22,11 @@ import { captureExtensionFrame, captureMcpApp } from "../mcp-apps/capture.js";
 
 type RunIdentity = Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "conversationFiles" | "sandboxFiles" | "actorUserId" | "actorKind" | "toolCallId" | "env"> & ExtensionRunInfo;
 
+export function isRuntimeExtension(extension: Extension): boolean {
+  const runtimes = extension.getRuntimes?.();
+  return Array.isArray(runtimes) && runtimes.length > 0;
+}
+
 export function resolveRunActor(config: GatewayConfig, userId?: string, identity?: RunIdentity): Pick<ExtensionAgentToolContext, "actorUserId" | "actorKind"> {
   if (identity?.actorKind === "eval") return { actorKind: "eval", actorUserId: identity.actorUserId };
   if (!config.extensions?.multiUser?.enabled) return { actorKind: "local", actorUserId: "local" };

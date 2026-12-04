@@ -1,4 +1,4 @@
-import type { ReleaseCatalogRow, ReleaseCatalogView } from "@yoplai/shared";
+import type { ReleaseCatalogRow, ReleaseCatalogRuntime, ReleaseCatalogView } from "@yoplai/shared";
 import { apiFetch } from "./core";
 import { gatewayApiPath, type GatewayName } from "./gateway";
 import { refusalMessage } from "./oauth";
@@ -23,3 +23,16 @@ export async function changeReleaseCatalog(gateway: GatewayName, id: string, rem
 }
 
 export const releaseCatalogChanged = "yoplai:release-catalog-changed";
+
+export async function fetchCatalogRuntime(gateway: GatewayName, id: string, signal: AbortSignal): Promise<ReleaseCatalogRuntime> {
+  const response = await apiFetch(gatewayApiPath(gateway, `${path}/${encodeURIComponent(id)}/runtime`), { method: "GET", signal });
+  if (!response.ok) throw new Error(await refusalMessage(response, "Could not read the binary path."));
+  return response.json();
+}
+
+export async function saveCatalogRuntimePath(gateway: GatewayName, id: string, value: string | null): Promise<void> {
+  const response = await apiFetch(gatewayApiPath(gateway, `${path}/${encodeURIComponent(id)}/runtime`), {
+    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: value }),
+  });
+  if (!response.ok) throw new Error(await refusalMessage(response, "Could not save the binary path."));
+}

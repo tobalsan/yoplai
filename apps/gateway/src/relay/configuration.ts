@@ -45,6 +45,8 @@ const rules: Rule[] = [
   { methods: ["GET"], path: /^\/api\/admin\/extension-catalog$/ },
   { methods: ["POST"], path: /^\/api\/admin\/extension-catalog\/refresh$/, bodyless: true },
   { methods: ["POST"], path: /^\/api\/admin\/extension-catalog\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/install$/, bodyless: true },
+  { methods: ["GET"], path: /^\/api\/admin\/extension-catalog\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/runtime$/ },
+  { methods: ["PUT"], path: /^\/api\/admin\/extension-catalog\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/runtime$/, json: true },
   { methods: ["DELETE"], path: /^\/api\/admin\/extension-catalog\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, bodyless: true },
   { methods: ["PUT"], path: /^\/api\/admin\/top-extensions$/, json: true },
   { methods: ["POST"], path: /^\/api\/mcp\/catalog$/, json: true },

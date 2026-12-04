@@ -1,4 +1,5 @@
 import { extensionDigestSchema, extensionIdSchema } from "./install-record.js";
+import type { RuntimeStatus } from "./runtime.js";
 import { z } from "zod";
 
 export const extensionCategories = [
@@ -26,8 +27,14 @@ export type ReleaseCatalogRow = Partial<Omit<ReleaseCatalogEntry, "id">> & {
   id: string;
   state: "available" | "installed" | "update" | "manual" | "incompatible";
   installedVersion?: string;
+  runtime?: true;
   iconDataUri?: string;
   usedByAgents: number;
+};
+
+export type ReleaseCatalogRuntime = {
+  override: string | null;
+  runtimes: { id: string; displayName: string; status: RuntimeStatus | null }[];
 };
 
 export type ReleaseCatalogView = {

@@ -36,7 +36,7 @@ export function agentSupports(agent: Pick<AgentConfig, "sdk">, feature: keyof Ru
 }
 
 export function runtimeUnavailableMessage(id: SdkId): string {
-  return `sdk: ${id} is not available: install and enable the extension that provides it`;
+  return `sdk: ${id} is not available: install the extension that provides it`;
 }
 
 export function validateAgentRuntime(

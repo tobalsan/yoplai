@@ -8,6 +8,7 @@ import { createInstructionWriter } from "../desktop/agent-instructions.js";
 import { createModelAccess } from "../desktop/model-access.js";
 import { allowsCatalogWriteOrigin } from "./extension-catalog-policy.js";
 import { CatalogOperationError, installFromCatalog, listReleaseCatalog, removeFromCatalog } from "../extensions/release-catalog.js";
+import { readCatalogRuntime, writeCatalogRuntimePath } from "../extensions/release-catalog-runtime.js";
 import { ExtensionOperationBusyError, withExtensionMutation } from "../extensions/registry.js";
 import { listsAsCapability } from "../extensions/runtime.js";
 import { agentManagementModeBody, readAgentManagementMode, writeAgentManagementMode } from "../agent-management/mode.js";
@@ -428,6 +429,25 @@ api.get(extensionCatalogPath, async (c) => {
 api.post(`${extensionCatalogPath}/refresh`, async (c) => {
   try { return c.json(await withExtensionMutation(() => listReleaseCatalog(loadConfig(), true), true)); }
   catch (error) { return extensionCatalogError(c, error); }
+});
+api.get(`${extensionCatalogPath}/:id/runtime`, async (c) => {
+  try { return c.json(await readCatalogRuntime(c.req.param("id"))); }
+  catch (error) { return extensionCatalogError(c, error); }
+});
+const catalogRuntimePathBody = z.object({ path: z.string().max(4096).nullable() });
+api.put(`${extensionCatalogPath}/:id/runtime`, async (c) => {
+  const body = catalogRuntimePathBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "Path must be a string of up to 4096 characters or null." }, 400);
+  try {
+    const id = c.req.param("id");
+    const actor = await getAuditActor(c);
+    const { before, after } = await writeCatalogRuntimePath(id, body.data.path);
+    if (before !== after) {
+      recordSettingsChange({ ...actor, actorUserId: actor.actorUserId ?? "local", action: "extension.runtime.update",
+        targetType: "extension", targetId: id, changes: [{ field: "path", before, after }] });
+    }
+    return c.json({ override: after });
+  } catch (error) { return extensionCatalogError(c, error); }
 });
 api.post(`${extensionCatalogPath}/:id/install`, async (c) => {
   try {

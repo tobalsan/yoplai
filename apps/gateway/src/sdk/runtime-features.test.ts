@@ -19,7 +19,7 @@ describe("runtime agent validation", () => {
   ] as const)("refuses an unavailable SDK, including an agent-disabled provider", (provider, config) => {
     expect(validateAgentRuntime(config, provider, false)).toEqual({
       valid: false,
-      errors: ["sdk: echo is not available: install and enable the extension that provides it"],
+      errors: ["sdk: echo is not available: install the extension that provides it"],
     });
   });
 
