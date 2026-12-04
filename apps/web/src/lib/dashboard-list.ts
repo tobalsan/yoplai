@@ -13,6 +13,7 @@ export type LocatedDashboard = { gateway: GatewayName; dashboard: DashboardRow }
 type ScopeData = {
   entries: Accessor<ReadonlyMap<GatewayName, GatewayDashboards>>;
   pins: Accessor<ReadonlyMap<string, boolean>>;
+  forget: (row: LocatedDashboard) => void;
 };
 const rowKey = ({ gateway, dashboard }: LocatedDashboard) => gatewayKey(gateway, dashboard.id);
 
@@ -93,7 +94,7 @@ function createDashboardList() {
       active = false;
       setPins(new Map(confirmedPins));
     });
-    setLists((previous) => new Map(previous).set(dashboardGatewayValue(scope), { entries, pins }));
+    setLists((previous) => new Map(previous).set(dashboardGatewayValue(scope), { entries, pins, forget }));
     const setEntry = (gateway: GatewayName, entry: GatewayDashboards) =>
       setEntries((previous) => new Map(previous).set(gateway, entry));
 
@@ -101,6 +102,13 @@ function createDashboardList() {
       if (!deleted.size) return data;
       const keep = (dashboard: DashboardRow) => !deleted.has(gatewayKey(gateway, dashboard.id));
       return { owned: data.owned.filter(keep), shared: data.shared.filter(keep) };
+    }
+
+    function forget(row: LocatedDashboard) {
+      const entry = entries().get(row.gateway);
+      if (!entry?.data) return;
+      deleted.add(rowKey(row));
+      setEntry(row.gateway, { ...entry, data: withoutDeleted(entry.data, row.gateway) });
     }
 
     async function refresh(gateway: GatewayName) {
@@ -167,8 +175,10 @@ function createDashboardList() {
         return false;
       }
       if (!active) return false;
-      // A stale list snapshot must never bring back a row the gateway just deleted.
-      deleted.add(rowKey(row));
+      // The sidebar can read other cached scopes without fetching dashboards.
+      batch(() => {
+        for (const list of lists().values()) list.forget(row);
+      });
       await refresh(row.gateway);
       return active;
     }

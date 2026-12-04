@@ -34,6 +34,7 @@ function showPage(path = "/dashboards") {
   dispose = render(() => <MemoryRouter history={history} root={(props) => <LeftNavShell>{props.children}</LeftNavShell>}>
     <Route path="/dashboards" component={Dashboards} />
     <Route path="/remote-gateways" component={() => <p>Links</p>} />
+    <Route path="/remote-dashboards/:gateway/:id" component={() => <h1>Remote dashboard</h1>} />
   </MemoryRouter>, root);
   return history;
 }
@@ -125,6 +126,46 @@ it("keeps a successful pin when an overlapping delete refresh returns an older s
   expect(pinnedLink("Own")).toBeTruthy();
   more("Own").click();
   expect(item("Unpin").disabled).toBe(false);
+});
+
+it("updates cached sidebar pins and counts after deleting a linked dashboard", async () => {
+  const remote = "/api/relay/gateways/Mac-Studio/api/dashboards";
+  const localBudget = { ...row("budget", true), title: "Local budget", pinned: true };
+  const remoteBudget = { ...row("budget", true), title: "Remote budget", agentId: "agent@Mac-Studio", pinned: true };
+  let deleted = false;
+  const request = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac-Studio" }] });
+    if (input === "/api/agents") return Response.json([]);
+    if (input === "/api/dashboards") return Response.json({ owned: [localBudget], shared: [] });
+    if (input === remote) return Response.json({ owned: deleted ? [] : [remoteBudget], shared: [] });
+    if (input === `${remote}/budget` && init?.method === "DELETE") {
+      deleted = true;
+      return Response.json({ ok: true });
+    }
+    throw new Error(`Unexpected request: ${input}`);
+  });
+  vi.stubGlobal("fetch", request);
+  const history = showPage();
+  const ownedCount = (label: string) => within(within(sidebar()).getByRole("link", { name: /Your dashboards/ }))
+    .getByRole("img", { name: label });
+  await vi.waitFor(() => expect(ownedCount("2 items")).toBeTruthy());
+  expect(pinnedLink("Remote budget")).toBeTruthy();
+
+  const picker = within(sidebar()).getByRole<HTMLSelectElement>("combobox", { name: "Gateway" });
+  picker.value = "Mac-Studio";
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(ownedCount("1 item")).toBeTruthy());
+  clickItem("Remote budget", "Delete");
+  within(getByRole(document.body, "alertdialog", { name: "Delete dashboard" })).getByRole("button", { name: "Delete" }).click();
+  await vi.waitFor(() => expect(ownedCount("0 items")).toBeTruthy());
+
+  const callsBeforeNavigation = request.mock.calls.length;
+  history.set({ value: "/remote-dashboards/Mac-Studio/another-dashboard" });
+  await vi.waitFor(() => expect(getByRole(root, "heading", { name: "Remote dashboard" })).toBeTruthy());
+  expect(pinnedLink("Remote budget")).toBeNull();
+  expect(pinnedLink("Local budget")).toBeTruthy();
+  expect(ownedCount("1 item")).toBeTruthy();
+  expect(request.mock.calls).toHaveLength(callsBeforeNavigation);
 });
 
 it("shows the default avatar on a row from an agent without an avatar", async () => {
