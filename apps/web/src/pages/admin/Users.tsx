@@ -1,22 +1,18 @@
-import { useNavigate } from "@solidjs/router";
 import {
   For,
   Show,
-  createEffect,
   createMemo,
   createResource,
   createSignal,
+  type Accessor,
 } from "solid-js";
 import { fetchUsers, startImpersonation, updateUser } from "../../api/admin";
-import { useSession } from "../../auth/client";
+import type { GatewayName } from "../../api/gateway";
+import type { Requester } from "../../lib/requester";
+import { AdminGatewayVisit, useAdminGateway } from "./AdminGatewayVisit";
 import AdminLayout from "./AdminLayout";
-import { hasStaffRole as hasAdminRole, isSuperadmin as hasSuperadminRole } from "../../lib/roles";
+import { hasStaffRole as hasAdminRole } from "../../lib/roles";
 import { UserAvatar } from "../../components/UserAvatar";
-
-type SessionUser = {
-  id?: string;
-  role?: string | string[] | null;
-};
 
 function normalizeRole(role: string | string[] | null | undefined): string {
   const value = Array.isArray(role) ? role[0] : role;
@@ -39,28 +35,25 @@ function formatDate(value: string | undefined): string {
 }
 
 export default function AdminUsersPage() {
-  const navigate = useNavigate();
-  const session = useSession();
-  const [users, { refetch }] = createResource(fetchUsers);
+  const gateway = useAdminGateway();
+  return <AdminLayout
+    title={gateway() ? "Users" : "User access"}
+    description={gateway() ? `Approve people who sign in to ${gateway()} and set who is an admin.` : "Approve pending users and set admin privileges."}
+  >
+    <AdminGatewayVisit gateway={gateway} localRedirect="/">
+      {(visit) => <UsersDirectory gateway={visit.gateway} requester={visit.requester} />}
+    </AdminGatewayVisit>
+  </AdminLayout>;
+}
+
+function UsersDirectory(props: { gateway: GatewayName; requester: Accessor<Requester> }) {
+  const [users, { refetch }] = createResource(() => fetchUsers(props.gateway));
   const [pendingUserId, setPendingUserId] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const sessionUser = createMemo(
-    () => (session().data?.user ?? null) as SessionUser | null
-  );
-
-  createEffect(() => {
-    if (session().isPending) return;
-    if (!hasAdminRole(sessionUser()?.role)) {
-      void navigate("/", { replace: true });
-    }
-  });
-
-  const isSuperadmin = createMemo(() =>
-    hasSuperadminRole(sessionUser()?.role)
-  );
+  const isSuperadmin = () => props.requester().isSuperadmin;
 
   const sortedUsers = createMemo(() =>
-    [...(users() ?? [])].sort((left, right) => {
+    [...(users.error ? [] : users() ?? [])].sort((left, right) => {
       const leftTime = left.createdAt ? Date.parse(left.createdAt) : 0;
       const rightTime = right.createdAt ? Date.parse(right.createdAt) : 0;
       return rightTime - leftTime;
@@ -83,7 +76,7 @@ export default function AdminUsersPage() {
     setPendingUserId(id);
     setError(null);
     try {
-      await updateUser(id, payload);
+      await updateUser(id, payload, props.gateway);
       await refetch();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Update failed.");
@@ -93,14 +86,15 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <AdminLayout
-      title="User access"
-      description="Approve pending users and set admin privileges."
-    >
+    <>
       <Show when={error()}>
         {(message) => <p class="admin-error">{message()}</p>}
       </Show>
-      <Show when={!users.loading} fallback={<div class="admin-empty">Loading users…</div>}>
+      <Show when={!users.loading && !users.error} fallback={
+        <Show when={users.error} fallback={<div class="admin-empty">Loading users…</div>}>
+          <p class="admin-error" role="alert">Could not load users. <button type="button" onClick={() => void refetch()}>Retry</button></p>
+        </Show>
+      }>
         <Show
           when={sortedUsers().length > 0}
           fallback={<div class="admin-empty">No users found.</div>}
@@ -154,7 +148,7 @@ export default function AdminUsersPage() {
                           <div class="admin-actions">
                             <Show
                               when={
-                                isSuperadmin() && user.id !== sessionUser()?.id
+                                props.gateway === undefined && isSuperadmin() && user.id !== props.requester().user?.id
                               }
                             >
                               <button
@@ -345,6 +339,6 @@ export default function AdminUsersPage() {
           border: 0;
         }
       `}</style>
-    </AdminLayout>
+    </>
   );
 }

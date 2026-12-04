@@ -1,9 +1,11 @@
-import { createMemo, createResource, useContext, type Accessor } from "solid-js";
+import { batch, createMemo, createResource, useContext, type Accessor } from "solid-js";
+import { createStore } from "solid-js/store";
 import { PageNavigationContext } from "../api/core";
 import { useSession } from "../auth/client";
 import { capabilities, capabilitiesFailed, capabilitiesReady, loadCapabilities } from "./capabilities";
-import { fetchGatewayCapabilities, type GatewayName } from "../api/gateway";
+import { fetchGatewayCapabilities, gatewayKey, type GatewayName } from "../api/gateway";
 import { hasStaffRole, isSuperadmin, type SessionRole } from "./roles";
+import { retryGatewayDiscovery } from "./gateway-choice";
 
 /**
  * Who asks, from the point of view of the gateway that serves the page.
@@ -25,13 +27,19 @@ export type Requester = {
   isSuperadmin: boolean;
 };
 
+// Retrying a gateway also refreshes other visible requesters, such as the sidebar.
+const [remoteAttempts, setRemoteAttempts] = createStore<Record<string, number | undefined>>({});
+
 export function useRequester(gateway: Accessor<GatewayName>): Accessor<Requester> {
   const session = useSession();
   const insideAppFrame = useContext(PageNavigationContext) !== undefined;
-  const [remote, { refetch }] = createResource(
-    () => gateway() ?? null,
-    async (name) => {
-      try { return { gateway: name, caps: await fetchGatewayCapabilities(name) }; }
+  const [remote] = createResource(
+    () => {
+      const name = gateway();
+      return name === undefined ? null : { name, attempt: remoteAttempts[gatewayKey(name)] };
+    },
+    async ({ name }) => {
+      try { return { gateway: name, caps: await fetchGatewayCapabilities(name, AbortSignal.timeout(10_000)) }; }
       catch { return { gateway: name, caps: undefined }; }
     }
   );
@@ -67,7 +75,10 @@ export function useRequester(gateway: Accessor<GatewayName>): Accessor<Requester
       enableCronMonitoring: caps?.enableCronMonitoring === true,
       user: caps?.user,
       isExtensionEnabled: (id) => caps?.extensions[id] === true,
-      retry: () => void refetch(),
+      retry: () => batch(() => {
+        setRemoteAttempts(gatewayKey(name), (old) => (old ?? 0) + 1);
+        retryGatewayDiscovery();
+      }),
       isStaff: hasStaffRole(role),
       isSuperadmin: isSuperadmin(role),
     };

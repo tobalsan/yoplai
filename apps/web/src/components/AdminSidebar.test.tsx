@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-import { getByRole, within } from "@testing-library/dom";
+import { getByRole, waitFor, within } from "@testing-library/dom";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { render } from "solid-js/web";
 import { afterEach, expect, it, vi } from "vitest";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
 import { AdminSidebar } from "./AdminSidebar";
 import type { SectionSidebarProps } from "./SectionSidebars";
+
+const session = vi.hoisted(() => ({ role: undefined as string | undefined }));
+vi.mock("../auth/client", () => ({
+  useSession: () => () => ({ isPending: false, data: session.role ? { user: { id: "mira", role: session.role } } : null }),
+}));
 
 function mountAdminSidebar(path: string, props?: Pick<SectionSidebarProps, "onSelect" | "pendingLocation">) {
   const history = createMemoryHistory();
@@ -15,7 +20,11 @@ function mountAdminSidebar(path: string, props?: Pick<SectionSidebarProps, "onSe
   </MemoryRouter>, document.body);
 }
 
-afterEach(resetCapabilitiesForTests);
+afterEach(() => {
+  session.role = undefined;
+  vi.unstubAllGlobals();
+  resetCapabilitiesForTests();
+});
 
 it.each([
   {
@@ -47,11 +56,13 @@ it.each([
     ]],
   },
 ])("shows the local Admin destinations in $mode mode", ({ multiUser, role, headings, linkGroups }) => {
+  session.role = role;
   setCapabilitiesForTests({ multiUser, user: role ? { id: "mira", name: "Mira", role } : undefined });
   const dispose = mountAdminSidebar("/admin/quota");
   try {
     const admin = within(getByRole(document.body, "navigation", { name: "Admin" }));
     expect(admin.queryAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(headings);
+    expect(admin.queryByRole("combobox", { name: "Gateway" })).toBeNull();
     expect(admin.getAllByRole("list").map((list) =>
       within(list).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])
     )).toEqual(linkGroups);
@@ -61,11 +72,15 @@ it.each([
   }
 });
 
-it("keeps a linked gateway in each of its three Admin destinations", () => {
-  setCapabilitiesForTests({ multiUser: true, user: { id: "mira", name: "Mira", role: "admin" } });
+it("keeps a single-user link in each of its three Admin destinations", async () => {
+  setCapabilitiesForTests({ multiUser: false });
+  vi.stubGlobal("fetch", async (path: string) => path === "/api/relay/gateways"
+    ? Response.json({ gateways: [{ name: "team east" }] })
+    : Response.json({ multiUser: false, extensions: {} }));
   const dispose = mountAdminSidebar("/admin/mcp-servers?gateway=team%20east");
   try {
     const admin = within(getByRole(document.body, "navigation", { name: "Admin" }));
+    await waitFor(() => expect(admin.getByRole("link", { name: "MCP servers", current: "page" })).toBeTruthy());
     expect(admin.queryAllByRole("heading", { level: 3 })).toEqual([]);
     expect(admin.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["Extensions", "/admin/extensions?gateway=team%20east"],

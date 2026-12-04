@@ -6,6 +6,9 @@ import { defaultAc, userAc } from "better-auth/plugins/admin/access";
 import { apiKey } from "@better-auth/api-key";
 import type Database from "better-sqlite3";
 import type { GatewayConfig, MultiUserConfig } from "@yoplai/shared";
+import { USER_ROLES } from "./users.js";
+
+const [superadminRole, adminRole, userRole] = USER_ROLES;
 
 
 function normalizeOrigin(url: string): string {
@@ -59,7 +62,7 @@ export function resolveBootstrapUserFields(
   const isFirstUser = userCount === 0;
   return {
     approved: isFirstUser || autoApprove,
-    ...(isFirstUser ? { role: "superadmin" } : {}),
+    ...(isFirstUser ? { role: superadminRole } : {}),
   };
 }
 
@@ -74,18 +77,10 @@ export type MultiUserAuth = {
   options?: ReturnType<typeof betterAuth>["options"];
   handler: ReturnType<typeof betterAuth>["handler"];
   api: ReturnType<typeof betterAuth>["api"] & {
-    listUsers(args: {
-      headers: Headers;
-      query: Record<string, never>;
-    }): Promise<{ users: Array<Record<string, unknown>>; total: number }>;
     getUser(args: {
       headers: Headers;
       query: { id: string };
     }): Promise<Record<string, unknown> | null>;
-    setRole(args: {
-      headers: Headers;
-      body: { userId: string; role: string };
-    }): Promise<{ user: Record<string, unknown> }>;
     verifyApiKey(args: {
       body: { key: string };
     }): Promise<{
@@ -152,16 +147,15 @@ function buildMultiUserAuth(
     },
     plugins: [
       admin({
-        defaultRole: "user",
+        defaultRole: userRole,
         // Both staff roles must be declared in the access-control map.
-        adminRoles: ["admin", "superadmin"],
+        adminRoles: [adminRole, superadminRole],
         roles: {
-          user: userAc,
-          // Yoplai's admin routes use listUsers and getUser server-side.
-          admin: defaultAc.newRole({
+          [userRole]: userAc,
+          [adminRole]: defaultAc.newRole({
             user: ["list", "get"],
           }),
-          superadmin: defaultAc.newRole({
+          [superadminRole]: defaultAc.newRole({
             user: [
               "create",
               "list",

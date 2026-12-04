@@ -58,7 +58,7 @@ it("opens local settings from the rail and changes theme without closing the men
     const menu = within(popup);
     const admin = menu.getByRole("menuitem", { name: "Admin" });
     expect(document.activeElement).toBe(admin);
-    expect(admin.getAttribute("href")).toBe("/admin/extensions");
+    expect(admin.getAttribute("href")).toBe("/admin");
     expect(popup.lastElementChild?.textContent).toBe("LocalSingle-user mode");
 
     const theme = within(menu.getByRole("radiogroup", { name: "Theme" }));

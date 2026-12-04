@@ -1,4 +1,5 @@
 import {
+  type Accessor,
   For,
   Show,
   createEffect,
@@ -26,13 +27,13 @@ import {
   type TeamlessUser,
 } from "../api/teams";
 import { fetchUsers, type AdminUser } from "../api/admin";
-import { fetchAgents } from "../api/agents";
+import { fetchAgents, fetchGatewayAgents } from "../api/agents";
 import { UserPicker } from "../components/UserPicker";
 import { UserAvatar } from "../components/UserAvatar";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { teamRemovalWarning } from "../lib/team-removal";
-import { useSession } from "../auth/client";
-import { hasStaffRole, isSuperadmin as hasSuperadminRole } from "../lib/roles";
+import { useRequester, type Requester } from "../lib/requester";
+import { rawAgentId, type GatewayName } from "../api/gateway";
 import { defaultAvatarUrl } from "../lib/default-avatar";
 import "./Teams.css";
 
@@ -88,6 +89,7 @@ function focusableElements(panel: HTMLElement): HTMLElement[] {
 }
 
 function TeamModal(props: {
+  gateway?: GatewayName;
   team: Team | null;
   onClose: () => void;
   onSaved: () => void;
@@ -147,9 +149,9 @@ function TeamModal(props: {
     };
     try {
       if (props.team) {
-        await updateTeam(props.team.id, draft);
+        await updateTeam(props.team.id, draft, props.gateway);
       } else {
-        await createTeam(draft);
+        await createTeam(draft, props.gateway);
       }
       props.onSaved();
     } catch (cause) {
@@ -271,6 +273,7 @@ function TeamModal(props: {
 }
 
 function DeleteTeamDialog(props: {
+  gateway?: GatewayName;
   team: Team;
   onClose: () => void;
   onDeleted: () => void;
@@ -280,9 +283,9 @@ function DeleteTeamDialog(props: {
   // Surface the real membership size so the admin sees how many users this
   // delete touches; the exact soon-to-be-teamless subset comes back on the
   // delete response.
-  const [members] = createResource(() => props.team.id, fetchTeamMembers);
-  const [preview] = createResource(() => props.team.id, fetchDeleteTeamPreview);
-  const [users] = createResource(fetchUsers);
+  const [members] = createResource(() => props.team.id, (id) => fetchTeamMembers(id, props.gateway));
+  const [preview] = createResource(() => props.team.id, (id) => fetchDeleteTeamPreview(id, props.gateway));
+  const [users] = createResource(() => fetchUsers(props.gateway));
   const memberCount = createMemo(() => members()?.members.length ?? 0);
   const teamlessUserNames = createMemo(() => {
     const directory = new Map((users() ?? []).map((user) => [user.id, user]));
@@ -296,7 +299,7 @@ function DeleteTeamDialog(props: {
     setDeleting(true);
     setError(null);
     try {
-      await deleteTeam(props.team.id);
+      await deleteTeam(props.team.id, props.gateway);
       props.onDeleted();
     } catch (cause) {
       setError(
@@ -381,6 +384,7 @@ function memberProfileLabel(m: TeamMemberProfile): string {
 }
 
 export function TeamDetail(props: {
+  gateway?: GatewayName;
   team: Pick<Team, "id" | "name" | "description" | "color" | "icon">;
   isAdmin: boolean;
   membersOnly?: boolean;
@@ -389,14 +393,15 @@ export function TeamDetail(props: {
 }) {
   const [members, { refetch: refetchMembers }] = createResource(
     () => props.team.id,
-    fetchTeamMembers
+    (id) => fetchTeamMembers(id, props.gateway)
   );
   const [agents, { refetch: refetchAgents }] = createResource(
     () => !props.membersOnly && props.team.id,
-    fetchTeamAgents
+    (id) => fetchTeamAgents(id, props.gateway)
   );
-  const [agentList] = createResource(() => !props.membersOnly, fetchAgents);
-  const agentDetails = (id: string) => (agentList.error ? undefined : agentList())?.find((agent) => agent.id === id);
+  const [agentList] = createResource(() => !props.membersOnly, () => props.gateway === undefined ? fetchAgents() : fetchGatewayAgents(props.gateway));
+  // Fork records already carry the raw ID. Only the linked catalog adds a gateway suffix.
+  const agentDetails = (id: string) => (agentList.error ? undefined : agentList())?.find((agent) => rawAgentId(agent.id, props.gateway) === id);
   const [agentBusy, setAgentBusy] = createSignal(false);
   const [removeTarget, setRemoveTarget] = createSignal<{ agentId: string; name: string; lastTeam: boolean; public: boolean } | null>(null);
 
@@ -405,7 +410,7 @@ export function TeamDetail(props: {
     setAgentBusy(true);
     setError(null);
     try {
-      await removeForkFromTeam(agentId, props.team.id);
+      await removeForkFromTeam(agentId, props.team.id, props.gateway);
       await refetchAgents();
     } catch (cause) {
       setError(
@@ -420,7 +425,7 @@ export function TeamDetail(props: {
   // endpoint itself, so every user sees real names, not raw ids.
   const [users] = createResource(
     () => props.isAdmin,
-    (isAdmin) => (isAdmin ? fetchUsers() : Promise.resolve([] as AdminUser[]))
+    () => fetchUsers(props.gateway)
   );
   const [selectedUser, setSelectedUser] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -521,7 +526,8 @@ export function TeamDetail(props: {
     try {
       await setTeamMembers(
         props.team.id,
-        draftAll() ? { mode: "all" } : { mode: "list", userIds: draftIds() }
+        draftAll() ? { mode: "all" } : { mode: "list", userIds: draftIds() },
+        props.gateway
       );
       await refetchMembers();
       props.onMembersChanged();
@@ -753,7 +759,7 @@ export function TeamDetail(props: {
   );
 }
 
-function TeamlessUserRow(props: { user: TeamlessUser; teams: Team[]; onAdded: (userId: string) => void }) {
+function TeamlessUserRow(props: { gateway?: GatewayName; user: TeamlessUser; teams: Team[]; onAdded: (userId: string) => void }) {
   const [teamId, setTeamId] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string>();
@@ -763,7 +769,7 @@ function TeamlessUserRow(props: { user: TeamlessUser; teams: Team[]; onAdded: (u
     setBusy(true);
     setError(undefined);
     try {
-      await addTeamMember(teamId(), props.user.id);
+      await addTeamMember(teamId(), props.user.id, props.gateway);
       props.onAdded(props.user.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Failed to add to team.");
@@ -794,9 +800,9 @@ function TeamlessUserRow(props: { user: TeamlessUser; teams: Team[]; onAdded: (u
   );
 }
 
-export function Teams(props: { embedded?: boolean }) {
-  const session = useSession();
-  const [teams, { refetch }] = createResource(() => fetchTeams());
+export function Teams(props: { embedded?: boolean; gateway?: GatewayName; requester?: Accessor<Requester> }) {
+  const requester = props.requester ?? useRequester(() => props.gateway);
+  const [teams, { refetch }] = createResource(() => fetchTeams(props.gateway));
   const [modalTeam, setModalTeam] = createSignal<Team | null | undefined>(
     undefined
   );
@@ -804,14 +810,11 @@ export function Teams(props: { embedded?: boolean }) {
   const [detailTeam, setDetailTeam] = createSignal<Team | null>(null);
 
   // Only superadmins create/delete teams; admins manage teams they belong to.
-  const isSuperadmin = createMemo(() =>
-    hasSuperadminRole((session().data?.user as { role?: string } | undefined)?.role)
-  );
-
-  const isStaff = createMemo(() => hasStaffRole((session().data?.user as { role?: string | string[] } | undefined)?.role));
+  const isSuperadmin = () => !requester().unknown && requester().isSuperadmin;
+  const isStaff = () => !requester().unknown && requester().isStaff;
   const [teamless, { refetch: refetchTeamless, mutate: mutateTeamless }] = createResource(
     isStaff,
-    (staff) => staff ? fetchTeamlessUsers() : Promise.resolve([] as TeamlessUser[])
+    () => fetchTeamlessUsers(props.gateway)
   );
   const teamlessUsers = () => teamless.error ? [] : teamless() ?? [];
   const membershipChanged = () => {
@@ -924,7 +927,7 @@ export function Teams(props: { embedded?: boolean }) {
           <Show when={!teamless.loading} fallback={<p class="teams-empty">Loading users…</p>}>
             <Show when={teamlessUsers().length > 0} fallback={<p class="teams-empty">Everyone is in a team</p>}>
               <ul class="team-member-list">
-                <For each={teamlessUsers()}>{(user) => <TeamlessUserRow user={user} teams={sortedTeams().filter((team) => team.canManage)} onAdded={(id) => {
+                <For each={teamlessUsers()}>{(user) => <TeamlessUserRow gateway={props.gateway} user={user} teams={sortedTeams().filter((team) => team.canManage)} onAdded={(id) => {
                   mutateTeamless((users) => users?.filter((user) => user.id !== id));
                   void refetch();
                 }} />}</For>
@@ -937,6 +940,7 @@ export function Teams(props: { embedded?: boolean }) {
 
       <Show when={modalTeam() !== undefined}>
         <TeamModal
+          gateway={props.gateway}
           team={modalTeam() ?? null}
           onClose={closeModal}
           onSaved={onSaved}
@@ -946,6 +950,7 @@ export function Teams(props: { embedded?: boolean }) {
       <Show when={deleteTarget()}>
         {(team) => (
           <DeleteTeamDialog
+            gateway={props.gateway}
             team={team()}
             onClose={() => setDeleteTarget(null)}
             onDeleted={() => {
@@ -959,6 +964,7 @@ export function Teams(props: { embedded?: boolean }) {
       <Show when={detailTeam()}>
         {(team) => (
           <TeamDetail
+            gateway={props.gateway}
             team={team()}
             isAdmin={team().canManage === true}
             onClose={() => setDetailTeam(null)}

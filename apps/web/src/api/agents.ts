@@ -12,8 +12,12 @@ import { gatewayApiPath, type GatewayName } from "./gateway";
 import { pendingDurableModeSave } from "./durable-mode";
 import { getOwner, runWithOwner } from "solid-js";
 
-export async function fetchAgents(): Promise<Agent[]> {
-  const res = await fetch(`${API_BASE}/agents`);
+export function fetchAgents(): Promise<Agent[]> {
+  return fetchGatewayAgents(undefined);
+}
+
+export async function fetchGatewayAgents(gateway: GatewayName): Promise<Agent[]> {
+  const res = await fetch(gatewayApiPath(gateway, `${API_BASE}/agents`));
   if (!res.ok) throw new Error("Failed to fetch agents");
   return res.json();
 }

@@ -102,6 +102,74 @@ describe("Better Auth admin HTTP namespace", () => {
     expect(await response.json()).toEqual({ error: "not_found" });
   });
 
+  it("lets a staff account list users with an ordinary API token", async () => {
+    const staff = await createAccount("staff", "admin");
+    const member = await createAccount("member", "user");
+    const token = await post("/api/auth/api-key/create", { name: "Users fixture" }, staff.cookie);
+    expect(token.status).toBe(200);
+    const { key } = await token.json() as { key: string };
+    const response = await request("/api/admin/users", { headers: { authorization: `Bearer ${key}` } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      total: 2,
+      users: expect.arrayContaining([expect.objectContaining({
+        id: member.id, name: "member", email: "member@example.test", role: "user", approved: true,
+        createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), banned: false,
+      })]),
+    });
+  });
+
+  it("lets a staff account update approvals with an ordinary API token but forbids role changes", async () => {
+    const staff = await createAccount("staff", "admin");
+    const member = await createAccount("member", "user");
+    const token = await post("/api/auth/api-key/create", { name: "Users fixture" }, staff.cookie);
+    expect(token.status).toBe(200);
+    const { key } = await token.json() as { key: string };
+    const headers = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+    const patch = (id: string, body: object) => request(`/api/admin/users/${id}`, {
+      method: "PATCH", headers, body: JSON.stringify(body),
+    });
+
+    const revoked = await patch(member.id, { approved: false });
+    expect(revoked.status).toBe(200);
+    expect(await revoked.json()).toMatchObject({ user: { id: member.id, approved: false, role: "user" } });
+    expect((await patch(member.id, { role: "admin" })).status).toBe(403);
+    expect((await patch(member.id, { role: "owner" })).status).toBe(400);
+    expect((await patch("missing", { approved: true })).status).toBe(404);
+
+    const list = await request("/api/admin/users", { headers: { cookie: staff.cookie } });
+    expect(list.status).toBe(200);
+    expect(await list.json()).toMatchObject({
+      total: 2, users: expect.arrayContaining([expect.objectContaining({ id: member.id, approved: false, role: "user" })]),
+    });
+  });
+
+  it("denies Users reads and writes immediately after an admin with a cached cookie is demoted", async () => {
+    const owner = await createAccount("owner", "superadmin");
+    const staff = await createAccount("staff", "admin");
+    const signInResult = await post("/api/auth/sign-in/email", credentials("staff"));
+    expect(signInResult.status).toBe(200);
+    const cookies = signInResult.headers.getSetCookie();
+    expect(cookies.some((value) => value.includes(".session_data="))).toBe(true);
+    const cached = cookies.map((value) => value.split(";")[0]).join("; ");
+    const users = "/api/admin/users";
+    expect((await request(users, { headers: { cookie: cached } })).status).toBe(200);
+    const change = await request(`${users}/${staff.id}`, {
+      method: "PATCH", headers: { cookie: owner.cookie, "content-type": "application/json" },
+      body: JSON.stringify({ role: "user" }),
+    });
+    expect(change.status).toBe(200);
+    expect(await change.json()).toMatchObject({ user: { id: staff.id, role: "user" } });
+
+    const me = await request("/api/me", { headers: { cookie: cached } });
+    expect(await me.json()).toMatchObject({ user: { id: staff.id, role: "admin" } });
+    expect((await request(users, { headers: { cookie: cached } })).status).toBe(403);
+    expect((await request(`${users}/${owner.id}`, {
+      method: "PATCH", headers: { cookie: cached, "content-type": "application/json" },
+      body: JSON.stringify({ approved: false }),
+    })).status).toBe(403);
+  });
+
   it("denies both staff roles while preserving Yoplai administration and ordinary authentication", async () => {
     const owner = await createAccount("operator", "superadmin");
     const staff = await createAccount("staff", "admin");

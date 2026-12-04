@@ -22,7 +22,7 @@ const homes: Record<SectionId, string> = {
   orchestrator: "/orchestrator",
   skills: "/skills",
   dashboards: "/dashboards",
-  admin: "/admin/extensions",
+  admin: "/admin",
   account: "/account/settings",
 };
 

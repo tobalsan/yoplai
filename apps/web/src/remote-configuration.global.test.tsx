@@ -33,9 +33,6 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const text = () => container.textContent ?? "";
 const button = (name: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim().startsWith(name));
 const star = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label$="${label} as top"]`);
-const select = () => container.querySelector<HTMLSelectElement>('select[aria-label="Gateway"]')!;
-const choose = (name: string) => { select().value = name; select().dispatchEvent(new Event("change", { bubbles: true })); };
-
 function mount(path: string, extra?: () => JSX.Element) {
   history = createMemoryHistory();
   history.set({ value: path, replace: true });
@@ -75,11 +72,10 @@ afterEach(() => {
 });
 
 describe("global extension administration", () => {
-  it("lists every configured gateway, also one with no agent or one that is offline, and starts on Local", async () => {
+  it("starts on Local and leaves gateway selection to the sidebar", async () => {
     mount("/admin/extensions");
     await vi.waitFor(() => expect(text()).toContain("Ext local-only"));
-    expect(Array.from(select().options).map((option) => option.textContent)).toEqual(["This computer", "east", "west", "quiet", "offline"]);
-    expect(select().value).toBe("");
+    expect(container.querySelector('select[aria-label="Gateway"]')).toBeNull();
     expect(gateways.log().some((line) => line.includes("/api/relay/gateways/"))).toBe(false);
   });
 
@@ -88,7 +84,7 @@ describe("global extension administration", () => {
     mount("/admin/extensions");
     await vi.waitFor(() => expect(star("Ext exa")).not.toBeNull());
     expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("false");
-    choose("east");
+    history.set({ value: history.get() + "?gateway=east" });
     await vi.waitFor(() => expect(history.get()).toBe("/admin/extensions?gateway=east"));
     await vi.waitFor(() => expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("true"));
     expect(text()).not.toContain("Ext local-only");
@@ -97,7 +93,7 @@ describe("global extension administration", () => {
     expect(gateways.requests.find((request) => request.method === "PUT")?.body).toMatchObject({ extensions: [] });
     await vi.waitFor(() => expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("false"));
     // The local flags did not change.
-    choose("");
+    history.set({ value: "/admin/extensions" });
     await vi.waitFor(() => expect(text()).toContain("Ext local-only"));
     expect(gateways.requests.filter((request) => request.method === "PUT").every((request) => request.url.startsWith(east))).toBe(true);
   });
@@ -285,7 +281,7 @@ describe("MCP catalog administration", () => {
   it("shows the catalog of the chosen gateway, with equal server names kept apart", async () => {
     mount("/admin/mcp-servers");
     await vi.waitFor(() => expect(text()).toContain("Local Docs"));
-    choose("east");
+    history.set({ value: history.get() + "?gateway=east" });
     await vi.waitFor(() => expect(text()).toContain("East Docs"));
     expect(text()).not.toContain("Local Docs");
     expect(history.get()).toBe("/admin/mcp-servers?gateway=east");

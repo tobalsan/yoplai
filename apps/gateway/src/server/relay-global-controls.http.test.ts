@@ -217,7 +217,8 @@ describe("real HTTP adapter: global extension and catalog routes", () => {
   it("allows only the named methods and paths, and nothing else under these prefixes", async () => {
     await expectJsonError(await send("DELETE", "/api/relay/gateways/ams/api/mcp/catalog"), 405, "relay_route_not_allowed");
     await expectJsonError(await send("POST", "/api/relay/gateways/ams/api/admin/top-extensions", {}), 405, "relay_route_not_allowed");
-    await expectJsonError(await send("GET", "/api/relay/gateways/ams/api/admin/users"), 405, "relay_route_not_allowed");
+    await expectJsonError(await send("DELETE", "/api/relay/gateways/ams/api/admin/users"), 405, "relay_route_not_allowed");
+    await expectJsonError(await send("POST", "/api/relay/gateways/ams/api/admin/impersonate/start", {}), 405, "relay_route_not_allowed");
     await expectJsonError(await send("POST", "/api/relay/gateways/ams/api/mcp/catalog/other"), 405, "relay_route_not_allowed");
     expect(remoteCalls).toEqual([]);
   });

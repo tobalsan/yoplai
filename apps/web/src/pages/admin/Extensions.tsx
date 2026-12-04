@@ -14,7 +14,6 @@ import { missingGatewayText, useGatewayChoice } from "../../lib/gateway-choice";
 import { RequesterFailure } from "../../lib/page-visit";
 import { useRequester } from "../../lib/requester";
 import { createResourceKey } from "../../lib/resource-key";
-import { GatewaySelect } from "../../components/GatewaySelect";
 
 /** Extension icon, or the generic puzzle piece the Edit-Agent list uses. */
 function ExtensionIcon(props: { src?: string }) {
@@ -166,8 +165,7 @@ export default function AdminExtensionsPage() {
         ? "Star Top extensions and MCP servers to promote them. Mark system items to hide them from users and admins on agent configuration pages."
         : "Star the extensions and MCP servers your team should connect first. They sort first and users are prompted to connect them."}
     >
-      <GatewaySelect value={choice.chosen()} names={choice.names()} onChange={choice.choose} />
-      <Show when={missing()}>{(selection) => <p class="top-error" role="alert">{missingGatewayText(selection())}</p>}</Show>
+      <Show when={missing()}>{(selection) => <p class="top-error" role="alert">{missingGatewayText(selection())} <button type="button" onClick={choice.retry}>Retry</button></p>}</Show>
       <Show when={gateway() !== undefined && requester().ready && requester().unknown}>
         <RequesterFailure requester={requester} class="top-error">Could not read your permissions on {gateway()}. The controls stay off.</RequesterFailure>
       </Show>

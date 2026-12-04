@@ -17,7 +17,9 @@ import {
 } from "solid-js";
 import { fetchAgents } from "./api";
 import { PageNavigationContext } from "./api/core";
-import { firstAdminPage, linkedAdminEntry } from "./components/AdminSidebar";
+import { adminGatewayFromSearch, firstAdminPage } from "./components/AdminSidebar";
+import { useRequester } from "./lib/requester";
+import { useSectionGateways } from "./lib/section-gateway";
 import { ChatView } from "./components/ChatView";
 import { ConnectToolsPrompt } from "./components/ConnectToolsPrompt";
 import { SessionSearch } from "./components/SessionSearch";
@@ -224,6 +226,7 @@ function GuardedRoute(props: { children?: JSX.Element }) {
 
 function AppFrame(props: RouteSectionProps) {
   const location = useLocation();
+  const gateways = useSectionGateways();
   const isRouting = useIsRouting();
   const [pendingLocation, setPendingLocation] = createSignal<Pick<Location, "pathname" | "search">>();
   const [showProgress, setShowProgress] = createSignal(false);
@@ -231,6 +234,12 @@ function AppFrame(props: RouteSectionProps) {
   let committedUrl = pageUrl();
   createRenderEffect(() => { committedUrl = pageUrl(); });
   const preparingPage = () => isRouting() && pageUrl() !== committedUrl;
+
+  createEffect(() => {
+    if (/^\/admin\/[^/]/.test(stripBase(location.pathname))) {
+      gateways.remember("admin", adminGatewayFromSearch(location.search));
+    }
+  });
 
   createComputed(on([() => location.pathname, () => location.search], ([pathname, search]) => {
     // Publish the router's accepted destination outside its transition so the sidebar can respond immediately.
@@ -301,27 +310,20 @@ function TeamsRoute() {
 
 function AdminIndexRoute() {
   const location = useLocation();
-  return <Show when={capabilitiesReady()}>
-    <Navigate href={() => firstAdminPage(location.search)} />
+  const preferences = useSectionGateways();
+  const requester = useRequester(() => adminGatewayFromSearch(location.search) ?? preferences.chosen("admin"));
+  return <Show when={requester().ready}>
+    <Navigate href={() => firstAdminPage(requester())} />
   </Show>;
 }
 
-function LocalAdminPage(props: { children: JSX.Element }) {
+function AdminQuotaRoute() {
   const location = useLocation();
-  return <Show when={linkedAdminEntry(location.search)} fallback={props.children}>
-    {(entry) => <Navigate href={entry} />}
-  </Show>;
-}
-
-function AdminTeamsRoute() {
-  const location = useLocation();
-  const hasGateway = () => new URLSearchParams(location.search).has("gateway");
-  const canManageLocalTeams = () => capabilities.multiUser && hasStaffRole(capabilities.user?.role) && !hasGateway();
-  return <Show when={capabilitiesReady()}>
-    <Show when={canManageLocalTeams()} fallback={
-      <Navigate href={() => linkedAdminEntry(location.search) ?? "/agents"} />
-    }>
-      <LazyAdminTeamsPage />
+  const gateway = () => adminGatewayFromSearch(location.search);
+  const requester = useRequester(gateway);
+  return <Show when={gateway() !== undefined} fallback={<LazyAdminQuotaPage />}>
+    <Show when={requester().ready}>
+      <Navigate href={() => firstAdminPage(requester())} />
     </Show>
   </Show>;
 }
@@ -364,9 +366,9 @@ export default function App() {
         <Route path="/admin" component={AdminIndexRoute} />
         <Route path="/admin/skills" component={LazyAdminSkillsPage} />
         <Route path="/admin/agent-management" component={LazyAgentManagementPage} />
-        <Route path="/admin/quota" component={() => <LocalAdminPage><LazyAdminQuotaPage /></LocalAdminPage>} />
-        <Route path="/admin/users" component={() => <LocalAdminPage><LazyAdminUsersPage /></LocalAdminPage>} />
-        <Route path="/admin/teams" component={AdminTeamsRoute} />
+        <Route path="/admin/quota" component={AdminQuotaRoute} />
+        <Route path="/admin/users" component={LazyAdminUsersPage} />
+        <Route path="/admin/teams" component={LazyAdminTeamsPage} />
         <Route path="/admin/extensions" component={LazyAdminExtensionsPage} />
         <Route path="/admin/mcp-servers" component={LazyAdminMcpServersPage} />
         <Route path="/archive" component={SessionArchive} />

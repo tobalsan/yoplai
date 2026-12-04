@@ -5,6 +5,7 @@ import {
   getRequestAuthContext,
   canManageAgent,
   hasSuperadminRole,
+  isVerifiedBearerRequest,
   requireAdmin,
   requireSuperadmin,
 } from "./middleware.js";
@@ -13,11 +14,12 @@ import { logImpersonationEvent, startImpersonation } from "./impersonation.js";
 import { isDuplicateTeamNameError, isTeamNotFoundError } from "./teams.js";
 import { isForkNotFoundError, isAgentNotFoundError } from "./forks.js";
 import { isAllUsersTeamError } from "./membership.js";
+import { getEligibleAccount, getUser, listUsers, updateUser, USER_ROLES } from "./users.js";
 
 const UpdateAdminUserBodySchema = z
   .object({
     approved: z.boolean().optional(),
-    role: z.enum(["superadmin", "admin", "user"]).optional(),
+    role: z.enum(USER_ROLES).optional(),
   })
   .refine((data) => data.approved !== undefined || data.role !== undefined, {
     message: "approved or role is required",
@@ -110,18 +112,35 @@ function canManageTeam(c: Context, teamId: string): boolean {
   return getRuntimeOrThrow().membership.isMember(teamId, authContext.user.id);
 }
 
+// Users administration formerly required an authoritative Better Auth session.
+async function currentUserAdminRole(c: Context) {
+  const requester = getRequestAuthContext(c);
+  if (!requester) return c.json({ error: "unauthorized" }, 401);
+  const { auth, db } = getRuntimeOrThrow();
+  if (!isVerifiedBearerRequest(c)) {
+    const current = await auth.api.getSession({
+      headers: c.req.raw.headers,
+      query: { disableCookieCache: true, disableRefresh: true },
+    });
+    if (current?.session.id !== requester.session.id || current?.user.id !== requester.user.id) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+  }
+  const account = getEligibleAccount(db, requester.user.id);
+  if (account?.role !== "admin" && account?.role !== "superadmin") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  return account.role;
+}
+
 export function registerMultiUserAdminRoutes(app: Hono): void {
   app.get("/admin/users/no-team", requireAdmin(), (c) => {
     return c.json({ users: getRuntimeOrThrow().membership.listTeamlessUsers() });
   });
 
   app.get("/admin/users", requireAdmin(), async (c) => {
-    const { auth } = getRuntimeOrThrow();
-    const result = await auth.api.listUsers({
-      headers: c.req.raw.headers,
-      query: {},
-    });
-    return c.json(result);
+    const role = await currentUserAdminRole(c);
+    return typeof role === "string" ? c.json(listUsers(getRuntimeOrThrow().db)) : role;
   });
 
   app.post("/admin/impersonate/start", requireSuperadmin(), async (c) => {
@@ -156,55 +175,29 @@ export function registerMultiUserAdminRoutes(app: Hono): void {
 
   app.patch("/admin/users/:id", requireAdmin(), async (c) => {
     const parsed = UpdateAdminUserBodySchema.safeParse(await c.req.json());
+    const role = await currentUserAdminRole(c);
+    if (typeof role !== "string") return role;
     if (!parsed.success) {
       return c.json({ error: parsed.error.message }, 400);
     }
 
     // Role changes are superadmin-only. Admins may still approve/reject
     // users but cannot change any role.
-    if (parsed.data.role !== undefined) {
-      const authContext = getRequestAuthContext(c);
-      if (!authContext || !hasSuperadminRole(authContext)) {
-        return c.json({ error: "forbidden" }, 403);
-      }
+    if (parsed.data.role !== undefined && role !== "superadmin") {
+      return c.json({ error: "forbidden" }, 403);
     }
 
     const userId = c.req.param("id");
-    const { auth, db } = getRuntimeOrThrow();
-    const existing = await auth.api.getUser({
-      headers: c.req.raw.headers,
-      query: { id: userId },
-    });
+    const { db } = getRuntimeOrThrow();
+    const existing = getUser(db, userId);
+    if (!existing) return c.json({ error: "User not found" }, 404);
 
-    if (!existing) {
-      return c.json({ error: "User not found" }, 404);
-    }
-
-    const before = { approved: existing.approved, role: existing.role };
-    if (parsed.data.role !== undefined) {
-      await auth.api.setRole({
-        headers: c.req.raw.headers,
-        body: {
-          userId,
-          role: parsed.data.role,
-        },
-      });
-    }
-
-    if (parsed.data.approved !== undefined) {
-      db.prepare("UPDATE user SET approved = ? WHERE id = ?").run(
-        parsed.data.approved ? 1 : 0,
-        userId
-      );
-    }
-
-    const updated = await auth.api.getUser({
-      headers: c.req.raw.headers,
-      query: { id: userId },
-    });
-    recordAdminChange(c, { action: "admin.user_update", targetType: "user", targetId: userId }, before, {
-      approved: updated?.approved, role: updated?.role,
-    });
+    const updated = updateUser(db, userId, parsed.data);
+    if (!updated) return c.json({ error: "User not found" }, 404);
+    recordAdminChange(c, { action: "admin.user_update", targetType: "user", targetId: userId },
+      { approved: existing.approved, role: existing.role },
+      { approved: updated.approved, role: updated.role },
+    );
     return c.json({ user: updated });
   });
 

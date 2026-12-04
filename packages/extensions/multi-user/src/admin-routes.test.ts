@@ -6,8 +6,16 @@ import { createTeamStore } from "./teams.js";
 import { createMembershipStore } from "./membership.js";
 import type { MultiUserRuntime } from "./runtime-state.js";
 
-function createInMemoryTeamStore(extraUserIds: string[] = []) {
+const databases: Database.Database[] = [];
+
+function memoryDb() {
   const db = new Database(":memory:");
+  databases.push(db);
+  return db;
+}
+
+function createInMemoryTeamStore(extraUserIds: string[] = []) {
+  const db = memoryDb();
   db.pragma("foreign_keys = ON");
   db.exec("CREATE TABLE user (id TEXT PRIMARY KEY, name TEXT, email TEXT, image TEXT)");
   for (const id of ["admin-1", "superadmin-1", ...extraUserIds]) {
@@ -176,39 +184,6 @@ function createAssignmentStore() {
   };
 }
 
-function createDbMock(users: Map<string, Record<string, unknown>>) {
-  const approvedByUserId = new Map<string, number>();
-  return {
-    approvedByUserId,
-    db: {
-      prepare: vi.fn((sql: string) => ({
-        get: vi.fn((userId: string) => {
-          if (sql.includes("SELECT 1 FROM user WHERE id = ?")) {
-            return users.has(userId) ? { 1: 1 } : undefined;
-          }
-          return undefined;
-        }),
-        all: vi.fn((...userIds: string[]) => {
-          if (sql.includes("SELECT id FROM user WHERE id IN")) {
-            return userIds
-              .filter((userId) => users.has(userId))
-              .map((userId) => ({ id: userId }));
-          }
-          return [];
-        }),
-        run: vi.fn((approved: number, userId: string) => {
-          if (sql.includes("UPDATE user SET approved")) {
-            approvedByUserId.set(userId, approved);
-            const user = users.get(userId);
-            if (user) user.approved = approved === 1;
-          }
-          return { changes: 1 };
-        }),
-      })),
-    },
-  };
-}
-
 function createRuntime(options?: {
   session?: MockSession;
   users?: Array<Record<string, unknown>>;
@@ -241,24 +216,21 @@ function createRuntime(options?: {
       ]
     ).map((user) => [String(user.id), { ...user }])
   );
-  const { approvedByUserId, db } = createDbMock(users);
-  const listUsers = vi.fn(async () => ({
-    users: [...users.values()],
-    total: users.size,
-  }));
+  const db = memoryDb();
+  db.exec(`CREATE TABLE user (
+    id TEXT PRIMARY KEY, name TEXT, email TEXT, image TEXT, role TEXT, approved INTEGER,
+    createdAt INTEGER DEFAULT 1700000000000, updatedAt INTEGER DEFAULT 1700000000000,
+    emailVerified INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, banReason TEXT, banExpires INTEGER
+  )`);
+  const session = options?.session ?? createSession("superadmin");
+  const insert = db.prepare("INSERT INTO user (id, name, email, role, approved) VALUES (?, ?, ?, ?, ?)");
+  for (const [id, user] of new Map([[session.user.id, session.user], ...users])) {
+    insert.run(id, user.name, user.email, user.role, Number(user.approved));
+  }
   const getUser = vi.fn(async ({ query }: { query: { id: string } }) =>
     users.get(query.id)
   );
-  const setRole = vi.fn(
-    async ({ body }: { body: { userId: string; role: string } }) => {
-      const user = users.get(body.userId);
-      if (user) user.role = body.role;
-      return { user };
-    }
-  );
-  const getSession = vi.fn(
-    async () => options?.session ?? createSession("superadmin")
-  );
+  const getSession = vi.fn(async () => session);
 
   const { teams, membership } = createInMemoryTeamStore([...users.keys()]);
 
@@ -267,9 +239,7 @@ function createRuntime(options?: {
     auth: {
       api: {
         getSession,
-        listUsers,
         getUser,
-        setRole,
       },
     },
     db,
@@ -281,12 +251,6 @@ function createRuntime(options?: {
 
   return {
     runtime,
-    users,
-    approvedByUserId,
-    listUsers,
-    getUser,
-    setRole,
-    getSession,
     assignmentStore,
     teams,
     membership,
@@ -342,6 +306,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await setRuntime(null);
+  for (const db of databases.splice(0)) db.close();
   vi.clearAllMocks();
 });
 
@@ -413,11 +378,7 @@ describe("multi-user admin routes", () => {
         expect.objectContaining({ id: "admin-1", role: "admin" }),
         expect.objectContaining({ id: "user-1", approved: false }),
       ]),
-      total: 3,
-    });
-    expect(runtime.listUsers).toHaveBeenCalledWith({
-      headers: expect.any(Headers),
-      query: {},
+      total: 4,
     });
   });
 
@@ -499,7 +460,6 @@ describe("multi-user admin routes", () => {
     );
 
     expect(approveResponse.status).toBe(200);
-    expect(runtime.approvedByUserId.get("user-1")).toBe(1);
     await expect(approveResponse.json()).resolves.toEqual({
       user: expect.objectContaining({ id: "user-1", approved: true }),
     });
@@ -516,7 +476,7 @@ describe("multi-user admin routes", () => {
     );
 
     expect(rejectResponse.status).toBe(200);
-    expect(runtime.approvedByUserId.get("user-1")).toBe(0);
+    await expect(rejectResponse.json()).resolves.toMatchObject({ user: { id: "user-1", approved: false } });
   });
 
   async function patchRole(
@@ -543,49 +503,39 @@ describe("multi-user admin routes", () => {
         body: JSON.stringify({ role }),
       })
     );
-    return { runtime, response };
+    return response;
   }
 
   it("superadmin can promote user->admin", async () => {
-    const { runtime, response } = await patchRole(
+    const response = await patchRole(
       createSession("superadmin"),
       "user-1",
       "admin"
     );
     expect(response.status).toBe(200);
-    expect(runtime.setRole).toHaveBeenCalledWith({
-      headers: expect.any(Headers),
-      body: { userId: "user-1", role: "admin" },
-    });
     await expect(response.json()).resolves.toEqual({
       user: expect.objectContaining({ id: "user-1", role: "admin" }),
     });
   });
 
   it("superadmin can demote admin->user", async () => {
-    const { runtime, response } = await patchRole(
+    const response = await patchRole(
       createSession("superadmin"),
       "admin-1",
       "user"
     );
     expect(response.status).toBe(200);
-    expect(runtime.setRole).toHaveBeenCalledWith({
-      headers: expect.any(Headers),
-      body: { userId: "admin-1", role: "user" },
-    });
+    await expect(response.json()).resolves.toMatchObject({ user: { id: "admin-1", role: "user" } });
   });
 
   it("superadmin can promote user->superadmin", async () => {
-    const { runtime, response } = await patchRole(
+    const response = await patchRole(
       createSession("superadmin"),
       "user-1",
       "superadmin"
     );
     expect(response.status).toBe(200);
-    expect(runtime.setRole).toHaveBeenCalledWith({
-      headers: expect.any(Headers),
-      body: { userId: "user-1", role: "superadmin" },
-    });
+    await expect(response.json()).resolves.toMatchObject({ user: { id: "user-1", role: "superadmin" } });
   });
 
   it("superadmin can demote another superadmin (succession/recovery)", async () => {
@@ -625,21 +575,17 @@ describe("multi-user admin routes", () => {
       })
     );
     expect(response.status).toBe(200);
-    expect(runtime.setRole).toHaveBeenCalledWith({
-      headers: expect.any(Headers),
-      body: { userId: "superadmin-2", role: "admin" },
-    });
+    await expect(response.json()).resolves.toMatchObject({ user: { id: "superadmin-2", role: "admin" } });
   });
 
-  it("admin cannot change any role (403) and setRole is not called", async () => {
-    const { runtime, response } = await patchRole(
+  it("admin cannot change any role (403)", async () => {
+    const response = await patchRole(
       createSession("admin"),
       "user-1",
       "admin"
     );
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toEqual({ error: "forbidden" });
-    expect(runtime.setRole).not.toHaveBeenCalled();
   });
 
   it("admin can still approve users (non-role change)", async () => {
@@ -660,17 +606,16 @@ describe("multi-user admin routes", () => {
       })
     );
     expect(response.status).toBe(200);
-    expect(runtime.approvedByUserId.get("user-1")).toBe(1);
+    await expect(response.json()).resolves.toMatchObject({ user: { id: "user-1", approved: true } });
   });
 
   it("regular user cannot change any role (403)", async () => {
-    const { runtime, response } = await patchRole(
+    const response = await patchRole(
       createSession("user"),
       "user-2",
       "admin"
     );
     expect(response.status).toBe(403);
-    expect(runtime.setRole).not.toHaveBeenCalled();
   });
 
   it("admin can list and set agent assignments", async () => {

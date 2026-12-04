@@ -12,6 +12,7 @@ vi.mock("@solidjs/router", () => ({
 vi.mock("../../auth/client", () => ({ useSession: () => () => ({ isPending: m.sessionPending, data: null }) }));
 vi.mock("../../api/gateway", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../api/gateway")>()), fetchGatewayList: vi.fn().mockResolvedValue({ state: "unavailable" }) }));
 
+const { fetchGatewayList } = await import("../../api/gateway");
 const { default: AdminMcpServersPage } = await import("./McpServers");
 const { loadCapabilities, resetCapabilitiesForTests, setCapabilitiesForTests } = await import("../../lib/capabilities");
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -50,13 +51,17 @@ describe("AdminMcpServersPage", () => {
     expect(container.querySelector('[data-server="linear"]')).toBeNull();
   });
 
-  it("shows no local Retry beside a missing named gateway", async () => {
+  it("retries gateway discovery without reading the local catalog", async () => {
     m.gatewayParam = "missing";
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 500 })));
     await loadCapabilities().catch(() => undefined);
     const container = await mount();
     expect(container.textContent).toContain("Linked gateways are not available on this gateway.");
-    expect(Array.from(container.querySelectorAll("button")).some((b) => b.textContent === "Retry")).toBe(false);
+    const reads = vi.mocked(fetchGatewayList).mock.calls.length;
+    click(container, "Retry");
+    await flush();
+    expect(fetchGatewayList).toHaveBeenCalledTimes(reads + 1);
+    expect(m.fetchMcpCatalog).not.toHaveBeenCalled();
   });
 
   it("lists, adds, edits and removes catalog servers", async () => {

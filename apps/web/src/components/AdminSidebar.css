@@ -2,3 +2,32 @@
 .admin-sidebar .sidebar-item {
   font-size: 14px;
 }
+
+.admin-sidebar .sidebar-picker-slot:empty {
+  display: none;
+}
+
+.admin-gateway-role {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 10px 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.admin-gateway-role,
+.admin-gateway-role ~ .sidebar-group {
+  line-height: 1.45;
+}
+
+.admin-gateway-role i {
+  color: var(--accent);
+  font-size: 10px;
+}
+
+@media (max-width: 768px) {
+  .admin-sidebar .sidebar-gateway-picker { height: 36px; }
+  .admin-sidebar .sidebar-gateway-value { font-size: 13px; }
+  .admin-sidebar .sidebar-item { min-height: 34px; }
+}

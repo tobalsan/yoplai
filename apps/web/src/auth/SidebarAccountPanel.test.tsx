@@ -117,7 +117,7 @@ describe("SidebarAccountPanel", () => {
     const { menu } = openMenu();
     const admin = within(menu).getAllByRole("menuitem")[0];
     expect(admin.textContent?.trim()).toBe("Admin");
-    expect(admin.getAttribute("href")).toBe("/admin/users");
+    expect(admin.getAttribute("href")).toBe("/admin");
     dispose();
   });
 

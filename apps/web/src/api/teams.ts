@@ -95,18 +95,19 @@ export async function fetchMyTeams(gateway?: GatewayName): Promise<MyTeam[]> {
   }));
 }
 
-export async function createTeam(input: TeamInput): Promise<Team> {
+export async function createTeam(input: TeamInput, gateway?: GatewayName): Promise<Team> {
   const data = await request<{ team: Team }>("/api/admin/teams", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
-  });
+  }, gateway);
   return data.team;
 }
 
 export async function updateTeam(
   id: string,
-  input: Partial<TeamInput>
+  input: Partial<TeamInput>,
+  gateway?: GatewayName
 ): Promise<Team> {
   const data = await request<{ team: Team }>(
     `/api/admin/teams/${encodeURIComponent(id)}`,
@@ -114,38 +115,43 @@ export async function updateTeam(
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
-    }
+    },
+    gateway
   );
   return data.team;
 }
 
-export async function deleteTeam(id: string): Promise<DeleteTeamResult> {
+export async function deleteTeam(id: string, gateway?: GatewayName): Promise<DeleteTeamResult> {
   return request<DeleteTeamResult>(
     `/api/admin/teams/${encodeURIComponent(id)}`,
-    { method: "DELETE" }
+    { method: "DELETE" },
+    gateway
   );
 }
 
 export async function fetchDeleteTeamPreview(
-  id: string
+  id: string,
+  gateway?: GatewayName
 ): Promise<DeleteTeamPreview> {
   return request<DeleteTeamPreview>(
-    `/api/admin/teams/${encodeURIComponent(id)}/delete-preview`
+    `/api/admin/teams/${encodeURIComponent(id)}/delete-preview`, undefined, gateway
   );
 }
 
 // Any authenticated user can read a team's members (global visibility).
 export async function fetchTeamMembers(
-  teamId: string
+  teamId: string,
+  gateway?: GatewayName
 ): Promise<TeamMembersResponse> {
   return request<TeamMembersResponse>(
-    `/api/teams/${encodeURIComponent(teamId)}/members`
+    `/api/teams/${encodeURIComponent(teamId)}/members`, undefined, gateway
   );
 }
 
 export async function setTeamMembers(
   teamId: string,
-  membership: { mode: "all" } | { mode: "list"; userIds: string[] }
+  membership: { mode: "all" } | { mode: "list"; userIds: string[] },
+  gateway?: GatewayName
 ): Promise<TeamMembersResponse> {
   return request<TeamMembersResponse>(
     `/api/admin/teams/${encodeURIComponent(teamId)}/members`,
@@ -153,30 +159,34 @@ export async function setTeamMembers(
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(membership),
-    }
+    },
+    gateway
   );
 }
 
-export async function fetchTeamlessUsers(): Promise<TeamlessUser[]> {
-  const data = await request<{ users: TeamlessUser[] }>("/api/admin/users/no-team");
+export async function fetchTeamlessUsers(gateway?: GatewayName): Promise<TeamlessUser[]> {
+  const data = await request<{ users: TeamlessUser[] }>("/api/admin/users/no-team", undefined, gateway);
   return data.users;
 }
 
-export async function addTeamMember(teamId: string, userId: string): Promise<TeamMembersResponse> {
+export async function addTeamMember(teamId: string, userId: string, gateway?: GatewayName): Promise<TeamMembersResponse> {
   return request<TeamMembersResponse>(
     `/api/admin/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
-    { method: "POST" }
+    { method: "POST" },
+    gateway
   );
 }
 
 // Admin-only: remove a user from a team.
 export async function removeTeamMember(
   teamId: string,
-  userId: string
+  userId: string,
+  gateway?: GatewayName
 ): Promise<TeamMembersResponse> {
   return request<TeamMembersResponse>(
     `/api/admin/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
-    { method: "DELETE" }
+    { method: "DELETE" },
+    gateway
   );
 }
 
@@ -187,9 +197,9 @@ export async function fetchForks(gateway?: GatewayName): Promise<AgentFork[]> {
 }
 
 // Any authenticated user can list a team's agents (global visibility).
-export async function fetchTeamAgents(teamId: string): Promise<AgentFork[]> {
+export async function fetchTeamAgents(teamId: string, gateway?: GatewayName): Promise<AgentFork[]> {
   const data = await request<{ teamId: string; forks: AgentFork[] }>(
-    `/api/teams/${encodeURIComponent(teamId)}/agents`
+    `/api/teams/${encodeURIComponent(teamId)}/agents`, undefined, gateway
   );
   return data.forks;
 }
@@ -217,10 +227,11 @@ export async function setForkVisibility(agentId: string, isPublic: boolean, gate
   return data.fork;
 }
 
-export async function removeForkFromTeam(agentId: string, teamId: string): Promise<AgentFork> {
+export async function removeForkFromTeam(rawForkId: string, teamId: string, gateway?: GatewayName): Promise<AgentFork> {
   const data = await request<{ fork: AgentFork }>(
-    `/api/admin/teams/${encodeURIComponent(teamId)}/agents/${encodeURIComponent(agentId)}`,
-    { method: "DELETE" }
+    `/api/admin/teams/${encodeURIComponent(teamId)}/agents/${encodeURIComponent(rawForkId)}`,
+    { method: "DELETE" },
+    gateway
   );
   return data.fork;
 }

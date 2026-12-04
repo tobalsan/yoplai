@@ -1067,7 +1067,7 @@ describe("AgentSidebar", () => {
       const popup = sidebar.getByRole("menu");
       const menu = within(popup);
       expect(menu.getAllByRole("menuitem")[0]).toBe(menu.getByRole("menuitem", { name: "Admin" }));
-      expect(menu.getByRole("menuitem", { name: "Admin" }).getAttribute("href")).toBe("/admin/users");
+      expect(menu.getByRole("menuitem", { name: "Admin" }).getAttribute("href")).toBe("/admin");
       expect(popup.lastElementChild?.textContent).toBe("Sign out");
       expect(menu.getByText("Test User").closest(".account-menu-identity")?.textContent).toContain("TU");
       expect(document.activeElement).toBe(menu.getByRole("menuitem", { name: "Sign out" }));

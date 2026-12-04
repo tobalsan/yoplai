@@ -1,9 +1,8 @@
-import { useSearchParams } from "@solidjs/router";
 import { For, Show, createResource, createSignal } from "solid-js";
 import { fetchManagementMode, saveManagementMode, type ManagementMode, type ManagementModeSetting } from "../../api/agent-management";
 import { Button } from "../../components/ui/Button";
-import { capabilities } from "../../lib/capabilities";
-import { isSuperadmin } from "../../lib/roles";
+import type { GatewayName } from "../../api/gateway";
+import { AdminGatewayVisit, useAdminGateway } from "./AdminGatewayVisit";
 import AdminLayout from "./AdminLayout";
 
 const choices: readonly { value: ManagementMode; label: string }[] = [
@@ -13,7 +12,7 @@ const choices: readonly { value: ManagementMode; label: string }[] = [
   { value: "anyone", label: "Anyone (members edit their own agents)" },
 ];
 
-export function AgentManagementForm(props: { setting: ManagementModeSetting; onSaved(setting: ManagementModeSetting): void }) {
+export function AgentManagementForm(props: { setting: ManagementModeSetting; gateway?: GatewayName; onSaved(setting: ManagementModeSetting): void }) {
   const [choice, setChoice] = createSignal<ManagementMode>();
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -25,7 +24,7 @@ export function AgentManagementForm(props: { setting: ManagementModeSetting; onS
     setSaving(true);
     setError("");
     try {
-      props.onSaved(await saveManagementMode(selected()));
+      props.onSaved(await saveManagementMode(selected(), props.gateway));
       setChoice(undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the mode.");
@@ -59,17 +58,21 @@ export function AgentManagementForm(props: { setting: ManagementModeSetting; onS
 }
 
 export default function AgentManagement() {
-  const [params] = useSearchParams();
-  const gateway = () => typeof params.gateway === "string" && params.gateway ? params.gateway : undefined;
-  const permitted = () => gateway() === undefined && capabilities.multiUser && isSuperadmin(capabilities.user?.role);
-  const [setting, { mutate, refetch }] = createResource(permitted, fetchManagementMode);
+  const gateway = useAdminGateway();
   return <AdminLayout title="Agent management">
-    <Show when={permitted()} fallback={<p role="alert">Local superadmin access required.</p>}>
-      <Show when={setting.loading}><p role="status">Loading agent management…</p></Show>
-      <Show when={setting.error}><p role="alert">Could not load agent management. <Button onClick={() => void refetch()}>Retry</Button></p></Show>
-      <Show when={setting.state === "ready" ? setting() : undefined}>
-        {(current) => <AgentManagementForm setting={current()} onSaved={mutate} />}
-      </Show>
-    </Show>
+    <AdminGatewayVisit gateway={gateway} superadmin>
+      {(visit) => <ManagementSettings gateway={visit.gateway} />}
+    </AdminGatewayVisit>
   </AdminLayout>;
+}
+
+function ManagementSettings(props: { gateway: GatewayName }) {
+  const [setting, { mutate, refetch }] = createResource(() => fetchManagementMode(props.gateway));
+  return <>
+    <Show when={setting.loading}><p role="status">Loading agent management…</p></Show>
+    <Show when={setting.error}><p role="alert">Could not load agent management. <Button onClick={() => void refetch()}>Retry</Button></p></Show>
+    <Show when={setting.state === "ready" ? setting() : undefined}>
+      {(current) => <AgentManagementForm setting={current()} gateway={props.gateway} onSaved={mutate} />}
+    </Show>
+  </>;
 }

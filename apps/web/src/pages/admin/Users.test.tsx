@@ -7,13 +7,15 @@ vi.mock("../../api/admin", () => ({ fetchUsers, startImpersonation: vi.fn(), upd
 vi.mock("../../auth/client", () => ({ useSession: () => () => ({ data: { user: { id: "owner", role: "superadmin" } } }) }));
 vi.mock("@solidjs/router", () => ({
   A: (props: Record<string, unknown>) => <a {...props} />,
-  useNavigate: () => vi.fn(),
+  useSearchParams: () => [{}, vi.fn()],
   useLocation: () => ({ pathname: "/admin/users" }),
 }));
 
 import AdminUsersPage from "./Users";
+import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../../lib/capabilities";
 
 it("shows user photos with initials when photos are missing or fail", async () => {
+  setCapabilitiesForTests({ multiUser: true });
   fetchUsers.mockResolvedValue([
     { id: "ada", name: "Ada Lovelace", email: "ada@example.test", image: "https://lh3.googleusercontent.com/ada", role: "user", approved: true },
     { id: "bob", name: "Bob Ross", email: "bob@example.test", image: null, role: "user", approved: true },
@@ -30,5 +32,5 @@ it("shows user photos with initials when photos are missing or fail", async () =
     photo!.dispatchEvent(new Event("error"));
     expect(rows[0]!.querySelector("img")).toBeNull();
     expect(rows[0]!.querySelector(".admin-user-avatar")?.textContent).toBe("AL");
-  } finally { dispose(); root.remove(); }
+  } finally { dispose(); root.remove(); resetCapabilitiesForTests(); }
 });

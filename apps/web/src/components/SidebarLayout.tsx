@@ -43,15 +43,22 @@ export function SidebarGatewayPicker(props: {
   value?: string;
   names: readonly string[];
   allGateways?: { localValue: string };
+  includeLocal?: boolean;
+  roleLabel?: (gateway?: string) => string | undefined;
   onChange: (gateway?: string) => void;
 }) {
   const options = () => props.value && props.value !== props.allGateways?.localValue && !props.names.includes(props.value)
     ? [...props.names, props.value] : props.names;
+  const includeLocal = () => props.includeLocal !== false;
+  const optionLabel = (label: string, name?: string) => {
+    const role = props.roleLabel?.(name);
+    return role ? `${label} — ${role}` : label;
+  };
   const isAll = () => !!props.allGateways && props.value === undefined;
   const isLocal = () => props.value === props.allGateways?.localValue;
   const label = () => isAll() ? "All gateways" : isLocal() ? "This computer" : props.value;
   const icon = () => isAll() ? "fa-layer-group" : isLocal() ? "fa-desktop" : "fa-server";
-  return <Show when={options().length}>
+  return <Show when={options().length + Number(includeLocal()) + Number(!!props.allGateways) > 1}>
     <label class="sidebar-gateway-picker">
       <i class={`fa-solid ${icon()} sidebar-gateway-icon`} aria-hidden="true" />
       <span class="sidebar-gateway-label" aria-hidden="true">Gateway</span>
@@ -59,8 +66,8 @@ export function SidebarGatewayPicker(props: {
       <i class="fa-solid fa-chevron-down sidebar-gateway-chevron" aria-hidden="true" />
       <select aria-label="Gateway" onChange={(event) => props.onChange(event.currentTarget.value || undefined)}>
         <Show when={props.allGateways}><option value="" selected={isAll()}>All gateways</option></Show>
-        <option value={props.allGateways?.localValue ?? ""} selected={isLocal()}>This computer</option>
-        <For each={options()}>{(name) => <option value={name} selected={name === props.value}>{name}</option>}</For>
+        <Show when={includeLocal()}><option value={props.allGateways?.localValue ?? ""} selected={isLocal()}>{optionLabel("This computer")}</option></Show>
+        <For each={options()}>{(name) => <option value={name} selected={name === props.value}>{optionLabel(name, name)}</option>}</For>
       </select>
     </label>
   </Show>;

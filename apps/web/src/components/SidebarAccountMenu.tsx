@@ -123,7 +123,7 @@ export function SidebarAccountMenu(props: {
           if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) setOpen(false);
         }}>
           <Show when={!capabilities.multiUser || hasStaffRole(capabilities.user?.role)}>
-            <A href={capabilities.multiUser ? "/admin/users" : "/admin/extensions"} class="account-menu-item" role="menuitem">
+            <A href="/admin" class="account-menu-item" role="menuitem">
               <i class="fa-solid fa-shield-halved" aria-hidden="true" />
               Admin
             </A>
