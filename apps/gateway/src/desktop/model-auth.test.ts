@@ -128,3 +128,15 @@ it.each([
   expect.soft(isRetryableProviderError(final, message)).toBe(retry);
   expect.soft(isFallbackEligibleError(final, message)).toBe(fallback);
 });
+
+it.each([
+  { code: "image_dimensions_too_large", expected: "400 invalid_request_error: An image in this conversation is too large for the model provider (image_dimensions_too_large). Try sending a smaller image." },
+  { code: "sk-ant-invented-private-code", expected: "400 invalid_request_error." },
+  { code: undefined, expected: "400 invalid_request_error." },
+])("maps provider 400 codes to fixed copy", async ({ code, expected }) => {
+  const { safeProviderError } = await import("./model-auth.js");
+  const body = JSON.stringify({ error: {
+    type: "invalid_request_error", code, message: "private provider detail",
+  } });
+  expect(safeProviderError("anthropic", true, 400, body)).toBe(expected);
+});

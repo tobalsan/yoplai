@@ -1,12 +1,14 @@
 import path from "node:path";
-import { lazyStream, isRetryableAssistantError, normalizeContext, type AssistantMessageEvent } from "@earendil-works/pi-ai-durable";
+import { lazyStream, isRetryableAssistantError, normalizeContext, type AssistantMessage, type AssistantMessageEvent } from "@earendil-works/pi-ai-durable";
 import { createModels, type Models } from "@earendil-works/pi-ai-durable/models";
 import { isPiSdk, isSafetyRefusal, type AgentConfig } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
 import { isExternalSource } from "../desktop/external-sources.js";
 import { resolveGatewayModelCredentials, safeProviderError } from "../desktop/model-auth.js";
+import { isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";
 import { fallbackFailureMessage, type getModelPolicy } from "./fallback.js";
 import { durableExtensionEnv } from "./env.js";
+import { fitTranscriptImages } from "./image-fit.js";
 import { runtimeModel, streamRuntime, type RuntimeConversation } from "./runtime.js";
 
 type RequestPolicy = (sessionId?: string) => Promise<Awaited<ReturnType<typeof getModelPolicy>> | undefined>;
@@ -27,17 +29,23 @@ export const createDurableModels: DurableModelsFactory = async (agent, requestPo
 async function* safeModelEvents(
   events: AsyncIterable<AssistantMessageEvent>,
   fallback: boolean,
+  mapError: (error: AssistantMessage) => string | undefined,
   key?: string,
-  externalError?: (message?: string) => string,
 ) {
   for await (const event of events) {
-    if (event.type === "error" && event.reason === "error" && externalError) {
-      const error = { ...event.error, errorMessage: externalError(event.error.errorMessage) };
+    if (event.type !== "error") {
+      yield event;
+      continue;
+    }
+    const mapped = event.reason === "error" ? mapError(event.error) : undefined;
+    if (mapped !== undefined) {
+      const error = { ...event.error, errorMessage: mapped };
       delete error.diagnostics;
+      if (fallback && isRetryableAssistantError(error)) error.errorMessage = fallbackFailureMessage(mapped);
       yield { ...event, error };
       continue;
     }
-    if (event.type !== "error" || !event.error.errorMessage) {
+    if (!event.error.errorMessage) {
       yield event;
       continue;
     }
@@ -77,11 +85,29 @@ export function withDurableRequestPolicy(
       : available;
   };
   const streamSimple = models.streamSimple.bind(models);
-  const streamWithPolicy: Models["streamSimple"] = (model, transcript, options) => lazyStream(model, async () => {
+  const streamWithPolicy: Models["streamSimple"] = (model, context, options) => lazyStream(model, async () => {
+    const transcript = await fitTranscriptImages(context);
     const policy = await requestPolicy(options?.sessionId);
     const fallback = policy?.fallback ?? false;
     const agent = agentId && getAgent(agentId);
-    if (!agent) return safeModelEvents(streamSimple(model, transcript, options), fallback);
+    let status: number | undefined;
+    const responseOptions: NonNullable<typeof options> = {
+      ...options,
+      async onResponse(response, responseModel) {
+        status = response.status;
+        await options?.onResponse?.(response, responseModel);
+      },
+    };
+    const mapError = (provider: string, external: boolean) => (error: AssistantMessage) => {
+      const httpStatus = reportedProviderStatus(status, error.diagnostics);
+      const message = error.errorMessage ?? "";
+      if (external || isProviderBadRequest(httpStatus, message)) {
+        return safeProviderError(provider, external, httpStatus, message);
+      }
+    };
+    if (!agent) {
+      return safeModelEvents(streamSimple(model, transcript, responseOptions), fallback, mapError(model.provider, false));
+    }
     const primary = policy?.primary;
     const livePrimary = agent.model.provider === primary?.provider && agent.model.model === primary?.modelId;
     const mode = livePrimary || !primary ? agent.auth?.mode : primary.mode;
@@ -99,16 +125,9 @@ export function withDurableRequestPolicy(
     if (!requestModel || !provider) throw new Error(`Model is not configured: ${model.provider}/${model.id}`);
     const target = auth.baseUrl ? { ...requestModel, baseUrl: auth.baseUrl } : requestModel;
     const external = source !== undefined && isExternalSource(source);
-    let status: number | undefined;
-    const requestOptions: NonNullable<typeof options> = {
-      ...options, apiKey: auth.apiKey, headers: { ...auth.headers, ...options?.headers },
+    const requestOptions = {
+      ...responseOptions, apiKey: auth.apiKey, headers: { ...auth.headers, ...options?.headers },
       env: { ...env, ...auth.env, ...options?.env },
-      ...(external && {
-        async onResponse(response, responseModel) {
-          status = response.status;
-          await options?.onResponse?.(response, responseModel);
-        },
-      }),
     };
     let events: AsyncIterable<AssistantMessageEvent>;
     if (external && target.provider === "openai-codex") {
@@ -126,8 +145,7 @@ export function withDurableRequestPolicy(
       requestModels.setProvider(provider);
       events = requestModels.streamSimple(target, transcript, requestOptions);
     }
-    return safeModelEvents(events, fallback, auth.apiKey,
-      external ? (message) => safeProviderError(target.provider, true, status, message) : undefined);
+    return safeModelEvents(events, fallback, mapError(target.provider, external), auth.apiKey);
   }, undefined, options?.signal);
   models.streamSimple = (model, transcript, options) => {
     const current = selectedRuntimeModel();

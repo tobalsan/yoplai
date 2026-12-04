@@ -6,6 +6,7 @@ import type { ModelRuntime, ModelRuntimeAuthOverrides } from "@earendil-works/pi
 import { getProviderErrorCategory, isRetryableProviderError, type ModelSource } from "@yoplai/shared";
 import { classifyRunFailure } from "@yoplai/shared/run-failure";
 import { CONFIG_DIR, getLoadedConfig } from "../config/index.js";
+import { badRequestReason, isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";
 import { desktopEnabled } from "./guard.js";
 import { isRelayEnabled } from "../relay/state.js";
 import { CLAUDE_LOGIN_UNAVAILABLE, createRepoPiSources, getExternalSources, type ExternalSource } from "./external-sources.js";
@@ -59,8 +60,8 @@ export function safeProviderError(provider: string, external: boolean, status: n
     case "rate_limit": return "429 Provider rate limit.";
     case "overloaded": return "529 Provider overloaded.";
   }
+  if (category === "invalid_request" || isProviderBadRequest(status, message)) return badRequestReason(message);
   switch (category) {
-    case "invalid_request": return "400 invalid_request_error.";
     case "timeout": return "Provider request timed out.";
     case "network": return "Provider network error.";
     case "unavailable": return "503 Provider temporarily unavailable.";
@@ -313,7 +314,7 @@ export async function createModelAuth(options: {
       const clean = { ...message };
       delete clean.diagnostics;
       if (clean.stopReason === "error" || clean.errorMessage !== undefined) {
-        clean.errorMessage = safeProviderError(model.provider, scope.external, status, clean.errorMessage);
+        clean.errorMessage = safeProviderError(model.provider, scope.external, reportedProviderStatus(status, message.diagnostics), clean.errorMessage);
       }
       return clean;
     }

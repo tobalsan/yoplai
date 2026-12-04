@@ -30,6 +30,7 @@ import { logError, logWarn } from "../logging.js";
 import type { OpsMetrics } from "../server/ops-metrics.js";
 import { appendAttachmentContext, buildDocumentAttachmentContext, getAttachmentFilename, isImageAttachment, normalizeInboundAttachment, normalizeInboundAttachments } from "../sdk/attachments.js";
 import { createDurableModels, type DurableModelsFactory } from "./models.js";
+import { IMAGE_DIMENSIONS_REJECTION } from "../provider-bad-request.js";
 import { runtimeFailureMessage } from "./runtime-failure.js";
 import { preventRuntimeReplay } from "./runtime.js";
 import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSettings, keptLoadedTools, summarizeCompaction } from "./compaction.js";
@@ -2065,7 +2066,9 @@ export class DurableHost {
     const durableKind = kind === "safety_refusal" || kind === "quota" ? "generic" : kind;
     const accessError = result.reason === "model_error" &&
       typeof result.detail === "string" && isSafeModelAccessError(result.detail) ? result.detail : undefined;
-    const userMessage = result.reason === "model_error" ? runtimeFailureMessage(result.detail) : undefined;
+    const providerDetail = result.reason === "model_error" && result.detail === IMAGE_DIMENSIONS_REJECTION
+      ? IMAGE_DIMENSIONS_REJECTION : undefined;
+    const userMessage = result.reason === "model_error" ? runtimeFailureMessage(result.detail) ?? providerDetail : undefined;
     const phrase = durableKind === "provider_not_configured" ? "model provider not configured" : "model error";
     const recorded = await this.writeFailureNote(conversation, "failed:" + submissionId, phrase, {
       submissionId, kind: durableKind, ...(accessError && { accessError }), ...(userMessage !== undefined && { userMessage }),
@@ -2073,7 +2076,7 @@ export class DurableHost {
     if (recorded) {
       logWarn("Durable turn failed", {
         agentId: this.agent.id, conversationId: conversation.id, submissionId,
-        reason: result.reason, kind: durableKind,
+        reason: result.reason, kind: durableKind, ...(providerDetail && { detail: providerDetail }),
       });
     }
     return userMessage ?? accessError ?? runFailureMessage(durableKind, this.agent.language ?? "en");

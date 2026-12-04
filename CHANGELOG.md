@@ -199,6 +199,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable chats fit oversized images before model requests, retry fitting on the next send after a resize failure, and keep original attachments available at full size. If the provider rejects an image for its dimensions, the chat and gateway log show the safe reason (ALG-913).
+
 - Saving or removing a secret in agent settings restarts that agent's Durable sandbox containers when `.env` changes, so the next tool call starts with `.env` masked (ALG-915).
 
 - Deleting a dashboard updates pinned shortcuts and counts across cached gateway scopes (ALG-873).
