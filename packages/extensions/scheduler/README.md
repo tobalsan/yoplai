@@ -395,7 +395,7 @@ as `scripts/check-status.sh`. The script itself can use paths under
 
 ## Delivery (`deliver`)
 
-When creating a job without a destination, the agent asks once whether to post results, offering only destinations available to that agent and requester. Private (owner) jobs get paired Slack DM options only; team jobs get channel options and require you to name the channel. The same offer applies when changing a job's payload, schedule or credential mode, but not when renaming or pausing/resuming it. Already naming a destination or declining avoids another question; no compatible destination means no question. A destination receives every run's result, not only errors (silent ticks and empty script output send nothing; errors always send).
+When creating a job without a destination, the agent asks once whether to post results, offering only destinations available to that agent and requester. Private (owner) jobs get paired Slack DM options only; team jobs get channel options and require you to name the channel. The same offer applies when changing a job's payload, schedule or credential mode, but not when renaming or pausing/resuming it. Already naming a destination or declining avoids another question; no compatible destination means no question. A destination receives results and failure alerts according to the rules below.
 
 A job may optionally push its result to comm-channel extensions, in addition to (never instead of) the
 `cron/output/<job_id>/<ts>.md` file, which stays the default and canonical record. `deliver` is a **job-level**
@@ -440,6 +440,8 @@ strings, not IDs the scheduler interprets itself — see each extension's own RE
 | Gated job, silent tick                                                    | Nothing — the gate chose not to wake the agent, and that is the point.                                    |
 | Gated job, woke agent                                                     | The agent's response.                                                                                     |
 | Any shape, run errored (non-zero exit, script timeout, or runner failure) | **Always delivered** — an error alert naming the job and the error text. A watchdog cannot fail silently. |
+
+A successful run whose response or stdout is only the `NO_REPLY` token sends nothing and has no `## Delivery` section in its output file.
 
 ### Failure is a warning, not a run failure
 

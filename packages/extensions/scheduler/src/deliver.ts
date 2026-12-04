@@ -1,7 +1,8 @@
-import type {
-  AgentConfig,
-  DeliverTarget,
-  ExtensionContext,
+import {
+  isNoReply,
+  type AgentConfig,
+  type DeliverTarget,
+  type ExtensionContext,
 } from "@yoplai/shared";
 
 /**
@@ -42,7 +43,7 @@ export function deliveryText(run: DeliveryRun): string | undefined {
   }
   if (run.silentTick) return undefined;
   const response = run.response?.trim();
-  if (!response) return undefined;
+  if (!response || isNoReply(response)) return undefined;
   return truncate(response);
 }
 

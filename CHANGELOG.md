@@ -210,6 +210,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Successful scheduler runs that return only `NO_REPLY` skip channel delivery. Failed runs still send alerts (ALG-923).
+
 - Durable Main shows the saved reply without a streaming error when an extension runtime returns different text from what it streamed (ALG-920).
 
 - Durable chats fit oversized images before model requests, retry fitting on the next send after a resize failure, and keep original attachments available at full size. If the provider rejects an image for its dimensions, the chat and gateway log show the safe reason (ALG-913).

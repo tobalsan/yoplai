@@ -51,10 +51,21 @@ describe("deliveryText", () => {
     ).toBeUndefined();
   });
 
+  it.each(["NO_REPLY", "**NO_REPLY**", "`NO_REPLY`", "  NO_REPLY.\n"])(
+    "delivers nothing for a successful response of %j",
+    (response) => {
+      expect(deliveryText(run({ response }))).toBeUndefined();
+    }
+  );
+
   it("always delivers an alert naming the job and the error", () => {
     expect(
       deliveryText(
-        run({ status: "error", errorMessage: "script failed (exit 3)\nboom" })
+        run({
+          status: "error",
+          response: "NO_REPLY",
+          errorMessage: "script failed (exit 3)\nboom",
+        })
       )
     ).toBe('Cron job "Digest" failed:\nscript failed (exit 3)\nboom');
   });
