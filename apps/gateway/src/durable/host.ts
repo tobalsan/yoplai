@@ -1821,6 +1821,8 @@ export class DurableHost {
     let readThrough: EntryId | undefined;
     let replyChanged = false;
     const sessionId = this.sessionRef(conversation.id);
+    const allowsChangedReply = sessionId === DURABLE_MAIN_SESSION_ID && onEvent !== undefined &&
+      !isPiSdk(getAgent(this.agent.id)?.sdk);
     const watch = notify ? await conversation.watch(context) : undefined;
     let acceptingPartials = true;
     const emitText = (taskId: TaskId | undefined, text: string) => {
@@ -1892,7 +1894,7 @@ export class DurableHost {
           for (const { taskId, text } of rounds) replyChanged ||= !emitText(taskId, text);
         }
         const text = response.payloads[0]?.text ?? "";
-        if (!replyChanged && emitText(answerTask, text)) {
+        if ((!replyChanged && emitText(answerTask, text)) || allowsChangedReply) {
           onEvent?.({ type: "done", meta: response.meta });
         } else {
           onEvent?.({ type: "error", message: "The reply changed while streaming." });
