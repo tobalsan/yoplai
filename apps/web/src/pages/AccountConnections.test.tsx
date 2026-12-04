@@ -5,17 +5,19 @@ import { render } from "solid-js/web";
 import { Suspense, type JSX } from "solid-js";
 import { setCapabilitiesForTests, resetCapabilitiesForTests } from "../lib/capabilities";
 import { PairingApiError } from "../api/connections";
-import { within } from "@testing-library/dom";
+import { fireEvent, within } from "@testing-library/dom";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
+import type { GatewayList } from "../api/gateway";
 
-const { useSessionMock, fetchPairingsMock, unpairMock, fetchMock } = vi.hoisted(() => ({
+const { useSessionMock, fetchPairingsMock, unpairMock, fetchMock, fetchGatewayListMock } = vi.hoisted(() => ({
   useSessionMock: vi.fn(),
   fetchPairingsMock: vi.fn(),
   unpairMock: vi.fn(),
   fetchMock: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
+  fetchGatewayListMock: vi.fn<() => Promise<GatewayList>>(),
 }));
 vi.mock("../auth/client", () => ({ useSession: useSessionMock }));
-vi.mock("../api/gateway", async (original) => ({ ...(await original<typeof import("../api/gateway")>()), fetchGatewayList: () => Promise.resolve({ state: "unavailable" }) }));
+vi.mock("../api/gateway", async (original) => ({ ...(await original<typeof import("../api/gateway")>()), fetchGatewayList: fetchGatewayListMock }));
 vi.mock("../api/connections", async (importOriginal) => ({
   ...await importOriginal<typeof import("../api/connections")>(),
   fetchSlackPairings: fetchPairingsMock,
@@ -24,8 +26,7 @@ vi.mock("../api/connections", async (importOriginal) => ({
 
 import { AccountConnections } from "./AccountConnections";
 
-function mountPage() {
-  const history = createMemoryHistory();
+function mountPage(history = createMemoryHistory()) {
   history.set({ value: "/account/connections", replace: true });
   return render(() => (
     <MemoryRouter history={history} root={(props: { children?: JSX.Element }) => <Suspense>{props.children}</Suspense>}>
@@ -42,6 +43,7 @@ const pairing = { workspaceId: "T1", slackUserId: "U1", pairedAt: 1000 };
 beforeEach(() => {
   fetchPairingsMock.mockReset();
   unpairMock.mockReset();
+  fetchGatewayListMock.mockReset().mockResolvedValue({ state: "unavailable" });
   fetchMock.mockReset().mockImplementation(async () => Response.json({ links: [] }));
   vi.stubGlobal("fetch", fetchMock);
   root = document.createElement("div");
@@ -262,15 +264,49 @@ describe("AccountConnections", () => {
     expect(root.textContent).toContain("No pairings yet.");
   });
 
-  it("shows neutral text for a local single-user gateway", async () => {
+  it("explains why this computer has no pairings when there are no linked gateways", async () => {
     setCapabilitiesForTests({ multiUser: false });
     const [session] = createSignal({ data: null, isPending: false });
     useSessionMock.mockReturnValue(session);
     dispose = mountPage();
     await tick();
-    expect(within(root).getByRole("status").textContent).toBe("No pairings on this gateway. It has no multi-user sign-in.");
+    const screen = within(root);
+    const status = within(screen.getByRole("status"));
+    expect(status.getByText("No pairings on this gateway")).toBeTruthy();
+    expect(status.getByText("This computer has no multi-user sign-in.")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Gateway" })).toBeNull();
     expect(within(root).queryByRole("alert")).toBeNull();
     expect(fetchPairingsMock).not.toHaveBeenCalled();
+  });
+
+  it("offers a linked gateway and keeps Pairings scope in the URL", async () => {
+    setCapabilitiesForTests({ multiUser: false });
+    const [session] = createSignal({ data: null, isPending: false });
+    useSessionMock.mockReturnValue(session);
+    fetchGatewayListMock.mockResolvedValue({ state: "ready", names: ["east"] });
+    fetchMock.mockResolvedValue(Response.json({ version: 2, multiUser: false, extensions: {}, agents: [] }));
+    const history = createMemoryHistory();
+    dispose = mountPage(history);
+    const screen = within(root);
+    const heading = screen.getByRole("heading", { name: "Pairings", level: 1 });
+    const picker = await screen.findByRole("combobox", { name: "Gateway" });
+    const localDescription = screen.getByText("Manage the accounts linked to your Yoplai account.");
+    expect(heading.compareDocumentPosition(localDescription) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(localDescription.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("This computer", { ignore: "option" })).toBeTruthy();
+    expect(within(screen.getByRole("status")).getByText("This computer has no multi-user sign-in. Pick a linked gateway to manage its pairings.")).toBeTruthy();
+
+    fireEvent.change(picker, { target: { value: "east" } });
+    await screen.findByText("This gateway has no multi-user sign-in.");
+    expect(history.get()).toBe("/account/connections?gateway=east");
+    const namedDescription = screen.getByText("Manage the accounts linked to your account on east.");
+    expect(heading.compareDocumentPosition(namedDescription) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(namedDescription.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByRole("status")).getByText("No pairings on this gateway")).toBeTruthy();
+
+    fireEvent.change(picker, { target: { value: "" } });
+    await screen.findByText("Manage the accounts linked to your Yoplai account.");
+    await vi.waitFor(() => expect(history.get()).toBe("/account/connections"));
   });
 
   it.each([

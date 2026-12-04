@@ -9,6 +9,7 @@ import { dashboardGatewayValue, dashboardScope, dashboardView } from "../lib/das
 import { missingGatewayText, type GatewaySelection } from "../lib/gateway-choice";
 import { useSectionGateways } from "../lib/section-gateway";
 import "./Dashboards.css";
+import "./PageEmpty.css";
 
 export function Dashboards() {
   const location = useLocation();
@@ -83,7 +84,7 @@ export function Dashboards() {
         </ul>
       </Show>
       <Show when={list().complete && !rows().size}>
-        <div class="dashboards-empty">
+        <div class="page-empty">
           <i class="fa-solid fa-chart-line" aria-hidden="true" />
           <strong>{shared() ? "No dashboards have been shared with you" : "You don’t own any dashboards yet"}</strong>
           <span>{shared()

@@ -13,6 +13,7 @@ import {
   type LinkRow,
 } from "../api/relay-link";
 import { capabilities } from "../lib/capabilities";
+import "./AccountPage.css";
 
 const POLL_MS = 1500;
 const LEAVE_WAIT_MS = 25_000;
@@ -312,11 +313,13 @@ export function GatewayLinkPanel(props: {
   };
 
   return (
-      <section class="remote-gateways">
+      <section class="remote-gateways" classList={{ "account-page": !props.onLinked, "remote-gateways-setup": !!props.onLinked }}>
         <style>{REMOTE_GATEWAYS_STYLES}</style>
         <Show when={!props.onLinked}>
-          <h1>Linked gateways</h1>
-          <p>Link a remote gateway to use its agents here. You sign in on the remote gateway, and this computer keeps a key for it.</p>
+          <header class="account-page-header">
+            <h1>Linked gateways</h1>
+            <p>Link a remote gateway to use its agents here. You sign in on the remote gateway, and this computer keeps a key for it.</p>
+          </header>
         </Show>
 
         <Show
@@ -438,8 +441,7 @@ export function GatewayLinkPanel(props: {
 }
 
 const REMOTE_GATEWAYS_STYLES = `
-  .remote-gateways { max-width: 720px; margin: 0 auto; padding: 32px 24px; }
-  .remote-gateways h1 { margin: 0 0 6px; color: var(--text-primary); font-size: 22px; }
+  .remote-gateways-setup { max-width: 720px; margin: 0 auto; padding: 32px 24px; }
   .remote-gateways h2 { margin: 28px 0 10px; color: var(--text-primary); font-size: 16px; }
   .remote-gateways p { margin: 0 0 16px; color: var(--text-secondary); font-size: 14px; }
   .remote-gateways [role="alert"] { color: var(--tone-error, #e55); }

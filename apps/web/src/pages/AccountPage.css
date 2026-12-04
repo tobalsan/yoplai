@@ -1,0 +1,37 @@
+.account-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 36px 40px 64px;
+  line-height: 1.45;
+}
+
+.account-page-header {
+  margin-bottom: 24px;
+}
+
+.account-page .account-page-header h1 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+.account-page .account-page-header p {
+  margin: 6px 0 0;
+  max-width: 60ch;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.account-page .page-empty { font-size: 14px; }
+
+@media (max-width: 768px) {
+  .account-page { padding: 24px 18px; }
+  .account-page .account-page-header p,
+  .account-page .page-empty { font-size: 16px; }
+  .left-nav-shell:has(.account-page) .sidebar-toggle { width: 44px; height: 44px; }
+}

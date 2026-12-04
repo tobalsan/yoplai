@@ -8,7 +8,7 @@ import { fireEvent, within } from "@testing-library/dom";
 
 import type { LinkRow } from "../api/relay-link";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
-import { RemoteGateways } from "./RemoteGateways";
+import { GatewayLinkPanel, RemoteGateways } from "./RemoteGateways";
 
 /** The local gateway is a scripted fake at the fetch edge. Each request is recorded with its URL, headers and body. */
 type Sent = { url: string; headers: Headers; body: Record<string, unknown> | undefined };
@@ -76,6 +76,13 @@ function mount() {
   );
   return within(root);
 }
+
+it("shows the link form without the account page heading in desktop setup", () => {
+  dispose = render(() => <GatewayLinkPanel onLinked={async () => {}} />, root);
+  const screen = within(root);
+  expect(screen.getByRole("textbox", { name: "Remote gateway address" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+});
 
 const flush = () => vi.advanceTimersByTimeAsync(1600);
 
