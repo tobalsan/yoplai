@@ -605,6 +605,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     const current = agent();
     const models = setup?.models();
     return current && !current.gateway && current.model && models && !models.some((model) =>
+      (!model.runtime || model.runtime === current.sdk) &&
       model.provider === current.model?.provider && model.model === current.model.model &&
       (!current.model.source || model.source === current.model.source));
   };

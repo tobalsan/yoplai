@@ -3,7 +3,7 @@ import type { Model } from "../desktop-setup/api";
 import { apiFetch } from "./core";
 import { fetchGatewayList, gatewayApiPath, type GatewayName } from "./gateway";
 
-export type ModelChoice = Pick<Model, "provider" | "model"> & { source?: ModelSource };
+export type ModelChoice = Pick<Model, "provider" | "model"> & { source?: ModelSource; runtime?: string };
 type Skill = { id: string; name: string; description: string };
 export type ToggleableSkill = Skill & { enabled: boolean };
 export type AgentSettings = {
@@ -15,7 +15,7 @@ export type AgentSettings = {
   description?: string;
   hasCustomAvatar: boolean;
   defaultFace?: number;
-  model?: { provider?: string; model: string; source?: ModelSource };
+  model?: Omit<ModelChoice, "provider"> & { provider?: string };
   fallbackModel?: { provider?: string; model: string } | null;
   reasoning?: ThinkLevel | null;
   instructions?: string;

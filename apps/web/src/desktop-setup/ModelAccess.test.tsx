@@ -42,3 +42,27 @@ it("keeps provider rows in the same order when Pi becomes ready", async () => {
     vi.resetAllMocks();
   }
 });
+
+it("does not mark a Claude Code login ready when only its runtime has models", async () => {
+  vi.mocked(readAccess).mockResolvedValue({
+    external: [{ source: "claude-code", detected: true, enabled: false, denied: false }],
+    owned: [], attempts: [], apiKeyProviders: [],
+  });
+  vi.mocked(readModels).mockResolvedValue([{
+    provider: "claude-code", model: "willow", name: "Willow CLI", source: "claude-code", runtime: "claude-code",
+    credentialType: "oauth", default: true, ready: false, free: false,
+  }]);
+  const root = document.body.appendChild(document.createElement("div"));
+  const dispose = render(() => <ModelAccess onContinue={() => undefined} />, root);
+  try {
+    await waitFor(() => {
+      const row = within(getByRole(root, "region", { name: "Claude Code" }));
+      expect(row.getByRole("switch", { name: "Claude Code", checked: false })).toBeTruthy();
+      expect(row.queryByText("Ready")).toBeNull();
+    });
+  } finally {
+    dispose();
+    root.remove();
+    vi.resetAllMocks();
+  }
+});

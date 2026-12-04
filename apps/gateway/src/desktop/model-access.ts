@@ -4,6 +4,8 @@ import { z } from "zod";
 import { ModelSourceSchema, type ModelSource } from "@yoplai/shared";
 import { getExternalSources, isAnthropicOAuthToken, isExternalSource, selectExternalCredential } from "./external-sources.js";
 import { canReadExternal, checkLiteralModelKey, completeModelOnce, createModelAuth, CUSTOM_KEY_CHECK_HEADERS, environmentCredential, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
+import { getExtensionRuntime } from "../extensions/registry.js";
+import { logWarn } from "../logging.js";
 import { createOAuthAttempts, isOAuthProvider, OAUTH_HOSTS, type openDesktopBrowser } from "./oauth-attempts.js";
 
 export const CLAUDE_WARNING = "Anthropic terms do not allow a Claude subscription in third-party apps. Anthropic can limit or close your account. Use an API key to stay inside the terms.";
@@ -17,6 +19,51 @@ const API_KEY_LOGIN_REQUIRES_MORE_INPUT = new Set([
   "amazon-bedrock", "cloudflare-ai-gateway", "cloudflare-workers-ai", "google-vertex",
 ]);
 const modelSchema = z.object({ provider: z.string(), model: z.string(), source: ModelSourceSchema.optional() }).strict();
+
+const deviceTabs = new Map<string, ModelSource>([
+  ["claude-code", "claude-code"],
+  ["codex", "codex"],
+  ["opencode", "opencode"],
+  ["pi-cli", "pi"],
+]);
+
+type PickerRow = {
+  provider: string;
+  model: string;
+  name: string;
+  source: ModelSource;
+  credentialType: "oauth" | "api_key";
+  ready: boolean;
+  default: boolean;
+  free: boolean;
+  native?: true;
+  runtime?: string;
+};
+
+async function listDeviceRuntimeModels(): Promise<PickerRow[]> {
+  const extensions = getExtensionRuntime();
+  const multiUser = extensions.isMultiUserEnabled();
+  const groups = await Promise.all(Array.from(extensions.getAgentRuntimes().values(), async ({ runtime }) => {
+    const source = deviceTabs.get(runtime.id);
+    if (!source || (multiUser && runtime.singleUserOnly)) return [];
+    try {
+      const models = runtime.listModels ? await runtime.listModels() : [{ id: "default" }];
+      if (models.length === 0) {
+        logWarn("Device runtime returned no models", { runtime: runtime.id });
+        return [];
+      }
+      const preferred = models.find(({ id }) => id === "default") ?? models[0];
+      return models.map((model) => ({
+        provider: runtime.id, model: model.id, name: model.label ?? model.id, source, runtime: runtime.id,
+        ready: false, free: false, credentialType: "oauth" as const, default: model === preferred,
+      }));
+    } catch {
+      logWarn("Could not list Device runtime models", { runtime: runtime.id });
+      return [];
+    }
+  }));
+  return groups.flat();
+}
 
 type ModelAccessDeps = {
   createAuth?: typeof createModelAuth;
@@ -156,7 +203,13 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
     }));
     return groups.flat();
   };
-  const listModels = async () => modelsFor((await getAuth()).runtime);
+  const listModels = async (): Promise<PickerRow[]> => {
+    const [loginModels, runtimeModels] = await Promise.all([
+      getAuth().then(({ runtime }) => modelsFor(runtime)),
+      listDeviceRuntimeModels(),
+    ]);
+    return [...loginModels, ...runtimeModels];
+  };
   routes.get("/models", async (c) => c.json({ models: await listModels() }));
   routes.post("/models/check", async (c) => {
     const body = modelSchema.safeParse(await c.req.json().catch(() => undefined));

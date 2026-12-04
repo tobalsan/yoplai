@@ -10,11 +10,28 @@ import { writeFileAtomic, writeJsonAtomic } from "../util/atomic-write.js";
 export const creatorFile = ".created-by.json";
 const avatarFile = ".agent-avatar.json";
 export const defaultFaceSchema = z.number().int().min(1).max(10);
-export const modelChoiceSchema = z.object({ provider: z.string().min(1), model: z.string().min(1), source: ModelSourceSchema.optional() }).strict();
+export const modelChoiceSchema = z.object({
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  source: ModelSourceSchema.optional(),
+  runtime: z.string().min(1).optional(),
+}).strict();
 type ModelChoice = z.infer<typeof modelChoiceSchema>;
 export function matchesModelChoice(row: ModelChoice, choice: ModelChoice) {
-  return row.provider === choice.provider && row.model === choice.model && (!choice.source || row.source === choice.source);
+  return row.provider === choice.provider && row.model === choice.model && row.runtime === choice.runtime
+    && (!choice.source || row.source === choice.source);
 }
+export function modelSelection(choice: ModelChoice) {
+  return {
+    sdk: choice.runtime,
+    model: {
+      provider: choice.runtime ?? choice.provider,
+      model: choice.model,
+      source: choice.runtime ? undefined : choice.source,
+    },
+  };
+}
+
 const generatedAvatar = /^avatar-[a-f0-9-]{36}\.(?:png|jpg|gif|webp)$/;
 const defaultAvatar = /^default-([1-9]|10)\.webp$/;
 const avatarStateSchema = z.object({

@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
 import type { ModelSource } from "@yoplai/shared/types";
 import { SearchPicker } from "../components/SearchPicker";
-import { modelKey, type Access, type Model } from "./api";
+import { modelKey, pickableModels, type Access, type Model } from "./api";
 import { ModelSourceIcon } from "./ModelSourceIcon";
 import "./ModelPicker.css";
 
@@ -39,6 +39,7 @@ function displayName(model: Model) {
 }
 
 function accountType(model: Model) {
+  if (model.runtime) return "Local CLI";
   if (model.credentialType === "api_key") return "API key";
   if (model.source === "owned") return "Subscription";
   return `${model.provider === "anthropic" ? "Claude" : family(model.provider)} subscription`;
@@ -68,6 +69,7 @@ export function ModelPicker(props: {
   selected?: Model;
   unavailable?: { model: string; source?: ModelSource };
   disabled: boolean;
+  fallback?: boolean;
   access?: AccessActions;
   onSelect: (value: string) => void;
 }) {
@@ -76,13 +78,19 @@ export function ModelPicker(props: {
   const [error, setError] = createSignal("");
   const [signingOut, setSigningOut] = createSignal(false);
   const selectedTab = () => props.selected && tabFor(props.selected.provider, props.selected.source, props.selected.credentialType);
-  const catalog = createMemo(() => props.models.map((model) => ({
-    model, tab: tabFor(model.provider, model.source, model.credentialType),
-    text: searchText(model),
-  })));
+  const catalog = createMemo(() => pickableModels(props.models)
+    .filter((model) => !props.fallback || !model.runtime)
+    .map((model) => ({
+      model, tab: tabFor(model.provider, model.source, model.credentialType),
+      text: searchText(model),
+    })));
   const owned = (tab: Tab) => props.access?.data.owned.filter(({ providerId, type }) =>
     tabFor(providerId, "owned", type === "oauth" ? "oauth" : "api_key") === tab) ?? [];
-  const status = (tab?: Tab) => props.access?.data.external.find((item) => item.source === tab && item.detected && item.enabled);
+  const runtimeTabs = createMemo(() => new Set(props.models.filter((model) => model.runtime)
+    .map((model) => tabFor(model.provider, model.source, model.credentialType))));
+  const status = (tab?: Tab) => tab && !runtimeTabs().has(tab)
+    ? props.access?.data.external.find((item) => item.source === tab && item.detected && item.enabled)
+    : undefined;
   const tabs = createMemo(() => rail.flatMap(({ ids }) => [...ids]).filter((tab) =>
     catalog().some((row) => row.tab === tab) || owned(tab).length > 0 || status(tab)));
   const tab = createMemo(() => {
@@ -92,6 +100,7 @@ export function ModelPicker(props: {
   const tabModels = createMemo(() => catalog().filter((row) => row.tab === tab()));
   const detail = () => {
     const current = tab();
+    if (current && runtimeTabs().has(current)) return "Local CLI · uses its own login";
     if (current === "chatgpt" || current === "claude") return props.access ? "Subscription · signed in with Yoplai" : "Subscription";
     if (current === "keys" && props.access) {
       const count = owned("keys").filter(({ type }) => type === "api_key").length;
@@ -196,7 +205,7 @@ export function ModelPicker(props: {
       }
       return [...groups].map(([provider, models]) => ({
         id: provider, label: provider ? family(provider) : undefined,
-        rows: models.map((model) => ({ id: modelKey(model), value: modelKey(model), content: <ModelSummary name={displayName(model)} model={model} /> })),
+        rows: models.map((model) => ({ id: modelKey(model), value: modelKey(model), content: <ModelSummary name={displayName(model)} detail={model.runtime ? accountType(model) : undefined} model={model} /> })),
       }));
     }} />;
 }

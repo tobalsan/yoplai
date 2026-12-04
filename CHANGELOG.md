@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Device tabs in the model picker run the local CLI when its runtime extension is installed (ALG-916).
+
 - Account settings has a sidebar for General, Pairings, Linked gateways and Linked devices when available. General saves the device-wide Conversation detail preference for chats and rooms (ALG-876).
 
 - Admin uses a role-aware sidebar and opens to its first item. Multi-user staff can manage local teams from Admin → Teams (ALG-875).
