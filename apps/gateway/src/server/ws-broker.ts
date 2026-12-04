@@ -15,7 +15,7 @@ import type { ExtensionRuntime } from "../extensions/runtime.js";
 import { DurableAttachmentError, durableWebSender, isDurableChatId, isDurableStopCommand, parseDurableWebSend, targetsDurableMain } from "../durable/contract.js";
 import type { DurableWeb } from "../durable/web.js";
 import { ingressFence } from "../durable-mode/fence.js";
-import { durableModeEnabledFor, durableModeFor } from "../durable-mode/resolve.js";
+import { durableAgentEligible, durableModeEnabledFor, durableModeFor } from "../durable-mode/resolve.js";
 import { canUseRooms } from "../rooms/access.js";
 import type { RoomStore } from "../rooms/store.js";
 import { watchRoomFeed } from "../rooms/watch.js";
@@ -465,7 +465,7 @@ export class WsBroker {
       // An unavailable agent cannot be used to resolve the caller's Main preference.
       const refuse = async (message: string, code?: string) => {
         if (mayTargetMain && (msg.sessionId === DURABLE_MAIN_SESSION_ID ||
-          (!agent?.sandbox?.enabled && await durableModeEnabledFor(userId)))) {
+          ((!agent?.sandbox?.enabled || durableAgentEligible(agent)) && await durableModeEnabledFor(userId)))) {
           rejectSend(message);
         } else {
           this.send(ws, { type: "error", ...(code && { code }), message });

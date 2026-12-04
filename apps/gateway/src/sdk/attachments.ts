@@ -51,7 +51,7 @@ export async function readInboundAttachment(
 
 export async function buildDocumentAttachmentContext(
   attachments: FileAttachment[] | undefined,
-  options?: { includeUnextractedPath?: boolean }
+  options?: { includeUnextractedPath?: boolean; pathFor?: (normalizedPath: string) => Promise<string> }
 ): Promise<string> {
   const documents = (attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment)
@@ -77,13 +77,14 @@ export async function buildDocumentAttachmentContext(
     const trimmed = text?.trim();
     const tooLong = !!trimmed && trimmed.length > MAX_INLINE_ATTACHMENT_CHARS;
     const content = tooLong ? undefined : trimmed;
+    const fallbackPath = !content && options?.includeUnextractedPath && validatedPath
+      ? await options.pathFor?.(validatedPath) ?? validatedPath
+      : undefined;
     blocks.push(
       [
         `File: ${getAttachmentFilename(attachment)}`,
         `MIME type: ${attachment.mimeType}`,
-        !content && options?.includeUnextractedPath && validatedPath
-          ? `Path: ${validatedPath}`
-          : "",
+        fallbackPath ? `Path: ${fallbackPath}` : "",
         tooLong
           ? `Content: not inlined: ${trimmed.length.toLocaleString("en-US")} characters, over the ${MAX_INLINE_ATTACHMENT_CHARS.toLocaleString("en-US")}-character limit; read the file at its path with bash/python.`
           : content

@@ -261,6 +261,7 @@ export type SandboxMount = z.infer<typeof SandboxMountSchema>;
 export const AgentSandboxConfigSchema = z
   .object({
     enabled: z.boolean().optional().default(false),
+    durable: z.boolean().optional().default(false),
     image: z.string().optional().default("yoplai-agent:latest"),
     network: z.string().optional(),
     memory: z.string().optional().default("2g"),
@@ -1955,6 +1956,11 @@ export type ExtensionAgentToolContext = {
   run?: ExtensionRunInfo;
   /** Host-owned writable folder for this requester and conversation. */
   conversationFiles?: { hostPath: string; runtimePath: string };
+  /** Filesystem access within a Durable conversation container. */
+  sandboxFiles?: {
+    read(path: string, maxBytes: number): Promise<Uint8Array>;
+    write(path: string, bytes: Uint8Array): Promise<void>;
+  };
   emitProgress?: (event: {
     label: string;
     current?: number;

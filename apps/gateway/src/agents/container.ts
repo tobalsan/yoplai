@@ -19,6 +19,7 @@ export type ContainerVolumeMount = {
   source: string;
   target: string;
   readonly: boolean;
+  snapshot?: true;
 };
 
 const DEFAULT_IMAGE = "yoplai-agent:latest";
@@ -39,7 +40,7 @@ export const CONTAINER_UPLOADS_DIR = "/workspace/uploads";
 export const CONTAINER_PROJECT_FILES_DIR = "/project-files";
 export { getAgentDataDir };
 
-function createContainerName(agentId: string): string {
+export function createContainerName(agentId: string): string {
   return `yoplai-agent-${agentId}-${randomUUID()}`;
 }
 
@@ -212,7 +213,8 @@ export function buildVolumeMounts(
   ipcDir: string | undefined,
   userId?: string,
   onecli?: OnecliConfig,
-  sessionId?: string
+  sessionId?: string,
+  mode?: "durable"
 ): ContainerVolumeMount[] {
   const mounts: ContainerVolumeMount[] = [];
   const sandbox = agent.sandbox;
@@ -227,13 +229,16 @@ export function buildVolumeMounts(
     for (const name of ["AGENTS.md", "agent.yaml", "mcp.json", ".created-by.json"]) {
       const filePath = path.join(workspace, name);
       if (fs.existsSync(filePath)) {
-        addMount(mounts, filePath, `/workspace/${name}`, true);
+        if (mode === "durable" && !fs.lstatSync(filePath).isFile()) {
+          throw new Error("Sandbox config mount requires a regular file: " + name);
+        }
+        mounts.push({ source: filePath, target: `/workspace/${name}`, readonly: true, ...(mode === "durable" && { snapshot: true }) });
       }
     }
   }
 
   const dataDir = getAgentDataDir(homeDir, agent.id);
-  fs.mkdirSync(dataDir, { recursive: true });
+  if (mode !== "durable") fs.mkdirSync(dataDir, { recursive: true });
   addMount(mounts, dataDir, CONTAINER_DATA_DIR, false);
 
   if (sessionId) {
@@ -265,7 +270,7 @@ export function buildVolumeMounts(
     addMount(mounts, ipcDir, "/workspace/ipc", false);
   }
 
-  if (usesGatewaySocket(globalSandbox)) {
+  if (mode !== "durable" && usesGatewaySocket(globalSandbox)) {
     const socketDir = getGatewaySocketDir(homeDir);
     fs.mkdirSync(socketDir, { recursive: true, mode: 0o700 });
     // Read-only still allows connect(): the flag only restricts writes to
@@ -378,14 +383,15 @@ export function buildContainerArgs(
   _userId?: string,
   onecli?: OnecliConfig,
   configEnv?: Record<string, string>,
-  script?: { name: string; command: string; args: string[]; env?: Record<string, string>; keepStdin: boolean }
+  script?: { name: string; command: string; args: string[]; env?: Record<string, string>; keepStdin: boolean },
+  durable?: { name?: string }
 ): string[] {
   const sandbox = agent.sandbox;
   const onecliEnabled = onecli?.enabled !== false && !!onecli?.gatewayUrl;
   const args = [
     ...(script ? ["create", ...(script.keepStdin ? ["-i"] : [])] : ["run", "-i", "--rm"]),
     "--name",
-    script?.name ?? createContainerName(agent.id),
+    script?.name ?? durable?.name ?? createContainerName(agent.id),
     "--user",
     // Rootless Docker maps the daemon owner's host uid to container uid 0, so
     // the gateway's own uid names an id that owns nothing there and every bind
@@ -442,6 +448,7 @@ export function buildContainerArgs(
   };
 
   for (const [key, value] of Object.entries(env)) {
+    if (durable && /^(?:GATEWAY_URL|ONECLI_URL)$/i.test(key)) continue;
     if (!script?.env || !Object.hasOwn(script.env, key)) args.push("--env", `${key}=${value}`);
   }
 
@@ -450,7 +457,17 @@ export function buildContainerArgs(
     for (const key of Object.keys(script.env ?? {})) args.push("--env", key);
     args.push("--label", scriptHomeLabel(homeDir), "--workdir", "/workspace", "--entrypoint", script.command);
   }
+  if (durable) {
+    // Explicitly unset client-configured proxies that were not selected for this launch.
+    for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY"]) {
+      for (const name of [key, key.toLowerCase()]) {
+        if (!Object.hasOwn(env, name)) args.push("--env", name + "=");
+      }
+    }
+    args.push("--workdir", "/workspace", "--entrypoint", "node");
+  }
   args.push(sandbox?.image ?? DEFAULT_IMAGE, ...(script?.args ?? []));
+  if (durable) args.push("/app/container/agent-runner/dist/env-server-main.js");
 
   return args;
 }
@@ -609,6 +626,10 @@ export function ensureAgentImage(
  * label so a second gateway on the same Docker daemon keeps its containers;
  * unlabeled containers from older gateways are left alone.
  */
+export function getDurableSandboxSnapshotsDir(homeDir: string): string {
+  return path.join(resolveHostPath(homeDir), "run", "durable-sandbox-configs");
+}
+
 export function cleanupOrphanContainers(homeDir: string = resolveHomeDir()): void {
   const containerIds = execFileSync(
     "docker",
@@ -622,6 +643,7 @@ export function cleanupOrphanContainers(homeDir: string = resolveHomeDir()): voi
   if (containerIds.length) {
     execFileSync("docker", ["rm", "-f", ...containerIds], { stdio: "ignore" });
   }
+  fs.rmSync(getDurableSandboxSnapshotsDir(homeDir), { recursive: true, force: true });
 
   cleanupOrphanIpcNamespaces(homeDir);
 }

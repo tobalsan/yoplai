@@ -8,11 +8,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@yoplai/shared": "workspace:*",
+    "@earendil-works/chord": "1.6.0",
     "@earendil-works/pi-agent-core": "^1.6.0",
     "@earendil-works/pi-ai": "^1.6.0",
     "@earendil-works/pi-codemode": "1.6.0",
     "@earendil-works/pi-coding-agent": "^1.6.0",
+    "@earendil-works/pi-durable": "1.6.0",
+    "@yoplai/shared": "workspace:*",
     "undici": "^7.20.0"
   },
   "devDependencies": {

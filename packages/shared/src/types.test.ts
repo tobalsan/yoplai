@@ -397,6 +397,7 @@ describe("sandbox config schemas", () => {
 
     expect(result.sandbox).toMatchObject({
       enabled: false,
+      durable: false,
       image: "yoplai-agent:latest",
       memory: "2g",
       cpus: 1,

@@ -159,11 +159,19 @@ An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires 
 - The gateway logs runtime configuration errors with the agent name at startup. The agent stays listed and its turns show the error. Other agents continue to run.
 - The removed IDs `openclaw` and `claude` still fail schema validation with `<id> SDK was removed, use pi`.
 
+### Agent sandbox keys
+
+Set `sandbox.enabled: true` to enable Docker isolation. `sandbox.durable` defaults
+to `false`. Set it to `true` for a Pi agent to run Durable file and shell tools
+in a container scoped to each conversation. `sandbox.idleTimeout` defaults to
+300 seconds. See [Container isolation](container-isolation.md#durable-sandbox-for-pi-agents)
+for workspace mounts, proxy settings and the legacy-only `maxRunTime` and `timeout` keys.
+
 ### Durable mode
 
 Open **Account settings** from the sidebar in web or desktop and turn on
-**Durable mode** to use Durable Main and private threads with active, non-sandboxed
-agents, including extension runtimes. The setting starts off. Each account has its own setting on a
+**Durable mode** to use Durable Main and private threads with active host agents
+and sandboxed Pi agents opted in through `sandbox.durable`. The setting starts off. Each account has its own setting on a
 multi-user gateway. On a single-user gateway the setting applies gateway-wide.
 Linked agents use the linked account's setting on their gateway.
 
@@ -179,8 +187,7 @@ up to 30 seconds for your Durable turns to finish and deliver (turning on waits
 for your queued legacy messages the same way), and the old web chat keeps your
 Durable Main and private threads as read-only chats. A message retried by its
 channel across the switch runs once. See [Durable operations](durable-operations.md).
-Sandboxed agents,
-scheduled jobs, and channel posts continue through the legacy runner.
+Sandboxed agents with `sandbox.durable: false` continue through the legacy runner.
 The gateway ignores the deprecated `durable` key in `agent.yaml` and warns
 once per agent per process.
 

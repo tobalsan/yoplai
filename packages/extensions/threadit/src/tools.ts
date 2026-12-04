@@ -40,6 +40,8 @@ type Target = {
   host: ExtensionContext | undefined;
   signal: AbortSignal | undefined;
   sessionId: string | undefined;
+  conversationFiles?: ExtensionAgentToolContext["conversationFiles"];
+  sandboxFiles?: ExtensionAgentToolContext["sandboxFiles"];
 };
 
 type RawReply = { status: number; headers: Headers; bytes: Uint8Array };
@@ -238,7 +240,10 @@ export function threaditAgentTools(
           if (!found) {
             throw new ToolFailure("Threadit is not configured for this agent.");
           }
-          const target: Target = { ...found, host, signal: context.signal, sessionId: context.sessionId };
+          const target: Target = {
+            ...found, host, signal: context.signal, sessionId: context.sessionId,
+            conversationFiles: context.conversationFiles, sandboxFiles: context.sandboxFiles,
+          };
           board = new Board(target, fetchFn);
           return { ok: true as const, ...(await run(input, board, target)) };
         } catch (error) {
@@ -704,9 +709,11 @@ export function threaditAgentTools(
       ["path"],
       z.object({ path: z.string().min(1) }).strict(),
       async (input, board, target) => {
-        const root = workspaceRoot(target);
-        const file = await resolveWorkspaceFile(root, input.path, sandboxRoots(target));
-        const bytes = await readFile(file);
+        const file = target.sandboxFiles ? input.path : await resolveWorkspaceFile(workspaceRoot(target), input.path, sandboxRoots(target));
+        const bytes = target.sandboxFiles
+          ? new Uint8Array(await target.sandboxFiles.read(file, MAX_ATTACHMENT_BYTES))
+          : await readFile(file);
+        if (bytes.length === 0) throw new ToolFailure("The file is empty.");
         const reply = await board.raw(
           "POST",
           `/api/attachments${query({ filename: path.basename(file) })}`,
@@ -726,7 +733,6 @@ export function threaditAgentTools(
       ["id"],
       z.object({ id, filename: z.string().min(1).max(255).optional() }).strict(),
       async (input, board, target) => {
-        const root = workspaceRoot(target);
         const reply = await board.raw("GET", `/api/attachments/${input.id}`);
         if (reply.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
           throw new ToolFailure("The attachment is larger than 10 MB.");
@@ -735,6 +741,14 @@ export function threaditAgentTools(
           input.filename ?? dispositionName(reply.headers) ?? "attachment"
         );
         const relative = path.join(DOWNLOAD_DIR, `${input.id}-${name}`);
+        if (target.sandboxFiles) {
+          const directory = target.conversationFiles?.runtimePath;
+          if (!directory) throw new ToolFailure("The sandbox has no conversation files directory.");
+          const saved = path.posix.join(directory, relative);
+          await target.sandboxFiles.write(saved, reply.bytes);
+          return { path: saved, size: reply.bytes.byteLength };
+        }
+        const root = workspaceRoot(target);
         const absolute = path.join(root, relative);
         await mkdir(path.dirname(absolute), { recursive: true });
         await writeInside(root, absolute, reply.bytes);
