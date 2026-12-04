@@ -251,6 +251,8 @@ Set `sandbox.enabled: true` and `sandbox.durable: true` in the agent's
 this agent. Rooms use their usual membership rules. The flag defaults to
 `false`, which keeps the legacy sandbox runner.
 
+Run the [sandbox shipping gate](development.md#sandbox-shipping-gate) before enabling `sandbox.durable` for an agent.
+
 The gateway runs the model and gateway-provided tools. The built-in `read`,
 `write`, `edit` and `bash` tools, including calls through Code Mode, use a
 container dedicated to the conversation. The gateway starts it on the first

@@ -116,6 +116,15 @@ Run the mid-stream and mid-tool scenarios in
 input, feed and history, live watch snapshot, and metrics route through the
 gateway's production auth in single-user and email/password multi-user mode.
 
+### Sandbox shipping gate
+
+Run `pnpm test:sandbox` before changes to the Durable sandbox or container
+runner ship. It requires a running Docker daemon, builds the test image, and
+checks scoped mounts and handles, binary upload and readback, ordered output
+streaming, deadlines and cancellation, and container cleanup and interrupted
+`bash` write recovery after killing the gateway. Run it separately from
+`pnpm test:gateway`.
+
 ## Remote web development
 
 When UI runs on machine A and gateway/projects on machine B:

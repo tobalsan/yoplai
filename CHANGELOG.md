@@ -27,6 +27,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- The Durable sandbox shipping gate checks binary transfers and ordered output streaming, then verifies container cleanup and `bash` write recovery after a gateway crash (ALG-771).
+
 - Sandboxed Pi agents can opt into Durable Main, threads and rooms with `sandbox.durable: true`. File and shell tools run in conversation-scoped Docker containers while model credentials stay on the gateway (ALG-770).
 
 - Durable backup and offline restore for agent stores, rooms and attachments, with an exclusive gateway home lock, channel receipt deduplication and restore metrics. See [Durable operations](docs/durable-operations.md#back-up-durable) (ALG-911).
