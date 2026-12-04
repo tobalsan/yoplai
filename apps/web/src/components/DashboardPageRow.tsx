@@ -1,7 +1,8 @@
+import { A } from "@solidjs/router";
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { dashboardGatewayLabel, type LocatedDashboard } from "../lib/dashboard-list";
 import { AgentAvatarFill } from "./AgentAvatarFill";
-import { accessOf, dashboardDateFormat, ownershipLabel, rowTargets } from "./DashboardListRow";
+import { accessOf, dashboardDateFormat, dashboardViewHref, ownershipLabel, rowTargets } from "./DashboardListRow";
 
 export function DashboardPageRow(props: {
   row: LocatedDashboard;
@@ -18,6 +19,7 @@ export function DashboardPageRow(props: {
   const dashboard = () => props.row.dashboard;
   const gateway = () => props.row.gateway;
   const targets = () => rowTargets(dashboard(), gateway());
+  const open = () => dashboard().params.length === 0 ? dashboardViewHref(dashboard().id, gateway()) : undefined;
   const meta = () => {
     const row = dashboard();
     const parts = [];
@@ -27,11 +29,8 @@ export function DashboardPageRow(props: {
     if (date) parts.push(dashboardDateFormat.format(new Date(date)));
     return parts.join(" · ");
   };
-  return <li class="dashboard-page-row">
-    <span class="dashboard-page-avatar" aria-hidden="true">
-      <AgentAvatarFill agentId={dashboard().agentId} avatar={props.avatar} />
-    </span>
-    <div class="dashboard-page-title">
+  const title = () => (
+    <>
       <strong>{dashboard().title}</strong>
       <Show when={dashboard().pinned}><i class="fa-solid fa-thumbtack dashboard-page-pin" aria-label="Pinned" role="img" /></Show>
       <span class="dashboard-page-meta">
@@ -41,7 +40,15 @@ export function DashboardPageRow(props: {
         </Show>
         <Show when={dashboard().params.length}>{` · Needs ${dashboard().params.join(", ")}`}</Show>
       </span>
-    </div>
+    </>
+  );
+  return <li class="dashboard-page-row">
+    <span class="dashboard-page-avatar" aria-hidden="true">
+      <AgentAvatarFill agentId={dashboard().agentId} avatar={props.avatar} />
+    </span>
+    <Show when={open()} fallback={<div class="dashboard-page-title">{title()}</div>}>{(href) =>
+      <A class="dashboard-page-title" href={href()}>{title()}</A>
+    }</Show>
     <div class="dashboard-page-access">
       <Show when={accessOf(dashboard())}>{(access) =>
         <span class="dashboard-page-badge" classList={{ "dashboard-page-badge-shared": access().shared }} title={access().title}>
@@ -50,10 +57,10 @@ export function DashboardPageRow(props: {
       }</Show>
     </div>
     <div class="dashboard-page-actions">
-      <Show when={dashboard().params.length === 0 && targets().open}>{(href) =>
-        <a class="dashboard-page-action" href={href()} target="_blank" rel="noopener noreferrer">
-          <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />Open
-        </a>
+      <Show when={open()}>{(href) =>
+        <A class="dashboard-page-action" href={href()}>
+          <i class="fa-solid fa-arrow-right" aria-hidden="true" />Open
+        </A>
       }</Show>
       <Show when={targets().chat}>{(href) =>
         <a class="dashboard-page-action" href={href()}>

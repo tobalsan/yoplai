@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, useContext } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, useContext, type Accessor, type JSX } from "solid-js";
 import { Button } from "../ui/Button";
 import { loadMcpAppData } from "../../api/mcp-apps";
 import type { DashboardFrame } from "./appViews";
@@ -15,8 +15,8 @@ export type FrameViewProps = {
   mode: "inline" | "panel";
   onExpand?: () => void;
   onCollapse?: () => void;
-  /** The frame fills a public route of its own. A remote frame then offers Chat. */
-  standalone?: boolean;
+  /** Replaces the built-in toolbar with a header above the frame. */
+  renderHeader?: (chatHref?: Accessor<string | undefined>) => JSX.Element;
   /** A remote dashboard link of the same gateway. Without it, the frame shows the new dashboard itself. */
   onNavigate?: (next: { id: string; query: string }) => void;
 };
@@ -52,68 +52,73 @@ function LocalFrameView(props: FrameViewProps) {
     on(
       () => props.target,
       () => {
-        if (frame) frame.src = url();
+        if (frame && !props.renderHeader) frame.src = url();
       },
       { defer: true }
     )
   );
   return (
-    <section
-      class="frame-view"
-      classList={{ "frame-view-panel": props.mode === "panel" }}
-    >
-      <header class="frame-view-header">
-        <i class={props.target.kind === "dashboard" ? "fa-solid fa-table-columns" : "fa-solid fa-window-maximize"} aria-hidden="true" />
-        <strong>{title()}</strong>
-        <Show when={annotation?.available()}>
-          <Button
-            variant="ghost"
-            icon="fa-solid fa-comment-medical"
-            aria-label="Annotate"
-            aria-pressed={annotation!.active()}
-            title={annotation!.active() ? "Stop annotating (Esc)" : "Annotate: click parts of the dashboard to leave notes for the agent"}
-            onClick={() => annotation!.toggle()}
-          >
-            {null}
-          </Button>
+    <>
+      {props.renderHeader?.()}
+      <section
+        class="frame-view"
+        classList={{ "frame-view-panel": props.mode === "panel" }}
+      >
+        <Show when={!props.renderHeader}>
+          <header class="frame-view-header">
+            <i class={props.target.kind === "dashboard" ? "fa-solid fa-table-columns" : "fa-solid fa-window-maximize"} aria-hidden="true" />
+            <strong>{title()}</strong>
+            <Show when={annotation?.available()}>
+              <Button
+                variant="ghost"
+                icon="fa-solid fa-comment-medical"
+                aria-label="Annotate"
+                aria-pressed={annotation!.active()}
+                title={annotation!.active() ? "Stop annotating (Esc)" : "Annotate: click parts of the dashboard to leave notes for the agent"}
+                onClick={() => annotation!.toggle()}
+              >
+                {null}
+              </Button>
+            </Show>
+            <a
+              class="frame-view-open"
+              href={url()}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open in browser"
+              title="Open in browser"
+            >
+              <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
+            </a>
+            <Show when={props.mode === "panel" ? props.onCollapse : props.onExpand}>
+              <Button
+                variant="ghost"
+                icon={
+                  props.mode === "panel"
+                    ? "fa-solid fa-down-left-and-up-right-to-center"
+                    : "fa-solid fa-up-right-and-down-left-from-center"
+                }
+                aria-label={props.mode === "panel" ? "Collapse" : "Expand"}
+                title={props.mode === "panel" ? "Collapse" : "Expand"}
+                onClick={() =>
+                  props.mode === "panel" ? props.onCollapse?.() : props.onExpand?.()
+                }
+              >
+                {null}
+              </Button>
+            </Show>
+          </header>
         </Show>
-        <a
-          class="frame-view-open"
-          href={url()}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Open in browser"
-          title="Open in browser"
-        >
-          <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
-        </a>
-        <Show when={props.mode === "panel" ? props.onCollapse : props.onExpand}>
-          <Button
-            variant="ghost"
-            icon={
-              props.mode === "panel"
-                ? "fa-solid fa-down-left-and-up-right-to-center"
-                : "fa-solid fa-up-right-and-down-left-from-center"
-            }
-            aria-label={props.mode === "panel" ? "Collapse" : "Expand"}
-            title={props.mode === "panel" ? "Collapse" : "Expand"}
-            onClick={() =>
-              props.mode === "panel" ? props.onCollapse?.() : props.onExpand?.()
-            }
-          >
-            {null}
-          </Button>
-        </Show>
-      </header>
-      <iframe
-        ref={frame}
-        title={`${title()} ${props.target.kind === "dashboard" ? "dashboard" : "view"}`}
-        src={url()}
-        sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox"
-        referrerpolicy="no-referrer"
-      />
-      <style>{frameViewStyles}</style>
-    </section>
+        <iframe
+          ref={frame}
+          title={`${title()} ${props.target.kind === "dashboard" ? "dashboard" : "view"}`}
+          src={url()}
+          sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox"
+          referrerpolicy="no-referrer"
+        />
+        <style>{frameViewStyles}</style>
+      </section>
+    </>
   );
 }
 

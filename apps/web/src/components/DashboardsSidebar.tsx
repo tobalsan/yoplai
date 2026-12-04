@@ -3,10 +3,10 @@ import { THIS_COMPUTER_GATEWAY } from "@yoplai/shared/types";
 import { For, Show, createMemo, onMount } from "solid-js";
 import { useDashboardList } from "../lib/dashboard-list";
 import { dashboardGatewayValue, dashboardHref, dashboardScope, dashboardView, scopeForGateway } from "../lib/dashboard-scope";
-import { stripBase } from "../lib/path";
+import { decodeRouteParam, stripBase } from "../lib/path";
 import { useSectionGateways } from "../lib/section-gateway";
 import { AgentAvatarFill } from "./AgentAvatarFill";
-import { dashboardOpenHref, rowTargets } from "./DashboardListRow";
+import { dashboardViewHref, rowTargets } from "./DashboardListRow";
 import type { SectionSidebarProps } from "./SectionSidebars";
 import { SidebarGatewayPicker, SidebarGroup, SidebarHeader, SidebarItem, SidebarNav, SidebarPickerSlot } from "./SidebarLayout";
 
@@ -16,7 +16,15 @@ export function DashboardsSidebar(props: SectionSidebarProps) {
   const state = useDashboardList();
   const preferences = useSectionGateways();
   const activeLocation = () => props.pendingLocation?.() ?? location;
-  const onList = () => props.isCurrentSection && /^\/dashboards\/?$/.test(stripBase(activeLocation().pathname));
+  const pathname = () => stripBase(activeLocation().pathname);
+  const onList = () => props.isCurrentSection && /^\/dashboards\/?$/.test(pathname());
+  const currentDashboard = createMemo(() => {
+    if (!props.isCurrentSection) return;
+    const local = /^\/dashboards\/([^/]+)\/?$/.exec(pathname());
+    if (local) return dashboardViewHref(decodeRouteParam(local[1]));
+    const linked = /^\/remote-dashboards\/([^/]+)\/([^/]+)\/?$/.exec(pathname());
+    if (linked) return dashboardViewHref(decodeRouteParam(linked[2]), decodeRouteParam(linked[1]));
+  });
   const scope = () => props.isCurrentSection
     ? dashboardScope(onList() ? activeLocation().search : "")
     : scopeForGateway(preferences.chosen("dashboards"));
@@ -50,9 +58,10 @@ export function DashboardsSidebar(props: SectionSidebarProps) {
           <Show when={pinned().get(key)}>{(row) => {
             const dashboard = () => row().dashboard;
             const gateway = () => row().gateway;
-            const open = () => dashboard().params.length === 0 ? dashboardOpenHref(dashboard(), gateway()) : undefined;
+            const href = () => dashboardViewHref(dashboard().id, gateway());
+            const open = () => dashboard().params.length === 0 ? href() : undefined;
             const chat = () => rowTargets(dashboard(), gateway()).chat;
-            return <SidebarItem href={open() || chat() || undefined} external={!!open()} avatar={
+            return <SidebarItem href={open() || chat() || undefined} current={href() === currentDashboard()} avatar={
               <span class="sidebar-item-avatar" aria-hidden="true">
                 <AgentAvatarFill agentId={dashboard().agentId} avatar={state.avatar(dashboard().agentId)} />
               </span>

@@ -1,6 +1,6 @@
 import { Show, createSignal, onCleanup } from "solid-js";
 import type { DashboardRow } from "../api/dashboards";
-import { remoteRowTargets } from "../lib/remote-dashboard";
+import { remoteDashboardPath, remoteRowTargets } from "../lib/remote-dashboard";
 
 type RowDashboard = Pick<DashboardRow,
   "link" | "chatHref" | "title" | "params" | "legacy" | "isOwner" | "ownerName" | "mode" | "updatedAt" | "publishedAt"
@@ -16,6 +16,10 @@ export function rowTargets(dashboard: RowDashboard, gateway: string | undefined)
 /** Local open target of a dashboard row of one gateway. */
 export function dashboardOpenHref(dashboard: RowDashboard, gateway?: string): string | undefined {
   return rowTargets(dashboard, gateway).open;
+}
+
+export function dashboardViewHref(id: string, gateway?: string): string {
+  return gateway === undefined ? `/dashboards/${encodeURIComponent(id)}` : remoteDashboardPath(gateway, id);
 }
 
 export function ownershipLabel(dashboard: Pick<RowDashboard, "legacy" | "isOwner" | "shared" | "ownerName">) {
