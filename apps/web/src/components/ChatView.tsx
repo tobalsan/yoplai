@@ -65,9 +65,9 @@ import {
   fetchAgentSessions,
 } from "../api";
 import { fetchChatProject } from "../api/chat-projects";
+import { canUseFullView, detailLevel as viewMode } from "../lib/detail-level";
 import type {
   Agent,
-  HistoryViewMode,
   ThinkLevel,
 } from "../api/types";
 import {
@@ -137,10 +137,9 @@ type DropZone = "history" | "composer" | "attach";
 export { ThinkingLine } from "./chat/ChatBlocks";
 
 export function ChatView() {
-  const routeParams = useParams<{ agentId: string; view?: string }>();
+  const routeParams = useParams<{ agentId: string }>();
   const params = {
     get agentId() { return decodeRouteParam(routeParams.agentId); },
-    get view() { return routeParams.view; },
   };
   const location = useLocation<{ linkedMain?: { id: string; name: string; deadline: number } }>();
   const linkedMain = () => {
@@ -234,7 +233,7 @@ function newComposer() {
 type Composer = ReturnType<typeof newComposer>;
 
 function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, composers }: {
-  params: { agentId: string; view?: string };
+  params: { agentId: string };
   agent: Resource<Agent>;
   setAgent: (agent: Agent) => void;
   explicitSessionId: Accessor<string | undefined>;
@@ -311,17 +310,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   };
   // The gateway of a captured dashboard comes from the resolved agent, never from an ID suffix or a tool result.
   const chatGateway = () => (agent.loading || agent.error ? undefined : agent()?.gateway);
-  const hasSuperadminRole = (role: string | string[] | null | undefined) => {
-    return Array.isArray(role)
-      ? role.includes("superadmin")
-      : role === "superadmin";
-  };
-  const canUseFullView = createMemo(
-    () => !capabilities.multiUser || hasSuperadminRole(capabilities.user?.role)
-  );
-  const viewMode = createMemo<HistoryViewMode>(() =>
-    params.view === "full" && canUseFullView() ? "full" : "simple"
-  );
   const [durableSendNotice, setDurableSendNotice] = createSignal<{ scope: string; message: string }>();
   const [isFileDragActive, setIsFileDragActive] = createSignal(false);
   const [activeDropZone, setActiveDropZone] = createSignal<DropZone | null>(
@@ -788,7 +776,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   let fileInputRef: HTMLInputElement | undefined;
   let fileDragDepth = 0;
 
-  const isOAuth = () => agent()?.authMode === "oauth";
+  const showThinkingLevel = () => agent()?.authMode === "oauth" && canUseFullView();
 
   onMount(() => { void loadCapabilities().catch(() => undefined); });
 
@@ -1087,22 +1075,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       root.removeEventListener("drop", handleRootDrop, true);
     });
   });
-
-  const handleViewChange = (mode: HistoryViewMode) => {
-    if (mode !== viewMode()) {
-      const basePath =
-        mode === "full"
-          ? `/chat/${encodeURIComponent(params.agentId)}/full`
-          : `/chat/${encodeURIComponent(params.agentId)}`;
-      const session = explicitSessionId();
-      const query = new URLSearchParams();
-      if (session) query.set("session", session);
-      if (threadId()) query.set("thread", threadId()!);
-      if (searchParams.project) query.set("project", String(searchParams.project));
-      const path = query.size ? `${basePath}?${query}` : basePath;
-      navigate(durableMain() ? path + messageHash() : path, { replace: true });
-    }
-  };
 
   const threadSendRetries = new Map<string, { text: string; fileKey?: string; id: string }>();
   async function postThread(
@@ -1470,7 +1442,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             </Show>
           </div>
         </div>
-        <Show when={isExtensionEnabled("projects") || canUseFullView() || agent()?.gateway}>
+        <Show when={isExtensionEnabled("projects") || showThinkingLevel() || agent()?.gateway}>
           <ChatToolbarOverflow>
             <Show when={isExtensionEnabled("projects")}>
               <A
@@ -1495,7 +1467,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
                 <span class="chat-overflow-label">Open taskboard</span>
               </A>
             </Show>
-            <Show when={isOAuth() && canUseFullView()}>
+            <Show when={showThinkingLevel()}>
               <select
                 class="think-dropdown"
                 aria-label="Thinking level"
@@ -1512,24 +1484,6 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
                 <option value="high">High</option>
                 <option value="xhigh">XHigh</option>
               </select>
-            </Show>
-            <Show when={canUseFullView()}>
-              <div class="view-toggle">
-                <button
-                  class="toggle-btn"
-                  classList={{ active: viewMode() === "simple" }}
-                  onClick={() => handleViewChange("simple")}
-                >
-                  Simple
-                </button>
-                <button
-                  class="toggle-btn"
-                  classList={{ active: viewMode() === "full" }}
-                  onClick={() => handleViewChange("full")}
-                >
-                  Full
-                </button>
-              </div>
             </Show>
             <Show when={agent()?.gateway}>
               {(gateway) => <DeviceSettingsControl agentId={params.agentId} gateway={gateway()} chat={session.deviceChatName()} refreshKey={session.deviceApprovals().length} />}

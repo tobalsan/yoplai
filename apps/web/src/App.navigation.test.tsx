@@ -22,12 +22,14 @@ const session = { agentId: "demo", sessionId: "demo-chat", title: "Demo conversa
 const project = { id: "demo-project", name: "Demo project", createdAt: Date.now(), updatedAt: Date.now() };
 const skills = { mine: [], sharedWithMe: [], agent: [] };
 let multiUser: boolean;
+let sessions: (typeof session)[];
 let delayed: { path: string; requested: () => void; response: Promise<Response> } | undefined;
 let root: HTMLDivElement;
 let dispose: (() => void) | undefined;
 
 beforeEach(() => {
   multiUser = false;
+  sessions = [session];
   auth.setPending(false);
   delayed = undefined;
   localStorage.clear();
@@ -64,7 +66,7 @@ beforeEach(() => {
       case "/api/agents/demo/extensions": return Response.json({ extensions: [] });
       case "/api/agents/demo": return Response.json(agent);
       case "/api/agents": return Response.json([agent]);
-      case "/api/agents/sessions": return Response.json({ items: [session] });
+      case "/api/agents/sessions": return Response.json({ items: sessions });
       case "/api/chat-projects": return Response.json({ items: [project] });
       case "/api/dashboards": return Response.json({ owned: [], shared: [] });
       case "/api/skills": return Response.json(skills);
@@ -335,7 +337,9 @@ it("keeps the current page and sidebar contents visible during a pending sidebar
     expect(getByRole(root, "region", { name: "Chat transcript" })).toBe(source);
     expect(getByRole(root, "button", { name: "Demo conversation" })).toBe(recent);
 
-    poll.release({ items: [session, { ...session, sessionId: "second-chat", title: "Second demo conversation" }] });
+    sessions = [session, { ...session, sessionId: "second-chat", title: "Second demo conversation" }];
+    poll.release({ items: sessions });
+    await vi.advanceTimersByTimeAsync(3_000);
     await findByRole(root, "button", { name: "Second demo conversation" });
     expect(getByRole(root, "region", { name: "Chat transcript" })).toBe(source);
   } finally {

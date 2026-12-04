@@ -29,6 +29,7 @@ import { createRoomDirectory, type RoomAgentProfile } from "../lib/room-agents";
 import { showToast } from "../lib/toast";
 import { documentTitle } from "../lib/document-title";
 import { capabilities } from "../lib/capabilities";
+import { detailLevel } from "../lib/detail-level";
 import { captureFeedScroll } from "../components/chat/feed-scroll";
 import { createScrollReveal } from "../lib/scroll-reveal";
 import { decodeRouteParam, stripBase } from "../lib/path";
@@ -418,7 +419,7 @@ function RoomView(props: { room: RoomRef }) {
                     <RoomThreadFork fork={fork()} agents={profiles()} people={context().people} />}</Show>
                   <Show when={feed.hasBefore()}><Button onClick={() => { setFollowing(false); void feed.loadBefore(); }}>Load earlier messages</Button></Show>
                   <FeedTranscript agentId="" feed={feed} details={details} sending={false}
-                    mode="simple" appViews={appViews} onUserMessage={async () => {}} showAssistantSender showUserActions
+                    mode={detailLevel()} appViews={appViews} onUserMessage={async () => {}} showAssistantSender showUserActions
                     onStartThread={threadId || context().archived || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
                     threadLabel="Reply in thread" threadIcon="fa-regular fa-message" canStartThread={canReply}
                     threadActionBusy={threads.busy()} threadLink={threadId ? undefined : sourceLink}

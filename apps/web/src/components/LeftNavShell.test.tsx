@@ -81,7 +81,7 @@ describe("sidebar host", () => {
     }
   });
 
-  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/account/settings"])(
+  it.each(["/agents", "/agents/new", "/projects", "/orchestrator"])(
     "shows no sidebar on %s and disables the toggle", (path) => {
       setCapabilitiesForTests({});
       const { dispose } = mountShell(path);
@@ -202,15 +202,31 @@ describe("the Skills sidebar", () => {
 describe("mobile drawer", () => {
   const mobile = () => vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
 
-  it.each(["/agents", "/account/settings"])("opens a rail-only drawer on %s with the toggle enabled", (path) => {
+  it("opens a rail-only drawer on Agents with the toggle enabled", () => {
     mobile();
     setCapabilitiesForTests({});
-    const { dispose } = mountShell(path);
+    const { dispose } = mountShell("/agents");
     try {
       expect(toggle().disabled).toBe(false);
       toggle().click();
       expect(getByRole(document.body, "navigation", { name: "Primary" })).toBeTruthy();
       expect(agentSidebar()).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("shows Account settings in the mobile drawer and closes it after selecting an item", async () => {
+    mobile();
+    setCapabilitiesForTests({ multiUser: true, user: { id: "reader", role: "user" } });
+    const { dispose, history } = mountShell("/account/settings");
+    try {
+      toggle().click();
+      const drawer = within(getByRole(document.body, "navigation", { name: "Account settings" }));
+      expect(drawer.getByRole("link", { name: "General", current: "page" })).toBeTruthy();
+      drawer.getByRole("link", { name: "Linked devices" }).click();
+      await vi.waitFor(() => expect(history.get()).toBe("/account/gateway-links"));
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
     } finally {
       dispose();
     }

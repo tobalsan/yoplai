@@ -10,6 +10,7 @@ import { setImpersonationStatus } from "./ImpersonationBanner";
 import type { SubscriptionCallbacks } from "../api/realtime";
 import { streamMessage as streamOnSocket, type StreamCallbacks } from "../api/chat";
 import { saveDurableMode } from "../api/durable-mode";
+import { setDetailLevel } from "../lib/detail-level";
 import { startAgentActivity } from "../lib/agent-activity";
 import type { FullHistoryMessage } from "../api/types";
 import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from "@yoplai/shared/types";
@@ -307,6 +308,7 @@ describe("ChatView abort handling", () => {
   }
 
   beforeEach(() => {
+    setDetailLevel("simple");
     localStorage.clear();
     sessionStorage.clear();
     delegateEvents(["click", "input", "keydown"]);
@@ -883,7 +885,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("copies all eligible turn text in %s view with rich feedback", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const write = vi.fn().mockResolvedValue(undefined);
     const writeText = vi.fn().mockResolvedValue(undefined);
     class Item {
@@ -960,7 +962,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("hides copying of the active %s turn even with a pending user", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchFullHistoryMock.mockResolvedValue({ messages: [
       { role: "user", timestamp: 1, content: [{ type: "text", text: "Question" }] },
       { role: "assistant", timestamp: 2, content: [{ type: "text", text: "Partial reply" }] },
@@ -973,7 +975,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("does not copy an incomplete first history turn in %s view", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchFullHistoryMock.mockResolvedValue({ messages: [
       { role: "assistant", timestamp: 2, content: [{ type: "text", text: "Incomplete earlier turn" }] },
       { role: "user", timestamp: 3, content: [{ type: "text", text: "New question" }] },
@@ -991,7 +993,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("copies exact code in %s view after streamed HTML is replaced", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     let callbacks: SubscriptionCallbacks = {};
     subscribeToSessionMock.mockImplementation((_id, _key, next) => { callbacks = next; return () => {}; });
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -1030,7 +1032,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("does not offer copying a failed %s turn while history reload is delayed", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     let onError: ((text: string) => void) | undefined;
     streamMessageMock.mockImplementation((_id, _message, _key, _onText, _onDone, callback) => {
       onError = callback;
@@ -1403,7 +1405,7 @@ describe("ChatView abort handling", () => {
 
     it("shows the card in the simple view and in the full view", async () => {
       for (const mode of ["simple", "full"]) {
-        routeState.view = mode;
+        setDetailLevel(mode === "full" ? "full" : "simple");
         const { container, dispose } = await renderRemote();
         subscription.onDeviceApprovalRequest?.(request("a1", "key:main"));
         await waitFor(() => expect(queryByRole(container, "button", { name: "Approve" })).not.toBeNull());
@@ -1949,7 +1951,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["full", "simple"] as const)("nests history tool calls once, collapsed in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchFullHistoryMock.mockResolvedValue({ messages: [
       { role: "assistant", timestamp: 1, content: [
         { type: "toolCall", id: "code-1", name: "codemode", arguments: {} },
@@ -1977,7 +1979,7 @@ describe("ChatView abort handling", () => {
   it.each([
     ["full", "live"], ["simple", "live"], ["full", "reconnect"], ["simple", "reconnect"],
   ] as const)("nests %s %s child calls with inspectable results", async (mode, source) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     let callbacks: SubscriptionCallbacks = {};
     subscribeToSessionMock.mockImplementation((_id, _key, next) => {
       callbacks = next;
@@ -2013,7 +2015,7 @@ describe("ChatView abort handling", () => {
   it.each([
     ["full", "reconnect"], ["simple", "reconnect"], ["full", "refresh"], ["simple", "refresh"],
   ] as const)("keeps completed %s child results on %s without another result event", async (mode, source) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     let callbacks: SubscriptionCallbacks = {};
     subscribeToSessionMock.mockImplementation((_id, _key, next) => {
       callbacks = next;
@@ -2288,7 +2290,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"] as const)("shows the recovered tool warning between the tool activity and the next reply in %s view", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const warning = "A tool was interrupted by a restart and may have partly run. Check its effects.";
     fetchFullHistoryMock.mockResolvedValue({
       sessionId: "durable-main", isStreaming: false, activeTurn: null,
@@ -2623,7 +2625,7 @@ describe("ChatView abort handling", () => {
   });
 
   it("groups full-history activity across assistant and tool-result messages", async () => {
-    routeState.view = "full";
+    setDetailLevel("full");
     fetchFullHistoryMock.mockResolvedValue({
       messages: [
         {
@@ -2711,7 +2713,7 @@ describe("ChatView abort handling", () => {
       calls: { name: string; arguments: unknown }[],
       view: "simple" | "full" = "simple"
     ) => {
-      routeState.view = view;
+      setDetailLevel(view === "full" ? "full" : "simple");
       fetchFullHistoryMock.mockResolvedValue(history(calls));
       const r = renderView();
       await waitFor(() => expect(r.container.textContent).toContain("done"));
@@ -2779,7 +2781,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("shows measured zero context usage in %s view", async (view) => {
-    routeState.view = view;
+    setDetailLevel(view === "full" ? "full" : "simple");
     fetchFullHistoryMock.mockResolvedValue({
       messages: [],
       activeContextUsage: { inputTokens: 0, model: "gpt-5.2" },
@@ -2791,7 +2793,7 @@ describe("ChatView abort handling", () => {
   });
 
   it("shows cached input tokens in full model metadata", async () => {
-    routeState.view = "full";
+    setDetailLevel("full");
     fetchFullHistoryMock.mockResolvedValue({
       messages: [
         {
@@ -2827,7 +2829,7 @@ describe("ChatView abort handling", () => {
   });
 
   it("shows raw NO_REPLY in full view", async () => {
-    routeState.view = "full";
+    setDetailLevel("full");
     fetchFullHistoryMock.mockResolvedValue({
       messages: [
         {
@@ -2851,7 +2853,7 @@ describe("ChatView abort handling", () => {
   });
 
   it("hides a no-reply assistant turn in simple view", async () => {
-    routeState.view = "simple";
+    setDetailLevel("simple");
     fetchFullHistoryMock.mockResolvedValue({
       messages: [
         {
@@ -2875,8 +2877,8 @@ describe("ChatView abort handling", () => {
     dispose();
   });
 
-  it("forces simple view and hides view toggle for non-admin users", async () => {
-    routeState.view = "full";
+  it("keeps Simple with a saved Full preference for members", async () => {
+    setDetailLevel("full");
     const nonAdmin = { multiUser: true, user: { id: "user-1", role: "user" } };
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: ["agent-1"], ...nonAdmin });
     setCapabilitiesForTests(nonAdmin);
@@ -2900,7 +2902,7 @@ describe("ChatView abort handling", () => {
     await tick();
     await tick();
 
-    expect(container.querySelector(".view-toggle")).toBeNull();
+    expect(queryByRole(container, "button", { name: /^(Simple|Full)$/ })).toBeNull();
     expect(container.textContent).toContain("simple answer");
     expect(container.querySelector(".full-message")).toBeNull();
 
@@ -4446,7 +4448,7 @@ describe("ChatView abort handling", () => {
 
   it("shows a tool once live and loads its settled result even when the reply text is unchanged", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
-    routeState.view = "full";
+    setDetailLevel("full");
     const socket = installFeedSocket();
     const tool = { id: "pear-tool", name: "weigh_pears", status: "running" as const, isError: false };
     const answer: FeedItem = { id: "m_2", role: "assistant", text: "Weighing pears", timestamp: 2, toolCallCount: 1 };
@@ -4481,7 +4483,7 @@ describe("ChatView abort handling", () => {
 
   it("keeps one expanded Main trace across tool rounds and the first stored answer", async () => {
     fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
-    routeState.view = "full";
+    setDetailLevel("full");
     const socket = installFeedSocket();
     const user = feedMessage(1);
     const first = { id: "weigh", name: "weigh_pears", status: "running" as const, isError: false };
@@ -5014,7 +5016,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each([undefined, "full"])("shows every summary collapsed in %s mode after reopen", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchFullHistoryMock.mockResolvedValue({
       messages: [
         { role: "user", content: [{ type: "text", text: "original conversation" }], timestamp: 1 },
@@ -5171,7 +5173,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each([undefined, "full"])("runs manual compaction with a persisted summary in %s view", async (view) => {
-    routeState.view = view;
+    setDetailLevel(view === "full" ? "full" : "simple");
     fetchFullHistoryMock.mockResolvedValue({
       messages: [
         { role: "assistant", content: [
@@ -5806,7 +5808,7 @@ describe("ChatView abort handling", () => {
   });
 
   it("loads a silent turn from history after a live full-view completion", async () => {
-    routeState.view = "full";
+    setDetailLevel("full");
     let onDone: (() => void) | undefined;
     let onThinking: ((chunk: string) => void) | undefined;
     fetchFullHistoryMock
@@ -5947,7 +5949,7 @@ describe("ChatView abort handling", () => {
       }
     );
 
-    routeState.view = "full";
+    setDetailLevel("full");
     const { container, dispose } = renderView();
     await tick();
     await tick();
@@ -6247,8 +6249,7 @@ describe("ChatView abort handling", () => {
       await tick();
       expect(queryAllByRole(view.container, "tab")).toHaveLength(0);
       expect(queryByRole(view.container, "tabpanel", { name: "Garden overview" })).not.toBeNull();
-      routeState.view = "full";
-      setRouteVersion((version) => version + 1);
+      setDetailLevel("full");
       await tick();
       await tick();
       expect(queryByRole(view.container, "tabpanel", { name: "Garden overview" })).not.toBeNull();
@@ -6859,7 +6860,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("replays a result-only extension frame inline in %s history without opening the panel", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const measure = measureChatSpace();
     const marker = { server: "yoplai", tool: "extension-frame", resourceUri: "ui://yoplai/extension-frame" };
     fetchFullHistoryMock.mockResolvedValue({ sessionId: "session-main", messages: [
@@ -7425,8 +7426,7 @@ describe("ChatView abort handling", () => {
     initializeApp(panel);
     const replies = vi.spyOn(panel.contentWindow!, "postMessage");
     fetchFullHistoryMock.mockImplementationOnce(() => new Promise(() => {}));
-    routeState.view = "full";
-    setRouteVersion((version) => version + 1);
+    setDetailLevel("full");
     appMessage(panel, { jsonrpc: "2.0", id: "loading", method: "ui/message", params: { role: "user", content: [{ type: "text", text: "During history load" }] } });
     await waitFor(() => expect(replies).toHaveBeenCalledWith(expect.objectContaining({ id: "loading", error: expect.objectContaining({ code: -32000 }) }), "https://apps.test"));
     expect(streamMessageMock).not.toHaveBeenCalled();
@@ -7525,7 +7525,7 @@ describe("ChatView abort handling", () => {
   });
 
   it("keeps a finished assistant response visible when the view sends again", async () => {
-    routeState.view = "full";
+    setDetailLevel("full");
     const { container, send } = await openMessageApp();
     const input = container.querySelector("textarea")!;
     input.value = "First question";
@@ -7582,7 +7582,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("copies one complete %s reply when a user queued a message mid-turn", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("ClipboardItem", undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -7609,7 +7609,7 @@ describe("ChatView abort handling", () => {
     ["simple", "completed"], ["simple", "running"],
     ["full", "completed"], ["full", "running"],
   ] as const)("keeps %s %s tool activity grouped after queueing", async (mode, status) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const { container, dispose, callbacks } = await startFullStream();
     callbacks()!.onToolStart!("bash");
     callbacks()!.onToolCall!("before-queue", "bash", { command: "pwd" });
@@ -7663,7 +7663,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("copies a stopped reply after the %s turn finishes", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("ClipboardItem", undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -7679,7 +7679,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("shows a marked MCP App row as soon as the call starts in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const { container, dispose, callbacks } = await startFullStream();
     callbacks()?.onToolCall?.("app-a", "fixture_draw", { title: "Sketch" }, undefined,
       { server: "fixture", tool: "draw", resourceUri: "ui://fixture/view.html" });
@@ -7695,7 +7695,7 @@ describe("ChatView abort handling", () => {
   // with real transcript/state/panel/host and public stream/HTTP adapters.
   it.each(["simple", "full"])("hides an outbound file card only after its %s view delivers the file", async (mode) => {
     enableAppViews();
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const { container, dispose, callbacks } = await startFullStream();
     const marker = { server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer" };
     const file = { fileId: "report-v1", filename: "a.md", mimeType: "text/markdown", size: 957, title: "Report" };
@@ -7735,7 +7735,7 @@ describe("ChatView abort handling", () => {
 
   it.each(["simple", "full"])("replays %s history cards until delivery while retaining uploaded files", async (mode) => {
     enableAppViews();
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const marker = { server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer" };
     const file = { fileId: "saved-report", filename: "a.md", mimeType: "text/markdown", size: 957, title: "Saved report" };
     fetchFullHistoryMock.mockResolvedValue({ sessionId: "session-main", messages: [
@@ -7757,7 +7757,7 @@ describe("ChatView abort handling", () => {
 
   it.each(["simple", "full"])("keeps two filenames in separate %s views and restores the superseded version's card", async (mode) => {
     enableAppViews();
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const { container, dispose, callbacks } = await startFullStream();
     sendViewFile(callbacks(), "a-first", { fileId: "a-v1", filename: "a.md", mimeType: "text/markdown", size: 957, title: "Report A" });
     sendViewFile(callbacks(), "b-first", { fileId: "b-v1", filename: "b.md", mimeType: "text/markdown", size: 80, title: "Report B" });
@@ -7824,7 +7824,7 @@ describe("ChatView abort handling", () => {
 
   it.each(["simple", "full"])("preserves the %s file header and hidden card through Expand and Collapse remounts", async (mode) => {
     enableAppViews();
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const { container, dispose, callbacks } = await startFullStream();
     sendViewFile(callbacks(), "expand-file", { fileId: "expand-report", filename: "report.md", mimeType: "text/markdown", size: 957, title: "Report" });
     await waitFor(() => expect(queryByTitle(container, "Report file view")).not.toBeNull());
@@ -7941,18 +7941,13 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(container.textContent).toContain("Reloaded request"));
     expect(panelFrame.isConnected).toBe(true);
     const beforeFull = fetchFullHistoryMock.mock.calls.length;
-    queryByRole(container, "button", { name: "Full" })!.click();
-    expect(navigateMock).toHaveBeenLastCalledWith("/chat/agent-1/full", { replace: true });
-    routeState.view = "full";
-    setRouteVersion((version) => version + 1);
+    setDetailLevel("full");
     await waitFor(() => expect(fetchFullHistoryMock.mock.calls.length).toBeGreaterThan(beforeFull));
     await tick();
     expect(panelFrame.isConnected).toBe(true);
     const beforeSimple = fetchFullHistoryMock.mock.calls.length;
-    queryByRole(container, "button", { name: "Simple" })!.click();
-    expect(navigateMock).toHaveBeenLastCalledWith("/chat/agent-1", { replace: true });
-    routeState.view = undefined;
-    setRouteVersion((version) => version + 1);
+    setDetailLevel("simple");
+    expect(navigateMock).not.toHaveBeenCalled();
     await waitFor(() => expect(fetchFullHistoryMock.mock.calls.length).toBeGreaterThan(beforeSimple));
     await tick();
     expect(panelFrame.isConnected).toBe(true);
@@ -8117,7 +8112,7 @@ describe("ChatView abort handling", () => {
     ["simple", "captured"], ["full", "captured"], ["simple", "pending"], ["full", "pending"],
   ] as const)("deduplicates one call present in %s %s history and the active snapshot", async (mode, historyState) => {
     enableAppViews();
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const marker = { server: "fixture", tool: "draw", resourceUri: "ui://fixture/view.html" };
     const view = { ...marker, recordId: "same-record" };
     fetchFullHistoryMock.mockResolvedValue({ sessionId: "session-main", isStreaming: true, messages: [
@@ -8197,7 +8192,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("mounts a live MCP App result without its tool label in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     const { container, dispose, callbacks } = await startFullStream();
@@ -8214,7 +8209,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("replays a historical MCP App outside collapsed activity in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     fetchFullHistoryMock.mockResolvedValue({ sessionId: "session-main", messages: [
@@ -8241,7 +8236,7 @@ describe("ChatView abort handling", () => {
   it.each([
     ["simple", "success"], ["full", "success"], ["simple", "capture-failure"], ["full", "capture-failure"],
   ] as const)("keeps one live MCP App through out-of-order %s updates and %s", async (mode, earlierResult) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     const { container, dispose, callbacks, onText } = await startFullStream();
@@ -8287,7 +8282,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("keeps ordinary children visible when an MCP App splits their tool run in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const { container, dispose, callbacks } = await startFullStream();
     const marker = { server: "fixture", tool: "draw", resourceUri: "ui://fixture/view.html" };
     callbacks()?.onToolCall?.("parent", "ordinary_parent", {});
@@ -8306,7 +8301,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("hydrates and reconnects marked MCP App calls and results in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     let subscription: SubscriptionCallbacks | undefined;
@@ -8350,7 +8345,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("keeps fixed MCP App classification when the turn completes in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     const { container, dispose, callbacks, onText, onDone } = await startFullStream();
@@ -8370,7 +8365,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("keeps MCP App markers and references in queued completion in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     const { container, dispose, callbacks, onText, onDone } = await startFullStream();
@@ -8391,7 +8386,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("attaches a late MCP App result after a queued message flushes the live call in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     const { container, dispose, callbacks } = await startFullStream();
@@ -8444,7 +8439,7 @@ describe("ChatView abort handling", () => {
     ["simple", "failed-request"], ["full", "failed-request"], ["simple", "same-hostname"], ["full", "same-hostname"],
     ["simple", "error-result"], ["full", "error-result"],
   ] as const)("handles MCP App %s row state %s", async (mode, state) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     const { container, dispose, callbacks } = await startFullStream();
@@ -8477,7 +8472,7 @@ describe("ChatView abort handling", () => {
   });
 
   it.each(["simple", "full"])("resolves the new session for an MCP App after New chat in %s mode", async (mode) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     fetchCapabilitiesMock.mockResolvedValue({ version: 2, extensions: {}, agents: [], apps: { available: true } });
     setCapabilitiesForTests({ apps: { available: true } });
     const { container, dispose, callbacks, onText, onDone } = await startFullStream();
@@ -8503,7 +8498,7 @@ describe("ChatView abort handling", () => {
   it.each([
     ["full", "direct"], ["simple", "direct"], ["full", "queued"], ["simple", "queued"],
   ] as const)("preserves %s %s nested calls through completion", async (mode, source) => {
-    routeState.view = mode;
+    setDetailLevel(mode === "full" ? "full" : "simple");
     const { container, dispose, callbacks, onText, onDone } = await startFullStream();
     if (source === "queued") {
       const input = container.querySelector("textarea") as HTMLTextAreaElement;
@@ -8534,7 +8529,7 @@ describe("ChatView abort handling", () => {
   it.each(["full", "simple"] as const)(
     "retains streamed text nodes and collapsed activity across chunks in %s view",
     async (mode) => {
-      routeState.view = mode;
+      setDetailLevel(mode === "full" ? "full" : "simple");
       const { container, dispose, callbacks, onText } = await startFullStream();
       callbacks()?.onThinking?.("Check the inputs ");
       await tick();
@@ -8589,7 +8584,7 @@ describe("ChatView abort handling", () => {
   it.each(["full", "simple"] as const)(
     "re-renders streamed text chunks in %s view",
     async (mode) => {
-      routeState.view = mode;
+      setDetailLevel(mode === "full" ? "full" : "simple");
       const { container, dispose, onText } = await startFullStream();
       onText("Hello");
       await tick();
@@ -8604,7 +8599,7 @@ describe("ChatView abort handling", () => {
   it.each(["full", "simple"] as const)(
     "keeps thinking before tool call while streaming in %s view",
     async (mode) => {
-      routeState.view = mode;
+      setDetailLevel(mode === "full" ? "full" : "simple");
       const { container, dispose, callbacks } = await startFullStream();
       callbacks()?.onThinking?.("plan it");
       await tick();
@@ -8627,7 +8622,7 @@ describe("ChatView abort handling", () => {
   );
 
   it("keeps an expanded history activity group expanded when a message is appended", async () => {
-    routeState.view = "full";
+    setDetailLevel("full");
     const history = (extra: unknown[]) => ({
       messages: [
         {

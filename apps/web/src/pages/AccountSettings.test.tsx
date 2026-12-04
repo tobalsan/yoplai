@@ -14,6 +14,8 @@ vi.mock("../lib/rooms", async (importOriginal) => ({
 }));
 
 import { saveDurableMode } from "../api/durable-mode";
+import { setCapabilitiesForTests } from "../lib/capabilities";
+import { setDetailLevel } from "../lib/detail-level";
 import { AccountSettings } from "./AccountSettings";
 
 const hoursAgo = (hours: number) => Date.now() - hours * 3_600_000;
@@ -170,4 +172,33 @@ describe("Archived rooms section", () => {
       await saveDurableMode(true);
     }
   });
+});
+
+it("lets an eligible user choose Conversation detail with arrow keys and keeps the saved value for members", () => {
+  setCapabilitiesForTests({ multiUser: false });
+  setDetailLevel("simple");
+  localStorage.removeItem("yoplai:detail-level");
+  serve();
+  const page = mount();
+  try {
+    expect(page.getByRole("heading", { level: 1, name: "General" })).toBeTruthy();
+    const group = within(page.getByRole("radiogroup", { name: "Conversation detail" }));
+    const simple = group.getByRole("radio", { name: "Simple", checked: true });
+    const full = group.getByRole("radio", { name: "Full", checked: false });
+    expect(simple.tabIndex).toBe(0);
+    expect(full.tabIndex).toBe(-1);
+    simple.focus();
+    fireEvent.keyDown(simple, { key: "ArrowRight" });
+    expect(group.getByRole("radio", { name: "Full", checked: true })).toBe(document.activeElement);
+    expect(localStorage.getItem("yoplai:detail-level")).toBe("full");
+
+    setCapabilitiesForTests({ multiUser: true, user: { id: "reader", role: "user" } });
+    expect(page.queryByRole("radiogroup", { name: "Conversation detail" })).toBeNull();
+    expect(localStorage.getItem("yoplai:detail-level")).toBe("full");
+    setCapabilitiesForTests({ multiUser: true, user: { id: "owner", role: "superadmin" } });
+    expect(page.getByRole("radio", { name: "Full", checked: true })).toBeTruthy();
+  } finally {
+    setCapabilitiesForTests({ multiUser: false });
+    setDetailLevel("simple");
+  }
 });

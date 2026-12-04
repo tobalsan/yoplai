@@ -5,6 +5,7 @@ import { render } from "solid-js/web";
 import App from "./App";
 import { saveDurableMode } from "./api/durable-mode";
 import { resetCapabilitiesForTests } from "./lib/capabilities";
+import { setDetailLevel } from "./lib/detail-level";
 import { setSidebarCollapsed } from "./lib/layout";
 
 let root: HTMLElement;
@@ -870,4 +871,40 @@ it("turns the open room into an archived room when its owner archives it from th
   expect(await page.findByText("This room is archived.")).toBeTruthy();
   expect(page.queryByRole("combobox", { name: "Message" })).toBeNull();
   expect(page.queryByRole("alert")).toBeNull();
+});
+
+it("shows a room tool result in Full and follows a live change to Simple", async () => {
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      queueMicrotask(() => this.callback([{ target, isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+  const answer = { id: "r_8", role: "assistant", sender: "Pilot", timestamp: 1000, text: "Checked the orchard report.", toolCallCount: 1 };
+  routes((url) => {
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [answer] });
+    if (url === path + "/feed/messages/r_8") return Response.json({
+      ...answer, reasoning: [], toolCalls: [{
+        id: "report", name: "read_report", arguments: { name: "orchard" },
+        status: "done", isError: false, result: { text: "Found 24 trees." },
+      }],
+    });
+  });
+  setDetailLevel("full");
+  try {
+    dispose = render(() => <App />, root);
+    const page = within(root);
+    expect(await page.findByText("Checked the orchard report.")).toBeTruthy();
+    expect(page.queryByRole("button", { name: /^(Simple|Full)$/ })).toBeNull();
+    fireEvent.click(await page.findByRole("button", { name: /Worked.*1 tool call/ }));
+    fireEvent.click(page.getByRole("button", { name: "Called tools" }));
+    fireEvent.click(page.getByRole("button", { name: /read.report/i }));
+    expect(await page.findByText("Found 24 trees.")).toBeTruthy();
+    setDetailLevel("simple");
+    expect(page.queryByText("Found 24 trees.")).toBeNull();
+  } finally {
+    setDetailLevel("simple");
+  }
 });

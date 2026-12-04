@@ -1,12 +1,24 @@
-import { Match, Show, Switch, createResource, createSignal } from "solid-js";
+import { For, Match, Show, Switch, createResource, createSignal } from "solid-js";
 import { getDurableMode, saveDurableMode } from "../api/durable-mode";
+import { canUseFullView, detailLevel, setDetailLevel } from "../lib/detail-level";
 import { showToast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
 import { ArchivedRooms } from "../components/ArchivedRooms";
 
+const detailOptions = [{ level: "simple", label: "Simple" }, { level: "full", label: "Full" }] as const;
+
 export function AccountSettings() {
   const [mode, { mutate, refetch }] = createResource(getDurableMode);
   const [saving, setSaving] = createSignal(false);
+  const detailButtons: HTMLButtonElement[] = [];
+
+  function moveDetailSelection(event: KeyboardEvent, index: number) {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const next = 1 - index;
+    setDetailLevel(detailOptions[next].level);
+    detailButtons[next]?.focus();
+  }
 
   async function toggle() {
     const previous = mode();
@@ -27,60 +39,100 @@ export function AccountSettings() {
   return (
     <main class="account-settings">
       <style>{styles}</style>
-      <h1>Account settings</h1>
-      <Switch>
-        <Match when={mode.loading}><p role="status">Loading settings…</p></Match>
-        <Match when={mode.error}>
-          <p role="alert">Could not load account settings.</p>
-          <Button onClick={() => void refetch()}>Retry</Button>
-        </Match>
-        <Match when={mode()}>
-          {(setting) => (
-            <>
-            <div class="account-settings-row">
-              <div>
-                <strong id="durable-mode-label">Durable mode</strong>
-                <p id="durable-mode-description">Use Durable Main for non-sandboxed agents on this gateway and linked gateways.</p>
-                <Show when={setting().unsynced?.length}>
-                  <p id="durable-mode-sync-status" role="status">Not updated on {setting().unsynced?.join(", ")}. Syncs on reconnect.</p>
-                </Show>
+      <h1>General</h1>
+      <div class="account-settings-list">
+        <Switch>
+          <Match when={mode.loading}><p role="status">Loading settings…</p></Match>
+          <Match when={mode.error}>
+            <p role="alert">Could not load account settings.</p>
+            <Button onClick={() => void refetch()}>Retry</Button>
+          </Match>
+          <Match when={mode()}>
+            {(setting) => (
+              <div class="account-settings-row">
+                <div>
+                  <strong id="durable-mode-label">Durable mode</strong>
+                  <p id="durable-mode-description">Use Durable Main for non-sandboxed agents on this gateway and linked gateways.</p>
+                  <Show when={setting().unsynced?.length}>
+                    <p id="durable-mode-sync-status" role="status">Not updated on {setting().unsynced?.join(", ")}. Syncs on reconnect.</p>
+                  </Show>
+                </div>
+                <button
+                  class="account-settings-switch"
+                  type="button"
+                  role="switch"
+                  aria-labelledby="durable-mode-label"
+                  aria-describedby={setting().unsynced?.length
+                    ? "durable-mode-description durable-mode-sync-status"
+                    : "durable-mode-description"}
+                  aria-checked={setting().enabled}
+                  aria-busy={saving()}
+                  disabled={saving()}
+                  onClick={() => void toggle()}
+                >
+                  <span aria-hidden="true" />
+                </button>
               </div>
-              <button
-                class="account-settings-switch"
-                type="button"
-                role="switch"
-                aria-labelledby="durable-mode-label"
-                aria-describedby={setting().unsynced?.length
-                  ? "durable-mode-description durable-mode-sync-status"
-                  : "durable-mode-description"}
-                aria-checked={setting().enabled}
-                aria-busy={saving()}
-                disabled={saving()}
-                onClick={() => void toggle()}
-              >
-                <span aria-hidden="true" />
-              </button>
+            )}
+          </Match>
+        </Switch>
+        <Show when={canUseFullView()}>
+          <div class="account-settings-row">
+            <div>
+              <strong id="conversation-detail-label">Conversation detail</strong>
+              <p id="conversation-detail-description">How much of an agent's work shows in chat. Simple folds tool calls into one line under the reply. Full shows every tool call and its result.</p>
             </div>
-            <Show when={setting().enabled}><ArchivedRooms /></Show>
-            </>
-          )}
-        </Match>
-      </Switch>
+            <div class="account-detail-options" role="radiogroup" aria-labelledby="conversation-detail-label" aria-describedby="conversation-detail-description">
+              <For each={detailOptions}>{({ level, label }, index) => (
+                <button
+                  ref={(button) => { detailButtons[index()] = button; }}
+                  type="button"
+                  role="radio"
+                  aria-checked={detailLevel() === level}
+                  tabIndex={detailLevel() === level ? 0 : -1}
+                  onClick={() => setDetailLevel(level)}
+                  onKeyDown={(event) => moveDetailSelection(event, index())}
+                >{label}</button>
+              )}</For>
+            </div>
+          </div>
+        </Show>
+      </div>
+      <Show when={!mode.loading && !mode.error && mode()?.enabled}><ArchivedRooms /></Show>
     </main>
   );
 }
 
 const styles = `
-  .account-settings { max-width: 720px; margin: 0 auto; padding: 32px 24px; }
-  .account-settings h1 { margin: 0 0 16px; color: var(--text-primary); font-size: 22px; }
+  .account-settings { max-width: 720px; margin: 0 auto; padding: 36px 40px 64px; line-height: 1.45; }
+  .account-settings h1 { margin: 0 0 24px; color: var(--text-primary); font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
   .account-settings p { margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; }
   .account-settings [role="alert"] { margin-bottom: 8px; }
   #durable-mode-sync-status { overflow-wrap: anywhere; }
+  .account-settings-list { border-top: 1px solid var(--border-default); }
   .account-settings-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    min-height: 64px; padding: 8px 0; border-block: 1px solid var(--border-default);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 24px;
+    padding: 18px 0; border-bottom: 1px solid var(--border-default);
     color: var(--text-primary);
   }
+  .account-settings-row > div:first-child { flex: 1 1 260px; }
+  .account-settings-row strong { display: block; font-weight: 600; }
+  .account-settings-row p { margin-top: 3px; max-width: 54ch; font-size: 13.5px; }
+  .account-detail-options {
+    display: inline-flex; flex: none; padding: 3px;
+    border-radius: 9px; background: var(--bg-raised);
+  }
+  .account-detail-options button {
+    min-width: 64px; min-height: 32px; padding: 0 14px; border: 1px solid transparent;
+    border-radius: 6px; background: transparent; color: var(--text-secondary);
+    font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  }
+  .account-detail-options button:hover { color: var(--text-primary); }
+  .account-detail-options button[aria-checked="true"] {
+    border-color: var(--border-default); background: var(--bg-surface);
+    color: var(--text-primary); box-shadow: 0 1px 2px var(--shadow-md);
+  }
+  .account-detail-options button:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
   .account-settings-switch {
     display: grid; place-items: center; flex: 0 0 48px; height: 44px;
     padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
@@ -98,6 +150,12 @@ const styles = `
   .account-settings-switch:hover:not(:disabled) { background: var(--bg-raised); }
   .account-settings-switch:focus-visible { outline: 2px solid var(--tone-live); outline-offset: 2px; }
   .account-settings-switch:disabled { cursor: progress; opacity: .65; }
+  @media (max-width: 768px) {
+    .account-settings { padding: 24px 18px; }
+    .account-settings-row { gap: 12px; }
+    .account-settings-row strong, .account-settings-row p { font-size: 16px; }
+    .account-detail-options button { min-height: 44px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .account-settings-switch span::before { transition: none; }
   }

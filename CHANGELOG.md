@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Account settings has a sidebar for General, Pairings, Linked gateways and Linked devices when available. General saves the device-wide Conversation detail preference for chats and rooms (ALG-876).
+
 - Admin uses a role-aware sidebar and opens to its first item. Multi-user staff can manage local teams from Admin → Teams (ALG-875).
 
 - Local and linked dashboards open inside the app from a pinned shortcut, a list title, or Open. The view highlights the active shortcut and offers Ask and Open in new tab (ALG-874).
