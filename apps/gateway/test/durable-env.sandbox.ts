@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -130,6 +131,35 @@ describe("production workspace", () => {
     });
   });
 });
+
+it("round-trips a multi-chunk binary and streams command output in order", async () => {
+  const home = await mkdtemp(join(tmpdir(), "durable-transfer-"));
+  const env = environment(buildDurableSandboxArgs(agent(home, true), {}, home, [
+    { source: home, target: "/workspace", readonly: false },
+  ]));
+  try {
+    const bytes = randomBytes(200 * 1024 + 17); // Four full 48 KiB chunks and a tail.
+    getOrThrow(await env.writeFile("upload.bin", bytes, context));
+    expect((await readFile(join(home, "upload.bin"))).equals(bytes), "bytes on the bind mount").toBe(true);
+    const downloaded = getOrThrow(await env.readBinaryFile("upload.bin", context));
+    expect(Buffer.from(downloaded).equals(bytes), "bytes read through the container").toBe(true);
+
+    const output: string[] = [];
+    const running = env.exec([
+      "sh", "-ec",
+      "echo first; while [ ! -f first-seen ]; do sleep 0.02; done\n" +
+      "echo second; while [ ! -f second-seen ]; do sleep 0.02; done\n" +
+      "echo third",
+    ], { onOutput: (text) => { output.push(text); } }, context);
+    await vi.waitFor(() => expect(output.join("")).toBe("first\n"), { timeout: 5000 });
+    await writeFile(join(home, "first-seen"), "");
+    await vi.waitFor(() => expect(output.join("")).toBe("first\nsecond\n"), { timeout: 5000 });
+    await writeFile(join(home, "second-seen"), "");
+    expect(getOrThrow(await running).exitCode).toBe(0);
+    expect(output.length).toBeGreaterThanOrEqual(3);
+    expect(output.join("")).toBe("first\nsecond\nthird\n");
+  } finally { await env.cleanup(context); await rm(home, { recursive: true, force: true }); }
+}, 15_000);
 
 it("removes the container when the gateway process is killed during a command", async () => {
   const home = await mkdtemp(join(tmpdir(), "durable-orphan-"));

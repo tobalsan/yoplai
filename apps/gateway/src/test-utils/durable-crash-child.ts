@@ -9,21 +9,25 @@ import { writeTestV3Config } from "./v3-config.js";
 
 const home = process.env.YOPLAI_HOME;
 const [, , phase, auth, activeAgent] = process.argv;
-if (!home || !["stream", "tool", "stop", "tool-pair", "resume", "settled", "pi-no-output", "runtime-hold", "runtime-hold-switch", "runtime-resume", "pi-after-runtime"].includes(phase)) {
+if (!home || !["stream", "tool", "stop", "tool-pair", "resume", "settled", "pi-no-output", "runtime-hold", "runtime-hold-switch", "runtime-resume", "pi-after-runtime", "sandbox-tool", "sandbox-resume"].includes(phase)) {
   throw new Error("Set YOPLAI_HOME and pass a Durable crash fixture phase.");
 }
 const multiUser = auth === "multi-user";
 const useRuntime = phase.startsWith("runtime-");
+const sandboxed = phase.startsWith("sandbox-");
 const runtimeId = phase === "runtime-hold-switch" ? "faux" : "echo";
+const pilotSettings = useRuntime ? "sdk: " + runtimeId : "toolDeferral: { enabled: false }";
+const sandboxSettings = sandboxed ? '\nsandbox: { enabled: true, durable: true, image: "yoplai-agent:durable-env-test", workspaceWritable: true }' : "";
 await writeTestV3Config(home, {
   agents: [
     {
       id: "pilot",
       model: { provider: "faux", model: "fixture" },
-      extraYaml: (useRuntime ? "sdk: " + runtimeId : "toolDeferral: { enabled: false }") + "\nretryMaxAttempts: 2\nretryBaseDelay: 0.01",
+      extraYaml: pilotSettings + "\nretryMaxAttempts: 2\nretryBaseDelay: 0.01" + sandboxSettings,
     },
     { id: "spare", model: { provider: "faux", model: "fixture" } },
   ],
+  extraConfig: sandboxed ? { sandbox: { network: { name: "none" } } } : undefined,
   extensions: multiUser ? {
     multiUser: {
       enabled: true, autoApprove: true, emailAndPassword: { enabled: true },
@@ -81,6 +85,13 @@ if (phase === "stream") {
   ]);
 } else if (phase === "tool" || phase === "stop") {
   faux.script({ tool: "record_seedlings", args: { bed: "basil" }, id: "basil-record" });
+} else if (phase === "sandbox-tool") {
+  // Leave time for Durable to commit stdout before the bind-mounted marker signals readiness.
+  const command = "test -e /.dockerenv && printf 'Partial receipt: basil seedlings.\\n' && sleep 2 && printf 'Recorded seedlings.\\n' >> /workspace/crash-marker.txt && sleep 60";
+  faux.script({ tool: "bash", args: { command }, id: "sandbox-record" });
+} else if (phase === "sandbox-resume") {
+  faux.script({ tool: "bash", args: { command: "cat /workspace/crash-marker.txt" }, id: "sandbox-inspect" },
+    "The greenhouse is accounted for.");
 } else {
   faux.script("The greenhouse is accounted for.", "The fork reviewed both receipts.");
 }
@@ -109,7 +120,7 @@ if (multiUser) {
   runtime.load([]);
 }
 
-const server = startServer(0, "127.0.0.1", runtime, { createModels: faux.createModels, fixture: { extension }, homeLock });
+const server = startServer(0, "127.0.0.1", runtime, { createModels: faux.createModels, fixture: sandboxed ? undefined : { extension }, homeLock });
 server.once("close", () => { void server.closeStores().finally(() => homeLock.release()); });
 if (!server.listening) await once(server, "listening");
 process.send?.((server.address() as AddressInfo).port);
