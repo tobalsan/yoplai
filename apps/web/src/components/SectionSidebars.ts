@@ -2,6 +2,8 @@ import type { Accessor, Component } from "solid-js";
 import type { Location } from "@solidjs/router";
 import type { SectionId } from "../lib/sections";
 import { AgentSidebar } from "./AgentSidebar";
+import { DashboardsSidebar } from "./DashboardsSidebar";
+import { SkillsSidebar } from "./SkillsSidebar";
 
 export type SectionSidebarProps = {
   /** True while the sidebar is hidden (collapsed and not peeking). */
@@ -19,4 +21,6 @@ export type SectionSidebarProps = {
  */
 export const sectionSidebars: Partial<Record<SectionId, Component<SectionSidebarProps>>> = {
   chats: AgentSidebar,
+  skills: SkillsSidebar,
+  dashboards: DashboardsSidebar,
 };

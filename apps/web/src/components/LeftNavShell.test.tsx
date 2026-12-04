@@ -18,7 +18,6 @@ const { LeftNavShell } = await import("./LeftNavShell");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../lib/capabilities");
 const { PageToolbar } = await import("./PageToolbar");
 const { setSidebarCollapsedPersistent, toggleSidebarCollapsed, sidebarCollapsed } = await import("../lib/layout");
-const { sectionSidebars } = await import("./SectionSidebars");
 
 function mountShell(path: string, history = createMemoryHistory()) {
   history.set({ value: path });
@@ -54,7 +53,18 @@ describe("sidebar host", () => {
     }
   });
 
-  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/skills", "/dashboards", "/admin/users", "/account/settings"])(
+  it.each(["/dashboards", "/remote-dashboards/east/board"])("shows the Dashboards sidebar on %s", (path) => {
+    const { dispose } = mountShell(path);
+    try {
+      expect(getByRole(document.body, "navigation", { name: "Dashboards" })).toBeTruthy();
+      expect(agentSidebar()).toBeNull();
+      expect(toggle().disabled).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/admin/users", "/account/settings"])(
     "shows no sidebar on %s and disables the toggle", (path) => {
       setCapabilitiesForTests({});
       const { dispose } = mountShell(path);
@@ -147,16 +157,13 @@ describe("collapsed state", () => {
   });
 });
 
-describe("a section that registers its own sidebar", () => {
-  const skillsSidebar = () => queryByRole(document.body, "navigation", { name: "Skills sidebar", hidden: true });
+describe("the Skills sidebar", () => {
+  const skillsSidebar = () => queryByRole(document.body, "navigation", { name: "Skills", hidden: true });
   const slotOf = () => skillsSidebar()!.closest<HTMLElement>(".agent-sidebar-slot")!;
   // The slot only has width when it carries no "hidden" class (the stylesheet sets it to 0 for that class).
   const takesSpace = () => !slotOf().classList.contains("agent-sidebar-hidden");
 
-  afterEach(() => { delete sectionSidebars.skills; });
-
   it("gives its space back when collapsed and takes it again when docked, like Chats", () => {
-    sectionSidebars.skills = () => <nav aria-label="Skills sidebar">Skills</nav>;
     setCapabilitiesForTests({});
     setSidebarCollapsedPersistent(false);
     const { dispose } = mountShell("/skills");
@@ -178,7 +185,7 @@ describe("a section that registers its own sidebar", () => {
 describe("mobile drawer", () => {
   const mobile = () => vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
 
-  it.each(["/agents", "/skills", "/account/settings"])("opens a rail-only drawer on %s with the toggle enabled", (path) => {
+  it.each(["/agents", "/account/settings"])("opens a rail-only drawer on %s with the toggle enabled", (path) => {
     mobile();
     setCapabilitiesForTests({});
     const { dispose } = mountShell(path);
@@ -190,6 +197,19 @@ describe("mobile drawer", () => {
     } finally {
       dispose();
     }
+  });
+
+  it("shows Skills in the drawer and closes it after selecting a category", async () => {
+    mobile();
+    setCapabilitiesForTests({});
+    const { dispose, history } = mountShell("/skills");
+    try {
+      toggle().click();
+      const skills = within(getByRole(document.body, "navigation", { name: "Skills" }));
+      skills.getByRole("link", { name: "Shared with me" }).click();
+      await vi.waitFor(() => expect(history.get()).toBe("/skills?view=shared"));
+      expect(queryByRole(document.body, "navigation", { name: "Skills" })).toBeNull();
+    } finally { dispose(); }
   });
 
   it("holds the rail and the agent list on Chats", async () => {

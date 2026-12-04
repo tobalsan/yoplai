@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import path from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
 import {
@@ -43,6 +44,7 @@ import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed,
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
 import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv } from "./env.js";
+import { DurableSandboxPool } from "./sandbox/pool.js";
 import { durableInstructions } from "./prompt.js";
 import { ensureWorkspaceFiles } from "../agents/workspace.js";
 import { buildRuntimeSystemPrompt } from "../sdk/system-prompt.js";
@@ -224,6 +226,7 @@ export class DurableHost {
     private readonly boundary: Extension,
     private readonly codemode: ReturnType<typeof createCodemodeExtension>,
     private readonly sandbox: CodemodeSandbox,
+    private readonly containerPool: DurableSandboxPool,
     private readonly review: ReturnType<typeof createReplyReview>,
     private readonly memoryTools: Extension,
     private readonly options: DurableHostOptions,
@@ -355,6 +358,7 @@ export class DurableHost {
       return harness;
     });
     const sandbox = new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 });
+    const containerPool = new DurableSandboxPool(home, agent.id);
     const codemode = createCodemodeExtension({ sandbox, models: false });
     registry.install(codemode);
     const boundary = defineExtension({
@@ -409,7 +413,14 @@ export class DurableHost {
         models,
         registry,
         async env({ conversationId }) {
-          const { agent, config } = await tools.authority(conversationId);
+          const { agent, config, principal, roomProject } = await tools.authority(conversationId);
+          if (agent.sandbox?.enabled) {
+            return containerPool.environment(conversationId, agent, config, {
+              conversationFiles: principal.conversationFiles.hostPath,
+              userId: principal.userId,
+              roomFiles: roomProject?.filesPath,
+            });
+          }
           const owner = owners.get(conversationId);
           const ref = await host?.reportConversationRef(conversationId);
           return durableExecutionEnv(agent, config, owner && ref ? { owner, ref } : undefined);
@@ -427,7 +438,7 @@ export class DurableHost {
           };
         },
       }, context);
-      host = new DurableHost(harness, storage, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, review, memoryTools, options, rooms, channels);
+      host = new DurableHost(harness, storage, models, agent, runtime, providerConversations, owners, tools, boundary, codemode, sandbox, containerPool, review, memoryTools, options, rooms, channels);
       await host.resume();
       host.threadSweepTimer = setInterval(() => host?.wakeThreadSweep(), options.threadSweepIntervalMs ?? 60_000).unref();
       return host;
@@ -436,7 +447,7 @@ export class DurableHost {
       else {
         if (harness) await harness.close(context);
         else await storage.close(context);
-        await sandbox.close();
+        await Promise.all([sandbox.close(), containerPool.close()]);
       }
       throw error;
     }
@@ -1440,17 +1451,25 @@ export class DurableHost {
         if (existing) return existing;
         attachments = await normalizeInboundAttachments(attachments).catch(() => { throw new DurableAttachmentError(); });
       }
+      const sandboxFiles = attachments?.length && getAgent(this.agent.id)?.sandbox?.enabled
+        ? (await this.tools.authority(id)).principal.conversationFiles
+        : undefined;
+      const pathFor = sandboxFiles && (async (source: string) => {
+        const filename = randomUUID() + path.extname(source).slice(0, 16);
+        await fs.copyFile(source, path.join(sandboxFiles.hostPath, filename), fsConstants.COPYFILE_EXCL);
+        return path.posix.join(sandboxFiles.runtimePath, filename);
+      });
       const files = attachments?.map((file) => ({ filename: getAttachmentFilename(file), mimeType: file.mimeType }));
       const images = await Promise.all((attachments ?? []).filter(isImageAttachment).map(async (file) => {
         const { path, mimeType } = source.surface === "web" ? file : await normalizeInboundAttachment(file);
-        return { filename: getAttachmentFilename(file), path, block: {
+        return { filename: getAttachmentFilename(file), path: pathFor ? await pathFor(path) : path, block: {
           type: "image" as const, mimeType, data: (await fs.readFile(path)).toString("base64"),
         } };
       }));
       const modelText = appendAttachmentContext(
         `[from ${name.replace(/[\r\n[\]]/g, " ")} via ${surface}]\n${text}`,
         [
-          await buildDocumentAttachmentContext(attachments, { includeUnextractedPath: true }),
+          await buildDocumentAttachmentContext(attachments, { includeUnextractedPath: true, pathFor }),
           ...images.map((image) => `Image: ${image.filename}\nPath: ${image.path}`),
           source.surface === "web" ? "" : source.attachmentPreview,
         ].filter(Boolean).join("\n\n"),
@@ -2649,6 +2668,7 @@ export class DurableHost {
     await this.threadSweep;
     this.keeper.close();
     try {
+      await this.containerPool.close();
       await this.harness.close(context);
     } finally {
       this.review.close();

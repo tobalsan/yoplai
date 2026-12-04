@@ -37,9 +37,14 @@
   cursor: pointer;
 }
 
-.sidebar-header-action:hover {
+.sidebar-header-action:hover:not(:disabled) {
   background: var(--bg-raised);
   color: var(--text-primary);
+}
+
+.sidebar-header-action:disabled {
+  opacity: .5;
+  cursor: not-allowed;
 }
 
 .sidebar-header-action:focus-visible {
@@ -53,6 +58,56 @@
 
 .sidebar-picker-slot:not(:empty) {
   margin: 6px 0 10px;
+}
+
+.sidebar-gateway-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-base);
+  cursor: pointer;
+}
+
+.sidebar-gateway-picker:hover {
+  border-color: color-mix(in srgb, var(--text-secondary) 50%, var(--border-default));
+}
+
+.sidebar-gateway-picker:focus-within {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+
+.sidebar-gateway-icon,
+.sidebar-gateway-label,
+.sidebar-gateway-chevron {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.sidebar-gateway-icon { width: 14px; text-align: center; }
+.sidebar-gateway-chevron { font-size: 10px; }
+
+.sidebar-gateway-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sidebar-gateway-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .sidebar-group {
@@ -86,7 +141,7 @@
   transition: background-color 120ms, color 120ms;
 }
 
-.sidebar-item:hover {
+.sidebar-item:not(.sidebar-item-static):hover {
   background: var(--bg-raised);
   color: var(--text-primary);
 }
@@ -146,6 +201,9 @@
   .sidebar-nav { width: var(--agent-sidebar-width, min(280px, calc(100vw - 96px))); }
   .sidebar-header h2 { font-size: 16px; }
   .sidebar-header-action { width: 44px; height: 44px; }
+  .sidebar-gateway-picker { height: 44px; }
+  .sidebar-gateway-picker select,
+  .sidebar-gateway-value { font-size: 16px; }
   .sidebar-item,
   .sidebar-child {
     min-height: 44px;
@@ -156,4 +214,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar-item { transition: none; }
+}
+
+.sidebar-item-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  font-size: 12px;
 }

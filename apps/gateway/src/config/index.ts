@@ -23,6 +23,7 @@ export const CONFIG_DIR = resolveHomeDir();
 export const SCHEDULES_PATH = path.join(CONFIG_DIR, "schedules.json");
 
 let cachedConfig: GatewayConfig | null = null;
+const configListeners = new Set<(config: GatewayConfig) => void>();
 let rawLoadedConfig: GatewayConfig | null = null;
 let singleAgentId: string | null = null;
 let warnedLegacyPool = false;
@@ -447,6 +448,12 @@ export function reloadConfig(): GatewayConfig {
 
 export function setLoadedConfig(config: GatewayConfig): void {
   cachedConfig = config;
+  for (const listener of configListeners) listener(config);
+}
+
+export function onLoadedConfig(listener: (config: GatewayConfig) => void): () => void {
+  configListeners.add(listener);
+  return () => { configListeners.delete(listener); };
 }
 
 export function getLoadedConfig(): GatewayConfig | null {

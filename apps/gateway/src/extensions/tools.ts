@@ -49,7 +49,7 @@ export async function executeExtensionAgentTool(
   userId?: string,
   emitProgress?: ExtensionAgentToolContext["emitProgress"],
   signal?: AbortSignal,
-  identity?: Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "actorUserId" | "actorKind" | "conversationFiles" | "toolCallId" | "env"> & ExtensionRunInfo
+  identity?: Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "actorUserId" | "actorKind" | "conversationFiles" | "sandboxFiles" | "toolCallId" | "env"> & ExtensionRunInfo
 ): Promise<{ found: boolean; result?: unknown }> {
   return runtime.executeTool(
     agent,

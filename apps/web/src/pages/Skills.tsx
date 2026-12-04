@@ -1,11 +1,10 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
-import { A, useNavigate, useParams } from "@solidjs/router";
+import { A, useLocation, useNavigate, useParams } from "@solidjs/router";
 import { isPiSdk } from "@yoplai/shared/types";
-import { fetchSkills, fetchSkill, uploadSkill, fetchSkillRecipients, saveSkillShares, deleteSkill, skillPath, skillsPath, SkillRequestError, type SkillRow, type SkillShare } from "../api/skills";
+import { fetchSkills, fetchSkill, uploadSkill, fetchSkillRecipients, saveSkillShares, deleteSkill, skillPath, skillsPath, skillsCategory, SkillRequestError, type SkillRow, type SkillShare } from "../api/skills";
 import type { GatewayName } from "../api/gateway";
 import { missingGatewayText, useGatewayChoice } from "../lib/gateway-choice";
 import { useRequester } from "../lib/requester";
-import { GatewaySelect } from "../components/GatewaySelect";
 import { showToast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
@@ -14,10 +13,14 @@ import { SkillImportDialog } from "../components/SkillImportDialog";
 import { SkillVersionsDialog } from "../components/SkillVersionsDialog";
 import { renderMarkdown } from "../lib/markdown";
 import { fetchMainAgentOptions } from "../api/main-agent";
+import { fetchAgents } from "../api/agents";
 import { startNewChat } from "../api/chat";
 import type { Agent } from "../api/types";
 import { Modal } from "../components/ui/Modal";
-import { AgentSkillTabs } from "../components/AgentSkillTabs";
+import { findSkillAgent, groupAgentSkills, useSkillsSidebarState, type SkillAddAction } from "../lib/skills-sidebar";
+import { SkillAgentAvatar } from "../components/SkillAgentAvatar";
+import { createSkillAddMenu } from "../components/SkillAddMenu";
+import { useSectionGateways } from "../lib/section-gateway";
 
 // Show YAML front matter as a code block, not as Markdown headings.
 const skillMarkdown = (text: string) => text.replace(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/, (_match, yaml: string) => "```yaml\n" + yaml + "\n```\n\n");
@@ -32,6 +35,10 @@ const CREATE_SKILL_PROMPT = "Help me create a skill. Let's start with you interv
 export function Skills() {
   const params = useParams<{ id?: string }>();
   const choice = useGatewayChoice();
+  const sidebar = useSkillsSidebarState();
+  const gateways = useSectionGateways();
+  createEffect(() => gateways.remember("skills", choice.chosen()));
+  createEffect(() => sidebar.publishGatewayNames(choice.names()));
   // The router keeps %3A etc. encoded, so the page decodes the ID once. A malformed escape makes no request at all.
   const decoded = createMemo<{ id?: string; malformed?: true }>(() => {
     if (!params.id) return {};
@@ -40,9 +47,17 @@ export function Skills() {
   const skillId = () => decoded().id;
   const visitKey = createMemo(() => (choice.ready() && !decoded().malformed ? JSON.stringify([choice.gateway() ?? null, skillId() ?? null]) : undefined));
   const missing = () => { const selection = choice.selection(); return selection.state === "missing" ? selection : undefined; };
-  return <main class="skills-page"><div class="skills-shell">
-    <GatewaySelect value={choice.chosen()} names={choice.names()} onChange={choice.choose} />
-    <Show when={missing()}>{(selection) => <p class="skills-notice skills-notice--error" role="alert">{missingGatewayText(selection())}</p>}</Show>
+  const location = useLocation();
+  let page!: HTMLElement;
+  createEffect(on(() => location.search, () => {
+    const scroller = page.closest<HTMLElement>(".left-nav-main") ?? page;
+    scroller.scrollTop = 0;
+  }, { defer: true }));
+  return <main ref={page} class="skills-page" classList={{ "skills-page--list": !params.id }}><div class="skills-shell">
+    <Show when={missing()}>{(selection) => <p class="skills-notice skills-notice--error" role="alert">
+      {missingGatewayText(selection())}
+      <Show when={selection().reason === "failed"}>{" "}<button class="skills-link-button" onClick={choice.retry}>Retry</button></Show>
+    </p>}</Show>
     <Show when={decoded().malformed}><p class="skills-notice skills-notice--error" role="alert">The skill address is not valid.</p></Show>
     <Show when={choice.selection().state === "loading"}><p class="skills-notice" role="status">Loading linked gateways…</p></Show>
     <Show when={visitKey()} keyed>{(_visit) => <SkillsView gateway={choice.gateway()} id={skillId() || undefined} />}</Show>
@@ -60,11 +75,42 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
   onCleanup(() => { disposed = true; });
   const params = { id: skillId };
   const navigate = useNavigate();
+  const location = useLocation();
+  const sidebar = useSkillsSidebarState();
+  const category = createMemo(() => skillsCategory(new URLSearchParams(location.search)));
+  const view = () => category().view;
+  const agentId = () => { const selected = category(); return selected.view === "agents" ? selected.agent : undefined; };
+  const selectedAgent = () => findSkillAgent(agentGroups(), agentId(), gateway);
+  const agentName = () => selectedAgent()?.name ?? agentId();
+  const title = () => agentName() ? `${agentName()}’s skills` : view() === "shared" ? "Shared with me" : view() === "agents" ? "Agent skills" : "Your skills";
+  const description = () => view() === "shared"
+    ? "Skills other people shared with you. Turn one on for an agent in that agent’s chat settings."
+    : view() === "agents"
+      ? agentName() ? `Skills installed in ${agentName()}’s workspace. Only ${agentName()} uses them.` : "Skills that live in an agent’s own workspace. Pick an agent in the sidebar to see only theirs."
+      : "Turn your skills on for an agent in the settings of that agent’s chat.";
   const [skills, { refetch: refetchList }] = createResource(() => !params.id, () => fetchSkills(gateway));
   const [detail, { refetch: refetchDetail }] = createResource(() => params.id, (id) => fetchSkill(id, gateway));
   // `.latest` keeps background refetches from suspending the route and blanking the page.
   const listData = () => skills.error ? undefined : skills.latest;
   const detailData = () => detail.error ? undefined : detail.latest;
+  const agentGroups = createMemo(() => groupAgentSkills(listData()?.agent ?? []));
+  const [agents] = createResource(
+    () => agentGroups().length > 0 || detailData()?.kind === "agent",
+    () => fetchAgents().catch(() => undefined),
+  );
+  createEffect(() => {
+    const groups = listData();
+    if (groups) sidebar.publishList(gateway, groups);
+  });
+  createEffect(() => {
+    const skill = detailData();
+    if (skill) sidebar.publishDetail(gateway, skill);
+  });
+  createEffect(() => {
+    const directory = agents.latest;
+    if (directory) sidebar.publishAgents(directory);
+  });
+  if (skillId) onCleanup(() => sidebar.clearDetail(gateway, skillId));
   const refetch = () => Promise.all([refetchList(), refetchDetail()]);
   // A read that failed because the peer has no alias gets the upgrade message. Other read failures keep the generic text.
   const readFailure = () => {
@@ -86,7 +132,12 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
     if (!disposed) void refetch().catch(() => undefined);
     return row.shares ?? [];
   };
-  const retry = async () => { setBusy("read"); await settle(); if (!disposed) setBusy(undefined); };
+  const retry = async () => {
+    if (busy()) return;
+    setBusy("read");
+    await settle();
+    if (!disposed) setBusy(undefined);
+  };
   onMount(() => {
     let refreshing = false;
     const refresh = () => {
@@ -101,7 +152,6 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
   const [search, setSearch] = createSignal("");
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal<string>();
-  const [adding, setAdding] = createSignal(false);
   const [openActions, setOpenActions] = createSignal<string>();
   const [replacement, setReplacement] = createSignal<{ id: string; files: File[]; folder: boolean }>();
   const [replaceTarget, setReplaceTarget] = createSignal<string>();
@@ -111,14 +161,10 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
   const [versions, setVersions] = createSignal<SkillRow>();
   const [deleting, setDeleting] = createSignal<SkillRow>();
   const [createAgents, setCreateAgents] = createSignal<Agent[]>();
-  const [agentTab, setAgentTab] = createSignal<string>();
-  createEffect(on(() => params.id, () => { setOpenActions(undefined); setAdding(false); }, { defer: true }));
   let zipInput: HTMLInputElement | undefined;
-  let addControl: HTMLDivElement | undefined;
   onMount(() => {
     const closeMenus = (event: Event) => {
       const target = event.target as Element;
-      if (adding() && !addControl?.contains(target)) setAdding(false);
       if (openActions() && !target.closest?.(".skill-actions")) setOpenActions(undefined);
     };
     document.addEventListener("pointerdown", closeMenus);
@@ -127,7 +173,7 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
   let folderInput: HTMLInputElement | undefined;
   const rows = (items: SkillRow[] | undefined) => (items ?? []).filter((row) => `${row.name} ${row.description} ${row.ownerName ?? ""} ${row.agentName ?? ""}`.toLowerCase().includes(search().toLowerCase()));
   const upload = async (files: File[], folder: boolean, id?: string) => {
-    if (!files.length || unknown()) return;
+    if (!files.length || busy() || unknown()) return;
     setBusy("upload"); setError("");
     let failed = false;
     try {
@@ -159,8 +205,8 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
   };
   const createSkill = async () => {
     // The chat shortcut starts a local agent. It never applies to a linked gateway.
-    if (gateway !== undefined) return;
-    setAdding(false); setBusy("create"); setError("");
+    if (gateway !== undefined || busy() || unknown()) return;
+    setBusy("create"); setError("");
     try {
       const options = await fetchMainAgentOptions();
       if (disposed) return;
@@ -170,6 +216,21 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
     } catch (cause) { if (!disposed) setError(cause instanceof Error ? cause.message : "Unable to load agents."); }
     finally { if (!disposed) setBusy(undefined); }
   };
+  const uploadItems = [
+    { label: "Upload zip", icon: "fa-regular fa-file-zipper", run: () => { setReplaceTarget(undefined); zipInput?.click(); } },
+    { label: "Upload folder", icon: "fa-regular fa-folder-open", run: () => { setReplaceTarget(undefined); folderInput?.click(); } },
+  ];
+  const importItem = { label: "Import from Claude or ChatGPT", icon: "fa-solid fa-arrow-right-to-bracket", run: () => setImporting(true) };
+  const addItems = gateway === undefined
+    ? [...uploadItems, { label: "Create skill", icon: "fa-regular fa-comments", run: () => void createSkill() }, importItem]
+    : [...uploadItems, importItem];
+  const addAction = (): SkillAddAction | undefined => skillId ? undefined : {
+    items: addItems,
+    disabled: !!busy() || unknown() || !listData(),
+    busy: busy() === "upload" || busy() === "create",
+  };
+  sidebar.publishVisit(() => ({ gateway, multiUser: multiUser(), add: addAction() }));
+  const addMenu = createSkillAddMenu(addAction);
   const owner = (row: SkillRow) => row.kind === "builtin" ? "Built-in" : row.kind === "default" ? "Default" : row.kind === "agent" ? `${row.agentName} workspace` : row.canManage ? "" : row.ownerName;
   const skillRow = (row: SkillRow, byAgent: boolean) => <li class="skill-row">
     <div class="skill-copy"><Show when={!params.id}><A href={skillPath(row.id, gateway)}>{row.name}</A></Show><p title={row.description}>{row.description}</p><Show when={!byAgent}><div class="skill-meta"><Show when={owner(row)}><span>{owner(row)}</span></Show><Show when={row.canManage && row.shares?.length}><span class="skill-pill">Shared</span></Show><Show when={row.mode === "read" && row.kind === "user"}><span>Can view</span></Show><Show when={row.mode === "write" && !row.canManage}><span>Can edit</span></Show><Show when={row.disabledByAdmin}><span class="skill-pill skill-pill--warn">Disabled by admin</span></Show></div></Show></div>
@@ -181,17 +242,29 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
     <Show when={row.canManage}><button aria-label={`Delete ${row.name}`} disabled={unknown()} onClick={() => { setError(""); setDeleting(row); }}><i class="fa-regular fa-trash-can" aria-hidden="true" />Delete</button></Show>
     </div></details></Show>
   </li>;
-  const group = (title: string, items: () => SkillRow[] | undefined, info?: string, empty?: string, byAgent = false) => <section class="skills-section" aria-label={title}>
-    <Show when={info}><header class="skills-section-header"><span class="skills-info" tabindex="0" role="img" aria-label={info} data-tip={info}><i class="fa-solid fa-circle-info" aria-hidden="true" /></span><h2>{title}</h2><Show when={items()}><span class="skills-count">{rows(items()).length}</span></Show></header></Show>
-    <Show when={rows(items()).length} fallback={<p class="skills-empty">{search() ? `No skills match "${search()}".` : empty ?? "No skills found."}</p>}>
-    <Show when={byAgent} fallback={<ul class="skills-list"><For each={rows(items())}>{(row) => skillRow(row, false)}</For></ul>}><AgentSkillTabs rows={rows(items())} selected={agentTab()} onSelect={setAgentTab} renderRow={(row) => skillRow(row, true)} /></Show></Show></section>;
+  const skillList = (items: SkillRow[], byAgent = false) =>
+    <ul class="skills-list"><For each={items}>{(row) => skillRow(row, byAgent)}</For></ul>;
+  const emptyList = (message: string) => <p class="skills-empty">{search() ? `No skills match "${search()}".` : message}</p>;
+  const categoryRows = createMemo(() => {
+    const list = listData();
+    if (view() === "yours") return rows(list?.mine);
+    if (view() === "shared") return rows(list?.sharedWithMe);
+    return rows(agentId() ? selectedAgent()?.rows : list?.agent);
+  });
+  const visibleAgentGroups = createMemo(() => groupAgentSkills(categoryRows()));
+  const emptyCategory = () => {
+    if (view() === "shared") return "No skills shared with you yet.";
+    if (view() === "agents") return agentId() ? "No skills in this workspace." : "No agent workspace skills.";
+    return "No skills yet. Use Add skill to upload, create or import one.";
+  };
   const formatSize = (size: number) => size < 1024 ? `${size} bytes` : `${(size / 1024).toFixed(1)} KB`;
   return <>
     <Show when={params.id}><A class="skills-back" href={skillsPath(gateway)}><i class="fa-solid fa-arrow-left" aria-hidden="true" /> All skills</A></Show>
-    <header class="skills-header"><div><h1>{params.id ? detailData()?.name ?? "Skill" : "Skills"}</h1><Show when={!params.id}><p>Turn your skills on for an agent in the settings of that agent's chat.</p></Show></div>
+    <header class="skills-header"><div><h1>{params.id ? detailData()?.name ?? "Skill" : title()}</h1><Show when={!params.id}><p>{description()}</p></Show></div>
     <Show when={!params.id}>
-    <div class="skills-add-control" ref={addControl}><Button variant="primary" icon="fa-solid fa-plus" onClick={() => setAdding(!adding())} disabled={!!busy() || unknown()} aria-expanded={adding()}>Add skill <i class="fa-solid fa-chevron-down skills-chevron" aria-hidden="true" /></Button>
-    <Show when={adding()}><div class="skills-add" role="menu"><button role="menuitem" onClick={() => { setAdding(false); setReplaceTarget(undefined); zipInput?.click(); }}><i class="fa-regular fa-file-zipper" aria-hidden="true" />Upload zip</button><button role="menuitem" onClick={() => { setAdding(false); setReplaceTarget(undefined); folderInput?.click(); }}><i class="fa-regular fa-folder-open" aria-hidden="true" />Upload folder</button><Show when={gateway === undefined}><button role="menuitem" disabled={busy() === "create"} onClick={() => void createSkill()}><i class="fa-regular fa-comments" aria-hidden="true" />Create skill</button></Show><button role="menuitem" onClick={() => { setAdding(false); setImporting(true); }}><i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true" />Import from Claude or ChatGPT</button></div></Show>
+    <div class="skills-add-control"><Button variant="primary" icon="fa-solid fa-plus" onClick={addMenu.toggle}
+      disabled={addMenu.disabled()} aria-haspopup="menu" aria-busy={addMenu.busy()} aria-expanded={!!addMenu.anchor()}>Add skill</Button>
+      {addMenu.menu()}
     </div></Show></header>
     <input ref={zipInput} aria-label="Skill zip file" type="file" accept=".zip" hidden onChange={(event) => selected(event, false)} />
     <input ref={(element) => { folderInput = element; element.setAttribute("webkitdirectory", ""); }} aria-label="Skill folder files" type="file" multiple hidden onChange={(event) => selected(event, true)} />
@@ -211,41 +284,50 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
       if (failed && !disposed) await settle();
     }} />}</Show>
     <Show when={!params.id}><label class="skills-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true" /><input type="search" aria-label="Search skills" placeholder="Search skills" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} /></label></Show>
-    <Show when={skills.error || detail.error || error() || unknown()}><p class="skills-notice skills-notice--error" role="alert">{error() || readFailure() || "Unable to load skills."} <button class="skills-link-button" onClick={() => void retry()}>Retry</button></p></Show>
+    <Show when={skills.error || detail.error || error() || unknown()}><p class="skills-notice skills-notice--error" role="alert">{error() || readFailure() || "Unable to load skills."} <button class="skills-link-button" disabled={!!busy()} onClick={() => void retry()}>Retry</button></p></Show>
     <Show when={skills.state === "pending" || detail.state === "pending"}><p class="skills-notice" role="status">Loading skills…</p></Show>
-    <Show when={params.id ? detailData() : undefined}>{(row) => <>{group("Skill", () => [row()])}
+    <Show when={params.id ? detailData() : undefined}>{(row) => <><section class="skills-section" aria-label="Skill">{skillList([row()])}</section>
       <section class="skills-section"><header class="skills-section-header"><h2>Instructions</h2><p>The SKILL.md file the agent reads.</p></header><div aria-label="Skill instructions" class="skill-instructions" innerHTML={renderMarkdown(skillMarkdown(row().skillMd), { stripFrontmatter: false })} /></section>
       <section class="skills-section"><header class="skills-section-header"><h2>Files</h2><span class="skills-count">{row().files.length}</span></header><ul class="skills-list skills-files"><For each={row().files}>{(file) => <li><i class="fa-regular fa-file-lines" aria-hidden="true" /><span class="skills-file-path">{file.path}</span><small>{formatSize(file.size)}</small></li>}</For></ul></section></>}</Show>
-    <Show when={!params.id && listData()}>
-    {group("Your skills", () => listData()?.mine, "Skills you upload, create or import.", "No skills yet. Use Add skill to upload, create or import one.")}<Show when={multiUser() && listData()?.sharedWithMe?.length}>{group("Shared with me", () => listData()?.sharedWithMe, "Skills other people share with you.")}</Show>{group("Agent skills", () => listData()?.agent, "These skills are specific to each agent. Unlike your own skills, or those shared with you, they do not apply to all agents, but only the agent who owns the workspace in which the skill lives.", "No agent workspace skills.", true)}
-    </Show>
+    <Show when={!params.id && listData()}><section class="skills-category" aria-label={title()}>
+      <Show when={categoryRows().length} fallback={emptyList(emptyCategory())}>
+        <Show when={view() === "agents" && !agentId()} fallback={skillList(categoryRows(), view() === "agents")}>
+          <For each={visibleAgentGroups()}>{(agent) => <section class="skills-workspace">
+            <h2><SkillAgentAvatar id={agent.id} gateway={gateway} />{agent.name} · {agent.rows.length}</h2>
+            {skillList(agent.rows, true)}
+          </section>}</For>
+        </Show>
+      </Show>
+    </section></Show>
   </>;
 }
 
 const SKILLS_STYLES = `
       .skills-page { flex: 1; min-width: 0; overflow: auto; padding: 40px 32px 64px; color: var(--text-primary); }
       .skills-shell { max-width: 960px; margin: 0 auto; }
+      .skills-page--list { padding: 36px 40px 64px; }
+      .skills-page--list .skills-shell { max-width: 840px; }
       .skills-back { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 13px; color: var(--text-secondary); text-decoration: none; }
       .skills-back:hover { color: var(--text-primary); }
       .skills-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
       .skills-header h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+      .skills-page--list .skills-header h1 { font-size: 24px; font-weight: 700; line-height: 34px; letter-spacing: -0.01em; }
       .skills-header p { margin: 6px 0 0; max-width: 60ch; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
       .skills-add-control { position: relative; flex-shrink: 0; }
-      .skills-add-control .ui-button { height: 36px; padding: 0 14px; font-weight: 500; }
-      .skills-chevron { margin-left: 2px; font-size: 10px; opacity: .7; }
-      .skills-add, .skill-action-menu { position: absolute; z-index: 10; min-width: 220px; padding: 4px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-overlay, var(--bg-surface)); box-shadow: 0 12px 32px var(--shadow-md); transform-origin: top right; animation: skills-menu-in 140ms cubic-bezier(0.23, 1, 0.32, 1); }
-      .skills-add { top: calc(100% + 6px); right: 0; min-width: 260px; }
-      .skills-add button, .skill-action-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-      .skills-add button i, .skill-action-menu button i { width: 16px; text-align: center; color: var(--text-tertiary); }
-      .skills-add button:hover, .skill-action-menu button:hover, .skills-add button:focus-visible, .skill-action-menu button:focus-visible { background: var(--bg-raised); outline: none; }
-      .skills-add button:disabled { opacity: .5; cursor: default; }
+      .skills-add-control .ui-button { height: 36px; gap: 8px; padding: 0 14px; font-size: 13.5px; font-weight: 500; }
+      .skill-action-menu { position: absolute; z-index: 10; min-width: 220px; padding: 4px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-overlay, var(--bg-surface)); box-shadow: 0 12px 32px var(--shadow-md); transform-origin: top right; animation: skills-menu-in 140ms cubic-bezier(0.23, 1, 0.32, 1); }
+      .skill-action-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+      .skill-action-menu button i { width: 16px; text-align: center; color: var(--text-tertiary); }
+      .skill-action-menu button:hover, .skill-action-menu button:focus-visible { background: var(--bg-raised); outline: none; }
       .skill-action-menu button[aria-label^="Delete"], .skill-action-menu button[aria-label^="Delete"] i { color: var(--color-danger, #dc2626); }
       @keyframes skills-menu-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
-      .skills-search { position: relative; display: block; max-width: 360px; margin-bottom: 8px; }
+      .skills-search { position: relative; display: block; max-width: 360px; margin-bottom: 20px; }
       .skills-search i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--text-tertiary); pointer-events: none; }
       .skills-search input { width: 100%; height: 36px; box-sizing: border-box; padding: 0 12px 0 34px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-input, var(--bg-surface)); color: var(--text-primary); font: inherit; font-size: 14px; }
       .skills-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
       .skills-section { margin-top: 36px; }
+      .skills-workspace + .skills-workspace { margin-top: 22px; }
+      .skills-workspace h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
       .skills-section-header { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; margin-bottom: 12px; }
       .skills-section-header h2 { margin: 0; font-size: 16px; font-weight: 600; }
       .skills-section-header p { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
@@ -257,10 +339,6 @@ const SKILLS_STYLES = `
       .skills-list > li:last-child { border-radius: 0 0 11px 11px; }
       .skills-list > li:only-child { border-radius: 11px; }
       .skills-empty { margin: 0; font-size: 14px; color: var(--text-tertiary); }
-      .skills-info { position: relative; align-self: center; display: inline-flex; font-size: 13px; color: var(--text-tertiary); cursor: help; }
-      .skills-info:hover, .skills-info:focus-visible { color: var(--text-secondary); }
-      .skills-info::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 10; width: max-content; max-width: 280px; padding: 6px 10px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-raised); color: var(--text-primary); font-size: 12px; font-weight: 400; line-height: 1.4; opacity: 0; pointer-events: none; transition: opacity 120ms; }
-      .skills-info:hover::after, .skills-info:focus-visible::after { opacity: 1; }
       .skill-row { display: flex; align-items: center; gap: 16px; transition: background-color 120ms; }
       .skill-row:hover { background: color-mix(in srgb, var(--bg-raised) 40%, transparent); }
       .skill-copy { flex: 1; min-width: 0; }
@@ -345,7 +423,8 @@ const SKILLS_STYLES = `
       .skills-notice { margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); color: var(--text-secondary); font-size: 14px; }
       .skills-notice--error { color: var(--text-primary); background: color-mix(in srgb, #ef4444 10%, var(--bg-surface)); }
       .skills-link-button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-      @media (prefers-reduced-motion: reduce) { .skills-add, .skill-action-menu { animation: none; } }
+      @media (prefers-reduced-motion: reduce) { .skill-action-menu { animation: none; } }
       @media (max-width: 600px) { .skills-page { padding: 64px 16px 48px; } .skills-header { flex-direction: column; gap: 16px; } .skill-row { gap: 10px; } .skills-search { max-width: none; } }
+      @media (max-width: 768px) { .skills-page--list { padding: 24px 18px 48px; } }
     `;
 

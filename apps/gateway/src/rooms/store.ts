@@ -11,6 +11,7 @@ import { projectRoomMessage, type RoomMessage } from "./projection.js";
 import { ChatProjectStore, isSafeChatProjectId } from "../chat-projects/store.js";
 import { canUseRooms } from "./access.js";
 import type { LinkedRooms } from "./linked-rooms.js";
+import { CONTAINER_PROJECT_FILES_DIR } from "../agents/container.js";
 import { executeRoomProjectTool, roomProjectPrompt } from "./file-tools.js";
 import { threadDigest } from "../durable/memory.js";
 import { firstLine, SURFACE_THREAD_IDLE_MS } from "../durable/threads.js";
@@ -376,18 +377,23 @@ export class RoomStore {
     return new ChatProjectStore(this.dataDir, ownerUserId === "local" ? undefined : ownerUserId);
   }
 
-  projectAccess(id: string, owner: string, agentId: string) {
+  projectAccess(id: string, owner: string, agentId: string, paths: "host" | "container" | "linked" = "host") {
     if (this.room(id)?.hostPeer) {
       const { linked } = this;
       if (!linked) throw new Error("Linked rooms unavailable");
       return {
+        filesPath: undefined,
         prompt: () => linked.project(id, agentId),
         execute: (name: string, args: unknown, _author: string, mayWrite: () => boolean) =>
-          mayWrite() ? linked.tool(id, agentId, name, args) : { isError: true, error: "Room membership ended." },
+          mayWrite() ? linked.tool(id, agentId, name, args, paths === "container") : { isError: true, error: "Room membership ended." },
       };
     }
-    const project = { id, store: this.projects(owner) };
+    const project = {
+      id, store: this.projects(owner),
+      visibleFilesDir: paths === "container" ? CONTAINER_PROJECT_FILES_DIR : paths === "linked" ? null : undefined,
+    };
     return {
+      filesPath: project.store.filesDirectory(id),
       prompt: () => roomProjectPrompt(project),
       execute: (name: string, args: unknown, author: string, mayWrite: () => boolean) =>
         executeRoomProjectTool(name, args, project, author, mayWrite),

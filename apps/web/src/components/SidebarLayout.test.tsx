@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { getByRole, queryByRole, within } from "@testing-library/dom";
+import { fireEvent, getByRole, queryByRole, within } from "@testing-library/dom";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { render } from "solid-js/web";
 
-const { SidebarNav, SidebarHeader, SidebarPickerSlot, SidebarGroup, SidebarItem, SidebarChild } = await import("./SidebarLayout");
+const { SidebarNav, SidebarHeader, SidebarGatewayPicker, SidebarPickerSlot, SidebarGroup, SidebarItem, SidebarChild } = await import("./SidebarLayout");
 
 afterEach(() => { document.body.innerHTML = ""; });
 
@@ -30,16 +30,21 @@ it("is a navigation landmark named after its section, with a titled header and a
   dispose();
 });
 
-it("shows a header without an action, and hosts whatever a section puts in the picker slot", () => {
+it("offers the linked gateways and lets the user return to This computer", () => {
+  const onChange = vi.fn();
   const dispose = mount(() => (
     <SidebarNav label="Dashboards">
       <SidebarHeader title="Dashboards" />
-      <SidebarPickerSlot><button type="button">Gateway: local</button></SidebarPickerSlot>
+      <SidebarPickerSlot><SidebarGatewayPicker value="east" names={["east", "west"]} onChange={onChange} /></SidebarPickerSlot>
     </SidebarNav>
   ));
   const nav = within(getByRole(document.body, "navigation", { name: "Dashboards" }));
   expect(nav.getByRole("heading", { level: 2, name: "Dashboards" })).toBeTruthy();
-  expect(nav.getAllByRole("button").map((b) => b.textContent)).toEqual(["Gateway: local"]);
+  const picker = nav.getByRole("combobox", { name: "Gateway" }) as HTMLSelectElement;
+  expect(Array.from(picker.options, (option) => option.textContent)).toEqual(["This computer", "east", "west"]);
+  expect(picker.value).toBe("east");
+  fireEvent.change(picker, { target: { value: "" } });
+  expect(onChange).toHaveBeenCalledWith(undefined);
   dispose();
 });
 

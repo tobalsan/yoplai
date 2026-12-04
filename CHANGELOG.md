@@ -11,11 +11,19 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Local and linked dashboards open inside the app from a pinned shortcut, a list title, or Open. The view highlights the active shortcut and offers Ask and Open in new tab (ALG-874).
+
+- Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts that update across gateway selections, and Retry for each offline gateway (ALG-873).
+
+- Skills has a sidebar with category and agent counts, Add skill, and a gateway picker that remembers the last gateway for the app session (ALG-872).
+
 - Hover Chats on the collapsed desktop rail to peek at the agent list from any page (ALG-871). Click a row to open it and keep the sidebar collapsed, press Escape to dismiss, or press ⌘B to dock.
 
 - New rail and section-aware sidebar (ALG-870). The rail is Chats, Search, Board and Orchestrator (when on), Agents, Skills, Dashboards, with the gear in the footer. The "Yo" brand button and the Teams item are gone (`/teams` still opens). Only Chats shows the agent list; Agents, Board, Orchestrator, Skills, Dashboards, Admin and Account settings are full-width pages for now. One collapsed state serves every screen with a sidebar; on a screen without one the toggle is disabled and ⌘B does nothing. On a phone, a page with no toolbar of its own names its section in the top bar. The gear is highlighted on Admin and Account pages, and its menu is now Admin, Account settings, Archive (Durable off), Theme, who you are and Sign out. **Pairings, Link gateway and Linked devices left the menu**: open `/account/connections`, `/remote-gateways` and `/account/gateway-links` by URL until Account settings gets its sidebar.
 
 ### Added
+
+- Sandboxed Pi agents can opt into Durable Main, threads and rooms with `sandbox.durable: true`. File and shell tools run in conversation-scoped Docker containers while model credentials stay on the gateway (ALG-770).
 
 - Durable backup and offline restore for agent stores, rooms and attachments, with an exclusive gateway home lock, channel receipt deduplication and restore metrics. See [Durable operations](docs/durable-operations.md#back-up-durable) (ALG-911).
 
@@ -192,6 +200,10 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Fixed
 
 - Durable chats fit oversized images before model requests, retry fitting on the next send after a resize failure, and keep original attachments available at full size. If the provider rejects an image for its dimensions, the chat and gateway log show the safe reason (ALG-913).
+
+- Saving or removing a secret in agent settings restarts that agent's Durable sandbox containers when `.env` changes, so the next tool call starts with `.env` masked (ALG-915).
+
+- Deleting a dashboard updates pinned shortcuts and counts across cached gateway scopes (ALG-873).
 
 - Agents lent to a room on a linked gateway show their real avatar whatever its size (stored images up to 4 MiB). The lender advertises a small `avatarVersion` instead of image bytes, and the browser loads the image on demand through the borrowing gateway (`/api/rooms/borrowable-avatar`, `/api/rooms/:roomId/agent-avatar`), cached for an hour. `hello`, room detail and `borrowable-agents` stay small. When the lender is offline or the file is missing, the default avatar shows. Older lenders that send inline `data:` avatars keep working; an older borrower shows the default avatar for stored images (ALG-912).
 - Durable replies are no longer hidden when the rewrite of a rejected draft still fails the reply review: the rewrite is published. When a reply is withheld because its reviewer failed to start, the thread now shows "Reply withheld by review: …" instead of a stopped turn (ALG-869).

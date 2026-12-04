@@ -182,6 +182,14 @@ it("keeps implicit Pi, explicit Pi and extension runtimes eligible outside a san
     expect(durableAgentEligible(getAgent("pilot"))).toBe(true);
     await gateway.configure("fixture", "sdk: pi");
     expect(durableAgentEligible(getAgent("pilot"))).toBe(true);
+    const sandbox = AgentSandboxConfigSchema.parse({ enabled: true, durable: true });
+    const agent = getAgent("pilot")!;
+    expect(durableAgentEligible({ ...agent, sandbox })).toBe(true);
+    expect(durableAgentEligible({ ...agent, sdk: undefined, sandbox })).toBe(true);
+    expect(durableAgentEligible({ ...agent, sdk: "echo", sandbox })).toBe(false);
+    gateway.setSingleAgentMode("different-agent");
+    expect(durableAgentEligible({ ...agent, sandbox })).toBe(false);
+    gateway.setSingleAgentMode(null);
     await gateway.configure("fixture", "sdk: echo");
     expect(durableAgentEligible(getAgent("pilot"))).toBe(true);
     expect(durableAgentEligible({ ...getAgent("pilot")!, sandbox: AgentSandboxConfigSchema.parse({ enabled: true }) })).toBe(false);

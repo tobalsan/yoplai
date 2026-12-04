@@ -1,4 +1,3 @@
-import { A } from "@solidjs/router";
 import { createSignal, Show, useContext } from "solid-js";
 import { Button } from "../ui/Button";
 import { theme } from "../../theme";
@@ -63,111 +62,95 @@ export function RemoteFrameView(props: FrameViewProps & { target: DashboardFrame
   };
 
   return (
-    <section class="frame-view" classList={{ "frame-view-panel": props.mode === "panel" }}>
-      <header class="frame-view-header">
-        <i class="fa-solid fa-table-columns" aria-hidden="true" />
-        <strong>{title()}</strong>
-        <Show when={annotate?.available()}>
-          <Button
-            variant="ghost"
-            icon="fa-solid fa-comment-medical"
-            aria-label="Annotate"
-            aria-pressed={annotate!.active()}
-            title={annotate!.active() ? "Stop annotating (Esc)" : "Annotate: click parts of the dashboard to leave notes for the agent"}
-            onClick={() => annotate!.toggle()}
-          >
-            {null}
-          </Button>
+    <>
+      {props.renderHeader?.(chatPath)}
+      <section class="frame-view" classList={{ "frame-view-panel": props.mode === "panel" }}>
+        <Show when={!props.renderHeader}>
+          <header class="frame-view-header">
+            <i class="fa-solid fa-table-columns" aria-hidden="true" />
+            <strong>{title()}</strong>
+            <Show when={annotate?.available()}>
+              <Button
+                variant="ghost"
+                icon="fa-solid fa-comment-medical"
+                aria-label="Annotate"
+                aria-pressed={annotate!.active()}
+                title={annotate!.active() ? "Stop annotating (Esc)" : "Annotate: click parts of the dashboard to leave notes for the agent"}
+                onClick={() => annotate!.toggle()}
+              >
+                {null}
+              </Button>
+            </Show>
+            <Button variant="ghost" icon="fa-regular fa-copy" aria-label="Copy link" title="Copy link" onClick={() => void copy()}>
+              {null}
+            </Button>
+            <a
+              class="frame-view-open"
+              href={publicPath()}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open in browser"
+              title="Open in browser"
+            >
+              <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
+            </a>
+            <Show when={props.mode === "panel" ? props.onCollapse : props.onExpand}>
+              <Button
+                variant="ghost"
+                icon={
+                  props.mode === "panel"
+                    ? "fa-solid fa-down-left-and-up-right-to-center"
+                    : "fa-solid fa-up-right-and-down-left-from-center"
+                }
+                aria-label={props.mode === "panel" ? "Collapse" : "Expand"}
+                title={props.mode === "panel" ? "Collapse" : "Expand"}
+                onClick={() => (props.mode === "panel" ? props.onCollapse?.() : props.onExpand?.())}
+              >
+                {null}
+              </Button>
+            </Show>
+          </header>
         </Show>
-        <Show when={props.standalone}>
-          <Show
-            when={chatPath()}
-            fallback={
-              // Without proof of agent access, Chat stays off. While the view is unproven it shows disabled.
-              <Show when={!host.checked()}>
-                <Button variant="ghost" icon="fa-solid fa-comments" aria-label="Chat" title="Chat" disabled>
-                  {null}
-                </Button>
-              </Show>
-            }
-          >
-            {(path) => (
-              <A class="frame-view-open" href={path()} aria-label="Chat" title="Chat">
-                <i class="fa-solid fa-comments" aria-hidden="true" />
-              </A>
-            )}
-          </Show>
+        <Show when={copyResult()}>
+          <p class="frame-view-notice" role="status">{copyResult()}</p>
         </Show>
-        <Button variant="ghost" icon="fa-regular fa-copy" aria-label="Copy link" title="Copy link" onClick={() => void copy()}>
-          {null}
-        </Button>
-        <Show when={!props.standalone}>
-          <a
-            class="frame-view-open"
-            href={publicPath()}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open in browser"
-            title="Open in browser"
-          >
-            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
-          </a>
+        <Show when={host.notice()}>
+          <p class="frame-view-notice" role="status">{host.notice()}</p>
         </Show>
-        <Show when={props.mode === "panel" ? props.onCollapse : props.onExpand}>
-          <Button
-            variant="ghost"
-            icon={
-              props.mode === "panel"
-                ? "fa-solid fa-down-left-and-up-right-to-center"
-                : "fa-solid fa-up-right-and-down-left-from-center"
-            }
-            aria-label={props.mode === "panel" ? "Collapse" : "Expand"}
-            title={props.mode === "panel" ? "Collapse" : "Expand"}
-            onClick={() => (props.mode === "panel" ? props.onCollapse?.() : props.onExpand?.())}
-          >
-            {null}
-          </Button>
+        <Show when={host.pendingLink()}>
+          {(link) => (
+            <div class="frame-view-notice" role="group" aria-label="External link">
+              <p>The dashboard asks to open {link().destination}</p>
+              <Button onClick={() => host.openLink()}>Open link</Button>
+              <Button variant="ghost" onClick={() => host.dismissLink()}>Dismiss</Button>
+            </div>
+          )}
         </Show>
-      </header>
-      <Show when={copyResult()}>
-        <p class="frame-view-notice" role="status">{copyResult()}</p>
-      </Show>
-      <Show when={host.notice()}>
-        <p class="frame-view-notice" role="status">{host.notice()}</p>
-      </Show>
-      <Show when={host.pendingLink()}>
-        {(link) => (
-          <div class="frame-view-notice" role="group" aria-label="External link">
-            <p>The dashboard asks to open {link().destination}</p>
-            <Button onClick={() => host.openLink()}>Open link</Button>
-            <Button variant="ghost" onClick={() => host.dismissLink()}>Dismiss</Button>
-          </div>
-        )}
-      </Show>
-      <Show when={host.error()}>
-        {(failure) => (
-          <div class="frame-view-error" role="alert">
-            <p>{hostErrorText(failure())}</p>
-            <Button icon="fa-solid fa-rotate-right" onClick={() => host.reload()}>Reload</Button>
-          </div>
-        )}
-      </Show>
-      <Show when={host.busy() && !host.error()}>
-        <p class="frame-view-notice" role="status">Loading dashboard…</p>
-      </Show>
-      {/* A keyed render makes a new iframe for each prepared view, so no shell or window is ever reused. */}
-      <Show when={host.shell()} keyed>
-        {(shell) => (
-          <iframe
-            ref={(element) => host.bindShell(shell, element)}
-            onLoad={() => host.shellLoaded(shell)}
-            title={`${title()} dashboard`}
-            src={shell.shellUrl}
-            referrerpolicy="no-referrer"
-          />
-        )}
-      </Show>
-      <style>{frameViewStyles}</style>
-    </section>
+        <Show when={host.error()}>
+          {(failure) => (
+            <div class="frame-view-error" role="alert">
+              <p>{hostErrorText(failure())}</p>
+              <Button icon="fa-solid fa-rotate-right" onClick={() => host.reload()}>Reload</Button>
+            </div>
+          )}
+        </Show>
+        <Show when={host.busy() && !host.error()}>
+          <p class="frame-view-notice" role="status">Loading dashboard…</p>
+        </Show>
+        {/* A keyed render makes a new iframe for each prepared view, so no shell or window is ever reused. */}
+        <Show when={host.shell()} keyed>
+          {(shell) => (
+            <iframe
+              ref={(element) => host.bindShell(shell, element)}
+              onLoad={() => host.shellLoaded(shell)}
+              title={`${title()} dashboard`}
+              src={shell.shellUrl}
+              referrerpolicy="no-referrer"
+            />
+          )}
+        </Show>
+        <style>{frameViewStyles}</style>
+      </section>
+    </>
   );
 }
