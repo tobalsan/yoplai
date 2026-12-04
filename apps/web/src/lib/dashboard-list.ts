@@ -155,11 +155,10 @@ function createDashboardList() {
       setPins((current) => new Map(current).set(key, next));
       try {
         const result = await setDashboardPinned(row.dashboard.id, next, row.gateway);
-        if (active) {
-          batch(() => {
-            for (const list of lists().values()) list.confirmPin(row, result.pinned);
-          });
-        }
+        // The dashboard view may have loaded a new scope while the write was pending.
+        batch(() => {
+          for (const list of lists().values()) list.confirmPin(row, result.pinned);
+        });
       } catch (cause) {
         if (active) {
           const restored = new Map(pins());

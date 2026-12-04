@@ -392,12 +392,14 @@ it("shows the linked agent's avatar and opens pinned rows through the same targe
   const open = within(dashboard("report")).getByRole("link", { name: "Open" });
   expect(open.getAttribute("href")).toBe("/remote-dashboards/east/report");
   expect(pinnedLink("report")?.getAttribute("href")).toBe("/remote-dashboards/east/report");
-  expect(pinnedLink("report")?.getAttribute("target")).toBe("_blank");
-  expect(pinnedLink("report")?.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(open.getAttribute("target")).toBeNull();
+  expect(pinnedLink("report")?.getAttribute("target")).toBeNull();
+  expect(within(dashboard("report")).getByRole("link", { name: /^report/ }).getAttribute("href")).toBe("/remote-dashboards/east/report");
   expect(dashboard("report").querySelector("img")?.getAttribute("src")).toBe(avatar);
   expect(within(dashboard("report")).getByRole("link", { name: "Chat" }).getAttribute("href"))
     .toBe("/chat/assistant%40east?session=review&dashboard=report");
   expect(within(dashboard("by-week")).queryByRole("link", { name: "Open" })).toBeNull();
+  expect(within(dashboard("by-week")).queryByRole("link", { name: /^by-week/ })).toBeNull();
   expect(pinnedLink("by-week")?.getAttribute("href")).toBe("/chat/assistant%40east?dashboard=by-week&new=1");
   expect(pinnedLink("detached")).toBeNull();
   expect(within(sidebar()).getByText("detached")).toBeTruthy();

@@ -36,7 +36,7 @@ import { ChatProject } from "./pages/ChatProject";
 import { SharedChat } from "./pages/SharedChat";
 import { Teams } from "./pages/Teams";
 import { Dashboards } from "./pages/Dashboards";
-import { RemoteDashboard } from "./pages/RemoteDashboard";
+import { Dashboard } from "./pages/Dashboard";
 import { Skills } from "./pages/Skills";
 import { AccountConnections } from "./pages/AccountConnections";
 import { AccountSettings } from "./pages/AccountSettings";
@@ -309,7 +309,7 @@ export default function App() {
         <Route path="/" component={HomeRoute} />
         <Route path="/agents" component={AgentsRoute} />
         <Route path="/dashboards" component={Dashboards} />
-        <Route path="/remote-dashboards/:gateway/:id" component={RemoteDashboard} />
+        <Route path={["/dashboards/:id", "/remote-dashboards/:gateway/:id"]} component={Dashboard} />
         <Route path={["/skills", "/skills/:id"]} component={Skills} />
         <Route path="/teams" component={TeamsRoute} />
         <Route path="/agents/new" component={NewAgent} />
