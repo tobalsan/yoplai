@@ -199,7 +199,7 @@ it("keeps implicit Pi, explicit Pi and extension runtimes eligible outside a san
     const response = await gateway.send("local", "Hello", { clientSendId: "extension-sdk" });
     expect(response.status).toBe(202);
     await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({
-      role: "failure", text: "sdk: echo is not available: install and enable the extension that provides it",
+      role: "failure", text: "sdk: echo is not available: install the extension that provides it",
     }));
   } finally {
     await gateway.close();

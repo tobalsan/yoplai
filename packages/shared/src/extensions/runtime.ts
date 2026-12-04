@@ -74,6 +74,7 @@ export type RuntimeFeatures = {
 
 export type RuntimeStatus = {
   installed: boolean;
+  binaryPath?: string;
   version?: string;
   signedIn?: boolean;
   loginCommand?: string;

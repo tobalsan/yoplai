@@ -7,6 +7,8 @@ import { GatewayConfigSchema, getOAuthProvider } from "@yoplai/shared";
 import { getConfigPath, loadConfig, setLoadedConfig, CONFIG_DIR } from "../config/index.js";
 import { startGatewayHotReload } from "../config/hot-reload.js";
 import { listSettingsChanges } from "../audit/store.js";
+import { createModelAccess } from "../desktop/model-access.js";
+import { listAgentRuntimes } from "../sdk/registry.js";
 import { agentEventBus } from "../agents/events.js";
 import { abortAgentRun, runAgent } from "../agents/runner.js";
 import { getSimpleHistory, readSessionMeta } from "../history/store.js";
@@ -17,18 +19,21 @@ import { getCurrentInnerApi, getExtensionRuntime, loadExtensions, setExtensionAc
 import { bindExtensionContext, createExtensionContext } from "./context.js";
 import { reloadAfterExtensionWrite } from "./reload.js";
 import { fixtureRelease, packFixture } from "./release-bundle.fixture.js";
+import { buildExtensionCatalog } from "./catalog.js";
 
 const base = "http://127.0.0.1:19143";
 const root = path.join(CONFIG_DIR, "extensions");
 const mode = process.argv[2];
+const runtimeDefault = mode === "runtime-default";
+const runtimeSettings = mode === "runtime-settings";
 const runtimeChat = ["runtime-chat", "runtime-restart", "runtime-invalid", "runtime-update", "runtime-remove", "runtime-failures", "runtime-queue-failure"].includes(mode);
-const multiUser = mode === "fork-race" ? {
+const multiUser = mode === "fork-race" || runtimeSettings ? {
   enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "fixture-session-secret-at-least-32-characters",
 } : undefined;
 const agentYaml = path.join(CONFIG_DIR, "agent.yaml");
 const fixtureYaml = "id: fixture\nname: Fixture\nmodel:\n  provider: openai\n  model: fixture\n";
 const config = GatewayConfigSchema.parse({ version: 3, agents: [{ id: "fixture", name: "Fixture", workspace: CONFIG_DIR, ...(["selection", "double-rename"].includes(mode) ? { extensions: { retained: { enabled: true }, dependent: { enabled: true } } } : {}), ...(runtimeChat ? { sdk: "echo" } : { model: { provider: "openai", model: "fixture" } }) }], extensionsPath: root,
-  extensions: { sample: { enabled: true }, ...(["recovery-routes", "restart", "status-race"].includes(mode) ? { other: { enabled: true }, dependent: { enabled: true } } : {}), multiUser }, extensionCatalog: { url: `${base}/catalog.json` } });
+  extensions: { ...(!runtimeDefault && mode !== "runtime-remove" ? { sample: { enabled: true } } : {}), ...(["recovery-routes", "restart", "status-race"].includes(mode) ? { other: { enabled: true }, dependent: { enabled: true } } : {}), multiUser }, extensionCatalog: { url: `${base}/catalog.json` } });
 const scribeYaml = fixtureYaml.replace("fixture\nname: Fixture", "scribe\nname: Scribe");
 const scribeDir = path.join(CONFIG_DIR, "agents", "scribe");
 if (multiUser) {
@@ -58,7 +63,7 @@ setExtensionActivator(async (extension) => {
   }
 }, buildInnerApi, buildInnerApi(initial));
 
-let fixture = fixtureRelease(base, "1.0.0", { failStop: mode === "stop", readOnStop: mode === "success", failSecondStart: mode === "restart", reportPagePrefix: mode === "prefix", oauthTokenUrl: "https://example.test/v1", runtimeId: runtimeChat || mode === "runtime-conflicts" ? "echo" : undefined });
+let fixture = fixtureRelease(base, "1.0.0", { failStop: mode === "stop", readOnStop: mode === "success", failSecondStart: mode === "restart", reportPagePrefix: mode === "prefix", oauthTokenUrl: "https://example.test/v1", runtimeId: runtimeDefault ? "claude-code" : runtimeChat || runtimeSettings || mode === "runtime-conflicts" ? "echo" : undefined, runtimeStatus: runtimeSettings });
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => { resolve = done; });
@@ -86,10 +91,11 @@ if (multiUser) {
   assert.ok(cookie);
 }
 const collection = "/api/admin/extension-catalog";
-const call = async (method: string, url: string, status: number, headers?: HeadersInit) => {
+const call = async (method: string, url: string, status: number, headers?: HeadersInit, body?: unknown) => {
   const requestHeaders = new Headers(headers);
   if (cookie) requestHeaders.set("cookie", cookie);
-  const response = await app.request(url, { method, headers: requestHeaders });
+  if (body !== undefined) requestHeaders.set("content-type", "application/json");
+  const response = await app.request(url, { method, headers: requestHeaders, body: JSON.stringify(body) });
   const text = await response.text();
   assert.equal(response.status, status, text);
   return text;
@@ -112,6 +118,129 @@ await call("GET", "/api/capabilities", 200);
 if (mode !== "runtime-restart") {
   await answer(404);
   await install();
+}
+if (runtimeDefault) {
+  const runtimeId = "claude-code";
+  assert.ok(getExtensionRuntime().getAgentRuntimes().has(runtimeId));
+  assert.ok(listAgentRuntimes().some(({ id }) => id === runtimeId));
+  assert.deepEqual(JSON.parse(await call("GET", `${collection}/sample/runtime`, 200)), {
+    override: null, runtimes: [{ id: "claude-code", displayName: "Echo", status: null }],
+  });
+  const modelAccess = createModelAccess(CONFIG_DIR);
+  const models = (await modelAccess.listModels()).filter(({ runtime }) => runtime === runtimeId);
+  assert.deepEqual(models.map(({ source, model }) => ({ source, model })), [{ source: "claude-code", model: "default" }]);
+  assert.ok(!(await buildExtensionCatalog(config, config.agents[0])).some(({ id }) => id === "sample"));
+  await remove();
+  assert.ok(!listAgentRuntimes().some(({ id }) => id === runtimeId));
+  assert.ok(!(await modelAccess.listModels()).some(({ runtime }) => runtime === runtimeId));
+
+  setLoadedConfig({ ...config, extensions: { sample: { enabled: false } } });
+  await install();
+  assert.ok(!getExtensionRuntime().getAgentRuntimes().has(runtimeId));
+  await remove();
+  setLoadedConfig(config);
+
+  fixture = fixtureRelease(base, "1.0.0", { runtimeId, failConfig: true });
+  await refresh();
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (line) => warnings.push(String(line));
+  try { await install(); }
+  finally { console.warn = warn; }
+  assert.ok(warnings.some((line) => line.includes("sample") && line.includes("Config rejected.")), warnings.join("\n"));
+  assert.ok(!getExtensionRuntime().getAgentRuntimes().has(runtimeId));
+  await remove();
+  setLoadedConfig({ ...config, extensions: { sample: {} } });
+  assert.match(await install(409), /Config rejected/);
+  setLoadedConfig(config);
+
+  fixture = fixtureRelease(base, "1.0.0");
+  await refresh();
+  await install();
+  await answer(404);
+  const entry = (await buildExtensionCatalog(config, config.agents[0])).find(({ id }) => id === "sample");
+  assert.equal(entry?.enabled, false);
+  setLoadedConfig({ ...config, agents: [{ ...config.agents[0], extensions: { sample: { enabled: true } } }] });
+  await install();
+  assert.equal(await answer(), "1.0.0");
+  await stopCurrentExtensions();
+  process.exit(0);
+}
+if (runtimeSettings) {
+  const disk = { version: 3, agents: [], extensionsPath: root, extensions: {
+    sample: { enabled: true, keep: "setting" }, other: { enabled: true }, multiUser,
+  }, extensionCatalog: config.extensionCatalog };
+  const realConfig = path.join(CONFIG_DIR, "root.json");
+  process.umask(0o022);
+  await fs.writeFile(realConfig, JSON.stringify(disk));
+  await fs.chmod(realConfig, 0o660);
+  await fs.symlink(realConfig, getConfigPath());
+  await reloadAfterExtensionWrite();
+
+  const route = `${collection}/sample/runtime`;
+  const get = async () => JSON.parse(await call("GET", route, 200));
+  const put = (path: unknown, status = 200) => call("PUT", route, status, undefined, { path });
+  assert.deepEqual(await get(), {
+    override: null,
+    runtimes: [{ id: "echo", displayName: "Echo", status: { installed: true, binaryPath: "/detected/echo" } }],
+  });
+  const rows = JSON.parse(await call("GET", collection, 200)).entries;
+  assert.equal(rows.find((row: { id: string }) => row.id === "sample")?.runtime, true);
+
+  await call("PUT", route, 403, { Origin: "http://127.0.0.1:3999" }, { path: "/cli/blocked" });
+  await put(42, 400);
+  await put("x".repeat(4097), 400);
+  await put("/custom/echo");
+  assert.deepEqual(await get(), {
+    override: "/custom/echo",
+    runtimes: [{ id: "echo", displayName: "Echo", status: { installed: true, binaryPath: "/custom/echo" } }],
+  });
+  assert.deepEqual(JSON.parse(await fs.readFile(realConfig, "utf8")), {
+    ...disk, extensions: { ...disk.extensions, sample: { ...disk.extensions.sample, path: "/custom/echo" } },
+  });
+  assert.ok((await fs.lstat(getConfigPath())).isSymbolicLink());
+  assert.equal((await fs.stat(realConfig)).mode & 0o777, 0o660);
+
+  await put("$env:ALG_924_MISSING_TEST_PATH", 409);
+  assert.equal((await get()).override, "/custom/echo");
+  assert.equal(JSON.parse(await fs.readFile(realConfig, "utf8")).extensions.sample.path, "/custom/echo");
+  assert.equal((await fs.stat(realConfig)).mode & 0o777, 0o660);
+
+  await put("/cli/throws");
+  assert.equal((await get()).runtimes[0].status, null);
+  await put("/cli/hangs");
+  const hanging = get();
+  const first = await Promise.race([hanging.then(() => "probe"), call("GET", collection, 200).then(() => "catalog")]);
+  assert.equal(first, "catalog");
+  assert.equal((await hanging).runtimes[0].status, null);
+  await put(null);
+  assert.equal((await get()).override, null);
+  assert.deepEqual(JSON.parse(await fs.readFile(realConfig, "utf8")), disk);
+  await put("/custom/echo");
+  await put("");
+  assert.deepEqual(JSON.parse(await fs.readFile(realConfig, "utf8")), disk);
+  const { entries } = listSettingsChanges({ action: "extension.runtime.update" });
+  assert.ok(entries.some((entry) => entry.targetId === "sample" && entry.changes.some((change) =>
+    change.field === "path" && change.before === null && change.after === "/custom/echo")));
+
+  fixture = fixtureRelease(base, "1.0.0", { id: "other" });
+  await refresh();
+  await install(200, "other");
+  await call("GET", `${collection}/other/runtime`, 404);
+  await call("PUT", `${collection}/other/runtime`, 404, undefined, { path: null });
+  const user = await app.request("/api/auth/sign-up/email", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Member", email: "member@example.test", password: "fixture-password-123" }),
+  });
+  assert.equal(user.status, 200);
+  const userId = (await user.json()).user.id;
+  await call("PATCH", `/api/admin/users/${userId}`, 200, undefined, { approved: true, role: "admin" });
+  cookie = user.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
+  assert.ok(cookie);
+  await call("GET", route, 403);
+  await put(null, 403);
+  await stopCurrentExtensions();
+  process.exit(0);
 }
 assert.equal(await answer(), "1.0.0");
 assert.equal(await call("GET", "/x/sample/info", 200), mode === "prefix" ? "/x/sample" : "1.0.0");
@@ -228,7 +357,7 @@ switch (mode) {
       assert.match(next.payloads[0]?.text ?? "", /^2\.0\.0 resumed [\da-f-]+: next turn$/);
       setLoadedConfig({ ...config, agents: [{ ...config.agents[0], extensions: { sample: { enabled: false } } }] });
     }
-    const message = "sdk: echo is not available: install and enable the extension that provides it";
+    const message = "sdk: echo is not available: install the extension that provides it";
     const errors: unknown[] = [];
     await assert.rejects(runAgent({ ...params, message: "unavailable turn", onEvent: (event) => {
       if (event.type === "error") errors.push([event.kind, event.userMessage]);

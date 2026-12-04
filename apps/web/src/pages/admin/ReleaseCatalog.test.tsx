@@ -110,6 +110,45 @@ it("shows the server error or a fallback on the extension row", async () => {
   await vi.waitFor(() => expect(card().getByRole("alert").textContent).toBe("The extension operation failed."));
 });
 
+it("loads binary status when a runtime row opens and saves or clears its optional path", async () => {
+  const runtimePath = `${path}/sample/runtime`;
+  let override: string | null = null;
+  const writes: unknown[] = [];
+  request.mockImplementation(async (target, init) => {
+    if (target === path) return catalog({ ...available, state: "installed", installedVersion: "1.0.0", runtime: true });
+    if (target !== runtimePath) throw new Error(`Unexpected request: ${target}`);
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      writes.push(body);
+      override = body.path;
+      return Response.json({ override });
+    }
+    return Response.json({
+      override,
+      runtimes: [{ id: "sample", displayName: "Sample", status: override
+        ? { installed: false } : { installed: true, binaryPath: "/opt/bin/sample" } }],
+    });
+  });
+  dispose = render(() => <ReleaseCatalog gateway="east" ready canWrite icon={() => null} onChange={() => undefined} />, document.body);
+
+  const row = () => within(getByRole(document.body, "article", { name: "Sample" }));
+  await vi.waitFor(() => expect(row().getByRole("button", { name: "Sample" })).toBeTruthy());
+  expect(request.mock.calls.map(([url]) => url)).toEqual([path]);
+  fireEvent.click(row().getByRole("button", { name: "Sample" }));
+  await vi.waitFor(() => expect(row().getByText("Detected: /opt/bin/sample")).toBeTruthy());
+  const input = row().getByRole<HTMLInputElement>("textbox", { name: "Binary path" });
+  expect(input.required).toBe(false);
+  expect(input.value).toBe("");
+  fireEvent.input(input, { target: { value: "/custom/sample" } });
+  fireEvent.click(row().getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(row().getByText("Not found. Install the CLI or enter its path.")).toBeTruthy());
+  expect(input.value).toBe("/custom/sample");
+  fireEvent.click(row().getByRole("button", { name: "Clear" }));
+  await vi.waitFor(() => expect(row().getByText("Detected: /opt/bin/sample")).toBeTruthy());
+  expect(input.value).toBe("");
+  expect(writes).toEqual([{ path: "/custom/sample" }, { path: null }]);
+});
+
 it.each([
   ["a dropped connection", () => { throw new TypeError("Failed to fetch"); }],
   ["a relay timeout", () => Response.json({ error: "gateway_offline", gateway: "east" }, { status: 502 })],

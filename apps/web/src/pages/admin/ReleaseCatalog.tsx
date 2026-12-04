@@ -1,6 +1,6 @@
-import { For, Show, createComputed, createMemo, createResource, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Show, createComputed, createMemo, createResource, createSignal, createUniqueId, onCleanup, type JSX } from "solid-js";
 import type { ReleaseCatalogRow, ReleaseCatalogView } from "@yoplai/shared";
-import { changeReleaseCatalog, fetchReleaseCatalog, releaseCatalogChanged } from "../../api/release-catalog";
+import { changeReleaseCatalog, fetchCatalogRuntime, fetchReleaseCatalog, releaseCatalogChanged, saveCatalogRuntimePath } from "../../api/release-catalog";
 import { gatewayKey, type GatewayName } from "../../api/gateway";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
@@ -15,6 +15,77 @@ const usage = (entry: ReleaseCatalogRow) => `Used by ${entry.usedByAgents} ${ent
 /** A linked-gateway call whose result is unknown: a dropped connection, or the relay 502 after a timeout or unreadable reply. */
 const lostResponse = (error: unknown) => error instanceof TypeError ||
   (error instanceof Error && (error.message === "gateway_offline" || error.message === "invalid_remote_response"));
+
+function RuntimePath(props: { gateway: GatewayName; id: string; canWrite: boolean }) {
+  const [value, setValue] = createSignal("");
+  const [saving, setSaving] = createSignal(false);
+  const [saveError, setSaveError] = createSignal<string>();
+  const [readError, setReadError] = createSignal<string>();
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  const hintId = createUniqueId();
+  const [details, { refetch }] = createResource(async () => {
+    setReadError(undefined);
+    try {
+      const data = await fetchCatalogRuntime(props.gateway, props.id, controller.signal);
+      setValue(data.override ?? "");
+      return data;
+    } catch (error) {
+      setReadError(error instanceof Error ? error.message : "Could not read the binary path.");
+      return undefined;
+    }
+  });
+  const disabled = () => !props.canWrite || saving() || details.loading || !details();
+  const dirty = () => value() !== (details()?.override ?? "");
+  const statusMessages = () => {
+    const runtimes = details()?.runtimes ?? [];
+    return runtimes.flatMap(({ displayName, status }) => {
+      const message = status?.installed === false ? "Not found. Install the CLI or enter its path."
+        : status?.installed === true && status.binaryPath ? `Detected: ${status.binaryPath}` : undefined;
+      if (!message) return [];
+      return [runtimes.length === 1 ? message : `${displayName} — ${message}`];
+    });
+  };
+  async function save(path: string | null) {
+    if (disabled()) return;
+    setSaving(true);
+    setSaveError(undefined);
+    try {
+      await saveCatalogRuntimePath(props.gateway, props.id, path);
+      if (controller.signal.aborted) return;
+      setValue(path ?? "");
+      await refetch();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save the binary path.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <div class="release-catalog-runtime">
+    <form class="release-catalog-runtime-form" onSubmit={(event) => {
+      event.preventDefault();
+      if (dirty()) void save(value() || null);
+    }}>
+      <TextField label="Binary path" placeholder="Auto-detect" value={value()} maxLength={4096}
+        disabled={disabled()} aria-describedby={hintId} onInput={(event) => setValue(event.currentTarget.value)} />
+      <div class="release-catalog-actions">
+        <Button type="submit" variant="primary" disabled={disabled() || !dirty()}>Save</Button>
+        <Button disabled={disabled() || !details()?.override} onClick={() => void save(null)}>Clear</Button>
+      </div>
+    </form>
+    <div id={hintId} role="status">
+      <Show when={details.loading} fallback={<For each={statusMessages()}>{(message) => <p>{message}</p>}</For>}>
+        <p>Checking for the CLI…</p>
+      </Show>
+    </div>
+    <Show when={readError()}>{(error) => <>
+      <p class="top-error" role="alert">{error()}</p>
+      <Button onClick={() => void refetch()}>Retry</Button>
+    </>}</Show>
+    <Show when={saveError()}>{(error) => <p class="top-error" role="alert">{error()}</p>}</Show>
+  </div>;
+}
 
 export function ReleaseCatalog(props: {
   gateway: GatewayName; ready: boolean; canWrite: boolean; icon: (url?: string) => JSX.Element; onChange: () => void;
@@ -154,12 +225,15 @@ export function ReleaseCatalog(props: {
               <Show when={selected() === entry.id}>
                 <div class="release-catalog-detail">
                   <p>{entry.description}</p>
-                  <p>{usage(entry)}</p>
+                  <Show when={!entry.runtime}><p>{usage(entry)}</p></Show>
                   <Show when={entry.docsUrl && /^https?:\/\//i.test(entry.docsUrl)}><a href={entry.docsUrl} target="_blank" rel="noreferrer">Documentation</a></Show>
+                  <Show when={entry.runtime && entry.installedVersion}>
+                    <RuntimePath gateway={props.gateway} id={entry.id} canWrite={props.canWrite && !pending()[entry.id]} />
+                  </Show>
                 </div>
               </Show>
               <Show when={props.canWrite && confirm() === entry.id}>
-                <ConfirmDialog title={`Remove ${label(entry)}?`} description={`${usage(entry)}.`}
+                <ConfirmDialog title={`Remove ${label(entry)}?`} description={entry.runtime ? "This removes the runtime from the model picker." : `${usage(entry)}.`}
                   confirmLabel="Confirm removal" danger onCancel={() => setConfirm(undefined)} onConfirm={() => change(entry, true)} />
               </Show>
               <Show when={pending()[entry.id]}><p class="release-catalog-detail" role="status">Operation in progress.</p></Show>
@@ -228,6 +302,12 @@ export function ReleaseCatalog(props: {
       .release-catalog-detail.top-error { color: var(--tone-error); }
       .release-catalog-detail p { margin: 0 0 6px; max-width: 70ch; text-wrap: pretty; }
       .release-catalog-detail a { color: var(--text-primary); text-decoration: underline; }
+      .release-catalog-runtime { margin-top: 12px; max-width: 36rem; overflow-wrap: anywhere; }
+      .release-catalog-runtime-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+      .release-catalog-runtime [role="status"]:not(:empty) { margin-top: 6px; }
+      @media (max-width: 480px) {
+        .release-catalog-runtime-form { grid-template-columns: minmax(0, 1fr); }
+      }
       @media (max-width: 680px) {
         .release-catalog-row > .top-row { flex-wrap: wrap; }
         .release-catalog-actions { width: 100%; }

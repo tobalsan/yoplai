@@ -26,6 +26,10 @@ it.each(["success", "prefix", "restart", "status-race", "start", "stop", "config
 
 it("ends a stalled bundle check and permits the next install", () => runFixture("bundle-timeout", 50_000), 55_000);
 
+it("publishes an unconfigured catalog runtime to the Device picker until removal", () => runFixture("runtime-default"), 20_000);
+
+it("reads bounded runtime status and lets only a superadmin save or clear the binary path", () => runFixture("runtime-settings", 24_000), 27_000);
+
 it("rolls back runtime id conflicts without affecting the installed extension", () => runFixture("runtime-conflicts"), 20_000);
 
 it("streams a web turn, writes one answer to history and resumes the native session after restart", () => runFixture(["runtime-chat", "runtime-restart"]), 32_000);

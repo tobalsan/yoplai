@@ -12,6 +12,7 @@ import {
 import { MAX_ICON_BYTES } from "./catalog.js";
 import { catalogUrl, defaultCatalogUrl, fetchCatalogAsset, fetchReleaseCatalog, readCatalogBytes } from "./release-catalog-fetch.js";
 import { stageReleaseBundle } from "./release-bundle.js";
+import { isRuntimeExtension } from "./runtime.js";
 
 const { version: gatewayVersion } = createRequire(import.meta.url)("../../package.json") as { version: string };
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -89,7 +90,8 @@ function row(config: GatewayConfig, id: string, entry?: ReleaseCatalogEntry, ins
   const state = manual ? "manual" : installed && (!entry || installed.sha256 === entry.sha256) ? "installed"
     : entry && compareVersions(entry.minYoplai, gatewayVersion) > 0 ? "incompatible"
     : installed ? "update" : "available";
-  return { ...entry, id, state, installedVersion: installed?.version, usedByAgents };
+  const runtime = installed && !manual && getLoadedExtensions().some((extension) => extension.id === id && isRuntimeExtension(extension));
+  return { ...entry, id, state, installedVersion: installed?.version, usedByAgents, ...(runtime ? { runtime: true } : {}) };
 }
 
 async function loadCatalogIcon(iconUrl: string): Promise<string | undefined> {

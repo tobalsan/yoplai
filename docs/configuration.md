@@ -114,7 +114,7 @@ Common fields:
 | `id`                                  | Unique id; must match workspace folder                      |
 | `name`                                | Display name                                                |
 | `system_files`                        | Ordered prompt files; `AGENTS.md` is prepended when present |
-| `sdk`                                 | `pi` (default) or the ID of an enabled [extension runtime](extensions.md#agent-runtimes) |
+| `sdk`                                 | `pi` (default) or the ID of a loaded [extension runtime](extensions.md#agent-runtimes) |
 | `role`                                | Optional one-line title shown below the agent name          |
 | `description`                         | Display fallback when Role is absent. Seeds instructions on creation from the web UI. |
 | `avatar`                              | Optional avatar                                             |
@@ -151,11 +151,13 @@ Pi turns that fail on a transient provider error (rate limit, 5xx, queue/backpre
 
 ### Agent runtimes
 
-The model picker's Device tabs run the local CLI when the corresponding runtime extension is installed. Each tab offers the runtime's models and uses the CLI's own login. Without that extension, the tab uses the CLI's login with the Pi SDK as before. Existing agents keep their settings until you pick a model again.
+Installing a runtime extension makes it available to all eligible agents on the gateway. The model picker's Device tabs offer the runtime's models and use the CLI's own login. Without that extension, the tab uses the CLI's login with the Pi SDK as before. Existing agents keep their settings until you pick a model again.
+
+Set `extensions.<id>.enabled: false` in `yoplai.json` to disable a runtime extension on the gateway. The same setting in `agent.yaml` opts out one agent. CLI runtime extensions that auto-detect an executable accept an optional `extensions.<id>.path` override from **Admin → Extensions**.
 
 An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires a `model` block. An extension runtime with no `model` uses `{ provider: <sdk>, model: "default" }` and can require a named model through its own validation.
 
-- An unloaded runtime or its providing extension disabled for this agent gives `sdk: <id> is not available: install and enable the extension that provides it`.
+- An unloaded runtime or its providing extension disabled for this agent gives `sdk: <id> is not available: install the extension that provides it`.
 - Enabled `modelRouting`, `fallback_model`, enabled `codemode`, `codemodeLimits` and enabled `toolDeferral` require support from the selected runtime. The error reads `<field> is not supported with sdk: <id>`. The same error applies to `sandbox.enabled: true` for any extension runtime.
 - A single-user-only runtime on a multi-user gateway reports the agent name and runtime ID. A runtime can also report its own configuration errors.
 - The gateway logs runtime configuration errors with the agent name at startup. The agent stays listed and its turns show the error. Other agents continue to run.

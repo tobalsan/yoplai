@@ -6,7 +6,7 @@ import type { AgentConfig, Extension, GatewayConfig } from "@yoplai/shared";
 import { buildOAuthProviderState, discoverExternalExtensions, readEnv, replaceOAuthProviderState } from "@yoplai/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { logError, logWarn } from "../logging.js";
-import { collectAgentRuntimes, ExtensionRuntime } from "./runtime.js";
+import { collectAgentRuntimes, ExtensionRuntime, isRuntimeExtension } from "./runtime.js";
 import { taskLifecycleExtension } from "../tasks/extension.js";
 import { capabilityDiscoveryExtension } from "../capabilities/extension.js";
 import { canvasExtension } from "../canvas/index.js";
@@ -560,18 +560,23 @@ async function deriveExtensionsToLoad(
 
     const extensionConfig = getRootExtensionConfig(config, id);
     const hasAgentConfig = hasEnabledAgentExtensionConfig(config, id);
-    if (id !== "mcp" && extensionConfig?.enabled === false) continue;
+    if (extensionConfig?.enabled === false && (id !== "mcp" || isRuntimeExtension(extension))) continue;
+    const implicit = !extensionConfig && !hasAgentConfig;
+    const implicitRuntime = implicit && isRuntimeExtension(extension);
     // MCP owns the self-serve server routes even before an agent has mcp.json.
-    if (id !== "mcp" && !extensionConfig && !hasAgentConfig) {
+    if (id !== "mcp" && implicit && !implicitRuntime) {
       continue;
     }
 
     const configToValidate = extensionConfig ?? {};
     const validation = extension.validateConfig(configToValidate);
     if (!validation.valid) {
-      throw new Error(
-        `Extension "${id}" config invalid: ${validation.errors.join(", ")}`
-      );
+      const message = `Extension "${id}" config invalid: ${validation.errors.join(", ")}`;
+      if (implicitRuntime) {
+        logWarn(message, { extensionId: id });
+        continue;
+      }
+      throw new Error(message);
     }
     extensions.push(extension);
     rawConfigs.set(id, configToValidate);
