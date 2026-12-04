@@ -7,6 +7,7 @@ import { NavRail } from "./NavRail";
 import { sectionSidebars, type SectionSidebarProps } from "./SectionSidebars";
 import { SidebarCurrentSection } from "./SidebarLayout";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
+import { AccountTeamsProvider } from "../lib/account-teams";
 import { stripBase } from "../lib/path";
 import {
   sidebarCollapsed,
@@ -250,7 +251,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
     onCleanup(() => clearTimeout(timer));
   }));
 
-  return <PageToolbarSlot>{(toolbar, toolbarRegistered) => (
+  return <AccountTeamsProvider><PageToolbarSlot>{(toolbar, toolbarRegistered) => (
     <div class="left-nav-shell">
       <header class="shell-toolbar">
         <Show when={!zenMode()}>
@@ -510,5 +511,5 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
         }
       `}</style>
     </div>
-  )}</PageToolbarSlot>;
+  )}</PageToolbarSlot></AccountTeamsProvider>;
 }

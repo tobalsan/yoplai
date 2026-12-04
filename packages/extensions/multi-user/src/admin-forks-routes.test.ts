@@ -167,6 +167,49 @@ afterEach(async () => {
   fs.rmSync(homeDir, { recursive: true, force: true });
 });
 
+describe("GET /me/teams", () => {
+  it("returns only the caller's teams, their rosters, and their agent IDs", async () => {
+    db.prepare("UPDATE user SET name = 'Alice', email = 'alice@example.com' WHERE id = 'user-1'").run();
+    const membership = createMembershipStore(db);
+    const allTeam = createTeamStore(db, membership).createTeam({ name: "Everyone", createdBy: "superadmin-1" });
+    membership.setMembers(teamId, { mode: "list", userIds: ["user-1", "admin-1"] }, "superadmin-1");
+    membership.setMembers("team-b", { mode: "list", userIds: ["superadmin-1"] }, "superadmin-1");
+    membership.setMembers(allTeam.id, { mode: "all" }, "superadmin-1");
+    const forks = createForkStore({ db, agentExists: (id) => ["scribe", "private-agent"].includes(id) });
+    forks.setTeams("scribe", { mode: "list", teamIds: [teamId] }, "superadmin-1");
+    forks.setTeams("private-agent", { mode: "list", teamIds: ["team-b"] }, "superadmin-1");
+
+    const app = await makeApp("user");
+    const read = () => app.request(req("/me/teams?teamId=team-b", undefined, "GET"));
+    const response = await read();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ teams: [
+      {
+        id: allTeam.id, name: "Everyone", description: null, color: "#6b7280", icon: "fa-solid fa-users",
+        allUsers: true, memberCount: 3, canManage: false, agentIds: [],
+      },
+      {
+        id: "team-a", name: "Team A", description: null, color: "#6b7280", icon: "fa-solid fa-users",
+        allUsers: false, memberCount: 2, canManage: false, agentIds: ["scribe"],
+        members: [
+          { id: "admin-1", name: null, email: null, image: null },
+          { id: "user-1", name: "Alice", email: "alice@example.com", image: null },
+        ],
+      },
+    ] });
+
+    getSession.mockResolvedValue(createSession("admin"));
+    expect((await (await read()).json()).teams.map(({ id, canManage }: { id: string; canManage: boolean }) => [id, canManage]))
+      .toEqual([[allTeam.id, true], ["team-a", true]]);
+
+    getSession.mockResolvedValue(createSession("superadmin"));
+    expect((await (await read()).json()).teams.map(({ id, canManage }: { id: string; canManage: boolean }) => [id, canManage]))
+      .toEqual([[allTeam.id, true], ["team-b", true]]);
+    getSession.mockResolvedValue(null);
+    expect((await app.request("/me/teams")).status).toBe(401);
+  });
+});
+
 describe("admin fork/assignment routes", () => {
   it("keeps an agent Public when an admin submits an empty first assignment", async () => {
     const app = await makeApp("admin");

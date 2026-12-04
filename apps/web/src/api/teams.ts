@@ -1,5 +1,5 @@
 import { apiFetch } from "./core";
-import { gatewayApiPath, type GatewayName } from "./gateway";
+import { gatewayApiPath, qualifiedAgentId, type GatewayName } from "./gateway";
 
 export type Team = {
   id: string;
@@ -14,6 +14,12 @@ export type Team = {
   canManage?: boolean;
   createdBy: string;
   createdAt: string;
+};
+
+export type MyTeam = Pick<Team, "id" | "name" | "description" | "color" | "icon" | "allUsers" | "memberCount"> & {
+  canManage: boolean;
+  members?: TeamMemberProfile[];
+  agentIds: string[];
 };
 
 export type TeamInput = {
@@ -76,6 +82,17 @@ async function request<T>(path: string, init?: RequestInit, gateway?: GatewayNam
 export async function fetchTeams(gateway?: GatewayName): Promise<Team[]> {
   const data = await request<{ teams: Team[] }>("/api/teams", undefined, gateway);
   return data.teams;
+}
+
+export async function fetchMyTeams(gateway?: GatewayName): Promise<MyTeam[]> {
+  const res = await apiFetch(gatewayApiPath(gateway, "/api/me/teams"), { signal: AbortSignal.timeout(10_000) });
+  if (gateway !== undefined && res.status === 404) return [];
+  if (!res.ok) throw new Error(`Failed to fetch your teams (${res.status})`);
+  const data = await res.json() as { teams: MyTeam[] };
+  return data.teams.map((team) => ({
+    ...team,
+    agentIds: team.agentIds.map((id) => qualifiedAgentId(id, gateway)),
+  }));
 }
 
 export async function createTeam(input: TeamInput): Promise<Team> {

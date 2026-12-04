@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import type { MembershipStore } from "./membership.js";
 import { getMultiUserRuntime } from "./runtime-state.js";
 import { registerMultiUserAdminRoutes } from "./admin-routes.js";
 import { registerGatewayLinkRoutes } from "./gateway-link-routes.js";
@@ -7,6 +8,7 @@ import {
   getRequestAuthContext,
   hasAdminRole,
   hasSuperadminRole,
+  type RequestAuthContext,
 } from "./middleware.js";
 import { endImpersonation, logImpersonationEvent } from "./impersonation.js";
 
@@ -32,6 +34,11 @@ function getRuntimeOrThrow() {
     throw new Error("multi-user runtime not initialized");
   }
   return runtime;
+}
+
+function canManageTeam(auth: RequestAuthContext, membership: MembershipStore, teamId: string): boolean {
+  return hasSuperadminRole(auth) ||
+    (hasAdminRole(auth) && membership.isMember(teamId, auth.user.id));
 }
 
 export function rejectBetterAuthAdminRoute(pathname: string, requireApiPrefix = false): Response | undefined {
@@ -115,6 +122,28 @@ export function registerMultiUserRoutes(app: Hono): void {
     });
   });
 
+  app.get("/me/teams", (c) => {
+    const { teams, membership, forks } = getRuntimeOrThrow();
+    const authContext =
+      getRequestAuthContext(c) ?? getForwardedAuthContext(c.req.raw.headers);
+    if (!authContext) return c.json({ error: "unauthorized" }, 401);
+
+    const teamIds = new Set(membership.listTeamsForUser(authContext.user.id));
+    return c.json({
+      teams: teams.listTeams().filter((team) => teamIds.has(team.id)).map((team) => {
+        const { id, name, description, color, icon, allUsers } = team;
+        const members = allUsers ? undefined : membership.listMemberProfilesForTeam(id);
+        return {
+          id, name, description, color, icon, allUsers,
+          memberCount: members?.length ?? membership.listUsersForTeam(id).length,
+          canManage: canManageTeam(authContext, membership, id),
+          members,
+          agentIds: forks.listForksForTeam(id).map((fork) => fork.forkAgentId),
+        };
+      }),
+    });
+  });
+
   app.get("/teams", (c) => {
     const { teams, membership } = getRuntimeOrThrow();
     const authContext =
@@ -126,9 +155,7 @@ export function registerMultiUserRoutes(app: Hono): void {
         ...team,
         memberCount: membership.listUsersForTeam(team.id).length,
         // Superadmins manage every team; admins only teams they belong to.
-        canManage:
-          hasSuperadminRole(authContext) ||
-          (hasAdminRole(authContext) && membership.isMember(team.id, authContext.user.id)),
+        canManage: canManageTeam(authContext, membership, team.id),
       })),
     });
   });

@@ -9,8 +9,10 @@ Gateway starts Solid.js UI by default. UI discovers enabled features from `/api/
 - `/chat/:agentId` — direct agent chat
 - `/shared/:token` — login-required, read-only shared chat (multi-user only)
 - `/projects` — project lifecycle when projects/board enabled
-- `/teams` and `/admin/users` — multi-user administration when enabled
+- `/teams` — opens Admin → Teams for multi-user staff, Your teams for members, or Agents in single-user mode.
+- `/account/teams` — lists your teams, colleagues, and agents on this computer and linked multi-user gateways.
 - `/admin` — opens the first item in the Admin sidebar. Single-user owners see Extensions, MCP servers, Skills and Quota. On a multi-user computer, staff see People (Users and Teams), and superadmins also see Agent management and the Platform group.
+- `/admin/users` — User access management for staff on this computer.
 - `/admin/teams` — Teams management for staff on this computer.
 - `/admin/extensions` — open **Extensions** from the Admin sidebar to manage **Top extensions**: starred extensions/MCP servers sort first and are suggested in the chat **Connect <agent> to your tools** prompt (shown once per user and agent, with **Connect tools** in the sidebar footer to reopen it)
 
