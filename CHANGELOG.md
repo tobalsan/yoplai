@@ -27,6 +27,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Account settings → Your teams shows your teams, colleagues, and agents across multi-user gateways. Local team managers can edit members, and the Account drawer keeps its rows compact on phones (ALG-877).
+
 - The Durable sandbox shipping gate checks binary transfers and ordered output streaming, then verifies container cleanup and `bash` write recovery after a gateway crash (ALG-771).
 
 - Sandboxed Pi agents can opt into Durable Main, threads and rooms with `sandbox.durable: true`. File and shell tools run in conversation-scoped Docker containers while model credentials stay on the gateway (ALG-770).

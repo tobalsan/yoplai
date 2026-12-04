@@ -1,7 +1,6 @@
 import { useLocation } from "@solidjs/router";
-import { Show, createResource } from "solid-js";
-import { fetchGatewayList } from "../api/gateway";
-import { gatewayLinksRevision } from "../api/relay-link";
+import { Show } from "solid-js";
+import { accountTeamsPath, useAccountTeams } from "../lib/account-teams";
 import { capabilities } from "../lib/capabilities";
 import { stripBase } from "../lib/path";
 import type { SectionSidebarProps } from "./SectionSidebars";
@@ -15,14 +14,13 @@ const linkedDevices = "/account/gateway-links";
 
 export function AccountSidebar(props: SectionSidebarProps) {
   const location = useLocation();
+  const yourTeams = useAccountTeams();
+  yourTeams.observe();
   const current = (pathname: string) => props.isCurrentSection &&
     stripBase((props.pendingLocation?.() ?? location).pathname).replace(/\/$/, "") === pathname;
-  const [gatewayList] = createResource(() => capabilities.multiUser ? false : gatewayLinksRevision(), () =>
-    fetchGatewayList(AbortSignal.timeout(10_000)).catch(() => undefined));
   const pairingsHref = () => {
     if (capabilities.multiUser) return pairings;
-    const list = gatewayList();
-    const name = list?.state === "ready" ? list.names[0] : undefined;
+    const name = yourTeams.linkedNames()[0];
     return name ? `${pairings}?gateway=${encodeURIComponent(name)}` : undefined;
   };
 
@@ -31,6 +29,9 @@ export function AccountSidebar(props: SectionSidebarProps) {
     <SidebarPickerSlot />
     <SidebarGroup>
       <SidebarItem href={general} icon="fa-sliders" current={current(general)} onSelect={props.onSelect}>General</SidebarItem>
+      <Show when={yourTeams.eligible()}>
+        <SidebarItem href={accountTeamsPath} icon="fa-users" count={yourTeams.count()} current={current(accountTeamsPath)} onSelect={props.onSelect}>Your teams</SidebarItem>
+      </Show>
       <Show when={pairingsHref()}>{(href) =>
         <SidebarItem href={href()} icon="fa-user-group" current={current(pairings)} onSelect={props.onSelect}>Pairings</SidebarItem>
       }</Show>

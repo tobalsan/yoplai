@@ -34,6 +34,7 @@ import { teamRemovalWarning } from "../lib/team-removal";
 import { useSession } from "../auth/client";
 import { hasStaffRole, isSuperadmin as hasSuperadminRole } from "../lib/roles";
 import { defaultAvatarUrl } from "../lib/default-avatar";
+import "./Teams.css";
 
 // Curated palette + Font Awesome icons for the pickers. Both are optional; the
 // backend supplies grey / fa-users defaults when left unset.
@@ -379,9 +380,10 @@ function memberProfileLabel(m: TeamMemberProfile): string {
   return m.name || m.email || m.id;
 }
 
-function TeamDetail(props: {
-  team: Team;
+export function TeamDetail(props: {
+  team: Pick<Team, "id" | "name" | "description" | "color" | "icon">;
   isAdmin: boolean;
+  membersOnly?: boolean;
   onClose: () => void;
   onMembersChanged: () => void;
 }) {
@@ -390,10 +392,10 @@ function TeamDetail(props: {
     fetchTeamMembers
   );
   const [agents, { refetch: refetchAgents }] = createResource(
-    () => props.team.id,
+    () => !props.membersOnly && props.team.id,
     fetchTeamAgents
   );
-  const [agentList] = createResource(fetchAgents);
+  const [agentList] = createResource(() => !props.membersOnly, fetchAgents);
   const agentDetails = (id: string) => (agentList.error ? undefined : agentList())?.find((agent) => agent.id === id);
   const [agentBusy, setAgentBusy] = createSignal(false);
   const [removeTarget, setRemoveTarget] = createSignal<{ agentId: string; name: string; lastTeam: boolean; public: boolean } | null>(null);
@@ -646,64 +648,66 @@ function TeamDetail(props: {
             </label>
           </section>
 
-          <section aria-labelledby="team-detail-agents">
-            <h3 id="team-detail-agents" class="team-detail__section-title">
-              Agents <span class="team-detail__count">{agents()?.length ?? 0}</span>
-            </h3>
-            <Show
-              when={!agents.loading}
-              fallback={<p class="team-detail__empty">Loading agents…</p>}
-            >
+          <Show when={!props.membersOnly}>
+            <section aria-labelledby="team-detail-agents">
+              <h3 id="team-detail-agents" class="team-detail__section-title">
+                Agents <span class="team-detail__count">{agents()?.length ?? 0}</span>
+              </h3>
               <Show
-                when={(agents()?.length ?? 0) > 0}
-                fallback={<p class="team-detail__empty">No agents assigned.</p>}
+                when={!agents.loading}
+                fallback={<p class="team-detail__empty">Loading agents…</p>}
               >
-                <ul class="team-detail__list">
-                  <For each={agents()}>
-                    {(fork) => {
-                      const agent = () => agentDetails(fork.forkAgentId);
-                      const name = () => agent()?.name ?? fork.forkAgentId;
-                      return (
-                      <li class="team-detail__row">
-                        <span class="team-detail__avatar" aria-hidden="true">
-                          <Show when={agent()?.avatar} fallback={<img src={defaultAvatarUrl(fork.forkAgentId)} alt="" />}>
-                            {(avatar) => isEmoji(avatar()) ? <span>{avatar()}</span> : <img src={avatar()} alt="" />}
-                          </Show>
-                        </span>
-                        <span class="team-detail__text"><strong>{name()}</strong></span>
-                        <span
-                          class="team-agent-visibility"
-                          title={fork.public ? "Every user can chat with this agent." : "Only members of its teams can chat with this agent."}
-                        >
-                          <i class={fork.public ? "fa-solid fa-globe" : "fa-solid fa-lock"} aria-hidden="true" />
-                          {fork.public ? "Public" : "Private"}
-                        </span>
-                        <Show when={props.isAdmin}>
-                          <button
-                            type="button"
-                            class="team-detail__remove"
-                            aria-label={`Remove ${name()} from team`}
-                            title="Remove from team"
-                            disabled={agentBusy()}
-                            onClick={() => setRemoveTarget({ agentId: fork.forkAgentId, name: name(), lastTeam: fork.assignment.teamIds.length <= 1, public: fork.public })}
+                <Show
+                  when={(agents()?.length ?? 0) > 0}
+                  fallback={<p class="team-detail__empty">No agents assigned.</p>}
+                >
+                  <ul class="team-detail__list">
+                    <For each={agents()}>
+                      {(fork) => {
+                        const agent = () => agentDetails(fork.forkAgentId);
+                        const name = () => agent()?.name ?? fork.forkAgentId;
+                        return (
+                        <li class="team-detail__row">
+                          <span class="team-detail__avatar" aria-hidden="true">
+                            <Show when={agent()?.avatar} fallback={<img src={defaultAvatarUrl(fork.forkAgentId)} alt="" />}>
+                              {(avatar) => isEmoji(avatar()) ? <span>{avatar()}</span> : <img src={avatar()} alt="" />}
+                            </Show>
+                          </span>
+                          <span class="team-detail__text"><strong>{name()}</strong></span>
+                          <span
+                            class="team-agent-visibility"
+                            title={fork.public ? "Every user can chat with this agent." : "Only members of its teams can chat with this agent."}
                           >
-                            <i class="fa-solid fa-xmark" aria-hidden="true" />
-                          </button>
-                        </Show>
-                      </li>
-                      );
-                    }}
-                  </For>
-                </ul>
+                            <i class={fork.public ? "fa-solid fa-globe" : "fa-solid fa-lock"} aria-hidden="true" />
+                            {fork.public ? "Public" : "Private"}
+                          </span>
+                          <Show when={props.isAdmin}>
+                            <button
+                              type="button"
+                              class="team-detail__remove"
+                              aria-label={`Remove ${name()} from team`}
+                              title="Remove from team"
+                              disabled={agentBusy()}
+                              onClick={() => setRemoveTarget({ agentId: fork.forkAgentId, name: name(), lastTeam: fork.assignment.teamIds.length <= 1, public: fork.public })}
+                            >
+                              <i class="fa-solid fa-xmark" aria-hidden="true" />
+                            </button>
+                          </Show>
+                        </li>
+                        );
+                      }}
+                    </For>
+                  </ul>
+                </Show>
               </Show>
-            </Show>
-            <Show when={props.isAdmin}>
-              <p class="team-detail__note">
-                <i class="fa-solid fa-circle-info" aria-hidden="true" />
-                <span>Assign an agent to this team from the <A href="/agents">Agents page</A>. Agent removal applies at once, after you confirm it.</span>
-              </p>
-            </Show>
-          </section>
+              <Show when={props.isAdmin}>
+                <p class="team-detail__note">
+                  <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                  <span>Assign an agent to this team from the <A href="/agents">Agents page</A>. Agent removal applies at once, after you confirm it.</span>
+                </p>
+              </Show>
+            </section>
+          </Show>
 
           <Show when={error()}>
             {(message) => <p role="alert" class="team-modal__error">{message()}</p>}
@@ -962,489 +966,6 @@ export function Teams(props: { embedded?: boolean }) {
           />
         )}
       </Show>
-
-      <style>{`
-        .teams-page {
-          padding: 24px;
-        }
-
-        .teams-page--embedded {
-          padding: 0;
-        }
-
-        .teams-page--embedded .teams-header {
-          justify-content: flex-end;
-        }
-
-        .teams-no-team {
-          margin-top: 24px;
-        }
-
-        .teams-header {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 16px;
-          margin-bottom: 24px;
-        }
-
-        .teams-heading {
-          font-size: 24px;
-          font-weight: 600;
-          color: var(--text-primary);
-          margin: 0 0 8px;
-        }
-
-        .teams-subtext {
-          font-size: 14px;
-          color: var(--text-tertiary);
-          margin: 0;
-        }
-
-        .teams-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-          gap: 16px;
-        }
-
-        .team-card {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          padding: 18px;
-          border: 1px solid var(--border-default);
-          border-radius: 14px;
-          background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
-        }
-
-        .team-card__icon {
-          width: 44px;
-          height: 44px;
-          border-radius: 12px;
-          display: grid;
-          place-items: center;
-          color: #fff;
-          font-size: 18px;
-        }
-
-        .team-card__name {
-          margin: 0 0 4px;
-          font-size: 16px;
-          font-weight: 600;
-          color: var(--text-primary);
-        }
-
-        .team-card__description {
-          margin: 0;
-          font-size: 13px;
-          color: var(--text-secondary);
-        }
-
-        .team-agent-visibility {
-          flex: none;
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          padding: 2px 7px;
-          border: 1px solid var(--border-default);
-          border-radius: 6px;
-          font-size: 12px;
-          color: var(--text-secondary);
-        }
-
-        .team-agent-visibility i {
-          font-size: 10px;
-        }
-
-        .team-card__actions {
-          display: flex;
-          gap: 8px;
-          margin-top: auto;
-        }
-
-        .teams-empty {
-          padding: 24px;
-          border: 1px solid var(--border-default);
-          border-radius: 14px;
-          color: var(--text-secondary);
-          background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
-        }
-
-        .team-button {
-          border: 1px solid var(--border-default);
-          border-radius: 8px;
-          background: var(--bg-overlay);
-          color: var(--text-primary);
-          padding: 7px 12px;
-          font-size: 13px;
-          cursor: pointer;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-        }
-
-        .team-button--primary {
-          border-color: rgba(34, 197, 94, 0.45);
-          background: color-mix(in srgb, #22c55e 18%, var(--bg-overlay));
-        }
-
-        .team-button--danger {
-          border-color: rgba(239, 68, 68, 0.5);
-          background: color-mix(in srgb, #ef4444 20%, var(--bg-overlay));
-        }
-
-        .team-button--danger-text {
-          color: var(--color-danger, #e05252);
-        }
-
-        .team-button:disabled {
-          cursor: not-allowed;
-          opacity: 0.62;
-        }
-
-        .team-modal-overlay {
-          position: fixed;
-          inset: 0;
-          z-index: 1200;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 24px;
-          background: rgba(0, 0, 0, 0.45);
-        }
-
-        .team-modal {
-          width: min(480px, 100%);
-          max-height: calc(100vh - 48px);
-          overflow-y: auto;
-          border: 1px solid var(--border-default);
-          border-radius: 10px;
-          background: var(--bg-surface);
-          color: var(--text-primary);
-          box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
-        }
-
-        .team-modal__header {
-          padding: 16px 18px 10px;
-          border-bottom: 1px solid var(--border-subtle);
-        }
-
-        .team-modal__header h2 {
-          margin: 0;
-          font-size: 16px;
-          font-weight: 650;
-        }
-
-        .team-modal__body {
-          padding: 16px 18px;
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-        }
-
-        .team-field {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-
-        .team-field__label {
-          color: var(--text-secondary);
-          font-size: 12px;
-          font-weight: 600;
-        }
-
-        .team-field__input {
-          width: 100%;
-          box-sizing: border-box;
-          border: 1px solid var(--border-default);
-          border-radius: 6px;
-          background: var(--bg-overlay);
-          color: var(--text-primary);
-          padding: 8px 10px;
-          font-size: 13px;
-          font-family: inherit;
-        }
-
-        .team-field__textarea {
-          resize: vertical;
-        }
-
-        .team-swatches {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-        }
-
-        .team-swatch {
-          width: 28px;
-          height: 28px;
-          border-radius: 8px;
-          border: 2px solid transparent;
-          cursor: pointer;
-          padding: 0;
-        }
-
-        .team-swatch--active {
-          border-color: var(--text-primary);
-          box-shadow: 0 0 0 2px var(--bg-surface);
-        }
-
-        .team-icons {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-        }
-
-        .team-icon-choice {
-          width: 36px;
-          height: 36px;
-          border-radius: 8px;
-          border: 1px solid var(--border-default);
-          background: var(--bg-overlay);
-          color: var(--text-primary);
-          cursor: pointer;
-          display: grid;
-          place-items: center;
-          font-size: 15px;
-        }
-
-        .team-icon-choice--active {
-          border-color: var(--text-primary);
-          background: color-mix(in srgb, #3b82f6 20%, var(--bg-overlay));
-        }
-
-        .team-modal__error {
-          margin: 0;
-          color: var(--color-danger, #e05252);
-          font-size: 12px;
-        }
-
-        .team-modal__footer {
-          display: flex;
-          justify-content: flex-end;
-          gap: 8px;
-          padding: 12px 18px 16px;
-        }
-
-        .team-delete-warning {
-          margin: 0;
-          font-size: 13px;
-          color: var(--text-secondary);
-        }
-
-        .team-detail__header {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-
-        .team-detail__description {
-          margin: 4px 0 0;
-          font-size: 13px;
-          color: var(--text-secondary);
-        }
-
-        .team-detail__add {
-          display: flex;
-          gap: 8px;
-          align-items: center;
-        }
-
-        .team-detail__add .user-picker {
-          flex: 1;
-        }
-
-        .team-detail__section-title {
-          margin: 0 0 4px;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-size: 13px;
-          font-weight: 600;
-          color: var(--text-primary);
-        }
-
-        .team-detail__empty {
-          margin: 0;
-          font-size: 13px;
-          color: var(--text-tertiary);
-        }
-
-        .team-detail__hint {
-          margin: 6px 0 0;
-          font-size: 12px;
-          color: var(--text-tertiary);
-        }
-
-        .team-member-list {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-
-        .team-member {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          padding: 8px 10px;
-          border: 1px solid var(--border-subtle);
-          border-radius: 8px;
-          background: var(--bg-overlay);
-        }
-
-        .team-member__name {
-          font-size: 13px;
-          color: var(--text-primary);
-        }
-
-        .team-member__profile {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-        }
-
-        .team-detail__body {
-          gap: 20px;
-        }
-
-        .team-detail__count {
-          font-weight: 500;
-          color: var(--text-tertiary);
-          font-variant-numeric: tabular-nums;
-        }
-
-        .team-detail__list {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-        }
-
-        .team-detail__row {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 8px 0;
-          border-bottom: 1px solid var(--border-subtle);
-        }
-
-        .team-detail__list .team-detail__row:last-child {
-          border-bottom: 0;
-        }
-
-        .team-detail__avatar,
-        .team-detail__check {
-          flex: none;
-          width: 32px;
-          height: 32px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        .team-detail__avatar {
-          border-radius: 50%;
-          font-size: 12px;
-          font-weight: 600;
-          background: var(--bg-raised);
-          color: var(--text-secondary);
-          border: 1px solid var(--border-subtle);
-          overflow: hidden;
-        }
-
-        .team-detail__avatar img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-
-        .team-detail__avatar span {
-          font-size: 18px;
-        }
-
-        .team-detail__text {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          flex-direction: column;
-          font-size: 13px;
-        }
-
-        .team-detail__text strong {
-          font-weight: 600;
-          color: var(--text-primary);
-          overflow-wrap: anywhere;
-        }
-
-        .team-detail__text span {
-          font-size: 12px;
-          color: var(--text-secondary);
-          overflow-wrap: anywhere;
-        }
-
-        .team-detail__all-users {
-          border-bottom: 0;
-          cursor: pointer;
-        }
-
-        .team-detail__all-users:has(input:disabled) {
-          cursor: default;
-        }
-
-        .team-detail__check input {
-          width: 16px;
-          height: 16px;
-          margin: 0;
-          accent-color: var(--accent);
-          cursor: inherit;
-        }
-
-        .team-detail__remove {
-          flex: none;
-          width: 28px;
-          height: 28px;
-          border: 0;
-          border-radius: 6px;
-          background: transparent;
-          color: var(--text-secondary);
-          cursor: pointer;
-        }
-
-        .team-detail__remove:hover:not(:disabled) {
-          background: var(--bg-raised);
-          color: var(--text-primary);
-        }
-
-        .team-detail__remove:focus-visible {
-          outline: 2px solid var(--accent);
-          outline-offset: 1px;
-        }
-
-        .team-detail__remove:disabled {
-          cursor: not-allowed;
-          opacity: 0.5;
-        }
-
-        .team-detail__note {
-          display: flex;
-          gap: 8px;
-          margin: 8px 0 0;
-          font-size: 12px;
-          color: var(--text-secondary);
-        }
-
-        .team-detail__note i {
-          margin-top: 2px;
-        }
-
-        .team-detail__note a {
-          color: var(--color-link, #4a9eff);
-        }
-      `}</style>
     </div>
   );
 }

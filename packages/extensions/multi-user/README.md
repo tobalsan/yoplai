@@ -142,13 +142,13 @@ agents until approved; staff retain the existing approval exception.
 
 ## HTTP API
 
-The extension mounts three route prefixes: `/api/auth/*`, `/api/me`, and
-`/api/admin/*`. Better Auth contributes the `/api/auth/*` surface
+Better Auth contributes the `/api/auth/*` surface
 (sign-in / sign-out / OAuth callbacks / api-key CRUD); the extension itself
 adds the rest:
 
 ```http
 GET    /api/me                          # current user + legacy assignment ids
+GET    /api/me/teams                    # caller’s teams, member profiles, and agent ids
 DELETE /api/user/token/:id              # revoke an API key (audited)
 GET    /api/teams                       # globally visible team catalog
 GET    /api/teams/:id/members           # team member profiles
@@ -176,8 +176,11 @@ user. Agent chat authorization derives from Public visibility or team membership
 agent management requires owning-team admin membership or superadmin. Visibility
 and membership changes are audited and notify connected clients.
 
-Team create and PATCH bodies accept a boolean `private`; all team reads and
-listings return it for compatibility; it no longer affects enrollment or access.
+`GET /api/me/teams` also works through a linked gateway. All-users team rows
+include the member count and omit the roster.
+
+Team create and PATCH bodies accept a boolean `private`; the global team catalog
+returns it for compatibility; it no longer affects enrollment or access.
 
 ## Bearer-Token API Auth
 

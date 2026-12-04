@@ -108,7 +108,7 @@ describe("configuration transport", () => {
     expect(localCalls).toEqual([]);
   });
 
-  it.each(["/api/agents", "/api/mcp/catalog", "/api/schedule-alerts", "/api/dashboards", "/api/dashboards/recipients", "/api/teams", "/api/admin/forks", "/api/top-extensions", "/api/admin/top-extensions", "/api/capabilities", "/api/surface-links"])("reads %s from the selected gateway", async (path) => {
+  it.each(["/api/agents", "/api/mcp/catalog", "/api/schedule-alerts", "/api/dashboards", "/api/dashboards/recipients", "/api/teams", "/api/me/teams", "/api/admin/forks", "/api/top-extensions", "/api/admin/top-extensions", "/api/capabilities", "/api/surface-links"])("reads %s from the selected gateway", async (path) => {
     for (const name of ["east", "west"]) {
       expect((await app.request(`${prefix(name)}${path}`)).status).toBe(200);
       expect(records.at(-1)?.url.origin).toBe(`https://${name}.test`);
@@ -227,6 +227,7 @@ describe("configuration transport", () => {
     ["POST", `${prefix()}/api/auth/sign-out`, {}, 405],
     ["GET", `${prefix()}/api/internal/tools`, undefined, 405],
     ["GET", `${prefix()}/api/admin/users`, undefined, 405],
+    ["POST", `${prefix()}/api/me/teams`, {}, 405],
     ["GET", `${prefix()}/api/surface-links/pair/token`, undefined, 405],
     ["POST", `${prefix()}/api/surface-links/pair/token`, {}, 405],
     ["POST", `${prefix()}/api/surface-links`, {}, 405],

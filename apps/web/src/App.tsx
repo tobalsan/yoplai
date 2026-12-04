@@ -35,11 +35,12 @@ import { ExtensionDetails } from "./pages/ExtensionDetails";
 import { McpServerDetails } from "./pages/McpServerDetails";
 import { ChatProject } from "./pages/ChatProject";
 import { SharedChat } from "./pages/SharedChat";
-import { Teams } from "./pages/Teams";
 import { Dashboards } from "./pages/Dashboards";
 import { Dashboard } from "./pages/Dashboard";
 import { Skills } from "./pages/Skills";
 import { AccountConnections } from "./pages/AccountConnections";
+import { AccountTeams } from "./pages/AccountTeams";
+import { accountTeamsPath } from "./lib/account-teams";
 import { AccountSettings } from "./pages/AccountSettings";
 import { GatewayLink } from "./pages/GatewayLink";
 import { GatewayLinks } from "./pages/GatewayLinks";
@@ -291,7 +292,11 @@ function AgentsRoute() {
 }
 
 function TeamsRoute() {
-  return <Show when={capabilities.multiUser} fallback={<AgentsRoute />}><Teams /></Show>;
+  const destination = () => {
+    if (!capabilities.multiUser) return "/agents";
+    return hasStaffRole(capabilities.user?.role) ? "/admin/teams" : accountTeamsPath;
+  };
+  return <Show when={capabilitiesReady()}><Navigate href={destination} /></Show>;
 }
 
 function AdminIndexRoute() {
@@ -366,6 +371,7 @@ export default function App() {
         <Route path="/admin/mcp-servers" component={LazyAdminMcpServersPage} />
         <Route path="/archive" component={SessionArchive} />
         <Route path="/account/connections" component={AccountConnections} />
+        <Route path={accountTeamsPath} component={AccountTeams} />
         <Route path="/account/settings" component={AccountSettings} />
         <Route path="/account/gateway-links" component={GatewayLinks} />
         <Route path="/remote-gateways" component={RemoteGateways} />
