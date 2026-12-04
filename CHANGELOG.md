@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Admin uses a role-aware sidebar and opens to its first item. Multi-user staff can manage local teams from Admin → Teams (ALG-875).
+
 - Local and linked dashboards open inside the app from a pinned shortcut, a list title, or Open. The view highlights the active shortcut and offers Ask and Open in new tab (ALG-874).
 
 - Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts that update across gateway selections, and Retry for each offline gateway (ALG-873).

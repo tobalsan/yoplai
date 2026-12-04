@@ -24,7 +24,7 @@ const formatDate = (value: string | number | null) => value ? new Date(value).to
 export default function AdminSkills() {
   const choice = useGatewayChoice();
   const missing = () => { const selection = choice.selection(); return selection.state === "missing" ? selection : undefined; };
-  return <AdminLayout title="Skills" gateway={choice.gateway()} description="Review the skills on this platform. Disable or delete a skill that is shared with everyone.">
+  return <AdminLayout title="Skills" description="Review the skills on this platform. Disable or delete a skill that is shared with everyone.">
     <GatewaySelect value={choice.chosen()} names={choice.names()} onChange={choice.choose} />
     <Show when={missing()}>{(selection) => <p class="admin-skills-notice admin-skills-error" role="alert">{missingGatewayText(selection())}</p>}</Show>
     <PageVisit gateway={choice.gateway} identity={() => []} resolved={choice.ready} pending="Loading skills…" failure={`Could not read your permissions on ${choice.gateway() ?? "this gateway"}.`}>

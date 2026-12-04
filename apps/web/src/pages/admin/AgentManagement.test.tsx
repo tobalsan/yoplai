@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent, getByRole, queryByRole, waitFor } from "@testing-library/dom";
+import { fireEvent, getByRole, waitFor } from "@testing-library/dom";
 import { Route, Router } from "@solidjs/router";
 import { render } from "solid-js/web";
 import { afterEach, expect, it, vi } from "vitest";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../../lib/capabilities";
-import AdminLayout from "./AdminLayout";
 import AgentManagement from "./AgentManagement";
 
 let dispose: (() => void) | undefined;
@@ -13,18 +12,6 @@ afterEach(() => {
   document.body.replaceChildren();
   resetCapabilitiesForTests();
   vi.unstubAllGlobals();
-});
-
-it.each([
-  [true, "superadmin", undefined, true],
-  [true, "admin", undefined, false],
-  [true, "user", undefined, false],
-  [false, "superadmin", undefined, false],
-  [true, "superadmin", "east", false],
-] as const)("exposes the agent management tab only to a local multi-user superadmin", (multiUser, role, gateway, visible) => {
-  setCapabilitiesForTests({ multiUser, user: { id: "mira", role, name: "Mira" } });
-  dispose = render(() => <Router><Route path="*" component={() => <AdminLayout title="Extensions" description="Manage extensions." gateway={gateway} />} /></Router>, document.body);
-  expect(!!queryByRole(document.body, "link", { name: "Agent management" })).toBe(visible);
 });
 
 it.each([false, true])("changes the radio setting only on Save when locked is %s", async (locked) => {

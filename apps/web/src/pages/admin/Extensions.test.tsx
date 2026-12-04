@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
+import { getByRole, queryByRole, queryByText } from "@testing-library/dom";
 
 const m = vi.hoisted(() => ({ fetchAdminTopExtensions: vi.fn(), saveTopExtensions: vi.fn() }));
 vi.mock("../../api/top-extensions", () => m);
@@ -77,18 +78,11 @@ describe("AdminExtensionsPage", () => {
     expect(control("Mark Exa as system").getAttribute("aria-checked")).toBe("false");
   });
 
-  it("shows User management and Extensions tabs to a superadmin", async () => {
+  it("shows the Extensions page heading without the old Admin page navigation", async () => {
     const container = await mountWith({ multiUser: true, user: { id: "s", role: "superadmin" } });
-    const tabs = Array.from(container.querySelectorAll(".admin-tab")).map((t) => [t.textContent, t.getAttribute("href")]);
-    expect(tabs).toEqual([
-      ["User management", "/admin/users"],
-      ["Extensions", "/admin/extensions"],
-      ["MCP servers", "/admin/mcp-servers"],
-      ["Skills", "/admin/skills"],
-      ["Agent management", "/admin/agent-management"],
-      ["Quota", "/admin/quota"],
-    ]);
-    expect(container.querySelector(".admin-tab.active")?.textContent).toBe("Extensions");
+    expect(getByRole(container, "heading", { name: "Extensions", level: 1 })).toBeTruthy();
+    expect(queryByRole(container, "navigation", { name: "Admin sections" })).toBeNull();
+    expect(queryByText(container, "Admin", { exact: true })).toBeNull();
   });
 
   it("marks and unmarks an MCP server and immediately shows the server's removal of its Top star", async () => {
@@ -131,11 +125,6 @@ describe("AdminExtensionsPage", () => {
     await flush();
     expect(control("Unmark linear as system").getAttribute("aria-checked")).toBe("true");
     expect(container.textContent).not.toContain("Network timeout");
-  });
-
-  it("hides User management in single-user mode", async () => {
-    const container = await mountWith({ multiUser: false });
-    expect(Array.from(container.querySelectorAll(".admin-tab")).map((t) => t.textContent)).toEqual(["Extensions", "MCP servers", "Skills", "Quota"]);
   });
 
   it("lists candidates and toggles stars via PUT", async () => {

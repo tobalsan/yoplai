@@ -29,6 +29,7 @@ describe("document titles", () => {
     ["/agents/poms/extensions/mcp", "Extension"],
     ["/agents/poms/extensions/mcp/config", "Extension Config"],
     ["/teams", "Teams"],
+    ["/admin/teams", "Teams"],
     ["/admin/users", "Users"],
     ["/login", "Sign in"],
   ])("labels static route %s", (pathname, section) => {

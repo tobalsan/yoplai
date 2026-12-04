@@ -64,7 +64,24 @@ describe("sidebar host", () => {
     }
   });
 
-  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/admin/users", "/account/settings"])(
+  it("shows Admin's People links and enables the sidebar toggle on the Users page", () => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: "mira", name: "Mira", role: "admin" } });
+    const { dispose } = mountShell("/admin/users");
+    try {
+      const admin = within(getByRole(document.body, "navigation", { name: "Admin" }));
+      expect(admin.getByRole("heading", { name: "People" })).toBeTruthy();
+      expect(admin.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+        ["Users", "/admin/users"],
+        ["Teams", "/admin/teams"],
+      ]);
+      expect(admin.getByRole("link", { name: "Users", current: "page" })).toBeTruthy();
+      expect(toggle().disabled).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/account/settings"])(
     "shows no sidebar on %s and disables the toggle", (path) => {
       setCapabilitiesForTests({});
       const { dispose } = mountShell(path);
@@ -209,6 +226,24 @@ describe("mobile drawer", () => {
       skills.getByRole("link", { name: "Shared with me" }).click();
       await vi.waitFor(() => expect(history.get()).toBe("/skills?view=shared"));
       expect(queryByRole(document.body, "navigation", { name: "Skills" })).toBeNull();
+    } finally { dispose(); }
+  });
+
+  it("closes the Admin drawer when selecting the current item or another page", async () => {
+    mobile();
+    setCapabilitiesForTests({ multiUser: false });
+    const { dispose, history } = mountShell("/admin/extensions");
+    const drawer = () => queryByRole(document.body, "navigation", { name: "Admin" });
+    try {
+      toggle().click();
+      expect(getByRole(document.body, "navigation", { name: "Primary" })).toBeTruthy();
+      getByRole(drawer()!, "link", { name: "Extensions", current: "page" }).click();
+      expect(drawer()).toBeNull();
+
+      toggle().click();
+      getByRole(drawer()!, "link", { name: "Quota" }).click();
+      await vi.waitFor(() => expect(history.get()).toBe("/admin/quota"));
+      expect(drawer()).toBeNull();
     } finally { dispose(); }
   });
 

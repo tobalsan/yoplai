@@ -1,4 +1,4 @@
-import { Router, Route, useIsRouting, useLocation, type RouteSectionProps } from "@solidjs/router";
+import { Navigate, Router, Route, useIsRouting, useLocation, type RouteSectionProps } from "@solidjs/router";
 import {
   ErrorBoundary,
   Show,
@@ -17,6 +17,7 @@ import {
 } from "solid-js";
 import { fetchAgents } from "./api";
 import { PageNavigationContext } from "./api/core";
+import { firstAdminPage, linkedAdminEntry } from "./components/AdminSidebar";
 import { ChatView } from "./components/ChatView";
 import { ConnectToolsPrompt } from "./components/ConnectToolsPrompt";
 import { SessionSearch } from "./components/SessionSearch";
@@ -63,6 +64,7 @@ import {
 } from "./lib/web-route-registry";
 import { documentTitle } from "./lib/document-title";
 import { stripBase } from "./lib/path";
+import { hasStaffRole } from "./lib/roles";
 import { ToastHost } from "./lib/toast";
 import { releaseCatalogChanged } from "./api/release-catalog";
 import { isDesktopWindow } from "./lib/desktop-window";
@@ -74,6 +76,7 @@ const LazyAuthGuard = lazy(() => import("./auth/AuthGuard"));
 const LazyDesktopSetup = lazy(() => import("./desktop-setup/Wizard"));
 const LazyLoginPage = lazy(() => import("./pages/Login"));
 const LazyAdminUsersPage = lazy(() => import("./pages/admin/Users"));
+const LazyAdminTeamsPage = lazy(() => import("./pages/admin/Teams"));
 const LazyAdminExtensionsPage = lazy(() => import("./pages/admin/Extensions"));
 const LazyAdminMcpServersPage = lazy(() => import("./pages/admin/McpServers"));
 const LazyAdminQuotaPage = lazy(() => import("./pages/admin/Quota"));
@@ -291,6 +294,33 @@ function TeamsRoute() {
   return <Show when={capabilities.multiUser} fallback={<AgentsRoute />}><Teams /></Show>;
 }
 
+function AdminIndexRoute() {
+  const location = useLocation();
+  return <Show when={capabilitiesReady()}>
+    <Navigate href={() => firstAdminPage(location.search)} />
+  </Show>;
+}
+
+function LocalAdminPage(props: { children: JSX.Element }) {
+  const location = useLocation();
+  return <Show when={linkedAdminEntry(location.search)} fallback={props.children}>
+    {(entry) => <Navigate href={entry} />}
+  </Show>;
+}
+
+function AdminTeamsRoute() {
+  const location = useLocation();
+  const hasGateway = () => new URLSearchParams(location.search).has("gateway");
+  const canManageLocalTeams = () => capabilities.multiUser && hasStaffRole(capabilities.user?.role) && !hasGateway();
+  return <Show when={capabilitiesReady()}>
+    <Show when={canManageLocalTeams()} fallback={
+      <Navigate href={() => linkedAdminEntry(location.search) ?? "/agents"} />
+    }>
+      <LazyAdminTeamsPage />
+    </Show>
+  </Show>;
+}
+
 function LoginRoute() {
   return (
     <Suspense fallback={<AppBootSplash />}>
@@ -326,10 +356,12 @@ export default function App() {
         <Route path="/shared/:token" component={SharedChat} />
         <Route path="/chat/:agentId/:view?" component={ChatView} />
         {renderExtensionRoutes()}
+        <Route path="/admin" component={AdminIndexRoute} />
         <Route path="/admin/skills" component={LazyAdminSkillsPage} />
         <Route path="/admin/agent-management" component={LazyAgentManagementPage} />
-        <Route path="/admin/quota" component={LazyAdminQuotaPage} />
-        <Route path="/admin/users" component={LazyAdminUsersPage} />
+        <Route path="/admin/quota" component={() => <LocalAdminPage><LazyAdminQuotaPage /></LocalAdminPage>} />
+        <Route path="/admin/users" component={() => <LocalAdminPage><LazyAdminUsersPage /></LocalAdminPage>} />
+        <Route path="/admin/teams" component={AdminTeamsRoute} />
         <Route path="/admin/extensions" component={LazyAdminExtensionsPage} />
         <Route path="/admin/mcp-servers" component={LazyAdminMcpServersPage} />
         <Route path="/archive" component={SessionArchive} />

@@ -167,7 +167,6 @@ export default function AdminMcpServersPage() {
   return (
     <AdminLayout
       title="MCP servers"
-      gateway={gateway()}
       description="Shared remote MCP servers every agent can enable from its extensions page. Users connect their own account; nothing is connected here."
     >
       <GatewaySelect value={choice.chosen()} names={choice.names()} onChange={choice.choose} />
