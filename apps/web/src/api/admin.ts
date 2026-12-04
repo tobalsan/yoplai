@@ -1,4 +1,5 @@
 import { apiFetch } from "./core";
+import { gatewayApiPath, type GatewayName } from "./gateway";
 
 export type AdminUser = {
   id: string;
@@ -34,16 +35,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchUsers(): Promise<AdminUser[]> {
-  const data = await request<{ users: AdminUser[] }>("/api/admin/users");
+export async function fetchUsers(gateway?: GatewayName): Promise<AdminUser[]> {
+  const data = await request<{ users: AdminUser[] }>(gatewayApiPath(gateway, "/api/admin/users"));
   return data.users;
 }
 
 export async function updateUser(
   id: string,
-  data: { approved?: boolean; role?: string }
+  data: { approved?: boolean; role?: string },
+  gateway?: GatewayName
 ): Promise<void> {
-  await request(`/api/admin/users/${encodeURIComponent(id)}`, {
+  await request(gatewayApiPath(gateway, `/api/admin/users/${encodeURIComponent(id)}`), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),

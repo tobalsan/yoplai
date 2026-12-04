@@ -88,5 +88,5 @@ export const fetchAgentSettings = (agentId: string, gateway?: GatewayName) => re
 export const saveAgentSettings = (agentId: string, patch: AgentSettingsPatch, gateway?: GatewayName, avatar?: File) => request(settingsPath(agentId), gateway, body("PATCH", patch, avatar));
 export const saveWorkspaceSkills = (agentId: string, disabled: string[], gateway?: GatewayName) => request(`${settingsPath(agentId)}/agent-skills`, gateway, body("PUT", { disabled }));
 export const savePersonalSkills = (agentId: string, ids: string[], gateway?: GatewayName) => request(`${settingsPath(agentId)}/user-skills`, gateway, body("PUT", { ids }));
-export const fetchManagementMode = () => request<ManagementModeSetting>("/api/admin/agent-management");
-export const saveManagementMode = (mode: ManagementMode) => request<ManagementModeSetting>("/api/admin/agent-management", undefined, body("PUT", { mode }));
+export const fetchManagementMode = (gateway?: GatewayName) => request<ManagementModeSetting>("/api/admin/agent-management", gateway);
+export const saveManagementMode = (mode: ManagementMode, gateway?: GatewayName) => request<ManagementModeSetting>("/api/admin/agent-management", gateway, body("PUT", { mode }));

@@ -16,7 +16,6 @@ import { missingGatewayText, useGatewayChoice } from "../../lib/gateway-choice";
 import { RequesterFailure } from "../../lib/page-visit";
 import { useRequester } from "../../lib/requester";
 import { createResourceKey } from "../../lib/resource-key";
-import { GatewaySelect } from "../../components/GatewaySelect";
 
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 
@@ -169,8 +168,7 @@ export default function AdminMcpServersPage() {
       title="MCP servers"
       description="Shared remote MCP servers every agent can enable from its extensions page. Users connect their own account; nothing is connected here."
     >
-      <GatewaySelect value={choice.chosen()} names={choice.names()} onChange={choice.choose} />
-      <Show when={missing()}>{(selection) => <p class="mcps-error" role="alert">{missingGatewayText(selection())}</p>}</Show>
+      <Show when={missing()}>{(selection) => <p class="mcps-error" role="alert">{missingGatewayText(selection())} <button type="button" onClick={choice.retry}>Retry</button></p>}</Show>
       <Show when={choice.ready() && requester().ready && requester().unknown}>
         <RequesterFailure requester={requester} class="mcps-error">Could not read your permissions on {gateway() ?? "this gateway"}. The controls stay off.</RequesterFailure>
       </Show>

@@ -4,6 +4,12 @@ import { getByRole, queryByRole, within } from "@testing-library/dom";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { render } from "solid-js/web";
 
+const session = vi.hoisted(() => ({ role: undefined as string | undefined }));
+vi.mock("../auth/client", () => ({
+  useSession: () => () => ({ isPending: false, data: session.role ? { user: { id: "mira", name: "Mira", role: session.role } } : null }),
+  signOut: vi.fn(),
+}));
+
 window.matchMedia = () => ({ matches: false }) as MediaQueryList;
 // The shell opens realtime sockets; keep them offline so a dev server on jsdom's origin cannot answer.
 class OfflineSocket {
@@ -35,6 +41,7 @@ const agentSidebar = () => queryByRole(document.body, "complementary", { name: "
 const toggle = () => getByRole(document.body, "button", { name: "Toggle sidebar" }) as HTMLButtonElement;
 
 afterEach(() => {
+  session.role = undefined;
   vi.restoreAllMocks();
   resetCapabilitiesForTests();
   localStorage.removeItem("yoplai:sidebar-collapsed");
@@ -65,6 +72,7 @@ describe("sidebar host", () => {
   });
 
   it("shows Admin's People links and enables the sidebar toggle on the Users page", () => {
+    session.role = "admin";
     setCapabilitiesForTests({ multiUser: true, user: { id: "mira", name: "Mira", role: "admin" } });
     const { dispose } = mountShell("/admin/users");
     try {

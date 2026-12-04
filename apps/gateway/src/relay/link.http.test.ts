@@ -598,6 +598,115 @@ describe("browser link between two real gateways", () => {
     expect(await json(response)).toMatchObject({ error: "invalid_remote" });
   });
 
+  it("allows linked administration only within the linked account's current role", async () => {
+    const staffCookie = await signUp("harbor-admin@example.test");
+    const memberCookie = await signUp("harbor-member@example.test");
+    const accountId = async (sessionCookie: string) => {
+      const session = await fetch(remoteBase + "/api/auth/get-session", { headers: { Cookie: sessionCookie } });
+      return (await json<{ user: { id: string } }>(session)).user.id;
+    };
+    const staffId = await accountId(staffCookie);
+    const memberId = await accountId(memberCookie);
+    const users = "/api/admin/users";
+    const teams = "/api/admin/teams";
+    const management = "/api/admin/agent-management";
+    const approveStaff = await fetch(remoteBase + users + "/" + staffId, {
+      method: "PATCH", headers: { Cookie: cookie, "content-type": "application/json" },
+      body: JSON.stringify({ approved: true, role: "admin" }),
+    });
+    expect(approveStaff.status).toBe(200);
+    for (const [name, sessionCookie] of [["harbor-owner", cookie], ["harbor-admin", staffCookie], ["harbor-member", memberCookie]]) {
+      const started = await startLink(name);
+      expect(started.status).toBe(201);
+      const attempt = await json<Attempt>(started);
+      expect(await browser(attempt.consentUrl, "approve", sessionCookie)).toMatchObject({ body: { status: "linked" } });
+    }
+    const as = (name: string) => async (method: string, route: string, status: number, body?: object, headers?: Record<string, string>) => {
+      const response = await fetch(`${localBase}/api/relay/gateways/harbor-${name}${route}`, {
+        method, headers: { Origin: localBase, ...headers, ...(body ? { "content-type": "application/json" } : {}) },
+        body: body && JSON.stringify(body),
+      });
+      expect(response.status, `${name}: ${method} ${route} — ${await response.clone().text()}`).toBe(status);
+      return response;
+    };
+    const owner = as("owner");
+    const admin = as("admin");
+    const member = as("member");
+
+    expect(await json(await owner("GET", users, 200))).toMatchObject({
+      users: expect.arrayContaining([expect.objectContaining({ id: staffId, role: "admin" })]),
+    });
+    expect(await json(await owner("PATCH", users + "/" + memberId, 200, { approved: true }))).toMatchObject({
+      user: { id: memberId, approved: true, role: "user" },
+    });
+    await admin("GET", users, 200);
+    await admin("PATCH", users + "/" + memberId, 200, { approved: false });
+    await owner("PATCH", users + "/" + memberId, 200, { approved: true });
+    await admin("PATCH", users + "/" + memberId, 403, { role: "admin" });
+    await owner("GET", users + "/no-team", 200);
+
+    const { team } = await json<{ team: { id: string } }>(await owner("POST", teams, 201, { name: "Harbor crew" }));
+    const teamAdmin = teams + "/" + team.id;
+    const teamRead = "/api/teams/" + team.id;
+    await owner("PATCH", teamAdmin, 200, { name: "Harbor watch" });
+    await admin("PATCH", teamAdmin, 403, { name: "Other crew" });
+    await owner("PUT", teamAdmin + "/members", 200, { mode: "list", userIds: [staffId] });
+    expect(await json(await admin("GET", "/api/teams", 200))).toMatchObject({
+      teams: expect.arrayContaining([expect.objectContaining({ id: team.id, name: "Harbor watch", canManage: true })]),
+    });
+    await admin("PATCH", teamAdmin, 200, { name: "Harbor pilots" });
+    await admin("POST", teamAdmin + "/members/" + memberId, 200);
+    expect(await json(await admin("GET", teamRead + "/members", 200))).toMatchObject({
+      members: expect.arrayContaining([expect.objectContaining({ id: memberId })]),
+    });
+    await admin("DELETE", teamAdmin + "/members/" + memberId, 200);
+    await owner("PATCH", "/api/admin/forks/pom/visibility", 200, { public: true });
+    await owner("PUT", "/api/admin/forks/pom/teams", 200, { mode: "list", teamIds: [team.id] });
+    expect(await json(await admin("GET", teamRead + "/agents", 200))).toMatchObject({
+      teamId: team.id, forks: [expect.objectContaining({ forkAgentId: "pom", public: true })],
+    });
+    await owner("DELETE", teamAdmin + "/agents/pom", 200);
+    expect(await json(await admin("GET", teamRead + "/agents", 200))).toMatchObject({ teamId: team.id, forks: [] });
+    await admin("POST", teams, 403, { name: "Denied crew" });
+    await admin("GET", teamAdmin + "/delete-preview", 403);
+    await admin("DELETE", teamAdmin, 403);
+    await admin("GET", management, 403);
+    await admin("PUT", management, 403, { mode: "admin" });
+
+    const currentMode = await json<{ mode: string }>(await owner("GET", management, 200));
+    expect(await json(await owner("PUT", management, 200, { mode: "admin" }))).toMatchObject({ mode: "admin" });
+    expect(await json(await owner("GET", management, 200))).toMatchObject({ mode: "admin" });
+    await owner("PUT", management, 200, { mode: currentMode.mode });
+
+    await member("GET", users + "?role=superadmin", 403, undefined, {
+      "x-yoplai-auth-context": Buffer.from(JSON.stringify({ user: { id: staffId, role: "superadmin" }, session: { id: "fixture", userId: staffId } })).toString("base64url"),
+      "x-yoplai-role": "superadmin",
+    });
+    await member("PATCH", users + "/" + memberId, 403, { role: "superadmin" });
+    await member("GET", users + "/no-team", 403);
+    await member("POST", teams, 403, { name: "Denied crew" });
+    await member("PATCH", teamAdmin, 403, { name: "Denied rename" });
+    await member("DELETE", teamAdmin, 403);
+    await member("GET", teamAdmin + "/delete-preview", 403);
+    await member("PUT", teamAdmin + "/members", 403, { mode: "all" });
+    await member("POST", teamAdmin + "/members/" + memberId, 403);
+    await member("DELETE", teamAdmin + "/members/" + staffId, 403);
+    await member("GET", management, 403);
+    await member("PUT", management, 403, { mode: "admin" });
+    await member("GET", teamRead + "/members", 200);
+    await member("GET", teamRead + "/agents", 200);
+
+    await owner("POST", "/api/admin/impersonate/start", 405, { targetUserId: memberId });
+    expect(await json(await owner("PATCH", users + "/" + staffId, 200, { role: "user" }))).toMatchObject({
+      user: { id: staffId, role: "user" },
+    });
+    await admin("GET", users, 403);
+    await admin("PATCH", teamAdmin, 403, { name: "Denied after demotion" });
+    await owner("GET", teamAdmin + "/delete-preview", 200);
+    await owner("DELETE", teamAdmin, 200);
+    await owner("GET", teamRead + "/members", 404);
+  });
+
   it("uses the destination role for catalog requests and rejects a wrong origin before forwarding", async () => {
     const memberCookie = await signUp("member@example.test");
     for (const [name, sessionCookie] of [["catalog-admin", cookie], ["catalog-member", memberCookie]]) {

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { findByRole, getAllByRole, getAllByText, getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
+import { fireEvent, findByRole, getAllByRole, getAllByText, getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { startLink } from "./api/relay-link";
 import { resetCapabilitiesForTests } from "./lib/capabilities";
+import { setSidebarCollapsedPersistent } from "./lib/layout";
 
 const sessionState = vi.hoisted(() => ({ data: null as { user: { id: string; name: string; approved: boolean; role: string } } | null }));
 vi.mock("./auth/client", () => ({
@@ -17,6 +18,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   document.body.replaceChildren();
+  setSidebarCollapsedPersistent(false);
   localStorage.clear();
   resetCapabilitiesForTests();
   vi.unstubAllGlobals();
@@ -24,6 +26,7 @@ afterEach(() => {
 
 function openAdmin(path: string, role?: string, options: {
   gateways?: string[];
+  mobile?: boolean;
   agentCatalog?: { id: string; name: string; avatar?: string }[];
   additionalResponse?: (path: string) => Response | Promise<Response> | undefined;
 } = {}) {
@@ -32,7 +35,7 @@ function openAdmin(path: string, role?: string, options: {
   history.replaceState(null, "", path);
   const capabilities = Promise.withResolvers<Response>();
   const requests: string[] = [];
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: options.mobile && query === "(max-width: 768px)", addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -85,11 +88,185 @@ function openAdmin(path: string, role?: string, options: {
   };
 }
 
+it("opens linked Users from the URL and reloads the directory and permissions on gateway changes", async () => {
+  const { loadCapabilities, requests } = openAdmin("/admin/users?gateway=Harbor", undefined, {
+    gateways: ["Harbor", "Lookout"],
+    additionalResponse: (path) => {
+      const match = /^\/api\/relay\/gateways\/(Harbor|Lookout)\/api\/(capabilities|admin\/users)$/.exec(path);
+      if (!match) return;
+      const [, name, resource] = match;
+      if (resource === "capabilities") {
+        return Response.json({ multiUser: true, extensions: {}, user: { id: "operator", role: name === "Harbor" ? "superadmin" : "admin" } });
+      }
+      return Response.json({ users: [{ id: "member", name: `${name} member`, role: "user", approved: false }], total: 1 });
+    },
+  });
+  loadCapabilities();
+  const main = within(document.body);
+  await main.findByText("Harbor member");
+  expect(main.getByRole("heading", { name: "Users", level: 1 })).toBeTruthy();
+  expect(main.getByRole("combobox", { name: "Role" })).toBeTruthy();
+  expect(main.queryByRole("button", { name: "View as" })).toBeNull();
+
+  history.pushState(null, "", "/admin/users?gateway=Lookout");
+  dispatchEvent(new PopStateEvent("popstate"));
+  await main.findByText("Lookout member");
+  expect(main.queryByText("Harbor member")).toBeNull();
+  expect(main.queryByRole("combobox", { name: "Role" })).toBeNull();
+  expect(main.getByRole("button", { name: "Approve" })).toBeTruthy();
+  expect(requests).not.toContain("/api/admin/users");
+});
+
+it("shows linked team agents by name and removes their assignment on that gateway", async () => {
+  const relay = "/api/relay/gateways/Harbor";
+  const { loadCapabilities, requests } = openAdmin("/admin/teams?gateway=Harbor", undefined, {
+    gateways: ["Harbor"],
+    additionalResponse: (path) => {
+      if (!path.startsWith(relay)) return;
+      switch (path.slice(relay.length)) {
+        case "/api/capabilities": return Response.json({ multiUser: true, extensions: {}, user: { id: "operator", role: "admin" } });
+        case "/api/teams": return Response.json({ teams: [{ id: "field-notes", name: "Harbor Notes", canManage: true }] });
+        case "/api/admin/users": case "/api/admin/users/no-team": return Response.json({ users: [] });
+        case "/api/teams/field-notes/members": return Response.json({ members: [], allUsers: false });
+        case "/api/teams/field-notes/agents": return Response.json({
+          forks: ["scout", "scout@Harbor"].map((forkAgentId) => ({ forkAgentId, public: true, assignment: { mode: "list", teamIds: ["field-notes"] } })),
+        });
+        case "/api/agents": return Response.json([
+          { id: "scout@Harbor", name: "Harbor Scout" },
+          { id: "scout@Harbor@Harbor", name: "Harbor Archivist" },
+        ]);
+        case "/api/admin/teams/field-notes/agents/scout%40Harbor": return Response.json({ fork: {} });
+      }
+    },
+  });
+  loadCapabilities();
+  await findByRole(document.body, "heading", { name: "Harbor Notes" });
+  expect(queryByRole(document.body, "button", { name: "New team" })).toBeNull();
+  (await findByRole(document.body, "button", { name: "Members" })).click();
+  await findByRole(document.body, "button", { name: "Remove Harbor Scout from team" });
+  (await findByRole(document.body, "button", { name: "Remove Harbor Archivist from team" })).click();
+  within(await findByRole(document.body, "alertdialog", { name: "Remove Harbor Archivist from Harbor Notes?" }))
+    .getByRole("button", { name: "Remove" }).click();
+  await waitFor(() => expect(requests).toContain(relay + "/api/admin/teams/field-notes/agents/scout%40Harbor"));
+  expect(requests).not.toContain(relay + "/api/admin/teams/field-notes/agents/scout");
+});
+
+it("switches Admin between eligible gateways and remembers the selection from the gear menu", async () => {
+  const roleByName = new Map([["Harbor", "superadmin"], ["Lookout", "admin"], ["Quay", undefined], ["Beach", "user"]]);
+  const { loadCapabilities } = openAdmin("/admin/quota", undefined, {
+    gateways: [...roleByName.keys(), "Offline"],
+    additionalResponse: (path) => {
+      const match = /^\/api\/relay\/gateways\/([^/]+)\/api\/(.+)$/.exec(path);
+      if (!match) return;
+      const [, name, resource] = match;
+      const role = roleByName.get(name);
+      if (resource === "capabilities") {
+        if (name === "Offline") return Response.json({}, { status: 504 });
+        return Response.json({ multiUser: !!role, extensions: {}, user: role ? { id: "operator", role } : undefined });
+      }
+      if (resource === "admin/users") return Response.json({ users: [] });
+      if (resource === "admin/top-extensions") {
+        return Response.json({ extensions: [], mcp: [], candidates: { extensions: [], mcp: [] } });
+      }
+    },
+  });
+  loadCapabilities();
+  const sidebar = () => within(getByRole(document.body, "navigation", { name: "Admin" }));
+  const picker = () => sidebar().getByRole("combobox", { name: "Gateway" }) as HTMLSelectElement;
+  await waitFor(() => expect(Array.from(picker().options, (option) => option.text)).toEqual([
+    "This computer — Single-user", "Harbor — Superadmin", "Lookout — Admin", "Quay — Single-user",
+  ]));
+  const links = () => sidebar().getAllByRole("link").map((link) => link.textContent?.trim());
+  const switchTo = (name: string) => fireEvent.change(picker(), { target: { value: name } });
+  switchTo("Harbor");
+  await waitFor(() => expect(location.pathname + location.search).toBe("/admin/users?gateway=Harbor"));
+  expect(links()).toEqual(["Users", "Teams", "Agent management", "Extensions", "MCP servers", "Skills"]);
+  expect(sidebar().getByText("You are superadmin on Harbor")).toBeTruthy();
+  expect(sidebar().getByRole("link", { name: "Users", current: "page" })).toBeTruthy();
+
+  sidebar().getByRole("link", { name: "Extensions" }).click();
+  await waitFor(() => expect(location.pathname + location.search).toBe("/admin/extensions?gateway=Harbor"));
+  expect(getAllByRole(document.body, "combobox", { name: "Gateway" })).toHaveLength(1);
+  switchTo("Quay");
+  await waitFor(() => expect(location.pathname + location.search).toBe("/admin/extensions?gateway=Quay"));
+  expect(links()).toEqual(["Extensions", "MCP servers", "Skills"]);
+  expect(sidebar().queryByRole("heading", { name: "Platform" })).toBeNull();
+  expect(sidebar().queryByText(/You are/)).toBeNull();
+
+  switchTo("Lookout");
+  await waitFor(() => expect(location.pathname + location.search).toBe("/admin/users?gateway=Lookout"));
+  expect(links()).toEqual(["Users", "Teams"]);
+  expect(sidebar().getByText("You are admin on Lookout")).toBeTruthy();
+
+  getByRole(document.body, "link", { name: "Agents" }).click();
+  await waitFor(() => expect(location.pathname).toBe("/agents"));
+  getByRole(document.body, "button", { name: "Settings" }).click();
+  const admin = getByRole(document.body, "menuitem", { name: "Admin" });
+  expect(admin.getAttribute("href")).toBe("/admin");
+  admin.click();
+  await waitFor(() => expect(location.pathname + location.search).toBe("/admin/users?gateway=Lookout"));
+});
+
+it("remembers a direct linked Admin visit with the mobile drawer closed", async () => {
+  const { loadCapabilities } = openAdmin("/admin/users?gateway=Harbor", undefined, {
+    mobile: true,
+    gateways: ["Harbor"],
+    additionalResponse: (path) => {
+      if (path === "/api/relay/gateways/Harbor/api/capabilities") {
+        return Response.json({ multiUser: true, extensions: {}, user: { id: "operator", role: "admin" } });
+      }
+      if (path === "/api/relay/gateways/Harbor/api/admin/users") return Response.json({ users: [] });
+    },
+  });
+  loadCapabilities();
+  await findByRole(document.body, "heading", { name: "Users", level: 1 });
+  expect(queryByRole(document.body, "navigation", { name: "Admin" })).toBeNull();
+
+  const visit = (path: string) => {
+    history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
+  visit("/agents");
+  await findByRole(document.body, "heading", { name: "Agents", level: 1 });
+  visit("/admin");
+  await waitFor(() => expect(location.pathname + location.search).toBe("/admin/users?gateway=Harbor"));
+});
+
+it("keeps an unanswered link selected, blocks its data request, and recovers with Retry", async () => {
+  const relay = "/api/relay/gateways/Harbor";
+  let reachable = false;
+  const { loadCapabilities, requests } = openAdmin("/admin/users?gateway=Harbor", undefined, {
+    gateways: ["Harbor"],
+    additionalResponse: (path) => {
+      if (path === "/api/relay/gateways") {
+        return reachable ? Response.json({ gateways: [{ name: "Harbor" }] }) : Response.json({}, { status: 503 });
+      }
+      if (path === relay + "/api/capabilities") {
+        return reachable
+          ? Response.json({ multiUser: true, extensions: {}, user: { id: "operator", role: "admin" } })
+          : Response.json({ error: "remote_timeout" }, { status: 504 });
+      }
+      if (path === relay + "/api/admin/users") return Response.json({ users: [] });
+    },
+  });
+  loadCapabilities();
+  expect((await findByRole(document.body, "alert")).textContent).toContain("Could not read your permissions on Harbor");
+  const sidebar = within(getByRole(document.body, "navigation", { name: "Admin" }));
+  expect((sidebar.getByRole("combobox", { name: "Gateway" }) as HTMLSelectElement).value).toBe("Harbor");
+  expect(sidebar.queryByRole("link", { name: "Users" })).toBeNull();
+  expect(requests).not.toContain(relay + "/api/admin/users");
+
+  reachable = true;
+  getByRole(document.body, "button", { name: "Retry" }).click();
+  await sidebar.findByRole("link", { name: "Users", current: "page" });
+  await waitFor(() => expect(requests).toContain(relay + "/api/admin/users"));
+  expect(queryByRole(document.body, "alert")).toBeNull();
+});
+
 it.each([
   ["/admin", undefined, "/admin/extensions", "Extensions"],
   ["/admin", "admin", "/admin/users", "User access"],
   ["/admin", "superadmin", "/admin/users", "User access"],
-  ["/admin?gateway=team%20east", "admin", "/admin/extensions?gateway=team%20east", "Extensions"],
   ["/admin", "user", "/agents", "Agents"],
 ] as const)("opens %s for %s at the expected Admin destination", async (path, role, destination, title) => {
   const { loadCapabilities } = openAdmin(path, role);
@@ -102,7 +279,6 @@ it.each([
 });
 
 it.each([
-  ["/admin/teams?gateway=team%20east", "superadmin", "/admin/extensions?gateway=team%20east", "Extensions"],
   ["/admin/teams", undefined, "/agents", "Agents"],
   ["/admin/teams", "user", "/agents", "Agents"],
 ] as const)("redirects a direct visit to %s for %s before reading local teams", async (path, role, destination, title) => {
@@ -115,18 +291,20 @@ it.each([
   expect(requests.filter((path) => path === "/api/teams" || path === "/api/admin/users/no-team")).toEqual([]);
 });
 
-it.each([
-  ["/admin/users", "/api/admin/users"],
-  ["/admin/quota", "/api/admin/model-quota"],
-] as const)("keeps %s local when a gateway is named", async (path, localApi) => {
-  const { loadCapabilities, requests } = openAdmin(`${path}?gateway=team%20east`, "superadmin");
-  loadCapabilities();
-  await waitFor(() => {
-    expect(location.pathname + location.search).toBe("/admin/extensions?gateway=team%20east");
-    expect(getByRole(document.body, "heading", { name: "Extensions", level: 1 })).toBeTruthy();
+it("redirects linked Quota to the gateway’s first item without reading local quota", async () => {
+  const { loadCapabilities, requests } = openAdmin("/admin/quota?gateway=Harbor", undefined, {
+    gateways: ["Harbor"],
+    additionalResponse: (path) => {
+      if (path === "/api/relay/gateways/Harbor/api/capabilities") {
+        return Response.json({ multiUser: true, extensions: {}, user: { id: "operator", role: "superadmin" } });
+      }
+      if (path === "/api/relay/gateways/Harbor/api/admin/users") return Response.json({ users: [] });
+    },
   });
-  expect(requests).not.toContain(localApi);
-  expect(queryByRole(document.body, "button", { name: "View as" })).toBeNull();
+  loadCapabilities();
+  await findByRole(document.body, "heading", { name: "Users", level: 1 });
+  await waitFor(() => expect(location.pathname + location.search).toBe("/admin/users?gateway=Harbor"));
+  expect(requests).not.toContain("/api/admin/model-quota");
 });
 
 it.each(["admin", "superadmin"])("embeds local Teams management for a %s with one page title", async (role) => {

@@ -1,4 +1,4 @@
-import { createMemo, createResource } from "solid-js";
+import { createMemo, createResource, createSignal, type Accessor } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { fetchGatewayList, type GatewayList } from "../api/gateway";
 
@@ -19,14 +19,27 @@ export function namedGateway(value: string | string[] | undefined): string | und
   return value || undefined;
 }
 
+const [discoveryAttempt, setDiscoveryAttempt] = createSignal(0);
+
+export function retryGatewayDiscovery() {
+  setDiscoveryAttempt((attempt) => attempt + 1);
+}
+
+export function useGatewayDirectory(enabled: Accessor<boolean> = () => true) {
+  const [list] = createResource<GatewayList | { state: "failed" }, number>(
+    () => enabled() ? discoveryAttempt() : false,
+    async () => {
+      try { return await fetchGatewayList(AbortSignal.timeout(10_000)); }
+      catch { return { state: "failed" }; }
+    }
+  );
+  return () => enabled() && (list.state === "ready" || list.state === "refreshing") ? list() : undefined;
+}
+
 export function useGatewayChoice() {
   const [search, setSearch] = useSearchParams();
   const named = () => namedGateway(search.gateway);
-  const [list, { refetch }] = createResource<GatewayList | { state: "failed" }>(async () => {
-    try { return await fetchGatewayList(); }
-    catch { return { state: "failed" as const }; }
-  });
-  const loaded = () => (list.state === "ready" || list.state === "refreshing" ? list() : undefined);
+  const loaded = useGatewayDirectory();
   /** Configured names, also links with no visible agent. The named gateway stays in the list so the select shows it. */
   const names = createMemo(() => {
     const current = loaded();
@@ -48,7 +61,7 @@ export function useGatewayChoice() {
   /** True when a call may start: Local, or a named gateway that the configured list holds. */
   const ready = () => { const current = selection(); return current.state === "local" || current.state === "ready"; };
   const choose = (name: string | undefined) => setSearch({ gateway: name });
-  return { selection, gateway, chosen: named, ready, names, choose, retry: () => void refetch() };
+  return { selection, gateway, chosen: named, ready, names, choose, retry: retryGatewayDiscovery };
 }
 
 export function missingGatewayText(selection: Extract<GatewaySelection, { state: "missing" }>): string {

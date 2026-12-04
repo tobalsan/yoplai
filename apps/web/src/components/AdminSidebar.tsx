@@ -1,11 +1,12 @@
-import { useLocation } from "@solidjs/router";
-import { For } from "solid-js";
-import { capabilities } from "../lib/capabilities";
-import { namedGateway } from "../lib/gateway-choice";
+import { useLocation, useNavigate } from "@solidjs/router";
+import { For, Show, mapArray } from "solid-js";
+import type { GatewayName } from "../api/gateway";
+import { namedGateway, useGatewayDirectory } from "../lib/gateway-choice";
 import { stripBase } from "../lib/path";
-import { hasStaffRole, isSuperadmin } from "../lib/roles";
+import { useRequester, type Requester } from "../lib/requester";
+import { useSectionGateways } from "../lib/section-gateway";
 import type { SectionSidebarProps } from "./SectionSidebars";
-import { SidebarGroup, SidebarHeader, SidebarItem, SidebarNav } from "./SidebarLayout";
+import { SidebarGatewayPicker, SidebarGroup, SidebarHeader, SidebarItem, SidebarNav, SidebarPickerSlot } from "./SidebarLayout";
 import "./AdminSidebar.css";
 
 const users = { page: "users", label: "Users", icon: "fa-user" };
@@ -21,50 +22,90 @@ const platformItems = [
   { page: "quota", label: "Quota", icon: "fa-gauge-high" },
 ];
 
-function adminGroups(gateway?: string): { label?: string; items: typeof platformItems }[] {
-  if (gateway !== undefined) return [{ items: linkedItems }];
-  if (!capabilities.multiUser) return [{ items: platformItems }];
+function adminRole(requester?: Requester) {
+  if (!requester?.ready || requester.unknown) return;
+  if (!requester.multiUser) return "Single-user";
+  if (requester.isSuperadmin) return "Superadmin";
+  if (requester.isStaff) return "Admin";
+}
 
-  const role = capabilities.user?.role;
-  const people = [users];
-  if (hasStaffRole(role)) people.push(teams);
-  if (!isSuperadmin(role)) return [{ label: "People", items: people }];
-
+function adminGroups(requester?: Requester): { label?: string; items: typeof platformItems }[] {
+  const role = adminRole(requester);
+  if (!role) return [];
+  const platform = requester?.gateway === undefined ? platformItems : linkedItems;
+  if (role === "Single-user") return [{ items: platform }];
+  if (role === "Admin") return [{ label: "People", items: [users, teams] }];
   return [
-    { label: "People", items: [...people, agentManagement] },
-    { label: "Platform", items: platformItems },
+    { label: "People", items: [users, teams, agentManagement] },
+    { label: "Platform", items: platform },
   ];
 }
 
-function adminGateway(search: string) {
+export function adminGatewayFromSearch(search: string): GatewayName {
   return namedGateway(new URLSearchParams(search).getAll("gateway"));
 }
 
-function adminHref(page: string, gateway?: string) {
+function adminHref(page: string, gateway?: GatewayName) {
   return gateway === undefined ? `/admin/${page}` : `/admin/${page}?gateway=${encodeURIComponent(gateway)}`;
 }
 
-export function linkedAdminEntry(search: string) {
-  const gateway = adminGateway(search);
-  return gateway === undefined ? undefined : adminHref(linkedItems[0].page, gateway);
+export function firstAdminPage(requester: Requester) {
+  if (requester.gateway === undefined && !adminRole(requester)) return "/agents";
+  // A direct or remembered link still needs a page when its role cannot be read.
+  return adminHref(adminGroups(requester)[0]?.items[0].page ?? users.page, requester.gateway);
 }
 
-export function firstAdminPage(search: string) {
-  const linked = linkedAdminEntry(search);
-  if (linked) return linked;
-  if (capabilities.multiUser && !hasStaffRole(capabilities.user?.role)) return "/agents";
-  return adminHref(adminGroups()[0].items[0].page);
+function useAdminGateways() {
+  const local = useRequester(() => undefined);
+  const directory = useGatewayDirectory(() => local().ready && !local().multiUser && !local().unknown);
+  const linked = mapArray(() => {
+    const list = directory();
+    return list?.state === "ready" ? list.names : [];
+  }, (name) => ({ name, requester: useRequester(() => name) }));
+  const requesterFor = (name?: GatewayName) => name === undefined ? local() : linked().find((item) => item.name === name)?.requester();
+  return {
+    requesterFor,
+    names: () => linked().filter(({ requester }) => !!adminRole(requester())).map(({ name }) => name),
+  };
 }
 
 export function AdminSidebar(props: SectionSidebarProps) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const preferences = useSectionGateways();
   const activeLocation = () => props.pendingLocation?.() ?? location;
   const currentPage = () => stripBase(activeLocation().pathname).split("/")[2];
-  const gateway = () => adminGateway(activeLocation().search);
+  const gateway = () => props.isCurrentSection
+    ? adminGatewayFromSearch(activeLocation().search) ?? (!currentPage() ? preferences.chosen("admin") : undefined)
+    : preferences.chosen("admin");
+  const gateways = useAdminGateways();
+  const requester = () => gateways.requesterFor(gateway());
+  const roleLabel = (name?: GatewayName) => adminRole(gateways.requesterFor(name));
+  const linkedRole = () => gateway() !== undefined && requester()?.multiUser ? roleLabel(gateway())?.toLowerCase() : undefined;
+
+  function choose(name?: GatewayName) {
+    const target = gateways.requesterFor(name);
+    if (!target || !adminRole(target)) return;
+    preferences.remember("admin", name);
+    if (!props.isCurrentSection) return;
+    const page = currentPage();
+    const available = adminGroups(target).some((group) => group.items.some((item) => item.page === page));
+    navigate(available ? adminHref(page, name) : firstAdminPage(target));
+    props.onSelect?.();
+  }
 
   return <SidebarNav label="Admin" class="admin-sidebar">
     <SidebarHeader title="Admin" />
-    <For each={adminGroups(gateway())}>{(group) =>
+    <SidebarPickerSlot>
+      <SidebarGatewayPicker names={gateways.names()} value={gateway()} includeLocal={!!roleLabel()} roleLabel={roleLabel} onChange={choose} />
+    </SidebarPickerSlot>
+    <Show when={linkedRole()}>{(role) =>
+      <p class="admin-gateway-role">
+        <i class="fa-solid fa-shield-halved" aria-hidden="true" />
+        You are {role()} on {gateway()}
+      </p>
+    }</Show>
+    <For each={adminGroups(requester())}>{(group) =>
       <SidebarGroup label={group.label}>
         <For each={group.items}>{(item) =>
           <SidebarItem href={adminHref(item.page, gateway())} icon={item.icon}

@@ -81,7 +81,7 @@ describe("team organization", () => {
     picker.value = team.id;
     picker.dispatchEvent(new Event("change", { bubbles: true }));
     await click("Add to team");
-    await vi.waitFor(() => expect(mocks.addTeamMember).toHaveBeenCalledWith(team.id, "newcomer"));
+    await vi.waitFor(() => expect(mocks.addTeamMember).toHaveBeenCalledWith(team.id, "newcomer", undefined));
     await vi.waitFor(() => expect(container.textContent).toContain("Everyone is in a team"));
     expect(container.textContent).not.toContain("Newcomer");
   });
@@ -206,7 +206,7 @@ describe("team organization", () => {
     expect(confirm()?.textContent).toContain("If you remove Sales from this team, Sales has no team. Only a superadmin can assign Sales to a team again.");
     expect(removeForkFromTeam).not.toHaveBeenCalled();
     [...confirm()!.querySelectorAll("button")].find((button) => button.textContent === "Remove")!.click();
-    await vi.waitFor(() => expect(removeForkFromTeam).toHaveBeenCalledWith("sales", team.id));
+    await vi.waitFor(() => expect(removeForkFromTeam).toHaveBeenCalledWith("sales", team.id, undefined));
     await vi.waitFor(() => expect(confirm()).toBeNull());
   });
 
@@ -238,7 +238,7 @@ describe("team organization", () => {
     allUsers.click();
     expect(dialog().textContent).toContain("Cancel");
     save().click();
-    await vi.waitFor(() => expect(setTeamMembers).toHaveBeenCalledWith(team.id, { mode: "list", userIds: ["user-1", "user-2"] }));
+    await vi.waitFor(() => expect(setTeamMembers).toHaveBeenCalledWith(team.id, { mode: "list", userIds: ["user-1", "user-2"] }, undefined));
     await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
   });
 

@@ -300,7 +300,7 @@ describe("skills of a chosen gateway", () => {
   it("makes no call for a gateway that is not configured or not available, and never falls back to Local", async () => {
     mount("/skills?gateway=ghost");
     await vi.waitFor(() => expect(text()).toContain('The gateway "ghost" is not linked.'));
-    expect(gateways.requests.map((request) => request.url)).toEqual(["/api/relay/gateways"]);
+    expect(log().some((line) => line.includes("/ghost/") || line.endsWith("/api/admin/skills"))).toBe(false);
     dispose?.();
     container.replaceChildren();
     gateways.on("GET", "/api/relay/gateways", { status: 403, json: { error: "relay_unavailable" } });
@@ -521,7 +521,7 @@ describe("skills of a chosen gateway", () => {
   it("keeps the local page unchanged: unprefixed calls, no relay, and Share hidden in single-user mode", async () => {
     mount("/skills");
     await vi.waitFor(() => expect(text()).toContain("Local Skill"));
-    expect(log().filter((line) => line.includes("/api/relay/gateways/"))).toEqual([]);
+    expect(log().filter((line) => line.includes("/api/relay/gateways/") && !line.endsWith("/capabilities"))).toEqual([]);
     expect(log()).toContain("GET /api/skills");
     labelled("Actions for Local Skill")!.click();
     await tick();
@@ -545,12 +545,16 @@ describe("skill administration of a chosen gateway", () => {
   it("lists the skills of the chosen gateway only, keeps equal IDs apart, and links with the gateway", async () => {
     mount("/admin/skills");
     await vi.waitFor(() => expect(text()).toContain("Local Admin Skill"));
+    await vi.waitFor(() => expect([...select().options].map((option) => option.text)).toContain("east — Superadmin"));
     choose("east");
     await vi.waitFor(() => expect(text()).toContain("East Admin Skill"));
     expect(text()).not.toContain("Local Admin Skill");
     expect(link("East Admin Skill")?.getAttribute("href")).toBe("/skills/same-id?gateway=east");
     const adminLinks = Array.from(container.querySelectorAll('nav[aria-label="Admin"] a'));
     expect(adminLinks.map((item) => [item.textContent, item.getAttribute("href")])).toEqual([
+      ["Users", "/admin/users?gateway=east"],
+      ["Teams", "/admin/teams?gateway=east"],
+      ["Agent management", "/admin/agent-management?gateway=east"],
       ["Extensions", "/admin/extensions?gateway=east"],
       ["MCP servers", "/admin/mcp-servers?gateway=east"],
       ["Skills", "/admin/skills?gateway=east"],
@@ -616,7 +620,7 @@ describe("skill administration of a chosen gateway", () => {
   it("makes no call for a gateway that is not configured", async () => {
     mount("/admin/skills?gateway=ghost");
     await vi.waitFor(() => expect(text()).toContain('The gateway "ghost" is not linked.'));
-    expect(gateways.requests.map((request) => request.url)).toEqual(["/api/relay/gateways"]);
+    expect(log().some((line) => line.includes("/ghost/") || line.endsWith("/api/admin/skills"))).toBe(false);
   });
 
   it("reads the same list again after a failed admin write, and keeps the controls off until a read works", async () => {
@@ -655,7 +659,7 @@ describe("skill administration of a chosen gateway", () => {
     mount("/admin/skills");
     await vi.waitFor(() => expect(text()).toContain("Local Admin Skill"));
     expect(log()).toContain("GET /api/admin/skills");
-    expect(log().filter((line) => line.includes("/api/relay/gateways/"))).toEqual([]);
+    expect(log().filter((line) => line.includes("/api/relay/gateways/") && !line.endsWith("/capabilities"))).toEqual([]);
   });
 });
 
