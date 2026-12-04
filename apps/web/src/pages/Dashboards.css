@@ -187,17 +187,6 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--accent); outline
 .dashboard-page-action:hover { background: var(--bg-raised); color: var(--text-primary); }
 .dashboard-page-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.dashboards-empty {
-  padding: 56px 24px;
-  border: 1px dashed var(--border-default);
-  border-radius: 12px;
-  color: var(--text-secondary);
-  text-align: center;
-}
-
-.dashboards-empty i { display: block; margin-bottom: 12px; color: var(--text-tertiary); font-size: 22px; }
-.dashboards-empty strong { display: block; margin-bottom: 4px; color: var(--text-primary); font-size: 15px; }
-
 @media (max-width: 768px) {
   .dashboards-page { padding: 24px 18px 120px; font-size: 16px; }
   .dashboard-page-row { grid-template-columns: 32px auto minmax(0, 1fr); padding-block: 8px; }

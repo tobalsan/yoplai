@@ -4,6 +4,7 @@ import { canUseFullView, detailLevel, setDetailLevel } from "../lib/detail-level
 import { showToast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
 import { ArchivedRooms } from "../components/ArchivedRooms";
+import "./AccountPage.css";
 
 const detailOptions = [{ level: "simple", label: "Simple" }, { level: "full", label: "Full" }] as const;
 
@@ -37,9 +38,11 @@ export function AccountSettings() {
   }
 
   return (
-    <main class="account-settings">
+    <main class="account-page account-settings">
       <style>{styles}</style>
-      <h1>General</h1>
+      <header class="account-page-header">
+        <h1>General</h1>
+      </header>
       <div class="account-settings-list">
         <Switch>
           <Match when={mode.loading}><p role="status">Loading settings…</p></Match>
@@ -104,8 +107,6 @@ export function AccountSettings() {
 }
 
 const styles = `
-  .account-settings { max-width: 720px; margin: 0 auto; padding: 36px 40px 64px; line-height: 1.45; }
-  .account-settings h1 { margin: 0 0 24px; color: var(--text-primary); font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
   .account-settings p { margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; }
   .account-settings [role="alert"] { margin-bottom: 8px; }
   #durable-mode-sync-status { overflow-wrap: anywhere; }
@@ -151,7 +152,6 @@ const styles = `
   .account-settings-switch:focus-visible { outline: 2px solid var(--tone-live); outline-offset: 2px; }
   .account-settings-switch:disabled { cursor: progress; opacity: .65; }
   @media (max-width: 768px) {
-    .account-settings { padding: 24px 18px; }
     .account-settings-row { gap: 12px; }
     .account-settings-row strong, .account-settings-row p { font-size: 16px; }
     .account-detail-options button { min-height: 44px; }

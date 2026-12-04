@@ -2,6 +2,8 @@ import { For, Match, Show, Switch, createResource, createSignal } from "solid-js
 import type { GatewayLinkStatus, GatewayLinkSummary } from "@yoplai/shared";
 import { GatewayLinkApiError, describeGatewayLinkError, fetchGatewayLinks, revokeGatewayLink } from "../api/gateway-link";
 import { capabilities } from "../lib/capabilities";
+import "./AccountPage.css";
+import "./PageEmpty.css";
 
 const STATUS_LABEL: Record<GatewayLinkStatus, string> = {
   active: "Active",
@@ -38,10 +40,12 @@ export function GatewayLinks() {
 
   return (
     <>
-      <main class="gateway-links">
+      <main class="account-page gateway-links">
         <style>{GATEWAY_LINKS_STYLES}</style>
-        <h1>Linked devices</h1>
-        <p>Devices that you linked to this gateway. Revoke a link to stop its key at once.</p>
+        <header class="account-page-header">
+          <h1>Linked devices</h1>
+          <p>Devices that you linked to this gateway. Revoke a link to stop its key at once.</p>
+        </header>
         <Switch>
           <Match when={!capabilities.multiUser}>
             <p role="alert">Device links need a gateway with multi-user sign-in. This gateway has none.</p>
@@ -54,7 +58,13 @@ export function GatewayLinks() {
           </Match>
           <Match when={links()}>
             {(rows) => (
-              <Show when={rows().length > 0} fallback={<p>No device is linked to your account.</p>}>
+              <Show when={rows().length > 0} fallback={
+                <div class="page-empty">
+                  <i class="fa-solid fa-laptop" aria-hidden="true" />
+                  <strong>No linked devices</strong>
+                  <span>Devices you link to this gateway show up here.</span>
+                </div>
+              }>
                 <ul class="gateway-links-list">
                   <For each={rows()}>
                     {(link) => (
@@ -91,8 +101,6 @@ export function GatewayLinks() {
 }
 
 const GATEWAY_LINKS_STYLES = `
-  .gateway-links { max-width: 720px; margin: 0 auto; padding: 32px 24px; }
-  .gateway-links h1 { margin: 0 0 6px; color: var(--text-primary); font-size: 22px; }
   .gateway-links p { margin: 0 0 22px; color: var(--text-secondary); font-size: 14px; }
   .gateway-links [role="alert"] { color: var(--tone-error, #e55); }
   .gateway-links-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

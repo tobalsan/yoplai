@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- General, Pairings, Linked gateways, and Linked devices share the Account settings layout. Pairings uses the sidebar gateway picker, and Pairings and Linked devices share the Dashboards empty-state design (ALG-919).
+
 - Account settings has a sidebar for General, Pairings, Linked gateways and Linked devices when available. General saves the device-wide Conversation detail preference for chats and rooms (ALG-876).
 
 - Admin uses a role-aware sidebar and opens to its first item. Multi-user staff can manage local teams from Admin → Teams (ALG-875).

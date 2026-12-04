@@ -1,0 +1,10 @@
+.page-empty {
+  padding: 56px 24px;
+  border: 1px dashed var(--border-default);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.page-empty i { display: block; margin-bottom: 12px; color: var(--text-tertiary); font-size: 22px; }
+.page-empty strong { display: block; margin-bottom: 4px; color: var(--text-primary); font-size: 15px; }
