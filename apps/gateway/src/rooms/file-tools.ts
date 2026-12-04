@@ -9,7 +9,23 @@ import { MAX_UPLOAD_SIZE_BYTES, resolveUploadMimeType, UploadTypeError } from ".
 import { projectNotesTail } from "../chat-projects/context-resolver.js";
 import { formatProjectFiles } from "../chat-projects/file-context.js";
 
-type RoomProject = { id: string; store: ChatProjectStore };
+type RoomProject = { id: string; store: ChatProjectStore; visibleFilesDir?: string | null };
+
+const binaryPathPrefix = "No text available. Binary file at ";
+const remoteBinary = "No text available for this binary file.";
+
+export function omitRemoteRoomFilePaths(name: string, args: unknown, value: unknown): unknown {
+  const fileId = (args as { fileId?: unknown } | undefined)?.fileId;
+  if (name === "room_file_read" && typeof value === "string" && typeof fileId === "string" &&
+      value.startsWith(binaryPathPrefix) && value.endsWith("/" + fileId + ".") && !value.includes("\n")) return remoteBinary;
+  if (name !== "room_files_list" || typeof value !== "object" || !value || !("items" in value) || !Array.isArray(value.items)) return value;
+  return { ...value, items: value.items.map((item: unknown) => {
+    if (!item || typeof item !== "object" || !("path" in item)) return item;
+    const file = { ...item };
+    delete file.path;
+    return file;
+  }) };
+}
 
 export async function roomProjectPrompt({ id, store }: RoomProject) {
   const [project, notes, files] = await Promise.all([store.get(id), store.getNotes(id), store.listFiles(id)]);
@@ -97,7 +113,7 @@ function failure(error: string) {
 export async function executeRoomFileTool(
   name: string,
   args: unknown,
-  { id, store }: { id: string; store: ChatProjectStore },
+  { id, store, visibleFilesDir = store.filesDirectory(id) }: RoomProject,
   mayWrite: () => boolean,
 ) {
   if (!store.exists(id)) return failure("Room project not found.");
@@ -105,7 +121,7 @@ export async function executeRoomFileTool(
   switch (name) {
     case "room_files_list":
       return { items: (await store.listFiles(id)).map(({ id: fileId, name, mimeType, size, createdAt, text }) =>
-        ({ id: fileId, name, mimeType, size, createdAt, extracted: Boolean(text), path: path.join(store.filesDirectory(id), fileId) })) };
+        ({ id: fileId, name, mimeType, size, createdAt, extracted: Boolean(text), ...(visibleFilesDir && { path: path.join(visibleFilesDir, fileId) }) })) };
     case "room_file_read": {
       const fileId = input?.fileId;
       const file = typeof fileId === "string" && isSafeChatProjectId(fileId) &&
@@ -113,7 +129,7 @@ export async function executeRoomFileTool(
       if (!file) return failure("File not found.");
       if (VIEWABLE_IMAGE_TYPES.has(file.mimeType)) return viewImage(id, file.id, store);
       return file.text || file.extractionError || file.extractionNote ||
-        `No text available. Binary file at ${path.join(store.filesDirectory(id), file.id)}.`;
+        (visibleFilesDir ? binaryPathPrefix + path.join(visibleFilesDir, file.id) + "." : remoteBinary);
     }
     case "room_file_create":
     case "room_file_update": {

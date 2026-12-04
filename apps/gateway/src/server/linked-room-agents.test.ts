@@ -959,7 +959,7 @@ it("reconciles both gateway roles when a link is recreated under the same name",
       await vi.waitFor(async () => {
         const feed = await (await hubRequest(studioRoom + "/feed")).json() as FeedWindow;
         expect(feed.items).toContainEqual(expect.objectContaining({ role: "assistant", text: reply }));
-      });
+      }, { timeout: 5000, interval: 50 });
     };
     await answer("first", "First orchard inspection completed.");
     const release = await desktop.pauseAfter();

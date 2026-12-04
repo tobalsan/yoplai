@@ -21,6 +21,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Sandboxed Pi agents can opt into Durable Main, threads and rooms with `sandbox.durable: true`. File and shell tools run in conversation-scoped Docker containers while model credentials stay on the gateway (ALG-770).
+
 - Durable backup and offline restore for agent stores, rooms and attachments, with an exclusive gateway home lock, channel receipt deduplication and restore metrics. See [Durable operations](docs/durable-operations.md#back-up-durable) (ALG-911).
 
 - Move a user to Durable or back without double answers. A flip now fences that user's new events, waits up to 30 seconds for the old backend (queued legacy messages, or Durable runs and their channel replies), then writes the setting. A Slack, Mattermost or Discord DM or a webhook delivery retried across the flip is answered as a duplicate for an hour, also after a restart. If an admission does not finish in 30 seconds the flip is abandoned and `PUT /api/me/durable-mode` returns 503. After a rollback the old web chat lists the user's Durable Main and private threads as read-only chats, and sends to them are rejected. New operator guide: [Durable operations](docs/durable-operations.md) (ALG-768).

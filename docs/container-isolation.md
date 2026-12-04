@@ -1,6 +1,6 @@
 # Container isolation
 
-Agents can run in fresh Docker containers for filesystem, network, and credential separation. Every invocation uses `docker run -i --rm`; Docker is not required for normal in-process agents.
+Sandboxed agents use Docker for filesystem, network and credential separation. Legacy runs start a fresh container per invocation. [Durable sandboxed agents](#durable-sandbox-for-pi-agents) keep a container per active conversation for their shell and file tools.
 
 ## When to use
 
@@ -25,11 +25,11 @@ The image includes pinned `playwright-cli` and Chromium for dashboard visual che
 
 Rootless Docker maps the daemon owner's host uid to container uid 0, so the gateway's own uid names an id that owns nothing inside the container and every bind mount fails with `EACCES`. Set `YOPLAI_CONTAINER_USER=0:0` in the gateway environment. A rootful daemon maps uid to uid and needs no change.
 
-Rootless Docker also blocks the host loopback from containers, so a run cannot reach the gateway at `host.docker.internal` and every gateway tool (`dashboard_link`, scheduler tools, `extract_document`, extension and MCP tools) and OAuth renewal fail with `fetch failed`. Use the socket transport below.
+Rootless Docker also blocks the host loopback from containers, so a run cannot reach the gateway at `host.docker.internal` and every gateway tool (`dashboard_link`, scheduler tools, `extract_document`, extension and MCP tools) and OAuth renewal fail with `fetch failed`. Use the legacy socket transport below or enable the Durable sandbox for Pi agents.
 
-### Gateway transport
+### Legacy gateway transport
 
-Sandboxed runs call the gateway's `/internal` routes for every gateway-provided tool and for OAuth token renewal. By default they dial `http://host.docker.internal:<port>`, which needs a network path from the container to the host. Rootless Docker removes that path, and Docker `internal` networks (the default sandbox network) are designed to have no route out either.
+Legacy sandboxed runs call the gateway's `/internal` routes for every gateway-provided tool and for OAuth token renewal. By default they dial `http://host.docker.internal:<port>`, which needs a network path from the container to the host. Rootless Docker removes that path, and Docker `internal` networks (the default sandbox network) are designed to have no route out either.
 
 Set the root `sandbox.gatewayTransport` to `socket` to use a Unix socket instead:
 
@@ -243,3 +243,55 @@ overwrite the injected Authorization header.
 - Isolation is only as strong as Docker host policy, mounted paths, network config, and callback tools.
 - Never expose Docker socket to agent container.
 ````
+
+## Durable sandbox for Pi agents
+
+Set `sandbox.enabled: true` and `sandbox.durable: true` in the agent's
+`agent.yaml`. Accounts with Durable enabled use Main and private threads with
+this agent. Rooms use their usual membership rules. The flag defaults to
+`false`, which keeps the legacy sandbox runner.
+
+The gateway runs the model and gateway-provided tools. The built-in `read`,
+`write`, `edit` and `bash` tools, including calls through Code Mode, use a
+container dedicated to the conversation. The gateway starts it on the first
+tool call and uses its private stdin and stdout. This path works with rootless
+Docker and Docker Desktop without a gateway socket or HTTP connection. A
+failed or stopped container produces a tool error. The gateway reaps idle
+containers after `sandbox.idleTimeout` (300 seconds by default). Bind mounts
+persist across reaps. Temporary files and packages installed inside the
+container expire with it. Durable supplies the turn and tool deadlines, and
+`bash` accepts its own timeout. The legacy `maxRunTime` and `timeout` settings
+apply to the legacy runner. The stdio transport caps individual response frames at 16 MiB
+and buffers up to 64 MiB of binary responses per container.
+
+| Conversation | Additional mounts |
+| --- | --- |
+| Main, its threads and owner-run jobs and hooks | The owner's `/users/<id>` on multi-user gateways and `/workspace/files` |
+| Local room and its threads | `/workspace/files` and read-only room files under `/project-files/<file-id>` |
+| Linked room and its threads | `/workspace/files`. Read project files using `room_file_read` |
+| Shared channel or team run | `/workspace/files` for that audience |
+
+Every container has the agent workspace at `/workspace`, agent data at
+`/workspace/data` and any operator-configured shared or custom binds. When
+`workspaceWritable` is enabled, the gateway snapshots existing agent and MCP config files into read-only mounts
+at container launch. The gateway masks its Durable store, legacy uploads, scheduler
+state, dream transcripts and default Human Chat review logs with read-only
+empty directory mounts. Custom
+workspaces must stay outside the gateway's private state directories. The
+operator's `sandbox.mounts` and `sandbox.sharedDir` are trusted configuration
+and can overlap masked paths. Threads share their parent audience's files.
+`send_file` works from `/workspace/files`. Use `room_file_create` or
+`room_file_update` to change a room project file.
+
+Gateway model credentials, model catalogs and agent tokens stay on the
+gateway. The container keeps the OneCLI proxy credential in `HTTP_PROXY` and
+`HTTPS_PROXY` and uses the configured CA settings. The gateway filters
+`sandbox.env` and gateway `env` for secret-looking entries. Store operator
+secrets outside the workspace and reference them with `$env:` in agent and MCP
+config. As in the legacy sandbox, existing `.env` files are masked at launch.
+An `.env` created or replaced after launch may be visible until the container
+is replaced.
+
+Custom images need to be rebuilt with the env server. The dashboard skill's
+token-based screenshot recipe and the `yoplai subagent` CLI require a legacy
+sandbox or host agent.

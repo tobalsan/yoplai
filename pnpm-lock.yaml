@@ -390,6 +390,9 @@ importers:
 
   container/agent-runner:
     dependencies:
+      '@earendil-works/chord':
+        specifier: 1.6.0
+        version: 1.6.0(ws@8.19.0)
       '@earendil-works/pi-agent-core':
         specifier: ^1.6.0
         version: 1.6.0(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.3.6))(@smithy/signature-v4@5.7.3)(google-auth-library@10.7.0(supports-color@7.2.0))(supports-color@7.2.0)(undici@7.20.0)(zod@4.3.6)
@@ -402,6 +405,9 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: ^1.6.0
         version: 1.6.0(patch_hash=31d6b229583bc92da6a88652cc7b7780af295159f93fe69ee5ca07af03c59935)(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.3.6))(@smithy/signature-v4@5.7.3)(google-auth-library@10.7.0(supports-color@7.2.0))(supports-color@7.2.0)(zod@4.3.6)
+      '@earendil-works/pi-durable':
+        specifier: 1.6.0
+        version: 1.6.0(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@3.25.76))(@smithy/signature-v4@5.7.3)(google-auth-library@10.7.0(supports-color@7.2.0))(supports-color@7.2.0)(undici@8.12.4)(ws@8.19.0)(zod@3.25.76)
       '@yoplai/shared':
         specifier: workspace:*
         version: link:../../packages/shared

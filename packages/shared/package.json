@@ -10,6 +10,11 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./execution-env-wire": {
+      "development": "./src/execution-env-wire.ts",
+      "import": "./dist/execution-env-wire.js",
+      "types": "./dist/execution-env-wire.d.ts"
+    },
     "./types": {
       "development": "./src/types.ts",
       "import": "./dist/types.js",

@@ -20,7 +20,7 @@ import { getConversationFiles } from "../media/conversation-files.js";
 import { logWarn } from "../logging.js";
 import { captureExtensionFrame, captureMcpApp } from "../mcp-apps/capture.js";
 
-type RunIdentity = Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "conversationFiles" | "actorUserId" | "actorKind" | "toolCallId" | "env"> & ExtensionRunInfo;
+type RunIdentity = Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "conversationFiles" | "sandboxFiles" | "actorUserId" | "actorKind" | "toolCallId" | "env"> & ExtensionRunInfo;
 
 export function resolveRunActor(config: GatewayConfig, userId?: string, identity?: RunIdentity): Pick<ExtensionAgentToolContext, "actorUserId" | "actorKind"> {
   if (identity?.actorKind === "eval") return { actorKind: "eval", actorUserId: identity.actorUserId };
@@ -448,6 +448,7 @@ export class ExtensionRuntime {
         run: identity && { source: identity.source, sender: identity.sender, background: identity.background, requiresDevice: identity.requiresDevice, deviceTurnToken: identity.deviceTurnToken },
         emitProgress,
         signal,
+        sandboxFiles: identity?.sandboxFiles,
         conversationFiles: identity?.conversationFiles ?? (sessionId ? getConversationFiles(agent.id, sessionId, userId) : undefined),
     };
     return { found: true, result: await tool.execute(args, callContext) };

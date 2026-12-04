@@ -14,6 +14,7 @@ import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
+import { ContainerExecutionEnv } from "./sandbox/container-env.js";
 import { mainPrincipal } from "./principal.js";
 import { claimToolDescriptor, defineGatewayTool } from "./tool-definition.js";
 import { TURN_PLAN, turnPlanNudge } from "./turn-plan.js";
@@ -51,16 +52,17 @@ export function createDurableTools(
     const sessionId = sessionRef(id);
     const background = isBackground(id);
     const shared = team === true && !background;
+    const sandboxed = agent.sandbox?.enabled === true;
     const principal = team
-      ? mainPrincipal(agentId, "local", config, background, sessionId)
-      : { ...mainPrincipal(agentId, owner!, config, background), sessionId };
+      ? mainPrincipal(agentId, "local", config, background, sessionId, sandboxed)
+      : { ...mainPrincipal(agentId, owner!, config, background, DURABLE_MAIN_SESSION_ID, sandboxed), sessionId };
     if (principal.background) {
       await requireActorExecution(agentId, config, principal.userId, principal).catch(() => { throw new DurableAccessDenied(); });
     }
     const legacyHistoryEnabled = !shared && isPersonal(id) && config.sessionHistory?.enabled !== false &&
       runtime.isEnabled("sessionHistory", config) && agent.extensions?.sessionHistory?.enabled !== false;
     const roomId = room && sessionId.startsWith("room:") ? sessionId.slice("room:".length) : "";
-    const roomProject = rooms && owner !== undefined && isSafeChatProjectId(roomId) ? rooms.projectAccess(roomId, owner, agentId) : undefined;
+    const roomProject = rooms && owner !== undefined && isSafeChatProjectId(roomId) ? rooms.projectAccess(roomId, owner, agentId, sandboxed ? "container" : "host") : undefined;
     return { agent, config, principal, legacyHistoryEnabled, roomProject, room, shared };
   }
 
@@ -151,10 +153,12 @@ export function createDurableTools(
             context.abortSignal?.throwIfAborted();
             return sessionHistory(api.conversationId, args);
           }
+          const sandboxFiles = api.env instanceof ContainerExecutionEnv ? api.env.fileAccess(context) : undefined;
+          if (agent.sandbox?.enabled && !sandboxFiles) return { isError: true, error: "Sandbox container is unavailable." };
           const { found, result } = await executeExtensionAgentTool(
             agent, canonicalName, args, config, runtime, principal.sessionId, principal.userId,
             ({ label }) => api.output(label + "\n"), context.abortSignal,
-            { ...principal, env: durableExtensionEnv(agent, config), toolCallId: api.callId, deviceTurnToken: deviceTurnToken(api.conversationId) },
+            { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: api.callId, deviceTurnToken: deviceTurnToken(api.conversationId) },
           );
           return found ? result : { isError: true, error: "Tool is no longer available." };
         })),

@@ -1,3 +1,4 @@
+import { omitRemoteRoomFilePaths } from "./file-tools.js";
 import { roomMentionId, type DurableStopResult, type FeedDetail, type RoomRunTrace } from "@yoplai/shared";
 import { z } from "zod";
 import { getAgent } from "../config/index.js";
@@ -56,7 +57,7 @@ const frames = z.discriminatedUnion("op", [
   z.object({ op: z.literal("room_thread_log"), ...binding, thread: threadDescriptor, row: rowSchema }),
   z.object({ op: z.literal("room_pull"), ...binding, ...threadScope, after: seq, through: seq }),
   z.object({ op: z.literal("room_project"), ...binding }),
-  z.object({ op: z.literal("room_tool"), ...binding, name: z.string(), args: z.unknown() }),
+  z.object({ op: z.literal("room_tool"), ...binding, name: z.string(), args: z.unknown(), sandboxPaths: z.boolean().optional() }),
   z.object({ op: z.literal("room_status"), ...binding, ...threadScope, run: run.optional(), mentions: z.array(mentionProgress).max(256) }),
   z.object({ op: z.literal("room_stop"), ...binding, ...threadScope, runId: z.string().optional(), requester }),
   z.object({ op: z.literal("room_cancel_mention"), ...binding, ...threadScope, messageId: z.string(), requester }),
@@ -304,7 +305,7 @@ export class LinkedRooms {
           const current = this.store.membership(roomId, agentId);
           return !signal.aborted && current?.peer === peer.key && current.generation === generation;
         };
-        const value = await this.store.projectAccess(roomId, ownerUserId, agentId).execute(
+        const value = await this.store.projectAccess(roomId, ownerUserId, agentId, frame.sandboxPaths ? "linked" : "host").execute(
           frame.name, frame.args, this.agentName(membership) ?? agentId, mayWrite,
         );
         if (!mayWrite()) throw notAuthorized();
@@ -530,9 +531,10 @@ export class LinkedRooms {
     return prompt.parse(await this.requestHost(roomId, agent, { op: "room_project" }));
   }
 
-  async tool(roomId: string, agent: string, name: string, args: unknown) {
+  async tool(roomId: string, agent: string, name: string, args: unknown, sandboxPaths = false) {
     try {
-      return await this.requestHost(roomId, agent, { op: "room_tool", name, args });
+      const value = await this.requestHost(roomId, agent, { op: "room_tool", name, args, ...(sandboxPaths && { sandboxPaths }) });
+      return sandboxPaths ? omitRemoteRoomFilePaths(name, args, value) : value;
     } catch (error) {
       if (error instanceof RoomFrameSizeError || error instanceof PeerOfflineError) return { isError: true, error: error.message };
       throw error;
