@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { Suspense, type JSX } from "solid-js";
+import { within } from "@testing-library/dom";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { createFakeGateways, relayPrefix, type FakeAnswer } from "./remote-gateway.fixture";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "./lib/capabilities";
@@ -113,7 +114,11 @@ describe("Slack pairings of a chosen gateway", () => {
   it("shows an explicit message and calls nothing when the remote has no multi-user account", async () => {
     gateways.on("GET", `${east}/api/capabilities`, { json: caps({ multiUser: false, user: undefined }) });
     mount("/account/connections?gateway=east");
-    await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toBe("No pairings on this gateway. It has no multi-user sign-in."));
+    await vi.waitFor(() => {
+      const status = within(within(container).getByRole("status"));
+      expect(status.getByText("No pairings on this gateway")).toBeTruthy();
+      expect(status.getByText("This gateway has no multi-user sign-in.")).toBeTruthy();
+    });
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(log().filter((line) => line.includes("slack"))).toEqual([]);
     expect(text()).not.toContain("Sign in to manage");

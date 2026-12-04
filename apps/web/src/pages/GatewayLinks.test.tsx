@@ -96,7 +96,8 @@ describe("GatewayLinks owner list", () => {
   it("says when no device is linked", async () => {
     api.fetchGatewayLinks.mockResolvedValue([]);
     const screen = mount();
-    expect(await screen.findByText("No device is linked to your account.")).toBeTruthy();
+    expect(await screen.findByText("No linked devices")).toBeTruthy();
+    expect(screen.getByText("Devices you link to this gateway show up here.")).toBeTruthy();
   });
 
   it("shows a failed read", async () => {
