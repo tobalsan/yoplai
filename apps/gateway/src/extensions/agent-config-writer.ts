@@ -4,6 +4,7 @@ import { parseEnv } from "node:util";
 import { parseDocument, type Document } from "yaml";
 import { AgentYamlConfigSchema, isAgentChannel } from "@yoplai/shared";
 import type { ExtensionConfigPatch } from "@yoplai/shared";
+import { emitAgentEnvChanged } from "../config/agent-env-changes.js";
 
 /**
  * Write path for an agent's extension config and webhook credentials.
@@ -97,9 +98,14 @@ export async function updateAgentConfig(
     // Secrets land before their references; removed values leave only once
     // agent.yaml no longer references them. These helpers share this lock.
     const envPath = path.join(workspaceDir, ".env");
-    if (Object.keys(envVars).length > 0) await upsertEnvVars(envPath, envVars);
-    await writeAtomic(agentPath, doc.toString());
-    if (staleEnv.length > 0) await removeEnvVars(envPath, staleEnv);
+    let envChanged = false;
+    try {
+      if (Object.keys(envVars).length > 0) envChanged = await upsertEnvVars(envPath, envVars);
+      await writeAtomic(agentPath, doc.toString());
+      if (staleEnv.length > 0 && await removeEnvVars(envPath, staleEnv)) envChanged = true;
+    } finally {
+      if (envChanged) emitAgentEnvChanged(workspaceDir);
+    }
     return nextConfig;
   } finally {
     await release();
@@ -124,7 +130,7 @@ function formatEnvValue(value: string): string {
 async function upsertEnvVars(
   envPath: string,
   vars: Record<string, string>
-): Promise<void> {
+): Promise<boolean> {
   let existing = "";
   try {
     existing = await fs.readFile(envPath, "utf8");
@@ -153,19 +159,22 @@ async function upsertEnvVars(
   }
 
   await writeAtomic(envPath, `${next.join("\n")}\n`, 0o600);
+  return true;
 }
 
 /** Remove `KEY=value` lines from an env file, preserving every other line. */
-async function removeEnvVars(envPath: string, keys: string[]): Promise<void> {
+async function removeEnvVars(envPath: string, keys: string[]): Promise<boolean> {
   let existing: string;
   try {
     existing = await fs.readFile(envPath, "utf8");
   } catch {
-    return;
+    return false;
   }
   const lines = existing.split("\n");
   const next = lines.filter((line) => !keys.includes(/^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line)?.[1] ?? ""));
-  if (next.length !== lines.length) await writeAtomic(envPath, next.join("\n"), 0o600);
+  if (next.length === lines.length) return false;
+  await writeAtomic(envPath, next.join("\n"), 0o600);
+  return true;
 }
 
 /**

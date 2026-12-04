@@ -1,7 +1,9 @@
+import { realpathSync } from "node:fs";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
 import { createContainerName } from "../../agents/container.js";
-import { onLoadedConfig } from "../../config/index.js";
+import { onAgentEnvChanged } from "../../config/agent-env-changes.js";
+import { onLoadedConfig, resolveWorkspaceDir } from "../../config/index.js";
 import { ContainerExecutionEnv } from "./container-env.js";
 import { buildDurableSandboxArgs, buildDurableSandboxMounts, prepareDurableSandboxMounts, snapshotDurableSandboxConfig, type SandboxScope } from "./launch.js";
 import { dockerEnvPipes } from "./transport.js";
@@ -20,22 +22,35 @@ export class DurableSandboxPool {
   private readonly entries = new Map<ConversationId, SandboxEntry>();
   private readonly closing = new Map<ConversationId, Promise<void>>();
   private settings?: string;
+  private workspace?: string;
   private stopped = false;
-  private readonly unsubscribe: () => void;
+  private readonly unsubscribeConfig: () => void;
+  private readonly unsubscribeAgentEnv: () => void;
 
   constructor(
     private readonly home: string, agentId: string,
     private readonly launch = dockerEnvPipes,
   ) {
-    this.unsubscribe = onLoadedConfig((config) => {
+    this.unsubscribeConfig = onLoadedConfig((config) => {
       if (this.entries.size === 0) return;
       this.configure(config.agents.find((agent) => agent.id === agentId), config);
+    });
+    this.unsubscribeAgentEnv = onAgentEnvChanged((workspaceDir) => {
+      if (this.entries.size === 0 || !this.workspace) return;
+      try {
+        if (realpathSync(this.workspace) !== realpathSync(workspaceDir)) return;
+      } catch {
+        // A workspace can disappear while config reload and sandbox cleanup are pending.
+        return;
+      }
+      this.reapAll();
     });
   }
 
   environment(id: ConversationId, agent: AgentConfig, config: GatewayConfig, scope: SandboxScope) {
     if (this.stopped) throw new Error("Sandbox container pool is closed.");
     this.configure(agent, config);
+    this.workspace = resolveWorkspaceDir(agent.workspace);
     const key = JSON.stringify(scope);
     const existing = this.entries.get(id);
     if (existing?.scope === key) return existing.env;
@@ -76,6 +91,10 @@ export class DurableSandboxPool {
     const next = launchSettings(agent, config);
     if (this.settings === next) return;
     this.settings = next;
+    this.reapAll();
+  }
+
+  private reapAll() {
     for (const [id, entry] of this.entries) this.reap(id, entry);
   }
 
@@ -91,8 +110,9 @@ export class DurableSandboxPool {
 
   async close() {
     this.stopped = true;
-    this.unsubscribe();
-    for (const [id, entry] of this.entries) this.reap(id, entry);
+    this.unsubscribeConfig();
+    this.unsubscribeAgentEnv();
+    this.reapAll();
     await Promise.all(this.closing.values());
   }
 }

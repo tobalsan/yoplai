@@ -13,6 +13,7 @@ import { DurableSandboxPool } from "../src/durable/sandbox/pool.js";
 import { ContainerExecutionEnv } from "../src/durable/sandbox/container-env.js";
 import { buildDurableSandboxArgs, buildDurableSandboxMounts, prepareDurableSandboxMounts } from "../src/durable/sandbox/launch.js";
 import { dockerEnvPipes } from "../src/durable/sandbox/transport.js";
+import { updateAgentExtensionConfig } from "../src/extensions/agent-config-writer.js";
 
 const context = BACKGROUND_CONTEXT;
 const sandbox = { enabled: true, durable: true, image: "yoplai-agent:durable-env-test", network: "none" };
@@ -215,5 +216,29 @@ it("runs through idle deadlines, then reaps on idle and on mount config change",
     expect(third.id).not.toBe(second.id);
     expect(getOrThrow(await third.readTextFile("/workspace/agent.yaml", context))).toBe("name: Updated\n");
     expect(getOrThrow(await third.readTextFile("/workspace/files/retained", context))).toBe("retained");
+  } finally { await pool.close(); await rm(home, { recursive: true, force: true }); }
+}, 15_000);
+
+it.each([false, true])("masks a saved secret on the next Docker tool call (existing .env: %s)", async (existing) => {
+  const home = await mkdtemp(join(tmpdir(), "durable-secret-save-"));
+  const workspace = join(home, "agents", "pilot");
+  const pool = new DurableSandboxPool(home, "pilot");
+  try {
+    await mkdir(workspace, { recursive: true });
+    await writeFile(join(workspace, "agent.yaml"), "id: pilot\nname: Pilot\nmodel: { provider: openai, model: fixture }\n");
+    if (existing) await writeFile(join(workspace, ".env"), "EXAMPLE_TOKEN=previous-fixture\n");
+    const pilot = agent(workspace);
+    const config = GatewayConfigSchema.parse({ version: 3, agents: [pilot] });
+    const scope = { conversationFiles: join(home, "conversation-files", "main") };
+    const id = 1 as ConversationId;
+    const first = pool.environment(id, pilot, config, scope);
+    const initialCheck = existing ? "test -c /workspace/.env" : "test ! -e /workspace/.env";
+    expect(getOrThrow(await first.exec(initialCheck, undefined, context)).exitCode).toBe(0);
+
+    await updateAgentExtensionConfig(workspace, "example", { secrets: { token: "next-fixture" } });
+    const next = pool.environment(id, pilot, config, scope);
+    expect(next.id).not.toBe(first.id);
+    const result = await next.exec('test -c /workspace/.env && test "$(wc -c </workspace/.env)" -eq 0', undefined, context);
+    expect(getOrThrow(result).exitCode).toBe(0);
   } finally { await pool.close(); await rm(home, { recursive: true, force: true }); }
 }, 15_000);

@@ -288,9 +288,11 @@ gateway. The container keeps the OneCLI proxy credential in `HTTP_PROXY` and
 `HTTPS_PROXY` and uses the configured CA settings. The gateway filters
 `sandbox.env` and gateway `env` for secret-looking entries. Store operator
 secrets outside the workspace and reference them with `$env:` in agent and MCP
-config. As in the legacy sandbox, existing `.env` files are masked at launch.
-An `.env` created or replaced after launch may be visible until the container
-is replaced.
+config. Existing `.env` files are masked at launch. When saving or removing
+a secret in settings writes `.env`, the gateway stops that agent's Durable
+sandbox containers. The next tool call starts a fresh container with `.env`
+masked. A tool call in progress can be interrupted, and the changed file may
+be visible to the old container until it exits.
 
 Custom images need to be rebuilt with the env server. The dashboard skill's
 token-based screenshot recipe and the `yoplai subagent` CLI require a legacy
