@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { getByRole, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { Suspense, createRoot, type JSX } from "solid-js";
 import { MemoryRouter, Route, createMemoryHistory, useParams } from "@solidjs/router";
@@ -8,6 +9,7 @@ import { resetCapabilitiesForTests, setCapabilitiesForTests } from "./lib/capabi
 import { OAUTH_POLL_INTERVAL_MS } from "./lib/oauth-popup-flow";
 import { refreshScheduleAlerts } from "./lib/schedule-alerts";
 import { EditAgent } from "./pages/EditAgent";
+import { DashboardsSidebar } from "./components/DashboardsSidebar";
 import { Dashboards } from "./pages/Dashboards";
 import { ScheduleAlertsBanner } from "./components/ScheduleAlertsBanner";
 import type { DashboardRow } from "./api/dashboards";
@@ -56,7 +58,7 @@ function mount(path: string) {
   dispose = render(() => (
     <MemoryRouter history={history} root={(props: { children?: JSX.Element }) => <Suspense>{props.children}</Suspense>}>
       <Route path="/agents/:agentId/edit" component={EditAgent} />
-      <Route path="/dashboards" component={Dashboards} />
+      <Route path="/dashboards" component={() => <><DashboardsSidebar isCurrentSection collapsed={() => false} /><Dashboards /></>} />
       <Route path="/banner/:agentId/:gateway" component={BannerPage} />
       <Route path="/review-away" component={() => <h1>Other page</h1>} />
     </MemoryRouter>
@@ -714,19 +716,30 @@ describe("Dashboards page", () => {
   beforeEach(() => {
     gateways.on("GET", "/api/dashboards", answer(localRows));
     gateways.on("GET", `${east}/api/dashboards`, answer(eastRows));
+    for (const host of [west, relayPrefix("quiet")]) {
+      gateways.on("GET", `${host}/api/dashboards`, answer({ owned: [], shared: [] }));
+    }
   });
 
-  it("shows the local dashboards by default and the dashboards of the named gateway after the choice", async () => {
+  const action = (title: string, label: string) => {
+    getByRole(container, "button", { name: `More actions for ${title}` }).click();
+    getByRole(container, "menuitem", { name: label }).click();
+  };
+  const confirmDelete = () => within(getByRole(container, "alertdialog", { name: "Delete dashboard" }))
+    .getByRole("button", { name: "Delete" }).click();
+
+  it("shows all gateways by default and only the selected gateway after a choice", async () => {
     mount("/dashboards");
     await vi.waitFor(() => expect(text()).toContain("Local board"));
+    await vi.waitFor(() => expect(text()).toContain("East board"));
     const select = container.querySelector<HTMLSelectElement>('select[aria-label="Gateway"]')!;
-    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["This computer", "east", "west", "quiet"]);
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["All gateways", "This computer", "east", "west", "quiet"]);
     select.value = "east";
     select.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(text()).toContain("East board"));
     expect(text()).not.toContain("Local board");
-    expect(history.get()).toBe("/dashboards?gateway=east");
-    select.value = "";
+    await vi.waitFor(() => expect(history.get()).toBe("/dashboards?gateway=east"));
+    select.value = "_local";
     select.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(text()).toContain("Local board"));
     expect(text()).not.toContain("East board");
@@ -745,11 +758,11 @@ describe("Dashboards page", () => {
     gateways.on("GET", `${east}/api/dashboards/recipients`, { json: { users: [] } });
     gateways.on("PATCH", `${east}/api/dashboards/shared-id/sharing`, { json: { dashboard: row("shared-id") } });
     gateways.on("DELETE", `${east}/api/dashboards/shared-id`, { json: { ok: true } });
-    mount("/dashboards?gateway=east");
+    mount("/dashboards");
     await vi.waitFor(() => expect(text()).toContain("East board"));
-    container.querySelector<HTMLButtonElement>("button[aria-pressed]")!.click();
+    action("East board", "Pin");
     await vi.waitFor(() => expect(gateways.log()).toContain(`PUT ${east}/api/dashboards/shared-id/pin`));
-    button("Manage access")!.click();
+    action("East board", "Manage access");
     await vi.waitFor(() => expect(gateways.log()).toContain(`GET ${east}/api/dashboards/recipients`));
     await tick();
     const general = document.querySelector<HTMLSelectElement>('select[aria-label="General access"]')!;
@@ -759,10 +772,9 @@ describe("Dashboards page", () => {
     Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === "Save")!.click();
     await vi.waitFor(() => expect(gateways.requests.find((request) => request.url === `${east}/api/dashboards/shared-id/sharing`)?.body).toEqual({ shares: [{ kind: "all", mode: "read" }] }));
     await vi.waitFor(() => expect(document.querySelector('select[aria-label="General access"]')).toBeNull());
-    button("Delete")!.click();
+    action("East board", "Delete");
     await tick();
-    const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).filter((item) => item.textContent?.trim() === "Delete").pop()!;
-    confirm.click();
+    confirmDelete();
     await vi.waitFor(() => expect(gateways.log()).toContain(`DELETE ${east}/api/dashboards/shared-id`));
     expect(gateways.requests.filter((request) => request.method !== "GET").every((request) => request.url.startsWith(east))).toBe(true);
   });
@@ -772,14 +784,15 @@ describe("Dashboards page", () => {
     gateways.on("PUT", `${east}/api/dashboards/shared-id/pin`, () => new Promise<FakeAnswer>((resolve) => { finish = () => resolve({ json: { ok: true, pinned: true } }); }));
     mount("/dashboards?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("East board"));
-    container.querySelector<HTMLButtonElement>("button[aria-pressed]")!.click();
+    action("East board", "Pin");
     await vi.waitFor(() => expect(finish).toBeDefined());
-    history.set({ value: "/dashboards" });
+    history.set({ value: "/dashboards?gateway=_local" });
     await vi.waitFor(() => expect(text()).toContain("Local board"));
     finish!();
     await tick();
-    expect(container.querySelector<HTMLButtonElement>("button[aria-pressed]")?.getAttribute("aria-pressed")).toBe("false");
-    expect(text()).not.toContain("Pinned");
+    expect(within(container).queryByRole("heading", { name: "Pinned" })).toBeNull();
+    getByRole(container, "button", { name: "More actions for Local board" }).click();
+    expect(getByRole(container, "menuitem", { name: "Pin" })).toBeTruthy();
   });
 
   it("ignores a late delete answer after the page moved to another gateway", async () => {
@@ -787,13 +800,13 @@ describe("Dashboards page", () => {
     gateways.on("DELETE", `${east}/api/dashboards/shared-id`, () => new Promise((resolve) => { fail = () => resolve({ status: 403, json: { error: "forbidden" } }); }));
     mount("/dashboards?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("East board"));
-    button("Delete")!.click();
+    action("East board", "Delete");
     await tick();
-    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).filter((item) => item.textContent?.trim() === "Delete").pop()!.click();
+    confirmDelete();
     await vi.waitFor(() => expect(fail).toBeDefined());
-    history.set({ value: "/dashboards" });
+    history.set({ value: "/dashboards?gateway=_local" });
     await vi.waitFor(() => expect(text()).toContain("Local board"));
-    button("Delete")!.click();
+    action("Local board", "Delete");
     await tick();
     fail!();
     await tick();
@@ -808,15 +821,15 @@ describe("Dashboards page", () => {
     gateways.on("DELETE", `${east}/api/dashboards/shared-id`, () => new Promise((resolve) => { fail = () => resolve({ status: 403, json: { error: "forbidden" } }); }));
     mount("/dashboards?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("East board"));
-    button("Delete")!.click();
+    action("East board", "Delete");
     await tick();
-    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).filter((item) => item.textContent?.trim() === "Delete").pop()!.click();
+    confirmDelete();
     await vi.waitFor(() => expect(fail).toBeDefined());
-    history.set({ value: "/dashboards" });
+    history.set({ value: "/dashboards?gateway=_local" });
     await vi.waitFor(() => expect(text()).toContain("Local board"));
     history.set({ value: "/dashboards?gateway=east" });
     await vi.waitFor(() => expect(text()).toContain("East board"));
-    button("Delete")!.click();
+    action("East board", "Delete");
     await tick();
     fail!();
     await tick();
@@ -829,7 +842,7 @@ describe("Dashboards page", () => {
   it("shows a gateway failure and no rows, and never falls back to the local list", async () => {
     gateways.on("GET", `${east}/api/dashboards`, { status: 502, json: { error: "gateway_offline" } });
     mount("/dashboards?gateway=east");
-    await vi.waitFor(() => expect(text()).toContain("Unable to load dashboards."));
+    await vi.waitFor(() => expect(text()).toContain("Couldn't load dashboards from east."));
     expect(text()).not.toContain("Local board");
     expect(gateways.requests.map((request) => request.url)).not.toContain("/api/dashboards");
   });

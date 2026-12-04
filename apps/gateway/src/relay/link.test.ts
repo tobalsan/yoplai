@@ -5,8 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GATEWAY_LINK_CALLBACK_PATH } from "@yoplai/shared";
-import { RelayLinkService, checkRemoteOrigin, type LinkDeps } from "./link.js";
+import { GATEWAY_LINK_CALLBACK_PATH, THIS_COMPUTER_GATEWAY } from "@yoplai/shared";
+import { RelayLinkService, checkRemoteOrigin, isValidGatewayName, type LinkDeps } from "./link.js";
 import { createFileRemoteGatewayStore, type RemoteGatewayStore } from "./store.js";
 
 /** The remote side is a scripted fake. Every key, code, and account here is synthetic. */
@@ -81,6 +81,14 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+it("reserves the This computer dashboard scope outside the valid gateway names", () => {
+  expect(THIS_COMPUTER_GATEWAY).toBe("_local");
+  expect(isValidGatewayName(THIS_COMPUTER_GATEWAY)).toBe(false);
+  for (const name of ["Mac-Studio", "east_2", "7.office"]) {
+    expect(isValidGatewayName(name)).toBe(true);
+  }
 });
 
 async function begin(extra: { name?: string } = {}) {

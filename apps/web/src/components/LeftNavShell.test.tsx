@@ -53,7 +53,18 @@ describe("sidebar host", () => {
     }
   });
 
-  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/dashboards", "/admin/users", "/account/settings"])(
+  it.each(["/dashboards", "/remote-dashboards/east/board"])("shows the Dashboards sidebar on %s", (path) => {
+    const { dispose } = mountShell(path);
+    try {
+      expect(getByRole(document.body, "navigation", { name: "Dashboards" })).toBeTruthy();
+      expect(agentSidebar()).toBeNull();
+      expect(toggle().disabled).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each(["/agents", "/agents/new", "/projects", "/orchestrator", "/admin/users", "/account/settings"])(
     "shows no sidebar on %s and disables the toggle", (path) => {
       setCapabilitiesForTests({});
       const { dispose } = mountShell(path);

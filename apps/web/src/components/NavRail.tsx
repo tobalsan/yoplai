@@ -3,6 +3,7 @@ import { For, Show, Suspense, createEffect, createSignal, createUniqueId, lazy, 
 import { capabilities, isExtensionEnabled } from "../lib/capabilities";
 import { mainChatReadingAgentId, stripBase, withBase } from "../lib/path";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
+import { dashboardHref, scopeForGateway } from "../lib/dashboard-scope";
 import { useSectionGateways } from "../lib/section-gateway";
 import { skillsPath } from "../api/skills";
 import { useDurableMode } from "../api/durable-mode";
@@ -75,12 +76,17 @@ export function NavRail(props: {
 
   // The link target: stay on an open chat (a no-op that still closes the drawer), else go to "/".
   const onChat = () => path() === "/" || path().startsWith("/chat/");
+  const destinationHref = (section: SectionId) => {
+    if (section === "skills") return skillsPath(gateways.chosen("skills"));
+    if (section === "dashboards") return dashboardHref("owned", scopeForGateway(gateways.chosen("dashboards")));
+    return sectionHome(section);
+  };
   const destination = (item: (typeof destinations)[number]) => {
     const agents = item.section === "agents";
     const current = () => section() === item.section;
     return (
       <Show when={item.enabled?.() ?? true}>
-        <a link href={withBase(item.section === "skills" ? skillsPath(gateways.chosen("skills")) : sectionHome(item.section))} class="nav-rail-button"
+        <a link href={withBase(destinationHref(item.section))} class="nav-rail-button"
           aria-current={current() ? "page" : undefined}
           aria-label={item.label}
           aria-describedby={agents && anyScheduleAlert() ? scheduleAlertId : undefined}

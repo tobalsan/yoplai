@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts that update across gateway selections, and Retry for each offline gateway (ALG-873).
+
 - Skills has a sidebar with category and agent counts, Add skill, and a gateway picker that remembers the last gateway for the app session (ALG-872).
 
 - Hover Chats on the collapsed desktop rail to peek at the agent list from any page (ALG-871). Click a row to open it and keep the sidebar collapsed, press Escape to dismiss, or press ⌘B to dock.
@@ -192,6 +194,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Continuous-session sidebar rows show the Nova working orb, thread-aware subtitles, and unread indicators in both the list and the collapsed rail.
 
 ### Fixed
+
+- Deleting a dashboard updates pinned shortcuts and counts across cached gateway scopes (ALG-873).
 
 - Agents lent to a room on a linked gateway show their real avatar whatever its size (stored images up to 4 MiB). The lender advertises a small `avatarVersion` instead of image bytes, and the browser loads the image on demand through the borrowing gateway (`/api/rooms/borrowable-avatar`, `/api/rooms/:roomId/agent-avatar`), cached for an hour. `hello`, room detail and `borrowable-agents` stay small. When the lender is offline or the file is missing, the default avatar shows. Older lenders that send inline `data:` avatars keep working; an older borrower shows the default avatar for stored images (ALG-912).
 - Durable replies are no longer hidden when the rewrite of a rejected draft still fails the reply review: the rewrite is published. When a reply is withheld because its reviewer failed to start, the thread now shows "Reply withheld by review: …" instead of a stopped turn (ALG-869).
