@@ -25,7 +25,7 @@ export const readSetup = () => request<DesktopSetupState>("desktop-setup");
 export type SetupUpdate = Partial<DesktopSetupState> & { retryOf?: string };
 export const saveSetup = (body: SetupUpdate) => request<DesktopSetupState>("desktop-setup", "PUT", body);
 
-export type Model = { provider: string; model: string; name: string; source: ModelSource; credentialType: "oauth" | "api_key"; native?: true; default: boolean; ready: boolean; free: boolean };
+export type Model = { provider: string; model: string; name: string; source: ModelSource; runtime?: string; credentialType: "oauth" | "api_key"; native?: true; default: boolean; ready: boolean; free: boolean };
 export type Attempt = { provider: string; handle: string; state: "waiting-browser" | "waiting-code" | "done" | "failed" | "cancelled"; message?: string };
 export type Source = { source: string; detected: boolean; enabled: boolean; denied: boolean; message?: string; path?: string; version?: string; warningRequired?: boolean };
 export type Access = { owned: { providerId: string; type: string }[]; external: Source[]; attempts: Attempt[]; apiKeyProviders: { id: string; name: string }[] };
@@ -37,11 +37,20 @@ export const readModels = async () => {
   const response = await setupRequest("model-access/models", "GET", undefined, AbortSignal.timeout(8_000));
   return (await response.json() as { models: Model[] }).models;
 };
-export const modelKey = (model: Pick<Model, "provider" | "model"> & { source?: ModelSource }) => JSON.stringify([model.source, model.provider, model.model]);
+export function modelKey(model: Pick<Model, "provider" | "model"> & Partial<Pick<Model, "source" | "runtime">>) {
+  const key = [model.source, model.provider, model.model];
+  if (model.runtime) key.push(model.runtime);
+  return JSON.stringify(key);
+}
+
+export function pickableModels(models: Model[]) {
+  const runtimeSources = new Set(models.filter((row) => row.runtime).map((row) => row.source));
+  return models.filter((row) => row.runtime || !runtimeSources.has(row.source));
+}
 const sourceOrder: ModelSource[] = ["owned", "codex", "claude-code", "opencode", "pi", "environment"];
-export function resolveModelChoice(models: Model[], choice: { provider?: string; model: string; source?: ModelSource }, authMode?: "oauth" | "api_key" | "proxy") {
-  const matches = models.filter((row) => row.provider === choice.provider && row.model === choice.model);
-  if (choice.source) return matches.find((row) => row.source === choice.source);
+export function resolveModelChoice(models: Model[], choice: { provider?: string; model: string; source?: ModelSource; runtime?: string }, authMode?: "oauth" | "api_key" | "proxy") {
+  const matches = models.filter((row) => row.provider === choice.provider && row.model === choice.model && row.runtime === choice.runtime);
+  if (choice.source || choice.runtime) return matches.find((row) => !choice.source || row.source === choice.source);
   for (const source of sourceOrder) {
     const match = matches.find((row) => row.source === source && (authMode === "api_key" ? row.credentialType === "api_key" && !row.native
       : authMode === "oauth" ? row.credentialType === "oauth" : true));

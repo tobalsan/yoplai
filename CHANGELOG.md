@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Device tabs in the model picker run the local CLI when its runtime extension is installed (ALG-916).
 - General, Pairings, Linked gateways, and Linked devices share the Account settings layout. Pairings uses the sidebar gateway picker, and Pairings and Linked devices share the Dashboards empty-state design (ALG-919).
 
 - Account settings has a sidebar for General, Pairings, Linked gateways and Linked devices when available. General saves the device-wide Conversation detail preference for chats and rooms (ALG-876).

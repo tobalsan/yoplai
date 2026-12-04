@@ -2,11 +2,16 @@ import { completeModelOnce, type createModelAuth } from "./model-auth.js";
 import { completeInstructionBlocks } from "../maintenance/instruction-blocks.js";
 import type { ModelSource } from "@yoplai/shared";
 
-type AgentDraft = { name: string; purpose?: string; model: { provider: string; model: string; source?: ModelSource } };
+type AgentDraft = { name: string; purpose?: string; model: { provider: string; model: string; source?: ModelSource; runtime?: string } };
 type Instructions = { text: string; source: "model" | "template" };
 
 export function createInstructionWriter(getAuth: (model: AgentDraft["model"]) => ReturnType<typeof createModelAuth>) {
   return async ({ name, purpose, model }: AgentDraft): Promise<Instructions> => {
+    const template: Instructions = {
+      text: `You are ${name}.\n${purpose ? `Your purpose is: ${purpose}\n` : ""}Ask for details when you need them.\n`,
+      source: "template",
+    };
+    if (model.runtime) return template;
     try {
       const { runtime } = await getAuth(model);
       const selected = runtime.getModel(model.provider, model.model);
@@ -34,6 +39,6 @@ export function createInstructionWriter(getAuth: (model: AgentDraft["model"]) =>
     } catch {
       // The template needs no model access.
     }
-    return { text: `You are ${name}.\n${purpose ? `Your purpose is: ${purpose}\n` : ""}Ask for details when you need them.\n`, source: "template" };
+    return template;
   };
 }

@@ -1,5 +1,5 @@
 import { createMemo } from "solid-js";
-import type { ModelSource, ThinkLevel } from "@yoplai/shared/types";
+import type { ThinkLevel } from "@yoplai/shared/types";
 import { modelKey, resolveModelChoice, type Model } from "../../desktop-setup/api";
 import { ManagedModelPicker } from "../../desktop-setup/ManagedModelPicker";
 import type { ModelChoice } from "../../api/agent-management";
@@ -9,7 +9,8 @@ import { SearchPicker } from "../SearchPicker";
 export function ModelField(props: {
   label?: string;
   models: Model[];
-  value?: { provider?: string; model: string; source?: ModelSource };
+  value?: Omit<ModelChoice, "provider"> & { provider?: string };
+  fallback?: boolean;
   authMode?: Agent["authMode"];
   disabled?: boolean;
   local?: boolean;
@@ -19,8 +20,8 @@ export function ModelField(props: {
   const index = createMemo(() => new Map(props.models.map((model) => [modelKey(model), model])));
   const selected = createMemo(() => props.value && resolveModelChoice(props.models, props.value, props.authMode));
   return <ManagedModelPicker label={props.label} models={props.models} selected={selected()} unavailable={props.value} disabled={props.disabled === true}
-    local={props.local} onAccessChanged={props.onAccessChanged}
-    onSelect={(key) => { const model = index().get(key); if (model) props.onChange({ provider: model.provider, model: model.model, source: model.source }); }} />;
+    fallback={props.fallback} local={props.local} onAccessChanged={props.onAccessChanged}
+    onSelect={(key) => { const model = index().get(key); if (model) props.onChange({ provider: model.provider, model: model.model, source: model.source, runtime: model.runtime }); }} />;
 }
 
 const reasoning: ReadonlyArray<readonly [ThinkLevel | "", string]> = [

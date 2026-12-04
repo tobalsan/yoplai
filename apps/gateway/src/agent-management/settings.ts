@@ -8,17 +8,19 @@ import { getAuditActor, recordSettingsChange } from "../audit/store.js";
 import { getAgent, isAgentActive, resolveWorkspaceDir } from "../config/index.js";
 import type { createModelAccess } from "../desktop/model-access.js";
 import { updateAgentConfig } from "../extensions/agent-config-writer.js";
+import { getExtensionRuntime } from "../extensions/registry.js";
 import { reloadAfterExtensionWrite } from "../extensions/reload.js";
 import { MAX_UPLOAD_SIZE_BYTES } from "../media/upload.js";
 import { getSkillContext } from "../skills/context.js";
 import { defaultsForAgent, isPersonalSkill } from "../skills/resolver.js";
 import { enabledAgentSkills, SkillError, type SkillActor } from "../skills/types.js";
+import { validateAgentRuntime } from "../sdk/runtime-features.js";
 import { readWorkspaceSkills } from "../skills/workspace.js";
 import { writeFileAtomic } from "../util/atomic-write.js";
 import { serializeByKey } from "../util/serialize.js";
 import { readManagementBody } from "./body.js";
 import {
-  AgentManagementError, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, readAgentOwner, readAvatarState,
+  AgentManagementError, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, modelSelection, readAgentOwner, readAvatarState,
   stageAvatar, writeAvatarState, type UploadedAvatar,
 } from "./files.js";
 import type { agentManagementRequest } from "./request.js";
@@ -105,9 +107,12 @@ async function writeSettings(agentId: string, directory: string, patch: Settings
           if (patch[key] !== undefined) doc.set(key, patch[key]);
         }
         if (patch.model) {
-          doc.setIn(["model", "provider"], patch.model.provider);
-          doc.setIn(["model", "model"], patch.model.model);
-          if (patch.model.source) doc.setIn(["model", "source"], patch.model.source);
+          const { sdk, model } = modelSelection(patch.model);
+          if (sdk) doc.set("sdk", sdk);
+          else doc.delete("sdk");
+          doc.setIn(["model", "provider"], model.provider);
+          doc.setIn(["model", "model"], model.model);
+          if (model.source) doc.setIn(["model", "source"], model.source);
           else doc.deleteIn(["model", "source"]);
         }
         if (patch.fallbackModel === null) {
@@ -179,12 +184,16 @@ export function createAgentSettingsRoutes(deps: Deps) {
     c.header("Cache-Control", "no-store");
     const { agent, actor, directory, multiUser, canEditAgent, canSetPublic, runtime } = await resolve(c);
     const avatar = readAvatarState(directory, agent.avatar);
+    const runtimeId = isPiSdk(agent.sdk) ? undefined : agent.sdk;
     return c.json({
       canEditAgent, name: agent.name, role: agent.role, description: agent.description,
       hasCustomAvatar: avatar.custom, defaultFace: avatar.face,
       ...(multiUser ? { public: runtime?.forks.getForkByAgentId(agent.id)?.public ?? true, canSetPublic } : {}),
       ...(canEditAgent ? {
-        model: { provider: agent.model.provider, model: agent.model.model, source: agent.model.source },
+        model: {
+          provider: runtimeId ?? agent.model.provider, model: agent.model.model,
+          ...(runtimeId ? { runtime: runtimeId } : { source: agent.model.source }),
+        },
         fallbackModel: agent.fallback_model
           ? { provider: agent.fallback_model.provider, model: agent.fallback_model.model }
           : null,
@@ -197,7 +206,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
 
   function saveSettings(avatarOnly = false, resetAvatar = false) {
     return async (c: Context) => {
-      const { agent, actor, directory, canEditAgent, canSetPublic, runtime } = await resolve(c);
+      const { agent, actor, directory, multiUser, canEditAgent, canSetPublic, runtime } = await resolve(c);
       if (!canEditAgent) throw forbidden();
       const { json, upload } = await readManagementBody(c);
       const parsed = settingsPatch.safeParse(json);
@@ -210,19 +219,37 @@ export function createAgentSettingsRoutes(deps: Deps) {
       }
       if (patch.model || patch.fallbackModel) {
         const choices = await deps.listModels();
-        const available = (model: z.infer<typeof modelChoiceSchema> | null | undefined) =>
-          !model || choices.some((choice) => matchesModelChoice(choice, model));
-        if (!available(patch.model) || !available(patch.fallbackModel)) {
+        const model = patch.model;
+        const selected = model && choices.find((choice) => matchesModelChoice(choice, model));
+        const fallback = patch.fallbackModel;
+        if ((model && !selected) || (fallback && !choices.some((choice) => !choice.runtime && matchesModelChoice(choice, fallback)))) {
           throw new AgentManagementError("unavailable_model", 400, "Select a model from the list.");
         }
+        if (model && selected) model.runtime = selected.runtime;
       }
       const audit = patch.public !== undefined ? await getAuditActor(c) : undefined;
       await serializeByKey(mutations, directory, async () => {
-        if (patch.fallbackModel !== null && (patch.model || patch.fallbackModel)) {
+        if (patch.model || patch.fallbackModel !== undefined) {
           const current = getAgent(agent.id) ?? agent;
-          const main = patch.model ?? current.model;
-          const fallback = patch.fallbackModel ?? current.fallback_model;
-          if (fallback && fallback.provider === main.provider && fallback.model === main.model) {
+          const selection = patch.model && modelSelection(patch.model);
+          const next = {
+            ...current,
+            ...selection,
+            name: patch.name ?? current.name,
+            role: patch.role ?? current.role,
+            description: patch.description ?? current.description,
+            reasoning: patch.reasoning === undefined ? current.reasoning : patch.reasoning ?? undefined,
+            thinkLevel: patch.reasoning === null ? undefined : current.thinkLevel,
+            model: { ...current.model, ...selection?.model },
+            fallback_model: patch.fallbackModel === undefined ? current.fallback_model : patch.fallbackModel ?? undefined,
+          };
+          if (!isPiSdk(next.sdk)) {
+            const entry = getExtensionRuntime().getAgentRuntimes().get(next.sdk);
+            const validation = validateAgentRuntime(next, entry, multiUser);
+            if (!validation.valid) {
+              throw new AgentManagementError("invalid_request", 400, validation.errors[0] ?? "Check the agent runtime settings.");
+            }
+          } else if (next.fallback_model?.provider === next.model.provider && next.fallback_model?.model === next.model.model) {
             throw new AgentManagementError("invalid_request", 400, "Select a fallback model different from the main model.");
           }
         }

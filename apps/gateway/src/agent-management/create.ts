@@ -11,7 +11,7 @@ import type { createInstructionWriter } from "../desktop/agent-instructions.js";
 import type { createModelAccess } from "../desktop/model-access.js";
 import { writeJsonAtomic } from "../util/atomic-write.js";
 
-import { AgentManagementError, creatorFile, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, readAgentOwner, stageAvatar, withAgentsLock, writeAvatarState, type UploadedAvatar } from "./files.js";
+import { AgentManagementError, creatorFile, defaultFaceSchema, isReservedText, matchesModelChoice, modelChoiceSchema, modelSelection, readAgentOwner, stageAvatar, withAgentsLock, writeAvatarState, type UploadedAvatar } from "./files.js";
 import { trashedAgentIds } from "./trash.js";
 
 const bodySchema = z.object({
@@ -143,7 +143,7 @@ async function stageAgent(finalDir: string, stagingDir: string, id: string, body
   try {
     const avatar = await stageAvatar(stagingDir, body.avatar, options.upload, options.onboarding);
     const agent = AgentYamlConfigSchema.parse({
-      id, name: body.name, role: body.role || undefined, description: body.purpose, avatar: avatar.filename, model: body.model,
+      id, name: body.name, role: body.role || undefined, description: body.purpose, avatar: avatar.filename, ...modelSelection(body.model),
     });
     await fs.writeFile(path.join(stagingDir, "agent.yaml"), yaml.dump(agent));
     await fs.writeFile(path.join(stagingDir, "AGENTS.md"), instructions.text);
@@ -251,7 +251,9 @@ export function createAgentWriter(
         if (found) return { agent: found, status: 200 } as const;
       }
       const models = await listModels().catch(() => { throw new AgentCreateError("model_list_failed"); });
-      if (!models.some((row) => matchesModelChoice(row, body.model))) throw new AgentCreateError("unavailable_model");
+      const selected = models.find((row) => matchesModelChoice(row, body.model));
+      if (!selected) throw new AgentCreateError("unavailable_model");
+      body.model.runtime = selected.runtime;
       const instructions = await writeInstructions(body);
       return await withAgentsLock(parent, async () => {
         const target = body.folder ? await resolveCustomFolder(body.folder) : undefined;

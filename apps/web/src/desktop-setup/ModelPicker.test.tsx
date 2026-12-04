@@ -35,3 +35,40 @@ it("chooses the same GPT model from the ChatGPT and Pi CLI tabs", () => {
     root.remove();
   }
 });
+
+it("replaces only the runtime's tab and keeps a saved login model in the trigger", () => {
+  const legacy: Model = {
+    provider: "anthropic", model: "willow-login", name: "Willow Login", source: "claude-code",
+    credentialType: "oauth", default: true, ready: false, free: false,
+  };
+  const runtime: Model = { ...legacy, provider: "claude-code", model: "willow", name: "Willow CLI", runtime: "claude-code" };
+  const codex: Model = { ...legacy, provider: "openai-codex", model: "reed", name: "Reed Login", source: "codex" };
+  const root = document.body.appendChild(document.createElement("div"));
+  const chosen: string[] = [];
+  const dispose = render(() => <ModelPicker models={[legacy, runtime, codex]} selected={legacy} disabled={false}
+    access={{
+      data: { owned: [], external: [{ source: "claude-code", detected: true, enabled: true, denied: false, warningRequired: true, version: "9.0.0" }], attempts: [], apiKeyProviders: [] },
+      open() {}, async signOut() {},
+    }}
+    onSelect={(key) => chosen.push(key)} />, root);
+  try {
+    const trigger = getByRole(root, "button", { name: /Model: Willow Login.*Claude Code/ });
+    fireEvent.click(trigger);
+    const claudeTab = getByRole(root, "tab", { name: "Claude Code", selected: true });
+    expect(claudeTab.title).toBe("Claude Code");
+    const panel = within(getByRole(root, "tabpanel", { name: "Claude Code" }));
+    expect(panel.getByText("Local CLI · uses its own login")).toBeTruthy();
+    expect(panel.queryByText("Anthropic terms")).toBeNull();
+    expect(panel.queryByText("9.0.0")).toBeNull();
+    expect(panel.queryByRole("option", { name: "Willow Login" })).toBeNull();
+    expect(panel.getByRole("option", { name: /Willow CLI.*Local CLI/ })).toBeTruthy();
+    fireEvent.click(getByRole(root, "tab", { name: "Codex CLI" }));
+    expect(getByRole(root, "option", { name: "Reed Login" })).toBeTruthy();
+    fireEvent.click(claudeTab);
+    fireEvent.click(panel.getByRole("option", { name: /Willow CLI.*Local CLI/ }));
+    expect(chosen).toEqual(['["claude-code","claude-code","willow","claude-code"]']);
+  } finally {
+    dispose();
+    root.remove();
+  }
+});

@@ -30,7 +30,7 @@ pnpm yoplai agents migrate
 Use **New agent** on the Agents page to create an agent under
 `$YOPLAI_HOME/agents/<id>/`. Open **Agent settings** in its chat to change
 its identity, avatar, model, reasoning, fallback model, instructions, and skills.
-The main model picker groups models by credential source. The selected source is saved with
+The main model picker groups models by source. For Pi, the selected credential source is saved with
 the model and used for instruction drafting and in-process Pi runs. If its
 credential becomes unavailable, choose another source or reconnect it. Existing
 agents without a saved source keep their usual credential precedence. If the
@@ -150,6 +150,8 @@ The top-level `mattermost`, `slack`, `telegram`, `discord`, and `irc` blocks are
 Pi turns that fail on a transient provider error (rate limit, 5xx, queue/backpressure hint, connection reset) are retried in place, on the host and inside the sandbox alike. Retry delays double after each attempt unless the provider supplies a `Retry-After` hint. Eligibility is per turn, not per run: only the failed assistant turn is dropped from the model context, then the run resumes in place, so tool calls and results from earlier turns are preserved and the user message is never re-sent. Partial text streamed by the failed turn is discarded with it. The dropped turn stays in the session transcript for history.
 
 ### Agent runtimes
+
+The model picker's Device tabs run the local CLI when the corresponding runtime extension is installed. Each tab offers the runtime's models and uses the CLI's own login. Without that extension, the tab uses the CLI's login with the Pi SDK as before. Existing agents keep their settings until you pick a model again.
 
 An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires a `model` block. An extension runtime with no `model` uses `{ provider: <sdk>, model: "default" }` and can require a named model through its own validation.
 

@@ -966,3 +966,52 @@ it.each(["//elsewhere.test/", "/\\elsewhere.test/", "https://elsewhere.test/", "
   await heading("Create your first agent.");
   expect(location.pathname).toBe("/setup");
 });
+
+it.each([false, true])("defaults to the CLI replacement with an owned model present: %s", async (hasOwned) => {
+  const submitted: unknown[] = [];
+  const login = { ...models[2], model: "cedar-login", name: "Cedar Login" };
+  const runtime = { ...login, provider: "codex", model: "cedar-cli", name: "Cedar CLI", runtime: "codex" };
+  const pi = { ...login, model: "spruce-login", name: "Spruce Login", source: "pi" };
+  overrides = (path, method, body) => {
+    if (path === "/api/model-access/models") return response({ models: [login, pi, runtime, ...(hasOwned ? [models[4]] : [])] });
+    if (path === "/api/agents" && method === "POST") {
+      submitted.push(body.model);
+      return response({ error: "fixture_stop", message: "Fixture stopped after submission." }, 400);
+    }
+  };
+
+  boot("/setup");
+  await modelScreen();
+  await click("Continue");
+  await heading("Create your first agent.");
+  await click("Create agent");
+  await waitFor(() => expect(submitted).toEqual([
+    hasOwned ? { provider: "openai", model: "owned", source: "owned" }
+      : { provider: "codex", model: "cedar-cli", source: "codex", runtime: "codex" },
+  ]));
+});
+
+it.each([
+  { name: "Pi without the same-id login", sdk: "pi", includeLogin: false, needsRepair: true },
+  { name: "Pi with the same-id login", sdk: "pi", includeLogin: true, needsRepair: false },
+  { name: "the matching CLI", sdk: "opencode", includeLogin: false, needsRepair: false },
+  { name: "an unmapped runtime", sdk: "openai", includeLogin: true, needsRepair: false },
+])("checks model access for $name", async ({ sdk, includeLogin, needsRepair }) => {
+  wizardExited = true;
+  const login = { ...models[2], provider: "opencode", source: "opencode", model: "violet", name: "Violet Login" };
+  const runtime = { ...login, runtime: "opencode", name: "Violet CLI" };
+  overrides = (path) => {
+    if (path === "/api/model-access/models") return response({ models: [runtime, ...(includeLogin ? [login] : [])] });
+    if (path === "/api/agents/alpha") return response({
+      id: "alpha", name: "Alpha", sdk, model: { provider: "opencode", model: "violet" },
+    });
+  };
+  boot("/chat/alpha");
+  await findByRole(root, "region", { name: "Chat transcript" });
+  if (needsRepair) {
+    await button("Fix model access");
+  } else {
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/model-access/models", expect.anything()));
+    expect(queryByRole(root, "button", { name: "Fix model access" })).toBeNull();
+  }
+});

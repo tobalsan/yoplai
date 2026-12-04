@@ -166,3 +166,60 @@ it("expires attempts after ten minutes and refuses other browser hosts", async (
   expect(attempts.answer(expired.handle, "fake-late-code")).toBeUndefined();
   expect(opener).not.toHaveBeenCalled();
 });
+
+it("adds models for the registered Device runtime without replacing login catalog rows", async () => {
+  const { configureRelay } = await import("../relay/state.js");
+  configureRelay("127.0.0.1", false);
+  const { getExtensionRuntime } = await import("../extensions/registry.js");
+  const { createExternalSources } = await import("./external-sources.js");
+  const { createModelAccess } = await import("./model-access.js");
+  const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
+  const external = createExternalSources(home, { keychain: {
+    exists: async () => true,
+    read: async () => JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat-fixture", expiresAt: Date.now() + 60_000 } }),
+  } });
+  await external.enable("claude-code", true, true);
+  const { listModels } = createModelAccess(home, { external });
+  const loginRows = await listModels();
+  expect(loginRows).toContainEqual(expect.objectContaining({ source: "claude-code", provider: "anthropic" }));
+  const status = vi.fn(async () => { throw new Error("Status must not run while listing models"); });
+  getExtensionRuntime().publish([runtimeFixture(async () => ({ text: "Fixture reply" }), {
+    id: "claude-code", displayName: "Fixture CLI", status,
+    listModels: async () => [{ id: "orchid", label: "Orchid" }, { id: "default" }],
+  })]);
+  expect(await listModels()).toEqual([...loginRows,
+    { provider: "claude-code", model: "orchid", name: "Orchid", source: "claude-code", runtime: "claude-code", ready: false, free: false, credentialType: "oauth", default: false },
+    { provider: "claude-code", model: "default", name: "default", source: "claude-code", runtime: "claude-code", ready: false, free: false, credentialType: "oauth", default: true },
+  ]);
+  expect(status).not.toHaveBeenCalled();
+});
+
+it("keeps the catalog usable when Device runtime discovery fails or is restricted", async () => {
+  const { getExtensionRuntime } = await import("../extensions/registry.js");
+  const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
+  const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+  const { createModelAccess } = await import("./model-access.js");
+  const reply = async () => ({ text: "Fixture reply" });
+  const fixtures = [
+    runtimeFixture(reply, { id: "pi-cli" }),
+    runtimeFixture(reply, { id: "opencode", listModels: async () => { throw new Error("Offline fixture"); } }),
+    runtimeFixture(reply, { id: "codex", listModels: async () => [] }),
+    runtimeFixture(reply, { id: "claude-code", singleUserOnly: true, listModels: async () => [{ id: "wren" }, { id: "finch" }] }),
+    runtimeFixture(reply, { id: "unmapped" }),
+  ];
+  const extension = { ...fixtures[0], getRuntimes: () => fixtures.flatMap((fixture) => fixture.getRuntimes?.() ?? []) };
+  const registry = getExtensionRuntime();
+  const { listModels } = createModelAccess(home);
+  const loginRows = await listModels();
+  const pi = {
+    provider: "pi-cli", model: "default", name: "default", source: "pi", runtime: "pi-cli",
+    ready: false, free: false, credentialType: "oauth", default: true,
+  };
+  registry.publish([extension, multiUserExtension]);
+  expect(await listModels()).toEqual([...loginRows, pi]);
+  registry.publish([extension]);
+  expect(await listModels()).toEqual([...loginRows, pi,
+    { ...pi, provider: "claude-code", model: "wren", name: "wren", source: "claude-code", runtime: "claude-code" },
+    { ...pi, provider: "claude-code", model: "finch", name: "finch", source: "claude-code", runtime: "claude-code", default: false },
+  ]);
+});

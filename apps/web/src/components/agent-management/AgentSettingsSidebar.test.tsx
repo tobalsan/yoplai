@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { findByRole, fireEvent, getByRole, waitFor } from "@testing-library/dom";
+import { findByRole, fireEvent, getByRole, queryByRole, waitFor } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
 import { resolveModelChoice, type Model } from "../../desktop-setup/api";
@@ -99,6 +99,62 @@ it("preserves a legacy Claude choice until the user saves a source for the same 
       { model: { ...model, source: "claude-code" } },
       { model: { ...model, source: "owned" } },
     ]));
+  } finally {
+    dispose();
+    root.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps a saved legacy fallback visible and lets it be cleared while switching to the CLI", async () => {
+  const identity = { provider: "opencode", model: "marigold", source: "opencode" } as const;
+  const legacy: Model = { ...identity, name: "Marigold Login", credentialType: "api_key", default: true, ready: false, free: false };
+  const runtime: Model = { ...legacy, runtime: "opencode", name: "Marigold CLI", credentialType: "oauth" };
+  const fallback: Model = { ...legacy, model: "fern", name: "Fern Login" };
+  const owned: Model = { ...legacy, provider: "orchid", model: "tulip", source: "owned", name: "Tulip" };
+  const patches: unknown[] = [];
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path === "/api/agent-management/models") return Response.json({ models: [runtime, legacy, fallback, owned] });
+    if (path === "/api/agents/fixture/settings" && init?.method === "PATCH") {
+      patches.push(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    }
+    if (path === "/api/agents/fixture/settings") return Response.json({
+      canEditAgent: true, name: "Fixture", skills: { global: [], agent: [], user: [] },
+      model: patches.length ? { provider: "opencode", model: "marigold", runtime: "opencode" } : identity,
+      fallbackModel: patches.length ? null : { provider: "opencode", model: "fern" },
+    });
+    return new Response(null, { status: 404 });
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const mount = () => render(() => <AgentSettingsSidebar agent={{ id: "fixture", name: "Fixture", authMode: "api_key" }}
+    onClose={() => {}} onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} onSaved={() => {}} />, root);
+  let dispose = mount();
+  try {
+    const fallbackTrigger = await findByRole(root, "button", { name: /Fallback model: Fern Login.*OpenCode CLI/ }) as HTMLButtonElement;
+    await waitFor(() => expect(fallbackTrigger.disabled).toBe(false));
+    fireEvent.click(fallbackTrigger);
+    expect(queryByRole(root, "tab", { name: "OpenCode CLI" })).toBeNull();
+    expect(getByRole(root, "option", { name: "Tulip" })).toBeTruthy();
+    fireEvent.keyDown(getByRole(root, "combobox", { name: "Search models" }), { key: "Escape" });
+
+    const main = await findByRole(root, "button", { name: /Model: Marigold Login.*OpenCode CLI/ });
+    fireEvent.click(main);
+    fireEvent.click(getByRole(root, "option", { name: /Marigold CLI.*Local CLI/ }));
+    expect(queryByRole(root, "button", { name: /^Fallback model:/ })).toBeNull();
+    const toggle = getByRole(root, "checkbox", { name: "Use a fallback model" }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(false);
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+    expect(toggle.disabled).toBe(true);
+    fireEvent.click(getByRole(root, "button", { name: "Save" }));
+    await waitFor(() => expect(patches).toEqual([{ model: { ...identity, runtime: "opencode" }, fallbackModel: null }]));
+
+    dispose();
+    dispose = mount();
+    await findByRole(root, "button", { name: /Model: Marigold CLI.*OpenCode CLI · Local CLI/ });
+    expect((getByRole(root, "checkbox", { name: "Use a fallback model" }) as HTMLInputElement).disabled).toBe(true);
   } finally {
     dispose();
     root.remove();

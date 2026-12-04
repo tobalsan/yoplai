@@ -101,7 +101,7 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
     if (next.public !== before.public) patch.public = next.public;
     const current = model();
     const last = savedModel();
-    if (current?.provider && (current.provider !== last?.provider || current.model !== last?.model || current.source !== last?.source)) patch.model = current as ModelChoice;
+    if (current?.provider && (current.provider !== last?.provider || current.model !== last?.model || current.source !== last?.source || current.runtime !== last?.runtime)) patch.model = current as ModelChoice;
     const nextFallback = fallbackOn() ? fallback() : undefined;
     const lastFallback = savedFallback();
     if (!fallbackOn() && lastFallback) patch.fallbackModel = null;
@@ -197,12 +197,12 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
           <Show when={models.error}><p role="alert" class="agent-form-error">Could not load models. <button type="button" onClick={() => void retryModels()}>Retry</button></p></Show>
           <ReasoningField value={fields().reasoning ?? null} disabled={saving()} onChange={(value: ThinkLevel | null) => edit("reasoning", value)} />
           <label class="agent-fallback-toggle">
-            <input type="checkbox" checked={fallbackOn()} disabled={saving()} onChange={(event) => setFallbackOn(event.currentTarget.checked)} />
+            <input type="checkbox" checked={fallbackOn()} disabled={saving() || (!!model()?.runtime && !fallbackOn())} onChange={(event) => setFallbackOn(event.currentTarget.checked)} />
             Use a fallback model
           </label>
-          <Show when={fallbackOn()}>
+          <Show when={fallbackOn() && !model()?.runtime}>
             <div>
-              <ModelField label="Fallback model" models={models.error ? [] : models.latest ?? []} value={fallback()} authMode={props.agent.authMode}
+              <ModelField fallback label="Fallback model" models={models.error ? [] : models.latest ?? []} value={fallback()} authMode={props.agent.authMode}
                 disabled={models.state !== "ready" || saving()} local={!props.agent.gateway} onAccessChanged={retryModels}
                 onChange={setFallback} />
               <p>Used when the main model fails, for example during an outage or a rate limit.</p>

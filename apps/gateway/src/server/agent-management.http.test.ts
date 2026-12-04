@@ -6,21 +6,30 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { z } from "zod";
+import type { AgentRuntime } from "@yoplai/shared";
 import { writeTestAgent, writeTestV3Config } from "../test-utils/v3-config.js";
 
 const model = { provider: "fictional-provider", model: "fictional-model" };
 const fallbackModel = { provider: "fictional-provider", model: "fictional-backup" };
+const localChoice = { provider: "opencode", model: "marigold", source: "opencode", runtime: "opencode" } as const;
+const legacyChoice = { provider: "opencode", model: "marigold", source: "opencode" } as const;
+const draftAuth = vi.fn(async () => { throw new Error("provider unavailable"); });
+
 vi.mock("../desktop/model-access.js", async (importOriginal) => {
   const { createModelAccess } = await importOriginal<typeof import("../desktop/model-access.js")>();
   return {
     createModelAccess(home: string) {
+      const access = createModelAccess(home);
       return {
-        ...createModelAccess(home),
+        ...access,
         listModels: async () => [
           ...["owned", "environment"].map((source) => ({ ...model, source, name: "Example Model", ready: true })),
           { ...fallbackModel, name: "Backup Model", source: "owned", ready: true },
+          { ...legacyChoice, name: "Marigold Login", ready: true },
+          ...(await access.listModels()).filter((row) => row.runtime),
         ],
-        getAuth: async () => { throw new Error("provider unavailable"); },
+        getAuth: draftAuth,
       };
     },
   };
@@ -612,6 +621,109 @@ describe("agent management over HTTP", () => {
     expect((await update(model)).status).toBe(200);
     expect(await readModel()).toEqual(model);
     expect(await savedModel()).toEqual(model);
+  });
+
+  async function withLocalRuntime(run: () => Promise<void>, overrides?: Partial<AgentRuntime>) {
+    const { getExtensionRuntime } = await import("../extensions/registry.js");
+    const registry = getExtensionRuntime();
+    const previous = registry.getLoadedExtensions();
+    registry.publish([...previous, {
+      id: "local-fixture", displayName: "Local Fixture", description: "", dependencies: [],
+      configSchema: z.object({}), routePrefixes: [],
+      validateConfig: () => ({ valid: true, errors: [] }),
+      registerRoutes() {}, async start() {}, async stop() {}, capabilities: () => [],
+      getRuntimes: () => [{
+        id: "opencode", displayName: "Fixture CLI",
+        capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
+        resolveDisplayModel: (agent) => agent.model,
+        run: async () => ({ text: "Fixture reply" }),
+        listModels: async () => [{ id: "marigold", label: "Marigold CLI" }],
+        ...overrides,
+      }],
+    }]);
+    try { await run(); }
+    finally { registry.publish(previous); }
+  }
+
+  it("switches between a login and a same-id runtime through settings", async () => {
+    await putMode(superadmin, "admin");
+    expect((await create({ name: "Local Switch", model: legacyChoice }, superadmin)).status).toBe(201);
+    const file = path.join(home, "agents", "local-switch", "agent.yaml");
+    const endpoint = "/api/agents/local-switch/settings";
+    const persist = async () => parse(await fs.readFile(file, "utf8"));
+    const patch = (body: unknown) => write("PATCH", endpoint, superadmin, body);
+    await withLocalRuntime(async () => {
+      expect((await patch({ model: localChoice, reasoning: "low" })).status).toBe(200);
+      const saved = await persist();
+      expect(saved.sdk).toBe("opencode");
+      expect(saved.model).toEqual({ provider: "opencode", model: "marigold" });
+      expect((await (await get(endpoint, superadmin)).json()).model).toEqual({
+        provider: "opencode", model: "marigold", runtime: "opencode",
+      });
+      expect((await patch({ model: legacyChoice })).status).toBe(200);
+      const restored = await persist();
+      expect(restored).not.toHaveProperty("sdk");
+      expect(restored.model).toEqual(legacyChoice);
+    }, {
+      validateAgentConfig: (agent) => agent.reasoning === "low"
+        ? { valid: true, errors: [] }
+        : { valid: false, errors: ["Select low reasoning for the fixture CLI."] },
+    });
+  });
+
+  it.each([false, true])("validates the final fallback config when runtime fallback support is %s", async (supported) => {
+    await putMode(superadmin, "admin");
+    const id = supported ? "fallback-supported" : "fallback-unsupported";
+    expect((await create({ name: id, model: legacyChoice }, superadmin)).status).toBe(201);
+    const file = path.join(home, "agents", id, "agent.yaml");
+    const patch = (body: unknown) => write("PATCH", `/api/agents/${id}/settings`, superadmin, body);
+    const read = () => fs.readFile(file, "utf8");
+    expect((await patch({ fallbackModel })).status).toBe(200);
+    const legacy = await read();
+
+    await withLocalRuntime(async () => {
+      const switchModel = await patch({ model: localChoice });
+      if (supported) {
+        expect(switchModel.status).toBe(200);
+        expect(parse(await read())).toMatchObject({ sdk: "opencode", fallback_model: fallbackModel });
+        expect((await patch({ fallbackModel: null })).status).toBe(200);
+        expect((await patch({ fallbackModel })).status).toBe(200);
+      } else {
+        expect(switchModel.status).toBe(400);
+        expect(await switchModel.json()).toMatchObject({ message: "fallback_model is not supported with sdk: opencode" });
+        expect(await read()).toBe(legacy);
+        expect((await patch({ model: localChoice, fallbackModel: null })).status).toBe(200);
+        const runtimeConfig = await read();
+        expect(parse(runtimeConfig)).not.toHaveProperty("fallback_model");
+        const fallbackOnly = await patch({ fallbackModel });
+        expect(fallbackOnly.status).toBe(400);
+        expect(await fallbackOnly.json()).toMatchObject({ message: "fallback_model is not supported with sdk: opencode" });
+        expect(await read()).toBe(runtimeConfig);
+      }
+      const before = await read();
+      const runtimeFallback = await patch({ fallbackModel: { provider: "opencode", model: "marigold", runtime: "opencode" } });
+      expect(runtimeFallback.status).toBe(400);
+      expect(await runtimeFallback.json()).toMatchObject({ error: "unavailable_model" });
+      expect(await read()).toBe(before);
+    }, { features: { fallbackModel: supported } });
+  });
+
+  it("creates a runtime agent with template instructions even when a login model has the same id", async () => {
+    await putMode(superadmin, "admin");
+    await withLocalRuntime(async () => {
+      draftAuth.mockClear();
+      const response = await create({ name: "Meadow Guide", purpose: "Identify local flowers.", model: localChoice }, superadmin);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ id: "meadow-guide", instructions: "template" });
+      const folder = path.join(home, "agents", "meadow-guide");
+      const saved = parse(await fs.readFile(path.join(folder, "agent.yaml"), "utf8"));
+      expect(saved.sdk).toBe("opencode");
+      expect(saved.model).toEqual({ provider: "opencode", model: "marigold" });
+      expect(await fs.readFile(path.join(folder, "AGENTS.md"), "utf8")).toBe(
+        "You are Meadow Guide.\nYour purpose is: Identify local flowers.\nAsk for details when you need them.\n",
+      );
+      expect(draftAuth).not.toHaveBeenCalled();
+    });
   });
 
   // Pom approved the agent management HTTP seam on ALG-831.
