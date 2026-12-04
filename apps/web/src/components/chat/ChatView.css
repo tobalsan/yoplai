@@ -290,7 +290,6 @@
         }
 
         .chat-toolbar-overflow.compact .chat-overflow-label { display: inline; }
-        .chat-toolbar-overflow.compact .view-toggle { justify-self: start; }
         .chat-toolbar-overflow.compact .device-panel {
           position: static;
           width: 100%;
@@ -333,7 +332,6 @@
         .back-btn:focus-visible,
         .taskboard-btn:focus-visible,
         .new-chat-btn:focus-visible,
-        .toggle-btn:focus-visible,
         .attach-btn:focus-visible,
         .send-btn:focus-visible,
         .stop-btn:focus-visible,
@@ -693,32 +691,6 @@
           transform: translateX(2px);
         }
 
-        .view-toggle {
-          display: flex;
-          background: color-mix(in srgb, var(--surface-1) 78%, transparent);
-          border-radius: 12px;
-          padding: 2px;
-          border: 1px solid color-mix(in srgb, var(--surface-2) 70%, transparent);
-        }
-
-        .toggle-btn {
-          padding: 6px 12px;
-          border: none;
-          background: transparent;
-          color: var(--text-muted);
-          font-size: 12px;
-          font-weight: 500;
-          cursor: pointer;
-          border-radius: 9px;
-          transition: background 0.16s ease, color 0.16s ease;
-        }
-
-        .toggle-btn.active {
-          background: var(--surface-3);
-          color: var(--text-primary);
-          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--surface-2) 70%, transparent);
-        }
-
         .new-chat-btn {
           display: flex;
           align-items: center;
@@ -765,10 +737,6 @@
 
         @media (max-width: 600px) {
           .agent-settings-btn { width: 44px; height: 44px; }
-        }
-
-        .toggle-btn:hover:not(.active) {
-          color: var(--text-primary);
         }
 
         .messages {
@@ -1990,7 +1958,7 @@
           .chat-toolbar { gap: 4px; padding-inline-end: 0; }
           .agent-info { gap: 4px; }
           .chat-toolbar .back-btn { width: 30px; }
-          .think-dropdown, .toggle-btn { padding-inline: 5px; }
+          .think-dropdown { padding-inline: 5px; }
         }
 
         @container shell-toolbar (max-width: 330px) {
@@ -2014,7 +1982,6 @@
           .send-btn,
           .stop-btn,
           .attach-btn,
-          .toggle-btn,
           .back-btn,
           .taskboard-btn,
           .send-icon {

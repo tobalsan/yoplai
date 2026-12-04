@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { findByRole, findByText, getByRole, queryByRole, queryByText, waitFor } from "@testing-library/dom";
+import { fireEvent, findByRole, findByText, getByRole, queryByRole, queryByText, waitFor, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import App from "./App";
 import { resetCapabilitiesForTests } from "./lib/capabilities";
@@ -160,9 +160,10 @@ it.each([false, true])("opens account settings through the sidebar with multi-us
   toggle.click();
   const menu = await findByRole(root, "menu");
   expect(Boolean(queryByRole(menu, "menuitem", { name: "Sign out" }))).toBe(mode);
-  expect(queryByRole(menu, "menuitem", { name: "Linked devices" })).toBeNull();
+  expect(queryByRole(menu, "menuitem", { name: /^(Pairings|Link(?:ed)? gateways?|Linked devices)$/i })).toBeNull();
   (await findByRole(menu, "menuitem", { name: "Account settings" })).click();
-  expect(await findByRole(root, "heading", { name: "Account settings" })).toBeTruthy();
+  expect(await findByRole(root, "heading", { name: "General", level: 1 })).toBeTruthy();
+  expect(await findByRole(root, "navigation", { name: "Account settings" })).toBeTruthy();
   await waitFor(() => expect(location.pathname).toBe("/account/settings"));
 });
 
@@ -180,4 +181,37 @@ it("loads the updated chat detail when opened while the setting is saving", asyn
   settle();
   expect(await findByText(root, "Durable transcript")).toBeTruthy();
   expect(chatReads).toEqual([true]);
+});
+
+it("updates Pairings when the first gateway is linked and disconnected on the same page", async () => {
+  const normalFetch = fetch;
+  let linked = false;
+  const gateway = {
+    name: "orchard", remote: "http://127.0.0.1:4123", kind: "open", keyState: "none", connection: "connected",
+  };
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    switch (String(input)) {
+      case "/api/capabilities": return Response.json({ multiUser: false, extensions: {}, agents: [], version: 2, relayLink: { available: true } });
+      case "/api/relay/gateways":
+      case "/api/relay/link/metadata": return Response.json({ gateways: linked ? [gateway] : [] });
+      case "/api/relay/link/start":
+        linked = true;
+        return Response.json({ status: "linked", name: "orchard" });
+      case "/api/relay/link/disconnect":
+        linked = false;
+        return Response.json({ name: "orchard", revoked: "none" });
+      default: return normalFetch(input, init);
+    }
+  });
+  mount("/remote-gateways");
+  const sidebar = within(await findByRole(root, "navigation", { name: "Account settings" }));
+  expect(sidebar.queryByRole("link", { name: "Pairings" })).toBeNull();
+  const address = await findByRole(root, "textbox", { name: "Remote gateway address" });
+  fireEvent.input(address, { target: { value: gateway.remote } });
+  fireEvent.submit(address.closest("form")!);
+  expect(await findByRole(root, "button", { name: "Disconnect orchard" })).toBeTruthy();
+  expect((await sidebar.findByRole("link", { name: "Pairings" })).getAttribute("href")).toBe("/account/connections?gateway=orchard");
+  fireEvent.click(getByRole(root, "button", { name: "Disconnect orchard" }));
+  await waitFor(() => expect(sidebar.queryByRole("link", { name: "Pairings" })).toBeNull());
+  expect(location.pathname).toBe("/remote-gateways");
 });

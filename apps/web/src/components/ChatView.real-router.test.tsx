@@ -189,3 +189,30 @@ describe("ChatView remote reset with the installed router", () => {
     second.dispose();
   });
 });
+
+it("opens an old Full link in the saved mode and reloads chat history when another tab changes it", async () => {
+  const path = "/chat/pom%40ams/full?session=history-ask#keep-hash";
+  window.history.replaceState({}, "", path);
+  const historyLength = window.history.length;
+  api.fetchFullHistory.mockResolvedValue({
+    messages: [{ role: "assistant", timestamp: 1, content: [{ type: "text", text: "NO_REPLY" }] }],
+    sessionId: "history-ask", isStreaming: false, activeTurn: null,
+  });
+  const { container } = mountChat();
+  await waitFor(() => expect(api.fetchFullHistory).toHaveBeenCalled());
+  await waitFor(() => expect(queryByRole(container, "button", { name: /Device: Ask/ })).toBeTruthy());
+  expect(container.textContent).not.toContain("NO_REPLY");
+  expect(queryByRole(container, "button", { name: /^(Simple|Full)$/ })).toBeNull();
+  expect(localStorage.getItem("yoplai:detail-level")).toBeNull();
+  expect(window.location.href.endsWith(path)).toBe(true);
+
+  const historyRequests = api.fetchFullHistory.mock.calls.length;
+  localStorage.setItem("yoplai:detail-level", "full");
+  window.dispatchEvent(new StorageEvent("storage", { key: "yoplai:detail-level", newValue: "full" }));
+  await waitFor(() => expect(container.textContent).toContain("NO_REPLY"));
+  expect(api.fetchFullHistory.mock.calls.length).toBeGreaterThan(historyRequests);
+  expect(window.location.href.endsWith(path)).toBe(true);
+  expect(window.history.length).toBe(historyLength);
+  localStorage.removeItem("yoplai:detail-level");
+  window.dispatchEvent(new StorageEvent("storage", { key: null }));
+});

@@ -1,8 +1,15 @@
+import { createSignal } from "solid-js";
 import { apiFetch } from "./core";
 
 /** The browser link routes of the local gateway. No answer holds a key, a code, or a state. */
 const BASE = "/api/relay/link";
 const CONTROL_HEADER = "x-link-control";
+const [gatewayLinksRevision, setGatewayLinksRevision] = createSignal(0);
+export { gatewayLinksRevision };
+
+function linksChanged() {
+  setGatewayLinksRevision((revision) => revision + 1);
+}
 
 export type LinkAttemptStatus = "pending" | "exchanging" | "linked" | "denied" | "cancelled" | "expired" | "failed" | "uncertain";
 export type LinkKeyState = "active" | "expired" | "rejected" | "none" | "unknown";
@@ -64,18 +71,27 @@ export async function startLink(remote: string, name?: string): Promise<StartedL
     "/start",
     post({ remote, ...(name ? { name } : {}) })
   );
-  if (answer.status === "linked" && answer.name) return { kind: "linked", name: answer.name };
+  if (answer.status === "linked" && answer.name) {
+    linksChanged();
+    return { kind: "linked", name: answer.name };
+  }
   if (!answer.attemptId || !answer.controlToken || !answer.consentUrl || !answer.expiresAt) {
     throw new RelayLinkApiError("invalid_answer", 502, "The gateway gave an unexpected answer.");
   }
   return { kind: "pending", attemptId: answer.attemptId, controlToken: answer.controlToken, expiresAt: answer.expiresAt, consentUrl: answer.consentUrl, recoveryNote: answer.recoveryNote };
 }
 
-export const fetchLinkStatus = (attemptId: string, controlToken: string): Promise<LinkAttemptView> =>
-  call(`/status/${encodeURIComponent(attemptId)}`, { headers: { [CONTROL_HEADER]: controlToken } });
+export async function fetchLinkStatus(attemptId: string, controlToken: string): Promise<LinkAttemptView> {
+  const view = await call<LinkAttemptView>(`/status/${encodeURIComponent(attemptId)}`, { headers: { [CONTROL_HEADER]: controlToken } });
+  if (view.status === "linked") linksChanged();
+  return view;
+}
 
-export const cancelLink = (attemptId: string, controlToken: string): Promise<LinkAttemptView> =>
-  call("/cancel", post({ attemptId }, { [CONTROL_HEADER]: controlToken }));
+export async function cancelLink(attemptId: string, controlToken: string): Promise<LinkAttemptView> {
+  const view = await call<LinkAttemptView>("/cancel", post({ attemptId }, { [CONTROL_HEADER]: controlToken }));
+  if (view.status === "linked") linksChanged();
+  return view;
+}
 
 const METADATA_DEADLINE_MS = 10_000;
 
@@ -96,8 +112,11 @@ export async function fetchLinkRows(): Promise<LinkRow[]> {
   }
 }
 
-export const disconnectLink = (name: string, localOnly = false): Promise<{ name: string; revoked: string }> =>
-  call("/disconnect", post({ name, localOnly }));
+export async function disconnectLink(name: string, localOnly = false): Promise<{ name: string; revoked: string }> {
+  const result = await call<{ name: string; revoked: string }>("/disconnect", post({ name, localOnly }));
+  linksChanged();
+  return result;
+}
 
 /** Opens the consent page in a new tab. It is one place so a test can stand in for it. */
 export function openConsentPage(url: string): void {
