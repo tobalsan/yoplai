@@ -191,7 +191,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
-- Durable chats fit oversized images before each model request and keep original attachments available at full size. If the provider rejects an image for its dimensions, the chat and gateway log show the safe reason (ALG-913).
+- Durable chats fit oversized images before model requests, retry fitting on the next send after a resize failure, and keep original attachments available at full size. If the provider rejects an image for its dimensions, the chat and gateway log show the safe reason (ALG-913).
 
 - Agents lent to a room on a linked gateway show their real avatar whatever its size (stored images up to 4 MiB). The lender advertises a small `avatarVersion` instead of image bytes, and the browser loads the image on demand through the borrowing gateway (`/api/rooms/borrowable-avatar`, `/api/rooms/:roomId/agent-avatar`), cached for an hour. `hello`, room detail and `borrowable-agents` stay small. When the lender is offline or the file is missing, the default avatar shows. Older lenders that send inline `data:` avatars keep working; an older borrower shows the default avatar for stored images (ALG-912).
 - Durable replies are no longer hidden when the rewrite of a rejected draft still fails the reply review: the rewrite is published. When a reply is withheld because its reviewer failed to start, the thread now shows "Reply withheld by review: …" instead of a stopped turn (ALG-869).

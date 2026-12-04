@@ -4,9 +4,9 @@ import { resizeImage } from "@earendil-works/pi-coding-agent";
 import { logWarn } from "../logging.js";
 
 const MAX_CACHED_IMAGES = 256;
-const fittedImages = new Map<string, Promise<ImageContent | undefined>>();
+const fittedImages = new Map<string, Promise<ImageContent | null | undefined>>();
 
-async function resizeBlock(image: ImageContent, resize: typeof resizeImage): Promise<ImageContent | undefined> {
+async function resizeBlock(image: ImageContent, resize: typeof resizeImage): Promise<ImageContent | null | undefined> {
   try {
     const fitted = await resize(Buffer.from(image.data, "base64"), image.mimeType);
     if (fitted) {
@@ -16,6 +16,7 @@ async function resizeBlock(image: ImageContent, resize: typeof resizeImage): Pro
     // A resizer failure leaves the original available to the provider.
   }
   logWarn("Could not fit a Durable transcript image");
+  return null;
 }
 
 async function fitImage(image: ImageContent, resize: typeof resizeImage): Promise<ImageContent> {
@@ -30,6 +31,7 @@ async function fitImage(image: ImageContent, resize: typeof resizeImage): Promis
     }
   }
   const result = await fitted;
+  if (result === null && fittedImages.get(key) === fitted) fittedImages.delete(key);
   return result ? { ...result } : image;
 }
 

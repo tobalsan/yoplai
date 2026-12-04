@@ -1,4 +1,5 @@
 import type { Context } from "@earendil-works/pi-ai-durable";
+import type { resizeImage } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
 import { fitTranscriptImages } from "./image-fit.js";
 
@@ -19,8 +20,11 @@ it("reuses a fitted image across concurrent and later turns", async () => {
   expect(resize).toHaveBeenCalledTimes(1);
 });
 
-it.each(["returns null", "throws"] as const)("sends original image bytes when the resizer %s", async (failure) => {
-  const resize = vi.fn(async () => {
+it.each(["returns null", "throws"] as const)("retries on the next turn when the resizer %s", async (failure) => {
+  const resize = vi.fn<typeof resizeImage>(async () => ({
+    data: "cmVjb3ZlcmVk", mimeType: "image/jpeg", width: 2000, height: 1000,
+    originalWidth: 4000, originalHeight: 2000, wasResized: true,
+  })).mockImplementationOnce(async () => {
     if (failure === "throws") throw new Error("private resize error");
     return null;
   });
@@ -28,10 +32,15 @@ it.each(["returns null", "throws"] as const)("sends original image bytes when th
     type: "image" as const, data: Buffer.from(failure).toString("base64"), mimeType: "image/png",
   };
   const transcript: Context = { messages: [{ role: "user", timestamp: 0, content: [image] }] };
+  const expected: Context = { messages: [{ role: "user", timestamp: 0, content: [
+    { type: "image", data: "cmVjb3ZlcmVk", mimeType: "image/jpeg" },
+  ] }] };
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
     expect(await fitTranscriptImages(transcript, resize)).toEqual(transcript);
-    expect(resize).toHaveBeenCalledOnce();
+    expect(await fitTranscriptImages(transcript, resize)).toEqual(expected);
+    expect(await fitTranscriptImages(transcript, resize)).toEqual(expected);
+    expect(resize).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls.flat()).toEqual([JSON.stringify({
       level: "warn", msg: "Could not fit a Durable transcript image",
     })]);
