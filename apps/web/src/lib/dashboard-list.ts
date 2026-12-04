@@ -13,6 +13,7 @@ export type LocatedDashboard = { gateway: GatewayName; dashboard: DashboardRow }
 type ScopeData = {
   entries: Accessor<ReadonlyMap<GatewayName, GatewayDashboards>>;
   pins: Accessor<ReadonlyMap<string, boolean>>;
+  confirmPin: (row: LocatedDashboard, pinned: boolean) => void;
   forget: (row: LocatedDashboard) => void;
 };
 const rowKey = ({ gateway, dashboard }: LocatedDashboard) => gatewayKey(gateway, dashboard.id);
@@ -94,9 +95,16 @@ function createDashboardList() {
       active = false;
       setPins(new Map(confirmedPins));
     });
-    setLists((previous) => new Map(previous).set(dashboardGatewayValue(scope), { entries, pins, forget }));
+    setLists((previous) => new Map(previous).set(dashboardGatewayValue(scope), { entries, pins, confirmPin, forget }));
     const setEntry = (gateway: GatewayName, entry: GatewayDashboards) =>
       setEntries((previous) => new Map(previous).set(gateway, entry));
+
+    function confirmPin(row: LocatedDashboard, pinned: boolean) {
+      if (!entries().has(row.gateway)) return;
+      const key = rowKey(row);
+      confirmedPins.set(key, pinned);
+      setPins((current) => new Map(current).set(key, pinned));
+    }
 
     function withoutDeleted(data: DashboardResponse, gateway: GatewayName): DashboardResponse {
       if (!deleted.size) return data;
@@ -148,8 +156,9 @@ function createDashboardList() {
       try {
         const result = await setDashboardPinned(row.dashboard.id, next, row.gateway);
         if (active) {
-          confirmedPins.set(key, result.pinned);
-          setPins((current) => new Map(current).set(key, result.pinned));
+          batch(() => {
+            for (const list of lists().values()) list.confirmPin(row, result.pinned);
+          });
         }
       } catch (cause) {
         if (active) {

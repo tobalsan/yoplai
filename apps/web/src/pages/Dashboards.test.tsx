@@ -168,6 +168,44 @@ it("updates cached sidebar pins and counts after deleting a linked dashboard", a
   expect(request.mock.calls).toHaveLength(callsBeforeNavigation);
 });
 
+it.each([
+  { action: "Unpin", nextAction: "Pin", method: "DELETE", initiallyPinned: true, pinned: false },
+  { action: "Pin", nextAction: "Unpin", method: "PUT", initiallyPinned: false, pinned: true },
+])("updates the All gateways sidebar after $action on a linked gateway", async ({ action, nextAction, method, initiallyPinned, pinned }) => {
+  const remote = "/api/relay/gateways/Mac-Studio/api/dashboards";
+  const localBudget = { ...row("budget", true), title: "Local budget", pinned: true };
+  const remoteBudget = { ...row("budget", true), title: "Remote budget", agentId: "agent@Mac-Studio", pinned: initiallyPinned };
+  const request = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac-Studio" }] });
+    if (input === "/api/agents") return Response.json([]);
+    if (input === "/api/dashboards") return Response.json({ owned: [localBudget], shared: [] });
+    if (input === remote) return Response.json({ owned: [remoteBudget], shared: [] });
+    if (input === `${remote}/budget/pin` && init?.method === method) {
+      return Response.json({ ok: true, pinned });
+    }
+    throw new Error(`Unexpected request: ${input}`);
+  });
+  vi.stubGlobal("fetch", request);
+  const history = showPage();
+  await vi.waitFor(() => expect(within(sidebar()).getByRole("img", { name: "2 items" })).toBeTruthy());
+  expect(Boolean(pinnedLink("Remote budget"))).toBe(initiallyPinned);
+
+  const picker = within(sidebar()).getByRole<HTMLSelectElement>("combobox", { name: "Gateway" });
+  picker.value = "Mac-Studio";
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(within(sidebar()).getByRole("img", { name: "1 item" })).toBeTruthy());
+  clickItem("Remote budget", action);
+  more("Remote budget").click();
+  await vi.waitFor(() => expect(item(nextAction).disabled).toBe(false));
+
+  const callsBeforeNavigation = request.mock.calls.length;
+  history.set({ value: "/remote-dashboards/Mac-Studio/another-dashboard" });
+  await vi.waitFor(() => expect(getByRole(root, "heading", { name: "Remote dashboard" })).toBeTruthy());
+  expect(pinnedLink("Remote budget")?.getAttribute("href")).toBe(pinned ? "/remote-dashboards/Mac-Studio/budget" : undefined);
+  expect(pinnedLink("Local budget")).toBeTruthy();
+  expect(request.mock.calls).toHaveLength(callsBeforeNavigation);
+});
+
 it("shows the default avatar on a row from an agent without an avatar", async () => {
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     if (input === "/api/relay/gateways") return Response.json({ gateways: [] });

@@ -11,7 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
-- Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts, and Retry for each offline gateway (ALG-873).
+- Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts that update across gateway selections, and Retry for each offline gateway (ALG-873).
 
 - Skills has a sidebar with category and agent counts, Add skill, and a gateway picker that remembers the last gateway for the app session (ALG-872).
 
