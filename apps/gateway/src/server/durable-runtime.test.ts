@@ -52,6 +52,34 @@ it("streams a runtime agent's answer into Durable Main using its SDK and the gat
   }
 });
 
+it("completes a Durable Main send when the runtime's final reply differs from its streamed text", async () => {
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "Found it." });
+      await release.promise;
+      return { text: "Done." };
+    })],
+  });
+  try {
+    const sender = await gateway.send("local", "Find the trays", { clientSendId: "find-trays" }, "ws");
+    const streamedText = () => sender.events.flatMap((event) => event.type === "text" ? [event.data] : []).join("");
+    await vi.waitFor(() => expect(streamedText()).toBe("Found it."));
+    release.resolve();
+
+    await vi.waitFor(() => expect(sender.events.some(({ type }) => type === "done" || type === "error")).toBe(true));
+    expect(sender.events.at(-1)).toMatchObject({ type: "done" });
+    expect(sender.events).not.toContainEqual(expect.objectContaining({ type: "error" }));
+    expect(streamedText()).toBe("Found it.");
+    expect((await gateway.waitForIdle("local")).items.filter(({ role }) => role === "assistant"))
+      .toEqual([expect.objectContaining({ text: "Done." })]);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
 it("delivers a branded runtime failure to the durable feed and the sending socket", async () => {
   const run = vi.fn<AgentRuntime["run"]>().mockRejectedValue(new UserFacingError("Install the Greenhouse CLI."));
   const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
