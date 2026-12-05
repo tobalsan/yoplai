@@ -58,6 +58,10 @@ it("protects the draft and creates with the selected gateway's model and optiona
   expect(writes).toHaveLength(0);
   fireEvent.input(name, { target: { value: "Garden Guide" } });
   expect(byRole("heading", "Garden Guide")).toBeTruthy();
+  const description = byRole("textbox", /^Description/) as HTMLTextAreaElement;
+  expect(description.tagName).toBe("TEXTAREA");
+  expect(description.maxLength).toBe(2000);
+  fireEvent.input(description, { target: { value: "Plan the beds.\nTrack the harvest." } });
 
   const pickModel = async (provider: string, local: boolean) => {
     await waitFor(() => expect((byRole("button", /^Model:/) as HTMLButtonElement).disabled).toBe(false));
@@ -113,7 +117,7 @@ it("protects the draft and creates with the selected gateway's model and optiona
   expect(location.pathname).toBe("/agents/new");
   await waitFor(() => expect(byRole("heading", "Chat opened")).toBeTruthy(), { timeout: 1800 });
   expect(location.pathname).toBe("/chat/garden-guide%40east");
-  expect(writes[0]).toEqual({ path: "/api/relay/gateways/east/api/agent-management/agents", body: expect.objectContaining({ name: "Garden Guide", role: "Garden planner", model: { provider: "anthropic", model: "reed", source: "owned" } }) });
+  expect(writes[0]).toEqual({ path: "/api/relay/gateways/east/api/agent-management/agents", body: expect.objectContaining({ name: "Garden Guide", role: "Garden planner", purpose: "Plan the beds.\nTrack the harvest.", model: { provider: "anthropic", model: "reed", source: "owned" } }) });
   expect(writes[1]).toEqual({ path: writes[0].path, body: { ...(writes[0].body as object), folder: "~/garden-guide" } });
   expect(writes[2]).toEqual(writes[1]);
 });

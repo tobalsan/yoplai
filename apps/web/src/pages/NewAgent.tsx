@@ -153,7 +153,7 @@ export function NewAgent() {
       </label>
       <label class="agent-form-field">
         <span>Description <span class="agent-field-hint">· Used to generate the system instructions.</span></span>
-        <input name="purpose" maxLength={280} placeholder="Plan trips, compare options, or help with writing." value={purpose()} disabled={saving()}
+        <textarea name="purpose" maxLength={2000} rows={3} placeholder="Plan trips, compare options, or help with writing." value={purpose()} disabled={saving()}
           onInput={(event) => setPurpose(event.currentTarget.value)} />
       </label>
       <ModelField models={models.error ? [] : models.latest ?? []} value={model()} disabled={models.state !== "ready" || saving()}

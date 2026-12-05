@@ -147,10 +147,12 @@ async function expectNoWrite() {
 it("starts empty and serves the new agent and avatar before the create returns", async () => {
   expect(await list()).toEqual([]);
   vi.spyOn(process, "cwd").mockReturnValue(root);
-  const created = await create({ ...body(), purpose: "Sort tasks." });
+  const purpose = `Sort tasks.\n${"a".repeat(1988)}`;
+  expect(purpose).toHaveLength(2000);
+  const created = await create({ ...body(), purpose });
   expect(created.status).toBe(201);
   expect(await created.json()).toEqual({ id: "ai-chief-of-staff", instructions: "template" });
-  expect(await list()).toEqual([expect.objectContaining({ id: "ai-chief-of-staff", name: "AI Chief of Staff", description: "Sort tasks.", avatar: expect.stringMatching(/^\/api\/agents\/ai-chief-of-staff\/avatar\?v=/), model })]);
+  expect(await list()).toEqual([expect.objectContaining({ id: "ai-chief-of-staff", name: "AI Chief of Staff", description: purpose, avatar: expect.stringMatching(/^\/api\/agents\/ai-chief-of-staff\/avatar\?v=/), model })]);
   const avatar = await request("/api/agents/ai-chief-of-staff/avatar");
   expect(avatar.headers.get("content-type")).toBe("image/webp");
   expect(Buffer.from(await avatar.arrayBuffer()).equals(await fs.readFile(path.join(avatars, "default-3.webp")))).toBe(true);
@@ -218,7 +220,7 @@ it("rejects invalid JSON, a missing body, bad fields, and a model not on the lis
   expect((await request("/api/agents", { method: "POST" })).status).toBe(400);
   expect((await request("/api/agents", { ...json(body()), body: "{" })).status).toBe(400);
   expect((await request("/api/agents", { method: "POST", body: "{}" })).status).toBe(415);
-  for (const bad of [{ name: " " }, { name: "a".repeat(61) }, { purpose: "a".repeat(281) }, { avatar: "https://example.test/a" }, { avatar: 0 }, { avatar: 11 }, { avatar: 1.5 }, { requestId: "bad" }]) {
+  for (const bad of [{ name: " " }, { name: "a".repeat(61) }, { purpose: "a".repeat(2001) }, { avatar: "https://example.test/a" }, { avatar: 0 }, { avatar: 11 }, { avatar: 1.5 }, { requestId: "bad" }]) {
     const res = await create({ ...body(), ...bad });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "invalid_request" });

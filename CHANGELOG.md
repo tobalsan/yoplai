@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- The New agent Description field is a multi-line box and accepts up to 2,000 characters, up from 280.
+
 - Admin remembers the selected gateway and shows the pages available to your linked account. Manage Users, Teams, and Agent management on linked multi-user gateways (ALG-878).
 
 - Runtime extensions activate on install for all eligible agents. Admins can view the detected CLI path and set or clear a gateway-wide override in the catalog (ALG-924).

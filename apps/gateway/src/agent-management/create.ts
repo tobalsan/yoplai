@@ -18,7 +18,7 @@ const bodySchema = z.object({
   requestId: z.string().uuid().transform((id) => id.toLowerCase()),
   name: z.string().trim().min(1).max(60),
   role: z.string().trim().optional(),
-  purpose: z.string().max(280).optional(),
+  purpose: z.string().max(2000).optional(),
   avatar: defaultFaceSchema,
   model: modelChoiceSchema,
   folder: z.string().trim().min(1).max(4096).optional(),
