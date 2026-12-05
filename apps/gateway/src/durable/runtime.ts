@@ -6,11 +6,12 @@ import {
 } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import { defineDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
-import { getUserFacingErrorMessage, UserFacingError, type AgentConfig } from "@yoplai/shared";
+import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type StreamEvent } from "@yoplai/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { oneLine } from "../history/condense.js";
 import { logWarn } from "../logging.js";
+import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
 import { rememberRuntimeFailure } from "./runtime-failure.js";
 import { FailureNoteEntry } from "./state.js";
@@ -35,6 +36,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     conversation: Conversation;
     harness: Harness;
     forkedAt?: EntryId;
+    tools: ReturnType<typeof createDurableTools>;
   }
 >;
 
@@ -108,6 +110,7 @@ export function streamRuntime(
 
   void (async () => {
     let abort: (() => void) | undefined;
+    let closeTools: (() => void) | undefined;
     let length = false;
     const text = { type: "text" as const, text: "" };
     let textIndex: number | undefined;
@@ -134,8 +137,26 @@ export function streamRuntime(
       const newline = previous?.type === "thinking" && !previous.thinking.endsWith("\n") ? "\n" : "";
       append("thinking", newline + action + " " + oneLine(name).slice(0, 100) + "\n");
     }
+    function onEvent(event: StreamEvent) {
+      if (signal.aborted) return;
+      switch (event.type) {
+        case "text":
+        case "thinking":
+          append(event.type, event.data);
+          break;
+        case "tool_call":
+          toolActivity("Running", event.name);
+          break;
+        case "tool_result":
+          toolActivity(event.isError ? "Failed" : "Finished", event.name);
+          break;
+        case "progress":
+          toolActivity("Progress:", event.label);
+          break;
+      }
+    }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, tools } = await resolveConversation(options?.sessionId);
       const input = await consumeInputs(conversation, transcript, forkedAt);
       signal.throwIfAborted();
       if (agent.sdk !== model.provider) throw new Error("Agent runtime selection changed during dispatch.");
@@ -154,6 +175,8 @@ export function streamRuntime(
         }
       };
       signal.addEventListener("abort", abort, { once: true });
+      const bridge = openRuntimeTools(signal, () => tools.runtimeTools(conversation.id, (event) => onEvent({ type: "progress", ...event })));
+      closeTools = bridge.close;
       const result = await runtime.run({
         agentId: agent.id, agent, model: { ...agent.model, provider: agent.model.provider ?? model.provider }, message: input,
         sessionId: principal.sessionId, sessionOwnerId: principal.sessionOwnerId, userId: principal.userId,
@@ -176,27 +199,14 @@ export function streamRuntime(
           },
           async systemPrompt() { return { text: getCurrentSystemPrompt(transcript.messages) }; },
           async normalizeAttachments(list) { return list; },
+          mcp: bridge.mcp,
         },
         onSessionHandle(value) {
           handle = value;
           hasHandle = true;
           if (signal.aborted) abort?.();
         },
-        onEvent(event) {
-          if (signal.aborted) return;
-          switch (event.type) {
-            case "text":
-            case "thinking":
-              append(event.type, event.data);
-              break;
-            case "tool_call":
-              toolActivity("Running", event.name);
-              break;
-            case "tool_result":
-              toolActivity(event.isError ? "Failed" : "Finished", event.name);
-              break;
-          }
-        },
+        onEvent,
         onHistoryEvent(event) {
           if (event.type !== "meta") return;
           if (event.stopReason === "length" || event.stopReason === "max_tokens") length = true;
@@ -228,6 +238,7 @@ export function streamRuntime(
         }
       }
     } finally {
+      closeTools?.();
       if (abort) signal.removeEventListener("abort", abort);
     }
     if (message.stopReason === "aborted" || message.stopReason === "error") {

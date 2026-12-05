@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
-import { UserFacingError, type AgentRuntime, type FeedWindow } from "@yoplai/shared";
+import { UserFacingError, type AgentRuntime, type FeedWindow, type RuntimeMcp } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import type { DurableModelsFactory } from "../durable/models.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -624,6 +624,136 @@ it("streams a continuous reply when native tool activity falls between text chun
   } finally {
     sendTail.resolve();
     finish.resolve();
+    await gateway.close();
+  }
+});
+
+function runtimeMcpRequest(mcp: RuntimeMcp, method: string, params = {}) {
+  return fetch(mcp.url, {
+    method: "POST", headers: { authorization: `Bearer ${mcp.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+}
+
+it("runs send_file from a personal thread's advertised directory and revokes its endpoint after the turn", async () => {
+  let endpoint: RuntimeMcp | undefined;
+  let observed: { prompt: string; result: unknown } | undefined;
+  const runtime = runtimeFixture(async ({ host, sessionId }) => {
+    if (!sessionId.startsWith("thread:")) return { text: "Main is ready." };
+    endpoint = await host.mcp?.();
+    if (!endpoint) throw new Error("Runtime has no MCP endpoint");
+    const { text: prompt } = await host.systemPrompt();
+    const match = prompt.match(/^Conversation files: (.+)\. Download and edit files here;/m);
+    if (!match) throw new Error("Conversation files are missing from the prompt");
+    const result = await (await runtimeMcpRequest(endpoint, "tools/call", {
+      name: "send_file", arguments: { path: path.join(match[1], "orchard.txt") }, _meta: { "claudecode/toolUseId": "orchard-file" },
+    })).json();
+    observed = { prompt, result };
+    return { text: "The orchard report is ready." };
+  });
+  runtime.getSystemPromptContributions = () => "Keep orchard reports short.";
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo\nreflect: true", fixtureExtensions: [runtime] });
+  try {
+    expect((await gateway.send("local", "Start the orchard", { clientSendId: "orchard-main" })).status).toBe(202);
+    const thread = await createThread(gateway);
+    const directory = path.dirname(await gateway.seedConversationFile("local", "orchard.txt", "Two pear trees.\n"));
+    const sessionId = `thread:${thread.id}`;
+    expect((await gateway.send("local", "Send the orchard report", { clientSendId: "orchard-report", sessionId })).status).toBe(202);
+    if (!observed || !endpoint) throw new Error("Runtime did not complete its MCP call");
+    const { result, prompt } = observed;
+    expect(prompt).toContain("Keep orchard reports short.");
+    expect(prompt).toContain("## Self-improvement");
+    expect(prompt).toContain(`Conversation files: ${directory}. Download and edit files here; use send_file to share the result with the user.`);
+    expect(result).toMatchObject({ result: { content: [{ type: "text", text: "File sent to user" }] } });
+    expect((await gateway.waitForIdle("local", sessionId)).items.at(-1)).toMatchObject({ text: "The orchard report is ready." });
+    expect(await runtimeMcpRequest(endpoint, "ping")).toHaveProperty("status", 401);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it.each(["disabled tool", "ineligible agent", "revoked account access"])("rechecks %s after a Durable runtime has cached its tool list", async (change) => {
+  const release = latch();
+  let endpoint: RuntimeMcp | undefined;
+  let calls = 0;
+  const runtime = runtimeFixture(async ({ host }) => {
+    endpoint = await host.mcp?.();
+    await release.promise;
+    return { text: "Checked the orchard." };
+  });
+  const tool = {
+    ...runtimeFixture(async () => ({ text: "unused" })), id: "orchard-tools", getRuntimes: undefined,
+    getAgentTools: () => [{
+      name: "count_trees", description: "Count orchard trees", parameters: { type: "object" },
+      execute: () => { calls++; return "Two pear trees."; },
+    }],
+  };
+  const gateway = await startDurableTestGateway({ multiUser: true, extraYaml: "sdk: echo", fixtureExtensions: [runtime, tool] });
+  try {
+    expect((await gateway.postMessage("bob", "Count orchard trees", { clientSendId: "orchard-count" })).status).toBe(202);
+    const mcp = await vi.waitFor(() => {
+      if (!endpoint) throw new Error("Runtime has not opened MCP yet");
+      return endpoint;
+    });
+    const first = await (await runtimeMcpRequest(mcp, "tools/list")).json();
+    expect(first.result.tools).toContainEqual(expect.objectContaining({ name: "count_trees" }));
+    let denial = "Agent access denied";
+    if (change === "disabled tool") {
+      await gateway.configure("fixture", "sdk: echo\nextensions: { orchard-tools: { enabled: false } }");
+      denial = "Tool is no longer available.";
+    } else if (change === "ineligible agent") {
+      gateway.setSingleAgentMode("another-agent");
+    } else {
+      const response = await gateway.request("alice", "/api/admin/forks/pilot/visibility", {
+        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ public: false }),
+      });
+      expect(response.status).toBe(200);
+      expect((await gateway.request("bob", "/api/agents/pilot/feed")).status).toBe(403);
+    }
+    expect(await (await runtimeMcpRequest(mcp, "tools/list")).json()).toEqual(first);
+    expect(await (await runtimeMcpRequest(mcp, "tools/call", { name: "count_trees" })).json()).toMatchObject({
+      result: { isError: true, content: [{ type: "text", text: denial }] },
+    });
+    expect(calls).toBe(0);
+  } finally {
+    gateway.setSingleAgentMode(null);
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("opens a legacy send_file view under the Claude tool-use ID after the runtime returns", async () => {
+  const fileView = { server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer" };
+  let session: string | undefined;
+  let shown: unknown;
+  const gateway = await startDurableTestGateway({
+    enableDurableMode: false, appViews: true, extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(async (params) => {
+      session = params.sessionId;
+      params.onHistoryEvent({ type: "user", text: params.message, timestamp: Date.now() });
+      const mcp = await params.host.mcp?.();
+      if (!mcp) throw new Error("Runtime has no MCP endpoint");
+      await (await runtimeMcpRequest(mcp, "tools/list")).json();
+      const view = mcp.resolveTool("send_file", "toolu_inventory", "call");
+      expect(view).toEqual({ name: "send_file", view: fileView });
+      const { getConversationFiles } = await import("../media/conversation-files.js");
+      const localFile = path.join(getConversationFiles(params.agentId, params.sessionId).hostPath, "inventory.md");
+      await fs.writeFile(localFile, "# Inventory\nTwo pear trees.\n");
+      const call = await runtimeMcpRequest(mcp, "tools/call", {
+        name: "send_file", arguments: { path: localFile, title: "Orchard inventory" }, _meta: { "claudecode/toolUseId": "toolu_inventory" },
+      });
+      expect(await call.json()).toMatchObject({ result: { content: [{ type: "text", text: "File sent to user" }] } });
+      shown = mcp.resolveTool("send_file", "toolu_inventory", "result");
+      return { text: "Inventory sent." };
+    })],
+  });
+  try {
+    const sender = await gateway.send("local", "Send the inventory", { clientSendId: "inventory" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
+    expect(shown).toMatchObject({ name: "send_file", view: { ...fileView, file: { filename: "inventory.md", title: "Orchard inventory" } } });
+    const route = `/api/agents/pilot/sessions/${session}/mcp-apps/toolu_inventory/view`;
+    const response = await gateway.request("local", route, { method: "POST", headers: { Origin: "http://localhost:3000" } });
+    expect(await response.json()).toMatchObject({ available: true, server: "yoplai", toolName: "send_file", args: { title: "Orchard inventory" } });
+  } finally {
     await gateway.close();
   }
 });

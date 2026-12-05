@@ -39,8 +39,13 @@ export function getSdkAdapter(id: SdkId): SdkAdapter {
     resolveDisplayModel: runtime.resolveDisplayModel.bind(runtime),
     abort: runtime.abort?.bind(runtime),
     queueMessage: runtime.queueMessage?.bind(runtime),
-    run({ extensionRuntime: _extensionRuntime, ...params }) {
-      return runtime.run({ ...params, host: createRuntimeHost(params, runtime.displayName) });
+    async run({ extensionRuntime, ...params }) {
+      const { host, close } = createRuntimeHost({ ...params, extensionRuntime }, runtime.displayName);
+      try {
+        return await runtime.run({ ...params, host });
+      } finally {
+        close();
+      }
     },
   };
 }

@@ -45,7 +45,7 @@ import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
 import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv } from "./env.js";
 import { DurableSandboxPool } from "./sandbox/pool.js";
-import { durableInstructions } from "./prompt.js";
+import { durableInstructions, durablePromptContributions } from "./prompt.js";
 import { ensureWorkspaceFiles } from "../agents/workspace.js";
 import { buildRuntimeSystemPrompt } from "../sdk/system-prompt.js";
 import { turnPlanTools } from "./turn-plan.js";
@@ -334,7 +334,7 @@ export class DurableHost {
       const threadId = host.threadIds.get(id);
       const forkedAt = threadId === undefined ? undefined : (await harness.snapshot(ThreadMap, context))?.threads[threadId]?.forkedAt;
       if (!conversation) throw new DurableAccessDenied();
-      return { agent, config, principal, conversation, harness, forkedAt };
+      return { agent, config, principal, conversation, harness, forkedAt, tools: host.tools };
     });
     const compactionSettings = createMainCompactionSettings(models);
     const store = durableStorePath(home, agent.id);
@@ -1613,7 +1613,10 @@ export class DurableHost {
       const workspaceDir = resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
       const firstRun = await ensureWorkspaceFiles(workspaceDir);
       const displayName = this.runtime.getAgentRuntimes().get(agent.sdk)?.runtime.displayName ?? agent.sdk;
-      const prompt = await buildRuntimeSystemPrompt(agent, workspaceDir, displayName, undefined, firstRun);
+      const contributions = await durablePromptContributions(agent, config, principal, this.runtime, shared);
+      const prompt = await buildRuntimeSystemPrompt(agent, workspaceDir, displayName, undefined, firstRun, {
+        contributions, runtimePath: principal.conversationFiles.runtimePath,
+      });
       const primary = { provider: agent.sdk, modelId: agent.model.model };
       const change: AgentChange = {
         model: primary,
