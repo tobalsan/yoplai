@@ -90,12 +90,14 @@ vi.mock("../config/validate.js", () => ({
 
 vi.mock("../extensions/registry.js", () => ({
   getLoadedExtensions: () => [],
+  getExternalExtensionDir: () => undefined,
   reconcileExternal,
   withExtensionMutation: (run: () => Promise<unknown>) => run(),
   isExtensionLoaded: (extensionId: string) =>
     extensionId === "multiUser" && multiUserState.loaded,
   getExtensionRuntime: () => ({
     getAgentRuntimes: () => extensionRuntime.getAgentRuntimes(),
+    getLoadedExtensions: () => extensionRuntime.getLoadedExtensions(),
     getCapabilities: () => ({
       extensions: {},
       capabilities: {},
@@ -123,6 +125,7 @@ const resolveExtensionDefinition = vi.fn();
 vi.mock("../extensions/catalog.js", () => ({
   buildExtensionCatalog,
   resolveExtensionDefinition,
+  resolveIconDataUri: () => undefined,
 }));
 
 const updateAgentExtensionConfig = vi.fn();

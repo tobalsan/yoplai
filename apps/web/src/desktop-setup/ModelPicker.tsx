@@ -8,14 +8,17 @@ import "./ModelPicker.css";
 
 const rail = [
   { group: "Yoplai", ids: ["chatgpt", "claude", "keys"] },
-  { group: "Device", ids: ["pi", "codex", "claude-code", "opencode", "cli"] },
+  { group: "Device", ids: ["pi", "codex", "claude-code", "opencode"] },
   { group: "", ids: ["environment"] },
 ] as const;
-type Tab = typeof rail[number]["ids"][number];
-const labels: Record<Tab, string> = {
+type FixedTab = typeof rail[number]["ids"][number];
+// Each other CLI runtime gets its own Device tab, named `cli:<runtime id>`.
+type Tab = FixedTab | `cli:${string}`;
+const labels: Record<FixedTab | "cli", string> = {
   chatgpt: "ChatGPT", claude: "Claude", keys: "API keys", pi: "Pi CLI",
-  codex: "Codex CLI", "claude-code": "Claude Code", opencode: "OpenCode CLI", cli: "Other CLIs", environment: "Environment",
+  codex: "Codex CLI", "claude-code": "Claude Code", opencode: "OpenCode CLI", cli: "Local CLI", environment: "Environment",
 };
+const isCliTab = (tab: string): tab is `cli:${string}` => tab.startsWith("cli:");
 const brands = new Map(Object.entries({
   openai: "OpenAI", "openai-codex": "ChatGPT", openrouter: "OpenRouter", anthropic: "Anthropic",
   google: "Google", "google-vertex": "Google", deepseek: "DeepSeek", xai: "xAI", zai: "Z.ai",
@@ -26,7 +29,8 @@ const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " 
 const searchText = (model: Model) => normalize(`${family(model.provider)} ${model.provider} ${model.name} ${model.model}`);
 const matchesSearch = (text: string, tokens: string[]) => tokens.every((token) => text.includes(token) || text.replaceAll(" ", "").includes(token));
 
-function tabFor(provider: string, source: ModelSource, credentialType: Model["credentialType"]): Tab {
+function tabFor(provider: string, source: ModelSource, credentialType: Model["credentialType"], runtime?: string): Tab | undefined {
+  if (source === "cli") return runtime ? `cli:${runtime}` : undefined;
   if (source !== "owned") return source;
   if (credentialType === "oauth" && provider === "openai-codex") return "chatgpt";
   if (credentialType === "oauth" && provider === "anthropic") return "claude";
@@ -46,9 +50,9 @@ function accountType(model: Model) {
   return `${model.provider === "anthropic" ? "Claude" : family(model.provider)} subscription`;
 }
 
-function ModelSummary(props: { name: string; detail?: string; tab?: Tab; model?: Model }) {
+function ModelSummary(props: { name: string; detail?: string; tab?: string; icon?: string; model?: Model }) {
   return <>
-    <Show when={props.tab}>{(tab) => <ModelSourceIcon source={tab()} />}</Show>
+    <Show when={props.tab}>{(tab) => <ModelSourceIcon source={tab()} image={props.icon} />}</Show>
     <span class="model-picker-name" title={props.name}>
       <strong>{props.name}</strong>
       <Show when={props.detail}><small>{props.detail}</small></Show>
@@ -80,21 +84,32 @@ export function ModelPicker(props: {
   const [requestedTab, setRequestedTab] = createSignal<Tab>();
   const [error, setError] = createSignal("");
   const [signingOut, setSigningOut] = createSignal(false);
-  const selectedTab = () => props.selected && tabFor(props.selected.provider, props.selected.source, props.selected.credentialType);
+  const selectedTab = () => props.selected && tabFor(props.selected.provider, props.selected.source, props.selected.credentialType, props.selected.runtime);
   const catalog = createMemo(() => pickableModels(props.models)
     .filter((model) => !props.fallback || !model.runtime)
-    .map((model) => ({
-      model, tab: tabFor(model.provider, model.source, model.credentialType),
-      text: searchText(model),
-    })));
+    .flatMap((model) => {
+      const tab = tabFor(model.provider, model.source, model.credentialType, model.runtime);
+      return tab ? [{ model, tab, text: searchText(model) }] : [];
+    }));
+  // Name and icon of each other CLI's tab, from its rows, in display-name order after the fixed Device tabs.
+  const cliTabs = createMemo(() => {
+    const found = new Map<`cli:${string}`, { name: string; icon?: string }>();
+    for (const { model, tab } of catalog()) {
+      if (isCliTab(tab) && !found.has(tab)) found.set(tab, { name: model.runtimeName ?? model.runtime ?? labels.cli, icon: model.runtimeIcon });
+    }
+    return new Map([...found].sort(([, a], [, b]) => a.name.localeCompare(b.name)));
+  });
+  const label = (tab: Tab) => isCliTab(tab) ? cliTabs().get(tab)?.name ?? labels.cli : labels[tab];
+  const icon = (tab?: string) => tab && isCliTab(tab) ? cliTabs().get(tab)?.icon : undefined;
+  const groupTabs = (group: string, ids: readonly Tab[]): Tab[] => group === "Device" ? [...ids, ...cliTabs().keys()] : [...ids];
   const owned = (tab: Tab) => props.access?.data.owned.filter(({ providerId, type }) =>
     tabFor(providerId, "owned", type === "oauth" ? "oauth" : "api_key") === tab) ?? [];
   const runtimeTabs = createMemo(() => new Set(props.models.filter((model) => model.runtime)
-    .map((model) => tabFor(model.provider, model.source, model.credentialType))));
+    .map((model) => tabFor(model.provider, model.source, model.credentialType, model.runtime))));
   const status = (tab?: Tab) => tab && !runtimeTabs().has(tab)
     ? props.access?.data.external.find((item) => item.source === tab && item.detected && item.enabled)
     : undefined;
-  const tabs = createMemo(() => rail.flatMap(({ ids }) => [...ids]).filter((tab) =>
+  const tabs = createMemo(() => rail.flatMap(({ group, ids }) => groupTabs(group, ids)).filter((tab) =>
     catalog().some((row) => row.tab === tab) || owned(tab).length > 0 || status(tab)));
   const tab = createMemo(() => {
     const requested = requestedTab();
@@ -116,15 +131,16 @@ export function ModelPicker(props: {
   const selectedDetail = () => {
     const model = props.selected;
     const current = selectedTab();
-    if (model && current) return `${current === "keys" ? family(model.provider) : labels[current]} · ${accountType(model)}`;
+    if (model && current) return `${current === "keys" ? family(model.provider) : label(current)} · ${accountType(model)}`;
     const source = props.unavailable?.source;
     return source ? `${source === "owned" ? "Yoplai" : labels[source]} · Unavailable` : "Source not set";
   };
   const name = () => props.selected ? displayName(props.selected) : props.unavailable?.model;
-  const summaryTab = () => selectedTab() ?? (props.unavailable?.source === "owned" ? "keys" : props.unavailable?.source);
+  const summaryTab = (): string | undefined => selectedTab() ?? (props.unavailable?.source === "owned" ? "keys" : props.unavailable?.source);
   const openTab = () => {
     setError("");
-    setRequestedTab(selectedTab() ?? summaryTab());
+    const saved = summaryTab();
+    setRequestedTab(selectedTab() ?? (saved && tabs().includes(saved as Tab) ? saved as Tab : undefined));
   };
   const signOut = async (provider: string) => {
     if (signingOut() || !props.access) return;
@@ -152,14 +168,14 @@ export function ModelPicker(props: {
   const renderPanel = ({ search, results, reset, close }: { search: JSX.Element; results: JSX.Element; reset: () => void; close: () => void }) => <>
     <div class="model-picker-rail">
       <div role="tablist" aria-label="Model sources" aria-orientation="vertical">
-        <For each={rail}>{({ group, ids }) => <Show when={ids.some((source) => tabs().includes(source))}>
+        <For each={rail}>{({ group, ids }) => <Show when={groupTabs(group, ids).some((source) => tabs().includes(source))}>
           <div class="model-picker-rail-group" role={group ? "group" : "presentation"} aria-label={group || undefined}>
             <Show when={group}><span aria-hidden="true">{group}</span></Show>
-            <For each={ids.filter((source) => tabs().includes(source))}>{(source) => <button type="button" role="tab" id={`${id}-${source}`}
-              title={status(source)?.warningRequired ? `${labels[source]} · Anthropic terms` : labels[source]} aria-label={labels[source]}
+            <For each={groupTabs(group, ids).filter((source) => tabs().includes(source))}>{(source) => <button type="button" role="tab" id={`${id}-${source}`}
+              title={status(source)?.warningRequired ? `${label(source)} · Anthropic terms` : label(source)} aria-label={label(source)}
               aria-selected={tab() === source} aria-controls={`${id}-models`} tabindex={tab() === source ? 0 : -1}
               onClick={() => selectTab(source, reset)} onKeyDown={(event) => tabKey(event, source, reset)}>
-              <ModelSourceIcon source={source} />
+              <ModelSourceIcon source={source} image={icon(source)} />
               <Show when={status(source)?.warningRequired}><span class="model-picker-warning-dot" /></Show>
             </button>}</For>
           </div>
@@ -173,7 +189,7 @@ export function ModelPicker(props: {
       <Show when={tab()}>{(current) => <>
         <header class="model-picker-header">
           <div>
-            <div class="model-picker-heading"><strong>{labels[current()]}</strong>
+            <div class="model-picker-heading"><strong>{label(current())}</strong>
               <Show when={current() === "claude"}><span class="model-picker-tag">Experimental</span></Show>
               <Show when={status(current())?.warningRequired}><span class="model-picker-tag">Anthropic terms</span></Show>
             </div>
@@ -197,12 +213,12 @@ export function ModelPicker(props: {
     selected={props.selected && modelKey(props.selected)}
     selectionLabel={waiting() ? "Loading models" : name() ? `${name()}, ${selectedDetail()}` : undefined}
     summary={waiting() ? <Loading class="model-picker-loading" label="Loading models" announce={false} />
-      : name() ? <ModelSummary name={name()!} detail={selectedDetail()} tab={summaryTab()} model={props.selected} /> : undefined}
+      : name() ? <ModelSummary name={name()!} detail={selectedDetail()} tab={summaryTab()} icon={icon(summaryTab())} model={props.selected} /> : undefined}
     onOpen={openTab} onSelect={props.onSelect} panel={{ minWidth: 380, class: "model-picker-panel", layout: renderPanel }}
     groups={(query) => {
       const tokens = normalize(query).split(" ").filter(Boolean);
       const visible = tabModels().filter((entry) => matchesSearch(entry.text, tokens));
-      const byProvider = tab() === "keys" || tab() === "cli" || new Set(tabModels().map(({ model }) => model.provider)).size > 1;
+      const byProvider = tab() === "keys" || new Set(tabModels().map(({ model }) => model.provider)).size > 1;
       const groups = new Map<string, Model[]>();
       for (const { model } of visible) {
         const provider = byProvider ? model.provider : "";

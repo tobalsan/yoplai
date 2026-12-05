@@ -47,7 +47,11 @@ function RuntimeRow(props: { runtime: RuntimeStatus }) {
   const present = () => state() !== "not-installed" && state() !== "unknown";
   return (
     <li class="local-clis-row" data-state={state()} aria-label={`${runtime().displayName}: ${presentation().label}`}>
-      <span class="local-clis-tile" aria-hidden="true"><i class="fa-solid fa-terminal" /></span>
+      <span class="local-clis-tile" classList={{ "local-clis-tile--icon": !!runtime().iconDataUri }} aria-hidden="true">
+        <Show when={runtime().iconDataUri} fallback={<i class="fa-solid fa-terminal" />}>
+          {(icon) => <img src={icon()} alt="" />}
+        </Show>
+      </span>
       <div class="local-clis-tool">
         <div class="local-clis-name">
           <strong>{runtime().displayName}</strong>

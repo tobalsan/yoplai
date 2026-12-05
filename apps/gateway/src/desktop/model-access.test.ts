@@ -323,3 +323,46 @@ it("shares a slow CLI read past the TTL and starts the TTL when the read ends", 
     clock.mockRestore();
   }
 });
+
+it("names each extra CLI's tab and gives it the icon its extension ships", async () => {
+  const { GatewayConfigSchema } = await import("@yoplai/shared");
+  const { getExtensionRuntime, loadExtensions } = await import("../extensions/registry.js");
+  const { createModelAccess } = await import("./model-access.js");
+  const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
+  const extensionsPath = path.join(root, "extensions");
+  const write = async (folder: string, runtimeId: string, displayName: string, withIcon: boolean) => {
+    const dir = path.join(extensionsPath, folder);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, "package.json"), JSON.stringify({ type: "module" }));
+    if (withIcon) await fs.writeFile(path.join(dir, "icon.svg"), icon);
+    await fs.writeFile(path.join(dir, "index.js"), `export default {
+      id: ${JSON.stringify(folder)}, displayName: "Fixture", description: "A CLI fixture.", dependencies: [],
+      configSchema: { parse: (value) => value, safeParse: (value) => ({ success: true, data: value }) },
+      routePrefixes: [], validateConfig: () => ({ valid: true, errors: [] }),
+      registerRoutes: () => undefined, start: async () => undefined, stop: async () => undefined, capabilities: () => [],
+      getRuntimes: () => [{
+        id: ${JSON.stringify(runtimeId)}, displayName: ${JSON.stringify(displayName)},
+        capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
+        resolveDisplayModel: ({ model }) => model, run: async () => ({ text: "" }),
+        listModels: async () => [{ id: "orchid" }],
+      }],
+    };`);
+  };
+  await write("grok", "grok", "Grok CLI", true);
+  await write("antigravity", "antigravity", "Antigravity", false);
+  // A CLI with a dedicated Device tab uses the tab's built-in mark, not its extension icon.
+  await write("codex", "codex", "Codex CLI", true);
+  try {
+    await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath, agents: [] }));
+    const rows = (await createModelAccess(home).listModels()).filter((row) => row.runtime);
+    expect(rows.map(({ runtime, source, runtimeName, runtimeIcon }) => ({ runtime, source, runtimeName, runtimeIcon }))).toEqual(expect.arrayContaining([
+      { runtime: "grok", source: "cli", runtimeName: "Grok CLI", runtimeIcon: `data:image/svg+xml;base64,${Buffer.from(icon).toString("base64")}` },
+      { runtime: "antigravity", source: "cli", runtimeName: "Antigravity", runtimeIcon: undefined },
+      { runtime: "codex", source: "codex", runtimeName: undefined, runtimeIcon: undefined },
+    ]));
+    expect(rows).toHaveLength(3);
+    expect(rows.find((row) => row.runtime === "antigravity")).not.toHaveProperty("runtimeIcon");
+  } finally {
+    getExtensionRuntime().publish([]);
+  }
+});

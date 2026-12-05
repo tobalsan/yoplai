@@ -3,6 +3,8 @@ import { API_BASE, apiFetch } from "./core";
 export type RuntimeStatus = {
   id: string;
   displayName: string;
+  /** The providing extension's icon, when it ships one. */
+  iconDataUri?: string;
   installed?: boolean;
   path?: string;
   version?: string;

@@ -481,6 +481,13 @@ export function reservedExtensionIds(): string[] {
   return [...Object.keys(EXTENSION_REGISTRY), ...coreExtensions.map((extension) => extension.id)];
 }
 
+// The folder each loaded external extension came from, for files it ships besides code (its icon).
+const externalExtensionDirs = new WeakMap<Extension, string>();
+
+export function getExternalExtensionDir(extension: Extension): string | undefined {
+  return externalExtensionDirs.get(extension);
+}
+
 /**
  * Compute the desired set of extensions to load for a config, resolving the
  * home-route owner. Pure w.r.t. runtime state — does not touch the runtime.
@@ -548,7 +555,8 @@ async function deriveExtensionsToLoad(
   if (requiredExternalId && !external.some((item) => item.id === requiredExternalId && item.install?.id === requiredExternalId)) {
     throw new Error(`Could not load extension ${requiredExternalId}.`);
   }
-  for (const { extension, id } of external) {
+  for (const { extension, id, path: dir } of external) {
+    externalExtensionDirs.set(extension, dir);
     if (EXTENSION_REGISTRY[id]) {
       throw new Error(
         `External extension "${id}" conflicts with a built-in extension id`

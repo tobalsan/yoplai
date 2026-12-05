@@ -92,7 +92,7 @@ function mount(path: string) {
 
 it("shows CLI states, limits version and path to present tools, and copies a login command", async () => {
   runtimeStatuses = async () => Response.json([
-    { id: "coding", displayName: "Coding CLI", state: "signed-in", version: "2.3.4", path: "/opt/example/bin/coding" },
+    { id: "coding", displayName: "Coding CLI", state: "signed-in", version: "2.3.4", path: "/opt/example/bin/coding", iconDataUri: "data:image/svg+xml;base64,PHN2Zy8+" },
     { id: "login", displayName: "Login CLI", state: "signed-out", version: "5.6.7", path: "/opt/example/bin/login", loginCommand: "login-cli auth" },
     { id: "other", displayName: "Other CLI", state: "signed-out" },
     { id: "provider", displayName: "Provider CLI", state: "installed", version: "1.2.3", path: "/opt/example/bin/provider" },
@@ -111,6 +111,13 @@ it("shows CLI states, limits version and path to present tools, and copies a log
     const signedIn = within(rows.getByRole("listitem", { name: "Coding CLI: Signed in" }));
     expect(signedIn.getByText("2.3.4")).toBeTruthy();
     expect(signedIn.getByTitle("/opt/example/bin/coding").textContent).toBe("/opt/example/bin/coding");
+    // A runtime shows its extension's icon; one without an icon keeps the terminal glyph.
+    expect(rows.getByRole("listitem", { name: "Coding CLI: Signed in" }).querySelector(".local-clis-tile img")?.getAttribute("src"))
+      .toBe("data:image/svg+xml;base64,PHN2Zy8+");
+    expect(rows.getByRole("listitem", { name: "Coding CLI: Signed in" }).querySelector(".fa-terminal")).toBeNull();
+    const plain = rows.getByRole("listitem", { name: "Provider CLI: Installed" });
+    expect(plain.querySelector(".local-clis-tile img")).toBeNull();
+    expect(plain.querySelector(".local-clis-tile .fa-terminal")).toBeTruthy();
     const signedOut = within(rows.getByRole("listitem", { name: "Login CLI: Signed out" }));
     expect(signedOut.getByText("5.6.7")).toBeTruthy();
     expect(signedOut.getByText("/opt/example/bin/login")).toBeTruthy();

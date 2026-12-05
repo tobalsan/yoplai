@@ -221,6 +221,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Account settings → Local CLIs shows each CLI's logo from its runtime extension, not a generic terminal tile.
+
+- The model picker gives Grok, Antigravity and other added CLIs their own Device tab with their name and logo, instead of a shared Other CLIs tab with a key icon.
+
 - Durable chats keep the partial reply after Stop and mark it **Stopped**, including after reload (ALG-930).
 
 - The model picker lists models from additional installed runtimes such as Grok and Antigravity under Device → Other CLIs (ALG-929).

@@ -56,6 +56,13 @@
 }
 .model-source-icon { display: grid; flex: none; place-items: center; width: 24px; height: 24px; }
 .model-source-icon svg { width: 18px; height: 18px; }
+.model-source-image {
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: var(--model-source-image) center / contain no-repeat;
+  mask: var(--model-source-image) center / contain no-repeat;
+}
 .model-picker-pane { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: 6px; }
 .model-picker-header {
   display: flex;

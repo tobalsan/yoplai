@@ -73,40 +73,50 @@ it("replaces only the runtime's tab and keeps a saved login model in the trigger
   }
 });
 
-it("groups extra Device models by CLI and selects a search result", () => {
+it("gives each extra CLI its own Device tab with its name and icon", () => {
+  const icon = "data:image/svg+xml;base64,PHN2Zy8+";
   const grok: Model = {
-    provider: "grok", model: "orchid", name: "Orchid", source: "cli", runtime: "grok",
+    provider: "grok", model: "orchid", name: "Orchid", source: "cli", runtime: "grok", runtimeName: "Grok CLI", runtimeIcon: icon,
     credentialType: "oauth", default: true, ready: false, free: false,
   };
   const secondGrok: Model = { ...grok, model: "willow", name: "Willow" };
-  const antigravity: Model = { ...grok, provider: "antigravity", runtime: "antigravity", model: "aster", name: "Aster" };
+  const antigravity: Model = { ...grok, provider: "antigravity", runtime: "antigravity", runtimeName: "Antigravity", runtimeIcon: undefined, model: "aster", name: "Aster" };
   const root = document.body.appendChild(document.createElement("div"));
   const chosen: string[] = [];
   const [extraModels, setExtraModels] = createSignal([grok, secondGrok]);
   const dispose = render(() => <ModelPicker models={[
-    { ...grok, source: "pi", provider: "pi-cli", runtime: "pi-cli" },
-    { ...grok, source: "codex", provider: "codex", runtime: "codex" },
-    { ...grok, source: "claude-code", provider: "claude-code", runtime: "claude-code" },
-    { ...grok, source: "opencode", provider: "opencode", runtime: "opencode" },
+    { ...grok, source: "pi", provider: "pi-cli", runtime: "pi-cli", runtimeName: undefined, runtimeIcon: undefined },
+    { ...grok, source: "codex", provider: "codex", runtime: "codex", runtimeName: undefined, runtimeIcon: undefined },
+    { ...grok, source: "claude-code", provider: "claude-code", runtime: "claude-code", runtimeName: undefined, runtimeIcon: undefined },
+    { ...grok, source: "opencode", provider: "opencode", runtime: "opencode", runtimeName: undefined, runtimeIcon: undefined },
     ...extraModels(),
   ]} selected={grok} disabled={false} onSelect={(key) => chosen.push(key)} />, root);
   try {
-    fireEvent.click(getByRole(root, "button", { name: /Model: Orchid.*Other CLIs/ }));
+    const trigger = getByRole(root, "button", { name: /Model: Orchid, Grok CLI · Local CLI/ });
+    expect(trigger.querySelector(".model-source-image")?.getAttribute("style")).toContain(icon);
+    fireEvent.click(trigger);
     const device = within(getByRole(root, "group", { name: "Device" }));
     expect(device.getAllByRole("tab")).toEqual([
-      "Pi CLI", "Codex CLI", "Claude Code", "OpenCode CLI", "Other CLIs",
+      "Pi CLI", "Codex CLI", "Claude Code", "OpenCode CLI", "Grok CLI",
     ].map((name) => device.getByRole("tab", { name })));
-    expect(device.getByRole("tab", { name: "Other CLIs", selected: true })).toBeTruthy();
-    const panel = within(getByRole(root, "tabpanel", { name: "Other CLIs" }));
+    const grokTab = device.getByRole("tab", { name: "Grok CLI", selected: true });
+    expect(grokTab.querySelector(".model-source-image")?.getAttribute("style")).toContain(icon);
+    const panel = within(getByRole(root, "tabpanel", { name: "Grok CLI" }));
     expect(panel.getByText("Local CLI · uses its own login")).toBeTruthy();
-    const grokGroup = within(panel.getByRole("group", { name: "Grok" }));
-    expect(grokGroup.getByRole("option", { name: /Orchid/, selected: true })).toBeTruthy();
+    expect(panel.getByRole("option", { name: /Orchid/, selected: true })).toBeTruthy();
+    expect(panel.queryByRole("group", { name: "Grok" })).toBeNull();
+    // A CLI added later gets its own tab, sorted by name; one without an icon shows the terminal glyph.
     setExtraModels([grok, secondGrok, antigravity]);
-    const antigravityGroup = within(panel.getByRole("group", { name: "Antigravity" }));
-    expect(antigravityGroup.getByRole("option", { name: /Aster/ })).toBeTruthy();
-    fireEvent.input(panel.getByRole("combobox", { name: "Search models" }), { target: { value: "grok" } });
+    expect(device.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "Pi CLI", "Codex CLI", "Claude Code", "OpenCode CLI", "Antigravity", "Grok CLI",
+    ]);
     expect(panel.queryByRole("option", { name: /Aster/ })).toBeNull();
-    fireEvent.click(panel.getByRole("option", { name: /Willow/ }));
+    const antigravityTab = device.getByRole("tab", { name: "Antigravity" });
+    expect(antigravityTab.querySelector(".fa-terminal")).toBeTruthy();
+    fireEvent.click(antigravityTab);
+    expect(within(getByRole(root, "tabpanel", { name: "Antigravity" })).getByRole("option", { name: /Aster/ })).toBeTruthy();
+    fireEvent.click(device.getByRole("tab", { name: "Grok CLI" }));
+    fireEvent.click(within(getByRole(root, "tabpanel", { name: "Grok CLI" })).getByRole("option", { name: /Willow/ }));
     expect(chosen).toEqual(['["cli","grok","willow","grok"]']);
   } finally {
     dispose();

@@ -1,5 +1,6 @@
-import type { AgentRuntime, RuntimeStatus } from "@yoplai/shared";
-import { getExtensionRuntime } from "./registry.js";
+import type { AgentRuntime, Extension, RuntimeStatus } from "@yoplai/shared";
+import { resolveIconDataUri } from "./catalog.js";
+import { getExtensionRuntime, getExternalExtensionDir } from "./registry.js";
 import { probeStatus } from "./runtime-status-probe.js";
 
 type CachedProbe = {
@@ -34,19 +35,37 @@ function runtimeState(status: RuntimeStatus | null) {
   return status.signedIn ? "signed-in" : "signed-out";
 }
 
+// The icon of the extension that provides a runtime, read once per loaded extension.
+// A reinstall or update loads a new extension object, so its new icon is read then.
+const icons = new WeakMap<Extension, string | undefined>();
+
+function extensionIcon(extension: Extension | undefined) {
+  if (!extension) return undefined;
+  if (!icons.has(extension)) icons.set(extension, resolveIconDataUri(getExternalExtensionDir(extension)));
+  return icons.get(extension);
+}
+
+/** The icon of a loaded extension, as a data URI, when its folder ships one. */
+export function loadedExtensionIcon(extensionId: string) {
+  return extensionIcon(getExtensionRuntime().getLoadedExtensions().find((extension) => extension.id === extensionId));
+}
+
 export function readRuntimeStatuses({ refresh }: { refresh: boolean }) {
-  const loaded = getExtensionRuntime().getAgentRuntimes();
+  const extensions = getExtensionRuntime();
+  const loaded = extensions.getAgentRuntimes();
   for (const [id, entry] of cache) {
     if (loaded.get(id)?.runtime !== entry.runtime) cache.delete(id);
   }
+  const byId = new Map(extensions.getLoadedExtensions().map((extension) => [extension.id, extension]));
   const runtimes = [...loaded.values()]
-    .map(({ runtime }) => runtime)
-    .sort((a, b) => a.displayName.localeCompare(b.displayName));
-  return Promise.all(runtimes.map(async (runtime) => {
+    .sort((a, b) => a.runtime.displayName.localeCompare(b.runtime.displayName));
+  return Promise.all(runtimes.map(async ({ runtime, extensionId }) => {
     const status = await readStatus(runtime, refresh);
+    const iconDataUri = extensionIcon(byId.get(extensionId));
     return {
       id: runtime.id,
       displayName: runtime.displayName,
+      ...(iconDataUri ? { iconDataUri } : {}),
       installed: status?.installed,
       path: status?.binaryPath,
       version: status?.version,

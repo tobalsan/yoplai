@@ -70,6 +70,10 @@
   color: var(--text-primary);
 }
 
+/* Vendor marks are drawn for light backgrounds (several are black only), as in the extension catalog. */
+.local-clis-tile--icon { padding: 8px; background: #fff; }
+.local-clis-tile img { width: 100%; height: 100%; object-fit: contain; }
+
 .local-clis-tool { grid-area: tool; min-width: 0; }
 .local-clis-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; overflow-wrap: anywhere; }
 .local-clis-name strong { font-weight: 600; }
@@ -103,6 +107,7 @@
 .local-clis-row[data-state="not-installed"] .local-clis-state { color: var(--danger); }
 .local-clis-row[data-state="unknown"] .local-clis-state,
 .local-clis-row:is([data-state="not-installed"], [data-state="unknown"]) .local-clis-tile { color: var(--text-tertiary); }
+.local-clis-row:is([data-state="not-installed"], [data-state="unknown"]) .local-clis-tile img { opacity: 0.5; }
 
 .local-clis-note {
   grid-area: extra;

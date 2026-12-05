@@ -1,11 +1,12 @@
 import { defaultModel, freeModel, modelReadiness, pickerModel } from "./model-picker.js";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ModelSourceSchema, type AgentRuntime, type ModelSource } from "@yoplai/shared";
+import { ModelSourceSchema, type ModelSource } from "@yoplai/shared";
 import { getExternalSources, isAnthropicOAuthToken, isExternalSource, selectExternalCredential } from "./external-sources.js";
 import { canReadExternal, checkLiteralModelKey, completeModelOnce, createModelAuth, CUSTOM_KEY_CHECK_HEADERS, environmentCredential, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import type { LoadedAgentRuntime } from "../extensions/runtime.js";
+import { loadedExtensionIcon } from "../extensions/runtime-status.js";
 import { logWarn } from "../logging.js";
 import { createOAuthAttempts, isOAuthProvider, OAUTH_HOSTS, type openDesktopBrowser } from "./oauth-attempts.js";
 
@@ -39,6 +40,9 @@ type PickerRow = {
   free: boolean;
   native?: true;
   runtime?: string;
+  /** For a CLI without a dedicated Device tab: its tab's name and its extension's icon. */
+  runtimeName?: string;
+  runtimeIcon?: string;
 };
 
 // Listing a CLI runtime's models starts that CLI (Codex app-server, OpenCode ACP,
@@ -51,7 +55,7 @@ const DEVICE_MODEL_TTL_MS = 60_000;
 type DeviceModelEntry = { rows: Promise<PickerRow[]>; settledAt?: number };
 let deviceModelCache: { runtimes: ReadonlyMap<string, LoadedAgentRuntime>; entries: Map<string, DeviceModelEntry> } | undefined;
 
-async function readDeviceRuntimeModels(runtime: AgentRuntime, source: ModelSource): Promise<PickerRow[]> {
+async function readDeviceRuntimeModels({ runtime, extensionId }: LoadedAgentRuntime, source: ModelSource): Promise<PickerRow[]> {
   try {
     const models = runtime.listModels ? await runtime.listModels() : [{ id: "default" }];
     if (models.length === 0) {
@@ -59,9 +63,11 @@ async function readDeviceRuntimeModels(runtime: AgentRuntime, source: ModelSourc
       return [];
     }
     const preferred = models.find(({ id }) => id === "default") ?? models[0];
+    const icon = source === "cli" ? loadedExtensionIcon(extensionId) : undefined;
+    const tab = source === "cli" ? { runtimeName: runtime.displayName, ...(icon && { runtimeIcon: icon }) } : {};
     return models.map((model) => ({
       provider: runtime.id, model: model.id, name: model.label ?? model.id, source, runtime: runtime.id,
-      ready: false, free: false, credentialType: "oauth" as const, default: model === preferred,
+      ready: false, free: false, credentialType: "oauth" as const, default: model === preferred, ...tab,
     }));
   } catch {
     logWarn("Could not list Device runtime models", { runtime: runtime.id });
@@ -80,14 +86,15 @@ async function listDeviceRuntimeModels(fresh: ReadonlySet<string> = new Set()): 
   const runtimes = extensions.getAgentRuntimes();
   if (deviceModelCache?.runtimes !== runtimes) deviceModelCache = { runtimes, entries: new Map() };
   const { entries } = deviceModelCache;
-  const groups = await Promise.all(Array.from(runtimes.values(), ({ runtime }) => {
+  const groups = await Promise.all(Array.from(runtimes.values(), (loaded) => {
+    const { runtime } = loaded;
     const source = deviceTabs.get(runtime.id) ?? "cli";
     if ((source === "cli" && !runtime.listModels) || (multiUser && runtime.singleUserOnly)) return [];
     const cached = entries.get(runtime.id);
     if (cached && !fresh.has(runtime.id) && (cached.settledAt === undefined || Date.now() - cached.settledAt < DEVICE_MODEL_TTL_MS)) {
       return cached.rows;
     }
-    const entry: DeviceModelEntry = { rows: readDeviceRuntimeModels(runtime, source) };
+    const entry: DeviceModelEntry = { rows: readDeviceRuntimeModels(loaded, source) };
     entries.set(runtime.id, entry);
     void entry.rows.then((rows) => {
       if (entries.get(runtime.id) !== entry) return;

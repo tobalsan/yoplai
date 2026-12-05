@@ -25,7 +25,7 @@ export const readSetup = () => request<DesktopSetupState>("desktop-setup");
 export type SetupUpdate = Partial<DesktopSetupState> & { retryOf?: string };
 export const saveSetup = (body: SetupUpdate) => request<DesktopSetupState>("desktop-setup", "PUT", body);
 
-export type Model = { provider: string; model: string; name: string; source: ModelSource; runtime?: string; credentialType: "oauth" | "api_key"; native?: true; default: boolean; ready: boolean; free: boolean };
+export type Model = { provider: string; model: string; name: string; source: ModelSource; runtime?: string; runtimeName?: string; runtimeIcon?: string; credentialType: "oauth" | "api_key"; native?: true; default: boolean; ready: boolean; free: boolean };
 export type Attempt = { provider: string; handle: string; state: "waiting-browser" | "waiting-code" | "done" | "failed" | "cancelled"; message?: string };
 export type Source = { source: string; detected: boolean; enabled: boolean; denied: boolean; message?: string; path?: string; version?: string; warningRequired?: boolean };
 export type Access = { owned: { providerId: string; type: string }[]; external: Source[]; attempts: Attempt[]; apiKeyProviders: { id: string; name: string }[] };
