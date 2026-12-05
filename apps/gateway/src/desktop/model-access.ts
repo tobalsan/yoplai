@@ -81,8 +81,8 @@ async function listDeviceRuntimeModels(fresh: ReadonlySet<string> = new Set()): 
   if (deviceModelCache?.runtimes !== runtimes) deviceModelCache = { runtimes, entries: new Map() };
   const { entries } = deviceModelCache;
   const groups = await Promise.all(Array.from(runtimes.values(), ({ runtime }) => {
-    const source = deviceTabs.get(runtime.id);
-    if (!source || (multiUser && runtime.singleUserOnly)) return [];
+    const source = deviceTabs.get(runtime.id) ?? "cli";
+    if ((source === "cli" && !runtime.listModels) || (multiUser && runtime.singleUserOnly)) return [];
     const cached = entries.get(runtime.id);
     if (cached && !fresh.has(runtime.id) && (cached.settledAt === undefined || Date.now() - cached.settledAt < DEVICE_MODEL_TTL_MS)) {
       return cached.rows;

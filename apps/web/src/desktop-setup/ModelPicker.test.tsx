@@ -73,6 +73,47 @@ it("replaces only the runtime's tab and keeps a saved login model in the trigger
   }
 });
 
+it("groups extra Device models by CLI and selects a search result", () => {
+  const grok: Model = {
+    provider: "grok", model: "orchid", name: "Orchid", source: "cli", runtime: "grok",
+    credentialType: "oauth", default: true, ready: false, free: false,
+  };
+  const secondGrok: Model = { ...grok, model: "willow", name: "Willow" };
+  const antigravity: Model = { ...grok, provider: "antigravity", runtime: "antigravity", model: "aster", name: "Aster" };
+  const root = document.body.appendChild(document.createElement("div"));
+  const chosen: string[] = [];
+  const [extraModels, setExtraModels] = createSignal([grok, secondGrok]);
+  const dispose = render(() => <ModelPicker models={[
+    { ...grok, source: "pi", provider: "pi-cli", runtime: "pi-cli" },
+    { ...grok, source: "codex", provider: "codex", runtime: "codex" },
+    { ...grok, source: "claude-code", provider: "claude-code", runtime: "claude-code" },
+    { ...grok, source: "opencode", provider: "opencode", runtime: "opencode" },
+    ...extraModels(),
+  ]} selected={grok} disabled={false} onSelect={(key) => chosen.push(key)} />, root);
+  try {
+    fireEvent.click(getByRole(root, "button", { name: /Model: Orchid.*Other CLIs/ }));
+    const device = within(getByRole(root, "group", { name: "Device" }));
+    expect(device.getAllByRole("tab")).toEqual([
+      "Pi CLI", "Codex CLI", "Claude Code", "OpenCode CLI", "Other CLIs",
+    ].map((name) => device.getByRole("tab", { name })));
+    expect(device.getByRole("tab", { name: "Other CLIs", selected: true })).toBeTruthy();
+    const panel = within(getByRole(root, "tabpanel", { name: "Other CLIs" }));
+    expect(panel.getByText("Local CLI · uses its own login")).toBeTruthy();
+    const grokGroup = within(panel.getByRole("group", { name: "Grok" }));
+    expect(grokGroup.getByRole("option", { name: /Orchid/, selected: true })).toBeTruthy();
+    setExtraModels([grok, secondGrok, antigravity]);
+    const antigravityGroup = within(panel.getByRole("group", { name: "Antigravity" }));
+    expect(antigravityGroup.getByRole("option", { name: /Aster/ })).toBeTruthy();
+    fireEvent.input(panel.getByRole("combobox", { name: "Search models" }), { target: { value: "grok" } });
+    expect(panel.queryByRole("option", { name: /Aster/ })).toBeNull();
+    fireEvent.click(panel.getByRole("option", { name: /Willow/ }));
+    expect(chosen).toEqual(['["cli","grok","willow","grok"]']);
+  } finally {
+    dispose();
+    root.remove();
+  }
+});
+
 it("shows a loading line, not the saved model's raw id, while the list loads", () => {
   const big: Model = {
     provider: "opencode", model: "opencode/big-pickle", name: "Big Pickle", source: "opencode", runtime: "opencode",
