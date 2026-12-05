@@ -2,6 +2,7 @@ import { For, Match, Show, Switch, createEffect, createResource, createSignal, o
 import { useLocation, useNavigate } from "@solidjs/router";
 import { GatewayLinkPanel, readPendingSetupLink } from "../pages/RemoteGateways";
 import { isDesktopWindow } from "../lib/desktop-window";
+import { Loading } from "../components/ui/Loading";
 import { AgentMark, Wordmark } from "./Marks";
 import { ModelAccess } from "./ModelAccess";
 import { FirstAgent, clearAgentDraft, readAgentDraft } from "./FirstAgent";
@@ -35,7 +36,8 @@ export default function Wizard() {
     try { return await readModels(); }
     catch (cause) { setError(errorText(cause)); return []; }
   });
-  const agentModels = () => models() ?? loaded() ?? [];
+  // .latest after the first read: reading loaded() would suspend the whole window.
+  const agentModels = () => models() ?? (loaded.state === "ready" || loaded.state === "refreshing" ? loaded.latest : undefined) ?? [];
   const refreshAgentModels = async () => { setModels(await readModels()); };
   const [busy, setBusy] = createSignal(false);
   const [creating, setCreating] = createSignal(false);
@@ -118,7 +120,7 @@ export default function Wizard() {
     <style>{styles}</style>
     <header class="setup-brand"><Wordmark /></header>
     <Show when={!resetting()} fallback={<div class="setup-stage">
-      <Show when={error()} fallback={<p role="status">Opening setup…</p>}>
+      <Show when={error()} fallback={<Loading label="Opening setup" />}>
         <p role="alert">{error()}</p>
         <button class="setup-outline" onClick={() => void resetWizard()}>Retry</button>
       </Show>
@@ -159,7 +161,7 @@ export default function Wizard() {
           <h1>Create your first agent.</h1>
           <Show when={readAgentDraft() || models() !== undefined || agentModels().length} fallback={<Show when={loaded.loading} fallback={
             <button class="setup-outline" onClick={() => { setError(""); void refetch(); }}>Reload models</button>
-          }><p role="status">Loading models…</p></Show>}>
+          }><div class="setup-model-loading"><Loading label="Loading models" /></div></Show>}>
             <FirstAgent models={agentModels()} onBusy={setCreating} onCreated={createFirstChat} onAccessChanged={refreshAgentModels} />
           </Show>
         </Match>

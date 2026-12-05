@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
 import type { ModelSource } from "@yoplai/shared/types";
 import { SearchPicker } from "../components/SearchPicker";
+import { Loading } from "../components/ui/Loading";
 import { modelKey, pickableModels, type Access, type Model } from "./api";
 import { ModelSourceIcon } from "./ModelSourceIcon";
 import "./ModelPicker.css";
@@ -69,6 +70,8 @@ export function ModelPicker(props: {
   selected?: Model;
   unavailable?: { model: string; source?: ModelSource };
   disabled: boolean;
+  /** The model list is still being read. Until then, a saved model cannot be named. */
+  loading?: boolean;
   fallback?: boolean;
   access?: AccessActions;
   onSelect: (value: string) => void;
@@ -188,9 +191,13 @@ export function ModelPicker(props: {
     </div>
   </>;
 
-  return <SearchPicker label={props.label ?? "Model"} searchLabel="Search models" placeholder="Select a model" disabled={props.disabled}
-    selected={props.selected && modelKey(props.selected)} selectionLabel={name() ? `${name()}, ${selectedDetail()}` : undefined}
-    summary={name() ? <ModelSummary name={name()!} detail={selectedDetail()} tab={summaryTab()} model={props.selected} /> : undefined}
+  // While the list loads, a saved model has no name or source yet: show the wait, not the raw id.
+  const waiting = () => props.loading === true && !props.selected;
+  return <SearchPicker label={props.label ?? "Model"} searchLabel="Search models" placeholder="Select a model" disabled={props.disabled || waiting()}
+    selected={props.selected && modelKey(props.selected)}
+    selectionLabel={waiting() ? "Loading models" : name() ? `${name()}, ${selectedDetail()}` : undefined}
+    summary={waiting() ? <Loading class="model-picker-loading" label="Loading models" announce={false} />
+      : name() ? <ModelSummary name={name()!} detail={selectedDetail()} tab={summaryTab()} model={props.selected} /> : undefined}
     onOpen={openTab} onSelect={props.onSelect} panel={{ minWidth: 380, class: "model-picker-panel", layout: renderPanel }}
     groups={(query) => {
       const tokens = normalize(query).split(" ").filter(Boolean);

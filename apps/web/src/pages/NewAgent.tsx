@@ -157,7 +157,7 @@ export function NewAgent() {
           onInput={(event) => setPurpose(event.currentTarget.value)} />
       </label>
       <ModelField models={models.error ? [] : models.latest ?? []} value={model()} disabled={models.state !== "ready" || saving()}
-        local={!!gateway() && !gateway()?.name} onAccessChanged={retryModels} onChange={setModel} />
+        loading={models.loading && !models.error} local={!!gateway() && !gateway()?.name} onAccessChanged={retryModels} onChange={setModel} />
       <Show when={models.error}><p class="agent-form-error" role="alert">Could not load models. <button type="button" onClick={() => void retryModels()}>Retry</button></p></Show>
       <Show when={gateways()?.length === 0}><p class="agent-form-error" role="alert">No connected gateway allows agent creation.</p></Show>
       <Show when={error()}><p class="agent-form-error" role="alert">{error()}</p></Show>

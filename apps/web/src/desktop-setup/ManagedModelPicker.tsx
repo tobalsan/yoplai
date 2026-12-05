@@ -20,7 +20,8 @@ export function ManagedModelPicker(props: Omit<ComponentProps<typeof ModelPicker
   };
   const refreshInBackground = () => { void refresh().catch(() => undefined); };
   const actions = () => {
-    const data = localAccess() && access.state === "ready" && access();
+    // Keep the last access while it reloads, so the picker's access actions do not blink out.
+    const data = localAccess() && (access.state === "ready" || access.state === "refreshing") && access.latest;
     if (data) return {
       data,
       open: (addKey?: boolean) => setScreen(addKey ? "key" : "access"),
@@ -32,7 +33,7 @@ export function ManagedModelPicker(props: Omit<ComponentProps<typeof ModelPicker
   };
   return <>
     <ModelPicker label={props.label} models={props.models} selected={props.selected} unavailable={props.unavailable} disabled={props.disabled}
-      fallback={props.fallback} onSelect={props.onSelect} access={actions()} />
+      loading={props.loading} fallback={props.fallback} onSelect={props.onSelect} access={actions()} />
     <Show when={localAccess() && screen()} keyed>{(mode) => <Portal>
       <AccessDialog addKey={mode === "key"} onClose={() => { setScreen(undefined); refreshInBackground(); }}
         onDetachedActionSettled={refreshInBackground} />

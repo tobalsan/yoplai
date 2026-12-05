@@ -1,10 +1,11 @@
 import { defaultModel, freeModel, modelReadiness, pickerModel } from "./model-picker.js";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ModelSourceSchema, type ModelSource } from "@yoplai/shared";
+import { ModelSourceSchema, type AgentRuntime, type ModelSource } from "@yoplai/shared";
 import { getExternalSources, isAnthropicOAuthToken, isExternalSource, selectExternalCredential } from "./external-sources.js";
 import { canReadExternal, checkLiteralModelKey, completeModelOnce, createModelAuth, CUSTOM_KEY_CHECK_HEADERS, environmentCredential, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
+import type { LoadedAgentRuntime } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";
 import { createOAuthAttempts, isOAuthProvider, OAUTH_HOSTS, type openDesktopBrowser } from "./oauth-attempts.js";
 
@@ -40,27 +41,50 @@ type PickerRow = {
   runtime?: string;
 };
 
+// Listing a CLI runtime's models starts that CLI (Codex app-server, OpenCode ACP,
+// `pi --list-models`), which takes up to seconds, and every model picker and setup
+// screen asks for the list. Keep each runtime's answer briefly and share reads in flight.
+// The extension runtime publishes a new runtime map on every reconcile (install, update,
+// removal, binary path change), so a new map drops the whole cache.
+const DEVICE_MODEL_TTL_MS = 60_000;
+type DeviceModelEntry = { at: number; rows: Promise<PickerRow[]> };
+let deviceModelCache: { runtimes: ReadonlyMap<string, LoadedAgentRuntime>; entries: Map<string, DeviceModelEntry> } | undefined;
+
+async function readDeviceRuntimeModels(runtime: AgentRuntime, source: ModelSource): Promise<PickerRow[]> {
+  try {
+    const models = runtime.listModels ? await runtime.listModels() : [{ id: "default" }];
+    if (models.length === 0) {
+      logWarn("Device runtime returned no models", { runtime: runtime.id });
+      return [];
+    }
+    const preferred = models.find(({ id }) => id === "default") ?? models[0];
+    return models.map((model) => ({
+      provider: runtime.id, model: model.id, name: model.label ?? model.id, source, runtime: runtime.id,
+      ready: false, free: false, credentialType: "oauth" as const, default: model === preferred,
+    }));
+  } catch {
+    logWarn("Could not list Device runtime models", { runtime: runtime.id });
+    return [];
+  }
+}
+
 async function listDeviceRuntimeModels(): Promise<PickerRow[]> {
   const extensions = getExtensionRuntime();
   const multiUser = extensions.isMultiUserEnabled();
-  const groups = await Promise.all(Array.from(extensions.getAgentRuntimes().values(), async ({ runtime }) => {
+  const runtimes = extensions.getAgentRuntimes();
+  if (deviceModelCache?.runtimes !== runtimes) deviceModelCache = { runtimes, entries: new Map() };
+  const { entries } = deviceModelCache;
+  const now = Date.now();
+  const groups = await Promise.all(Array.from(runtimes.values(), ({ runtime }) => {
     const source = deviceTabs.get(runtime.id);
     if (!source || (multiUser && runtime.singleUserOnly)) return [];
-    try {
-      const models = runtime.listModels ? await runtime.listModels() : [{ id: "default" }];
-      if (models.length === 0) {
-        logWarn("Device runtime returned no models", { runtime: runtime.id });
-        return [];
-      }
-      const preferred = models.find(({ id }) => id === "default") ?? models[0];
-      return models.map((model) => ({
-        provider: runtime.id, model: model.id, name: model.label ?? model.id, source, runtime: runtime.id,
-        ready: false, free: false, credentialType: "oauth" as const, default: model === preferred,
-      }));
-    } catch {
-      logWarn("Could not list Device runtime models", { runtime: runtime.id });
-      return [];
-    }
+    const cached = entries.get(runtime.id);
+    if (cached && now - cached.at < DEVICE_MODEL_TTL_MS) return cached.rows;
+    const entry: DeviceModelEntry = { at: now, rows: readDeviceRuntimeModels(runtime, source) };
+    entries.set(runtime.id, entry);
+    // An empty answer is a failure or a CLI that is not ready yet: ask again next time.
+    void entry.rows.then((rows) => { if (!rows.length && entries.get(runtime.id) === entry) entries.delete(runtime.id); });
+    return entry.rows;
   }));
   return groups.flat();
 }

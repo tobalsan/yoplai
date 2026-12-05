@@ -72,3 +72,29 @@ it("replaces only the runtime's tab and keeps a saved login model in the trigger
     root.remove();
   }
 });
+
+it("shows a loading line, not the saved model's raw id, while the list loads", () => {
+  const big: Model = {
+    provider: "opencode", model: "opencode/big-pickle", name: "Big Pickle", source: "opencode", runtime: "opencode",
+    credentialType: "oauth", default: true, ready: false, free: false,
+  };
+  const root = document.body.appendChild(document.createElement("div"));
+  const dispose = render(() => {
+    const [models, setModels] = createSignal<Model[]>([]);
+    const [loading, setLoading] = createSignal(true);
+    (root as HTMLElement & { finish?: () => void }).finish = () => { setModels([big]); setLoading(false); };
+    return <ModelPicker models={models()} selected={models()[0]} unavailable={{ model: big.model, source: big.source }}
+      loading={loading()} disabled={false} onSelect={() => undefined} />;
+  }, root);
+  try {
+    const trigger = getByRole(root, "button", { name: "Model: Loading models" });
+    expect(trigger.hasAttribute("disabled")).toBe(true);
+    expect(root.textContent).not.toContain("opencode/big-pickle");
+    expect(root.textContent).not.toContain("Source not set");
+    (root as HTMLElement & { finish?: () => void }).finish?.();
+    expect(getByRole(root, "button", { name: /Model: Big Pickle, OpenCode CLI · Local CLI/ })).toBeTruthy();
+  } finally {
+    dispose();
+    root.remove();
+  }
+});

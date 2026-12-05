@@ -223,3 +223,35 @@ it("keeps the catalog usable when Device runtime discovery fails or is restricte
     { ...pi, provider: "claude-code", model: "finch", name: "finch", source: "claude-code", runtime: "claude-code", default: false },
   ]);
 });
+
+it("reads each CLI runtime's models once until the extension runtime changes", async () => {
+  const { getExtensionRuntime } = await import("../extensions/registry.js");
+  const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
+  const { createModelAccess } = await import("./model-access.js");
+  const reply = async () => ({ text: "Fixture reply" });
+  const codex = vi.fn(async () => [{ id: "heron" }]);
+  let opencodeReady = false;
+  const opencode = vi.fn(async () => opencodeReady ? [{ id: "kite" }] : []);
+  const publish = () => {
+    const fixtures = [runtimeFixture(reply, { id: "codex", listModels: codex }), runtimeFixture(reply, { id: "opencode", listModels: opencode })];
+    getExtensionRuntime().publish([{ ...fixtures[0], getRuntimes: () => fixtures.flatMap((fixture) => fixture.getRuntimes?.() ?? []) }]);
+  };
+  const { listModels } = createModelAccess(home);
+  const cli = async () => (await listModels()).filter((row) => row.runtime).map((row) => row.model);
+  publish();
+  // Two pickers open at once share one read.
+  const [first, second] = await Promise.all([cli(), cli()]);
+  expect(first).toEqual(["heron"]);
+  expect(second).toEqual(["heron"]);
+  expect(codex).toHaveBeenCalledTimes(1);
+  // An empty list is not kept: a CLI that was not ready is asked again.
+  opencodeReady = true;
+  expect(await cli()).toEqual(["heron", "kite"]);
+  expect(codex).toHaveBeenCalledTimes(1);
+  expect(opencode).toHaveBeenCalledTimes(2);
+  // A reconcile (install, update, binary path change) publishes new runtimes and drops the cache.
+  publish();
+  expect(await cli()).toEqual(["heron", "kite"]);
+  expect(codex).toHaveBeenCalledTimes(2);
+  expect(opencode).toHaveBeenCalledTimes(3);
+});

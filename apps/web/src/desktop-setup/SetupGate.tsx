@@ -1,6 +1,7 @@
-import { Show, createContext, createEffect, createResource, createSignal, useContext, type JSX } from "solid-js";
+import { Show, createContext, createEffect, createResource, createSignal, onCleanup, useContext, type JSX } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
 import type { DesktopSetupState } from "@yoplai/shared/types";
+import { releaseCatalogChanged } from "../api/release-catalog";
 import { capabilities } from "../lib/capabilities";
 import { chatRouteSession, stripBase } from "../lib/path";
 import { MissingItems } from "./MissingItems";
@@ -37,6 +38,13 @@ export function SetupGate(props: { children: JSX.Element }) {
   });
   const exited = () => enabled() && !onSetup() && state()?.wizardExited === true;
   const [models, { refetch: refetchModels }] = createResource(exited, () => readModels().catch(() => undefined));
+  // Installing or removing a CLI runtime extension changes the local model list.
+  // Without this, pages compare agents against the list read when setup closed.
+  const catalogChanged = (event: Event) => {
+    if (event instanceof CustomEvent && event.detail == null && exited()) void refetchModels();
+  };
+  window.addEventListener(releaseCatalogChanged, catalogChanged);
+  onCleanup(() => window.removeEventListener(releaseCatalogChanged, catalogChanged));
   let pending = Promise.resolve();
   const enqueue = (action: () => Promise<void>) => {
     const result = pending.then(async () => { if (enabled()) await action(); });

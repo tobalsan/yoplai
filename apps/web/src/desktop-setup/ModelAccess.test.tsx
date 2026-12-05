@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, getByRole, queryAllByRole, waitFor, within } from "@testing-library/dom";
+import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
 import { ModelAccess } from "./ModelAccess";
@@ -60,6 +61,34 @@ it("does not mark a Claude Code login ready when only its runtime has models", a
       expect(row.getByRole("switch", { name: "Claude Code", checked: false })).toBeTruthy();
       expect(row.queryByText("Ready")).toBeNull();
     });
+  } finally {
+    dispose();
+    root.remove();
+    vi.resetAllMocks();
+  }
+});
+
+it("shows a loading line on the first read and keeps the rows while it reads again", async () => {
+  let finishModels!: (models: []) => void;
+  vi.mocked(readAccess).mockResolvedValue({
+    external: [{ source: "codex", detected: true, enabled: false, denied: false }],
+    owned: [], attempts: [], apiKeyProviders: [],
+  });
+  vi.mocked(readModels).mockImplementation(() => new Promise((resolve) => { finishModels = resolve; }));
+  vi.mocked(request).mockResolvedValue({ enabled: true });
+  const root = document.body.appendChild(document.createElement("div"));
+  // The setup route sits in a Suspense with no fallback: a suspending read would blank the window.
+  const dispose = render(() => <Suspense><p>Choose a model provider</p><ModelAccess onContinue={() => undefined} /></Suspense>, root);
+  try {
+    await waitFor(() => expect(getByRole(root, "status").textContent).toBe("Looking for models"));
+    expect(root.textContent).toContain("Choose a model provider");
+    finishModels([]);
+    const codex = await waitFor(() => getByRole(root, "switch", { name: "Codex CLI" }));
+    fireEvent.click(codex);
+    await waitFor(() => expect(readModels).toHaveBeenCalledTimes(2));
+    expect(root.textContent).toContain("Choose a model provider");
+    expect(getByRole(root, "region", { name: "Codex CLI" })).toBeTruthy();
+    finishModels([]);
   } finally {
     dispose();
     root.remove();

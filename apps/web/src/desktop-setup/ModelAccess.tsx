@@ -1,4 +1,5 @@
 import { SearchPicker } from "../components/SearchPicker";
+import { Loading } from "../components/ui/Loading";
 import { For, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import { errorText, readAccess, readModels, request, SetupError, type Attempt, type Model } from "./api";
 
@@ -28,13 +29,16 @@ export function ModelAccess(props: { onContinue: (models: Model[]) => void; edit
     }
     catch (cause) { setError(errorText(cause)); return undefined; }
   });
+  // Read the last result without suspending. A suspending read blanks the whole
+  // setup window on the first load and again on every reload after a change.
+  const data = () => info.state === "ready" || info.state === "refreshing" ? info.latest : undefined;
   const [busy, setBusy] = createSignal(false);
   const [confirm, setConfirm] = createSignal<{ message: string; accept: () => Promise<void>; keyForm?: true }>();
   const [entry, setEntry] = createSignal(props.addKey === true);
   const [provider, setProvider] = createSignal("");
   const [key, setKey] = createSignal("");
   const [codes, setCodes] = createSignal<Record<string, string>>({});
-  const providers = createMemo(() => [...(info()?.access.apiKeyProviders ?? [])].sort((a, b) => {
+  const providers = createMemo(() => [...(data()?.access.apiKeyProviders ?? [])].sort((a, b) => {
     const order = (id: string) => shortList.includes(id) ? shortList.indexOf(id) : shortList.length;
     return order(a.id) - order(b.id) || a.name.localeCompare(b.name);
   }));
@@ -130,16 +134,17 @@ export function ModelAccess(props: { onContinue: (models: Model[]) => void; edit
       setConfirm({ keyForm: true, message: "Replace the current credential for this provider?", accept: () => saveKey(id, value, revision, true) });
     }
   };
-  const modelList = () => info()?.models ?? [];
+  const modelList = () => data()?.models ?? [];
   const ownedReady = (type: string, provider?: string) => modelList().some((model) => model.source === "owned" &&
-    (!provider || model.provider === provider) && info()?.access.owned.some((row) => row.providerId === model.provider && row.type === type));
+    (!provider || model.provider === provider) && data()?.access.owned.some((row) => row.providerId === model.provider && row.type === type));
   const rowOrder = [...sources, ...oauth, { id: "key", name: "API key" }];
-  const external = (id: string) => info()?.access.external.find((row) => row.source === id);
+  const external = (id: string) => data()?.access.external.find((row) => row.source === id);
   const ready = (id: string) => id === "key" ? ownedReady("api_key") : oauth.some((row) => row.id === id)
     ? ownedReady("oauth", id) : modelList().some((model) => !model.runtime && model.source === id);
   const rows = createMemo(() => rowOrder.filter((row) => !sources.includes(row) || external(row.id)?.detected));
 
   return <>
+    <Show when={data() || !info.loading} fallback={<div class="setup-model-loading"><Loading label="Looking for models" /></div>}>
     <div class="setup-model-rows">
       <For each={rows()}>{(row) => {
         const attempt = () => attempts().find((active) => active.provider === row.id);
@@ -204,6 +209,7 @@ export function ModelAccess(props: { onContinue: (models: Model[]) => void; edit
         </>;
       }}</For>
     </div>
+    </Show>
     <Show when={confirm()}>{(choice) => <section class="setup-interaction" role="alertdialog" aria-label="Confirm model access">
       <p>{choice().message}</p>
       <div class="setup-actions">
@@ -212,8 +218,7 @@ export function ModelAccess(props: { onContinue: (models: Model[]) => void; edit
       </div>
     </section>}</Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
-    <Show when={info.loading && !info()}><p role="status">Loading models…</p></Show>
-    <Show when={!info.loading && !info()}><button class="setup-outline" onClick={() => void perform(async () => { await reload(); })}>Retry</button></Show>
+    <Show when={!info.loading && !data()}><button class="setup-outline" onClick={() => void perform(async () => { await reload(); })}>Retry</button></Show>
     <button type="button" class="setup-primary" disabled={(props.editing ? info.loading : !modelList().length) || busy() || !!confirm()} onClick={() => props.onContinue(modelList())}>{props.editing ? "Done" : "Continue"}</button>
   </>;
 }

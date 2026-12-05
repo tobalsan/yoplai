@@ -13,13 +13,14 @@ export function ModelField(props: {
   fallback?: boolean;
   authMode?: Agent["authMode"];
   disabled?: boolean;
+  loading?: boolean;
   local?: boolean;
   onAccessChanged?: () => unknown;
   onChange: (choice: ModelChoice) => void;
 }) {
   const index = createMemo(() => new Map(props.models.map((model) => [modelKey(model), model])));
   const selected = createMemo(() => props.value && resolveModelChoice(props.models, props.value, props.authMode));
-  return <ManagedModelPicker label={props.label} models={props.models} selected={selected()} unavailable={props.value} disabled={props.disabled === true}
+  return <ManagedModelPicker label={props.label} models={props.models} selected={selected()} unavailable={props.value} disabled={props.disabled === true} loading={props.loading}
     fallback={props.fallback} local={props.local} onAccessChanged={props.onAccessChanged}
     onSelect={(key) => { const model = index().get(key); if (model) props.onChange({ provider: model.provider, model: model.model, source: model.source, runtime: model.runtime }); }} />;
 }

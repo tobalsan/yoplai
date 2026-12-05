@@ -1,21 +1,27 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/dom";
 import { Suspense, createEffect, createResource, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { Route, Router, useNavigate } from "@solidjs/router";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
+import { releaseCatalogChanged } from "../api/release-catalog";
 import { SetupGate, useSetup } from "./SetupGate";
 
 let resolveModels: (models: []) => void;
+const readModels = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({
   readSetup: async () => ({ version: 1, wizardExited: true, skipped: [], firstChat: null, completed: true }),
-  readModels: () => new Promise((resolve) => { resolveModels = resolve; }),
+  readModels,
   saveSetup: vi.fn(),
 }));
 vi.mock("./MissingItems", () => ({ MissingItems: () => null }));
 
 let dispose: (() => void) | undefined;
+beforeEach(() => {
+  readModels.mockReset();
+  readModels.mockImplementation(() => new Promise((resolve) => { resolveModels = resolve; }));
+});
 afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; resetCapabilitiesForTests(); });
 
 it("does not leave the page on its fallback when it reads models during a navigation", async () => {
@@ -43,4 +49,24 @@ it("does not leave the page on its fallback when it reads models during a naviga
   resolvePage("chat");
 
   await waitFor(() => expect(root.textContent).toBe("chat 0"));
+});
+
+it("reads the models again when a local catalog install changes them", async () => {
+  setCapabilitiesForTests({ desktopSetup: true, multiUser: false });
+  const Page = () => <p>{useSetup().models()?.map((model) => model.model).join(",")}</p>;
+  history.replaceState({}, "", "/");
+  const root = document.body.appendChild(document.createElement("div"));
+  dispose = render(() => <Router root={(props) => <SetupGate>{props.children}</SetupGate>}><Route path="/" component={Page} /></Router>, root);
+  await waitFor(() => expect(readModels).toHaveBeenCalledTimes(1));
+  resolveModels([]);
+
+  // Another gateway's catalog does not touch this device's models.
+  window.dispatchEvent(new CustomEvent(releaseCatalogChanged, { detail: "remote" }));
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(readModels).toHaveBeenCalledTimes(1);
+
+  readModels.mockResolvedValueOnce([{ provider: "codex", model: "default", runtime: "codex", source: "codex" }]);
+  window.dispatchEvent(new CustomEvent(releaseCatalogChanged, { detail: undefined }));
+  await waitFor(() => expect(root.textContent).toBe("default"));
+  expect(readModels).toHaveBeenCalledTimes(2);
 });

@@ -8,6 +8,7 @@ import type { Agent } from "../../api/types";
 import { defaultAvatarNumber, defaultAvatarUrl } from "../../lib/default-avatar";
 import { Button } from "../ui/Button";
 import { AvatarField, AvatarPreview, preventFileNavigation, type AvatarDraft } from "./AvatarField";
+import { useOptionalSetup } from "../../desktop-setup/SetupGate";
 import { ModelField, ReasoningField } from "./ModelField";
 
 type SidebarProps = {
@@ -55,6 +56,13 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
     // On the first load, .latest needs an initial value to avoid suspending the chat page.
     { initialValue: [] },
   );
+  // A local agent can show its model by name at once from the list the app already holds;
+  // the fresh read replaces it. Without either, the picker shows a loading line, not the raw id.
+  const setup = useOptionalSetup();
+  const seed = () => models.state !== "ready" && !models.error && !props.agent.gateway ? setup?.models() : undefined;
+  const knownModels = () => models.error ? [] : seed()?.length ? seed()! : models.latest;
+  const modelsLoading = () => models.loading && !models.error;
+  const modelsLocked = () => (models.state !== "ready" && !seed()?.length) || saving();
   const initialFields: Fields = {
     name: initial.name, role: initial.role ?? "", description: initial.description ?? "",
     reasoning: initial.reasoning ?? null, instructions: initial.instructions ?? "", public: initial.public,
@@ -192,8 +200,8 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
       <Show when={initial.canEditAgent}>
         <section class="agent-edit-fields">
           <h3>Model and reasoning</h3>
-          <ModelField models={models.error ? [] : models.latest ?? []} value={model()} authMode={props.agent.authMode}
-            disabled={models.state !== "ready" || saving()} local={!props.agent.gateway} onAccessChanged={retryModels} onChange={setModel} />
+          <ModelField models={knownModels()} value={model()} authMode={props.agent.authMode}
+            disabled={modelsLocked()} loading={modelsLoading()} local={!props.agent.gateway} onAccessChanged={retryModels} onChange={setModel} />
           <Show when={models.error}><p role="alert" class="agent-form-error">Could not load models. <button type="button" onClick={() => void retryModels()}>Retry</button></p></Show>
           <ReasoningField value={fields().reasoning ?? null} disabled={saving()} onChange={(value: ThinkLevel | null) => edit("reasoning", value)} />
           <label class="agent-fallback-toggle">
@@ -202,8 +210,8 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
           </label>
           <Show when={fallbackOn() && !model()?.runtime}>
             <div>
-              <ModelField fallback label="Fallback model" models={models.error ? [] : models.latest ?? []} value={fallback()} authMode={props.agent.authMode}
-                disabled={models.state !== "ready" || saving()} local={!props.agent.gateway} onAccessChanged={retryModels}
+              <ModelField fallback label="Fallback model" models={knownModels()} value={fallback()} authMode={props.agent.authMode}
+                disabled={modelsLocked()} loading={modelsLoading()} local={!props.agent.gateway} onAccessChanged={retryModels}
                 onChange={setFallback} />
               <p>Used when the main model fails, for example during an outage or a rate limit.</p>
             </div>

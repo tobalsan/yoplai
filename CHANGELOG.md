@@ -221,6 +221,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Desktop setup, New agent and agent settings no longer blank out or show a raw model id while model lists load. Installing a CLI runtime extension from the model picker updates the setup screen's list, so its access banner goes away. The gateway reuses each local CLI's model list for up to a minute, until an extension or CLI path changes, so pickers open faster.
+
 - The packaged desktop app build installs the gateway's dependencies from the lockfile. It no longer picks newer versions than the repo tests, and it no longer fails when a newer version leaves a patch unused.
 
 - Returning to a chat from a page without the agent list, such as an agent's Extensions and schedules, no longer leaves the list showing "Agent order could not be loaded." with agents or pins missing.

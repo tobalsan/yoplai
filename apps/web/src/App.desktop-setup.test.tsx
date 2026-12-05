@@ -86,7 +86,8 @@ beforeEach(() => {
 afterEach(() => { dispose?.(); dispose = undefined; root.remove(); resetCapabilitiesForTests(); vi.unstubAllGlobals(); });
 
 function boot(path: string) { history.replaceState({}, "", path); dispose = render(() => <App />, root); }
-async function modelScreen() { await click("Get started"); await click("Continue"); await heading("Choose a model provider"); }
+// The heading shows at once; the provider rows follow when the first model read ends.
+async function modelScreen() { await click("Get started"); await click("Continue"); await heading("Choose a model provider"); await findByRole(root, "region", { name: "API key" }); }
 async function linkScreen() { await click("Get started"); await click("Connect to a Yoplai server"); await click("Continue"); }
 
 it("redirects to setup, shows Back after welcome, and saves a skipped screen", async () => {
@@ -704,7 +705,7 @@ it.each(["answered", "failed"] as const)("resumes an active greeting and reloads
     expect(completed).toBe(false);
     await click("Fix model access");
     await heading("Choose a model provider");
-    expect(new URLSearchParams(location.search).get("return")).toBe(path);
+    await waitFor(() => expect(new URLSearchParams(location.search).get("return")).toBe(path));
     await click("Continue");
     await waitFor(() => expect(location.pathname + location.search).toBe(path));
     await button("Fix model access");
@@ -940,7 +941,7 @@ it.each([true, false])("shows the empty list action only in desktop mode (%s)", 
     await heading("Create your first agent");
     await click("Create agent");
     await heading("Create your first agent.");
-    expect(new URLSearchParams(location.search).get("return")).toBe("/agents");
+    await waitFor(() => expect(new URLSearchParams(location.search).get("return")).toBe("/agents"));
     await click("Create agent");
     await waitFor(() => expect(location.pathname).toBe("/chat/alpha"));
     expect(new URLSearchParams(location.search).get("session")).toBe(firstChat?.sessionId);
@@ -956,7 +957,7 @@ it("offers model repair for an agent whose exact model is missing", async () => 
   boot("/chat/alpha?session=unrelated");
   await click("Fix model access");
   await heading("Choose a model provider");
-  expect(new URLSearchParams(location.search).get("return")).toBe("/chat/alpha?session=unrelated");
+  await waitFor(() => expect(new URLSearchParams(location.search).get("return")).toBe("/chat/alpha?session=unrelated"));
 });
 
 it.each(["//elsewhere.test/", "/\\elsewhere.test/", "https://elsewhere.test/", "/.//elsewhere.test/"])("refuses the repair return %s", async (path) => {

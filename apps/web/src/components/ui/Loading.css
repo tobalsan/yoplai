@@ -1,0 +1,25 @@
+/* Follows the design system's thinking line: a breathing dot and a light sweep across the label.
+   Monochrome on purpose: it takes the muted text color of whatever ground it sits on. */
+.ui-loading {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+  color: var(--text-secondary); font-size: 13px; line-height: 18px; font-weight: 500;
+  animation: ui-loading-in 240ms cubic-bezier(.2, .8, .2, 1) 280ms both;
+}
+.ui-loading__dot {
+  width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor;
+  animation: ui-loading-breathe 1.6s ease-in-out infinite;
+}
+.ui-loading__text {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: linear-gradient(90deg, var(--text-secondary) 35%, var(--text-primary) 50%, var(--text-secondary) 65%) 0 0 / 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: ui-loading-sweep 1.6s ease-in-out infinite;
+}
+@keyframes ui-loading-in { from { opacity: 0; transform: translateY(2px); } }
+@keyframes ui-loading-breathe { 50% { transform: scale(0.6); opacity: 0.45; } }
+@keyframes ui-loading-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-loading { animation: none; }
+  .ui-loading__dot { animation: none; opacity: 0.6; }
+  .ui-loading__text { animation: none; background: none; color: inherit; }
+}
