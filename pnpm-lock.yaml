@@ -112,6 +112,7 @@ overrides:
 patchedDependencies:
   '@earendil-works/pi-coding-agent@1.6.0': 31d6b229583bc92da6a88652cc7b7780af295159f93fe69ee5ca07af03c59935
   '@silvia-odwyer/photon@0.3.3': 87643d594c249c9b79c8b3efd962643333929363b633c0137b9fff27d6844f18
+  solid-refresh@0.6.3: 79aface29590fae84108d1c40b9b23bb0bd1a538ad97ccbdb87bdc53bbd481c8
 
 importers:
 
@@ -10223,7 +10224,7 @@ snapshots:
       seroval: 1.3.2
       seroval-plugins: 1.3.3(seroval@1.3.2)
 
-  solid-refresh@0.6.3(solid-js@1.9.10)(supports-color@7.2.0):
+  solid-refresh@0.6.3(patch_hash=79aface29590fae84108d1c40b9b23bb0bd1a538ad97ccbdb87bdc53bbd481c8)(solid-js@1.9.10)(supports-color@7.2.0):
     dependencies:
       '@babel/generator': 7.28.5
       '@babel/helper-module-imports': 7.27.1(supports-color@7.2.0)
@@ -10554,7 +10555,7 @@ snapshots:
       babel-preset-solid: 1.9.10(@babel/core@7.28.5(supports-color@7.2.0))(solid-js@1.9.10)
       merge-anything: 5.1.7
       solid-js: 1.9.10
-      solid-refresh: 0.6.3(solid-js@1.9.10)(supports-color@7.2.0)
+      solid-refresh: 0.6.3(patch_hash=79aface29590fae84108d1c40b9b23bb0bd1a538ad97ccbdb87bdc53bbd481c8)(solid-js@1.9.10)(supports-color@7.2.0)
       vite: 6.4.1(@types/node@22.19.6)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.0)
       vitefu: 1.1.1(vite@6.4.1(@types/node@22.19.6)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.0))
     transitivePeerDependencies:

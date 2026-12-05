@@ -217,6 +217,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- In dev mode (`pnpm dev`, `pnpm desktop`), switching the Skills sidebar gateway no longer shows `[object Object]` in place of agent avatars and counts.
+
 - Durable chats show Yoplai tool activity and file cards for CLI calls without a native tool-call ID (ALG-926).
 
 - Durable chats show files and MCP App views sent by CLI runtimes and keep them available after reload (ALG-922).

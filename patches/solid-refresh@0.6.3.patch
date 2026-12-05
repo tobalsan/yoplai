@@ -1,0 +1,62 @@
+diff --git a/dist/solid-refresh.cjs b/dist/solid-refresh.cjs
+index 2675f996c19c889719bc22ddff8dd6501cc17a33..ca615f847c38433783b78c6b1d3ce334080f86a2 100644
+--- a/dist/solid-refresh.cjs
++++ b/dist/solid-refresh.cjs
+@@ -21,15 +21,20 @@ function createProxy(source, name, location) {
+     function HMRComp(props) {
+         const s = source();
+         if (!s || solidJs.$DEVCOMP in s) {
+-            return solidJs.createMemo(() => {
++            // Yoplai patch: a component created inside a router transition keeps its first
++            // value in the memo's transition slot. A read from outside the transition then
++            // got the memo's initial value (these options, shown as [object Object]) and was
++            // never refreshed when the transition committed. Return the latest computed
++            // value instead, and pass the options as options.
++            let latest;
++            const memo = solidJs.createMemo(() => {
+                 const c = source();
+-                if (c) {
+-                    return solidJs.untrack(() => c(props));
+-                }
+-                return undefined;
+-            }, {
++                latest = c ? solidJs.untrack(() => c(props)) : undefined;
++                return latest;
++            }, undefined, {
+                 name: refreshName,
+             });
++            return () => (memo(), latest);
+         }
+         // no $DEVCOMP means it did not go through devComponent so source() is a regular function, not a component
+         return s(props);
+diff --git a/dist/solid-refresh.mjs b/dist/solid-refresh.mjs
+index 10e9e32203c92528de7367f10ed494edc2bd047c..82a187a3dc0731b2b06296c6b87d611cfa288694 100644
+--- a/dist/solid-refresh.mjs
++++ b/dist/solid-refresh.mjs
+@@ -19,15 +19,20 @@ function createProxy(source, name, location) {
+     function HMRComp(props) {
+         const s = source();
+         if (!s || $DEVCOMP in s) {
+-            return createMemo(() => {
++            // Yoplai patch: a component created inside a router transition keeps its first
++            // value in the memo's transition slot. A read from outside the transition then
++            // got the memo's initial value (these options, shown as [object Object]) and was
++            // never refreshed when the transition committed. Return the latest computed
++            // value instead, and pass the options as options.
++            let latest;
++            const memo = createMemo(() => {
+                 const c = source();
+-                if (c) {
+-                    return untrack(() => c(props));
+-                }
+-                return undefined;
+-            }, {
++                latest = c ? untrack(() => c(props)) : undefined;
++                return latest;
++            }, undefined, {
+                 name: refreshName,
+             });
++            return () => (memo(), latest);
+         }
+         // no $DEVCOMP means it did not go through devComponent so source() is a regular function, not a component
+         return s(props);
