@@ -219,6 +219,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Returning to a chat from a page without the agent list, such as an agent's Extensions and schedules, no longer leaves the list showing "Agent order could not be loaded." with agents or pins missing.
+
 - In dev mode (`pnpm dev`, `pnpm desktop`), switching the Skills sidebar gateway no longer shows `[object Object]` in place of agent avatars and counts.
 
 - Durable chats show Yoplai tool activity and file cards for CLI calls without a native tool-call ID (ALG-926).

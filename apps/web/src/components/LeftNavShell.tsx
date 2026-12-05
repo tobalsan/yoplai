@@ -1,4 +1,4 @@
-import { Show, batch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { Show, batch, createEffect, createRenderEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
 import type { Accessor, Component, JSX } from "solid-js";
 import { PageToolbarSlot } from "./PageToolbar";
@@ -58,7 +58,14 @@ function SidebarSlot(props: {
 export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: Accessor<Pick<Location, "pathname" | "search"> | undefined> }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const activeLocation = () => props.pendingLocation?.() ?? location;
+  // The router changes `location` inside its navigation transition. A sidebar mounted there keeps its
+  // memo and resource values in the transition until it commits, so a load that finishes first reads
+  // their initial values and the list breaks. Follow the committed location instead: render effects run
+  // after the commit, outside the transition. App publishes the destination as `pendingLocation`,
+  // also outside the transition, so the sidebar still switches before the page has loaded.
+  const [committedLocation, setCommittedLocation] = createSignal({ pathname: location.pathname, search: location.search });
+  createRenderEffect(() => setCommittedLocation({ pathname: location.pathname, search: location.search }));
+  const activeLocation = () => props.pendingLocation?.() ?? committedLocation();
   const [isMobile, setIsMobile] = createSignal(false);
   const [retainDrawer, setRetainDrawer] = createSignal(false);
   let main!: HTMLDivElement;

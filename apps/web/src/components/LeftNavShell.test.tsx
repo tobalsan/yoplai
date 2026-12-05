@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getByRole, queryByRole, within } from "@testing-library/dom";
-import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
+import { A, MemoryRouter, Route, createMemoryHistory, useIsRouting, useLocation } from "@solidjs/router";
+import { Suspense, createComputed, createMemo, createResource, createSignal, on, type Accessor, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 
 const session = vi.hoisted(() => ({ role: undefined as string | undefined }));
@@ -24,6 +25,7 @@ const { LeftNavShell } = await import("./LeftNavShell");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../lib/capabilities");
 const { PageToolbar } = await import("./PageToolbar");
 const { setSidebarCollapsedPersistent, toggleSidebarCollapsed, sidebarCollapsed } = await import("../lib/layout");
+const { sectionSidebars } = await import("./SectionSidebars");
 
 function mountShell(path: string, history = createMemoryHistory()) {
   history.set({ value: path });
@@ -318,6 +320,58 @@ describe("mobile drawer", () => {
       expect(within(document.querySelector<HTMLElement>(".shell-toolbar")!).queryByRole("heading")).toBeNull();
     } finally {
       dispose();
+    }
+  });
+});
+
+describe("navigating into a section", () => {
+  it("mounts its sidebar outside the router's transition, so its state is readable before the page loads", async () => {
+    setCapabilitiesForTests({});
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ items: [] }));
+    const page = Promise.withResolvers<string>();
+    let probe: Accessor<string | undefined> | undefined;
+    const chats = sectionSidebars.chats;
+    // A memo created inside the transition keeps its value there until the page commits.
+    // The agent list then read undefined when its own data arrived first, and could not render.
+    sectionSidebars.chats = () => {
+      probe = createMemo(() => "ready");
+      return <aside aria-label="Probe sidebar" />;
+    };
+    const history = createMemoryHistory();
+    history.set({ value: "/agents" });
+    // Publish the destination outside the transition, as AppFrame does.
+    const Root = (props: { children?: JSX.Element }) => {
+      const location = useLocation();
+      const isRouting = useIsRouting();
+      const [pending, setPending] = createSignal<{ pathname: string; search: string }>();
+      createComputed(on(() => location.pathname, (pathname) => {
+        queueMicrotask(() => { if (isRouting()) setPending({ pathname, search: "" }); });
+      }, { defer: true }));
+      createComputed(() => { if (!isRouting()) setPending(undefined); });
+      return <LeftNavShell pendingLocation={pending}><Suspense>{props.children}</Suspense></LeftNavShell>;
+    };
+    const Chat = () => {
+      const [text] = createResource(() => page.promise);
+      return <h1>{text()}</h1>;
+    };
+    const dispose = render(() => (
+      <MemoryRouter history={history} root={Root}>
+        <Route path="/agents" component={() => <A href="/chat/x">Open chat</A>} />
+        <Route path="/chat/:id" component={Chat} />
+      </MemoryRouter>
+    ), document.body);
+    try {
+      getByRole(document.body, "link", { name: "Open chat" }).click();
+      await vi.waitFor(() => expect(probe).toBeDefined());
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(getByRole(document.body, "link", { name: "Open chat" })).toBeTruthy();
+      expect(probe!()).toBe("ready");
+      page.resolve("Chat with x");
+      await vi.waitFor(() => expect(getByRole(document.body, "heading", { name: "Chat with x" })).toBeTruthy());
+      expect(probe!()).toBe("ready");
+    } finally {
+      dispose();
+      sectionSidebars.chats = chats;
     }
   });
 });
