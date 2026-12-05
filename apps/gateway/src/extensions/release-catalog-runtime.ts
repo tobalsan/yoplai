@@ -1,12 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { AgentRuntime, ReleaseCatalogRuntime, RuntimeStatus } from "@yoplai/shared";
+import type { AgentRuntime, ReleaseCatalogRuntime } from "@yoplai/shared";
 import { withAgentsLock } from "../agent-management/files.js";
 import { CONFIG_DIR, getConfigPath, getRawLoadedConfig } from "../config/index.js";
 import { writeFileAtomic, writeJsonAtomic } from "../util/atomic-write.js";
 import { getExtensionRuntime, reservedExtensionIds } from "./registry.js";
 import { CatalogOperationError } from "./release-catalog.js";
 import { reloadAfterExtensionWrite } from "./reload.js";
+import { probeStatus } from "./runtime-status-probe.js";
 
 function catalogRuntimes(id: string): AgentRuntime[] {
   const runtimes = [...getExtensionRuntime().getAgentRuntimes().values()]
@@ -16,21 +17,6 @@ function catalogRuntimes(id: string): AgentRuntime[] {
     throw new CatalogOperationError(404, "Runtime extension not found.");
   }
   return runtimes;
-}
-
-async function probeStatus(runtime: AgentRuntime): Promise<RuntimeStatus | null> {
-  if (!runtime.status) return null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      runtime.status(),
-      new Promise<null>((resolve) => { timer = setTimeout(resolve, 8000, null); }),
-    ]);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 export async function readCatalogRuntime(id: string): Promise<ReleaseCatalogRuntime> {

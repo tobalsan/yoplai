@@ -124,17 +124,16 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill={isMainCard(agent.id) ? "currentColor" : "none"} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" /></svg>
                 </button>
-                <Show when={agent.avatar} fallback={<div class="catalog-avatar"><img src={defaultAvatarUrl(agent.id)} alt={agent.name} class="avatar-img" /></div>}>
-                  {(avatar) => (
-                    <div class="catalog-avatar">
-                      {isEmoji(avatar()) ? (
-                        <span class="avatar-emoji">{avatar()}</span>
-                      ) : (
-                        <img src={avatar()} alt={agent.name} class="avatar-img" />
-                      )}
-                    </div>
-                  )}
-                </Show>
+                <div class="catalog-avatar">
+                  <Show when={agent.avatar && isEmoji(agent.avatar)} fallback={
+                    <img src={agent.avatar || defaultAvatarUrl(agent.id)} alt={agent.name} class="avatar-img" />
+                  }>
+                    <span class="avatar-emoji">{agent.avatar}</span>
+                  </Show>
+                  <Show when={agent.sdk !== "pi" && agent.runtimeName}>
+                    {(name) => <span class="catalog-runtime" title={`Runs on ${name()}`}>{name()}</span>}
+                  </Show>
+                </div>
                 <div class="catalog-name">{agent.name}<RemoteAgentMark gateway={agent.gateway} /><ScheduleAlertDot agentId={agent.id} gateway={agent.gateway} /></div>
                 <Show when={agent.role?.trim() || agent.description}>
                   {(subtitle) => <div class="catalog-description" classList={{ "catalog-role": !!agent.role?.trim() }}>{subtitle()}</div>}
@@ -280,6 +279,7 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
         }
 
         .catalog-avatar {
+          position: relative;
           width: calc(100% + 32px);
           aspect-ratio: 1 / 1;
           border-radius: 12px 12px 0 0;
@@ -289,6 +289,26 @@ export function AgentCatalog(props: { hideHeading?: boolean }) {
           justify-content: center;
           overflow: hidden;
           margin: -20px -16px 12px -16px;
+        }
+
+        .catalog-runtime {
+          position: absolute;
+          left: 10px;
+          bottom: 10px;
+          box-sizing: border-box;
+          max-width: calc(100% - 20px);
+          height: 26px;
+          padding: 0 10px;
+          border-radius: 999px;
+          background: var(--bg-surface);
+          color: var(--text-primary);
+          box-shadow: 0 0 0 1px var(--border-default), 0 1px 3px var(--shadow-md);
+          font-size: 12px;
+          font-weight: 600;
+          line-height: 26px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
 
         .avatar-emoji {

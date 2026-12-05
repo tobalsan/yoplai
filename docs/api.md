@@ -10,6 +10,7 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/ops/metrics`         | Per-agent gateway process counters     |
 | GET    | `/api/admin/durable/delivery` | Durable channel queue and uncertain deliveries |
 | GET    | `/api/capabilities`        | Enabled UI/runtime capabilities        |
+| GET    | `/api/runtimes/status`     | Local CLI status (single-user only)    |
 | GET    | `/api/agents`              | List available agents                  |
 | GET    | `/api/agents/:id`          | Agent detail for the caller            |
 | DELETE | `/api/agents/:id`          | Move an agent to its gateway's trash   |
@@ -35,6 +36,25 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | WS     | `/ws`                      | Send/subscribe streaming protocol      |
 
 Exact request/response schemas in `packages/shared` and route source are authoritative.
+
+### Local CLI status
+
+`GET /api/runtimes/status` returns one row per loaded extension runtime, ordered
+by display name. Each row has `id`, `displayName`, and `state`. Probe results can
+also include `installed`, `path` (the resolved binary path), `version`, `signedIn`,
+and `loginCommand`. States are `signed-in`, `signed-out`, `installed` when sign-in
+is unreported, `not-installed` when the binary is missing, and `unknown` when the
+probe is unavailable, fails, or exceeds eight seconds.
+
+The gateway caches probes for 30 seconds. Use `?refresh=1` to recheck. Responses
+use `Cache-Control: no-store`, and multi-user gateways return 404 after their
+usual authentication checks.
+
+### Agent listing
+
+`GET /api/agents` includes `runtimeName` for extension-runtime agents. It uses
+the runtime display name or falls back to the SDK ID if the runtime is unavailable.
+Built-in Pi agents omit the field.
 
 ### Agent deletion
 

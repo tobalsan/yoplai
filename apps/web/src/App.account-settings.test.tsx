@@ -19,6 +19,7 @@ let unsynced: string[] | undefined;
 let save: (setting: boolean, signal?: AbortSignal | null) => Promise<Response>;
 let chatReads: boolean[];
 let suggestionsRequested: boolean;
+let runtimeStatuses: (url: URL) => Promise<Response>;
 
 beforeEach(() => {
   multiUser = false;
@@ -26,6 +27,7 @@ beforeEach(() => {
   unsynced = undefined;
   chatReads = [];
   suggestionsRequested = false;
+  runtimeStatuses = async () => Response.json([]);
   save = async (setting) => {
     enabled = setting;
     return Response.json({ enabled });
@@ -41,8 +43,10 @@ beforeEach(() => {
     close() {}
   });
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = new URL(String(input), location.origin).pathname;
+    const url = new URL(String(input), location.origin);
+    const path = url.pathname;
     if (path === "/api/capabilities") return Response.json({ multiUser, extensions: {}, agents: [], apps: { available: false }, version: 2, ...(multiUser ? { user } : {}) });
+    if (path === "/api/runtimes/status") return runtimeStatuses(url);
     if (path === "/api/me/durable-mode") {
       if (init?.method === "PUT") return save(JSON.parse(String(init.body)).enabled, init.signal);
       return Response.json({ enabled, unsynced });
@@ -85,6 +89,101 @@ function mount(path: string) {
   history.replaceState({}, "", path);
   dispose = render(() => <App />, root);
 }
+
+it("shows CLI states, limits version and path to present tools, and copies a login command", async () => {
+  runtimeStatuses = async () => Response.json([
+    { id: "coding", displayName: "Coding CLI", state: "signed-in", version: "2.3.4", path: "/opt/example/bin/coding" },
+    { id: "login", displayName: "Login CLI", state: "signed-out", version: "5.6.7", path: "/opt/example/bin/login", loginCommand: "login-cli auth" },
+    { id: "other", displayName: "Other CLI", state: "signed-out" },
+    { id: "provider", displayName: "Provider CLI", state: "installed", version: "1.2.3", path: "/opt/example/bin/provider" },
+    { id: "missing", displayName: "Missing CLI", state: "not-installed", version: "0.5.0", path: "/opt/example/bin/missing" },
+    { id: "unknown", displayName: "Unknown CLI", state: "unknown", version: "0.6.0", path: "/opt/example/bin/unknown" },
+  ]);
+  const writeText = vi.fn(async () => {});
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    mount("/account/local-clis");
+    const page = within(await findByRole(root, "main", { name: "Local CLIs" }));
+    expect(await page.findByRole("heading", { name: "Local CLIs" })).toBeTruthy();
+    const rows = within(await page.findByRole("list"));
+    expect(rows.getAllByRole("listitem")).toHaveLength(6);
+    const signedIn = within(rows.getByRole("listitem", { name: "Coding CLI: Signed in" }));
+    expect(signedIn.getByText("2.3.4")).toBeTruthy();
+    expect(signedIn.getByTitle("/opt/example/bin/coding").textContent).toBe("/opt/example/bin/coding");
+    const signedOut = within(rows.getByRole("listitem", { name: "Login CLI: Signed out" }));
+    expect(signedOut.getByText("5.6.7")).toBeTruthy();
+    expect(signedOut.getByText("/opt/example/bin/login")).toBeTruthy();
+    expect(signedOut.getByText("login-cli auth")).toBeTruthy();
+    expect(rows.getAllByRole("button", { name: "Copy" })).toHaveLength(1);
+    signedOut.getByRole("button", { name: "Copy" }).click();
+    expect(await signedOut.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith("login-cli auth");
+    const installed = within(rows.getByRole("listitem", { name: "Provider CLI: Installed" }));
+    expect(installed.getByText("1.2.3")).toBeTruthy();
+    expect(installed.getByText("/opt/example/bin/provider")).toBeTruthy();
+    expect(installed.getByText("Signs in per model provider, so Yoplai can't check it.")).toBeTruthy();
+    expect(rows.getAllByText(/Yoplai can't check it/)).toHaveLength(1);
+    expect(rows.getByRole("listitem", { name: "Missing CLI: Not installed" }).textContent).toContain("Not found on this computer. Install Missing CLI, then Refresh.");
+    expect(rows.getByRole("listitem", { name: "Unknown CLI: Status unavailable" }).textContent).toContain("Yoplai could not check Unknown CLI. Refresh to try again.");
+    expect(rows.queryByText(/0\.[56]\.0|\/opt\/example\/bin\/(missing|unknown)/)).toBeNull();
+  } finally {
+    if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("keeps rows while refreshing, then offers Retry on failure and the catalog when empty", async () => {
+  const first = Promise.withResolvers<Response>();
+  const refreshing = Promise.withResolvers<Response>();
+  const read = vi.fn<(url: URL) => Promise<Response>>()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(refreshing.promise)
+    .mockResolvedValueOnce(Response.json([]));
+  runtimeStatuses = read;
+  mount("/account/local-clis");
+  const page = within(await findByRole(root, "main", { name: "Local CLIs" }));
+  expect(page.getByRole("status").textContent).toBe("Checking local CLIs…");
+  expect(page.getByRole<HTMLButtonElement>("button", { name: "Checking…" }).disabled).toBe(true);
+
+  first.resolve(Response.json([{ id: "coding", displayName: "Coding CLI", state: "signed-in" }]));
+  (await page.findByRole("button", { name: "Refresh" })).click();
+  expect(read.mock.calls.map(([url]) => url.search)).toEqual(["", "?refresh=1"]);
+  expect(page.getByRole<HTMLButtonElement>("button", { name: "Checking…" }).disabled).toBe(true);
+  expect(page.getByRole("list").getAttribute("aria-busy")).toBe("true");
+  expect(page.getByRole("listitem", { name: "Coding CLI: Signed in" })).toBeTruthy();
+
+  refreshing.resolve(new Response(null, { status: 404 }));
+  const error = await page.findByRole("alert");
+  expect(error.textContent).toContain("Could not check local CLIs.");
+  expect(page.queryByRole("button", { name: "Refresh" })).toBeNull();
+  within(error).getByRole("button", { name: "Retry" }).click();
+
+  const catalog = await page.findByRole("link", { name: "extension catalog" });
+  expect(catalog.getAttribute("href")).toBe("/admin/extensions");
+  expect(catalog.parentElement?.textContent).toBe("No local CLI runtimes. Install one from the extension catalog.");
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(page.queryByRole("button", { name: "Refresh" })).toBeNull();
+});
+
+it.each([false, true])("routes Local CLIs and its sidebar item for multi-user %s", async (mode) => {
+  multiUser = mode;
+  const read = vi.fn(async () => Response.json([]));
+  runtimeStatuses = read;
+  mount("/account/local-clis");
+  expect(await findByRole(root, "heading", { name: mode ? "General" : "Local CLIs", level: 1 })).toBeTruthy();
+  await waitFor(() => expect(location.pathname).toBe(mode ? "/account/settings" : "/account/local-clis"));
+  const sidebar = within(await findByRole(root, "navigation", { name: "Account settings" }));
+  if (mode) {
+    expect(sidebar.queryByRole("link", { name: "Local CLIs" })).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  } else {
+    const [general, localClis] = sidebar.getAllByRole("link");
+    expect(general.textContent).toBe("General");
+    expect(localClis.textContent).toBe("Local CLIs");
+    expect(localClis.getAttribute("aria-current")).toBe("page");
+  }
+});
 
 it("shows gateways that missed a Durable mode change and clears the note after a synced save", async () => {
   unsynced = ["lab"];

@@ -9,6 +9,8 @@ import { createModelAccess } from "../desktop/model-access.js";
 import { allowsCatalogWriteOrigin } from "./extension-catalog-policy.js";
 import { CatalogOperationError, installFromCatalog, listReleaseCatalog, removeFromCatalog } from "../extensions/release-catalog.js";
 import { readCatalogRuntime, writeCatalogRuntimePath } from "../extensions/release-catalog-runtime.js";
+import { readRuntimeStatuses } from "../extensions/runtime-status.js";
+import { listAgentRuntimes } from "../sdk/registry.js";
 import { ExtensionOperationBusyError, withExtensionMutation } from "../extensions/registry.js";
 import { listsAsCapability } from "../extensions/runtime.js";
 import { agentManagementModeBody, readAgentManagementMode, writeAgentManagementMode } from "../agent-management/mode.js";
@@ -906,10 +908,19 @@ export async function dashboardSessionExists(userId: string, agentId: string, se
 
 api.route("/", createMcpAppRoutes({ getConfig: loadConfig, getRuntime: getExtensionRuntime, getUserId: getRequestUserId, resolveHistoryFile: resolveExistingSessionHistoryFile }));
 
+api.get("/runtimes/status", async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (isExtensionLoaded("multiUser")) return c.json({ error: "Not found" }, 404);
+  return c.json(await readRuntimeStatuses({ refresh: c.req.query("refresh") === "1" }));
+});
+
 // GET /api/agents - list all agents (respects single-agent mode)
 api.get("/agents", async (c) => {
   const userId = await getRequestUserId(c);
   const agents = await getVisibleAgents(c);
+  const runtimeNames = agents.some(({ sdk }) => !isPiSdk(sdk))
+    ? new Map(listAgentRuntimes().map(({ id, displayName }) => [id, displayName]))
+    : undefined;
   const { canDeleteAgent } = await getAgentManagementRequest(c);
   const includePrivateMeta = await canViewAgentPrivateMeta(c);
   const configDefaultId = resolveDefaultProjectManager(loadConfig());
@@ -926,6 +937,7 @@ api.get("/agents", async (c) => {
       avatar: resolveAvatarForApi(a),
       ...(includePrivateMeta ? { model: a.model } : {}),
       sdk: a.sdk ?? "pi",
+      runtimeName: a.sdk && !isPiSdk(a.sdk) ? (runtimeNames?.get(a.sdk) ?? a.sdk) : undefined,
       ...(await durableModeFor(userId, a) ? { durable: true } : {}),
       ...(includePrivateMeta && a.workspace
         ? { workspace: resolveWorkspaceDir(a.workspace) }

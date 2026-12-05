@@ -1,0 +1,174 @@
+.local-clis-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.local-clis .local-clis-header .ui-button,
+.local-clis .local-clis-error .ui-button {
+  min-height: 36px;
+  flex: none;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.local-clis .local-clis-header .ui-button:disabled {
+  color: var(--text-secondary);
+  cursor: progress;
+  opacity: 1;
+  filter: none;
+}
+
+.local-clis-header .ui-button i,
+.local-clis-error .ui-button i { color: var(--text-secondary); font-size: 13px; }
+.local-clis .ui-button:focus-visible { outline-color: var(--text-secondary); }
+.local-clis .ui-button:hover:not(:disabled) { border-color: var(--text-tertiary); }
+.local-clis :is(.local-clis-header, .local-clis-error) .ui-button:hover:not(:disabled) { background: var(--bg-raised); }
+
+.local-clis-message {
+  margin: 0;
+  padding: 18px 0;
+  border-block: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.local-clis-message a { color: var(--accent-text); text-underline-offset: 2px; }
+.local-clis-error { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--danger); }
+
+.local-clis-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-default);
+}
+
+.local-clis-list[aria-busy="true"] { opacity: 0.55; }
+
+.local-clis-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-areas: "tile tool state" ". extra extra";
+  align-items: center;
+  column-gap: 14px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.local-clis-tile {
+  grid-area: tile;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.local-clis-tool { grid-area: tool; min-width: 0; }
+.local-clis-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; overflow-wrap: anywhere; }
+.local-clis-name strong { font-weight: 600; }
+.local-clis-version { color: var(--text-tertiary); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.local-clis-path {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font: 12.5px/1.5 ui-monospace, Menlo, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.local-clis-state {
+  grid-area: state;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.local-clis-state i { font-size: 14px; }
+.local-clis-row[data-state="signed-in"] .local-clis-state i { color: var(--done); }
+.local-clis-row[data-state="installed"] .local-clis-state { color: var(--text-secondary); }
+.local-clis-row[data-state="signed-out"] .local-clis-state,
+.local-clis-row[data-state="not-installed"] .local-clis-state { color: var(--danger); }
+.local-clis-row[data-state="unknown"] .local-clis-state,
+.local-clis-row:is([data-state="not-installed"], [data-state="unknown"]) .local-clis-tile { color: var(--text-tertiary); }
+
+.local-clis-note {
+  grid-area: extra;
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.local-clis-command {
+  grid-area: extra;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 9px;
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+.local-clis-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.local-clis .local-clis-command .ui-button {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px var(--shadow-md);
+  font-weight: 500;
+}
+
+.local-clis-command .ui-button i { color: var(--text-secondary); font-size: 12px; }
+.local-clis-command .ui-button .fa-check { color: var(--done); }
+
+@media (max-width: 768px) {
+  .local-clis-message { font-size: 16px; }
+  .local-clis .local-clis-header .ui-button,
+  .local-clis .local-clis-error .ui-button,
+  .local-clis .local-clis-command .ui-button { min-height: 44px; }
+
+  .local-clis-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-areas: "tile tool" "tile state" ". extra";
+    column-gap: 12px;
+  }
+
+  .local-clis-tile { align-self: start; }
+  .local-clis-state,
+  .local-clis-note { margin-top: 8px; font-size: 16px; }
+  .local-clis-version { font-size: 14px; }
+  .local-clis-path { font-size: 13.5px; }
+  .local-clis-command {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    padding: 10px 10px 10px 14px;
+    font-size: 16px;
+  }
+  .local-clis-command span { flex-basis: 100%; }
+  .local-clis-command code { font-size: 15px; }
+}

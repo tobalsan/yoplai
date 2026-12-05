@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
-import { queryAllByText } from "@testing-library/dom";
+import { getByTitle, queryAllByText, queryAllByTitle, queryByTitle } from "@testing-library/dom";
 import type { Agent } from "../api/types";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
@@ -96,6 +96,21 @@ afterEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("AgentCatalog cards", () => {
+  it("labels CLI agents with either avatar and leaves Pi and older linked agents unlabeled", async () => {
+    fetchAgentsMock.mockResolvedValue([
+      { id: "coder", name: "Coder", avatar: "🌱", sdk: "example", runtimeName: "Example CLI" },
+      { id: "helper", name: "Helper", sdk: "tooling", runtimeName: "Tooling CLI" },
+      { id: "built-in", name: "Built-in", sdk: "pi", runtimeName: "Pi Agent" },
+      { id: "linked", name: "Linked", sdk: "example", gateway: "orchard" },
+    ]);
+    await mountCatalog();
+
+    expect(getByTitle(container, "Runs on Example CLI").textContent).toBe("Example CLI");
+    expect(getByTitle(container, "Runs on Tooling CLI").textContent).toBe("Tooling CLI");
+    expect(queryByTitle(container, "Runs on Pi Agent")).toBeNull();
+    expect(queryAllByTitle(container, /^Runs on (?!.*\(linked gateway\)$)/)).toHaveLength(2);
+  });
+
   it("shows the role on an agent card and falls back to description for older agents", async () => {
     fetchAgentsMock.mockResolvedValue([
       { id: "harbor", name: "Harbor", description: "Plans dock arrivals.", role: "Dock Coordinator" },

@@ -6,7 +6,33 @@ import path from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import { defineToolExtension } from "@yoplai/shared";
-import type { QuotaSnapshot } from "@yoplai/shared";
+import type { AgentRuntime, Extension, QuotaSnapshot } from "@yoplai/shared";
+import type { ExtensionRuntime } from "../extensions/runtime.js";
+
+let extensionRuntime: ExtensionRuntime;
+
+function publishRuntimes(...runtimes: AgentRuntime[]) {
+  const extension: Extension = {
+    id: "local-tools", displayName: "Local tools", description: "Test runtimes", dependencies: [],
+    configSchema: z.object({}), routePrefixes: [],
+    validateConfig: () => ({ valid: true, errors: [] }),
+    registerRoutes: () => undefined,
+    start: async () => undefined,
+    stop: async () => undefined,
+    capabilities: () => [],
+    getRuntimes: () => runtimes,
+  };
+  extensionRuntime.publish([extension]);
+}
+
+function cliRuntime(id: string, displayName: string, status?: AgentRuntime["status"]): AgentRuntime {
+  return {
+    id, displayName, status,
+    capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
+    resolveDisplayModel: ({ model }) => model,
+    run: async ({ message }) => ({ text: message }),
+  };
+}
 
 const getAgent = vi.fn();
 const quota = vi.hoisted(() => ({ list: vi.fn<() => QuotaSnapshot[]>(() => []), poll: vi.fn(), token: vi.fn() }));
@@ -69,6 +95,7 @@ vi.mock("../extensions/registry.js", () => ({
   isExtensionLoaded: (extensionId: string) =>
     extensionId === "multiUser" && multiUserState.loaded,
   getExtensionRuntime: () => ({
+    getAgentRuntimes: () => extensionRuntime.getAgentRuntimes(),
     getCapabilities: () => ({
       extensions: {},
       capabilities: {},
@@ -162,9 +189,11 @@ beforeEach(async ({ onTestFinished }) => {
 });
 
 describe("api core session resolution", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    const { ExtensionRuntime } = await import("../extensions/runtime.js");
+    extensionRuntime = new ExtensionRuntime();
     credentialState.records.clear();
     credentialState.failSave = false;
     getAgent.mockImplementation((agentId: string) =>
@@ -379,6 +408,99 @@ describe("api core session resolution", () => {
     expect(await response.json()).toEqual({ error: "Failed to read model quota" });
   });
 
+  it("reports the status of each published CLI runtime in display-name order", async () => {
+    publishRuntimes(
+      cliRuntime("provider", "Provider CLI", async () => ({ installed: true })),
+      cliRuntime("missing", "Missing CLI", async () => ({ installed: false })),
+      cliRuntime("no-hook", "No Hook CLI"),
+      cliRuntime("broken", "Broken CLI", async () => { throw new Error("Cannot check"); }),
+      cliRuntime("login", "Login CLI", async () => ({ installed: true, signedIn: false, loginCommand: "login-cli auth" })),
+      cliRuntime("example", "Example CLI", async () => ({
+        installed: true, signedIn: true, binaryPath: "/opt/example/bin/tool", version: "2.3.4",
+      })),
+    );
+    const { api } = await import("./api.core.js");
+
+    const response = await api.request("/runtimes/status");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual([
+      { id: "broken", displayName: "Broken CLI", state: "unknown" },
+      { id: "example", displayName: "Example CLI", state: "signed-in", installed: true, signedIn: true, path: "/opt/example/bin/tool", version: "2.3.4" },
+      { id: "login", displayName: "Login CLI", state: "signed-out", installed: true, signedIn: false, loginCommand: "login-cli auth" },
+      { id: "missing", displayName: "Missing CLI", state: "not-installed", installed: false },
+      { id: "no-hook", displayName: "No Hook CLI", state: "unknown" },
+      { id: "provider", displayName: "Provider CLI", state: "installed", installed: true },
+    ]);
+  });
+
+  it("shares current CLI checks and refreshes the cache after a forced check or runtime change", async () => {
+    let version = "1.0.0";
+    const status = vi.fn(async () => ({ installed: true, version }));
+    publishRuntimes(cliRuntime("example", "Example CLI", status));
+    const { api } = await import("./api.core.js");
+    const read = async (query = "") => (await api.request(`/runtimes/status${query}`)).json();
+
+    const replies = await Promise.all([read(), read()]);
+    for (const reply of replies) expect(reply).toMatchObject([{ version: "1.0.0" }]);
+    version = "2.0.0";
+    expect(await read()).toMatchObject([{ version: "1.0.0" }]);
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(await read("?refresh=1")).toMatchObject([{ version: "2.0.0" }]);
+    expect(await read()).toMatchObject([{ version: "2.0.0" }]);
+    expect(status).toHaveBeenCalledTimes(2);
+
+    const now = vi.spyOn(Date, "now");
+    now.mockReturnValue(Date.now() + 31_000);
+    try {
+      version = "3.0.0";
+      expect(await read()).toMatchObject([{ version: "3.0.0" }]);
+      publishRuntimes(cliRuntime("example", "Updated CLI", async () => ({ installed: false })));
+      expect(await read()).toEqual([{ id: "example", displayName: "Updated CLI", installed: false, state: "not-installed" }]);
+      extensionRuntime.publish([]);
+      expect(await read()).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("conceals CLI status on multi-user gateways without probing the host", async () => {
+    multiUserState.loaded = true;
+    const status = vi.fn(async () => ({ installed: true }));
+    publishRuntimes(cliRuntime("example", "Example CLI", status));
+    const { api } = await import("./api.core.js");
+
+    const response = await api.request("/runtimes/status?refresh=1");
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Not found" });
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it("reports a stalled CLI as unavailable while keeping the result from a fast CLI", async () => {
+    const fast = vi.fn(async () => ({ installed: true, signedIn: true }));
+    publishRuntimes(
+      cliRuntime("slow", "A Slow CLI", () => new Promise(() => {})),
+      cliRuntime("fast", "Fast CLI", fast),
+    );
+    const { api } = await import("./api.core.js");
+
+    vi.useFakeTimers();
+    try {
+      const request = api.request("/runtimes/status");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fast).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(7_999);
+      expect(await (await request).json()).toEqual([
+        { id: "slow", displayName: "A Slow CLI", state: "unknown" },
+        { id: "fast", displayName: "Fast CLI", installed: true, signedIn: true, state: "signed-in" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns an empty agent list without default resolution errors", async () => {
     const { api } = await import("./api.core.js");
 
@@ -386,6 +508,30 @@ describe("api core session resolution", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([]);
+  });
+
+  it("names the runtime of non-Pi agents even when their extension is unavailable", async () => {
+    publishRuntimes(cliRuntime("example", "Example CLI"));
+    getActiveAgents.mockReturnValue([
+      { id: "local", name: "Local", sdk: "example" },
+      { id: "offline", name: "Offline", sdk: "offline-cli" },
+      { id: "built-in", name: "Built-in", sdk: "pi" },
+      { id: "default", name: "Default" },
+    ]);
+    const { api } = await import("./api.core.js");
+
+    const response = await api.request("/agents");
+
+    expect(response.status).toBe(200);
+    const agents = await response.json();
+    expect(agents).toMatchObject([
+      { id: "local", runtimeName: "Example CLI" },
+      { id: "offline", runtimeName: "offline-cli" },
+      { id: "built-in", sdk: "pi" },
+      { id: "default", sdk: "pi" },
+    ]);
+    expect(agents[2]).not.toHaveProperty("runtimeName");
+    expect(agents[3]).not.toHaveProperty("runtimeName");
   });
 
   it("returns fresh workspace suggestions on every request", async () => {

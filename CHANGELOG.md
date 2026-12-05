@@ -37,6 +37,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Single-user Account settings shows local CLI installation, version, and sign-in status. Agent cards show their extension runtime (ALG-716).
+
 - CLI runtime extensions can use Yoplai tools, share files, and receive extension and conversation-file instructions through a turn-scoped MCP bridge (ALG-713).
 
 - Account settings → Your teams shows your teams, colleagues, and agents across multi-user gateways. Local team managers can edit members, and the Account drawer keeps its rows compact on phones (ALG-877).

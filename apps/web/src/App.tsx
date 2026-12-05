@@ -44,6 +44,7 @@ import { AccountConnections } from "./pages/AccountConnections";
 import { AccountTeams } from "./pages/AccountTeams";
 import { accountTeamsPath } from "./lib/account-teams";
 import { AccountSettings } from "./pages/AccountSettings";
+import { LocalClis } from "./pages/LocalClis";
 import { GatewayLink } from "./pages/GatewayLink";
 import { GatewayLinks } from "./pages/GatewayLinks";
 import { RemoteGateways } from "./pages/RemoteGateways";
@@ -375,6 +376,11 @@ export default function App() {
         <Route path="/account/connections" component={AccountConnections} />
         <Route path={accountTeamsPath} component={AccountTeams} />
         <Route path="/account/settings" component={AccountSettings} />
+        <Route path="/account/local-clis" component={() => (
+          <Show when={!capabilities.multiUser} fallback={<Navigate href="/account/settings" />}>
+            <LocalClis />
+          </Show>
+        )} />
         <Route path="/account/gateway-links" component={GatewayLinks} />
         <Route path="/remote-gateways" component={RemoteGateways} />
       </Route>
