@@ -52,6 +52,84 @@ function post(mcp: RuntimeMcp, method: string, params = {}, headers: Record<stri
 
 afterEach(closeRuntimeToolServer);
 
+it("reports a bridge-owned tool call before execution and returns its captured view", async () => {
+  const onCall = vi.fn();
+  const view = { server: "orchard", tool: "count", resourceUri: "ui://orchard/count" };
+  let executedId: string | undefined;
+  let callsAtExecution = 0;
+  const bridge = openRuntimeTools(new AbortController().signal, async () => ({
+    tools: [{
+      name: "count", description: "Count trees", view,
+      inputSchema: { type: "object", properties: { row: { type: "integer" } }, required: ["row"] },
+      async call(args, id) {
+        callsAtExecution = onCall.mock.calls.length;
+        executedId = id;
+        const { row } = args;
+        args.row = 999;
+        return { content: [{ type: "text", text: `Two trees in row ${row}.` }] };
+      },
+    }],
+    resultView: (id) => id === executedId ? { ...view, recordId: "orchard-count" } : undefined,
+  }), onCall);
+  const mcp = await bridge.mcp();
+  expect(await (await post(mcp, "tools/call", { name: "count", arguments: { row: "3" } })).json()).toEqual({
+    jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "Two trees in row 3." }] },
+  });
+  expect(callsAtExecution).toBe(1);
+  expect(executedId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(onCall.mock.calls).toEqual([
+    [{ phase: "call", id: executedId, name: "count", arguments: { row: 3 }, view }],
+    [{ phase: "result", id: executedId, name: "count", content: [{ type: "text", text: "Two trees in row 3." }], isError: false,
+      view: { ...view, recordId: "orchard-count" } }],
+  ]);
+});
+
+it("keeps native-ID, hidden, and unknown tool calls out of bridge events", async () => {
+  const onCall = vi.fn();
+  const bridge = openRuntimeTools(new AbortController().signal, async () => ({
+    tools: [
+      { name: "count", description: "Count trees", inputSchema: { type: "object" },
+        async call(_args, id) { return { content: [{ type: "text", text: id }] }; } },
+      { name: "turn_plan", description: "Plan the turn", inputSchema: { type: "object" }, hidden: true,
+        async call() { return { content: [{ type: "text", text: "Plan saved" }] }; } },
+    ],
+    resultView: () => undefined,
+  }), onCall);
+  const mcp = await bridge.mcp();
+  expect(await (await post(mcp, "tools/call", { name: "count", _meta: { "claudecode/toolUseId": "toolu_count" } })).json())
+    .toMatchObject({ result: { content: [{ type: "text", text: "toolu_count" }] } });
+  expect(await (await post(mcp, "tools/call", { name: "turn_plan" })).json())
+    .toMatchObject({ result: { content: [{ type: "text", text: "Plan saved" }] } });
+  expect(await (await post(mcp, "tools/call", { name: "missing" })).json()).toMatchObject({ error: { code: -32602 } });
+  expect(onCall).not.toHaveBeenCalled();
+});
+
+it.each([
+  { row: 3, error: "The orchard is closed.", executions: 1 },
+  { row: "unknown", error: expect.stringContaining('Validation failed for tool "count"'), executions: 0 },
+])("finishes a failed bridge-owned call for row $row", async ({ row, error, executions }) => {
+  const onCall = vi.fn();
+  const call = vi.fn(async () => { throw new Error("The orchard is closed."); });
+  const bridge = openRuntimeTools(new AbortController().signal, async () => ({
+    tools: [{
+      name: "count", description: "Count trees", call,
+      inputSchema: { type: "object", properties: { row: { type: "integer" } }, required: ["row"] },
+    }],
+    resultView: () => ({ server: "orchard", tool: "count", resourceUri: "ui://orchard/count", recordId: "orphan-view" }),
+  }), onCall);
+  const response = await post(await bridge.mcp(), "tools/call", { name: "count", arguments: { row } });
+  const content = [{ type: "text", text: error }];
+  expect(await response.json()).toMatchObject({ result: { content, isError: true } });
+  expect(call).toHaveBeenCalledTimes(executions);
+  expect(onCall).toHaveBeenCalledTimes(2);
+  const id = onCall.mock.calls[0][0].id;
+  expect(id).toEqual(expect.any(String));
+  expect(onCall.mock.calls).toEqual([
+    [{ phase: "call", id, name: "count", arguments: { row } }],
+    [{ phase: "result", id, name: "count", content, isError: true }],
+  ]);
+});
+
 function latch() {
   let resolve!: () => void;
   const promise = new Promise<void>((complete) => { resolve = complete; });
