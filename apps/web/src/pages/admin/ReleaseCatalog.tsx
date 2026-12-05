@@ -52,6 +52,8 @@ function RuntimePath(props: { gateway: GatewayName; id: string; canWrite: boolea
     setSaveError(undefined);
     try {
       await saveCatalogRuntimePath(props.gateway, props.id, path);
+      // A new path changes which CLI lists the models: model lists elsewhere must reread.
+      window.dispatchEvent(new CustomEvent(releaseCatalogChanged, { detail: props.gateway }));
       if (controller.signal.aborted) return;
       setValue(path ?? "");
       await refetch();

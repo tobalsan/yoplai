@@ -23,11 +23,11 @@ vi.mock("../desktop/model-access.js", async (importOriginal) => {
       const access = createModelAccess(home);
       return {
         ...access,
-        listModels: async () => [
+        listModels: async (options?: Parameters<typeof access.listModels>[0]) => [
           ...["owned", "environment"].map((source) => ({ ...model, source, name: "Example Model", ready: true })),
           { ...fallbackModel, name: "Backup Model", source: "owned", ready: true },
           { ...legacyChoice, name: "Marigold Login", ready: true },
-          ...(await access.listModels()).filter((row) => row.runtime),
+          ...(await access.listModels(options)).filter((row) => row.runtime),
         ],
         getAuth: draftAuth,
       };
@@ -644,6 +644,28 @@ describe("agent management over HTTP", () => {
     try { await run(); }
     finally { registry.publish(previous); }
   }
+
+  it("checks a saved CLI model against the CLI, not the picker cache, after an account switch", async () => {
+    await putMode(superadmin, "admin");
+    expect((await create({ name: "Account Switch", model: legacyChoice }, superadmin)).status).toBe(201);
+    const patch = (body: unknown) => write("PATCH", "/api/agents/account-switch/settings", superadmin, body);
+    let account = ["marigold"];
+    const listModels = vi.fn(async () => account.map((id) => ({ id })));
+    await withLocalRuntime(async () => {
+      const picker = async () => (await (await get("/api/agent-management/models", superadmin)).json()).models
+        .filter((row: { runtime?: string }) => row.runtime).map((row: { model: string }) => row.model);
+      expect(await picker()).toEqual(["marigold"]);
+      account = ["zinnia"];
+      // The picker keeps its cached list, but a save reads the CLI again.
+      expect(await picker()).toEqual(["marigold"]);
+      expect((await patch({ model: localChoice })).status).toBe(400);
+      expect((await patch({ model: { ...localChoice, model: "zinnia" } })).status).toBe(200);
+      // Switch back: the cache now holds zinnia, and creating an agent reads the CLI again too.
+      account = ["marigold"];
+      expect(await picker()).toEqual(["zinnia"]);
+      expect((await create({ name: "Account Switch Two", model: localChoice }, superadmin)).status).toBe(201);
+    }, { listModels });
+  });
 
   it("switches between a login and a same-id runtime through settings", async () => {
     await putMode(superadmin, "admin");

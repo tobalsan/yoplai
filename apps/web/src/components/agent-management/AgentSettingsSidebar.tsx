@@ -50,16 +50,23 @@ type Fields = Pick<AgentSettingsPatch, "name" | "role" | "description" | "reason
 
 function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
   const initial = props.initial;
+  const [answered, setAnswered] = createSignal(false);
   const [models, { refetch: retryModels }] = createResource(
     () => initial.canEditAgent,
-    () => fetchAgentModels(props.agent.gateway),
+    async () => {
+      const rows = await fetchAgentModels(props.agent.gateway);
+      setAnswered(true);
+      return rows;
+    },
     // On the first load, .latest needs an initial value to avoid suspending the chat page.
     { initialValue: [] },
   );
-  // A local agent can show its model by name at once from the list the app already holds;
-  // the fresh read replaces it. Without either, the picker shows a loading line, not the raw id.
+  // Until its own first answer, a local agent shows its model by name from the list the app
+  // already holds. Later reloads keep this form's last answer. A linked gateway's agent never
+  // uses the local list: the same model id can mean another model there.
+  // Without either list, the picker shows a loading line, not the raw id.
   const setup = useOptionalSetup();
-  const seed = () => models.state !== "ready" && !models.error && !props.agent.gateway ? setup?.models() : undefined;
+  const seed = () => !answered() && !models.error && !props.agent.gateway ? setup?.models() : undefined;
   const knownModels = () => models.error ? [] : seed()?.length ? seed()! : models.latest;
   const modelsLoading = () => models.loading && !models.error;
   const modelsLocked = () => (models.state !== "ready" && !seed()?.length) || saving();

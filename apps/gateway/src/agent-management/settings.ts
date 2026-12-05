@@ -218,7 +218,8 @@ export function createAgentSettingsRoutes(deps: Deps) {
         throw new AgentManagementError("reserved_prefix", 400, "Remove the $env: or $secret: prefix.");
       }
       if (patch.model || patch.fallbackModel) {
-        const choices = await deps.listModels();
+        // A CLI row's provider is its runtime id: read that CLI again rather than trust the picker cache.
+        const choices = await deps.listModels({ fresh: patch.model ? [patch.model.provider] : [] });
         const model = patch.model;
         const selected = model && choices.find((choice) => matchesModelChoice(choice, model));
         const fallback = patch.fallbackModel;

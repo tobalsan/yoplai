@@ -255,3 +255,59 @@ it("reads each CLI runtime's models once until the extension runtime changes", a
   expect(codex).toHaveBeenCalledTimes(2);
   expect(opencode).toHaveBeenCalledTimes(3);
 });
+
+it("shares a slow CLI read past the TTL and starts the TTL when the read ends", async () => {
+  const { getExtensionRuntime } = await import("../extensions/registry.js");
+  const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
+  const { createModelAccess } = await import("./model-access.js");
+  const reply = async () => ({ text: "Fixture reply" });
+  const finish: Array<(models: Array<{ id: string }>) => void> = [];
+  const codex = vi.fn(() => new Promise<Array<{ id: string }>>((resolve) => { finish.push(resolve); }));
+  const publish = () => getExtensionRuntime().publish([runtimeFixture(reply, { id: "codex", listModels: codex })]);
+  const { listModels } = createModelAccess(home);
+  const cli = async (options?: { fresh?: string[] }) => (await listModels(options)).filter((row) => row.runtime).map((row) => row.model);
+  let now = 1_000_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    publish();
+    const first = cli();
+    await vi.waitFor(() => expect(codex).toHaveBeenCalledTimes(1));
+    // The read is still running two minutes later: a new picker joins it.
+    now += 120_000;
+    const second = cli();
+    await Promise.resolve();
+    expect(codex).toHaveBeenCalledTimes(1);
+    finish[0]([{ id: "heron" }]);
+    expect(await first).toEqual(["heron"]);
+    expect(await second).toEqual(["heron"]);
+    // The minute counts from the answer, not from the start of the read.
+    now += 59_000;
+    expect(await cli()).toEqual(["heron"]);
+    expect(codex).toHaveBeenCalledTimes(1);
+    now += 2_000;
+    const expired = cli();
+    await vi.waitFor(() => expect(codex).toHaveBeenCalledTimes(2));
+    finish[1]([{ id: "egret" }]);
+    expect(await expired).toEqual(["egret"]);
+    // A write asks for a fresh read even within the minute.
+    const write = cli({ fresh: ["codex"] });
+    await vi.waitFor(() => expect(codex).toHaveBeenCalledTimes(3));
+    finish[2]([{ id: "ibis" }]);
+    expect(await write).toEqual(["ibis"]);
+    expect(await cli()).toEqual(["ibis"]);
+    // A reconcile during a read starts a new read; the old answer does not land in the new cache.
+    const stale = cli({ fresh: ["codex"] });
+    await vi.waitFor(() => expect(codex).toHaveBeenCalledTimes(4));
+    publish();
+    const current = cli();
+    await vi.waitFor(() => expect(codex).toHaveBeenCalledTimes(5));
+    finish[3]([{ id: "old" }]);
+    finish[4]([{ id: "new" }]);
+    expect(await stale).toEqual(["old"]);
+    expect(await current).toEqual(["new"]);
+    expect(await cli()).toEqual(["new"]);
+    expect(codex).toHaveBeenCalledTimes(5);
+  } finally {
+    clock.mockRestore();
+  }
+});

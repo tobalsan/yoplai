@@ -250,7 +250,8 @@ export function createAgentWriter(
         });
         if (found) return { agent: found, status: 200 } as const;
       }
-      const models = await listModels().catch(() => { throw new AgentCreateError("model_list_failed"); });
+      // A CLI row's provider is its runtime id: read that CLI again rather than trust the picker cache.
+      const models = await listModels({ fresh: [body.model.provider] }).catch(() => { throw new AgentCreateError("model_list_failed"); });
       const selected = models.find((row) => matchesModelChoice(row, body.model));
       if (!selected) throw new AgentCreateError("unavailable_model");
       body.model.runtime = selected.runtime;

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent, getByRole, queryByRole, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { ReleaseCatalog } from "./ReleaseCatalog";
+import { releaseCatalogChanged } from "../../api/release-catalog";
 import { apiFetch } from "../../api/core";
 import type { ReleaseCatalogRow } from "@yoplai/shared";
 
@@ -129,6 +130,11 @@ it("loads binary status when a runtime row opens and saves or clears its optiona
         ? { installed: false } : { installed: true, binaryPath: "/opt/bin/sample" } }],
     });
   });
+  // Model lists elsewhere (the setup gate's repair banner) reread on this event.
+  const changes: unknown[] = [];
+  const onChange = (event: Event) => changes.push((event as CustomEvent).detail);
+  window.addEventListener(releaseCatalogChanged, onChange);
+  onTestFinished(() => window.removeEventListener(releaseCatalogChanged, onChange));
   dispose = render(() => <ReleaseCatalog gateway="east" ready canWrite icon={() => null} onChange={() => undefined} />, document.body);
 
   const row = () => within(getByRole(document.body, "article", { name: "Sample" }));
@@ -147,6 +153,7 @@ it("loads binary status when a runtime row opens and saves or clears its optiona
   await vi.waitFor(() => expect(row().getByText("Detected: /opt/bin/sample")).toBeTruthy());
   expect(input.value).toBe("");
   expect(writes).toEqual([{ path: "/custom/sample" }, { path: null }]);
+  expect(changes).toEqual(["east", "east"]);
 });
 
 it.each([

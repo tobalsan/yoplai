@@ -43,11 +43,12 @@ type PickerRow = {
 
 // Listing a CLI runtime's models starts that CLI (Codex app-server, OpenCode ACP,
 // `pi --list-models`), which takes up to seconds, and every model picker and setup
-// screen asks for the list. Keep each runtime's answer briefly and share reads in flight.
-// The extension runtime publishes a new runtime map on every reconcile (install, update,
-// removal, binary path change), so a new map drops the whole cache.
+// screen asks for the list. Keep each runtime's answer for a minute after it arrives,
+// and share a read in flight however long it takes. The extension runtime publishes a
+// new runtime map on every reconcile (install, update, removal, binary path change),
+// so a new map drops the whole cache.
 const DEVICE_MODEL_TTL_MS = 60_000;
-type DeviceModelEntry = { at: number; rows: Promise<PickerRow[]> };
+type DeviceModelEntry = { rows: Promise<PickerRow[]>; settledAt?: number };
 let deviceModelCache: { runtimes: ReadonlyMap<string, LoadedAgentRuntime>; entries: Map<string, DeviceModelEntry> } | undefined;
 
 async function readDeviceRuntimeModels(runtime: AgentRuntime, source: ModelSource): Promise<PickerRow[]> {
@@ -68,22 +69,32 @@ async function readDeviceRuntimeModels(runtime: AgentRuntime, source: ModelSourc
   }
 }
 
-async function listDeviceRuntimeModels(): Promise<PickerRow[]> {
+/**
+ * `fresh` names runtimes to read again now, skipping the cache and any read in flight.
+ * Agent writes pass the runtime they save, so a CLI account switch within the TTL
+ * cannot accept a model the account lost or reject one it gained.
+ */
+async function listDeviceRuntimeModels(fresh: ReadonlySet<string> = new Set()): Promise<PickerRow[]> {
   const extensions = getExtensionRuntime();
   const multiUser = extensions.isMultiUserEnabled();
   const runtimes = extensions.getAgentRuntimes();
   if (deviceModelCache?.runtimes !== runtimes) deviceModelCache = { runtimes, entries: new Map() };
   const { entries } = deviceModelCache;
-  const now = Date.now();
   const groups = await Promise.all(Array.from(runtimes.values(), ({ runtime }) => {
     const source = deviceTabs.get(runtime.id);
     if (!source || (multiUser && runtime.singleUserOnly)) return [];
     const cached = entries.get(runtime.id);
-    if (cached && now - cached.at < DEVICE_MODEL_TTL_MS) return cached.rows;
-    const entry: DeviceModelEntry = { at: now, rows: readDeviceRuntimeModels(runtime, source) };
+    if (cached && !fresh.has(runtime.id) && (cached.settledAt === undefined || Date.now() - cached.settledAt < DEVICE_MODEL_TTL_MS)) {
+      return cached.rows;
+    }
+    const entry: DeviceModelEntry = { rows: readDeviceRuntimeModels(runtime, source) };
     entries.set(runtime.id, entry);
-    // An empty answer is a failure or a CLI that is not ready yet: ask again next time.
-    void entry.rows.then((rows) => { if (!rows.length && entries.get(runtime.id) === entry) entries.delete(runtime.id); });
+    void entry.rows.then((rows) => {
+      if (entries.get(runtime.id) !== entry) return;
+      // An empty answer is a failure or a CLI that is not ready yet: ask again next time.
+      if (rows.length) entry.settledAt = Date.now();
+      else entries.delete(runtime.id);
+    });
     return entry.rows;
   }));
   return groups.flat();
@@ -227,10 +238,11 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
     }));
     return groups.flat();
   };
-  const listModels = async (): Promise<PickerRow[]> => {
+  /** Pickers read cached CLI rows. A write passes `fresh` with the runtime ids it validates. */
+  const listModels = async (options: { fresh?: Iterable<string> } = {}): Promise<PickerRow[]> => {
     const [loginModels, runtimeModels] = await Promise.all([
       getAuth().then(({ runtime }) => modelsFor(runtime)),
-      listDeviceRuntimeModels(),
+      listDeviceRuntimeModels(new Set(options.fresh)),
     ]);
     return [...loginModels, ...runtimeModels];
   };
