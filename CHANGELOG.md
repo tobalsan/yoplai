@@ -223,11 +223,9 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Account settings → Local CLIs shows each CLI's logo from its runtime extension, not a generic terminal tile.
 
-- The model picker gives Grok, Antigravity and other added CLIs their own Device tab with their name and logo, instead of a shared Other CLIs tab with a key icon.
-
 - Durable chats keep the partial reply after Stop and mark it **Stopped**, including after reload (ALG-930).
 
-- The model picker lists models from additional installed runtimes such as Grok and Antigravity under Device → Other CLIs (ALG-929).
+- The model picker lists models from additional installed runtimes such as Grok and Antigravity, each in its own Device tab with its name and logo (ALG-929).
 
 - Desktop setup, New agent and agent settings no longer blank out or show a raw model id while model lists load. Installing a CLI runtime extension from the model picker, or saving its CLI path in the catalog, updates the setup screen's list, so its access banner goes away. The gateway reuses each local CLI's model list for up to a minute, until an extension or CLI path changes, so pickers open faster. Saving an agent's model still asks the CLI, so a CLI account switch is seen at once.
 

@@ -17,8 +17,9 @@ const legacyChoice = { provider: "opencode", model: "marigold", source: "opencod
 const draftAuth = vi.fn(async () => { throw new Error("provider unavailable"); });
 
 vi.mock("../desktop/model-access.js", async (importOriginal) => {
-  const { createModelAccess } = await importOriginal<typeof import("../desktop/model-access.js")>();
+  const { createModelAccess, modelListResponse } = await importOriginal<typeof import("../desktop/model-access.js")>();
   return {
+    modelListResponse,
     createModelAccess(home: string) {
       const access = createModelAccess(home);
       return {

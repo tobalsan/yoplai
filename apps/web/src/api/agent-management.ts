@@ -1,5 +1,5 @@
 import type { ModelSource, ThinkLevel } from "@yoplai/shared/types";
-import type { Model } from "../desktop-setup/api";
+import { withRuntimeIcons, type Model, type ModelList } from "../desktop-setup/api";
 import { apiFetch } from "./core";
 import { fetchGatewayList, gatewayApiPath, type GatewayName } from "./gateway";
 
@@ -74,7 +74,7 @@ export async function fetchCreationGateways(): Promise<CreationGateway[]> {
 }
 
 export async function fetchAgentModels(gateway?: GatewayName): Promise<Model[]> {
-  return (await request<{ models: Model[] }>("/api/agent-management/models", gateway)).models;
+  return withRuntimeIcons(await request<ModelList>("/api/agent-management/models", gateway));
 }
 export function createAgent(
   draft: { name: string; role?: string; purpose: string; requestId: string; model: ModelChoice; avatar: number; folder?: string },

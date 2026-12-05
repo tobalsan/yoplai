@@ -40,9 +40,8 @@ type PickerRow = {
   free: boolean;
   native?: true;
   runtime?: string;
-  /** For a CLI without a dedicated Device tab: its tab's name and its extension's icon. */
+  /** For a CLI without a dedicated Device tab: the name of its own tab. */
   runtimeName?: string;
-  runtimeIcon?: string;
 };
 
 // Listing a CLI runtime's models starts that CLI (Codex app-server, OpenCode ACP,
@@ -55,7 +54,7 @@ const DEVICE_MODEL_TTL_MS = 60_000;
 type DeviceModelEntry = { rows: Promise<PickerRow[]>; settledAt?: number };
 let deviceModelCache: { runtimes: ReadonlyMap<string, LoadedAgentRuntime>; entries: Map<string, DeviceModelEntry> } | undefined;
 
-async function readDeviceRuntimeModels({ runtime, extensionId }: LoadedAgentRuntime, source: ModelSource): Promise<PickerRow[]> {
+async function readDeviceRuntimeModels({ runtime }: LoadedAgentRuntime, source: ModelSource): Promise<PickerRow[]> {
   try {
     const models = runtime.listModels ? await runtime.listModels() : [{ id: "default" }];
     if (models.length === 0) {
@@ -63,8 +62,7 @@ async function readDeviceRuntimeModels({ runtime, extensionId }: LoadedAgentRunt
       return [];
     }
     const preferred = models.find(({ id }) => id === "default") ?? models[0];
-    const icon = source === "cli" ? loadedExtensionIcon(extensionId) : undefined;
-    const tab = source === "cli" ? { runtimeName: runtime.displayName, ...(icon && { runtimeIcon: icon }) } : {};
+    const tab = source === "cli" ? { runtimeName: runtime.displayName } : {};
     return models.map((model) => ({
       provider: runtime.id, model: model.id, name: model.label ?? model.id, source, runtime: runtime.id,
       ready: false, free: false, credentialType: "oauth" as const, default: model === preferred, ...tab,
@@ -113,6 +111,22 @@ type ModelAccessDeps = {
   open?: typeof openDesktopBrowser;
   external?: ReturnType<typeof getExternalSources>;
 };
+
+/**
+ * The model list as the API sends it. A CLI with its own Device tab draws its
+ * extension's icon; the icon is sent once per runtime in `runtimeIcons`, not on
+ * every model row, because a CLI can list many models.
+ */
+export function modelListResponse(models: PickerRow[]) {
+  const runtimes = getExtensionRuntime().getAgentRuntimes();
+  const runtimeIcons: Record<string, string> = {};
+  for (const id of new Set(models.flatMap((row) => row.runtimeName && row.runtime ? [row.runtime] : []))) {
+    const extensionId = runtimes.get(id)?.extensionId;
+    const icon = extensionId ? loadedExtensionIcon(extensionId) : undefined;
+    if (icon) runtimeIcons[id] = icon;
+  }
+  return Object.keys(runtimeIcons).length ? { models, runtimeIcons } : { models };
+}
 
 export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
   const routes = new Hono();
@@ -253,7 +267,7 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
     ]);
     return [...loginModels, ...runtimeModels];
   };
-  routes.get("/models", async (c) => c.json({ models: await listModels() }));
+  routes.get("/models", async (c) => c.json(modelListResponse(await listModels())));
   routes.post("/models/check", async (c) => {
     const body = modelSchema.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json({ error: "invalid_request" }, 400);

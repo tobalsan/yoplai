@@ -5,7 +5,7 @@ import { createAgentWriter } from "../agent-management/create.js";
 import { AgentManagementError, readAgentOwner } from "../agent-management/files.js";
 import { readManagementBody } from "../agent-management/body.js";
 import { createInstructionWriter } from "../desktop/agent-instructions.js";
-import { createModelAccess } from "../desktop/model-access.js";
+import { createModelAccess, modelListResponse } from "../desktop/model-access.js";
 import { allowsCatalogWriteOrigin } from "./extension-catalog-policy.js";
 import { CatalogOperationError, installFromCatalog, listReleaseCatalog, removeFromCatalog } from "../extensions/release-catalog.js";
 import { readCatalogRuntime, writeCatalogRuntimePath } from "../extensions/release-catalog-runtime.js";
@@ -345,7 +345,7 @@ api.get("/agent-management/models", async (c) => {
   c.header("Cache-Control", "no-store");
   if (!(await getAgentManagementRequest(c)).canCreate) return c.json({ error: "forbidden" }, 403);
   try {
-    return c.json({ models: await modelAccess.listModels() });
+    return c.json(modelListResponse(await modelAccess.listModels()));
   } catch {
     return c.json({ error: "model_list_failed", message: "Yoplai could not read the model list. Try again." }, 500);
   }

@@ -13,12 +13,15 @@ const icons = {
   "opencode": () => <svg width="20" height="20" aria-hidden="true" fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M16 6H8v12h8V6zm4 16H4V2h16v20z"></path></svg>,
 };
 
-/** `image` is an extension's own icon (a data URI), drawn as a silhouette in the text color like the built-in marks. */
+/**
+ * `image` is an extension's own icon (a data URI). It is drawn as is on a small white tile, as in the
+ * extension catalog: a vendor mark may be black only, colored, or an opaque PNG.
+ */
 export function ModelSourceIcon(props: { source: string; image?: string }) {
   const icon = () => icons[props.source as keyof typeof icons];
   return <span class="model-source-icon" aria-hidden="true">
     <Show when={props.image} fallback={icon()?.() ?? <i class={props.source === "environment" || props.source.startsWith("cli") ? "fa-solid fa-terminal" : "fa-solid fa-key"} />}>
-      {(image) => <span class="model-source-image" style={{ "--model-source-image": `url("${image()}")` }} />}
+      {(image) => <span class="model-source-image"><img src={image()} alt="" /></span>}
     </Show>
   </span>;
 }

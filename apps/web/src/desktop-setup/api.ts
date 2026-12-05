@@ -33,9 +33,18 @@ export const readAccess = async (): Promise<Access> => (await setupRequest("mode
 export const signOutProvider = async (provider: string) => {
   await setupRequest(`model-access/${encodeURIComponent(provider)}`, "DELETE", undefined, AbortSignal.timeout(8_000));
 };
+/** The gateway sends each CLI's icon once in `runtimeIcons`; each of its rows gets it here. */
+export type ModelList = { models: Model[]; runtimeIcons?: Record<string, string> };
+export function withRuntimeIcons({ models, runtimeIcons = {} }: ModelList): Model[] {
+  const icons = new Map(Object.entries(runtimeIcons));
+  return models.map((row) => {
+    const runtimeIcon = row.runtime ? icons.get(row.runtime) : undefined;
+    return runtimeIcon ? { ...row, runtimeIcon } : row;
+  });
+}
 export const readModels = async () => {
   const response = await setupRequest("model-access/models", "GET", undefined, AbortSignal.timeout(8_000));
-  return (await response.json() as { models: Model[] }).models;
+  return withRuntimeIcons(await response.json() as ModelList);
 };
 export function modelKey(model: Pick<Model, "provider" | "model"> & Partial<Pick<Model, "source" | "runtime">>) {
   const key = [model.source, model.provider, model.model];

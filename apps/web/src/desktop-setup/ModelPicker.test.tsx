@@ -93,14 +93,14 @@ it("gives each extra CLI its own Device tab with its name and icon", () => {
   ]} selected={grok} disabled={false} onSelect={(key) => chosen.push(key)} />, root);
   try {
     const trigger = getByRole(root, "button", { name: /Model: Orchid, Grok CLI · Local CLI/ });
-    expect(trigger.querySelector(".model-source-image")?.getAttribute("style")).toContain(icon);
+    expect(trigger.querySelector(".model-source-image img")?.getAttribute("src")).toBe(icon);
     fireEvent.click(trigger);
     const device = within(getByRole(root, "group", { name: "Device" }));
     expect(device.getAllByRole("tab")).toEqual([
       "Pi CLI", "Codex CLI", "Claude Code", "OpenCode CLI", "Grok CLI",
     ].map((name) => device.getByRole("tab", { name })));
     const grokTab = device.getByRole("tab", { name: "Grok CLI", selected: true });
-    expect(grokTab.querySelector(".model-source-image")?.getAttribute("style")).toContain(icon);
+    expect(grokTab.querySelector(".model-source-image img")?.getAttribute("src")).toBe(icon);
     const panel = within(getByRole(root, "tabpanel", { name: "Grok CLI" }));
     expect(panel.getByText("Local CLI · uses its own login")).toBeTruthy();
     expect(panel.getByRole("option", { name: /Orchid/, selected: true })).toBeTruthy();

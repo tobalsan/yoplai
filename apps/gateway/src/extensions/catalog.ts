@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentConfig, Extension, GatewayConfig } from "@yoplai/shared";
@@ -58,7 +58,7 @@ export function resolveBuiltInExtensionDir(
 /**
  * Look for `icon.svg` (preferred) or `icon.png` at the root of an extension's
  * directory and inline it as a data URI. Missing/unreadable/oversized files
- * all fall back to `undefined` — the web UI shows a placeholder.
+ * symlinked files all fall back to `undefined` — the web UI shows a placeholder.
  */
 export function resolveIconDataUri(
   dir: string | undefined
@@ -71,7 +71,8 @@ export function resolveIconDataUri(
   for (const [file, mime] of candidates) {
     try {
       const filePath = path.join(dir, file);
-      const stats = statSync(filePath);
+      // lstat: a symlinked icon could point anywhere on disk, so it is skipped.
+      const stats = lstatSync(filePath);
       if (!stats.isFile() || stats.size > MAX_ICON_BYTES) continue;
       const data = readFileSync(filePath);
       return `data:${mime};base64,${data.toString("base64")}`;

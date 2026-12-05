@@ -344,7 +344,7 @@ it("names each extra CLI's tab and gives it the icon its extension ships", async
         id: ${JSON.stringify(runtimeId)}, displayName: ${JSON.stringify(displayName)},
         capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
         resolveDisplayModel: ({ model }) => model, run: async () => ({ text: "" }),
-        listModels: async () => [{ id: "orchid" }],
+        listModels: async () => ${runtimeId === "grok" ? '[{ id: "orchid" }, { id: "willow" }]' : '[{ id: "orchid" }]'},
       }],
     };`);
   };
@@ -354,14 +354,18 @@ it("names each extra CLI's tab and gives it the icon its extension ships", async
   await write("codex", "codex", "Codex CLI", true);
   try {
     await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath, agents: [] }));
-    const rows = (await createModelAccess(home).listModels()).filter((row) => row.runtime);
-    expect(rows.map(({ runtime, source, runtimeName, runtimeIcon }) => ({ runtime, source, runtimeName, runtimeIcon }))).toEqual(expect.arrayContaining([
-      { runtime: "grok", source: "cli", runtimeName: "Grok CLI", runtimeIcon: `data:image/svg+xml;base64,${Buffer.from(icon).toString("base64")}` },
-      { runtime: "antigravity", source: "cli", runtimeName: "Antigravity", runtimeIcon: undefined },
-      { runtime: "codex", source: "codex", runtimeName: undefined, runtimeIcon: undefined },
+    const { routes } = createModelAccess(home);
+    const body = await (await routes.request("/models")).json() as { models: Array<Record<string, unknown>>; runtimeIcons: Record<string, string> };
+    const rows = body.models.filter((row) => row.runtime);
+    expect(rows.map(({ runtime, source, runtimeName }) => ({ runtime, source, runtimeName }))).toEqual(expect.arrayContaining([
+      { runtime: "grok", source: "cli", runtimeName: "Grok CLI" },
+      { runtime: "antigravity", source: "cli", runtimeName: "Antigravity" },
+      { runtime: "codex", source: "codex", runtimeName: undefined },
     ]));
-    expect(rows).toHaveLength(3);
-    expect(rows.find((row) => row.runtime === "antigravity")).not.toHaveProperty("runtimeIcon");
+    expect(rows).toHaveLength(4);
+    // The icon is sent once per CLI, not on each of its model rows.
+    expect(body.runtimeIcons).toEqual({ grok: `data:image/svg+xml;base64,${Buffer.from(icon).toString("base64")}` });
+    expect(rows.some((row) => "runtimeIcon" in row)).toBe(false);
   } finally {
     getExtensionRuntime().publish([]);
   }

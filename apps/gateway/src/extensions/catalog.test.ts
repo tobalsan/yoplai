@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, stat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, stat, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -651,6 +651,17 @@ describe("buildExtensionCatalog", () => {
         "base64"
       )}`
     );
+  });
+
+  it("does not follow a symlinked icon out of the extension folder", async () => {
+    await writeExternalExtension(root, "linked");
+    const outside = path.join(root, "secret.svg");
+    await writeFile(outside, "<svg><text>secret</text></svg>");
+    await symlink(outside, path.join(root, "linked", "icon.svg"));
+    const agent = makeAgent();
+    const catalog = await buildExtensionCatalog(configWith(agent, root), agent);
+
+    expect(catalog.find((e) => e.id === "linked")?.iconDataUri).toBeUndefined();
   });
 
   it("leaves iconDataUri undefined when no icon file is present", async () => {
