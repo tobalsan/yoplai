@@ -9,7 +9,7 @@ import { CONFIG_DIR, getLoadedConfig } from "../config/index.js";
 import { badRequestReason, isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";
 import { desktopEnabled } from "./guard.js";
 import { isRelayEnabled } from "../relay/state.js";
-import { CLAUDE_LOGIN_UNAVAILABLE, createRepoPiSources, getExternalSources, type ExternalSource } from "./external-sources.js";
+import { CLAUDE_LOGIN_UNAVAILABLE, createRepoPiSources, getExternalSources, isExternalSource, type ExternalSource } from "./external-sources.js";
 import { modelReadiness } from "./model-picker.js";
 import { CODEX_EXPIRED, isLiteralKey } from "./literal-key.js";
 export { isLiteralKey } from "./literal-key.js";
@@ -30,7 +30,7 @@ type ReadExternal = (provider: string, model: AnyModel | undefined, mode?: AuthM
 const EXTERNAL_FAILURE = "The external login failed. Check the login in its app.";
 const sourceLabels: Record<ModelSource, string> = {
   owned: "Yoplai credential", environment: "Environment credential",
-  pi: "Pi CLI login", codex: "Codex CLI login", "claude-code": "Claude Code login", opencode: "OpenCode CLI login",
+  pi: "Pi CLI login", codex: "Codex CLI login", "claude-code": "Claude Code login", opencode: "OpenCode CLI login", cli: "CLI login",
 };
 const unavailable = Object.fromEntries(Object.entries(sourceLabels).map(([source, label]) => [source,
   `${label} is not available. ${source === "environment" ? "Check your configuration" : "Sign in again"} or pick another source.`,
@@ -161,7 +161,7 @@ export async function createModelAuth(options: {
           auth = await native(credential.native ? undefined : credential.key);
           if (credential.native && readStoredCredential(provider, authPath)) auth = undefined;
         }
-      } else {
+      } else if (isExternalSource(source)) {
         const providerAuth = runtime.getProvider(provider)?.auth;
         const external = await readExternal(provider, model, providerAuth?.apiKey ? undefined : "oauth", source);
         if (external?.source === source) {

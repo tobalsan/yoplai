@@ -8,13 +8,13 @@ import "./ModelPicker.css";
 
 const rail = [
   { group: "Yoplai", ids: ["chatgpt", "claude", "keys"] },
-  { group: "Device", ids: ["pi", "codex", "claude-code", "opencode"] },
+  { group: "Device", ids: ["pi", "codex", "claude-code", "opencode", "cli"] },
   { group: "", ids: ["environment"] },
 ] as const;
 type Tab = typeof rail[number]["ids"][number];
 const labels: Record<Tab, string> = {
   chatgpt: "ChatGPT", claude: "Claude", keys: "API keys", pi: "Pi CLI",
-  codex: "Codex CLI", "claude-code": "Claude Code", opencode: "OpenCode CLI", environment: "Environment",
+  codex: "Codex CLI", "claude-code": "Claude Code", opencode: "OpenCode CLI", cli: "Other CLIs", environment: "Environment",
 };
 const brands = new Map(Object.entries({
   openai: "OpenAI", "openai-codex": "ChatGPT", openrouter: "OpenRouter", anthropic: "Anthropic",
@@ -202,7 +202,7 @@ export function ModelPicker(props: {
     groups={(query) => {
       const tokens = normalize(query).split(" ").filter(Boolean);
       const visible = tabModels().filter((entry) => matchesSearch(entry.text, tokens));
-      const byProvider = tab() === "keys" || new Set(tabModels().map(({ model }) => model.provider)).size > 1;
+      const byProvider = tab() === "keys" || tab() === "cli" || new Set(tabModels().map(({ model }) => model.provider)).size > 1;
       const groups = new Map<string, Model[]>();
       for (const { model } of visible) {
         const provider = byProvider ? model.provider : "";

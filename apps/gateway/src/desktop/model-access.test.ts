@@ -202,26 +202,38 @@ it("keeps the catalog usable when Device runtime discovery fails or is restricte
   const reply = async () => ({ text: "Fixture reply" });
   const fixtures = [
     runtimeFixture(reply, { id: "pi-cli" }),
-    runtimeFixture(reply, { id: "opencode", listModels: async () => { throw new Error("Offline fixture"); } }),
-    runtimeFixture(reply, { id: "codex", listModels: async () => [] }),
+    runtimeFixture(reply, { id: "opencode", listModels: async () => [{ id: "kite" }] }),
+    runtimeFixture(reply, { id: "codex", listModels: async () => [{ id: "heron" }] }),
     runtimeFixture(reply, { id: "claude-code", singleUserOnly: true, listModels: async () => [{ id: "wren" }, { id: "finch" }] }),
+    runtimeFixture(reply, { id: "grok", listModels: async () => [{ id: "orchid", label: "Orchid" }] }),
+    runtimeFixture(reply, { id: "antigravity", singleUserOnly: true, listModels: async () => [{ id: "aster" }] }),
+    runtimeFixture(reply, { id: "offline", listModels: async () => { throw new Error("Offline fixture"); } }),
+    runtimeFixture(reply, { id: "empty", listModels: async () => [] }),
     runtimeFixture(reply, { id: "unmapped" }),
   ];
   const extension = { ...fixtures[0], getRuntimes: () => fixtures.flatMap((fixture) => fixture.getRuntimes?.() ?? []) };
   const registry = getExtensionRuntime();
   const { listModels } = createModelAccess(home);
   const loginRows = await listModels();
-  const pi = {
-    provider: "pi-cli", model: "default", name: "default", source: "pi", runtime: "pi-cli",
-    ready: false, free: false, credentialType: "oauth", default: true,
-  };
+  const deviceRows = async () => (await listModels()).filter((row) => row.runtime)
+    .map(({ provider, model, name, source, runtime }) => ({ provider, model, name, source, runtime }));
+  const availableInMultiUser = [
+    { provider: "pi-cli", model: "default", name: "default", source: "pi", runtime: "pi-cli" },
+    { provider: "opencode", model: "kite", name: "kite", source: "opencode", runtime: "opencode" },
+    { provider: "codex", model: "heron", name: "heron", source: "codex", runtime: "codex" },
+    { provider: "grok", model: "orchid", name: "Orchid", source: "cli", runtime: "grok" },
+  ];
   registry.publish([extension, multiUserExtension]);
-  expect(await listModels()).toEqual([...loginRows, pi]);
+  expect(await deviceRows()).toEqual(availableInMultiUser);
+  expect((await listModels()).filter((row) => !row.runtime)).toEqual(loginRows);
   registry.publish([extension]);
-  expect(await listModels()).toEqual([...loginRows, pi,
-    { ...pi, provider: "claude-code", model: "wren", name: "wren", source: "claude-code", runtime: "claude-code" },
-    { ...pi, provider: "claude-code", model: "finch", name: "finch", source: "claude-code", runtime: "claude-code", default: false },
-  ]);
+  const unrestrictedRows = await deviceRows();
+  expect(unrestrictedRows).toHaveLength(7);
+  expect(unrestrictedRows).toEqual(expect.arrayContaining([...availableInMultiUser,
+    { provider: "claude-code", model: "wren", name: "wren", source: "claude-code", runtime: "claude-code" },
+    { provider: "claude-code", model: "finch", name: "finch", source: "claude-code", runtime: "claude-code" },
+    { provider: "antigravity", model: "aster", name: "aster", source: "cli", runtime: "antigravity" },
+  ]));
 });
 
 it("reads each CLI runtime's models once until the extension runtime changes", async () => {

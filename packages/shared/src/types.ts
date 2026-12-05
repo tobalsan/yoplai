@@ -28,7 +28,7 @@ export type Suggestion = z.infer<typeof SuggestionSchema>;
 export const SuggestionsDocumentSchema = z.array(SuggestionSchema);
 
 // Agent model config
-export const ModelSourceSchema = z.enum(["owned", "pi", "codex", "claude-code", "opencode", "environment"]);
+export const ModelSourceSchema = z.enum(["owned", "pi", "codex", "claude-code", "opencode", "environment", "cli"]);
 export type ModelSource = z.infer<typeof ModelSourceSchema>;
 
 export const AgentModelConfigSchema = z.object({

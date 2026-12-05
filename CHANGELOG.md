@@ -221,6 +221,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- The model picker lists models from additional installed runtimes such as Grok and Antigravity under Device → Other CLIs (ALG-929).
+
 - Desktop setup, New agent and agent settings no longer blank out or show a raw model id while model lists load. Installing a CLI runtime extension from the model picker, or saving its CLI path in the catalog, updates the setup screen's list, so its access banner goes away. The gateway reuses each local CLI's model list for up to a minute, until an extension or CLI path changes, so pickers open faster. Saving an agent's model still asks the CLI, so a CLI account switch is seen at once.
 
 - The packaged desktop app build installs the gateway's dependencies from the lockfile. It no longer picks newer versions than the repo tests, and it no longer fails when a newer version leaves a patch unused.
