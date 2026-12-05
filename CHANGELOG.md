@@ -217,6 +217,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable chats show Yoplai tool activity and file cards for CLI calls without a native tool-call ID (ALG-926).
+
 - Durable chats show files and MCP App views sent by CLI runtimes and keep them available after reload (ALG-922).
 
 - Successful scheduler runs that return only `NO_REPLY` skip channel delivery. Failed runs still send alerts (ALG-923).

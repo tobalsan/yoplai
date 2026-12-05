@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
-import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedWindow, type RuntimeMcp } from "@yoplai/shared";
+import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RuntimeMcp } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import type { DurableModelsFactory } from "../durable/models.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -849,6 +849,89 @@ function runtimeMcpRequest(mcp: RuntimeMcp, method: string, params = {}) {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
 }
+
+it.each(["sequential", "parallel"])("shows and opens both files from %s runtime calls without native IDs", async (order) => {
+  const files = [
+    { filename: "pears.txt", title: "Pear inventory", text: "Two pear trees.\n" },
+    { filename: "apples.txt", title: "Apple inventory", text: "Five apple trees.\n" },
+  ];
+  const requests: { path: string; title: string }[] = [];
+  const release = latch();
+  const runtime = runtimeFixture(async ({ host }) => {
+    const mcp = await host.mcp?.();
+    if (!mcp) throw new Error("Runtime has no MCP endpoint");
+    const send = async (args: { path: string; title: string }) => {
+      const response = await runtimeMcpRequest(mcp, "tools/call", { name: "send_file", arguments: args });
+      expect(await response.json()).toMatchObject({ result: { content: [{ type: "text", text: "File sent to user" }] } });
+    };
+    if (order === "parallel") await Promise.all(requests.map(send));
+    else for (const args of requests) await send(args);
+    await release.promise;
+    return { text: "Both inventories are ready." };
+  });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", appViews: true, fixtureExtensions: [runtime] });
+  try {
+    for (const file of files) {
+      requests.push({ path: await gateway.seedConversationFile("local", file.filename, file.text), title: file.title });
+    }
+    expect((await gateway.postMessage("local", "Send both inventories", { clientSendId: "orchard-files" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const live = (await readFeed(gateway)).live;
+      const activity = live?.reasoning.join("\n").trim().split("\n");
+      expect(activity).toHaveLength(4);
+      expect(activity?.filter((line) => line === "Running send_file")).toHaveLength(2);
+      expect(activity?.filter((line) => line === "Finished send_file")).toHaveLength(2);
+      if (order === "sequential") expect(activity).toEqual(["Running send_file", "Finished send_file", "Running send_file", "Finished send_file"]);
+    });
+    release.resolve();
+    const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+    expect(answer).toMatchObject({ text: "Both inventories are ready.", toolCallCount: 2 });
+    const response = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
+    expect(response.status).toBe(200);
+    const detail: FeedDetail = await response.json();
+    expect(new Set(detail.toolCalls.map(({ id }) => id)).size).toBe(2);
+    for (const file of files) {
+      const call = detail.toolCalls.find(({ result }) => result?.view?.file?.filename === file.filename);
+      expect(call).toMatchObject({ name: "send_file", status: "done", isError: false, result: { view: { file: { title: file.title } } } });
+      expect(detail.parts).toContainEqual({ type: "tool", call });
+      const view = await gateway.request("local", `/api/agents/pilot/sessions/durable-main/mcp-apps/${call!.id}/view`, {
+        method: "POST", headers: { Origin: "http://localhost:3000" },
+      });
+      expect(await view.json()).toMatchObject({ available: true, server: "yoplai", toolName: "send_file", args: { title: file.title } });
+    }
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("shows failed activity without cards for invalid arguments and missing runtime files", async () => {
+  const runtime = runtimeFixture(async ({ host }) => {
+    const mcp = await host.mcp?.();
+    if (!mcp) throw new Error("Runtime has no MCP endpoint");
+    const invalid = await runtimeMcpRequest(mcp, "tools/call", { name: "send_file", arguments: { title: "Missing path" } });
+    expect(await invalid.json()).toMatchObject({ result: { isError: true, content: [
+      { type: "text", text: expect.stringContaining('Validation failed for tool "send_file"') },
+    ] } });
+    const missing = await runtimeMcpRequest(mcp, "tools/call", { name: "send_file", arguments: { path: "missing-orchard.txt" } });
+    expect(await missing.json()).toMatchObject({ result: { isError: true } });
+    return { text: "Neither inventory was sent." };
+  });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtime] });
+  try {
+    expect((await gateway.send("local", "Send the missing files", { clientSendId: "missing-files" })).status).toBe(202);
+    const answer = (await readFeed(gateway)).items.at(-1)!;
+    expect(answer).toMatchObject({ text: "Neither inventory was sent.", toolCallCount: 0 });
+    const response = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ toolCalls: [], parts: [
+      { type: "thinking", thinking: "Running send_file\nFailed send_file\nRunning send_file\nFailed send_file\n" },
+      { type: "text", text: "Neither inventory was sent." },
+    ] });
+  } finally {
+    await gateway.close();
+  }
+});
 
 it("keeps a personal thread's send_file card after restart and revokes its runtime endpoint", async () => {
   let endpoint: RuntimeMcp | undefined;

@@ -4,11 +4,13 @@ import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import type { McpAppView, McpAppViewReference, RuntimeMcp, RuntimeToolDisplay } from "@yoplai/shared";
 
+type ToolResult = { content: unknown[]; isError?: boolean };
+
 export type RuntimeTool = {
   name: string;
   description: string;
   inputSchema: object;
-  call(args: Record<string, unknown>, id: string, signal: AbortSignal): Promise<{ content: unknown[]; isError?: boolean }>;
+  call(args: Record<string, unknown>, id: string, signal: AbortSignal): Promise<ToolResult>;
   view?: McpAppView;
   hidden?: boolean;
 };
@@ -18,8 +20,14 @@ type ToolSource = {
   resultView(id: string): McpAppViewReference | undefined;
 };
 
+type ToolCallEvent =
+  | { phase: "call"; id: string; name: string; arguments: Record<string, unknown>; view?: McpAppView }
+  | { phase: "result"; id: string; name: string; content: unknown[]; isError: boolean; view?: McpAppViewReference };
+
 type Run = {
   inventory(): Promise<Map<string, RuntimeTool>>;
+  resultView: ToolSource["resultView"];
+  onCall?: (event: ToolCallEvent) => void;
   signal: AbortSignal;
   close(): void;
 };
@@ -74,7 +82,7 @@ export async function closeRuntimeToolServer() {
 }
 
 /** A turn owns one lazily opened endpoint and one immutable inventory. */
-export function openRuntimeTools(runSignal: AbortSignal, load: () => Promise<ToolSource>) {
+export function openRuntimeTools(runSignal: AbortSignal, load: () => Promise<ToolSource>, onCall?: Run["onCall"]) {
   const controller = new AbortController();
   const signal = AbortSignal.any([runSignal, controller.signal]);
   let endpoint: Promise<RuntimeMcp> | undefined;
@@ -101,7 +109,7 @@ export function openRuntimeTools(runSignal: AbortSignal, load: () => Promise<Too
           source = loaded;
           return tools = new Map(loaded.tools.map((tool) => [tool.name, tool]));
         });
-        runs.set(token, { signal, close, inventory });
+        runs.set(token, { signal, close, inventory, onCall, resultView: (id) => source?.resultView(id) });
         signal.addEventListener("abort", () => runs.delete(token), { once: true });
         try {
           const url = await listenerUrl();
@@ -186,21 +194,32 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       const input = callSchema.safeParse(params);
       if (!input.success) return fail(-32602, "Invalid tool call");
       const { name, arguments: args, _meta } = input.data;
-      const cliId = _meta?.["claudecode/toolUseId"];
-      const callId = typeof cliId === "string" && cliId ? cliId : randomUUID();
+      const metaId = _meta?.["claudecode/toolUseId"];
+      const cliId = typeof metaId === "string" && metaId ? metaId : undefined;
+      const callId = cliId ?? randomUUID();
+      let onCall: Run["onCall"];
+      let outcome: ToolResult;
       try {
         const tool = (await run.inventory()).get(name);
         if (!tool) return fail(-32602, `Unknown tool: ${name}`);
         signal.throwIfAborted();
-        const validated = validateToolArguments({ ...tool, parameters: tool.inputSchema }, {
-          type: "toolCall", id: callId, name, arguments: args as ToolCall["arguments"],
-        }) as Record<string, unknown>;
-        const { content, isError } = await tool.call(validated, callId, signal);
+        onCall = cliId || tool.hidden ? undefined : run.onCall;
+        let validated = args;
+        try {
+          validated = validateToolArguments({ ...tool, parameters: tool.inputSchema }, {
+            type: "toolCall", id: callId, name, arguments: args as ToolCall["arguments"],
+          }) as Record<string, unknown>;
+        } finally {
+          onCall?.({ phase: "call", id: callId, name, arguments: structuredClone(validated), view: tool.view });
+        }
+        outcome = await tool.call(validated, callId, signal);
         signal.throwIfAborted();
-        return result({ content, ...(isError ? { isError } : {}) });
       } catch (error) {
-        return result({ content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true });
+        outcome = { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true };
       }
+      const { content, isError } = outcome;
+      onCall?.({ phase: "result", id: callId, name, content, isError: !!isError, view: isError ? undefined : run.resultView(callId) });
+      return result({ content, ...(isError ? { isError } : {}) });
     }
     default: return fail(-32601, "Method not found");
   }

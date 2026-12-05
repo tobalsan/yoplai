@@ -185,7 +185,22 @@ export function streamRuntime(
           logWarn("Durable runtime abort failed", { agentId: agent.id, sdk: runtime.id, error });
         }
       };
-      const bridge = openRuntimeTools(signal, () => tools.runtimeTools(conversation.id, (event) => onEvent({ type: "progress", ...event })));
+      const bridge = openRuntimeTools(
+        signal,
+        () => tools.runtimeTools(conversation.id, (event) => onEvent({ type: "progress", ...event })),
+        (event) => {
+          const { phase, id, name, view } = event;
+          if (phase === "call") {
+            onEvent({ type: "tool_call", id, name, arguments: event.arguments, view });
+          } else {
+            const content = event.content.flatMap((block) =>
+              block && typeof block === "object" && "type" in block && block.type === "text" &&
+              "text" in block && typeof block.text === "string" ? [block.text] : [],
+            ).join("\n");
+            onEvent({ type: "tool_result", id, name, content, isError: event.isError, view });
+          }
+        },
+      );
       signal.addEventListener("abort", abort, { once: true });
       cleanupRuntime = () => {
         bridge.close();
