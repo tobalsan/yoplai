@@ -68,6 +68,7 @@ export type Agent = {
   role?: string;
   avatar?: string;
   sdk?: SdkId; // default "pi"
+  runtimeName?: string;
   model?: {
     provider: string;
     model: string;

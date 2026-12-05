@@ -8,6 +8,7 @@ import { SidebarGroup, SidebarHeader, SidebarItem, SidebarNav, SidebarPickerSlot
 import "./AccountSidebar.css";
 
 const general = "/account/settings";
+const localClis = "/account/local-clis";
 const pairings = "/account/connections";
 const linkedGateways = "/remote-gateways";
 const linkedDevices = "/account/gateway-links";
@@ -29,6 +30,9 @@ export function AccountSidebar(props: SectionSidebarProps) {
     <SidebarPickerSlot />
     <SidebarGroup>
       <SidebarItem href={general} icon="fa-sliders" current={current(general)} onSelect={props.onSelect}>General</SidebarItem>
+      <Show when={!capabilities.multiUser}>
+        <SidebarItem href={localClis} icon="fa-terminal" current={current(localClis)} onSelect={props.onSelect}>Local CLIs</SidebarItem>
+      </Show>
       <Show when={yourTeams.eligible()}>
         <SidebarItem href={accountTeamsPath} icon="fa-users" count={yourTeams.count()} current={current(accountTeamsPath)} onSelect={props.onSelect}>Your teams</SidebarItem>
       </Show>

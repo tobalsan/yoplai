@@ -114,6 +114,8 @@ at `extensions.<id>.path` in `yoplai.json`. An absent key means auto-detect.
 Admins can set **Binary path** on the installed catalog row. **Clear** removes
 the key and restores detection.
 
+`status()` feeds Account settings → Local CLIs. Yoplai displays `loginCommand` for users to run themselves.
+
 #### Turn contract
 
 Each `run` owns one whole agentic turn and handles its model calls and tool results internally. Normal chat and Durable use the same contract. In Durable, the model layer calls `run` once per generation and streams the reply, thinking and short native tool activity lines to the feed. Runtime agents can answer in Main, private threads, background conversations, rooms, shared channel conversations and DMs. The runtime manages its own tools, credentials and native context. Durable skips model retries and automatic compaction for runtime agents.

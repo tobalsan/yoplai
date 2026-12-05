@@ -14,11 +14,11 @@ afterEach(() => {
 });
 
 it.each([
-  { multiUser: false, relay: false, gateways: [], paths: ["/account/settings"] },
-  { multiUser: false, relay: true, gateways: [], paths: ["/account/settings", "/remote-gateways"] },
-  { multiUser: false, relay: true, gateways: ["North & West", "Backup"], paths: ["/account/settings", "/account/connections?gateway=North%20%26%20West", "/remote-gateways"] },
-  { multiUser: false, relay: false, gateways: ["North"], paths: ["/account/settings", "/account/connections?gateway=North"] },
-  { multiUser: false, relay: true, gateways: null, paths: ["/account/settings", "/remote-gateways"] },
+  { multiUser: false, relay: false, gateways: [], paths: ["/account/settings", "/account/local-clis"] },
+  { multiUser: false, relay: true, gateways: [], paths: ["/account/settings", "/account/local-clis", "/remote-gateways"] },
+  { multiUser: false, relay: true, gateways: ["North & West", "Backup"], paths: ["/account/settings", "/account/local-clis", "/account/connections?gateway=North%20%26%20West", "/remote-gateways"] },
+  { multiUser: false, relay: false, gateways: ["North"], paths: ["/account/settings", "/account/local-clis", "/account/connections?gateway=North"] },
+  { multiUser: false, relay: true, gateways: null, paths: ["/account/settings", "/account/local-clis", "/remote-gateways"] },
   { multiUser: true, relay: true, gateways: [], paths: ["/account/settings", "/account/teams", "/account/connections", "/account/gateway-links"] },
 ])("lists accessible account pages for $multiUser / $relay / $gateways", async ({ multiUser, relay, gateways, paths }) => {
   setCapabilitiesForTests({ multiUser, relayLink: { available: relay } });
