@@ -334,7 +334,8 @@ export class DurableHost {
       const threadId = host.threadIds.get(id);
       const forkedAt = threadId === undefined ? undefined : (await harness.snapshot(ThreadMap, context))?.threads[threadId]?.forkedAt;
       if (!conversation) throw new DurableAccessDenied();
-      return { agent, config, principal, conversation, harness, forkedAt, tools: host.tools };
+      const captureToolViews = host.rooms?.mayRun(id) === undefined && host.owners.has(id);
+      return { agent, config, principal, conversation, harness, forkedAt, captureToolViews, tools: host.tools };
     });
     const compactionSettings = createMainCompactionSettings(models);
     const store = durableStorePath(home, agent.id);

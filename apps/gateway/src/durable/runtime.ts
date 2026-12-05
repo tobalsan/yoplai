@@ -14,10 +14,9 @@ import { logWarn } from "../logging.js";
 import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
 import { rememberRuntimeFailure } from "./runtime-failure.js";
-import { FailureNoteEntry } from "./state.js";
+import { FailureNoteEntry, RUNTIME_API, RuntimeToolsEntry, type RuntimeToolView } from "./state.js";
 import type { createDurableTools } from "./tools.js";
 
-const runtimeApi = "yoplai-runtime";
 const alreadyDispatched = "The runtime request was already dispatched.";
 const context = BACKGROUND_CONTEXT;
 
@@ -36,6 +35,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     conversation: Conversation;
     harness: Harness;
     forkedAt?: EntryId;
+    captureToolViews: boolean;
     tools: ReturnType<typeof createDurableTools>;
   }
 >;
@@ -43,7 +43,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
 export function runtimeModel(agent: AgentConfig, sdk: string): Model<Api> {
   const id = agent.model.model;
   return {
-    id, name: id, api: runtimeApi, provider: sdk, baseUrl: "", reasoning: true,
+    id, name: id, api: RUNTIME_API, provider: sdk, baseUrl: "", reasoning: true,
     input: ["text", "image"], contextWindow: 32_000, maxTokens: 4_000,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   };
@@ -71,7 +71,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
     const firstDispatch = doc.dispatched === undefined;
     const previousTurn = entries.reduce((last, entry, index) => {
       const wasHandled = (firstDispatch && entry.kind === FailureNoteEntry.kind) ||
-        entry.model?.some((message) => message.role === "assistant" && (firstDispatch || message.api !== runtimeApi));
+        entry.model?.some((message) => message.role === "assistant" && (firstDispatch || message.api !== RUNTIME_API));
       return wasHandled ? index : last;
     }, -1);
     let userIndex = 0;
@@ -102,15 +102,14 @@ export function streamRuntime(
   const stream = createAssistantMessageEventStream();
   const signal = options?.signal ?? new AbortController().signal;
   const message: AssistantMessage = {
-    role: "assistant", api: runtimeApi, provider: model.provider, model: model.id, content: [],
+    role: "assistant", api: RUNTIME_API, provider: model.provider, model: model.id, content: [],
     stopReason: "stop", timestamp: Date.now(),
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { ...model.cost, total: 0 } },
   };
   stream.push({ type: "start", partial: message });
 
   void (async () => {
-    let abort: (() => void) | undefined;
-    let closeTools: (() => void) | undefined;
+    let cleanupRuntime: (() => void) | undefined;
     let length = false;
     const text = { type: "text" as const, text: "" };
     let textIndex: number | undefined;
@@ -137,26 +136,38 @@ export function streamRuntime(
       const newline = previous?.type === "thinking" && !previous.thinking.endsWith("\n") ? "\n" : "";
       append("thinking", newline + action + " " + oneLine(name).slice(0, 100) + "\n");
     }
-    function onEvent(event: StreamEvent) {
-      if (signal.aborted) return;
-      switch (event.type) {
-        case "text":
-        case "thinking":
-          append(event.type, event.data);
-          break;
-        case "tool_call":
-          toolActivity("Running", event.name);
-          break;
-        case "tool_result":
-          toolActivity(event.isError ? "Failed" : "Finished", event.name);
-          break;
-        case "progress":
-          toolActivity("Progress:", event.label);
-          break;
-      }
-    }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt, tools } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, captureToolViews, tools } = await resolveConversation(options?.sessionId);
+      const calls = new Map<string, Extract<StreamEvent, { type: "tool_call" }>>();
+      const views: RuntimeToolView[] = [];
+      function onEvent(event: StreamEvent) {
+        if (signal.aborted) return;
+        switch (event.type) {
+          case "text":
+          case "thinking":
+            append(event.type, event.data);
+            break;
+          case "tool_call":
+            toolActivity("Running", event.name);
+            if (captureToolViews && event.parentToolCallId === undefined) calls.set(event.id, event);
+            break;
+          case "tool_result": {
+            toolActivity(event.isError ? "Failed" : "Finished", event.name);
+            const call = calls.get(event.id);
+            calls.delete(event.id);
+            if (call && event.view && !event.isError && event.parentToolCallId === undefined) {
+              views.push({
+                id: call.id, name: call.name, arguments: copyJson(call.arguments ?? null, { omitUndefinedProperties: true }),
+                view: event.view, timestamp: Date.now(),
+              });
+            }
+            break;
+          }
+          case "progress":
+            toolActivity("Progress:", event.label);
+            break;
+        }
+      }
       const input = await consumeInputs(conversation, transcript, forkedAt);
       signal.throwIfAborted();
       if (agent.sdk !== model.provider) throw new Error("Agent runtime selection changed during dispatch.");
@@ -166,7 +177,7 @@ export function streamRuntime(
       const { runtime } = entry;
       let handle: unknown;
       let hasHandle = false;
-      abort = async () => {
+      const abort = async () => {
         if (!hasHandle) return;
         try {
           await runtime.abort?.(handle);
@@ -174,9 +185,12 @@ export function streamRuntime(
           logWarn("Durable runtime abort failed", { agentId: agent.id, sdk: runtime.id, error });
         }
       };
-      signal.addEventListener("abort", abort, { once: true });
       const bridge = openRuntimeTools(signal, () => tools.runtimeTools(conversation.id, (event) => onEvent({ type: "progress", ...event })));
-      closeTools = bridge.close;
+      signal.addEventListener("abort", abort, { once: true });
+      cleanupRuntime = () => {
+        bridge.close();
+        signal.removeEventListener("abort", abort);
+      };
       const result = await runtime.run({
         agentId: agent.id, agent, model: { ...agent.model, provider: agent.model.provider ?? model.provider }, message: input,
         sessionId: principal.sessionId, sessionOwnerId: principal.sessionOwnerId, userId: principal.userId,
@@ -204,7 +218,7 @@ export function streamRuntime(
         onSessionHandle(value) {
           handle = value;
           hasHandle = true;
-          if (signal.aborted) abort?.();
+          if (signal.aborted) void abort();
         },
         onEvent,
         onHistoryEvent(event) {
@@ -219,9 +233,19 @@ export function streamRuntime(
           }
         },
       });
+      cleanupRuntime();
+      cleanupRuntime = undefined;
       if (signal.aborted || result.aborted) {
         message.stopReason = "aborted";
       } else {
+        if (views.length) {
+          // Delivery and forks can only see entries through the assistant answer.
+          await conversation.commit((tx) => {
+            signal.throwIfAborted();
+            return tx.appendEntry(conversation.id, { kind: RuntimeToolsEntry.kind, data: views });
+          }, context);
+          signal.throwIfAborted();
+        }
         message.stopReason = length ? "length" : "stop";
         text.text = result.text;
         if (result.text && textIndex === undefined) message.content.push(text);
@@ -238,8 +262,7 @@ export function streamRuntime(
         }
       }
     } finally {
-      closeTools?.();
-      if (abort) signal.removeEventListener("abort", abort);
+      cleanupRuntime?.();
     }
     if (message.stopReason === "aborted" || message.stopReason === "error") {
       stream.push({ type: "error", reason: message.stopReason, error: message });
