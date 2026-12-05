@@ -3,8 +3,8 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai-durabl
 import type { FeedItem } from "@yoplai/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
-import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectRecords, projectRunRounds } from "./feed-projection.js";
-import { ChildDigestEntry, FailureNoteEntry, InputEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
+import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectRecords, projectReplyRounds, projectRunRounds } from "./feed-projection.js";
+import { ChildDigestEntry, FailureNoteEntry, InputEntry, RUNTIME_API, RuntimeToolsEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 const conversationId = 1 as ConversationId;
 const task = 8 as TaskId;
@@ -12,6 +12,99 @@ const task = 8 as TaskId;
 function entry(id: number, kind: string, fields: Pick<EntryRecord, "data" | "model"> = {}): EntryRecord {
   return { id: id as EntryId, conversationId, kind, ...fields, byTaskId: task };
 }
+
+it("keeps a streamed partial as a stopped reply", () => {
+  const stopped = entry(11, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("The lantern is lit.", { stopReason: "aborted", timestamp: 110 })],
+  });
+  const records = projectRecords([stopped], { [task]: { state: "stream" } }, new Set(), "en");
+  expect(records).toMatchObject([{
+    kind: "assistant", id: "m_11",
+    message: { content: [{ type: "text", text: "The lantern is lit." }], meta: { stopReason: "aborted" } },
+  }]);
+  expect(feedItems(records)).toEqual([
+    { id: "m_11", role: "assistant", text: "The lantern is lit.", timestamp: 110, toolCallCount: 0, stopped: true },
+  ]);
+});
+
+it("keeps stopped text and thinking without publishing tool activity from that round", () => {
+  const runtimeTools = entry(10, RuntimeToolsEntry.kind, { data: [{
+    id: "runtime-call", name: "open_lantern", arguments: {}, timestamp: 100,
+    view: { server: "orchard", tool: "open_lantern", resourceUri: "ui://orchard/lantern" },
+  }] });
+  const stopped = entry(11, AssistantEntry.kind, {
+    model: [{ ...fauxAssistantMessage([
+      { type: "thinking", thinking: "Check the wick first." },
+      { type: "text", text: "The lantern is lit." },
+      fauxToolCall("check_wick", {}, { id: "unfinished-call" }),
+    ], { stopReason: "aborted", timestamp: 110 }), api: RUNTIME_API }],
+  });
+  const records = projectRecords([runtimeTools, stopped], { [task]: { state: "stream" } }, new Set(), "en");
+  expect(feedDetail(records, "m_11")).toEqual({
+    id: "m_11", timestamp: 110, text: "The lantern is lit.", reasoning: ["Check the wick first."], toolCalls: [],
+    parts: [
+      { type: "thinking", thinking: "Check the wick first." },
+      { type: "text", text: "The lantern is lit.", timestamp: 110 },
+    ],
+  });
+});
+
+it("omits a stopped reply before any visible content streamed", () => {
+  const stopped = entry(11, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("", { stopReason: "aborted" })],
+  });
+  const records = projectRecords([stopped], { [task]: { state: "stream" } }, new Set(), "en");
+  expect(records).toEqual([]);
+  expect(feedItems(records)).toEqual([]);
+});
+
+it("keeps a provider error's partial out of the feed before and after a retry", () => {
+  const failed = entry(11, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("A broken draft.", { stopReason: "error", timestamp: 110 })],
+  });
+  const retried = entry(12, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("The lantern is lit.", { timestamp: 120 })],
+  });
+  const decisions = { [task]: { state: "stream" } } satisfies Record<string, ReviewDecision>;
+  expect(projectRecords([failed], decisions, new Set(), "en")).toEqual([]);
+  expect(feedItems(projectRecords([failed, retried], decisions, new Set(), "en"))).toEqual([
+    { id: "m_11", role: "assistant", text: "The lantern is lit.", timestamp: 120, toolCallCount: 0 },
+  ]);
+});
+
+it("keeps a stopped draft hidden while it is held for review", () => {
+  const stopped = entry(11, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("A draft awaiting review.", { stopReason: "aborted" })],
+  });
+  expect(projectRecords([stopped], { [task]: { state: "held" } }, new Set(), "en")).toEqual([]);
+});
+
+it("offers only completed reply text for delivery after a stop and a provider error", () => {
+  const rounds = [
+    entry(11, AssistantEntry.kind, { model: [fauxAssistantMessage("A stopped draft.", { stopReason: "aborted" })] }),
+    entry(12, AssistantEntry.kind, { model: [fauxAssistantMessage("A broken draft.", { stopReason: "error" })] }),
+    entry(13, AssistantEntry.kind, { model: [fauxAssistantMessage("The lantern is lit.")] }),
+  ];
+  expect(projectReplyRounds(rounds, { [task]: { state: "stream" } })).toEqual([
+    { taskId: task, text: "The lantern is lit." },
+  ]);
+});
+
+it("clears the stopped marker when a later round continues the same answer", () => {
+  const nextTask = 9 as TaskId;
+  const stopped = entry(11, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("The lantern is lit.", { stopReason: "aborted", timestamp: 110 })],
+  });
+  const continued = { ...entry(12, AssistantEntry.kind, {
+    model: [fauxAssistantMessage("The path is clear.", { timestamp: 120 })],
+  }), byTaskId: nextTask };
+  const records = projectRecords([stopped, continued], {
+    [task]: { state: "stream" }, [nextTask]: { state: "stream" },
+  }, new Set(), "en");
+  expect(feedItems(records)).toEqual([
+    { id: "m_11", role: "assistant", text: "The lantern is lit.\nThe path is clear.", timestamp: 110, toolCallCount: 0 },
+  ]);
+});
 
 it("groups public rounds behind their first entry and ignores unknown entries and fields", () => {
   const input = entry(10, InputEntry.kind, {

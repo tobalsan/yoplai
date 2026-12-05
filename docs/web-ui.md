@@ -76,6 +76,9 @@ Full tool/thinking/model view is restricted in multi-user mode. Canonical transc
 
 ### Durable Main
 
+Press **Stop** to interrupt a reply. Any text already streamed stays in the
+chat, marked **Stopped**, and is still there after you reload the page.
+
 Drag an agent row in the sidebar to reorder it. You can also use Option+↑/↓ or the row menu.
 Local and linked agent rows show a Nova orb and the name of the active thread
 while an agent works. When the turn ends, the row shows the latest message time

@@ -2875,7 +2875,7 @@ export type TurnPlan = {
 
 export type FeedItem = FeedMessage & (
   | { role: "user"; sender: string; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string; senderId?: string; mentions?: RoomMention[] }
-  | { role: "assistant"; toolCallCount: number; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
+  | { role: "assistant"; toolCallCount: number; stopped?: true; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }
   // In Main, `text` contains only the outcome. `threadId` means the caller can reopen the thread.

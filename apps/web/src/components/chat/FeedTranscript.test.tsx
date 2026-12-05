@@ -109,6 +109,18 @@ it("keeps a reply's time and delivery labels visible while its buttons sit in th
   }
 });
 
+it("labels only the stopped reply", () => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple");
+  frame([
+    { id: "m_1", role: "assistant", timestamp: started, text: "The lantern is lit.", toolCallCount: 0, stopped: true },
+    { id: "m_2", role: "assistant", timestamp: later, text: "The path is clear.", toolCallCount: 0 },
+  ]);
+  expectOrder(getByText(root, "The lantern is lit."), getByText(root, "Stopped"), getByText(root, "The path is clear."));
+
+  frame([{ id: "m_1", role: "assistant", timestamp: started, text: "NO_REPLY", toolCallCount: 0, stopped: true }]);
+  expectOrder(getByText(root, "NO_REPLY"), getByText(root, "Stopped"));
+});
+
 it("puts the assistantActions buttons after Copy in the same hover row, only for replies with text", async () => {
   const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", true, {
     assistantActions: (item) => <button type="button" aria-label="View run">{item.id}</button>,
