@@ -221,6 +221,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- The packaged desktop app build installs the gateway's dependencies from the lockfile. It no longer picks newer versions than the repo tests, and it no longer fails when a newer version leaves a patch unused.
+
 - Returning to a chat from a page without the agent list, such as an agent's Extensions and schedules, no longer leaves the list showing "Agent order could not be loaded." with agents or pins missing.
 
 - In dev mode (`pnpm dev`, `pnpm desktop`), switching the Skills sidebar gateway no longer shows `[object Object]` in place of agent avatars and counts.

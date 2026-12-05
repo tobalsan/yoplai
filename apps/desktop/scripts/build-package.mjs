@@ -80,8 +80,13 @@ fs.cpSync(path.join(repoRoot, "apps/web/dist"), webOutDir, { recursive: true });
 // Restore the saved state after the deploy, so the next command needs no install.
 const workspaceState = fs.existsSync(workspaceStateFile) ? fs.readFileSync(workspaceStateFile) : undefined;
 try {
+  // Deploy from the shared lockfile, so the app gets the locked and patched versions.
+  // A legacy deploy resolves the ranges again and fails once a newer version leaves a patch unused.
   // The copy option prevents the second store copy on macOS with pnpm 12.3.4.
-  run("pnpm", ["--filter", "@yoplai/gateway", "deploy", "--prod", "--legacy", "--config.package-import-method=copy", stageDir]);
+  run("pnpm", [
+    "--filter", "@yoplai/gateway", "deploy", "--prod",
+    "--config.inject-workspace-packages=true", "--config.package-import-method=copy", stageDir,
+  ]);
 } finally {
   if (workspaceState) fs.writeFileSync(workspaceStateFile, workspaceState);
 }
