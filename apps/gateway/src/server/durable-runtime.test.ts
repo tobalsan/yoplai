@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
-import { UserFacingError, type AgentRuntime, type FeedWindow, type RuntimeMcp } from "@yoplai/shared";
+import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedWindow, type RuntimeMcp } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import type { DurableModelsFactory } from "../durable/models.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -367,6 +367,165 @@ function post(gateway: Awaited<ReturnType<typeof startDurableTestGateway>>, rout
   });
 }
 
+function emitFile({ onEvent }: Parameters<AgentRuntime["run"]>[0]) {
+  onEvent({ type: "tool_call", id: "orchard-file", name: "send_file", arguments: { path: "orchard.txt" } });
+  onEvent({
+    type: "tool_result", id: "orchard-file", name: "send_file", content: "File sent", isError: false,
+    view: {
+      recordId: "orchard-view", server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer",
+      file: { fileId: "orchard", filename: "orchard.txt", mimeType: "text/plain", size: 16 },
+    },
+  });
+}
+
+it("shows a runtime file card before the unchanged answer in Durable Main", async () => {
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async (params) => {
+      emitFile(params);
+      return { text: "The orchard report is ready." };
+    })],
+  });
+  try {
+    expect((await gateway.send("local", "Send the orchard report", { clientSendId: "orchard-main" })).status).toBe(202);
+    const answer = (await readFeed(gateway)).items.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant", text: "The orchard report is ready.", toolCallCount: 1 });
+    const detail = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ parts: [
+      { type: "tool", call: {
+        id: "orchard-file", name: "send_file", arguments: { path: "orchard.txt" }, status: "done", isError: false,
+        result: { view: { recordId: "orchard-view", file: { filename: "orchard.txt" } } },
+      } },
+      { type: "thinking", thinking: "Running send_file\nFinished send_file\n" },
+      { type: "text", text: "The orchard report is ready." },
+    ] });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("keeps a rejected runtime draft and its file private and shows the approved rewrite's MCP app", async () => {
+  const reviewing = latch();
+  const decide = latch();
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async (params) => {
+    emitFile(params);
+    return { text: "Private orchard draft." };
+  }).mockImplementation(async ({ onEvent }) => {
+    const name = "orchard_inventory";
+    onEvent({ type: "tool_call", id: "inventory-app", name, arguments: { aisle: 2 } });
+    onEvent({
+      type: "tool_result", id: "inventory-app", name, content: "Inventory ready", isError: false,
+      view: { server: "orchard", tool: "inventory", recordId: "inventory-view", resourceUri: "ui://orchard/inventory" },
+    });
+    return { text: "The public inventory is ready." };
+  });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)],
+    reviewer: {
+      begin() {}, end() {},
+      async review(text) {
+        if (text !== "Private orchard draft.") return { ok: true };
+        reviewing.resolve();
+        await decide.promise;
+        return { ok: false, rewriteHint: "Show the public inventory instead." };
+      },
+    },
+  });
+  try {
+    expect((await gateway.postMessage("local", "Show the orchard inventory", { clientSendId: "inventory-review" })).status).toBe(202);
+    await reviewing.promise;
+    expect(await readFeed(gateway)).toMatchObject({
+      items: [{ role: "user", text: "Show the orchard inventory" }],
+      live: { text: "", toolCalls: [] },
+    });
+    decide.resolve();
+    const { items } = await gateway.waitForIdle("local");
+    expect(items).toMatchObject([
+      { role: "user" },
+      { role: "assistant", text: "The public inventory is ready.", toolCallCount: 1 },
+    ]);
+    const detail = await gateway.request("local", "/api/agents/pilot/feed/messages/" + items[1].id);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ toolCalls: [{
+      id: "inventory-app", name: "orchard_inventory", status: "done",
+      result: { view: { recordId: "inventory-view", resourceUri: "ui://orchard/inventory" } },
+    }] });
+  } finally {
+    decide.resolve();
+    await gateway.close();
+  }
+});
+
+it("keeps failed, viewless and nested runtime tools as activity", async () => {
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      const card = { server: "orchard", tool: "inventory", recordId: "inventory-view", resourceUri: "ui://orchard/inventory" };
+      onEvent({ type: "tool_call", id: "failed", name: "send_file", arguments: { path: "absent.txt" } });
+      onEvent({ type: "tool_result", id: "failed", name: "send_file", content: "File missing", isError: true, view: card });
+      onEvent({ type: "tool_call", id: "read", name: "read", arguments: {} });
+      onEvent({ type: "tool_result", id: "read", name: "read", content: "Read", isError: false });
+      onEvent({ type: "tool_call", id: "nested", name: "inventory", arguments: {}, parentToolCallId: "read" });
+      onEvent({ type: "tool_result", id: "nested", name: "inventory", content: "Inventory", isError: false, view: card, parentToolCallId: "read" });
+      return { text: "Orchard checked." };
+    })],
+  });
+  try {
+    expect((await gateway.send("local", "Check the orchard", { clientSendId: "orchard-check" })).status).toBe(202);
+    const answer = (await readFeed(gateway)).items.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant", toolCallCount: 0 });
+    const detail = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({
+      toolCalls: [], reasoning: ["Running send_file\nFailed send_file\nRunning read\nFinished read\nRunning inventory\nFinished inventory\n"],
+    });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it.each(["failed", "aborted"])("does not carry a file card from a %s runtime turn into the next reply", async (outcome) => {
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async (params) => {
+    emitFile(params);
+    if (outcome === "failed") throw new Error("Orchard check failed");
+    return { text: "Interrupted orchard check.", aborted: true };
+  }).mockResolvedValue({ text: "Back to the orchard." });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    expect((await gateway.send("local", "Send the orchard report", { clientSendId: "orchard-interrupted" })).status).toBe(202);
+    expect((await readFeed(gateway)).items.map(({ role }) => role)).not.toContain("assistant");
+    expect((await gateway.send("local", "Continue", { clientSendId: "orchard-continue" })).status).toBe(202);
+    const answers = (await readFeed(gateway)).items.filter(({ role }) => role === "assistant");
+    expect(answers).toMatchObject([{ text: "Back to the orchard.", toolCallCount: 0 }]);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("keeps CLI file cards out of the model request after switching to Pi", async () => {
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(async (params) => {
+      emitFile(params);
+      return { text: "The orchard report is ready." };
+    })],
+  });
+  try {
+    expect((await gateway.send("local", "Send the orchard report", { clientSendId: "orchard-cli" })).status).toBe(202);
+    expect((await readFeed(gateway)).items.at(-1)).toMatchObject({ role: "assistant", toolCallCount: 1 });
+    await gateway.configure("fixture", "sdk: pi");
+    gateway.script("Peaches next.");
+    expect((await gateway.send("local", "What is next?", { clientSendId: "orchard-pi" })).status).toBe(202);
+    expect((await readFeed(gateway)).items.at(-1)).toMatchObject({ role: "assistant", text: "Peaches next." });
+    const request = gateway.requests.at(-1);
+    expect(request?.messages).toContainEqual(expect.objectContaining({
+      role: "assistant", content: expect.arrayContaining([{ type: "text", text: "The orchard report is ready." }]),
+    }));
+    expect(JSON.stringify(request?.messages)).not.toMatch(/toolCall|missing_result|orchard-file/);
+  } finally {
+    await gateway.close();
+  }
+});
+
 it("finishes an in-flight turn on the old runtime and resolves the update for the next turn", async () => {
   const started = latch();
   const release = latch();
@@ -540,7 +699,10 @@ it("passes a review nudge for text and preserves Durable attachment context for 
 });
 
 it("answers a room mention through the runtime using the agent workspace", async () => {
-  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "Plant plums." });
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementation(async (params) => {
+    emitFile(params);
+    return { text: "Plant plums." };
+  });
   const gateway = await startDurableTestGateway({ enableDurableMode: false, extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
   try {
     const project = await post(gateway, "/api/chat-projects", { name: "Orchard" });
@@ -551,16 +713,69 @@ it("answers a room mention through the runtime using the agent workspace", async
     expect((await post(gateway, room + "/messages", { message: "@pilot What should we plant?", clientSendId: "room-plant" })).ok).toBe(true);
     await vi.waitFor(async () => {
       const feed = await gateway.request("local", room + "/feed");
-      expect(await feed.json()).toMatchObject({ items: [
+      const window = await feed.json() as FeedWindow;
+      expect(window).toMatchObject({ items: [
         { role: "user", text: "@pilot What should we plant?" },
         { role: "assistant", sender: "pilot", text: "Plant plums." },
       ] });
+      const detail = await gateway.request("local", room + "/feed/messages/" + window.items[1].id);
+      expect(detail.status).toBe(200);
+      expect(await detail.json()).toMatchObject({
+        toolCalls: [], reasoning: ["Running send_file\nFinished send_file\n"],
+      });
     });
     expect(run.mock.calls[0][0]).toMatchObject({
       sessionId: "room:" + id,
       workspaceDir: path.join(gateway.home, "agents", "pilot"),
       message: expect.stringContaining("[from Local user via web]\n@pilot What should we plant?"),
     });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("delivers a CLI file in an owned DM and omits it from an ownerless shared thread", async () => {
+  let channels!: ExtensionContext;
+  const deliver = vi.fn<DeliverySink>().mockResolvedValue({ receipt: "101.000001" });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async (params) => {
+      emitFile(params);
+      return { text: "The shared orchard is ready." };
+    })],
+    startChannels(ctx) {
+      channels = ctx;
+      ctx.registerChannelPlaceVerifier?.("slack", () => true);
+      ctx.registerChannelOwnerResolver?.("slack", () => "local");
+      ctx.registerDeliverySink("slack", deliver);
+    },
+  });
+  try {
+    const actor = { surface: "slack", team: "T-garden", id: "U-iris", name: "Iris" } as const;
+    expect(await channels.submitChannelInput?.({
+      owner: "local", agentId: "pilot", surface: "slack", requestId: "personal-orchard", actor,
+      route: { sink: "slack", destination: { channel: "D-orchard" }, ingress: {
+        surface: "slack", team: "T-garden", botKey: "garden-bot", channel: "D-orchard",
+      } },
+      text: "Check my orchard",
+    })).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
+      durable: expect.objectContaining({ files: [{ fileId: "orchard", filename: "orchard.txt", size: 16 }] }),
+    })));
+    deliver.mockClear();
+
+    expect(await channels.submitChannelInput?.({
+      kind: "channel", agentId: "pilot", surface: "slack", requestId: "shared-orchard", mentioned: true,
+      actor,
+      route: { sink: "slack", destination: { channel: "C-orchard" }, ingress: {
+        surface: "slack", team: "T-garden", botKey: "garden-bot", channel: "C-orchard", thread: "100.000000",
+      } },
+      message: { id: "100.000001", timestamp: 100_000 }, text: "Check the shared orchard",
+    })).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
+      text: "The shared orchard is ready.", durable: expect.objectContaining({ ingress: expect.objectContaining({ thread: "100.000000" }) }),
+    })));
+    expect(deliver.mock.calls.flatMap(([post]) => post.durable?.files ?? [])).toEqual([]);
   } finally {
     await gateway.close();
   }
@@ -635,19 +850,24 @@ function runtimeMcpRequest(mcp: RuntimeMcp, method: string, params = {}) {
   });
 }
 
-it("runs send_file from a personal thread's advertised directory and revokes its endpoint after the turn", async () => {
+it("keeps a personal thread's send_file card after restart and revokes its runtime endpoint", async () => {
   let endpoint: RuntimeMcp | undefined;
   let observed: { prompt: string; result: unknown } | undefined;
-  const runtime = runtimeFixture(async ({ host, sessionId }) => {
+  const runtime = runtimeFixture(async ({ host, sessionId, onEvent }) => {
     if (!sessionId.startsWith("thread:")) return { text: "Main is ready." };
     endpoint = await host.mcp?.();
     if (!endpoint) throw new Error("Runtime has no MCP endpoint");
     const { text: prompt } = await host.systemPrompt();
     const match = prompt.match(/^Conversation files: (.+)\. Download and edit files here;/m);
     if (!match) throw new Error("Conversation files are missing from the prompt");
+    const args = { path: path.join(match[1], "orchard.txt") };
+    onEvent({ type: "tool_call", id: "orchard-file", name: "send_file", arguments: args });
     const result = await (await runtimeMcpRequest(endpoint, "tools/call", {
-      name: "send_file", arguments: { path: path.join(match[1], "orchard.txt") }, _meta: { "claudecode/toolUseId": "orchard-file" },
+      name: "send_file", arguments: args, _meta: { "claudecode/toolUseId": "orchard-file" },
     })).json();
+    const display = endpoint.resolveTool("send_file", "orchard-file", "result");
+    if (!display?.view) throw new Error("Runtime tool result has no file view");
+    onEvent({ type: "tool_result", id: "orchard-file", name: display.name, view: display.view, content: "File sent", isError: false });
     observed = { prompt, result };
     return { text: "The orchard report is ready." };
   });
@@ -665,8 +885,30 @@ it("runs send_file from a personal thread's advertised directory and revokes its
     expect(prompt).toContain("## Self-improvement");
     expect(prompt).toContain(`Conversation files: ${directory}. Download and edit files here; use send_file to share the result with the user.`);
     expect(result).toMatchObject({ result: { content: [{ type: "text", text: "File sent to user" }] } });
-    expect((await gateway.waitForIdle("local", sessionId)).items.at(-1)).toMatchObject({ text: "The orchard report is ready." });
     expect(await runtimeMcpRequest(endpoint, "ping")).toHaveProperty("status", 401);
+    const answer = (await gateway.waitForIdle("local", sessionId)).items.at(-1)!;
+    expect(answer).toMatchObject({ text: "The orchard report is ready.", toolCallCount: 1 });
+    const route = "/api/agents/pilot/feed/messages/" + answer.id + "?thread=" + thread.id;
+    const readDetail = async () => {
+      const response = await gateway.request("local", route);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const detail = await readDetail();
+    expect(detail).toMatchObject({ parts: [
+      { type: "tool", call: { id: "orchard-file", name: "send_file", status: "done", result: { view: {
+        recordId: expect.any(String), file: { filename: "orchard.txt", size: 16 },
+      } } } },
+      { type: "thinking", thinking: "Running send_file\nFinished send_file\n" },
+      { type: "text", text: "The orchard report is ready." },
+    ] });
+    const { clearMcpAppViews, getMcpAppView } = await import("../mcp-apps/capture.js");
+    const identity = { agentId: "pilot", sessionId };
+    expect(getMcpAppView(identity, "orchard-file")).toBeDefined();
+    clearMcpAppViews(identity);
+    expect(getMcpAppView(identity, "orchard-file")).toBeUndefined();
+    await gateway.restart();
+    expect(await readDetail()).toEqual(detail);
   } finally {
     await gateway.close();
   }

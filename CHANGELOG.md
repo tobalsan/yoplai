@@ -217,6 +217,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable chats show files and MCP App views sent by CLI runtimes and keep them available after reload (ALG-922).
+
 - Successful scheduler runs that return only `NO_REPLY` skip channel delivery. Failed runs still send alerts (ALG-923).
 
 - Durable Main shows the saved reply without a streaming error when an extension runtime returns different text from what it streamed (ALG-920).

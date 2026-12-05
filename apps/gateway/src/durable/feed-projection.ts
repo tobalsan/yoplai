@@ -8,7 +8,7 @@ import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
 import { oneLine } from "../history/condense.js";
-import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, ThreadNoteEntry, type ReviewDecision, type StoredSubagentReport } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, RUNTIME_API, RuntimeToolsEntry, ThreadNoteEntry, type ReviewDecision, type RuntimeToolView, type StoredSubagentReport } from "./state.js";
 
 type AssistantBlock =
   | { type: "text"; text: string }
@@ -250,7 +250,8 @@ export function projectRecords(
   const records: PublicRecord[] = [];
   let anchor: string | undefined;
   const notes: EventRecord[] = [];
-  let pending: { entry: EntryRecord; results: Map<string, ToolResult | null>; plans: TurnPlan[]; interruptions: FailureRecord[] } | undefined;
+  let runtimeTools: RuntimeToolView[] | undefined;
+  let pending: { entry: EntryRecord; results: Map<string, ToolResult | null>; plans: TurnPlan[]; interruptions: FailureRecord[]; runtimeTools?: RuntimeToolView[] } | undefined;
   const flush = () => {
     if (!pending) return;
     const { entry, results, plans, interruptions } = pending;
@@ -266,15 +267,24 @@ export function projectRecords(
         return result?.message.view ? { ...call, view: result.message.view } : call;
       });
       if (!projected) continue;
-      const content = projected.content.flatMap((block) => {
-        if (block.type !== "toolCall" || block.name !== "codemode") return [block];
-        return [block, ...(results.get(block.id)?.nested.map(({ call }) => call) ?? [])];
-      });
+      const runtimeTools = projected.showReply && message.api === RUNTIME_API
+        ? pending.runtimeTools?.filter(({ name }) => !invisible.has(name)) ?? []
+        : [];
+      const content: PublicBlock[] = runtimeTools.map(({ id, name, arguments: args, view }) =>
+        ({ type: "toolCall", id, name, arguments: args, view }));
+      for (const block of projected.content) {
+        content.push(block);
+        if (block.type !== "toolCall" || block.name !== "codemode") continue;
+        for (const { call } of results.get(block.id)?.nested ?? []) content.push(call);
+      }
       if (!content.length) continue;
       records.push({ kind: "assistant", id: anchor ?? "m_" + entry.id, entryId: entry.id, messageTimestamp: message.timestamp, message: {
         role: "assistant", content, timestamp: decision?.answeredAt ?? message.timestamp,
         meta: { api: message.api, provider: message.provider, model: message.model, usage: publicUsage(message.usage), stopReason: message.stopReason },
       } });
+      for (const { id, name, view, timestamp } of runtimeTools) {
+        records.push({ kind: "result", message: { role: "toolResult", toolCallId: id, toolName: name, view, isError: false, timestamp, content: [] } });
+      }
       for (const [id, result] of results) {
         if (!result || !visible.has(id)) continue;
         records.push({ kind: "result", message: result.message });
@@ -291,7 +301,10 @@ export function projectRecords(
     pending = undefined;
   };
   for (const entry of entries) {
-    if (ThreadNoteEntry.is(entry)) {
+    if (feedBoundary(entry) || FailureNoteEntry.is(entry) || CompactionEntry.is(entry)) runtimeTools = undefined;
+    if (RuntimeToolsEntry.is(entry)) {
+      runtimeTools = entry.data;
+    } else if (ThreadNoteEntry.is(entry)) {
       const note = closedThreadEvent(entry, legacyNotes?.get(entry.id));
       // Keep results with their tool round when a note arrives between them.
       if (note) (pending ? notes : records).push(note);
@@ -342,10 +355,13 @@ export function projectRecords(
         reason: entry.data.reason,
         carried: { firstKept: "m_" + entry.head, indexed: compactionIndexLines(entry).length },
       } });
-    } else if (AssistantEntry.is(entry) && entry.byTaskId !== undefined) {
-      flush();
-      anchor ??= "m_" + entry.id;
-      pending = { entry, results: new Map(), plans: [], interruptions: [] };
+    } else if (AssistantEntry.is(entry)) {
+      if (entry.byTaskId !== undefined) {
+        flush();
+        anchor ??= "m_" + entry.id;
+        pending = { entry, results: new Map(), plans: [], interruptions: [], runtimeTools };
+      }
+      runtimeTools = undefined;
     } else if (ToolResultEntry.is(entry) && pending) {
       for (const message of entry.model ?? []) {
         if (message.role !== "toolResult") continue;

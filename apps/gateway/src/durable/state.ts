@@ -1,5 +1,6 @@
+import type { JsonValue } from "@earendil-works/chord/json";
 import { defineDoc, defineEntry, type ConversationId, type EntryId, type SubmissionId } from "@earendil-works/pi-durable";
-import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, RunFailureKind, SubagentReportInput } from "@yoplai/shared";
+import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, McpAppViewReference, RunFailureKind, SubagentReportInput } from "@yoplai/shared";
 import type { WebSender } from "./contract.js";
 
 export type StoredSubagentReport = Pick<SubagentReportInput, "label" | "runId" | "status" | "error" | "instruction" | "output">;
@@ -83,6 +84,16 @@ export const ChildDigestEntry = defineEntry<{
 }>("yoplai.child-digest");
 export type FailureNoteData = { submissionId: SubmissionId; kind: RunFailureKind; accessError?: string; userMessage?: string };
 export const FailureNoteEntry = defineEntry<FailureNoteData>("yoplai.failure-note");
+
+export const RUNTIME_API = "yoplai-runtime";
+export type RuntimeToolView = {
+  id: string;
+  name: string;
+  arguments: JsonValue;
+  view: McpAppViewReference;
+  timestamp: number;
+};
+export const RuntimeToolsEntry = defineEntry<RuntimeToolView[]>("yoplai.runtime-tools");
 
 export const AbortedRuns = defineDoc<{ byFirst: Record<string, number[]> }>({
   kind: "yoplai.aborted-runs",
