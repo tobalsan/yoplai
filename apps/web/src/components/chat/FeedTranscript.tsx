@@ -688,7 +688,7 @@ export function FeedTranscript(props: TranscriptProps & {
         const partial = activity()?.text;
         return stored && partial && stored !== partial ? stored + "\n" + partial : partial || stored;
       };
-      const silent = () => settled() && isNoReply(text() ?? "");
+      const silent = () => settled() && !assistant()?.stopped && isNoReply(text() ?? "");
       const timestamp = Date.now();
       const orderedAnswer = createMemo((previous: { id: string; parts: AnswerPart[] } | undefined) => {
         const message = assistant();
@@ -726,6 +726,7 @@ export function FeedTranscript(props: TranscriptProps & {
             <div class="message-time">
               <Show when={!silent() && !assistantSender() && bubble.timestamp !== undefined}><FeedTime timestamp={bubble.timestamp!} /></Show>
               <Show when={bubble.footer && timedAssistant()}>{(message) => <>
+                <Show when={message().stopped}>{" "}<span>Stopped</span></Show>
                 <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
                 <Show when={!silent() && message().text}>
                   <span class="feed-reply-actions">

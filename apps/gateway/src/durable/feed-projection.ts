@@ -219,11 +219,15 @@ function projectStoredAssistant(
   message: StoredAssistant,
   decision: ReviewDecision | undefined,
   projectCall: (call: PublicToolCall) => PublicToolCall | undefined,
+  { includeAborted = false } = {},
 ) {
-  if (message.stopReason === "error" || message.stopReason === "aborted") return;
+  const aborted = message.stopReason === "aborted";
+  if (message.stopReason === "error" || (aborted && !includeAborted)) return;
   const showReply = decision?.state === "stream" ||
     (decision?.state === "approved" && decision.digest === draftDigest(message.content));
-  const content = publicBlocks(message.content, showReply, (call) =>
+  const blocks = aborted ? message.content.filter((block) =>
+    (block.type === "text" && block.text.trim()) || (block.type === "thinking" && block.thinking.trim())) : message.content;
+  const content = publicBlocks(blocks, showReply, (call) =>
     showReply || message.stopReason === "toolUse" ? projectCall(call) : undefined);
   return { showReply, content };
 }
@@ -265,9 +269,9 @@ export function projectRecords(
         if (result === null || invisible.has(call.name)) return;
         visible.add(call.id);
         return result?.message.view ? { ...call, view: result.message.view } : call;
-      });
+      }, { includeAborted: true });
       if (!projected) continue;
-      const runtimeTools = projected.showReply && message.api === RUNTIME_API
+      const runtimeTools = projected.showReply && message.stopReason !== "aborted" && message.api === RUNTIME_API
         ? pending.runtimeTools?.filter(({ name }) => !invisible.has(name)) ?? []
         : [];
       const content: PublicBlock[] = runtimeTools.map(({ id, name, arguments: args, view }) =>
@@ -470,6 +474,8 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
         if (text) answer.text = answer.text ? answer.text + "\n" + text : text;
         answer.toolCallCount += count;
       }
+      if (record.message.meta?.stopReason === "aborted") answer.stopped = true;
+      else delete answer.stopped;
       answerEndedAt.set(answer, message.timestamp);
       const answerDeliveries = deliveries?.get(record.entryId);
       if (answerDeliveries) answer.deliveries = [...(answer.deliveries ?? []), ...answerDeliveries];
