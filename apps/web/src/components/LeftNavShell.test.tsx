@@ -286,7 +286,13 @@ describe("mobile drawer", () => {
     }
   });
 
-  it.each([["/skills", "Skills"], ["/dashboards", "Dashboards"], ["/admin/users", "Admin"], ["/account/settings", "Account settings"]])(
+  it.each([
+    ["/skills", "Skills"],
+    ["/dashboards", "Dashboards"],
+    ["/admin/users", "Admin"],
+    ["/account/settings", "Account settings"],
+    ["/account/local-clis", "Local CLIs"],
+  ])(
     "names the section in the top bar on %s", (path, title) => {
       mobile();
       setCapabilitiesForTests({});

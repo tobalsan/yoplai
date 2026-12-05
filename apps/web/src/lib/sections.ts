@@ -49,5 +49,6 @@ const owners: Record<string, SectionId> = {
 export function sectionForPath(pathname: string): Section {
   const segment = pathname.split("/")[1] ?? "";
   const id = Object.hasOwn(owners, segment) ? owners[segment] : "chats";
-  return { id, title: titles[id] };
+  const title = /^\/account\/local-clis\/?$/.test(pathname) ? "Local CLIs" : titles[id];
+  return { id, title };
 }
