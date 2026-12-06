@@ -73,6 +73,7 @@ export function startModelQuotaPollers(enabled: boolean): void {
         ? readGrokCliLogin({ now: Date.now() / 1000 })
         : undefined,
     resolveToken: resolveOAuthToken,
+    agentRuntime: (id) => getExtensionRuntime().getAgentRuntimes().get(id)?.runtime,
     fetch: globalThis.fetch,
     now: () => Date.now() / 1000,
     log: (event) =>

@@ -73,6 +73,12 @@ export class QuotaStore {
     });
   }
 
+  /** Drop every login of a provider. */
+  clearProvider(provider: string): void {
+    for (const [key, login] of this.logins)
+      if (login.identity.provider === provider) this.logins.delete(key);
+  }
+
   get(identity: LoginIdentity): QuotaSnapshot {
     if (!this.deps.isLoginActive(identity))
       this.logins.delete(this.key(identity));

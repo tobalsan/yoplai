@@ -217,3 +217,22 @@ describe("quotaRing Grok", () => {
     expect(sorted.map((l) => l.provider)).toEqual(["anthropic", "opencode-go", "grok"]);
   });
 });
+
+describe("quotaRing antigravity", () => {
+  it("titles a model group ring with the provider and group", () => {
+    const r = ring({ provider: "antigravity", accountRef: "gemini", plan: "Gemini", source: "agy-usage" });
+    expect(r.title).toBe("Antigravity · Gemini");
+    expect(r.providerName).toBe("Antigravity");
+  });
+
+  it("notes a weekly-only group", () => {
+    const r = ring({ provider: "antigravity", accountRef: "gemini", plan: "Gemini", fiveHour: null, fiveHourState: "absent", weekly: week(10) });
+    expect(r.note).toBe("No 5-hour limit on this plan.");
+    expect(r.rows.map((row) => row.label)).toEqual(["Weekly"]);
+  });
+
+  it("sorts after Claude and ChatGPT", () => {
+    const sorted = sortQuotaLogins([login({ provider: "antigravity", accountRef: "gemini" }), login({ provider: "openai-codex" }), login({ provider: "anthropic" })]);
+    expect(sorted.map((l) => l.provider).slice(0, 2)).toEqual(["anthropic", "openai-codex"]);
+  });
+});

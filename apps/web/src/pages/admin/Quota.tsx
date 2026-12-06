@@ -9,7 +9,7 @@ import AdminLayout from "./AdminLayout";
 
 const POLL_INTERVAL_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 30_000;
-const SOURCES: Record<string, string> = { headers: "Claude response headers", "usage-endpoint": "Claude usage endpoint", "wham-usage": "ChatGPT usage endpoint", "opencode-go-usage": "OpenCode Go usage endpoint", "grok-billing": "Grok billing endpoint" };
+const SOURCES: Record<string, string> = { headers: "Claude response headers", "usage-endpoint": "Claude usage endpoint", "wham-usage": "ChatGPT usage endpoint", "opencode-go-usage": "OpenCode Go usage endpoint", "grok-billing": "Grok billing endpoint", "agy-usage": "Antigravity agy /usage" };
 const absolute = (time: number) => new Date(time * 1000).toLocaleString();
 function relative(seconds: number) {
   const amount = Math.abs(seconds);

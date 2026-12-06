@@ -49,6 +49,14 @@ afterEach(() => {
 });
 
 describe("QuotaRings", () => {
+  it("shows the generic gauge icon and group name for an Antigravity ring", async () => {
+    respond(ok([login({ provider: "antigravity", accountRef: "gemini", plan: "Gemini", source: "agy-usage" })]));
+    await mount();
+    const [ring] = rings();
+    expect(ring!.getAttribute("aria-label")).toBe("Antigravity Gemini: 5-hour window 38% used, weekly 46% used");
+    expect(ring!.querySelector("i.fa-gauge-high")).not.toBeNull();
+  });
+
   it("renders one ring per login, Claude before ChatGPT, in a labelled group", async () => {
     respond(ok([chatgpt, claude]));
     await mount();

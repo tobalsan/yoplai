@@ -387,6 +387,28 @@ describe("api core session resolution", () => {
     } finally { clock.mockRestore(); }
   });
 
+  it("lists Antigravity groups with their windows and a weekly-only group without a 5-hour window", async () => {
+    const now = 1_800_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+    loadConfigValue.modelQuota = { enabled: true };
+    const base = { provider: "antigravity", status: "known" as const, stale: false, source: "agy-usage" as const, updatedAt: now };
+    quota.list.mockReturnValue([
+      { ...base, accountRef: "gemini", planLabel: "Gemini", windows: [
+        { kind: "five-hour" as const, usedPercent: 10, resetAt: now + 3600, windowSeconds: 18000 },
+        { kind: "weekly" as const, usedPercent: 20, resetAt: now + 302400, windowSeconds: 604800 },
+      ] },
+      { ...base, accountRef: "claude-gpt", planLabel: "Claude/GPT", windows: [
+        { kind: "weekly" as const, usedPercent: 5, resetAt: now + 302400, windowSeconds: 604800 },
+      ] },
+    ]);
+    try {
+      const { api } = await import("./api.core.js");
+      const body = await (await api.request("/admin/model-quota")).json();
+      expect(body.logins[0]).toMatchObject({ provider: "antigravity", accountRef: "gemini", plan: "Gemini", source: "agy-usage", fiveHour: { usedPercent: 10, resetAt: now + 3600 }, weekly: { usedPercent: 20, resetAt: now + 302400 } });
+      expect(body.logins[1]).toMatchObject({ accountRef: "claude-gpt", plan: "Claude/GPT", fiveHour: null, fiveHourState: "absent", weekly: { usedPercent: 5 } });
+    } finally { clock.mockRestore(); }
+  });
+
   it("returns a monthly-only Grok login with fiveHourState absent", async () => {
     const now = 1_800_000_000;
     const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
