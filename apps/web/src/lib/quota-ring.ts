@@ -25,8 +25,8 @@ export type QuotaRingModel = {
 const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT" };
 const PROVIDER_ORDER = Object.keys(PROVIDER_NAMES);
 const ERROR_TEXT: Record<string, { short: string; text: string }> = {
-  token_error: { short: "sign-in expired", text: "Sign-in expired. Sign in again in Settings → Providers to see usage." },
-  no_account: { short: "no account", text: "No account found. Sign in in Settings → Providers to see usage." },
+  token_error: { short: "sign-in expired", text: "Sign-in expired. Sign in to {provider} again in Settings → Providers to see usage." },
+  no_account: { short: "no account", text: "No account found. Sign in to {provider} in Settings → Providers to see usage." },
   network: { short: "network error", text: "Could not reach the provider. The next poll will retry." },
   timeout: { short: "request timed out", text: "The usage request timed out. The next poll will retry." },
   rate_limited: { short: "rate limited", text: "The provider rate-limited the usage request. The next poll will retry." },
@@ -75,12 +75,12 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
 
   let alert: QuotaRingModel["alert"] = null;
   let note: string | null = null;
-  if (state === "error") alert = { tone: "muted", text: ERROR_TEXT[login.error!]?.text ?? `Usage is unavailable (${login.error}).` };
+  if (state === "error") alert = { tone: "muted", text: ERROR_TEXT[login.error!]?.text.replace("{provider}", providerName) ?? `Usage is unavailable (${login.error}).` };
   else if (stale) {
     if (rows.length === 0) note = "No usage reading yet.";
     if (login.updatedAt !== null) {
       const minutes = Math.max(1, Math.floor((now - login.updatedAt) / 60));
-      alert = { tone: "muted", text: `No new reading for ${minutes} minute${minutes === 1 ? "" : "s"}. The next poll will refresh it.` };
+      alert = { tone: "muted", text: `No new reading for ${minutes} minute${minutes === 1 ? "" : "s"}. ${login.provider === "openai-codex" ? "ChatGPT readings can lag, the next" : "The next"} poll will refresh it.` };
     }
   } else {
     if (login.fiveHourState === "absent") note = "No 5-hour limit on this plan.";

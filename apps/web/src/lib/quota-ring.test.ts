@@ -119,6 +119,11 @@ describe("quotaRing card text", () => {
     expect(r.alert).toEqual({ tone: "muted", text: "No new reading for 34 minutes. The next poll will refresh it." });
   });
 
+  it("explains ChatGPT reading lag on a stale ChatGPT login", () => {
+    const r = ring({ stale: true, updatedAt: NOW - 34 * 60, provider: "openai-codex" });
+    expect(r.alert?.text).toBe("No new reading for 34 minutes. ChatGPT readings can lag, the next poll will refresh it.");
+  });
+
   it("says so when a stale login has no reading to show", () => {
     const r = ring({ stale: true, fiveHour: null, weekly: null, fiveHourState: "unknown" });
     expect(r.rows).toEqual([]);
@@ -127,7 +132,8 @@ describe("quotaRing card text", () => {
 
   it("explains a token error with what to do", () => {
     const r = ring({ stale: true, error: "token_error" });
-    expect(r.alert?.text).toBe("Sign-in expired. Sign in again in Settings → Providers to see usage.");
+    expect(r.alert?.text).toBe("Sign-in expired. Sign in to Claude again in Settings → Providers to see usage.");
+    expect(ring({ stale: true, error: "token_error", provider: "openai-codex" }).alert?.text).toBe("Sign-in expired. Sign in to ChatGPT again in Settings → Providers to see usage.");
   });
 });
 
