@@ -480,7 +480,7 @@ api.get("/admin/model-quota", async (c) => {
     if (!(await isSuperadminRequest(c))) return c.json({ error: "forbidden" }, 403);
     const generatedAt = Math.floor(Date.now() / 1000);
     const logins = modelQuotaStore.list().map((snapshot) => {
-      const window = (kind: "five-hour" | "weekly") => {
+      const window = (kind: "five-hour" | "weekly" | "monthly") => {
         const value = snapshot.windows.find((entry) => entry.kind === kind);
         return value ? { usedPercent: value.usedPercent, resetAt: value.resetAt, ...(value.status === undefined ? {} : { status: value.status }) } : null;
       };
@@ -495,6 +495,7 @@ api.get("/admin/model-quota", async (c) => {
         error: snapshot.errorKind ?? null,
         fiveHour: window("five-hour"),
         weekly: window("weekly"),
+        monthly: window("monthly"),
         weeklyPace: weeklyPace === "unknown" ? null : weeklyPace,
         fiveHourState: fiveHourState(snapshot, generatedAt),
       };

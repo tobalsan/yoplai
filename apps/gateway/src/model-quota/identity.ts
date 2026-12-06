@@ -37,3 +37,11 @@ export function resolveLoginIdentity(
       }
     : undefined;
 }
+
+/** Identity of an API-key login: only a hash of the key is kept. */
+export function apiKeyIdentity(provider: string, key: string): LoginIdentity {
+  return {
+    provider,
+    accountRef: createHash("sha256").update(key).digest("hex").slice(0, 16),
+  };
+}

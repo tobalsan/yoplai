@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { classifyQuotaWindow, type QuotaParseResult } from "@yoplai/shared";
+import { classifyQuotaWindow, type QuotaParseResult, type QuotaWindow } from "@yoplai/shared";
 
 export type UsageValidationIssue = { path: (string | number)[]; code: string };
 type UsageParseResult = QuotaParseResult & { issues?: UsageValidationIssue[] };
@@ -104,4 +104,97 @@ export function parseWhamUsage(payload: unknown): UsageParseResult {
         : []
     ),
   };
+}
+
+/*
+ * OpenCode Go usage parsing is ported from CodexBar
+ * (OpenCodeGoUsageFetcher.swift), MIT License, Copyright (c) Peter Steinberger.
+ */
+const PERCENT_KEYS = ["usagePercent", "usedPercent", "percentUsed", "percent", "usage_percent", "used_percent", "utilization", "utilizationPercent", "utilization_percent", "usage"];
+const USED_KEYS = ["used", "usage", "consumed", "count", "usedTokens", "usedMicroCents"];
+const LIMIT_KEYS = ["limit", "total", "quota", "max", "cap", "tokenLimit", "limitMicroCents"];
+const RESET_SECONDS_KEYS = ["resetInSec", "resetInSeconds", "resetSeconds", "reset_sec", "reset_in_sec", "resetsInSec", "resetsInSeconds", "resetIn", "resetSec"];
+const RESET_DATE_KEYS = ["resetAt", "resetsAt", "reset_at", "resets_at", "nextReset", "next_reset", "renewAt", "renew_at"];
+
+type Raw = Record<string, unknown>;
+const isObject = (value: unknown): value is Raw =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function toNumber(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "string" && value.trim()) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+function firstNumber(raw: Raw, keys: string[]): number | undefined {
+  for (const key of keys) {
+    const n = toNumber(raw[key]);
+    if (n !== undefined) return n;
+  }
+  return undefined;
+}
+function toEpochSeconds(value: unknown): number | undefined {
+  const n = toNumber(value);
+  if (n !== undefined) return n > 1e12 ? n / 1000 : n;
+  if (typeof value === "string") {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? undefined : ms / 1000;
+  }
+  return undefined;
+}
+
+function openCodeGoWindow(raw: Raw, observedAt: number) {
+  let used = firstNumber(raw, PERCENT_KEYS);
+  if (used === undefined) {
+    const amount = firstNumber(raw, USED_KEYS);
+    const limit = firstNumber(raw, LIMIT_KEYS);
+    if (amount !== undefined && limit !== undefined && limit > 0)
+      used = (amount / limit) * 100;
+  }
+  if (used === undefined) return undefined;
+  let resetAt: number | undefined;
+  const seconds = firstNumber(raw, RESET_SECONDS_KEYS);
+  if (seconds !== undefined) resetAt = observedAt + Math.max(0, seconds);
+  else
+    for (const key of RESET_DATE_KEYS) {
+      const date = toEpochSeconds(raw[key]);
+      if (date !== undefined) {
+        resetAt = Math.max(observedAt, date);
+        break;
+      }
+    }
+  if (resetAt === undefined) return undefined;
+  const status =
+    raw.status === "ok" ? "allowed" : raw.status === "rate-limited" ? "limited" : undefined;
+  return {
+    usedPercent: Math.min(100, Math.max(0, used)),
+    resetAt,
+    ...(status ? { status: status as "allowed" | "limited" } : {}),
+  };
+}
+
+export function parseOpenCodeGoUsage(
+  payload: unknown,
+  observedAt: number
+): UsageParseResult {
+  const usage = isObject(payload) ? payload.usage : undefined;
+  const rolling = isObject(usage) && isObject(usage.rolling) ? openCodeGoWindow(usage.rolling, observedAt) : undefined;
+  if (!isObject(usage) || !rolling) return { ok: false, error: "invalid_payload", issues: [] };
+  const windows: QuotaWindow[] = [{ kind: "five-hour", windowSeconds: 18000, ...rolling }];
+  if (isObject(usage.weekly)) {
+    const weekly = openCodeGoWindow(usage.weekly, observedAt);
+    const hasPercent =
+      firstNumber(usage.weekly, PERCENT_KEYS) !== undefined ||
+      (firstNumber(usage.weekly, USED_KEYS) !== undefined &&
+        (firstNumber(usage.weekly, LIMIT_KEYS) ?? 0) > 0);
+    if (!hasPercent) return { ok: false, error: "invalid_payload", issues: [] };
+    if (weekly) windows.push({ kind: "weekly", windowSeconds: 604800, ...weekly });
+  }
+  if (isObject(usage.monthly)) {
+    const monthly = openCodeGoWindow(usage.monthly, observedAt);
+    if (monthly) windows.push({ kind: "monthly", windowSeconds: 2592000, ...monthly });
+  }
+  return { ok: true, windows };
 }

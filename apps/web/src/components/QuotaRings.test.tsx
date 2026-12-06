@@ -9,7 +9,7 @@ import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capab
 const NOW = 1_800_000_000;
 const login = (over: Partial<QuotaLogin>): QuotaLogin => ({
   provider: "anthropic", accountRef: "host", source: "headers", updatedAt: NOW - 120, stale: false, error: null,
-  fiveHour: { usedPercent: 38, resetAt: NOW + 6480 }, weekly: { usedPercent: 46, resetAt: NOW + 3 * 86400 },
+  fiveHour: { usedPercent: 38, resetAt: NOW + 6480 }, monthly: null, weekly: { usedPercent: 46, resetAt: NOW + 3 * 86400 },
   weeklyPace: 0.9, fiveHourState: "ok", ...over,
 });
 const quota = (logins: QuotaLogin[]): ModelQuota => ({ generatedAt: NOW, pollingEnabled: true, logins });

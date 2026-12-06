@@ -11,18 +11,66 @@ import {
   QUOTA_STALE_ALERT_SECONDS,
 } from "./constants.js";
 import {
+  apiKeyIdentity,
   extractCodexAccountId,
   resolveLoginIdentity,
   type QuotaCredential,
 } from "./identity.js";
 import {
   parseClaudeUsage,
+  parseOpenCodeGoUsage,
   parseWhamUsage,
   type UsageValidationIssue,
 } from "./parsers.js";
 import type { QuotaStore } from "./store.js";
 
-type Provider = "anthropic" | "openai-codex";
+type Provider = "anthropic" | "openai-codex" | "opencode-go";
+type ProviderEntry = {
+  provider: Provider;
+  source: QuotaSource;
+  auth: "oauth" | "api-key";
+  url: string;
+  /** `secret` is the OAuth access token or the API key; `account` is Codex only. */
+  buildHeaders: (secret: string, account?: string) => Record<string, string>;
+  parse: (payload: unknown, observedAt: number) => ReturnType<typeof parseClaudeUsage>;
+};
+const bearer = (secret: string) => ({
+  Authorization: `Bearer ${secret}`,
+  Accept: "application/json",
+});
+const PROVIDERS: ProviderEntry[] = [
+  {
+    provider: "anthropic",
+    source: "usage-endpoint",
+    auth: "oauth",
+    url: "https://api.anthropic.com/api/oauth/usage",
+    buildHeaders: (secret) => ({
+      ...bearer(secret),
+      "anthropic-beta": "oauth-2025-04-20",
+      "User-Agent": "claude-cli/2.1.280 (external, cli)",
+    }),
+    parse: parseClaudeUsage,
+  },
+  {
+    provider: "openai-codex",
+    source: "wham-usage",
+    auth: "oauth",
+    url: "https://chatgpt.com/backend-api/wham/usage",
+    buildHeaders: (secret, account) => ({
+      ...bearer(secret),
+      "ChatGPT-Account-Id": account!,
+    }),
+    parse: parseWhamUsage,
+  },
+  {
+    provider: "opencode-go",
+    source: "opencode-go-usage",
+    auth: "api-key",
+    url: "https://opencode.ai/zen/go/v1/usage",
+    buildHeaders: (secret) => bearer(secret.trim()),
+    parse: parseOpenCodeGoUsage,
+  },
+];
 type QuotaLogEvent = {
   provider: Provider;
   source: QuotaSource;
@@ -74,6 +122,8 @@ function payloadShape(
 type PollerDeps = {
   store: QuotaStore;
   readCredential: (provider: string) => QuotaCredential | undefined;
+  /** Distinct literal API keys currently available for an API-key provider. */
+  listApiKeys?: (provider: string) => Promise<string[]>;
   resolveToken: (
     provider: string,
     allowedProviders: readonly string[]
@@ -85,9 +135,12 @@ type PollerDeps = {
 
 export function createQuotaPollers(deps: PollerDeps) {
   let timer: ReturnType<typeof setInterval> | undefined;
-  const notBefore = new Map<Provider, number>();
-  const backoff = new Map<Provider, number>();
-  const controllers = new Map<Provider, AbortController>();
+  // Poll state is per login: provider + account ref (OAuth providers have one).
+  const notBefore = new Map<string, number>();
+  const backoff = new Map<string, number>();
+  const controllers = new Map<string, AbortController>();
+  const failureLogged = new Set<string>();
+  const activeApiRefs = new Map<Provider, Set<string>>();
   const staleEpisodes = new Map<
     string,
     { firstSeen: number; alerted: boolean }
@@ -126,10 +179,32 @@ export function createQuotaPollers(deps: PollerDeps) {
       });
     }
   }
-  async function poll(provider: Provider): Promise<void> {
-    if (controllers.has(provider)) return;
-    const source: QuotaSource =
-      provider === "anthropic" ? "usage-endpoint" : "wham-usage";
+  function hasReading(identity: LoginIdentity): boolean {
+    return deps.store.get(identity).updatedAt !== undefined;
+  }
+  async function pollAll(): Promise<void> {
+    await Promise.all(
+      PROVIDERS.map(async (entry) => {
+        if (entry.auth === "oauth") return poll(entry);
+        let keys: string[] = [];
+        try {
+          keys = (await deps.listApiKeys?.(entry.provider)) ?? [];
+        } catch {
+          keys = [];
+        }
+        activeApiRefs.set(
+          entry.provider,
+          new Set(keys.map((key) => apiKeyIdentity(entry.provider, key).accountRef))
+        );
+        await Promise.all(keys.map((key) => poll(entry, key)));
+      })
+    );
+  }
+  async function poll(entry: ProviderEntry, apiKey?: string): Promise<void> {
+    const { provider, source } = entry;
+    const apiIdentity = apiKey ? apiKeyIdentity(provider, apiKey) : undefined;
+    const loginKey = JSON.stringify([provider, apiIdentity?.accountRef ?? "oauth"]);
+    if (controllers.has(loginKey)) return;
     let identity: LoginIdentity | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let errorKind = "network";
@@ -137,13 +212,16 @@ export function createQuotaPollers(deps: PollerDeps) {
     let reason: QuotaLogEvent["reason"];
     let shape: QuotaLogEvent["shape"];
     const controller = new AbortController();
-    controllers.set(provider, controller);
+    controllers.set(loginKey, controller);
     try {
-      const credential = deps.readCredential(provider);
-      if (credential?.type !== "oauth") return;
-      identity = resolveLoginIdentity(provider, credential);
-      if (identity) episode(identity);
-      if (deps.now() < (notBefore.get(provider) ?? 0)) return;
+      if (apiIdentity) identity = apiIdentity;
+      else {
+        const credential = deps.readCredential(provider);
+        if (credential?.type !== "oauth") return;
+        identity = resolveLoginIdentity(provider, credential);
+        if (identity) episode(identity);
+      }
+      if (deps.now() < (notBefore.get(loginKey) ?? 0)) return;
       if (provider === "anthropic" && identity) {
         const headerAt = deps.store.latestHeaderAt(identity);
         if (
@@ -161,45 +239,39 @@ export function createQuotaPollers(deps: PollerDeps) {
       });
       timeout = setTimeout(() => controller.abort(), QUOTA_REQUEST_TIMEOUT_MS);
       const work = async () => {
-        errorKind = "token_error";
-        const token = await deps.resolveToken(provider, [provider]);
-        if (controller.signal.aborted) return undefined;
-        if (token.status !== "ok") throw new Error("token_error");
-        identity = resolveLoginIdentity(provider, {
-          type: "oauth",
-          access: token.accessToken,
-        });
-        if (identity) episode(identity);
-        if (!identity) {
-          deps.log({
-            provider,
-            source,
-            outcome: "error",
-            errorKind: "no_account",
+        let secret = apiKey;
+        let account: string | undefined;
+        if (!apiKey) {
+          errorKind = "token_error";
+          const token = await deps.resolveToken(provider, [provider]);
+          if (controller.signal.aborted) return undefined;
+          if (token.status !== "ok") throw new Error("token_error");
+          identity = resolveLoginIdentity(provider, {
+            type: "oauth",
+            access: token.accessToken,
           });
-          return undefined;
+          if (identity) episode(identity);
+          if (!identity) {
+            deps.log({
+              provider,
+              source,
+              outcome: "error",
+              errorKind: "no_account",
+            });
+            return undefined;
+          }
+          account = extractCodexAccountId(token.accessToken);
+          if (provider === "openai-codex" && !account) return undefined;
+          secret = token.accessToken;
         }
-        const account = extractCodexAccountId(token.accessToken);
-        if (provider === "openai-codex" && !account) return undefined;
         errorKind = "network";
         const observedAt = deps.now();
-        const headers: Record<string, string> = {
-          Authorization: `Bearer ${token.accessToken}`,
-          Accept: "application/json",
-        };
-        if (provider === "anthropic") {
-          headers["anthropic-beta"] = "oauth-2025-04-20";
-          headers["User-Agent"] = "claude-cli/2.1.280 (external, cli)";
-        } else headers["ChatGPT-Account-Id"] = account!;
-        const response = await deps.fetch(
-          provider === "anthropic"
-            ? "https://api.anthropic.com/api/oauth/usage"
-            : "https://chatgpt.com/backend-api/wham/usage",
-          {
-            headers,
-            signal: controller.signal,
-          }
-        );
+        const response = await deps.fetch(entry.url, {
+          headers: entry.buildHeaders(secret!, account),
+          signal: controller.signal,
+          // The bearer must never follow a redirect off the usage endpoint.
+          ...(apiKey ? { redirect: "error" as const } : {}),
+        });
         if (controller.signal.aborted) return undefined;
         httpStatus = response.status;
         if (response.status === 429) {
@@ -211,10 +283,10 @@ export function createQuotaPollers(deps: PollerDeps) {
               : retry
                 ? Date.parse(retry) / 1000 - deps.now()
                 : Number.NaN;
-          const delay = backoff.get(provider) ?? QUOTA_POLL_INTERVAL_SECONDS;
-          backoff.set(provider, Math.min(delay * 2, QUOTA_MAX_BACKOFF_SECONDS));
+          const delay = backoff.get(loginKey) ?? QUOTA_POLL_INTERVAL_SECONDS;
+          backoff.set(loginKey, Math.min(delay * 2, QUOTA_MAX_BACKOFF_SECONDS));
           notBefore.set(
-            provider,
+            loginKey,
             deps.now() +
               (Number.isFinite(seconds) && seconds >= 0 ? seconds : delay)
           );
@@ -222,16 +294,16 @@ export function createQuotaPollers(deps: PollerDeps) {
         }
         if (!response.ok) {
           errorKind = "http_error";
+          // A refused or subscription-less key is retried hourly, not every cycle.
+          if (apiKey && [401, 403, 404].includes(response.status))
+            notBefore.set(loginKey, deps.now() + QUOTA_MAX_BACKOFF_SECONDS);
           throw new Error("http_error");
         }
         errorKind = "invalid_payload";
         reason = "not_json";
         const payload: unknown = await response.json();
         reason = "shape";
-        const parsed =
-          provider === "anthropic"
-            ? parseClaudeUsage(payload)
-            : parseWhamUsage(payload);
+        const parsed = entry.parse(payload, observedAt);
         if (!parsed.ok) shape = payloadShape(payload, parsed.issues ?? []);
         return {
           parsed,
@@ -242,8 +314,8 @@ export function createQuotaPollers(deps: PollerDeps) {
       if (!timer || !identity || !result) return;
       if (!result.parsed.ok) throw new Error("invalid_payload");
       if (result.parsed.ok) {
-        backoff.delete(provider);
-        notBefore.delete(provider);
+        backoff.delete(loginKey);
+        notBefore.delete(loginKey);
         deps.store.record(
           identity,
           source,
@@ -256,7 +328,14 @@ export function createQuotaPollers(deps: PollerDeps) {
     } catch (error) {
       if (!timer) return;
       if (controller.signal.aborted) errorKind = "timeout";
-      if (identity) deps.store.markError(identity, source, errorKind);
+      // An API-key login gets a ring only after its first good reading, and a
+      // key that never worked is logged once per process.
+      const seen = !apiKey || (identity && hasReading(identity));
+      if (identity && seen) deps.store.markError(identity, source, errorKind);
+      if (!seen) {
+        if (failureLogged.has(loginKey)) return;
+        failureLogged.add(loginKey);
+      }
       deps.log({
         provider,
         source,
@@ -274,18 +353,25 @@ export function createQuotaPollers(deps: PollerDeps) {
       });
     } finally {
       if (timeout) clearTimeout(timeout);
-      controllers.delete(provider);
-      if (identity) checkStale(identity, provider, source);
+      controllers.delete(loginKey);
+      if (identity && (!apiKey || hasReading(identity)))
+        checkStale(identity, provider, source);
     }
   }
   return {
     async start(enabled: boolean): Promise<void> {
       if (!enabled || timer) return;
       timer = setInterval(() => {
-        void Promise.all([poll("anthropic"), poll("openai-codex")]);
+        void pollAll();
       }, QUOTA_POLL_INTERVAL_SECONDS * 1000);
       timer.unref?.();
-      await Promise.all([poll("anthropic"), poll("openai-codex")]);
+      await pollAll();
+    },
+    /** `undefined` for OAuth providers, whose activity is resolved from the credential. */
+    apiKeyLoginActive(identity: LoginIdentity): boolean | undefined {
+      const entry = PROVIDERS.find((e) => e.provider === identity.provider);
+      if (entry?.auth !== "api-key") return undefined;
+      return activeApiRefs.get(entry.provider)?.has(identity.accountRef) ?? false;
     },
     stop(): void {
       if (timer) clearInterval(timer);

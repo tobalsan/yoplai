@@ -11,6 +11,7 @@ export type QuotaLogin = {
   error: string | null;
   fiveHour: QuotaWindow | null;
   weekly: QuotaWindow | null;
+  monthly: QuotaWindow | null;
   weeklyPace: number | null;
   fiveHourState: "ok" | "exhausted" | "absent" | "unknown";
 };

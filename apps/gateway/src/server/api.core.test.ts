@@ -355,15 +355,36 @@ describe("api core session resolution", () => {
         const response = await api.request("/admin/model-quota");
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ generatedAt: now, pollingEnabled: true, logins: [
-          { provider: "openai-codex", accountRef: "hash", plan: "Plus", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: { usedPercent: 25, resetAt: now + 9000 }, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: 0.8, fiveHourState: "ok" },
-          { provider: "openai-codex", accountRef: "stale", plan: "Plus", source: "wham-usage", updatedAt: now, stale: true, error: "network", fiveHour: { usedPercent: 25, resetAt: now + 9000 }, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: null, fiveHourState: "unknown" },
-          { provider: "anthropic", accountRef: "error-only", source: null, updatedAt: null, stale: true, error: "invalid_payload", fiveHour: null, weekly: null, weeklyPace: null, fiveHourState: "unknown" },
+          { provider: "openai-codex", accountRef: "hash", plan: "Plus", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: { usedPercent: 25, resetAt: now + 9000 }, weekly: { usedPercent: 40, resetAt: now + 302400 }, monthly: null, weeklyPace: 0.8, fiveHourState: "ok" },
+          { provider: "openai-codex", accountRef: "stale", plan: "Plus", source: "wham-usage", updatedAt: now, stale: true, error: "network", fiveHour: { usedPercent: 25, resetAt: now + 9000 }, weekly: { usedPercent: 40, resetAt: now + 302400 }, monthly: null, weeklyPace: null, fiveHourState: "unknown" },
+          { provider: "anthropic", accountRef: "error-only", source: null, updatedAt: null, stale: true, error: "invalid_payload", fiveHour: null, weekly: null, monthly: null, weeklyPace: null, fiveHourState: "unknown" },
         ] });
       }
       expect(vendor).not.toHaveBeenCalled();
       expect(quota.poll).not.toHaveBeenCalled();
       expect(quota.token).not.toHaveBeenCalled();
     } finally { clock.mockRestore(); vendor.mockRestore(); }
+  });
+
+  it("exposes the monthly window with its status for an OpenCode Go login", async () => {
+    const now = 1_800_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+    loadConfigValue.modelQuota = { enabled: true };
+    quota.list.mockReturnValue([{ provider: "opencode-go", accountRef: "0123456789abcdef", status: "known" as const, stale: false, source: "opencode-go-usage" as const, updatedAt: now, windows: [
+      { kind: "five-hour" as const, usedPercent: 10, resetAt: now + 3600, windowSeconds: 18000, status: "allowed" as const },
+      { kind: "monthly" as const, usedPercent: 100, resetAt: now + 864000, windowSeconds: 2592000, status: "limited" as const },
+    ] }]);
+    try {
+      const { api } = await import("./api.core.js");
+      const body = await (await api.request("/admin/model-quota")).json();
+      expect(body.logins[0]).toMatchObject({
+        provider: "opencode-go",
+        source: "opencode-go-usage",
+        fiveHour: { usedPercent: 10, resetAt: now + 3600, status: "allowed" },
+        weekly: null,
+        monthly: { usedPercent: 100, resetAt: now + 864000, status: "limited" },
+      });
+    } finally { clock.mockRestore(); }
   });
 
   it("reports Pro absence, reset uncertainty and exhausted limits without refreshing providers", async () => {
@@ -391,11 +412,11 @@ describe("api core session resolution", () => {
         const response = await api.request("/admin/model-quota");
         const { logins } = await response.json();
         expect(logins).toEqual([
-          { provider: "openai-codex", accountRef: "pro", plan: "Pro", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: 0.8, fiveHourState: "absent" },
-          { provider: "openai-codex", accountRef: "reset", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now }, weeklyPace: null, fiveHourState: "unknown" },
-          { provider: "openai-codex", accountRef: "limited", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: { usedPercent: 10, resetAt: now + 9000, status: "limited" }, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: 0.8, fiveHourState: "exhausted" },
-          { provider: "openai-codex", accountRef: "stale", source: "wham-usage", updatedAt: now, stale: true, error: "timeout", fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: null, fiveHourState: "unknown" },
-          { provider: "openai-codex", accountRef: "weekly-rejected", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400, status: "rejected" }, weeklyPace: 0.8, fiveHourState: "absent" },
+          { provider: "openai-codex", accountRef: "pro", plan: "Pro", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400 }, monthly: null, weeklyPace: 0.8, fiveHourState: "absent" },
+          { provider: "openai-codex", accountRef: "reset", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now }, monthly: null, weeklyPace: null, fiveHourState: "unknown" },
+          { provider: "openai-codex", accountRef: "limited", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: { usedPercent: 10, resetAt: now + 9000, status: "limited" }, weekly: { usedPercent: 40, resetAt: now + 302400 }, monthly: null, weeklyPace: 0.8, fiveHourState: "exhausted" },
+          { provider: "openai-codex", accountRef: "stale", source: "wham-usage", updatedAt: now, stale: true, error: "timeout", fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400 }, monthly: null, weeklyPace: null, fiveHourState: "unknown" },
+          { provider: "openai-codex", accountRef: "weekly-rejected", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400, status: "rejected" }, monthly: null, weeklyPace: 0.8, fiveHourState: "absent" },
         ]);
       }
       expect(vendor).not.toHaveBeenCalled();

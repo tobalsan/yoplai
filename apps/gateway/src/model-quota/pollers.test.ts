@@ -620,3 +620,117 @@ describe("host quota polling lifecycle", () => {
     pollers.stop();
   });
 });
+
+describe("API-key provider polling (OpenCode Go)", () => {
+  const KEY_A = "sk-test-fixture-a";
+  const KEY_B = "sk-test-fixture-b";
+  const goUsage = (percent: number) => ({
+    usage: { rolling: { status: "ok", percent, resetsAt: "2026-12-06T19:13:12.000Z" } },
+  });
+  function goSetup(keys: string[] = [KEY_A]) {
+    vi.useFakeTimers();
+    vi.setSystemTime(1790000000000);
+    const now = () => Date.now() / 1000;
+    const store = new QuotaStore({ now, isLoginActive: () => true });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(goUsage(30))));
+    const log = vi.fn();
+    const listApiKeys = vi.fn(async () => keys);
+    const pollers = createQuotaPollers({
+      store,
+      readCredential: () => undefined,
+      listApiKeys,
+      resolveToken: vi.fn(),
+      fetch: fetcher,
+      now,
+      log,
+    });
+    return { store, fetcher, log, pollers, listApiKeys };
+  }
+
+  it("polls the usage endpoint with the bearer key and records a known snapshot", async () => {
+    const { store, fetcher, pollers, log } = goSetup();
+    await pollers.start(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe("https://opencode.ai/zen/go/v1/usage");
+    expect(init?.headers).toEqual({ Authorization: `Bearer ${KEY_A}`, Accept: "application/json" });
+    expect(init?.redirect).toBe("error");
+    const [snapshot] = store.list();
+    expect(snapshot).toMatchObject({ provider: "opencode-go", status: "known", source: "opencode-go-usage" });
+    expect(snapshot.windows).toMatchObject([{ kind: "five-hour", usedPercent: 30 }]);
+    expect(JSON.stringify([log.mock.calls, store.list()])).not.toContain(KEY_A);
+    pollers.stop();
+  });
+
+  it("tracks two keys as two logins", async () => {
+    const { store, fetcher, pollers } = goSetup([KEY_A, KEY_B]);
+    await pollers.start(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(store.list()).toHaveLength(2);
+    pollers.stop();
+  });
+
+  it.each([401, 403, 404])("shows nothing, logs once and waits an hour for a never-seen key on HTTP %s", async (status) => {
+    const { store, fetcher, pollers, log } = goSetup();
+    fetcher.mockResolvedValue(new Response("RAW_BODY", { status }));
+    await pollers.start(true);
+    expect(store.list()).toEqual([]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith({
+      provider: "opencode-go",
+      source: "opencode-go-usage",
+      outcome: "error",
+      errorKind: "http_error",
+      httpStatus: status,
+    });
+    await vi.advanceTimersByTimeAsync(55 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(store.list()).toEqual([]);
+    pollers.stop();
+  });
+
+  it("marks a login that had a reading as error on 403 and still backs off an hour", async () => {
+    const { store, fetcher, pollers } = goSetup();
+    await pollers.start(true);
+    fetcher.mockResolvedValue(new Response("no", { status: 403 }));
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(store.list()[0]).toMatchObject({ errorKind: "http_error" });
+    await vi.advanceTimersByTimeAsync(50 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    pollers.stop();
+  });
+
+  it("backs off 429 per login, honouring Retry-After", async () => {
+    const { fetcher, pollers } = goSetup([KEY_A, KEY_B]);
+    fetcher.mockImplementation(async (_url, init) =>
+      (init?.headers as Record<string, string>).Authorization.includes(KEY_A)
+        ? new Response("", { status: 429, headers: { "Retry-After": "1200" } })
+        : new Response(JSON.stringify(goUsage(5)))
+    );
+    await pollers.start(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000); // key B polled again, key A held back
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(7); // B at 10, 15 and 20 min; A retried once at 20 min
+    pollers.stop();
+  });
+
+  it("drops a login whose key is no longer listed", async () => {
+    const { pollers, listApiKeys } = goSetup();
+    await pollers.start(true);
+    const identity = { provider: "opencode-go", accountRef: "" };
+    const { apiKeyIdentity } = await import("./identity.js");
+    const ref = apiKeyIdentity("opencode-go", KEY_A);
+    expect(pollers.apiKeyLoginActive(ref)).toBe(true);
+    listApiKeys.mockResolvedValue([]);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(pollers.apiKeyLoginActive(ref)).toBe(false);
+    expect(pollers.apiKeyLoginActive({ ...identity, provider: "anthropic" })).toBeUndefined();
+    pollers.stop();
+  });
+});
