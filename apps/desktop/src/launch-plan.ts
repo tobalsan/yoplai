@@ -39,14 +39,13 @@ const LOOPBACK_HOST = "127.0.0.1";
  */
 export function createDevLaunchPlan(
   { gatewayPort, uiPort, appsPort }: LaunchPorts,
-  { home, userHome, mode }: DevHome,
+  { home, userHome }: DevHome,
   parentEnv: NodeJS.ProcessEnv,
   oauthKeyName?: string,
 ): LaunchPlan {
   const env: NodeJS.ProcessEnv = { ...parentEnv, HOME: userHome, YOPLAI_HOME: home };
   delete env.YOPLAI_CONFIG;
   delete env.AIHUB_CONFIG;
-  delete env.YOPLAI_DESKTOP_KEYCHAIN;
   const webEnv = { ...env };
   delete webEnv.OAUTH_ENCRYPTION_KEY;
   if (oauthKeyName) delete webEnv[oauthKeyName];
@@ -86,7 +85,6 @@ export function createDevLaunchPlan(
           ...env,
           YOPLAI_SKIP_WEB: "1",
           YOPLAI_DESKTOP: "1",
-          YOPLAI_DESKTOP_KEYCHAIN: mode === "persistent" ? "1" : "0",
           YOPLAI_DEV: "1",
           YOPLAI_WORKSPACE_ROOT: REPO_ROOT,
           YOPLAI_GATEWAY_PORT: String(gatewayPort),

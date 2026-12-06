@@ -4,69 +4,69 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { expect, it } from "vitest";
 import { ModelPicker } from "./ModelPicker";
-import { modelKey, type Model } from "./api";
+import type { Model } from "./api";
 
-it("chooses the same GPT model from the ChatGPT and Pi CLI tabs", () => {
-  const chatgpt: Model = {
-    provider: "openai-codex", model: "gpt-6-astra", name: "GPT-6 Astra",
-    source: "owned", credentialType: "oauth", default: true, ready: false, free: false,
-  };
-  const pi: Model = { ...chatgpt, source: "pi" };
+const gptAstra: Model = {
+  provider: "openai-codex", model: "gpt-6-astra", name: "GPT-6 Astra",
+  source: "owned", credentialType: "oauth", default: true, ready: false, free: false,
+};
+const willow: Model = {
+  provider: "claude-code", model: "willow", name: "Willow CLI", source: "claude-code", runtime: "claude-code",
+  credentialType: "oauth", default: true, ready: false, free: false,
+};
+
+it("shows a Device tab only when its runtime has rows, never for a login row", () => {
+  const loginOnly: Model = { ...gptAstra, source: "pi" };
   const root = document.body.appendChild(document.createElement("div"));
-  const dispose = render(() => {
-    const [selected, setSelected] = createSignal(chatgpt);
-    return <ModelPicker models={[chatgpt, pi]} selected={selected()} disabled={false}
-      onSelect={(key) => setSelected(key === modelKey(pi) ? pi : chatgpt)} />;
-  }, root);
+  const [models, setModels] = createSignal<Model[]>([gptAstra, loginOnly]);
+  const dispose = render(() => <ModelPicker models={models()} selected={gptAstra} disabled={false} onSelect={() => undefined} />, root);
   try {
     fireEvent.click(getByRole(root, "button", { name: /Model: GPT-6 Astra.*ChatGPT · Subscription/ }));
     const tabs = within(getByRole(root, "tablist", { name: "Model sources" }));
-    expect(tabs.getByRole("tab", { name: "ChatGPT", selected: true })).toBeTruthy();
-    expect(tabs.queryByRole("tab", { name: "Codex CLI" })).toBeNull();
+    expect(tabs.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual(["ChatGPT"]);
     expect(queryByRole(root, "button", { name: "Sign out" })).toBeNull();
-    fireEvent.click(tabs.getByRole("tab", { name: "Pi CLI" }));
-    fireEvent.input(getByRole(root, "combobox", { name: "Search models" }), { target: { value: "haiku" } });
-    expect(queryByRole(root, "option", { name: "GPT-6 Astra" })).toBeNull();
-    fireEvent.input(getByRole(root, "combobox", { name: "Search models" }), { target: { value: "astra" } });
-    fireEvent.click(getByRole(root, "option", { name: "GPT-6 Astra" }));
-    expect(getByRole(root, "button", { name: /Model: GPT-6 Astra.*Pi CLI · ChatGPT subscription/ })).toBeTruthy();
+    setModels([gptAstra, loginOnly, willow]);
+    expect(tabs.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual(["ChatGPT", "Claude Code"]);
+    fireEvent.click(tabs.getByRole("tab", { name: "Claude Code" }));
+    const panel = within(getByRole(root, "tabpanel", { name: "Claude Code" }));
+    expect(panel.getByText("Local CLI · uses its own login")).toBeTruthy();
+    expect(panel.queryByText("Anthropic terms")).toBeNull();
+    expect(panel.getByRole("option", { name: /Willow CLI.*Local CLI/ })).toBeTruthy();
   } finally {
     dispose();
     root.remove();
   }
 });
 
-it("replaces only the runtime's tab and keeps a saved login model in the trigger", () => {
-  const legacy: Model = {
-    provider: "anthropic", model: "willow-login", name: "Willow Login", source: "claude-code",
-    credentialType: "oauth", default: true, ready: false, free: false,
-  };
-  const runtime: Model = { ...legacy, provider: "claude-code", model: "willow", name: "Willow CLI", runtime: "claude-code" };
-  const codex: Model = { ...legacy, provider: "openai-codex", model: "reed", name: "Reed Login", source: "codex" };
+it("sends the runtime's choice from its Device tab", () => {
   const root = document.body.appendChild(document.createElement("div"));
   const chosen: string[] = [];
-  const dispose = render(() => <ModelPicker models={[legacy, runtime, codex]} selected={legacy} disabled={false}
-    access={{
-      data: { owned: [], external: [{ source: "claude-code", detected: true, enabled: true, denied: false, warningRequired: true, version: "9.0.0" }], attempts: [], apiKeyProviders: [] },
-      open() {}, async signOut() {},
-    }}
-    onSelect={(key) => chosen.push(key)} />, root);
+  const dispose = render(() => <ModelPicker models={[gptAstra, willow]} selected={gptAstra} disabled={false} onSelect={(key) => chosen.push(key)} />, root);
   try {
-    const trigger = getByRole(root, "button", { name: /Model: Willow Login.*Claude Code/ });
-    fireEvent.click(trigger);
-    const claudeTab = getByRole(root, "tab", { name: "Claude Code", selected: true });
-    expect(claudeTab.title).toBe("Claude Code");
-    const panel = within(getByRole(root, "tabpanel", { name: "Claude Code" }));
-    expect(panel.getByText("Local CLI · uses its own login")).toBeTruthy();
-    expect(panel.queryByText("Anthropic terms")).toBeNull();
-    expect(panel.queryByText("9.0.0")).toBeNull();
-    expect(panel.queryByRole("option", { name: "Willow Login" })).toBeNull();
-    expect(panel.getByRole("option", { name: /Willow CLI.*Local CLI/ })).toBeTruthy();
-    fireEvent.click(getByRole(root, "tab", { name: "Codex CLI" }));
-    expect(getByRole(root, "option", { name: "Reed Login" })).toBeTruthy();
-    fireEvent.click(claudeTab);
-    fireEvent.click(panel.getByRole("option", { name: /Willow CLI.*Local CLI/ }));
+    fireEvent.click(getByRole(root, "button", { name: /Model: GPT-6 Astra/ }));
+    fireEvent.click(getByRole(root, "tab", { name: "Claude Code" }));
+    fireEvent.click(getByRole(root, "option", { name: /Willow CLI.*Local CLI/ }));
     expect(chosen).toEqual(['["claude-code","claude-code","willow","claude-code"]']);
+  } finally {
+    dispose();
+    root.remove();
+  }
+});
+
+it.each([
+  { saved: { model: "willow-login", source: "claude-code" as const }, label: "Claude Code · Unavailable" },
+  { saved: { model: "reed-login", source: "pi" as const }, label: "Pi CLI · Unavailable" },
+  // A runtime hidden in onboarding is saved with its runtime id and no source.
+  { saved: { model: "willow", runtime: "claude-code" }, label: "Claude Code · Unavailable" },
+  { saved: { model: "kite", runtime: "pi-cli" }, label: "Pi CLI · Unavailable" },
+  { saved: { model: "heron", runtime: "codex" }, label: "Codex CLI · Unavailable" },
+])("names the tab of a saved $saved.model choice that has no row: $label", ({ saved, label }) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const dispose = render(() => <ModelPicker models={[gptAstra]} unavailable={saved} disabled={false} onSelect={() => undefined} />, root);
+  try {
+    const trigger = getByRole(root, "button", { name: new RegExp(`Model: ${saved.model}, ${label}`) });
+    expect(trigger.querySelector(".model-source-icon svg")).toBeTruthy();
+    expect(root.textContent).not.toContain("Source not set");
   } finally {
     dispose();
     root.remove();

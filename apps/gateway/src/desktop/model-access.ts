@@ -2,9 +2,13 @@ import { defaultModel, freeModel, modelReadiness, pickerModel } from "./model-pi
 import { Hono } from "hono";
 import { z } from "zod";
 import { ModelSourceSchema, type ModelSource } from "@yoplai/shared";
-import { getExternalSources, isAnthropicOAuthToken, isExternalSource, selectExternalCredential } from "./external-sources.js";
-import { canReadExternal, checkLiteralModelKey, completeModelOnce, createModelAuth, CUSTOM_KEY_CHECK_HEADERS, environmentCredential, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
-import { getExtensionRuntime } from "../extensions/registry.js";
+import { isAnthropicOAuthToken } from "./literal-key.js";
+import { checkLiteralModelKey, completeModelOnce, createModelAuth, CUSTOM_KEY_CHECK_HEADERS, environmentCredential, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
+import { getAuditActor, recordSettingsChange } from "../audit/store.js";
+import { loadConfig } from "../config/index.js";
+import { CatalogOperationError, installFromCatalog } from "../extensions/release-catalog.js";
+import { ExtensionOperationBusyError, getExtensionRuntime } from "../extensions/registry.js";
+import { cliRuntimeById, createHiddenRuntimes, readCliRuntimeStatuses } from "./cli-runtimes.js";
 import type { LoadedAgentRuntime } from "../extensions/runtime.js";
 import { loadedExtensionIcon } from "../extensions/runtime-status.js";
 import { logWarn } from "../logging.js";
@@ -14,7 +18,7 @@ export const CLAUDE_WARNING = "Anthropic terms do not allow a Claude subscriptio
 const confirm = { replace: z.boolean().optional() };
 const startSchema = z.object({ ...confirm, warningAccepted: z.boolean().optional() }).strict();
 const keySchema = z.object({ ...confirm, provider: z.string(), key: z.string().max(8192), checkOnly: z.boolean().optional() }).strict();
-const consentSchema = z.object({ enabled: z.boolean(), warningAccepted: z.boolean().optional() }).strict();
+const cliRuntimeSchema = z.object({ enabled: z.boolean() }).strict();
 const codeSchema = z.object({ code: z.string().min(1).max(8192) }).strict();
 // Pi does not expose the prompts that each API key login needs.
 const API_KEY_LOGIN_REQUIRES_MORE_INPUT = new Set([
@@ -78,7 +82,7 @@ async function readDeviceRuntimeModels({ runtime }: LoadedAgentRuntime, source: 
  * Agent writes pass the runtime they save, so a CLI account switch within the TTL
  * cannot accept a model the account lost or reject one it gained.
  */
-async function listDeviceRuntimeModels(fresh: ReadonlySet<string> = new Set()): Promise<PickerRow[]> {
+async function listDeviceRuntimeModels(hidden: ReadonlySet<string>, fresh: ReadonlySet<string> = new Set()): Promise<PickerRow[]> {
   const extensions = getExtensionRuntime();
   const multiUser = extensions.isMultiUserEnabled();
   const runtimes = extensions.getAgentRuntimes();
@@ -86,6 +90,7 @@ async function listDeviceRuntimeModels(fresh: ReadonlySet<string> = new Set()): 
   const { entries } = deviceModelCache;
   const groups = await Promise.all(Array.from(runtimes.values(), (loaded) => {
     const { runtime } = loaded;
+    if (hidden.has(runtime.id)) return [];
     const source = deviceTabs.get(runtime.id) ?? "cli";
     if ((source === "cli" && !runtime.listModels) || (multiUser && runtime.singleUserOnly)) return [];
     const cached = entries.get(runtime.id);
@@ -109,7 +114,6 @@ type ModelAccessDeps = {
   createAuth?: typeof createModelAuth;
   checkKey?: typeof checkLiteralModelKey;
   open?: typeof openDesktopBrowser;
-  external?: ReturnType<typeof getExternalSources>;
 };
 
 /**
@@ -131,10 +135,10 @@ export function modelListResponse(models: PickerRow[]) {
 export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
   const routes = new Hono();
   const makeAuth = deps.createAuth ?? createModelAuth;
-  const external = deps.external ?? getExternalSources(home);
+  const hidden = createHiddenRuntimes(home);
   const checkKey = deps.checkKey ?? checkLiteralModelKey;
   const getAuth = (choice?: z.infer<typeof modelSchema>) => makeAuth({
-    home, readExternal: external.resolve, primaryProvider: choice?.provider, primarySource: choice?.source, primaryModel: choice?.model,
+    home, primaryProvider: choice?.provider, primarySource: choice?.source, primaryModel: choice?.model,
   });
   const attempts = createOAuthAttempts(async (provider, interaction) => {
     await (await getAuth()).runtime.login(provider, "oauth", interaction);
@@ -148,7 +152,7 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
     const apiKeyProviders = runtime.getProviders()
       .filter((provider) => !API_KEY_LOGIN_REQUIRES_MORE_INPUT.has(provider.id) && provider.auth.apiKey?.login && defaultModel(runtime.getModels(provider.id)))
       .map(({ id, name }) => ({ id, name }));
-    return c.json({ external: await external.status({ includeVersion: true }), owned, oauthProviders: Object.keys(OAUTH_HOSTS), apiKeyProviders, attempts: attempts.openAttempts() });
+    return c.json({ cliRuntimes: await readCliRuntimeStatuses(await hidden.ids()), owned, oauthProviders: Object.keys(OAUTH_HOSTS), apiKeyProviders, attempts: attempts.openAttempts() });
   });
   routes.post("/oauth/:provider", async (c) => {
     const provider = c.req.param("provider");
@@ -217,19 +221,41 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
       locks.delete(provider);
     }
   });
-  routes.post("/external/:source", async (c) => {
-    const source = c.req.param("source");
-    if (!isExternalSource(source)) return c.json({ error: "unknown_source" }, 404);
-    const body = consentSchema.safeParse(await c.req.json().catch(() => undefined));
+  routes.post("/cli-runtimes/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!cliRuntimeById(id)) return c.json({ error: "unknown_runtime" }, 404);
+    const body = cliRuntimeSchema.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json({ error: "invalid_request" }, 400);
-    const result = await external.enable(source, body.data.enabled, body.data.warningAccepted);
-    if (!("source" in result)) return c.json({ error: "warning_required", message: CLAUDE_WARNING }, 409);
-    modelReadiness.clear(source);
-    return c.json(result);
+    const status = async () => (await readCliRuntimeStatuses(await hidden.ids())).find((entry) => entry.id === id);
+    const fail = (httpStatus: 404 | 409 | 502 | 500, message: string) => c.json({ error: message, message }, httpStatus);
+    if (!body.data.enabled) {
+      await hidden.set(id, true);
+      return c.json(await status());
+    }
+    if (!getExtensionRuntime().getAgentRuntimes().has(id)) {
+      if (loadConfig().extensionCatalog?.enabled === false) return fail(404, "The catalog is disabled.");
+      try {
+        const actor = await getAuditActor(c);
+        const actorUserId = actor.actorUserId ?? "local";
+        const { entry, action, previousSha256 } = await installFromCatalog(loadConfig(), id, actorUserId);
+        recordSettingsChange({ ...actor, actorUserId, action, targetType: "extension", targetId: entry.id,
+          changes: [{ field: "sha256", before: previousSha256, after: entry.sha256 }] });
+      } catch (error) {
+        if (error instanceof CatalogOperationError) return fail(error.status as 404 | 409 | 502, error.message);
+        if (error instanceof ExtensionOperationBusyError) return fail(409, error.message);
+        return fail(409, error instanceof Error ? error.message : "The extension operation failed.");
+      }
+      if (!getExtensionRuntime().getAgentRuntimes().has(id)) {
+        return fail(409, (loadConfig().extensions as Record<string, { enabled?: boolean } | undefined> | undefined)?.[id]?.enabled === false
+          ? "The extension is installed but disabled in the gateway config."
+          : "The extension was installed but its runtime did not start.");
+      }
+    }
+    await hidden.set(id, false);
+    return c.json(await status());
   });
   const modelsFor = async (runtime: Awaited<ReturnType<typeof getAuth>>["runtime"], onlyProvider?: string) => {
     const owned = await runtime.listCredentials();
-    const externalStatus = canReadExternal() ? await external.status() : [];
     const groups = await Promise.all(runtime.getProviders().filter((provider) => !onlyProvider || provider.id === onlyProvider).map(async (provider) => {
       const own = owned.find((credential) => credential.providerId === provider.id);
       const catalog = runtime.getModels(provider.id).filter(pickerModel);
@@ -246,14 +272,6 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
       if (own && (own.type === "oauth" ? provider.auth.oauth : provider.auth.apiKey)) {
         rows.push(...rowsFor("owned", own.type, (await runtime.getAvailable(provider.id)).filter(pickerModel)));
       }
-      for (const status of externalStatus) {
-        const entry = status.enabled && status.providers.find((row) => row.provider === provider.id && row.available);
-        if (!entry) continue;
-        const eligible = await Promise.all(catalog.map((model) => selectExternalCredential(
-          provider.id, model, provider.auth.apiKey ? undefined : "oauth", () => entry, status.source,
-        )));
-        rows.push(...rowsFor(status.source, entry.type, catalog.filter((_, index) => eligible[index])));
-      }
       if (environment) rows.push(...rowsFor("environment", "api_key", catalog, environment.native));
       return rows;
     }));
@@ -263,7 +281,7 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
   const listModels = async (options: { fresh?: Iterable<string> } = {}): Promise<PickerRow[]> => {
     const [loginModels, runtimeModels] = await Promise.all([
       getAuth().then(({ runtime }) => modelsFor(runtime)),
-      listDeviceRuntimeModels(new Set(options.fresh)),
+      hidden.ids().then((ids) => listDeviceRuntimeModels(ids, new Set(options.fresh))),
     ]);
     return [...loginModels, ...runtimeModels];
   };

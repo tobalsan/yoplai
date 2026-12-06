@@ -11,7 +11,7 @@ it.each(["persistent", "fresh"])("isolates config overrides and child environmen
     const env = {
       HOME: root, YOPLAI_HOME: "~/selected", YOPLAI_DESKTOP_DEV_PARENT: root,
       YOPLAI_CONFIG: path.join(root, "not-yoplai.json"), AIHUB_CONFIG: path.join(root, "not-aihub.json"),
-      YOPLAI_DESKTOP_KEYCHAIN: "1", OAUTH_ENCRYPTION_KEY: "sentinel", CUSTOM_KEY: "custom-sentinel",
+      OAUTH_ENCRYPTION_KEY: "sentinel", CUSTOM_KEY: "custom-sentinel",
     };
     const home = createDevHome(env, mode === "fresh" ? ["--fresh"] : [], root);
     const plan = createDevLaunchPlan({ gatewayPort: 4001, uiPort: 3001, appsPort: 4002 }, home, env, "CUSTOM_KEY");
@@ -19,12 +19,10 @@ it.each(["persistent", "fresh"])("isolates config overrides and child environmen
     const web = plan.children.find((child) => child.name === "web")!;
     expect(gateway.env.YOPLAI_DESKTOP).toBe("1");
     expect(gateway.env.YOPLAI_APPS_PORT).toBe("4002");
-    expect(gateway.env.YOPLAI_DESKTOP_KEYCHAIN).toBe(mode === "persistent" ? "1" : "0");
     expect(gateway.env.OAUTH_ENCRYPTION_KEY).toBe("sentinel");
     expect(gateway.env.CUSTOM_KEY).toBe("custom-sentinel");
     expect(web.env.OAUTH_ENCRYPTION_KEY).toBeUndefined();
     expect(web.env.CUSTOM_KEY).toBeUndefined();
-    expect(web.env.YOPLAI_DESKTOP_KEYCHAIN).toBeUndefined();
     expect(plan.uiUrl).toBe("http://127.0.0.1:3001");
     for (const child of plan.children) {
       expect(child.env.HOME).toBe(mode === "persistent" ? root : path.dirname(home.home));

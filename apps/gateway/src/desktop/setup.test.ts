@@ -128,7 +128,7 @@ it("applies every refusal to every desktop route before it reads state", async (
     ["GET", "desktop-setup/turns/agent/session/9d250352-07af-4204-a50c-53c4bb3bebef"], ["GET", "model-access"],
     ["POST", "model-access/oauth/anthropic"], ["GET", "model-access/oauth/attempts/test"],
     ["POST", "model-access/oauth/attempts/test/answer"], ["POST", "model-access/oauth/attempts/test/cancel"],
-    ["POST", "model-access/api-key"], ["POST", "model-access/external/pi"], ["DELETE", "model-access/openai"],
+    ["POST", "model-access/api-key"], ["POST", "model-access/cli-runtimes/pi-cli"], ["DELETE", "model-access/openai"],
     ["GET", "model-access/models"], ["POST", "model-access/models/check"], ["POST", "agents"],
   ];
   state.setGatewayListener({ address: "127.0.0.1", port: 4000 });

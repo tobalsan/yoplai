@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from "s
 import type { ModelSource } from "@yoplai/shared/types";
 import { SearchPicker } from "../components/SearchPicker";
 import { Loading } from "../components/ui/Loading";
-import { modelKey, pickableModels, type Access, type Model } from "./api";
+import { modelKey, type Access, type Model } from "./api";
 import { ModelSourceIcon } from "./ModelSourceIcon";
 import "./ModelPicker.css";
 
@@ -18,6 +18,8 @@ const labels: Record<FixedTab | "cli", string> = {
   chatgpt: "ChatGPT", claude: "Claude", keys: "API keys", pi: "Pi CLI",
   codex: "Codex CLI", "claude-code": "Claude Code", opencode: "OpenCode CLI", cli: "Local CLI", environment: "Environment",
 };
+// A runtime id is its own tab, except Pi CLI, which uses the Pi tab.
+const runtimeTab = (runtime: string): Tab => runtime === "pi-cli" ? "pi" : ["codex", "claude-code", "opencode"].includes(runtime) ? runtime as FixedTab : `cli:${runtime}`;
 const isCliTab = (tab: string): tab is `cli:${string}` => tab.startsWith("cli:");
 const brands = new Map(Object.entries({
   openai: "OpenAI", "openai-codex": "ChatGPT", openrouter: "OpenRouter", anthropic: "Anthropic",
@@ -31,6 +33,8 @@ const matchesSearch = (text: string, tokens: string[]) => tokens.every((token) =
 
 function tabFor(provider: string, source: ModelSource, credentialType: Model["credentialType"], runtime?: string): Tab | undefined {
   if (source === "cli") return runtime ? `cli:${runtime}` : undefined;
+  // A Device tab exists only for a CLI runtime's rows. A login row for a removed source gets no tab.
+  if (source === "pi" || source === "codex" || source === "claude-code" || source === "opencode") return runtime ? source : undefined;
   if (source !== "owned") return source;
   if (credentialType === "oauth" && provider === "openai-codex") return "chatgpt";
   if (credentialType === "oauth" && provider === "anthropic") return "claude";
@@ -72,7 +76,7 @@ export function ModelPicker(props: {
   label?: string;
   models: Model[];
   selected?: Model;
-  unavailable?: { model: string; source?: ModelSource };
+  unavailable?: { model: string; source?: ModelSource; runtime?: string };
   disabled: boolean;
   /** The model list is still being read. Until then, a saved model cannot be named. */
   loading?: boolean;
@@ -85,7 +89,7 @@ export function ModelPicker(props: {
   const [error, setError] = createSignal("");
   const [signingOut, setSigningOut] = createSignal(false);
   const selectedTab = () => props.selected && tabFor(props.selected.provider, props.selected.source, props.selected.credentialType, props.selected.runtime);
-  const catalog = createMemo(() => pickableModels(props.models)
+  const catalog = createMemo(() => props.models
     .filter((model) => !props.fallback || !model.runtime)
     .flatMap((model) => {
       const tab = tabFor(model.provider, model.source, model.credentialType, model.runtime);
@@ -106,11 +110,8 @@ export function ModelPicker(props: {
     tabFor(providerId, "owned", type === "oauth" ? "oauth" : "api_key") === tab) ?? [];
   const runtimeTabs = createMemo(() => new Set(props.models.filter((model) => model.runtime)
     .map((model) => tabFor(model.provider, model.source, model.credentialType, model.runtime))));
-  const status = (tab?: Tab) => tab && !runtimeTabs().has(tab)
-    ? props.access?.data.external.find((item) => item.source === tab && item.detected && item.enabled)
-    : undefined;
   const tabs = createMemo(() => rail.flatMap(({ group, ids }) => groupTabs(group, ids)).filter((tab) =>
-    catalog().some((row) => row.tab === tab) || owned(tab).length > 0 || status(tab)));
+    catalog().some((row) => row.tab === tab) || owned(tab).length > 0));
   const tab = createMemo(() => {
     const requested = requestedTab();
     return requested && tabs().includes(requested) ? requested : tabs()[0];
@@ -125,18 +126,22 @@ export function ModelPicker(props: {
       if (count) return `${count} ${count === 1 ? "key" : "keys"} · added in Yoplai`;
     }
     const types = [...new Set(tabModels().map(({ model }) => accountType(model)))];
-    const meta = status(current);
-    return [meta?.version, meta?.path].filter(Boolean).join(" · ") || types.join(" · ");
+    return types.join(" · ");
+  };
+  // The tab of a saved choice that has no row now: a hidden runtime has no source, a login source has no runtime.
+  const unavailableTab = (): Tab | "owned" | "cli" | undefined => {
+    const saved = props.unavailable;
+    return saved?.runtime ? runtimeTab(saved.runtime) : saved?.source;
   };
   const selectedDetail = () => {
     const model = props.selected;
     const current = selectedTab();
     if (model && current) return `${current === "keys" ? family(model.provider) : label(current)} · ${accountType(model)}`;
-    const source = props.unavailable?.source;
-    return source ? `${source === "owned" ? "Yoplai" : labels[source]} · Unavailable` : "Source not set";
+    const saved = unavailableTab();
+    return saved ? `${saved === "owned" ? "Yoplai" : saved === "cli" ? labels.cli : label(saved)} · Unavailable` : "Source not set";
   };
   const name = () => props.selected ? displayName(props.selected) : props.unavailable?.model;
-  const summaryTab = (): string | undefined => selectedTab() ?? (props.unavailable?.source === "owned" ? "keys" : props.unavailable?.source);
+  const summaryTab = (): string | undefined => selectedTab() ?? (unavailableTab() === "owned" ? "keys" : unavailableTab());
   const openTab = () => {
     setError("");
     const saved = summaryTab();
@@ -172,11 +177,10 @@ export function ModelPicker(props: {
           <div class="model-picker-rail-group" role={group ? "group" : "presentation"} aria-label={group || undefined}>
             <Show when={group}><span aria-hidden="true">{group}</span></Show>
             <For each={groupTabs(group, ids).filter((source) => tabs().includes(source))}>{(source) => <button type="button" role="tab" id={`${id}-${source}`}
-              title={status(source)?.warningRequired ? `${label(source)} · Anthropic terms` : label(source)} aria-label={label(source)}
+              title={label(source)} aria-label={label(source)}
               aria-selected={tab() === source} aria-controls={`${id}-models`} tabindex={tab() === source ? 0 : -1}
               onClick={() => selectTab(source, reset)} onKeyDown={(event) => tabKey(event, source, reset)}>
               <ModelSourceIcon source={source} image={icon(source)} />
-              <Show when={status(source)?.warningRequired}><span class="model-picker-warning-dot" /></Show>
             </button>}</For>
           </div>
         </Show>}</For>
@@ -191,7 +195,6 @@ export function ModelPicker(props: {
           <div>
             <div class="model-picker-heading"><strong>{label(current())}</strong>
               <Show when={current() === "claude"}><span class="model-picker-tag">Experimental</span></Show>
-              <Show when={status(current())?.warningRequired}><span class="model-picker-tag">Anthropic terms</span></Show>
             </div>
             <Show when={detail()}><small>{detail()}</small></Show>
           </div>

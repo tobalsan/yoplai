@@ -25,6 +25,8 @@ const base = "http://127.0.0.1:19143";
 const root = path.join(CONFIG_DIR, "extensions");
 const mode = process.argv[2];
 const runtimeDefault = mode === "runtime-default";
+// The onboarding route installs by catalog id, so this mode uses a catalog id that equals its runtime id.
+const onboarding = mode === "onboarding-runtime";
 const runtimeSettings = mode === "runtime-settings";
 const runtimeChat = ["runtime-chat", "runtime-restart", "runtime-invalid", "runtime-update", "runtime-remove", "runtime-failures", "runtime-queue-failure"].includes(mode);
 const multiUser = mode === "fork-race" || runtimeSettings ? {
@@ -33,7 +35,7 @@ const multiUser = mode === "fork-race" || runtimeSettings ? {
 const agentYaml = path.join(CONFIG_DIR, "agent.yaml");
 const fixtureYaml = "id: fixture\nname: Fixture\nmodel:\n  provider: openai\n  model: fixture\n";
 const config = GatewayConfigSchema.parse({ version: 3, agents: [{ id: "fixture", name: "Fixture", workspace: CONFIG_DIR, ...(["selection", "double-rename"].includes(mode) ? { extensions: { retained: { enabled: true }, dependent: { enabled: true } } } : {}), ...(runtimeChat ? { sdk: "echo" } : { model: { provider: "openai", model: "fixture" } }) }], extensionsPath: root,
-  extensions: { ...(!runtimeDefault && mode !== "runtime-remove" ? { sample: { enabled: true } } : {}), ...(["recovery-routes", "restart", "status-race"].includes(mode) ? { other: { enabled: true }, dependent: { enabled: true } } : {}), multiUser }, extensionCatalog: { url: `${base}/catalog.json` } });
+  extensions: { ...(!runtimeDefault && !onboarding && mode !== "runtime-remove" ? { sample: { enabled: true } } : {}), ...(["recovery-routes", "restart", "status-race"].includes(mode) ? { other: { enabled: true }, dependent: { enabled: true } } : {}), multiUser }, extensionCatalog: { url: `${base}/catalog.json` } });
 const scribeYaml = fixtureYaml.replace("fixture\nname: Fixture", "scribe\nname: Scribe");
 const scribeDir = path.join(CONFIG_DIR, "agents", "scribe");
 if (multiUser) {
@@ -58,12 +60,12 @@ setExtensionActivator(async (extension) => {
     oauthAtStart.push(getOAuthProvider("sampleProvider")?.tokenUrl);
     configAtStart.push(loadConfig().extensionCatalog?.enabled);
   }
-  if (["sample", "mcp", "retained", "inactive", "dependent", "other", "mail", "drive"].includes(extension.id)) {
+  if (["sample", "claude-code", "mcp", "retained", "inactive", "dependent", "other", "mail", "drive"].includes(extension.id)) {
     await extension.start(bindExtensionContext(ctx, extension));
   }
 }, buildInnerApi, buildInnerApi(initial));
 
-let fixture = fixtureRelease(base, "1.0.0", { failStop: mode === "stop", readOnStop: mode === "success", failSecondStart: mode === "restart", reportPagePrefix: mode === "prefix", oauthTokenUrl: "https://example.test/v1", runtimeId: runtimeDefault ? "claude-code" : runtimeChat || runtimeSettings || mode === "runtime-conflicts" ? "echo" : undefined, runtimeStatus: runtimeSettings });
+let fixture = fixtureRelease(base, "1.0.0", { failStop: mode === "stop", readOnStop: mode === "success", failSecondStart: mode === "restart", reportPagePrefix: mode === "prefix", oauthTokenUrl: "https://example.test/v1", id: onboarding ? "claude-code" : undefined, runtimeId: runtimeDefault || onboarding ? "claude-code" : runtimeChat || runtimeSettings || mode === "runtime-conflicts" ? "echo" : undefined, runtimeStatus: runtimeSettings });
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => { resolve = done; });
@@ -91,6 +93,12 @@ if (multiUser) {
   assert.ok(cookie);
 }
 const collection = "/api/admin/extension-catalog";
+let catalogOffline = false;
+const serveFixture = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  if (catalogOffline) throw new Error("offline fixture");
+  return serveFixture(input, init);
+};
 const call = async (method: string, url: string, status: number, headers?: HeadersInit, body?: unknown) => {
   const requestHeaders = new Headers(headers);
   if (cookie) requestHeaders.set("cookie", cookie);
@@ -112,6 +120,67 @@ const toolAnswer = async () => {
 };
 const readRecord = () => fs.readFile(path.join(root, "sample", ".install.json"), "utf8");
 
+if (onboarding) {
+  const runtimeId = "claude-code";
+  const access = () => createModelAccess(CONFIG_DIR).routes;
+  const post = (id: string, body: unknown) => access().request(`/cli-runtimes/${id}`, { method: "POST", body: JSON.stringify(body) });
+  const entry = async () => ((await (await access().request("/")).json()) as { cliRuntimes: { id: string; installed: boolean; enabled: boolean }[] }).cliRuntimes.find(({ id }) => id === runtimeId);
+  const modelRows = async () => ((await (await access().request("/models")).json()) as { models: { runtime?: string }[] }).models.filter((row) => row.runtime === runtimeId);
+  const catalogDisabled = { ...config, extensionCatalog: { ...config.extensionCatalog!, enabled: false } };
+
+  assert.ok(!("external" in (await (await access().request("/")).json())));
+  assert.deepEqual([(await entry())?.installed, (await entry())?.enabled], [false, false]);
+  assert.equal((await post("unknown-cli", { enabled: true })).status, 404);
+  assert.equal((await access().request("/external/pi", { method: "POST", body: JSON.stringify({ enabled: true }) })).status, 404);
+
+  catalogOffline = true;
+  const offline = await post(runtimeId, { enabled: true });
+  assert.equal(offline.status, 502);
+  assert.equal(((await offline.json()) as { message: string }).message, "Catalog not reachable.");
+  catalogOffline = false;
+  assert.equal((await entry())?.installed, false);
+
+  setLoadedConfig(catalogDisabled);
+  assert.equal((await post(runtimeId, { enabled: true })).status, 404);
+  setLoadedConfig(config);
+  assert.equal((await entry())?.installed, false);
+
+  setLoadedConfig({ ...config, extensions: { [runtimeId]: { enabled: false } } });
+  const disabled = await post(runtimeId, { enabled: true });
+  assert.equal(disabled.status, 409);
+  assert.equal(((await disabled.json()) as { message: string }).message, "The extension is installed but disabled in the gateway config.");
+  assert.equal((await entry())?.installed, false);
+  setLoadedConfig(config);
+  await remove(200, runtimeId);
+
+  assert.deepEqual(await modelRows(), []);
+  const installed = await post(runtimeId, { enabled: true });
+  assert.equal(installed.status, 200, await installed.clone().text());
+  const installedRow = await installed.json() as { id: string; name: string; installed: boolean; enabled: boolean };
+  assert.deepEqual([installedRow.id, installedRow.name, installedRow.installed, installedRow.enabled], [runtimeId, "Claude Code", true, true]);
+  assert.equal((await modelRows()).length, 1);
+  const { entries } = listSettingsChanges({ action: "extension.install" });
+  assert.ok(entries.some((row) => row.targetId === runtimeId && row.actorUserId === "local"));
+
+  // Switching off hides the models but keeps the extension and its runtime.
+  await post(runtimeId, { enabled: false });
+  assert.deepEqual([(await entry())?.installed, (await entry())?.enabled], [true, false]);
+  assert.deepEqual(await modelRows(), []);
+  assert.ok(getExtensionRuntime().getAgentRuntimes().has(runtimeId));
+  assert.ok(listAgentRuntimes().some(({ id }) => id === runtimeId));
+  // A new route set reads the saved choice, so it survives a restart.
+  assert.equal((await entry())?.enabled, false);
+  await post(runtimeId, { enabled: true });
+  assert.equal((await modelRows()).length, 1);
+  await remove(200, runtimeId);
+
+  // An install from the catalog page shows as on in onboarding without a call to it.
+  await install(200, runtimeId);
+  assert.deepEqual([(await entry())?.installed, (await entry())?.enabled], [true, true]);
+  assert.equal((await modelRows()).length, 1);
+  await stopCurrentExtensions();
+  process.exit(0);
+}
 await call("POST", `${collection}/sample/install`, 403, { Origin: "http://127.0.0.1:3999" });
 await call("GET", collection, 200);
 await call("GET", "/api/capabilities", 200);

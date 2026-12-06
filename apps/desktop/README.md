@@ -38,9 +38,9 @@ To run the check by hand, use `node apps/desktop/scripts/packaged-check.mjs <app
 YOPLAI_HOME='~/some/dir' pnpm desktop
 ```
 
-The desktop app expands a leading `~`. The gateway keeps your `HOME` so it can find your Codex CLI and Claude Code logins. On macOS, Claude Code uses the Keychain. The desktop app asks for consent before it reads the login.
+The desktop app expands a leading `~`. The gateway keeps your `HOME` so the CLI runtime extensions can find their CLIs' own settings. Yoplai does not read CLI logins or the Keychain.
 
-Use `pnpm desktop --fresh` or `YOPLAI_DESKTOP_FRESH=1 pnpm desktop` for a new temporary home. Set `YOPLAI_DESKTOP_DEV_PARENT` to select its parent folder. Fresh mode uses a temporary `HOME` and does not use the Keychain. Each home has separate Electron storage.
+Use `pnpm desktop --fresh` or `YOPLAI_DESKTOP_FRESH=1 pnpm desktop` for a new temporary home. Set `YOPLAI_DESKTOP_DEV_PARENT` to select its parent folder. Fresh mode uses a temporary `HOME`. Each home has separate Electron storage.
 
 **CAUTION:** Do not run a second gateway on the same home. Both gateways can write to the same state files.
 

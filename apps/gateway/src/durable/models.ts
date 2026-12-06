@@ -3,7 +3,6 @@ import { lazyStream, isRetryableAssistantError, normalizeContext, type Assistant
 import { createModels, type Models } from "@earendil-works/pi-ai-durable/models";
 import { isPiSdk, isSafetyRefusal, type AgentConfig } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
-import { isExternalSource } from "../desktop/external-sources.js";
 import { resolveGatewayModelCredentials, safeProviderError } from "../desktop/model-auth.js";
 import { isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";
 import { fallbackFailureMessage, type getModelPolicy } from "./fallback.js";
@@ -98,15 +97,15 @@ export function withDurableRequestPolicy(
         await options?.onResponse?.(response, responseModel);
       },
     };
-    const mapError = (provider: string, external: boolean) => (error: AssistantMessage) => {
+    const mapError = () => (error: AssistantMessage) => {
       const httpStatus = reportedProviderStatus(status, error.diagnostics);
       const message = error.errorMessage ?? "";
-      if (external || isProviderBadRequest(httpStatus, message)) {
-        return safeProviderError(provider, external, httpStatus, message);
+      if (isProviderBadRequest(httpStatus, message)) {
+        return safeProviderError(httpStatus, message);
       }
     };
     if (!agent) {
-      return safeModelEvents(streamSimple(model, transcript, responseOptions), fallback, mapError(model.provider, false));
+      return safeModelEvents(streamSimple(model, transcript, responseOptions), fallback, mapError());
     }
     const primary = policy?.primary;
     const livePrimary = agent.model.provider === primary?.provider && agent.model.model === primary?.modelId;
@@ -124,13 +123,12 @@ export function withDurableRequestPolicy(
     const provider = useFixtureProvider ? models.getProvider(model.provider) : auth.provider;
     if (!requestModel || !provider) throw new Error(`Model is not configured: ${model.provider}/${model.id}`);
     const target = auth.baseUrl ? { ...requestModel, baseUrl: auth.baseUrl } : requestModel;
-    const external = source !== undefined && isExternalSource(source);
     const requestOptions = {
       ...responseOptions, apiKey: auth.apiKey, headers: { ...auth.headers, ...options?.headers },
       env: { ...env, ...auth.env, ...options?.env },
     };
     let events: AsyncIterable<AssistantMessageEvent>;
-    if (external && target.provider === "openai-codex") {
+    if (target.provider === "openai-codex") {
       // Models re-resolves API keys, but the Codex provider only registers OAuth.
       const { transformHeaders, ...providerOptions } = requestOptions;
       const headers = transformHeaders ? await transformHeaders(providerOptions.headers ?? {}) : providerOptions.headers;
@@ -145,7 +143,7 @@ export function withDurableRequestPolicy(
       requestModels.setProvider(provider);
       events = requestModels.streamSimple(target, transcript, requestOptions);
     }
-    return safeModelEvents(events, fallback, mapError(target.provider, external), auth.apiKey);
+    return safeModelEvents(events, fallback, mapError(), auth.apiKey);
   }, undefined, options?.signal);
   models.streamSimple = (model, transcript, options) => {
     const current = selectedRuntimeModel();

@@ -45,15 +45,6 @@
   color: var(--bg-surface);
 }
 .model-picker-add { flex: none; margin-block-start: 4px; }
-.model-picker-warning-dot {
-  position: absolute;
-  inset-block-start: 4px;
-  inset-inline-end: 4px;
-  width: 6px;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--text-primary);
-}
 .model-source-icon { display: grid; flex: none; place-items: center; width: 24px; height: 24px; }
 .model-source-icon svg { width: 18px; height: 18px; }
 /* Vendor marks are drawn for light backgrounds (several are black only), as in the extension catalog. */

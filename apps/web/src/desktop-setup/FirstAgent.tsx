@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { AgentCraftingScreen, finishCrafting } from "../components/agent-management/AgentCraftingScreen";
 import { ManagedModelPicker } from "./ManagedModelPicker";
 import type { ModelChoice } from "../api/agent-management";
-import { errorText, modelKey, pickableModels, request, resolveModelChoice, type Model } from "./api";
+import { errorText, modelKey, request, resolveModelChoice, type Model } from "./api";
 
 const names = ["Jarvis", "Samantha", "YoplaiBot", "AI Chief of Staff"];
 const randomName = () => names[Math.floor(Math.random() * names.length)];
@@ -34,11 +34,8 @@ export function FirstAgent(props: { models: Model[]; onCreated: (id: string, ses
   const [name, setName] = createSignal(saved?.name ?? randomName());
   const [purpose, setPurpose] = createSignal(saved?.purpose ?? "");
   const [avatar, setAvatar] = createSignal(saved?.avatar ?? Math.floor(Math.random() * 10) + 1);
-  const defaults = pickableModels(props.models).filter((model) => model.default);
-  // A runtime default inherits the position of its tab's first default in the full catalog.
-  const defaultIndex = (model: Model) => props.models.findIndex((row) =>
-    row === model || (model.runtime && row.source === model.source && row.default));
-  const defaultModel = defaults.sort((a, b) => rank(a.source) - rank(b.source) || defaultIndex(a) - defaultIndex(b))[0];
+  const defaultModel = props.models.filter((model) => model.default)
+    .sort((a, b) => rank(a.source) - rank(b.source) || props.models.indexOf(a) - props.models.indexOf(b))[0];
   const initialModel = saved ? resolveModelChoice(props.models, saved.model) : defaultModel;
   const [selected, setSelected] = createSignal(initialModel ? modelKey(initialModel) : "");
   const [creating, setCreating] = createSignal<Draft>();
