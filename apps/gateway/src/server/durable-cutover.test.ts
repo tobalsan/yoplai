@@ -87,7 +87,7 @@ it("answers a Slack retry as a duplicate after the user is switched to Durable",
 
 it("answers a Slack retry as a duplicate after the user is switched back to the old chat", async () => {
   const gateway = await startCutoverFixture();
-  expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: false });
+  expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
   await vi.waitFor(async () => expect(await gateway.posts()).toEqual(["The seedlings are ready."]), 5000);
   await gateway.setDurableMode("local", false);
   expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: true });
@@ -101,7 +101,7 @@ it("keeps the pin over a gateway restart and still runs a distinct event with id
   await gateway.setDurableMode("local", true);
   await gateway.restart();
   expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: true });
-  expect(await gateway.submit({ ...slackDm, requestId: "slack:T-garden:D-orchard:Ev-2" })).toEqual({ status: "admitted", duplicate: false });
+  expect(await gateway.submit({ ...slackDm, requestId: "slack:T-garden:D-orchard:Ev-2" })).toMatchObject({ status: "admitted", duplicate: false });
   await vi.waitFor(async () => expect(await gateway.posts()).toEqual(["The seedlings are ready."]), 5000);
   expect(gateway.callCount()).toBe(1);
   expect((await gateway.window()).items.filter((item) => item.role === "user")).toHaveLength(1);
@@ -138,7 +138,7 @@ it("waits for an admission in flight before the flip, then answers its retry as 
   expect(await settled(flip)).toBe(false);
   expect(await durableModeOf(gateway)).toBe(true);
   paused.resolve();
-  expect(await first).toEqual({ status: "admitted", duplicate: false });
+  expect(await first).toMatchObject({ status: "admitted", duplicate: false });
   expect((await flip).status).toBe(200);
   expect(await durableModeOf(gateway)).toBe(false);
   expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: true });
@@ -227,7 +227,7 @@ const putMode = (gateway: Awaited<ReturnType<typeof startCutoverFixture>>, enabl
 it("delivers a Durable answer that ends inside the drain window before the setting is written", async () => {
   const sending = latch();
   const gateway = await startCutoverFixture({ deliveryFixture: { beforeSend: () => sending.promise } });
-  expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: false });
+  expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
   const flip = putMode(gateway, false);
   expect(await settled(flip)).toBe(false);
   expect(await durableModeOf(gateway)).toBe(true);
@@ -329,7 +329,7 @@ it("keeps one account's flip from delaying or rerouting another account's events
   await new Promise((resolve) => setTimeout(resolve, 100));
   const bobEvent = gateway.submit(gateway.dm("bob", "Ev-1"));
   expect(await settled(bobEvent)).toBe(true);
-  expect(await bobEvent).toEqual({ status: "admitted", duplicate: false });
+  expect(await bobEvent).toMatchObject({ status: "admitted", duplicate: false });
   expect((await putAs("bob", false)).status).toBe(200);
   expect(await settled(aliceFlip)).toBe(false);
   paused.resolve();
@@ -345,7 +345,7 @@ it("answers a retry as a duplicate in both directions on a multi-user gateway", 
   const putAs = (enabled: boolean) => gateway.request("alice", "/api/me/durable-mode", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
   });
-  expect(await gateway.submit(gateway.dm("alice", "Ev-1"))).toEqual({ status: "admitted", duplicate: false });
+  expect(await gateway.submit(gateway.dm("alice", "Ev-1"))).toMatchObject({ status: "admitted", duplicate: false });
   await gateway.waitForIdle("alice");
   await putAs(false);
   expect(await gateway.submit(gateway.dm("alice", "Ev-1"))).toEqual({ status: "admitted", duplicate: true });
@@ -383,8 +383,8 @@ it("pins a webhook delivery across the flip in both directions and gives a deliv
   const hook = (deliveryId?: string): WebhookInput => ({
     agentId: "pilot", owner: "local", name: "orchard-sensor", requestId: "req-" + (deliveryId ?? "none"), deliveryId, text: "Soil is dry.",
   });
-  expect(await gateway.webhook(hook("d-1"))).toEqual({ status: "admitted", duplicate: false });
-  expect(await gateway.webhook(hook())).toEqual({ status: "admitted", duplicate: false });
+  expect(await gateway.webhook(hook("d-1"))).toMatchObject({ status: "admitted", duplicate: false });
+  expect(await gateway.webhook(hook())).toMatchObject({ status: "admitted", duplicate: false });
   await putMode(gateway, false);
   expect(await gateway.webhook(hook("d-1"))).toEqual({ status: "admitted", duplicate: true });
   expect(await gateway.webhook(hook())).toEqual({ status: "not_durable" });

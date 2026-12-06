@@ -1329,4 +1329,100 @@ describe("Mattermost bot", () => {
       ["support", "hello support"],
     ]);
   });
+
+  describe("Durable working reaction", () => {
+    const reactionCalls = () => server.requests
+      .filter((r) => r.path.includes("reactions"))
+      .map((r) => `${r.method} ${r.method === "POST" ? (r.body as { emoji_name: string }).emoji_name : r.path.split("/").pop()}`);
+    const turn = () => {
+      let settle!: (outcome: "done" | "failed" | "stopped") => void;
+      const settled = new Promise<"done" | "failed" | "stopped">((resolve) => { settle = resolve; });
+      return { settle, admission: { status: "admitted" as const, duplicate: false, settled } };
+    };
+
+    it.each([["done", "POST white_check_mark"], ["stopped", "POST white_check_mark"], ["failed", "POST x"]] as const)(
+      "puts 👀 on a channel post that starts a turn and swaps it when the turn %s", async (outcome, verdict) => {
+        const ctx = await startComponent({ [CHANNEL]: { agent: "support" } });
+        const { settle, admission } = turn();
+        ctx.submitChannelInput = vi.fn().mockResolvedValue(admission);
+        sockets.last().posted(userPost("@yoplai summarize the week"), 1);
+        await flush();
+        expect(reactionCalls()).toEqual(["POST eyes"]);
+        settle(outcome);
+        await flush();
+        expect(reactionCalls()).toEqual(["POST eyes", "DELETE eyes", verdict]);
+      });
+
+    it("adds no reaction to a context-only, duplicate or non-observed channel post", async () => {
+      const ctx = await startComponent({ [CHANNEL]: { agent: "support" } });
+      const submit = vi.fn()
+        .mockResolvedValueOnce({ status: "ignored" })
+        .mockResolvedValueOnce({ status: "admitted", duplicate: true })
+        .mockResolvedValueOnce({ status: "admitted", duplicate: false });
+      ctx.submitChannelInput = submit;
+      for (const id of [1, 2, 3]) {
+        sockets.last().posted(userPost("@yoplai post " + id), id);
+        await flush();
+      }
+      expect(submit).toHaveBeenCalledTimes(3);
+      expect(reactionCalls()).toEqual([]);
+    });
+
+    it("adds no reaction when acknowledgeMessages is false", async () => {
+      const ctx = await startComponent({ [CHANNEL]: { agent: "support" } }, { acknowledgeMessages: false });
+      const { settle, admission } = turn();
+      ctx.submitChannelInput = vi.fn().mockResolvedValue(admission);
+      sockets.last().posted(userPost("@yoplai summarize the week"), 1);
+      await flush();
+      settle("done");
+      await flush();
+      expect(reactionCalls()).toEqual([]);
+    });
+
+    async function withDm(submit: ReturnType<typeof vi.fn>, run: (dm: (text: string) => Promise<void>) => Promise<void>) {
+      const ctx = await startComponent();
+      const config = ctx.getConfig();
+      ctx.getConfig = () => ({ ...config, extensions: { ...config.extensions, multiUser: { enabled: true, sessionSecret: "mattermost-pairing-test-secret" } } });
+      ctx.submitChannelInput = submit;
+      const alice = { ...ALICE, email: "alice@example.test" };
+      server.users.set(alice.id, alice);
+      server.channelMembers.set(DM_CHANNEL, new Set([BOT.id, ALICE.id]));
+      const unregister = registerSurfaceLinkService({
+        baseUrl: "https://gateway.example.test", issue: vi.fn(), inspect: vi.fn(), redeem: vi.fn(), resolve: vi.fn(), unlink: vi.fn(), list: vi.fn(),
+      });
+      registerComponentBot(bot!);
+      try {
+        await run(async (text) => {
+          const post = userPost(text, { channel_id: DM_CHANNEL });
+          await bot!.handleEvent({ event: "posted", data: { post: JSON.stringify(post), channel_type: "D", sender_name: "@alice" } });
+          await flush();
+        });
+      } finally {
+        unregister();
+      }
+    }
+
+    it("puts 👀 on a Durable DM post and swaps it when the turn ends", async () => {
+      const { settle, admission } = turn();
+      await withDm(vi.fn().mockResolvedValue(admission), async (dm) => {
+        await dm("Where are the pear trays?");
+        expect(reactionCalls()).toEqual(["POST eyes"]);
+        settle("done");
+        await flush();
+        expect(reactionCalls()).toEqual(["POST eyes", "DELETE eyes", "POST white_check_mark"]);
+      });
+    });
+
+    it("adds no reaction to an ignored, duplicate or non-observed DM post", async () => {
+      const submit = vi.fn()
+        .mockResolvedValueOnce({ status: "ignored" })
+        .mockResolvedValueOnce({ status: "admitted", duplicate: true })
+        .mockResolvedValueOnce({ status: "admitted", duplicate: false });
+      await withDm(submit, async (dm) => {
+        for (const text of ["one", "two", "three"]) await dm(text);
+        expect(submit).toHaveBeenCalledTimes(3);
+        expect(reactionCalls()).toEqual([]);
+      });
+    });
+  });
 });

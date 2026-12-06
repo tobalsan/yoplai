@@ -1661,7 +1661,9 @@ export type JobTickInput = BackgroundInputScope & {
 export type JobTickResult = { status: "done"; result: RunAgentResult } | { status: "not_durable" };
 
 export type WebhookAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" };
-export type ChannelAdmission = { status: "admitted"; duplicate: boolean } | { status: "not_durable" | "ignored" };
+export type TurnOutcome = "done" | "failed" | "stopped";
+/** `settled` is set only when this input started a turn the gateway observes. It never rejects. */
+export type ChannelAdmission = { status: "admitted"; duplicate: boolean; settled?: Promise<TurnOutcome> } | { status: "not_durable" | "ignored" };
 export type ChannelCommand = (
   | Pick<DmChannelInput, "agentId" | "owner" | "actor" | "route"> & { kind?: never }
   | Pick<ChannelMessageInput, "agentId" | "owner" | "actor" | "route"> & { kind: ChannelPlaceKind }

@@ -1,3 +1,4 @@
+import type { ChannelAdmission } from "@yoplai/shared";
 import type { SlackWebClient } from "../types.js";
 import { getSlackContext } from "../context.js";
 
@@ -100,4 +101,22 @@ export function stopAllThinkingReactions(client: SlackWebClient): void {
     entry.unsubscribe();
     activeThinking.delete(activeKey);
   }
+}
+
+/**
+ * Durable turns settle after admission, with no `agent.stream` events: the
+ * reaction goes on only when the host reports a turn to wait for, and comes
+ * off when that turn ends.
+ */
+export function trackDurableTurn(
+  admission: ChannelAdmission,
+  client: SlackWebClient,
+  channel: string,
+  timestamp: string
+): void {
+  if (admission.status !== "admitted" || !admission.settled) return;
+  void addThinkingReaction(client, channel, timestamp).then(async () => {
+    await admission.settled;
+    await removeThinkingReaction(client, channel, timestamp);
+  });
 }

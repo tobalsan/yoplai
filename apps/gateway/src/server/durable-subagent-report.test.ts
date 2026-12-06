@@ -61,7 +61,7 @@ it("wakes the owner's private thread and Main with one message per attempt", asy
       text: "Subagent Survey (sar_survey) finished with status done.\nInstruction: Summarize the survey.\n\nSend the count.\n\nCount complete.\nDONE\n\nSee yoplai subagents status sar_survey or yoplai subagents logs sar_survey.",
       target: { threadId },
     };
-    expect(await report(input)).toEqual({ status: "admitted", duplicate: false });
+    expect(await report(input)).toMatchObject({ status: "admitted", duplicate: false });
     expect(await report(input)).toEqual({ status: "admitted", duplicate: true });
     const thread = await gateway.waitForIdle("alice", "thread:" + threadId);
     expect(thread.items).toMatchObject([
@@ -78,7 +78,7 @@ it("wakes the owner's private thread and Main with one message per attempt", asy
       requestId: "subagent:survey:2", output: "Second count complete.",
       text: "Subagent Survey (sar_second) finished with status done.\n\nSecond count complete.\n\nSee yoplai subagents status sar_second or yoplai subagents logs sar_second.",
     };
-    expect(await report(mainInput)).toEqual({ status: "admitted", duplicate: false });
+    expect(await report(mainInput)).toMatchObject({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("alice")).items).toMatchObject([
       { role: "event", kind: "subagent", label: "Survey", run: "sar_second", status: "done", text: "Second count complete." },
       { role: "assistant", text: "Main result received." },
@@ -106,7 +106,7 @@ it("opens an indexed subagent report from before compaction through session_hist
     );
     expect(await report({ agentId: "pilot", owner: "local", target: "main", label: "Survey", runId: "sar_archive",
       status: "done", requestId: "subagent:archive:1", output: "The gate code is Periwinkle.", text,
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     const { items: [item] } = await gateway.waitForIdle("local");
     expect(item).toMatchObject({ role: "event", kind: "subagent" });
     expect((await gateway.send("local", "Prepare the archive.", { clientSendId: "prepare" })).status).toBe(202);
@@ -134,7 +134,7 @@ it("keeps and digests a closed thread whose only input was a subagent report", a
     expect(await report({ agentId: "pilot", owner: "local", target: { threadId }, label: "Survey", runId: "sar_sort",
       status: "done", requestId: "subagent:sort:1", output: "Six crates sorted.",
       text: "Subagent Survey (sar_sort) finished with status done.\n\nSix crates sorted.\n\nSee yoplai subagents status sar_sort or yoplai subagents logs sar_sort.",
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     await gateway.waitForIdle("local", "thread:" + threadId);
     expect((await gateway.request("local", `${threads}/${threadId}/close`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: '{"generation":1}',
@@ -171,7 +171,7 @@ it("falls back to Main when a thread is closed, deleted, or belongs to another o
     for (const id of [closed, deleted, foreign]) {
       const request = surveyReport({ owner: gateway.accountId("alice"),
         target: { threadId: id }, requestId: `subagent:${id}:1`, output: "Inventory finished." });
-      expect(await report(request)).toEqual({ status: "admitted", duplicate: false });
+      expect(await report(request)).toMatchObject({ status: "admitted", duplicate: false });
       expect(await report(request)).toEqual({ status: "admitted", duplicate: true });
       await gateway.waitForIdle("alice");
       expect(gateway.requests.at(-1)?.messages).toContainEqual(expect.objectContaining({
@@ -229,7 +229,7 @@ it("falls back when the target is deleted while the report's turn is being prepa
     })).status).toBe(200);
     expect((await gateway.request("local", `${feedPath}?thread=${threadId}`)).status).toBe(404);
     hold.release();
-    expect(await pending).toEqual({ status: "admitted", duplicate: false });
+    expect(await pending).toMatchObject({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("local")).items).toMatchObject([
       { role: "event", kind: "subagent", label: "Survey", text: "Six seedlings counted." },
       { role: "assistant", text: "Received in Main." },
@@ -271,7 +271,7 @@ it("steers a report into the running turn at its next model boundary", async () 
     const before = await (await gateway.request("local", feedPath)).json();
     expect(before.live?.toolCalls).toContainEqual(expect.objectContaining({ id: "inventory", status: "running" }));
     const request = surveyReport({ owner: "local", target: "main", requestId: "subagent:survey:busy", output: "Six seedlings counted." });
-    expect(await report(request)).toEqual({ status: "admitted", duplicate: false });
+    expect(await report(request)).toMatchObject({ status: "admitted", duplicate: false });
     const during = await (await gateway.request("local", feedPath)).json();
     expect(during.live?.toolCalls).toContainEqual(expect.objectContaining({ id: "inventory", status: "running" }));
     expect(gateway.callCount()).toBe(1);
@@ -320,7 +320,7 @@ it("holds report admission while an enabled reviewer reviews the current reply",
     expect(JSON.stringify(pending)).not.toContain("Six seedlings counted.");
 
     hold.release();
-    expect(await finished).toEqual({ status: "admitted", duplicate: false });
+    expect(await finished).toMatchObject({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("local")).items).toMatchObject([
       { role: "user", text: "Start inventory." },
       { role: "assistant", text: "Original inventory reply." },

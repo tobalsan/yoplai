@@ -182,7 +182,7 @@ it.each([["sent", "seed-count-receipt"], ["uncertain", undefined]] as const)(
       },
     }, receipt);
     try {
-      expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: false });
+      expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
       await queued.promise;
       const { metrics: queuedMetrics } = await (await gateway.request("local", "/api/ops/metrics")).json();
       expect(queuedMetrics.find(({ id }: { id: string }) => id === "queue_age_seconds").value).toBeGreaterThan(0);
@@ -212,7 +212,7 @@ it("sends a different answer when restoring causes the answer id to be reused", 
     expect((await gateway.send("local", "Prepare the trays.", { clientSendId: "prepare" })).status).toBe(202);
     const { root } = await takeBackup(gateway);
     const deliver = async (text: string) => {
-      expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: false });
+      expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
       await vi.waitFor(async () => expect((await feed(gateway)).at(-1)).toMatchObject({
         text, deliveries: [{ surface: "slack", state: "sent" }],
       }));
@@ -232,7 +232,7 @@ it("recognizes the same answer when a restored in-flight input settles with a di
   const gateway = await deliveryGateway({}, "seed-count-receipt");
   try {
     gateway.script(async () => { await model.promise; return "Basil is ready."; }, "Basil is ready.");
-    expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
     const { root } = await takeBackup(gateway);
     // The other conversation consumes identifiers absent from the backup.
@@ -365,7 +365,7 @@ it("replays the saved room backlog once in order and removes post-backup channel
       ...channelInput, owner: undefined, requestId: "room-channel-later", message: { id: "pear-count", timestamp: Date.now() },
       mentioned: true, text: "Count the fourth tree.",
     };
-    expect(await context.submitChannelInput!(message)).toEqual({ status: "admitted", duplicate: false });
+    expect(await context.submitChannelInput!(message)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(posts).toEqual(["The fourth is ready."]));
 
     await gateway.restart(undefined, async () => { await restore(gateway.home, root); });
@@ -418,7 +418,7 @@ it("deduplicates a bound-channel reply when a restored backlog forms a shorter r
     pauseFanout = true;
     expect(await context.submitChannelInput!({
       ...channelInput, owner: undefined, mentioned: true, message: { id: "room-basil", timestamp: Date.now() },
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     await held.promise;
     const { root } = await takeBackup(gateway);
     expect((await gateway.request("local", "/api/agents/pilot/threads", post({}))).status).toBe(201);

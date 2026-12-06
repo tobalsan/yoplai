@@ -23,7 +23,7 @@ import { matchesUserAllowlist } from "../utils/allowlist.js";
 import { resolveMattermostDmOwner, verifyMattermostPlace } from "../bot-registry.js";
 import { collectMattermostAttachments } from "../utils/attachments.js";
 import { splitMessage } from "../utils/chunk.js";
-import { StatusReaction } from "../utils/status-reaction.js";
+import { StatusReaction, trackDurableTurn } from "../utils/status-reaction.js";
 import { TypingKeepAlive } from "../utils/typing.js";
 
 /** Where an accepted post goes, resolved from config by the bot layer. */
@@ -522,6 +522,7 @@ export async function handleMattermostPost(
           };
           const result = await ctx.submitChannelInput(owner ? { ...message, owner }
             : { ...message, kind: "dm", message: { id: p.id, timestamp: p.create_at }, mentioned: false, externallyShared: inbound.externallyShared });
+          if (route.acknowledgeMessages) trackDurableTurn(result, deps.rest, deps.bot.id, p.id);
           if (result.status !== "not_durable") return;
         }
       }

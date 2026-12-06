@@ -973,7 +973,7 @@ it("keeps subagent reports readable in the keeper transcript and memory refs", a
     expect(await channels.submitSubagentReport!({
       agentId: "pilot", owner: "local", target: "main", label: "Survey", runId: "sar_cedar", status: "done",
       requestId: "subagent:cedar:1", output: "Cedar rack is ready.\nDONE", text,
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     const { items: [report] } = await gateway.waitForIdle("local");
     expect(report).toMatchObject({ role: "event", kind: "subagent", text: "Cedar rack is ready." });
     await vi.waitFor(() => expect(complete).toHaveBeenCalled());

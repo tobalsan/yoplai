@@ -175,6 +175,10 @@ when the typed `text` is empty. A failed text-file download can supply
 `"<author>: <text>"` of the thread's first post (the agent's name when it wrote it);
 omit it when the post cannot be fetched. An `admitted`
 result transfers delivery to the gateway, including on duplicate admission.
+When the gateway observes the turn this input started, `admitted` also carries
+`settled`, a promise that never rejects and resolves `done`, `failed` or
+`stopped`. Extensions show their working reaction only when `settled` is set
+and clear it when it resolves.
 A `not_durable` result uses the legacy route.
 The verified envelope establishes the DM at admission. The resolver also
 receives `verifyDestination: true` before delivery to recheck the channel

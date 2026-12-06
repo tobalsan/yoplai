@@ -354,7 +354,7 @@ it("keeps single-user Main files, legacy history, and a connected device out of 
       actor: { ...place, id: "U-orchard", name: "Morgan" },
       message: { id: "1795910401.000001", timestamp: 1795910401000.001 },
       route: { sink: "slack", destination: { channel: "C-orchard" }, ingress: { ...place, channel: "C-orchard", botKey: "pilot" } },
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(posted.mock.calls).toEqual([["Shared channel tools checked."]]));
     for (const index of [request, shared]) {
       const offered = gateway.offeredTools(index);
@@ -420,7 +420,7 @@ it("uses shared room files, team credentials, and room-only history from a chann
       { tool: "session_history", args: { action: "search", query: "Lapis" } },
       "Checked the shared room.",
     );
-    expect(await ctx.submitChannelInput!(input)).toEqual({ status: "admitted", duplicate: false });
+    expect(await ctx.submitChannelInput!(input)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(posted.mock.calls).toEqual([["Checked the shared room."]]));
     const offered = gateway.offeredTools(0);
     expect(offered).toEqual(expect.arrayContaining([
@@ -483,7 +483,7 @@ it.each([
     };
     const index = gateway.callCount();
     gateway.script({ tool: resourceTool }, { tool: "session_history", args: { action: "read", session: "durable-main" } }, "Group report checked.");
-    expect(await ctx.submitChannelInput?.(input)).toEqual({ status: "admitted", duplicate: false });
+    expect(await ctx.submitChannelInput?.(input)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(replies).toBe(1));
     expect(gateway.offeredTools(index)).toEqual(expect.arrayContaining([
       resourceTool, "read", "write", "edit", "bash", "codemode", "send_file", "session_history", "topics_get", "plan_update",
@@ -507,7 +507,7 @@ it.each([
       { tool: resourceTool },
       "Thread report checked.",
     );
-    expect(await ctx.submitChannelInput?.(child)).toEqual({ status: "admitted", duplicate: false });
+    expect(await ctx.submitChannelInput?.(child)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(replies).toBe(2));
     expect(gateway.offeredTools(childIndex)).toEqual(expect.arrayContaining([
       "read", "write", "edit", "bash", "codemode", "send_file", "session_history",
@@ -565,7 +565,7 @@ it.each([
       expect(await ctx.submitChannelInput?.({
         ...input, route, text: "Review this conversation's own history.",
         requestId: requestPrefix + id, message: { id, timestamp: Number(id) * 1000 },
-      })).toEqual({ status: "admitted", duplicate: false });
+      })).toMatchObject({ status: "admitted", duplicate: false });
       await vi.waitFor(() => expect(replies).toBe(replyCount));
       const history = gateway.requests.at(-1)?.messages
         .flatMap((message) => message.role === "toolResult" ? message.content : [])
@@ -587,7 +587,7 @@ it.each([
     expect(await ctx.submitChannelInput?.({
       ...input, text: "Write and send the shared orchard report.",
       requestId: requestPrefix + id, message: { id, timestamp: 1795910405000 },
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(replies).toBe(5));
     expect(gateway.requests.at(-1)?.messages.filter(({ role }) => role === "toolResult").slice(-2)).toMatchObject([
       { toolName: "write", isError: false },

@@ -52,9 +52,9 @@ describe("Unpaired DM continuity", () => {
     bridged.route.destination.channel = "D-U-iris-relay";
     bridged.route.ingress = { ...bridged.route.ingress, botKey: "garden-relay", channel: "D-U-iris-relay" };
     gateway.script("Buttercup recorded.", "Your parcel is ready.", "Buttercup, as noted.");
-    expect(await gateway.submit(iris)).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(iris)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
-    expect(await gateway.submit(reid)).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(reid)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
     expect(gateway.posts).toMatchObject([
       { destination: { channel: "D-U-iris" }, text: "Buttercup recorded." },
@@ -66,7 +66,7 @@ describe("Unpaired DM continuity", () => {
     expect(reidContext).not.toContain("buttercup");
     expect(reidContext).not.toContain("Buttercup recorded.");
 
-    expect(await gateway.submit(bridged)).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(bridged)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(3));
     expect(gateway.posts[2]).toMatchObject({
       destination: { channel: "D-U-iris-relay" }, text: "Buttercup, as noted.",
@@ -104,14 +104,14 @@ it("answers an unpaired DM thread in place and digests it into the DM after 24 h
     child.route.ingress.thread = "99.000001";
     child.threadRoot = "A new cherry tree";
     gateway.script("Plant it by the stone wall.", "The stone wall is sunny.");
-    expect(await gateway.submit(child)).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(child)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
     expect(gateway.posts[0]).toMatchObject({ durable: { ingress: { thread: "99.000001" } }, text: "Plant it by the stone wall." });
     expect(JSON.stringify(gateway.requests[0]?.messages)).toContain("Thread started from: A new cherry tree");
 
     now += 24 * 60 * 60 * 1000;
     await noteWritten;
-    expect(await gateway.submit(dm("U-iris", "Is that spot sunny?", "101.000001"))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(dm("U-iris", "Is that spot sunny?", "101.000001"))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
     const parent = JSON.stringify(gateway.requests[1]?.messages);
     expect(parent).toContain("closed] Plant it by the stone wall.");
@@ -192,7 +192,7 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
     const result = owner
       ? await gateway.submit({ agentId, owner, actor, route, surface: incoming.surface, requestId: incoming.requestId, text: incoming.text })
       : await gateway.submit(incoming);
-    expect(result).toEqual({ status: "admitted", duplicate: false });
+    expect(result).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(posts).toHaveLength(count));
   }
   async function pair(user: "alice" | "bob" = "alice") {
@@ -264,7 +264,7 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
         return "The busy shared answer.";
       }, "Main kept going.", "Main caught up.");
       const before = gateway.callCount();
-      expect(await gateway.submit(input("apr-9", "Hold this shared turn."))).toEqual({ status: "admitted", duplicate: false });
+      expect(await gateway.submit(input("apr-9", "Hold this shared turn."))).toMatchObject({ status: "admitted", duplicate: false });
       await vi.waitFor(() => expect(gateway.callCount()).toBe(before + 1));
       await pair();
       await submit(input("apr-10", "Pair while the DM is busy."), 9);
@@ -283,7 +283,7 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
     await unpair();
     beforeDelivery = true;
     gateway.script("A shared answer awaiting destination verification.");
-    expect(await gateway.submit(input("apr-12", "Answer before I pair again."))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(input("apr-12", "Answer before I pair again."))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(verifying).toBe(true));
     await pair();
     releaseVerification();
@@ -338,13 +338,13 @@ it.each(["slack", "discord"] as const)("sets the first %s mention as the history
   try {
     gateway.script("Thread acknowledged.", "Two trellises.", "Still two.", "Continue without the reader.");
     expect(await gateway.submit({ ...channel("Before the bot.", now - 1), mentioned: false })).toEqual({ status: "ignored" });
-    expect(await gateway.submit(first)).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(first)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
     expect(read).not.toHaveBeenCalled();
 
     expect(await gateway.submit({ ...channel("Original, before edit.", now + 1), mentioned: false })).toEqual({ status: "ignored" });
     expect(gateway.callCount()).toBe(1);
-    expect(await gateway.submit(channel("How many trellises?", now + 2))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(channel("How many trellises?", now + 2))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
     const root = JSON.stringify(gateway.requests[1]?.messages);
     expect(root).toContain("Missed channel messages");
@@ -359,14 +359,14 @@ it.each(["slack", "discord"] as const)("sets the first %s mention as the history
     expect(gateway.posts[1]?.durable?.ingress.thread).toBeUndefined();
 
     await gateway.restart();
-    expect(await gateway.submit(channel("Still two?", now + 3))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(channel("Still two?", now + 3))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(3));
     const restarted = JSON.stringify(gateway.requests[2]?.messages);
     expect(restarted.match(/Live edit: two trellises/g)).toHaveLength(1);
     expect(restarted).not.toContain("Old agenda.");
 
     read.mockRejectedValueOnce(new Error("History unavailable"));
-    expect(await gateway.submit(channel("Continue?", now + 4))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(channel("Continue?", now + 4))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(4));
     expect(gateway.posts[3]?.text).toBe("Continue without the reader.");
   } finally {
@@ -386,18 +386,18 @@ it.each(["slack", "discord"] as const)("shows a %s channel thread's root on its 
   const gateway = await startSharedGateway({ startChannels(ctx) { ctx.registerChannelHistoryReader?.(surface, read); } });
   try {
     gateway.script("Main acknowledged.", "Retrying.", "Retried again.");
-    expect(await gateway.submit(mention("channel", "Hello agent.", now, undefined, surface))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(mention("channel", "Hello agent.", now, undefined, surface))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
 
     const reply = (text: string, timestamp: number) => ({ ...mention("channel", text, timestamp, thread, surface), threadRoot: root });
-    expect(await gateway.submit(reply("yes go", now + 3))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(reply("yes go", now + 3))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
     const first = JSON.stringify(gateway.requests[1]?.messages);
     expect(first.match(/Thread started from: Pilot: Nightly backup failed\. Retry it\?/g)).toHaveLength(1);
     expect(first).toContain("yes go");
     expect(first).toContain("Reid: Retry sounds right.");
 
-    expect(await gateway.submit(reply("and again", now + 4))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(reply("and again", now + 4))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(3));
     expect(JSON.stringify(gateway.requests[2]?.messages).match(/Thread started from/g)).toHaveLength(1);
   } finally {
@@ -468,7 +468,7 @@ it("digests group threads into the group and links only paired members' Mains", 
     await gateway.setDurableMode("carol", true);
     expect((await gateway.send("alice", "My private favorite is olive.", { clientSendId: "favorite-alice" })).status).toBe(202);
     expect((await gateway.send("bob", "My private favorite is fuchsia.", { clientSendId: "favorite-bob" })).status).toBe(202);
-    expect(await gateway.submit(mention("group", "Which color for the shed?", now, "99.000003"))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(mention("group", "Which color for the shed?", now, "99.000003"))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
     const childContext = JSON.stringify(gateway.requests.at(-1)?.messages);
     expect(childContext).not.toContain("My private favorite");
@@ -477,14 +477,14 @@ it("digests group threads into the group and links only paired members' Mains", 
     now += 24 * 60 * 60 * 1000;
     await vi.waitFor(() => expect(attempts).toBeGreaterThanOrEqual(1));
     expect(await gateway.submit(mention("group", "One more question in the thread.", now + 1, "99.000003")))
-      .toEqual({ status: "admitted", duplicate: false });
+      .toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
     expect(gateway.posts[1]).toMatchObject({ text: "The group can reopen." });
     const beforeLookup = attempts;
     available = true;
     await vi.waitFor(() => expect(attempts).toBeGreaterThan(beforeLookup));
     await gateway.restart();
-    expect(await gateway.submit(mention("group", "Remind the group.", now + 2))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(mention("group", "Remind the group.", now + 2))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toHaveLength(3));
     const parentContext = JSON.stringify(gateway.requests.at(-1)?.messages);
     expect(parentContext.match(/closed\] We chose blue\./g)).toHaveLength(1);
@@ -537,7 +537,7 @@ it.each([
       return "The turn finished without a stop.";
     }, "The next question is answered.");
     const input = mention(kind, "Write a planting plan.", Date.UTC(2026, 10, 29), undefined, surface);
-    expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(input)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
     const command = {
       kind, agentId: input.agentId, route: input.route,
@@ -546,7 +546,7 @@ it.each([
     expect(await gateway.command({ ...command, command: "ignored" })).toEqual({ status: "ignored" });
     expect(await gateway.command({ ...command, command: "stop" })).toEqual({ status: "stopped" });
     expect(await gateway.command({ ...command, command: "stop" })).toEqual({ status: "already_finished" });
-    expect(await gateway.submit(mention(kind, "Try a shorter plan.", input.message.timestamp + 1, undefined, surface))).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(mention(kind, "Try a shorter plan.", input.message.timestamp + 1, undefined, surface))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(gateway.posts).toMatchObject([{ text: "The next question is answered." }]));
   } finally {
     finish();
@@ -571,7 +571,7 @@ it.each(["pending", "sending"] as const)("recovers a shared reply interrupted in
   try {
     const input = dm("U-alder", "Did the trays arrive?");
     gateway.script("They arrived yesterday.");
-    expect(await gateway.submit(input)).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit(input)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(interrupted).toBe(true));
     expect(gateway.posts).toHaveLength(stage === "pending" ? 0 : 1);
     paused = false;
