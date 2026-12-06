@@ -625,7 +625,7 @@ describe("API-key provider polling (OpenCode Go)", () => {
   const KEY_A = "sk-test-fixture-a";
   const KEY_B = "sk-test-fixture-b";
   const goUsage = (percent: number) => ({
-    usage: { rolling: { status: "ok", percent, resetsAt: "2026-12-06T19:13:12.000Z" } },
+    usage: { rolling: { status: "ok", percent, resetsAt: new Date(1790000000000 + 3 * 3600 * 1000).toISOString() } },
   });
   function goSetup(keys: string[] = [KEY_A]) {
     vi.useFakeTimers();
