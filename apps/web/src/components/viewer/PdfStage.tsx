@@ -152,12 +152,14 @@ export function PdfStage(props: StageProps) {
   let start: { x: number; y: number; left: number; top: number; type: string; page?: Element } | undefined;
   let pinch: { d: number; s: number } | undefined;
   let lastTap = 0;
+  let last = { x: 0, y: 0 };
   let moved = false;
   function down(event: PointerEvent) {
     if (event.button !== 0) return;
     pointers.set(event.pointerId, [event.clientX, event.clientY]);
     props.gesture.dragged = false;
     moved = false;
+    last = { x: event.clientX, y: event.clientY };
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: scale() };
@@ -179,6 +181,7 @@ export function PdfStage(props: StageProps) {
       props.gesture.dragged = true;
       return;
     }
+    last = { x: event.clientX, y: event.clientY };
     if (!start) return;
     const dx = event.clientX - start.x, dy = event.clientY - start.y;
     if (Math.hypot(dx, dy) > 4) { moved = true; props.gesture.dragged = true; }
@@ -195,7 +198,12 @@ export function PdfStage(props: StageProps) {
     if (pinch) { if (pointers.size < 2) pinch = undefined; start = undefined; return; }
     const origin = start;
     start = undefined;
-    if (!origin || moved || event.type !== "pointerup" || !origin.page) return;
+    if (!origin) return;
+    // Swipe at fit on touch. Native scrolling may cancel the pointer, so a cancel uses the last move.
+    const end = event.type === "pointerup" ? { x: event.clientX, y: event.clientY } : last;
+    const sx = end.x - origin.x, sy = end.y - origin.y;
+    if (origin.type !== "mouse" && scale() <= fit() + EPS && Math.abs(sx) > 60 && Math.abs(sx) > 1.5 * Math.abs(sy)) { props.onSwipe(sx < 0 ? 1 : -1); return; }
+    if (moved || event.type !== "pointerup" || !origin.page) return;
     props.gesture.dragged = true;
     const toggle = () => zoomTo(clickTarget(scale(), fit()), stagePoint(event.clientX, event.clientY));
     const now = Date.now();

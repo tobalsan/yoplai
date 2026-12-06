@@ -320,6 +320,20 @@ describe("pdf", () => {
     expect(getByText(dialog(), "Page 5 of 8")).toBeTruthy();
   });
 
+  it("swipes to the next item from a fitted PDF on touch, but not when mostly vertical", async () => {
+    openPdf.mockResolvedValue(pdfOf(3));
+    open([report, second]);
+    await vi.waitFor(() => expect(getByText(dialog(), "1 / 2 · Page 1 of 3")).toBeTruthy());
+    const stage = dialog().querySelector(".viewer-stage")!;
+    fireEvent.pointerDown(stage, { pointerId: 1, button: 0, clientX: 300, clientY: 200, pointerType: "touch" });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 260, clientY: 500, pointerType: "touch" });
+    expect(dialog().getAttribute("aria-label")).toBe("report.pdf");
+    fireEvent.pointerDown(stage, { pointerId: 2, button: 0, clientX: 300, clientY: 400, pointerType: "touch" });
+    fireEvent.pointerMove(stage, { pointerId: 2, clientX: 200, clientY: 410, pointerType: "touch" });
+    fireEvent.pointerCancel(stage, { pointerId: 2, clientX: 200, clientY: 410, pointerType: "touch" });
+    expect(dialog().getAttribute("aria-label")).toBe("two.png");
+  });
+
   it("switches to the overview grid and counts pages once two fit side by side", async () => {
     openPdf.mockResolvedValue(pdfOf(8));
     open([report]);
