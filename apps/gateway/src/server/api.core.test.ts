@@ -385,6 +385,7 @@ describe("api core session resolution", () => {
         { ...base, accountRef: "reset", windows: [{ ...weekly, resetAt: now }] },
         { ...base, accountRef: "limited", windows: [weekly, { kind: "five-hour", usedPercent: 10, resetAt: now + 9000, windowSeconds: 18000, status: "limited" }] },
         { ...base, accountRef: "stale", stale: true, errorKind: "timeout", windows: [weekly] },
+        { ...base, accountRef: "weekly-rejected", windows: [{ ...weekly, status: "rejected" }] },
       ]);
       for (let i = 0; i < 2; i++) {
         const response = await api.request("/admin/model-quota");
@@ -392,8 +393,9 @@ describe("api core session resolution", () => {
         expect(logins).toEqual([
           { provider: "openai-codex", accountRef: "pro", plan: "Pro", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: 0.8, fiveHourState: "absent" },
           { provider: "openai-codex", accountRef: "reset", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now }, weeklyPace: null, fiveHourState: "unknown" },
-          { provider: "openai-codex", accountRef: "limited", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: { usedPercent: 10, resetAt: now + 9000 }, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: 0.8, fiveHourState: "exhausted" },
+          { provider: "openai-codex", accountRef: "limited", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: { usedPercent: 10, resetAt: now + 9000, status: "limited" }, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: 0.8, fiveHourState: "exhausted" },
           { provider: "openai-codex", accountRef: "stale", source: "wham-usage", updatedAt: now, stale: true, error: "timeout", fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400 }, weeklyPace: null, fiveHourState: "unknown" },
+          { provider: "openai-codex", accountRef: "weekly-rejected", source: "wham-usage", updatedAt: now, stale: false, error: null, fiveHour: null, weekly: { usedPercent: 40, resetAt: now + 302400, status: "rejected" }, weeklyPace: 0.8, fiveHourState: "absent" },
         ]);
       }
       expect(vendor).not.toHaveBeenCalled();

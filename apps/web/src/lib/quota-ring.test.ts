@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import type { QuotaLogin } from "../api/model-quota";
+import { quotaRing, sortQuotaLogins } from "./quota-ring";
+
+const NOW = 1_800_000_000;
+const H = 3600;
+const D = 86400;
+const login = (over: Partial<QuotaLogin>): QuotaLogin => ({
+  provider: "anthropic", accountRef: "host", source: "headers", updatedAt: NOW - 120, stale: false, error: null,
+  fiveHour: { usedPercent: 20, resetAt: NOW + 2 * H }, weekly: { usedPercent: 30, resetAt: NOW + 3 * D },
+  weeklyPace: 0.9, fiveHourState: "ok", ...over,
+});
+const five = (usedPercent: number, status?: "rejected") => ({ usedPercent, resetAt: NOW + 6480, ...(status ? { status } : {}) });
+const week = (usedPercent: number, status?: "limited") => ({ usedPercent, resetAt: NOW + 3 * D + 5 * H, ...(status ? { status } : {}) });
+const ring = (over: Partial<QuotaLogin>) => quotaRing(login(over), NOW);
+
+describe("quotaRing main arc", () => {
+  it.each([[0, "calm"], [74, "calm"], [75, "warn"], [89, "warn"], [90, "crit"], [100, "crit"]])(
+    "shows the 5-hour window at %i%% as %s", (percent, tone) => {
+      const r = ring({ fiveHour: five(percent) });
+      expect(r.mainPercent).toBe(percent);
+      expect(r.mainTone).toBe(tone);
+    });
+
+  it.each([[74.6, "calm"], [89.6, "warn"], [75, "warn"], [90, "crit"]])(
+    "picks the tone from raw usage %f (as the admin bars do): %s", (percent, tone) => {
+      expect(ring({ fiveHour: five(percent) }).mainTone).toBe(tone);
+      expect(ring({ fiveHour: five(percent) }).rows[0]?.tone).toBe(tone);
+    });
+
+  it("shows the weekly window when the plan has no 5-hour limit", () => {
+    const r = ring({ fiveHour: null, fiveHourState: "absent", weekly: week(46) });
+    expect(r.mainPercent).toBe(46);
+    expect(r.innerPercent).toBeNull();
+    expect(r.rows.map((row) => row.label)).toEqual(["Weekly"]);
+    expect(r.note).toBe("No 5-hour limit on this plan.");
+  });
+
+  it("adds an inner weekly arc on 5-hour plans from 75%", () => {
+    expect(ring({ weekly: week(74) }).innerPercent).toBeNull();
+    expect(ring({ weekly: week(74.6) }).innerPercent).toBeNull();
+    const at75 = ring({ weekly: week(75) });
+    expect(at75.innerPercent).toBe(75);
+    expect(at75.innerTone).toBe("warn");
+    const r = ring({ fiveHour: five(20), weekly: week(94) });
+    expect(r.innerPercent).toBe(94);
+    expect(r.innerTone).toBe("crit");
+    expect(r.mainTone).toBe("calm");
+  });
+});
+
+describe("quotaRing state", () => {
+  it("is exhausted via fiveHourState, weekly status, or weekly 100%", () => {
+    expect(ring({ fiveHourState: "exhausted", fiveHour: five(100) }).state).toBe("exhausted");
+    expect(ring({ fiveHour: null, fiveHourState: "absent", weekly: week(40, "limited") }).state).toBe("exhausted");
+    expect(ring({ fiveHour: null, fiveHourState: "absent", weekly: week(100) }).state).toBe("exhausted");
+    const r = ring({ fiveHourState: "exhausted", fiveHour: five(60, "rejected") });
+    expect(r.mainTone).toBe("crit");
+    expect(r.alert).toEqual({ tone: "crit", text: "5-hour limit reached. Claude refuses new requests on this login until it resets in 1h 48m." });
+  });
+
+  it("names the weekly window when only the week is exhausted", () => {
+    const r = ring({ fiveHour: null, fiveHourState: "absent", weekly: week(100) });
+    expect(r.alert?.text).toBe("Weekly limit reached. Claude refuses new requests on this login until it resets in 3d 5h.");
+  });
+
+  it.each([
+    ["stale flag", { stale: true, error: "network" }],
+    ["expired reset with a fresh flag", { fiveHourState: "unknown" as const }],
+    ["no windows at all", { fiveHour: null, weekly: null, fiveHourState: "unknown" as const }],
+    ["never seen", { error: "never_seen", updatedAt: null, fiveHour: null, weekly: null, fiveHourState: "unknown" as const }],
+  ])("draws no fill for %s", (_name, over) => {
+    const r = ring(over);
+    expect(r.state === "stale" || r.state === "error").toBe(true);
+    expect(r.mainPercent).toBeNull();
+    expect(r.innerPercent).toBeNull();
+  });
+
+  it("treats a real error as error and never_seen as stale", () => {
+    expect(ring({ stale: true, error: "token_error" }).state).toBe("error");
+    expect(ring({ stale: true, error: "never_seen", updatedAt: null, fiveHour: null, weekly: null }).state).toBe("stale");
+    expect(ring({ stale: true, error: "never_seen", updatedAt: null, fiveHour: null, weekly: null }).updated).toBe("No reading yet");
+  });
+});
+
+describe("quotaRing card text", () => {
+  it("builds aria labels from plan and numbers only, never the account ref", () => {
+    const weekly = ring({ plan: "Ultra (20x)", accountRef: "secret-ref", fiveHour: null, fiveHourState: "absent", weekly: week(46) });
+    expect(weekly.ariaLabel).toBe("Claude Ultra (20x): weekly limit 46% used, no 5-hour limit");
+    expect(ring({ fiveHour: five(20), weekly: week(94) }).ariaLabel).toBe("Claude: 5-hour window 20% used, weekly 94% used");
+    expect(ring({ stale: true, error: null, fiveHourState: "unknown" }).ariaLabel).toBe("Claude: usage reading out of date");
+    expect(ring({ stale: true, error: "token_error" }).ariaLabel).toBe("Claude: usage unavailable, sign-in expired");
+  });
+
+  it("shows the plan in the title only when the gateway reports one", () => {
+    expect(ring({ provider: "openai-codex", plan: "plus" }).title).toBe("ChatGPT · Plus");
+    expect(ring({}).title).toBe("Claude");
+  });
+
+  it("lists each window with its reset time and the update age", () => {
+    const r = ring({ fiveHour: five(38), weekly: week(46), updatedAt: NOW - 120 });
+    expect(r.rows).toEqual([
+      { label: "5-hour window", valueText: "38% used", percent: 38, tone: "calm", resetText: "Resets in 1h 48m" },
+      { label: "Weekly", valueText: "46% used", percent: 46, tone: "calm", resetText: "Resets in 3d 5h" },
+    ]);
+    expect(r.updated).toBe("Updated 2m ago");
+    expect(r.alert).toBeNull();
+  });
+
+  it("warns about pace above 1.1x only", () => {
+    expect(ring({ weeklyPace: 1.1 }).alert).toBeNull();
+    expect(ring({ weeklyPace: 1.11, weekly: week(62) }).alert).toEqual({ tone: "warn", text: "At this pace the weekly limit runs out before it resets in 3d 5h." });
+    expect(ring({ weeklyPace: 1.5, weekly: week(91) }).alert?.tone).toBe("crit");
+  });
+
+  it("shows stale readings as last known values with a muted alert", () => {
+    const r = ring({ stale: true, updatedAt: NOW - 34 * 60 });
+    expect(r.rows[0]).toMatchObject({ valueText: "Last known 20% used", tone: "stale", resetText: "Reset time unknown" });
+    expect(r.alert).toEqual({ tone: "muted", text: "No new reading for 34 minutes. The next poll will refresh it." });
+  });
+
+  it("explains ChatGPT reading lag on a stale ChatGPT login", () => {
+    const r = ring({ stale: true, updatedAt: NOW - 34 * 60, provider: "openai-codex" });
+    expect(r.alert?.text).toBe("No new reading for 34 minutes. ChatGPT readings can lag, the next poll will refresh it.");
+  });
+
+  it("says so when a stale login has no reading to show", () => {
+    const r = ring({ stale: true, fiveHour: null, weekly: null, fiveHourState: "unknown" });
+    expect(r.rows).toEqual([]);
+    expect(r.note).toBe("No usage reading yet.");
+  });
+
+  it("explains a token error with what to do", () => {
+    const r = ring({ stale: true, error: "token_error" });
+    expect(r.alert?.text).toBe("Sign-in expired. Sign in to Claude again in Settings → Providers to see usage.");
+    expect(r.alert?.lead).toBe("Sign-in expired.");
+    expect(ring({ stale: true, error: "token_error", provider: "openai-codex" }).alert?.text).toBe("Sign-in expired. Sign in to ChatGPT again in Settings → Providers to see usage.");
+  });
+});
+
+describe("sortQuotaLogins", () => {
+  it("orders Claude before ChatGPT, then by account", () => {
+    const sorted = sortQuotaLogins([
+      login({ provider: "openai-codex", accountRef: "a" }), login({ provider: "anthropic", accountRef: "z" }), login({ provider: "anthropic", accountRef: "b" }),
+    ]);
+    expect(sorted.map((l) => `${l.provider}/${l.accountRef}`)).toEqual(["anthropic/b", "anthropic/z", "openai-codex/a"]);
+  });
+});

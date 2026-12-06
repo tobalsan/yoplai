@@ -13,6 +13,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - **⚠ BREAKING** The gateway no longer reads Pi CLI, Codex CLI, Claude Code or OpenCode logins (files, the OpenCode database and the macOS Keychain). The `externalLogins` setting and `YOPLAI_DESKTOP_KEYCHAIN` are gone; a stale `externalLogins` in `yoplai.json` is ignored. The four Device tabs list only their runtime extension's models, and a tab without its extension is hidden. An agent still saved with one of these login sources keeps loading, but its turns fail with "login is no longer supported" and its picker shows Unavailable: pick a CLI runtime model or another source (ALG-917).
 
+### Added
+
+- Quota rings at the bottom of the left icon rail show usage for each Claude and ChatGPT subscription login. A ring turns amber at 75% and red at 90%. Hover, focus or click opens a card with every window and its reset time. Only the single-user owner and multi-user superadmins see them.
+
 ### Changed
 
 - Onboarding shows a switch for each detected CLI (Codex CLI, Claude Code, OpenCode CLI, Pi CLI, Grok, Antigravity). Switching it on installs the runtime extension and the models appear with no restart; off hides them without uninstalling. The Keychain note and the Anthropic terms warning for Claude Code are gone (ALG-917).

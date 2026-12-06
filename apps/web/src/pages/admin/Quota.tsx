@@ -4,6 +4,7 @@ import { capabilities } from "../../lib/capabilities";
 import { isSuperadmin } from "../../lib/roles";
 import { Button } from "../../components/ui/Button";
 import { ProgressBar } from "../../components/ui/ProgressBar";
+import { resetText } from "../../lib/quota-format";
 import AdminLayout from "./AdminLayout";
 
 const POLL_INTERVAL_MS = 20_000;
@@ -14,13 +15,6 @@ function relative(seconds: number) {
   const amount = Math.abs(seconds);
   const value = amount < 60 ? `${Math.floor(amount)}s` : amount < 3600 ? `${Math.floor(amount / 60)}m` : amount < 86400 ? `${Math.floor(amount / 3600)}h` : `${Math.floor(amount / 86400)}d`;
   return seconds > 0 ? `in ${value}` : `${value} ago`;
-}
-function resetText(seconds: number) {
-  if (seconds <= 0) return "Reset due";
-  if (seconds < 60) return "Resets in <1m";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 1440) return `Resets in ${Math.floor(minutes / 1440)}d ${Math.floor(minutes / 60) % 24}h`;
-  return `Resets in ${minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`}`;
 }
 
 export default function Quota() {

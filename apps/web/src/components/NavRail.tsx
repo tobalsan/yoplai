@@ -11,6 +11,7 @@ import { hasUnreadAgent } from "../lib/agent-activity";
 import { anyScheduleAlert } from "../lib/schedule-alerts";
 import { ScheduleAlertDot } from "./ScheduleAlertDot";
 import { openSessionSearch } from "./SessionSearch";
+import { QuotaRings } from "./QuotaRings";
 import { SidebarAccountMenu } from "./SidebarAccountMenu";
 import { sectionSidebars } from "./SectionSidebars";
 import "./NavRail.css";
@@ -150,6 +151,7 @@ export function NavRail(props: {
       </button>
       <For each={destinations}>{(item) => destination(item)}</For>
       <div class="nav-rail-footer">
+        <QuotaRings />
         <Show when={capabilities.multiUser} fallback={
           <SidebarAccountMenu
             hideArchive={durable()}
