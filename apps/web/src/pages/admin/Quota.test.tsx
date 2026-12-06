@@ -15,6 +15,11 @@ describe("Quota", () => {
     dispose = render(() => <Quota />, container); return container;
   };
   afterEach(() => { dispose?.(); document.body.innerHTML = ""; vi.resetAllMocks(); vi.useRealTimers(); resetCapabilitiesForTests(); });
+  it("names a Grok login and its billing source", async () => {
+    m.fetchModelQuota.mockResolvedValue({ generatedAt: 1800000000, pollingEnabled: true, logins: [{ provider: "grok", accountRef: "cd34", source: "grok-billing", updatedAt: 1799999940, stale: false, error: null, fiveHour: null, weekly: null, monthly: { usedPercent: 42, resetAt: 1800864000 }, weeklyPace: null, fiveHourState: "absent" }] });
+    const container = mount(); await flush();
+    for (const text of ["Grok", "cd34", "Source: Grok billing endpoint"]) expect(container.textContent).toContain(text);
+  });
   it("loads and displays a local reading for the operator", async () => {
     m.fetchModelQuota.mockResolvedValue({ generatedAt: 1800000000, pollingEnabled: true, logins: [{ provider: "openai-codex", accountRef: "ab12", plan: "Plus", source: "wham-usage", updatedAt: 1799999940, stale: false, error: null, fiveHour: { usedPercent: 42, resetAt: 1800003600 }, weekly: { usedPercent: 25, resetAt: 1800086400 }, weeklyPace: 0.5, fiveHourState: "ok" }] });
     const container = mount(); await flush();

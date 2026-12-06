@@ -726,11 +726,165 @@ describe("API-key provider polling (OpenCode Go)", () => {
     const identity = { provider: "opencode-go", accountRef: "" };
     const { apiKeyIdentity } = await import("./identity.js");
     const ref = apiKeyIdentity("opencode-go", KEY_A);
-    expect(pollers.apiKeyLoginActive(ref)).toBe(true);
+    expect(pollers.loginActive(ref)).toBe(true);
     listApiKeys.mockResolvedValue([]);
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
-    expect(pollers.apiKeyLoginActive(ref)).toBe(false);
-    expect(pollers.apiKeyLoginActive({ ...identity, provider: "anthropic" })).toBeUndefined();
+    expect(pollers.loginActive(ref)).toBe(false);
+    expect(pollers.loginActive({ ...identity, provider: "anthropic" })).toBeUndefined();
+    pollers.stop();
+  });
+});
+
+describe("CLI-login provider polling (Grok)", () => {
+  const T0 = 1790000000000;
+  const KEY_A = "dummy-grok-key-a";
+  const KEY_B = "dummy-grok-key-b";
+  const REF = "c6c289e49e9c05b2"; // sha256("user-1")[:16]
+  const billing = (percent: number) => ({
+    config: { creditUsagePercent: percent, currentPeriod: { start: new Date(T0 - 5 * 86400000).toISOString(), end: new Date(T0 + 2 * 86400000).toISOString() } },
+  });
+  function grokSetup(initial: { key: string; userId: string; expired: boolean } | null = { key: KEY_A, userId: "user-1", expired: false }) {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const now = () => Date.now() / 1000;
+    const store = new QuotaStore({ now, isLoginActive: () => true });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(billing(30))));
+    const log = vi.fn();
+    const state: { login: { key: string; userId: string; expired: boolean } | undefined } = { login: initial ?? undefined };
+    const pollers = createQuotaPollers({
+      store,
+      readCredential: () => undefined,
+      readCliLogin: () => state.login,
+      resolveToken: vi.fn(),
+      fetch: fetcher,
+      now,
+      log,
+    });
+    return { store, fetcher, log, pollers, state };
+  }
+
+  it("sends the three headers and records one grok-billing reading", async () => {
+    const { store, fetcher, pollers, log } = grokSetup();
+    await pollers.start(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe("https://cli-chat-proxy.grok.com/v1/billing?format=credits");
+    expect(init?.headers).toEqual({ Authorization: `Bearer ${KEY_A}`, "x-xai-token-auth": "xai-grok-cli", Accept: "application/json" });
+    expect(init?.redirect).toBe("error");
+    expect(store.list()).toHaveLength(1);
+    expect(store.list()[0]).toMatchObject({ provider: "grok", accountRef: REF, status: "known", source: "grok-billing" });
+    expect(store.list()[0].windows).toMatchObject([{ kind: "weekly", usedPercent: 30 }]);
+    expect(JSON.stringify([log.mock.calls, store.list()])).not.toContain(KEY_A);
+    pollers.stop();
+  });
+
+  it("keeps one ring across a key rotation for the same user", async () => {
+    const { store, state, pollers } = grokSetup();
+    await pollers.start(true);
+    state.login = { key: KEY_B, userId: "user-1", expired: false };
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(store.list()).toHaveLength(1);
+    pollers.stop();
+  });
+
+  it("makes no request and shows no ring for an expired login without a reading", async () => {
+    const { store, fetcher, log, pollers } = grokSetup({ key: KEY_A, userId: "user-1", expired: true });
+    await pollers.start(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.list()).toEqual([]);
+    expect(log).not.toHaveBeenCalled();
+    pollers.stop();
+  });
+
+  it("marks token_error, keeps the ring and makes no request once the login expires", async () => {
+    const { store, fetcher, state, pollers } = grokSetup();
+    await pollers.start(true);
+    state.login = { key: KEY_A, userId: "user-1", expired: true };
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(store.list()[0]).toMatchObject({ errorKind: "token_error" });
+    expect(pollers.loginActive({ provider: "grok", accountRef: REF })).toBe(true);
+    pollers.stop();
+  });
+
+  it.each([401, 403])("shows nothing, logs once without error text, and waits an hour on HTTP %s before a first reading", async (status) => {
+    const { store, fetcher, pollers, log } = grokSetup();
+    fetcher.mockResolvedValue(new Response("RAW_BODY", { status }));
+    await pollers.start(true);
+    expect(store.list()).toEqual([]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith({ provider: "grok", source: "grok-billing", outcome: "error", errorKind: "token_error", httpStatus: status });
+    await vi.advanceTimersByTimeAsync(55 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(1);
+    pollers.stop();
+  });
+
+  it("marks token_error after a reading on 401 and backs off an hour", async () => {
+    const { store, fetcher, pollers } = grokSetup();
+    await pollers.start(true);
+    fetcher.mockResolvedValue(new Response("no", { status: 401 }));
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(store.list()[0]).toMatchObject({ errorKind: "token_error" });
+    await vi.advanceTimersByTimeAsync(50 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    pollers.stop();
+  });
+
+  it("treats 404 as a plain http_error with an hour of backoff", async () => {
+    const { fetcher, pollers, log } = grokSetup();
+    fetcher.mockResolvedValue(new Response("", { status: 404 }));
+    await pollers.start(true);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ errorKind: "http_error", httpStatus: 404 }));
+    await vi.advanceTimersByTimeAsync(55 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    pollers.stop();
+  });
+
+  it("backs off 429 honouring Retry-After", async () => {
+    const { fetcher, pollers } = grokSetup();
+    fetcher.mockResolvedValue(new Response("", { status: 429, headers: { "Retry-After": "1200" } }));
+    await pollers.start(true);
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    pollers.stop();
+  });
+
+  it("makes no request when there is no login (gate closed)", async () => {
+    const { store, fetcher, log, pollers } = grokSetup(null);
+    await pollers.start(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.list()).toEqual([]);
+    expect(log).not.toHaveBeenCalled();
+    pollers.stop();
+  });
+
+  it("drops the ring when the login disappears or the user changes", async () => {
+    const { state, pollers } = grokSetup();
+    await pollers.start(true);
+    const ref = { provider: "grok", accountRef: REF };
+    expect(pollers.loginActive(ref)).toBe(true);
+    state.login = { key: KEY_B, userId: "user-2", expired: false };
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(pollers.loginActive(ref)).toBe(false);
+    state.login = undefined;
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(pollers.loginActive({ provider: "grok", accountRef: "x" })).toBe(false);
+    pollers.stop();
+  });
+
+  it("logs an unreadable payload without the key", async () => {
+    const { fetcher, pollers, log } = grokSetup();
+    fetcher.mockResolvedValue(new Response(JSON.stringify({ config: {} })));
+    await pollers.start(true);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ errorKind: "invalid_payload" }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain(KEY_A);
+    expect(log.mock.calls[0][0]).not.toHaveProperty("error");
     pollers.stop();
   });
 });

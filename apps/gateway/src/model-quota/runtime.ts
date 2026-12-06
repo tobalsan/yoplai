@@ -10,6 +10,7 @@ import { resolveOAuthToken } from "../sdk/container/oauth-tokens.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { createApiKeyLister } from "./api-keys.js";
 import { resolveLoginIdentity } from "./identity.js";
+import { readGrokCliLogin } from "./grok-cli-login.js";
 import { readOpenCodeCliKey } from "./opencode-cli-key.js";
 import { createQuotaPollers } from "./pollers.js";
 import { QuotaStore } from "./store.js";
@@ -19,6 +20,12 @@ export function readQuotaCredential(provider: string) {
 }
 
 let pollers: ReturnType<typeof createQuotaPollers> | undefined;
+
+/** CLI logins are read only on a single-user gateway that has the CLI's runtime. */
+function cliLoginAllowed(runtimeId: string): boolean {
+  const runtime = getExtensionRuntime();
+  return !runtime.isMultiUserEnabled() && runtime.getAgentRuntimes().has(runtimeId);
+}
 
 const listApiKeys = createApiKeyLister({
   readSaved: () => {
@@ -32,17 +39,14 @@ const listApiKeys = createApiKeyLister({
     const key = getEnvApiKey("opencode-go");
     return key === "<authenticated>" ? undefined : key;
   },
-  cliLoginAllowed: () => {
-    const runtime = getExtensionRuntime();
-    return !runtime.isMultiUserEnabled() && runtime.getAgentRuntimes().has("opencode");
-  },
+  cliLoginAllowed: () => cliLoginAllowed("opencode"),
   readCli: () => readOpenCodeCliKey(),
 });
 
 export const modelQuotaStore = new QuotaStore({
   now: () => Date.now() / 1000,
   isLoginActive(identity) {
-    const apiKeyActive = pollers?.apiKeyLoginActive(identity);
+    const apiKeyActive = pollers?.loginActive(identity);
     if (apiKeyActive !== undefined) return apiKeyActive;
     try {
       return (
@@ -64,6 +68,10 @@ export function startModelQuotaPollers(enabled: boolean): void {
     store: modelQuotaStore,
     readCredential: readQuotaCredential,
     listApiKeys,
+    readCliLogin: (provider) =>
+      provider === "grok" && cliLoginAllowed("grok")
+        ? readGrokCliLogin({ now: Date.now() / 1000 })
+        : undefined,
     resolveToken: resolveOAuthToken,
     fetch: globalThis.fetch,
     now: () => Date.now() / 1000,
