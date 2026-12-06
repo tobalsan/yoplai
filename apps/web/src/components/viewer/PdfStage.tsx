@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { PDF_PAGE_CAP, openPdf, type PdfDocument } from "./pdf";
 import type { StageProps } from "./stage";
-import { MAX_SCALE, PDF_PAGE_WIDTH, clickTarget, isOverview, pageAnchorShift, pdfCurrentPage, pdfFit, pdfMin, stepZoom } from "./zoom";
+import { MAX_SCALE, PDF_PAGE_WIDTH, clickTarget, isOverview, nearestPage, pageAnchorShift, pdfCurrentPage, pdfFit, pdfMin, stepZoom } from "./zoom";
 
 const EPS = 0.001;
 const MAX_PIXEL_WIDTH = 8192;
@@ -73,13 +73,9 @@ export function PdfStage(props: StageProps) {
     const px = stageRect.left + stageRect.width / 2 + at.x, py = stageRect.top + stageRect.height / 2 + at.y;
     const elements = pageElements();
     const rectOf = (element: HTMLElement) => { const r = element.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
-    let anchor: { element: HTMLElement; before: ReturnType<typeof rectOf> } | undefined;
-    let best = Infinity;
-    for (const element of elements) {
-      const r = rectOf(element);
-      const distance = py < r.top ? r.top - py : py > r.top + r.height ? py - r.top - r.height : 0;
-      if (distance < best) { best = distance; anchor = { element, before: r }; }
-    }
+    const rects = elements.map(rectOf);
+    const nearest = nearestPage(rects, { x: px, y: py });
+    const anchor = nearest >= 0 ? { element: elements[nearest], before: rects[nearest] } : undefined;
     const k = target / scale();
     const W = boxWidth(), H = boxHeight();
     const ax = scroller.scrollLeft + W / 2 + at.x, ay = scroller.scrollTop + H / 2 + at.y;

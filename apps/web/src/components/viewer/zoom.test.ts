@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPan, clickTarget, imageFit, isOverview, pageAnchorShift, pdfCurrentPage, pdfFit, pdfMin, stepZoom, zoomAround } from "./zoom";
+import { clampPan, clickTarget, imageFit, isOverview, nearestPage, pageAnchorShift, pdfCurrentPage, pdfFit, pdfMin, stepZoom, zoomAround } from "./zoom";
 
 describe("fit", () => {
   it("never upscales an image past 100% and leaves room for the pill", () => {
@@ -96,5 +96,16 @@ describe("pageAnchorShift", () => {
     const shift = pageAnchorShift({ left: 323, top: 100, width: 794, height: 1123 }, { left: 8, top: 100, width: 1588, height: 2246 }, { x: 720, y: 100 });
     expect(shift.dx).toBe(82);
     expect(shift.dy).toBe(0);
+  });
+});
+
+describe("nearestPage", () => {
+  const row = [{ left: 100, top: 0, width: 300, height: 400 }, { left: 416, top: 0, width: 300, height: 400 }];
+  it("picks the second page of a grid row when the pointer is over it", () => {
+    expect(nearestPage(row, { x: 560, y: 200 })).toBe(1);
+  });
+  it("picks the nearest page when the pointer is in the gap or below", () => {
+    expect(nearestPage(row, { x: 410, y: 200 })).toBe(1);
+    expect(nearestPage(row, { x: 120, y: 900 })).toBe(0);
   });
 });

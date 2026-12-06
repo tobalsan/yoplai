@@ -53,6 +53,17 @@ export function pdfCurrentPage(pageTops: number[], scrollTop: number, clientHeig
 }
 
 type Rect = { left: number; top: number; width: number; height: number };
+/** Index of the page rect nearest to the point (0 when the point is over it); ties on one grid row resolve by horizontal distance. */
+export function nearestPage(rects: Rect[], at: { x: number; y: number }) {
+  const gap = (v: number, lo: number, size: number) => (v < lo ? lo - v : v > lo + size ? v - lo - size : 0);
+  let best = -1, bestDistance = Infinity;
+  rects.forEach((r, index) => {
+    const dx = gap(at.x, r.left, r.width), dy = gap(at.y, r.top, r.height);
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) { bestDistance = distance; best = index; }
+  });
+  return best;
+}
 /** Scroll delta that puts the same point of a page back under the client point `at` after the page was resized/moved. */
 export function pageAnchorShift(before: Rect, after: Rect, at: { x: number; y: number }) {
   const fx = (at.x - before.left) / before.width, fy = (at.y - before.top) / before.height;
