@@ -12,7 +12,7 @@ import { CapturedFrameView } from "./FrameView";
 import { appsAvailable } from "../../lib/capabilities";
 import { groupActivityItems, lastFiveWords } from "../../lib/chat-activity";
 import type { AppViews } from "./appViews";
-import { ImageLightbox } from "./ImageLightbox";
+import { Viewer } from "../viewer/Viewer";
 import { isExtensionFrameView } from "./chat-history";
 
 export const ChatReadOnlyContext = createContext(false);
@@ -591,7 +591,7 @@ export function FileCard(props: { file: FileBlock }) {
         </button>
       </Show>
       <Show when={lightboxOpen()}>
-        <ImageLightbox file={props.file} onClose={() => setLightboxOpen(false)} />
+        <Viewer items={[{ url: href(), name: props.file.filename, kind: "image" }]} onClose={() => setLightboxOpen(false)} />
       </Show>
       <div class={`file-card ${props.file.direction}`}>
         <span class="file-icon">{getFileIcon(props.file.mimeType)}</span>

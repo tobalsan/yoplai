@@ -358,4 +358,95 @@ describe("built-in file viewer", () => {
     expect(getByRole(app.dom.window.document.body, "main").textContent).not.toContain("Retired file must not appear");
   });
 
+
+  describe("opening the zoomable viewer", () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
+    const opens = (app: ReturnType<typeof viewer>) => app.messages.filter((message) => message.method === "yoplai/open-viewer");
+
+    it("notifies the host when the image is clicked, but not for the padding around it", async () => {
+      const app = viewer();
+      await app.ready();
+      await app.result("pixel.png", "image/png", png, true);
+      const body = app.dom.window.document.body;
+      const target = await vi.waitFor(() => getByRole(body, "button", { name: "Open pixel.png" }));
+      expect(opens(app)).toHaveLength(0);
+      getByRole(body, "main").click();
+      expect(opens(app)).toHaveLength(0);
+      target.click();
+      expect(opens(app)).toEqual([{ jsonrpc: "2.0", method: "yoplai/open-viewer", params: {} }]);
+    });
+
+    it("makes the image a focusable button, so Enter and Space work natively", async () => {
+      const app = viewer();
+      await app.ready();
+      await app.result("pixel.png", "image/png", png, true);
+      const target = await vi.waitFor(() => getByRole(app.dom.window.document.body, "button", { name: "Open pixel.png" }));
+      target.focus();
+      expect(app.dom.window.document.activeElement).toBe(target);
+      expect(target.tagName).toBe("BUTTON");
+      expect(target.querySelector("img")).toBeTruthy();
+    });
+
+    it("does not make SVG, text or other files click targets", async () => {
+      const app = viewer();
+      await app.ready();
+      await app.result("diagram.svg", "image/svg+xml", "<svg xmlns='http://www.w3.org/2000/svg'/>");
+      await vi.waitFor(() => getByRole(app.dom.window.document.body, "img", { name: "diagram.svg" }));
+      expect(app.dom.window.document.querySelector("button")).toBeNull();
+      await app.result("note.txt", "text/plain", "plain");
+      await vi.waitFor(() => expect(app.dom.window.document.querySelector("pre")).toBeTruthy());
+      expect(app.dom.window.document.querySelector("button")).toBeNull();
+    });
+
+    it("opens the viewer on the page a user activates by mouse or keyboard in the real PDF report", async () => {
+    const app = viewer();
+    await app.ready();
+    await app.result("paper.pdf", "application/pdf", "JVBERg==", true);
+    const frame = await vi.waitFor(() => getByTitle(app.dom.window.document.body, "paper.pdf") as HTMLIFrameElement);
+    // jsdom cannot import from the CDN: swap both dynamic imports for a two-page fake pdf.js.
+    const srcdoc = frame.srcdoc.replace(/await import\(\w+\)/, "{}").replace(/import\(\w+\)/, "globalThis.fakePdfjs");
+    expect(srcdoc).toContain("globalThis.fakePdfjs");
+    const report = new JSDOM(srcdoc, {
+      runScripts: "dangerously",
+      beforeParse(window) {
+        const page = { getViewport: () => ({ width: 600, height: 800 }), render: () => ({ promise: Promise.resolve() }) };
+        Object.assign(window, { fakePdfjs: { getDocument: () => ({ promise: Promise.resolve({ numPages: 2, getPage: async () => page }) }) } });
+        window.HTMLCanvasElement.prototype.getContext = () => null;
+        Object.defineProperty(window.HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 600 });
+        Object.defineProperty(window, "parent", { value: { postMessage: (data: unknown) => app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", { data, source: frame.contentWindow })) } });
+        window.ResizeObserver = class { observe() {} disconnect() {} } as unknown as typeof ResizeObserver;
+      },
+    });
+    windows.push(report);
+    report.window.dispatchEvent(new report.window.MessageEvent("message", { data: { type: "yoplai-file-pdf", data: new report.window.ArrayBuffer(1) }, source: report.window.parent as unknown as Window }));
+    const pages = await vi.waitFor(() => {
+      const found = report.window.document.querySelectorAll<HTMLElement>("canvas[role=button]");
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    expect(opens(app)).toHaveLength(0);
+    pages[1].click();
+    expect(opens(app)).toEqual([{ jsonrpc: "2.0", method: "yoplai/open-viewer", params: { page: 2 } }]);
+    pages[0].dispatchEvent(new report.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    pages[0].dispatchEvent(new report.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(opens(app).slice(1)).toEqual([
+      { jsonrpc: "2.0", method: "yoplai/open-viewer", params: { page: 1 } },
+      { jsonrpc: "2.0", method: "yoplai/open-viewer", params: { page: 1 } },
+    ]);
+  });
+
+  it("forwards a click on page N of a PDF, only from its own report frame", async () => {
+      const app = viewer();
+      await app.ready();
+      await app.result("paper.pdf", "application/pdf", "JVBERg==", true);
+      const frame = await vi.waitFor(() => getByTitle(app.dom.window.document.body, "paper.pdf") as HTMLIFrameElement);
+      const open = (source: Window | null, page: unknown) => app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", { data: { type: "yoplai-file-open", page }, source }));
+      open(app.host.window as unknown as Window, 3);
+      expect(opens(app)).toHaveLength(0);
+      open(frame.contentWindow, "3");
+      expect(opens(app)).toHaveLength(0);
+      open(frame.contentWindow, 3);
+      expect(opens(app)).toEqual([{ jsonrpc: "2.0", method: "yoplai/open-viewer", params: { page: 3 } }]);
+    });
+  });
 });

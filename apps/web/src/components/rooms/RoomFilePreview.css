@@ -1,4 +1,40 @@
-/* Chrome (backdrop, toolbar, buttons) comes from the image-lightbox rules in chat/ChatView.css. */
+/* Preview modal chrome (backdrop, toolbar, buttons). Images and PDFs use the shared Viewer instead. */
+.room-file-backdrop {
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 18%, transparent);
+  --drop-surface: color-mix(in srgb, var(--accent) 8%, transparent);
+  --drop-border: color-mix(in srgb, var(--accent) 34%, transparent);
+  --surface-0: var(--bg-base);
+  --surface-1: color-mix(in srgb, var(--bg-surface) 88%, var(--bg-base));
+  --surface-2: var(--border-default);
+  --surface-3: color-mix(in srgb, var(--bg-raised) 72%, var(--bg-base));
+  --error: #ef4444;
+  --success: #22c55e;
+  --ink-l-min: .74;
+  --ink-l-max: 1;
+  --accent-text: oklch(from var(--accent) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+  --success-strong: oklch(from var(--success) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+  --error-strong: oklch(from var(--error) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+  --warning-strong: oklch(from #b7791f clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+  --radius-sm: 10px;
+  --radius-md: 18px;
+  --radius-lg: 28px;
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.8);
+}
+[data-theme="light"] .room-file-backdrop { --ink-l-min: 0; --ink-l-max: .5; }
+.room-file-dialog { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; height: 100%; color: var(--text-primary); }
+.room-file-toolbar {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px;
+  border-radius: var(--radius-sm); background: var(--bg-surface);
+}
+.room-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.room-file-dialog .file-download, .room-file-dialog .ui-button { min-height: 44px; }
+.room-file-dialog .file-download { display: flex; align-items: center; }
+.room-file-dialog .file-download:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .room-file-frame, .room-file-text, .room-file-pane {
   min-width: 0; min-height: 0; border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary);
 }

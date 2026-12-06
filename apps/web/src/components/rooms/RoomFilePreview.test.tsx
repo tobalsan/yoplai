@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { findByRole, findByText, findByTitle, fireEvent, getByRole, queryByRole } from "@testing-library/dom";
+import { findByText, findByTitle, fireEvent, getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { ChatProjectFile } from "../../api/chat-projects";
+import { openPdf } from "../viewer/pdf";
 import { RoomFilePreview } from "./RoomFilePreview";
+
+vi.mock("../viewer/pdf", () => ({ openPdf: vi.fn(() => new Promise(() => {})), PDF_PAGE_CAP: 50, PDF_LIMIT: 25 * 1024 * 1024 }));
 
 const room = { id: "room 1" };
 const href = "/api/rooms/room%201/files/file%201";
@@ -23,6 +26,7 @@ function open(target: ChatProjectFile, body: BlobPart = "bytes", init: ResponseI
   dispose = render(() => <RoomFilePreview room={room} file={target} onClose={onClose} />, host);
 }
 const dialog = () => getByRole(document.body, "dialog");
+const viewerImage = () => vi.waitFor(() => { const image = document.querySelector<HTMLImageElement>(".viewer-image"); expect(image).toBeTruthy(); return image!; });
 
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
@@ -36,9 +40,12 @@ beforeEach(() => {
 });
 afterEach(() => { dispose?.(); dispose = undefined; vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
-it("shows an image in the dialog with Download and Close", async () => {
+it("opens an image in the zoomable viewer, with the room file as its download", async () => {
   open(file("photo.png", { mimeType: "image/png" }), new Uint8Array([137, 80, 78, 71]));
-  expect(await findByRole(dialog(), "img", { name: "photo.png" })).toHaveProperty("src", "blob:preview-1");
+  expect(await viewerImage()).toHaveProperty("src", "blob:preview-1");
+  expect(dialog().getAttribute("aria-label")).toBe("photo.png");
+  expect(dialog().querySelector(".viewer-count")!.textContent).toBe("");
+  expect(queryByRole(dialog(), "button", { name: "Next" })).toBeNull();
   expect(fetched.mock.calls[0]![0]).toBe(href);
   expect(fetched.mock.calls[0]![1]).toMatchObject({ credentials: "include" });
   const download = getByRole(dialog(), "link", { name: "Download" });
@@ -51,8 +58,8 @@ it("shows an image in the dialog with Download and Close", async () => {
 it("closes on Escape without letting other Escape handlers see it", async () => {
   const other = vi.fn();
   document.addEventListener("keydown", other);
-  open(file("photo.png"));
-  await findByRole(dialog(), "img");
+  open(file("log.txt"), "text");
+  await findByText(dialog(), "text");
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   expect(onClose).toHaveBeenCalledOnce();
   expect(other).not.toHaveBeenCalled();
@@ -125,26 +132,25 @@ it("shows a text file as plain text, never as markup", async () => {
   expect(dialog().querySelector("b")).toBeNull();
 });
 
-it("opens a PDF in a frame backed by a PDF blob, without a sandbox", async () => {
+it("opens a PDF in the viewer, from a PDF blob, with the room file as its download", async () => {
   open(file("paper.pdf", { mimeType: "text/html" }), "%PDF-1.4");
-  const frame = await findByTitle(dialog(), "Preview of paper.pdf");
-  expect(frame.tagName).toBe("IFRAME");
-  expect(frame.getAttribute("src")).toBe("blob:preview-1");
-  expect(frame.hasAttribute("sandbox")).toBe(false);
+  await vi.waitFor(() => expect(dialog().querySelector(".viewer-pages")).toBeTruthy());
+  expect(openPdf).toHaveBeenCalledWith("blob:preview-1", expect.anything());
   expect(created[0]!.type).toBe("application/pdf");
+  expect(dialog().querySelector("iframe")).toBeNull();
   expect(getByRole(dialog(), "link", { name: "Download" }).getAttribute("href")).toBe(href);
 });
 
 it.each([["a.png", "text/html", "image/png"], ["a.JPG", "text/html", "image/jpeg"], ["a.webp", "", "image/webp"], ["noext", "image/gif", "image/gif"]])(
   "types %s (declared %s) as %s by what it is", async (name, declared, type) => {
     open(file(name, { mimeType: declared }), "bytes");
-    await findByRole(dialog(), "img");
+    await viewerImage();
     expect(created[0]!.type).toBe(type);
   });
 
 it("releases the preview blob when closed", async () => {
   open(file("photo.png"));
-  await findByRole(dialog(), "img");
+  await viewerImage();
   dispose?.();
   dispose = undefined;
   expect(revoked).toEqual(["blob:preview-1"]);
@@ -181,7 +187,7 @@ it("still previews a file exactly at the cap", async () => {
 it("says it is loading until the bytes arrive", async () => {
   open(file("photo.png"));
   expect(dialog().textContent).toContain("Loading preview…");
-  await findByRole(dialog(), "img");
+  await viewerImage();
   expect(dialog().textContent).not.toContain("Loading preview…");
 });
 
@@ -203,16 +209,6 @@ it("takes focus back from the Markdown frame, so Escape still reaches the dialog
   const frame = await findByTitle(dialog(), "Preview of notes.md") as HTMLIFrameElement;
   frame.focus();
   expect(document.activeElement).toBe(frame);
-  window.dispatchEvent(new Event("blur"));
-  await vi.waitFor(() => expect(document.activeElement).toBe(getByRole(dialog(), "button", { name: "Close" })));
-  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(onClose).toHaveBeenCalledOnce();
-});
-
-it("takes focus back from the PDF frame too, so Escape closes after a click into the viewer", async () => {
-  open(file("paper.pdf"), "%PDF-1.4");
-  const frame = await findByTitle(dialog(), "Preview of paper.pdf") as HTMLIFrameElement;
-  frame.focus();
   window.dispatchEvent(new Event("blur"));
   await vi.waitFor(() => expect(document.activeElement).toBe(getByRole(dialog(), "button", { name: "Close" })));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
