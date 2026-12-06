@@ -1,4 +1,4 @@
-import type { QuotaLogin, QuotaWindow } from "../api/model-quota";
+import type { QuotaDisplay, QuotaLogin, QuotaWindow } from "../api/model-quota";
 import { resetText, untilText, updatedText } from "./quota-format";
 
 export type QuotaTone = "calm" | "warn" | "crit";
@@ -38,6 +38,10 @@ const ERROR_TEXT: Record<string, { short: string; text: string }> = {
   invalid_payload: { short: "unreadable response", text: "The provider sent a usage reading Yoplai could not read." },
 };
 
+/** The share a ring or bar shows: used, or left when the gateway is set to show usage left. */
+export const shownPercent = (usedPercent: number, display: QuotaDisplay) =>
+  Math.max(0, Math.min(100, Math.round(display === "left" ? 100 - usedPercent : usedPercent)));
+/** Tones always follow the share used, so little left still reads as critical. */
 export const toneFor = (percent: number): QuotaTone => (percent >= 90 ? "crit" : percent >= 75 ? "warn" : "calm");
 const atLimit = (window: QuotaWindow | null) => !!window && (window.usedPercent >= 100 || window.status === "rejected" || window.status === "limited");
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -48,7 +52,9 @@ export function sortQuotaLogins(logins: QuotaLogin[]): QuotaLogin[] {
   return [...logins].sort((a, b) => rank(a.provider) - rank(b.provider) || a.provider.localeCompare(b.provider) || a.accountRef.localeCompare(b.accountRef));
 }
 
-export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
+export function quotaRing(login: QuotaLogin, now: number, display: QuotaDisplay = "used"): QuotaRingModel {
+  const shown = (window: QuotaWindow) => shownPercent(window.usedPercent, display);
+  const word = display === "left" ? "left" : "used";
   const providerName = PROVIDER_NAMES[login.provider] ?? login.provider;
   const plan = login.plan ? capitalise(login.plan) : null;
   const who = plan ? `${providerName} ${plan}` : providerName;
@@ -62,9 +68,9 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
     : "ok";
   const live = state === "ok" || state === "exhausted";
   const main = hasFiveHour ? fiveHour : weekly ?? monthly;
-  const mainPercent = !live || !main ? null : state === "exhausted" ? 100 : Math.round(main.usedPercent);
+  const mainPercent = !live || !main ? null : state === "exhausted" ? (display === "left" ? 0 : 100) : shown(main);
   const innerRaw = live && hasFiveHour && weekly && weekly.usedPercent >= 75 ? weekly.usedPercent : null;
-  const inner = innerRaw === null ? null : Math.round(innerRaw);
+  const inner = innerRaw === null ? null : shown(weekly!);
 
   const windows: [string, QuotaWindow][] = [];
   if (hasFiveHour) windows.push(["5-hour window", fiveHour]);
@@ -72,10 +78,10 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
   if (monthly) windows.push(["Monthly", monthly]);
   const stale = state === "stale";
   const rows: QuotaRow[] = state === "error" ? [] : windows.map(([label, window]) => {
-    const percent = Math.round(window.usedPercent);
+    const percent = shown(window);
     return stale
-      ? { label, valueText: `Last known ${percent}% used`, percent, tone: "stale", resetText: "Reset time unknown" }
-      : { label, valueText: `${percent}% used`, percent, tone: toneFor(window.usedPercent), resetText: window.resetAt === 0 ? "No reset scheduled" : resetText(window.resetAt - now) };
+      ? { label, valueText: `Last known ${percent}% ${word}`, percent, tone: "stale", resetText: "Reset time unknown" }
+      : { label, valueText: `${percent}% ${word}`, percent, tone: toneFor(window.usedPercent), resetText: window.resetAt === 0 ? "No reset scheduled" : resetText(window.resetAt - now) };
   });
 
   let alert: QuotaRingModel["alert"] = null;
@@ -104,8 +110,8 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
 
   const numbers = state === "error" ? `usage unavailable, ${ERROR_TEXT[login.error!]?.short ?? login.error}`
     : stale ? "usage reading out of date"
-    : hasFiveHour ? `5-hour window ${Math.round(fiveHour.usedPercent)}% used${weekly ? `, weekly ${Math.round(weekly.usedPercent)}% used` : ""}`
-    : `${weekly ? "weekly" : "monthly"} limit ${Math.round(main!.usedPercent)}% used, no 5-hour limit`;
+    : hasFiveHour ? `5-hour window ${shown(fiveHour)}% ${word}${weekly ? `, weekly ${shown(weekly)}% ${word}` : ""}`
+    : `${weekly ? "weekly" : "monthly"} limit ${shown(main!)}% ${word}, no 5-hour limit`;
 
   return {
     key: `${login.provider}:${login.accountRef}`,

@@ -20,11 +20,12 @@ vi.mock("../extensions/reload.js", () => ({
   },
 }));
 
-const { writeModelQuotaEnabled } = await import("./settings.js");
+const { writeModelQuotaSettings } = await import("./settings.js");
 
-describe("writeModelQuotaEnabled", () => {
+describe("writeModelQuotaSettings", () => {
   const file = () => path.join(state.dir, "yoplai.json");
   const read = () => JSON.parse(fs.readFileSync(file(), "utf8"));
+  const on = { enabled: true, display: "used" };
 
   beforeEach(() => {
     state.dir = fs.mkdtempSync(path.join(os.tmpdir(), "quota-settings-"));
@@ -35,18 +36,28 @@ describe("writeModelQuotaEnabled", () => {
 
   it("writes enabled false, then drops the key when turned back on", async () => {
     fs.writeFileSync(file(), JSON.stringify({ agents: ["agents/*"] }), { mode: 0o600 });
-    expect(await writeModelQuotaEnabled(false)).toEqual({ before: true, after: false });
+    expect(await writeModelQuotaSettings({ enabled: false })).toEqual({ before: on, after: { enabled: false, display: "used" } });
     expect(read()).toEqual({ agents: ["agents/*"], modelQuota: { enabled: false } });
     expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
-    expect(await writeModelQuotaEnabled(true)).toEqual({ before: false, after: true });
+    expect(await writeModelQuotaSettings({ enabled: true })).toEqual({ before: { enabled: false, display: "used" }, after: on });
     expect(read()).toEqual({ agents: ["agents/*"] });
     expect(state.reloads).toBe(2);
+  });
+
+  it("writes display left next to enabled, then drops it when set back to used", async () => {
+    fs.writeFileSync(file(), JSON.stringify({ modelQuota: { enabled: false } }));
+    expect(await writeModelQuotaSettings({ display: "left" })).toEqual({ before: { enabled: false, display: "used" }, after: { enabled: false, display: "left" } });
+    expect(read()).toEqual({ modelQuota: { enabled: false, display: "left" } });
+    await writeModelQuotaSettings({ enabled: true });
+    expect(read()).toEqual({ modelQuota: { display: "left" } });
+    expect(await writeModelQuotaSettings({ display: "used" })).toEqual({ before: { enabled: true, display: "left" }, after: on });
+    expect(read()).toEqual({});
   });
 
   it("leaves the file alone when the value already matches", async () => {
     const text = JSON.stringify({ modelQuota: { enabled: true } });
     fs.writeFileSync(file(), text);
-    expect(await writeModelQuotaEnabled(true)).toEqual({ before: true, after: true });
+    expect(await writeModelQuotaSettings({ enabled: true, display: "used" })).toEqual({ before: on, after: on });
     expect(fs.readFileSync(file(), "utf8")).toBe(text);
   });
 
@@ -54,7 +65,7 @@ describe("writeModelQuotaEnabled", () => {
     const text = JSON.stringify({ agents: ["agents/*"] }, null, 2);
     fs.writeFileSync(file(), text);
     state.failReload = true;
-    await expect(writeModelQuotaEnabled(false)).rejects.toThrow("reload failed");
+    await expect(writeModelQuotaSettings({ enabled: false })).rejects.toThrow("reload failed");
     expect(fs.readFileSync(file(), "utf8")).toBe(text);
   });
 });

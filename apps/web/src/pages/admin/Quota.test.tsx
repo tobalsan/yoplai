@@ -32,6 +32,17 @@ describe("Quota", () => {
     }
     expect(container.querySelector("time[title]")).not.toBeNull();
   });
+  it("shows the share left in bars and numbers when the gateway is set to show usage left", async () => {
+    m.fetchModelQuota.mockResolvedValue({ generatedAt: 1800000000, pollingEnabled: true, display: "left", logins: [{ provider: "openai-codex", accountRef: "ab12", source: "wham-usage", updatedAt: 1799999940, stale: false, error: null, fiveHour: { usedPercent: 42, resetAt: 1800003600 }, weekly: { usedPercent: 92, resetAt: 1800086400 }, weeklyPace: 0.5, fiveHourState: "ok" }] });
+    const container = mount(); await flush();
+    for (const text of ["58% left", "8% left"]) expect(container.textContent).toContain(text);
+    expect(container.textContent).not.toContain("% used");
+    expect(getByRole(container, "progressbar", { name: "5-hour window" }).getAttribute("aria-valuenow")).toBe("58");
+    const weekly = getByRole(container, "progressbar", { name: "Weekly window" });
+    expect(weekly.getAttribute("aria-valuenow")).toBe("8");
+    // Tone still follows the share used: 8% left is critical.
+    expect(weekly.getAttribute("data-tone")).toBe("critical");
+  });
   it("distinguishes absent, exhausted and unknown windows while retaining stale readings", async () => {
     const base = { provider: "anthropic", accountRef: "host", source: "headers", updatedAt: 1799999900, stale: false, error: null, weekly: { usedPercent: 70, resetAt: 1800086400 }, weeklyPace: null };
     m.fetchModelQuota.mockResolvedValue({ generatedAt: 1800000000, pollingEnabled: true, logins: [
@@ -108,6 +119,7 @@ describe("Quota", () => {
     const container = mount(); expect(container.querySelector('[role="status"]')?.textContent).toBe("Loading quota…");
     resolve({ generatedAt: 1800000000, pollingEnabled: false, logins: [] }); await flush();
     expect(container.textContent).toContain("No quota readings yet."); expect(container.textContent).toContain("Usage limits are off.");
+    expect(getByRole(container, "link", { name: "General settings" }).getAttribute("href")).toBe("/account/settings");
     dispose(); container.remove(); m.fetchModelQuota.mockResolvedValue({ generatedAt: 1800000000, pollingEnabled: true, logins: [] });
     const enabled = mount(); await flush(); expect(enabled.textContent).toContain("No quota readings yet."); expect(enabled.textContent).not.toContain("Usage limits are off.");
   });

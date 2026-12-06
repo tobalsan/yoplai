@@ -62,6 +62,13 @@ vi.mock("../config/hot-reload.js", () => ({
   startGatewayHotReload,
 }));
 
+// Quota polling follows config reloads through config/index.js, which is mocked above.
+vi.mock("../model-quota/runtime.js", () => ({
+  startModelQuotaPollers: vi.fn(),
+  modelQuotaEnabled: () => true,
+  followModelQuotaConfig: vi.fn(),
+}));
+
 describe("startGatewayCommand", () => {
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), "gateway-startup-"));

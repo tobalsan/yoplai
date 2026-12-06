@@ -1,5 +1,6 @@
-import { For, Match, Show, Switch, createResource, createSignal } from "solid-js";
+import { For, Match, Show, Switch, createResource, createSignal, onMount } from "solid-js";
 import { getDurableMode, saveDurableMode } from "../api/durable-mode";
+import { fetchModelQuota, saveModelQuotaSettings, type ModelQuotaSettings, type QuotaDisplay } from "../api/model-quota";
 import { canUseFullView, detailLevel, setDetailLevel } from "../lib/detail-level";
 import { showToast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
@@ -7,6 +8,104 @@ import { ArchivedRooms } from "../components/ArchivedRooms";
 import "./AccountPage.css";
 
 const detailOptions = [{ level: "simple", label: "Simple" }, { level: "full", label: "Full" }] as const;
+const displayOptions = [{ display: "used", label: "Used" }, { display: "left", label: "Left" }] as const;
+
+/** Gateway-wide usage rings: on/off, and whether rings and bars show the share used or left. */
+function UsageLimitsSetting() {
+  const [setting, setSetting] = createSignal<ModelQuotaSettings>();
+  const [saving, setSaving] = createSignal(false);
+  const [error, setError] = createSignal(false);
+  const displayButtons: HTMLButtonElement[] = [];
+  // A change made while a save is in flight is sent once it finishes, not dropped.
+  let queued: { enabled?: boolean; display?: QuotaDisplay } | undefined;
+
+  onMount(() => {
+    // Hidden when the setting can't be read, e.g. for a non-superadmin.
+    fetchModelQuota().then(
+      (quota) => setSetting({ pollingEnabled: quota.pollingEnabled, display: quota.display ?? "used" }),
+      () => setSetting(undefined),
+    );
+  });
+
+  async function save(change: { enabled?: boolean; display?: QuotaDisplay }) {
+    const previous = setting();
+    if (!previous) return;
+    setSetting({ pollingEnabled: change.enabled ?? previous.pollingEnabled, display: change.display ?? previous.display });
+    if (saving()) { queued = { ...queued, ...change }; return; }
+    setSaving(true);
+    setError(false);
+    try {
+      const saved = await saveModelQuotaSettings(change);
+      if (!queued) setSetting(saved);
+    } catch {
+      if (!queued) setSetting(previous);
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
+    const next = queued;
+    queued = undefined;
+    if (next) await save(next);
+  }
+
+  function moveDisplaySelection(event: KeyboardEvent, index: number) {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const next = 1 - index;
+    void save({ display: displayOptions[next].display });
+    displayButtons[next]?.focus();
+  }
+
+  return (
+    <Show when={setting()}>
+      {(current) => (
+        <>
+          <div class="account-settings-row">
+            <div>
+              <strong id="usage-limits-label">Usage limits</strong>
+              <p id="usage-limits-description">Show subscription usage rings in the sidebar for signed-in providers and CLIs.</p>
+              <Show when={error()}><p class="account-settings-error" role="alert">Could not save. Try again.</p></Show>
+            </div>
+            <button
+              class="account-settings-switch"
+              type="button"
+              role="switch"
+              aria-labelledby="usage-limits-label"
+              aria-describedby="usage-limits-description"
+              aria-checked={current().pollingEnabled}
+              aria-busy={saving()}
+              disabled={saving()}
+              onClick={() => void save({ enabled: !current().pollingEnabled })}
+            >
+              <span aria-hidden="true" />
+            </button>
+          </div>
+          <Show when={current().pollingEnabled}>
+            <div class="account-settings-row account-settings-row--nested">
+              <div>
+                <strong id="usage-display-label">Show usage as</strong>
+                <p id="usage-display-description">Whether rings and bars fill with the share of each limit used, or the share left.</p>
+              </div>
+              <div class="account-detail-options" role="radiogroup" aria-labelledby="usage-display-label" aria-describedby="usage-display-description">
+                <For each={displayOptions}>{({ display, label }, index) => (
+                  <button
+                    ref={(button) => { displayButtons[index()] = button; }}
+                    type="button"
+                    role="radio"
+                    aria-checked={current().display === display}
+                    tabIndex={current().display === display ? 0 : -1}
+                    onClick={() => { if (current().display !== display) void save({ display }); }}
+                    onKeyDown={(event) => moveDisplaySelection(event, index())}
+                  >{label}</button>
+                )}</For>
+              </div>
+            </div>
+          </Show>
+        </>
+      )}
+    </Show>
+  );
+}
 
 export function AccountSettings() {
   const [mode, { mutate, refetch }] = createResource(getDurableMode);
@@ -100,6 +199,7 @@ export function AccountSettings() {
             </div>
           </div>
         </Show>
+        <UsageLimitsSetting />
       </div>
       <Show when={!mode.loading && !mode.error && mode()?.enabled}><ArchivedRooms /></Show>
     </main>
@@ -118,6 +218,8 @@ const styles = `
   }
   .account-settings-row > div:first-child { flex: 1 1 260px; }
   .account-settings-row strong { display: block; font-weight: 600; }
+  .account-settings-row--nested { padding-left: 24px; }
+  .account-settings .account-settings-error { color: var(--danger); }
   .account-settings-row p { margin-top: 3px; max-width: 54ch; font-size: 13.5px; }
   .account-detail-options {
     display: inline-flex; flex: none; padding: 3px;

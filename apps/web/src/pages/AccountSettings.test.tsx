@@ -27,6 +27,8 @@ let dispose: () => void;
 let calls: string[];
 let local: ReturnType<typeof row>[];
 let linked: ReturnType<typeof row>[];
+let quotaSetting: { pollingEnabled: boolean; display: "used" | "left" };
+let quotaPuts: unknown[];
 
 function serve(overrides: (url: string, init?: RequestInit) => Response | undefined = () => undefined) {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -35,6 +37,13 @@ function serve(overrides: (url: string, init?: RequestInit) => Response | undefi
     const custom = overrides(url, init);
     if (custom) return custom;
     if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
+    if (url === "/api/admin/model-quota" && method === "GET") return Response.json({ generatedAt: 1, ...quotaSetting, logins: [] });
+    if (url === "/api/admin/model-quota" && method === "PUT") {
+      const change = JSON.parse(String(init?.body)) as { enabled?: boolean; display?: "used" | "left" };
+      quotaPuts.push(change);
+      quotaSetting = { pollingEnabled: change.enabled ?? quotaSetting.pollingEnabled, display: change.display ?? quotaSetting.display };
+      return Response.json(quotaSetting);
+    }
     if (url === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Studio" }] });
     if (url === "/api/rooms?archived=1") return Response.json({ items: local });
     if (url === "/api/relay/gateways/Studio/api/rooms?archived=1") return Response.json({ items: linked });
@@ -45,6 +54,8 @@ function serve(overrides: (url: string, init?: RequestInit) => Response | undefi
 
 beforeEach(() => {
   calls = [];
+  quotaSetting = { pollingEnabled: true, display: "used" };
+  quotaPuts = [];
   local = [row("orchard", "Orchard", "owner", hoursAgo(3)), row("meadow", "Meadow", "read", hoursAgo(50))];
   linked = [row("vineyard", "Vineyard", "owner", hoursAgo(1))];
   navigateMock.mockReset();
@@ -201,4 +212,59 @@ it("lets an eligible user choose Conversation detail with arrow keys and keeps t
     setCapabilitiesForTests({ multiUser: false });
     setDetailLevel("simple");
   }
+});
+
+describe("Usage limits setting", () => {
+  it("sits below Conversation detail and shows the used/left choice only while on", async () => {
+    serve();
+    const page = mount();
+    const toggle = await page.findByRole("switch", { name: "Usage limits" });
+    const detail = page.getByRole("radiogroup", { name: "Conversation detail" });
+    expect(detail.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(page.getByRole("radiogroup", { name: "Show usage as" })).toBeTruthy();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(page.queryByRole("radiogroup", { name: "Show usage as" })).toBeNull());
+    expect(quotaPuts).toEqual([{ enabled: false }]);
+    await waitFor(() => expect(toggle.getAttribute("aria-busy")).toBe("false"));
+    fireEvent.click(toggle);
+    expect(await page.findByRole("radiogroup", { name: "Show usage as" })).toBeTruthy();
+    expect(quotaPuts).toEqual([{ enabled: false }, { enabled: true }]);
+  });
+
+  it("saves Left and Used by click or arrow keys", async () => {
+    quotaSetting = { pollingEnabled: true, display: "left" };
+    serve();
+    const page = mount();
+    const group = within(await page.findByRole("radiogroup", { name: "Show usage as" }));
+    const left = group.getByRole("radio", { name: "Left", checked: true });
+    expect(left.tabIndex).toBe(0);
+    left.focus();
+    fireEvent.keyDown(left, { key: "ArrowLeft" });
+    const used = group.getByRole("radio", { name: "Used", checked: true });
+    expect(used).toBe(document.activeElement);
+    await waitFor(() => expect(quotaPuts).toEqual([{ display: "used" }]));
+    fireEvent.click(used);
+    fireEvent.click(group.getByRole("radio", { name: "Left" }));
+    await waitFor(() => expect(quotaPuts).toEqual([{ display: "used" }, { display: "left" }]));
+    expect(group.getByRole("radio", { name: "Left", checked: true })).toBeTruthy();
+  });
+
+  it("reverts and says so when saving fails", async () => {
+    serve((url, init) => url === "/api/admin/model-quota" && init?.method === "PUT" ? new Response(null, { status: 500 }) : undefined);
+    const page = mount();
+    const group = within(await page.findByRole("radiogroup", { name: "Show usage as" }));
+    fireEvent.click(group.getByRole("radio", { name: "Left" }));
+    expect((await page.findByRole("alert")).textContent).toBe("Could not save. Try again.");
+    expect(group.getByRole("radio", { name: "Used", checked: true })).toBeTruthy();
+  });
+
+  it("stays hidden when the gateway refuses the quota setting", async () => {
+    serve((url) => url === "/api/admin/model-quota" ? new Response(null, { status: 403 }) : undefined);
+    const page = mount();
+    await page.findByText("Durable mode");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(page.queryByRole("switch", { name: "Usage limits" })).toBeNull();
+  });
 });

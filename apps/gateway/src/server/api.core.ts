@@ -141,8 +141,8 @@ import { resolveDashboardHttpActor, listDashboardRecipients, dashboardOwnerName 
 import { DASHBOARD_EMBED_ASSET_VERSION, DASHBOARD_EMBED_POLICY_VERSION, DASHBOARD_EMBED_VERSION } from "../canvas/embed-contract.js";
 import { getAuditActor, listSettingsChanges, recordSettingsChange } from "../audit/store.js";
 import { diffSettings } from "../audit/diff.js";
-import { modelQuotaEnabled, modelQuotaStore } from "../model-quota/runtime.js";
-import { writeModelQuotaEnabled } from "../model-quota/settings.js";
+import { modelQuotaDisplay, modelQuotaEnabled, modelQuotaStore } from "../model-quota/runtime.js";
+import { writeModelQuotaSettings } from "../model-quota/settings.js";
 import { fiveHourState, pace } from "../model-quota/policy.js";
 import { AVATAR_MIME_TYPES } from "./agent-avatar.js";
 import { getLinkCallbackPort, isRelayEnabled } from "../relay/state.js";
@@ -530,7 +530,8 @@ api.get("/admin/model-quota", async (c) => {
         fiveHourState: fiveHourState(snapshot, generatedAt),
       };
     });
-    return c.json({ generatedAt, pollingEnabled: modelQuotaEnabled(loadConfig()), logins });
+    const config = loadConfig();
+    return c.json({ generatedAt, pollingEnabled: modelQuotaEnabled(config), display: modelQuotaDisplay(config), logins });
   } catch {
     return c.json({ error: "Failed to read model quota" }, 500);
   }
@@ -944,8 +945,10 @@ export async function dashboardSessionExists(userId: string, agentId: string, se
 api.route("/", createMcpAppRoutes({ getConfig: loadConfig, getRuntime: getExtensionRuntime, getUserId: getRequestUserId, resolveHistoryFile: resolveExistingSessionHistoryFile }));
 
 /** Machine paths and login state: single-user always, multi-user only for a superadmin while CLI runtimes are on. */
-const modelQuotaBody = z.object({ enabled: z.boolean() }).strict();
-// Turns quota polling and the nav-rail rings on or off without a restart.
+const modelQuotaBody = z.object({ enabled: z.boolean().optional(), display: z.enum(["used", "left"]).optional() })
+  .strict()
+  .refine((body) => body.enabled !== undefined || body.display !== undefined);
+// Turns quota polling and the nav-rail rings on or off, or flips used/left, without a restart.
 api.put("/admin/model-quota", async (c) => {
   c.header("Cache-Control", "no-store");
   if (!(await isSuperadminRequest(c))) return c.json({ error: "forbidden" }, 403);
@@ -953,12 +956,15 @@ api.put("/admin/model-quota", async (c) => {
   if (!body.success) return c.json({ error: "invalid_body" }, 400);
   const actor = await getAuditActor(c);
   try {
-    const { before, after } = await writeModelQuotaEnabled(body.data.enabled);
-    if (before !== after) {
+    const { before, after } = await writeModelQuotaSettings(body.data);
+    const changes = (["enabled", "display"] as const)
+      .filter((field) => before[field] !== after[field])
+      .map((field) => ({ field, before: before[field], after: after[field] }));
+    if (changes.length > 0) {
       recordSettingsChange({ ...actor, actorUserId: actor.actorUserId ?? "local", action: "model_quota.update",
-        targetType: "model-quota", changes: [{ field: "enabled", before, after }] });
+        targetType: "model-quota", changes });
     }
-    return c.json({ pollingEnabled: after });
+    return c.json({ pollingEnabled: after.enabled, display: after.display });
   } catch (error) {
     if (error instanceof ExtensionOperationBusyError) return c.json({ error: error.message }, 409);
     return c.json({ error: "Could not save the quota setting." }, 500);

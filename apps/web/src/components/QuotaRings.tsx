@@ -109,8 +109,8 @@ export function QuotaRings() {
 
   const rings = () => {
     const data = quota();
-    // Turned off in Settings → Local CLIs: no rings, even for readings already captured.
-    return data?.pollingEnabled ? sortQuotaLogins(data.logins).map((login) => quotaRing(login, data.generatedAt)) : [];
+    // Turned off in Settings → General: no rings, even for readings already captured.
+    return data?.pollingEnabled ? sortQuotaLogins(data.logins).map((login) => quotaRing(login, data.generatedAt, data.display ?? "used")) : [];
   };
   const ringFor = (key: string) => rings().find((ring) => ring.key === key);
   // Keyed by string so a refresh updates rings in place and keeps keyboard focus on a ring.
@@ -122,6 +122,8 @@ export function QuotaRings() {
     if (!permitted()) { setQuota(undefined); return; }
     // A just-saved "off" hides the rings now, without waiting for the refetch below.
     if (saved.pollingEnabled === false) setQuota((data) => (data ? { ...data, pollingEnabled: false } : data));
+    // A just-saved used/left choice flips the rings now, too.
+    if (saved.display) setQuota((data) => (data ? { ...data, display: saved.display } : data));
     let controller: AbortController | undefined;
     let disposed = false;
     const refresh = async () => {

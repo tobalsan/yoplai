@@ -11,11 +11,13 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
-- Quota rings are on by default. Turn them off under **Settings → Local CLIs → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge. Without a Yoplai sign-in for Claude or ChatGPT, the rings fall back to the Claude Code or Codex CLI login when that runtime is installed. On macOS, Claude Code's login is read from the Keychain.
+- Quota rings are on by default. Turn them off under **Settings → General → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge. Without a Yoplai sign-in for Claude or ChatGPT, the rings fall back to the Claude Code or Codex CLI login when that runtime is installed. On macOS, Claude Code's login is read from the Keychain.
 
 ### Added
 
 - One zoomable viewer for images and PDFs (ALG-796): click an agent-sent image or a PDF page (or press Expand) to open it full screen, dark in both themes, with zoom to 800 %, pan, Fit, a multi-page PDF overview and previous/next for several items. Room files open images and PDFs in it too. PDFs above 25 MB are not opened in it. It replaces the old fit-to-screen image preview.
+- Quota rings and bars can show the share of each limit left instead of the share used. Set it under **Settings → General → Usage limits → Show usage as**, which writes `modelQuota.display: "left"`. The rail rings, their cards and the Admin → Quota page all follow it. Colours still warn as a limit runs low.
+
 - Antigravity quota rings (ALG-936): with `modelQuota.enabled`, the gateway polls an optional runtime `quota()` hook (the Antigravity extension runs `agy -p /usage`) and shows one ring per model group (Gemini; Claude/GPT) with 5-hour and weekly windows. Missing, old or signed-out `agy` means no ring.
 - Grok credits quota ring (ALG-935): with `modelQuota.enabled`, a single-user gateway that has the `grok` runtime polls Grok's billing endpoint using the saved `grok login`, and shows one weekly or monthly credit window with its reset. An expired login shows "Run `grok login`" and makes no request.
 

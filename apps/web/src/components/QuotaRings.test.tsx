@@ -97,6 +97,23 @@ describe("QuotaRings", () => {
     expect(rings()).toHaveLength(0);
   });
 
+  it("shows usage left when the gateway is set to, and flips at once after the setting changes", async () => {
+    vi.useFakeTimers();
+    respond(Response.json({ ...quota([claude]), display: "left" }), Response.json({ pollingEnabled: true, display: "used" }), new Error("offline"));
+    await mount();
+    const ring = rings()[0]!;
+    expect(ring.getAttribute("aria-label")).toBe("Claude: 5-hour window 62% left, weekly 54% left");
+    fireEvent.pointerEnter(ring, { pointerType: "mouse" });
+    await vi.advanceTimersByTimeAsync(300);
+    const card = within(getByRole(document.body, "dialog", { name: "Claude usage" }));
+    expect(card.getByText("62% left")).toBeTruthy();
+    expect((card.getByText("62% left").closest(".quota-card-win")!.querySelector(".quota-card-bar i") as HTMLElement).style.width).toBe("62%");
+    const { saveModelQuotaSettings } = await import("../api/model-quota");
+    expect(await saveModelQuotaSettings({ display: "used" })).toEqual({ pollingEnabled: true, display: "used" });
+    await flush();
+    expect(ring.getAttribute("aria-label")).toBe("Claude: 5-hour window 38% used, weekly 46% used");
+  });
+
   it("renders one ring per login, Claude before ChatGPT, in a labelled group", async () => {
     respond(ok([chatgpt, claude]));
     await mount();

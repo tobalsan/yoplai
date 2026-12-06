@@ -1,6 +1,5 @@
 import { A } from "@solidjs/router";
 import { For, Match, Show, Switch, createSignal, onCleanup, onMount } from "solid-js";
-import { fetchModelQuota, setModelQuotaEnabled } from "../api/model-quota";
 import { fetchRuntimeStatuses, type RuntimeStatus } from "../api/runtime-status";
 import { Button } from "../components/ui/Button";
 import "./AccountPage.css";
@@ -84,59 +83,6 @@ function RuntimeRow(props: { runtime: RuntimeStatus }) {
   );
 }
 
-/** Gateway-wide switch for subscription usage polling and the nav-rail rings. */
-function UsageLimitsSetting() {
-  const [enabled, setEnabled] = createSignal<boolean>();
-  const [saving, setSaving] = createSignal(false);
-  const [error, setError] = createSignal(false);
-
-  onMount(() => {
-    // Hidden when the setting can't be read, e.g. for a non-superadmin.
-    fetchModelQuota().then((quota) => setEnabled(quota.pollingEnabled), () => setEnabled(undefined));
-  });
-
-  async function toggle() {
-    const previous = enabled();
-    if (previous === undefined || saving()) return;
-    setSaving(true);
-    setError(false);
-    setEnabled(!previous);
-    try {
-      setEnabled(await setModelQuotaEnabled(!previous));
-    } catch {
-      setEnabled(previous);
-      setError(true);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Show when={enabled() !== undefined}>
-      <div class="local-clis-setting">
-        <div>
-          <strong id="usage-limits-label">Usage limits</strong>
-          <p id="usage-limits-description">Show subscription usage rings in the sidebar for signed-in providers and CLIs.</p>
-          <Show when={error()}><p class="local-clis-setting-error" role="alert">Could not save. Try again.</p></Show>
-        </div>
-        <button
-          class="local-clis-switch"
-          type="button"
-          role="switch"
-          aria-labelledby="usage-limits-label"
-          aria-describedby="usage-limits-description"
-          aria-checked={enabled()}
-          aria-busy={saving()}
-          disabled={saving()}
-          onClick={() => void toggle()}
-        >
-          <span aria-hidden="true" />
-        </button>
-      </div>
-    </Show>
-  );
-}
-
 export function LocalClis() {
   const [rows, setRows] = createSignal<RuntimeStatus[] | null>();
   const [loading, setLoading] = createSignal(true);
@@ -171,7 +117,6 @@ export function LocalClis() {
           >Refresh</Button>
         </Show>
       </header>
-      <UsageLimitsSetting />
       <Switch>
         <Match when={loading() && !rows()}>
           <p class="local-clis-message" role="status">Checking local CLIs…</p>

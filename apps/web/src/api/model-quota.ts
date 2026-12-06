@@ -16,7 +16,10 @@ export type QuotaLogin = {
   weeklyPace: number | null;
   fiveHourState: "ok" | "exhausted" | "absent" | "unknown";
 };
-export type ModelQuota = { generatedAt: number; pollingEnabled: boolean; logins: QuotaLogin[] };
+export type QuotaDisplay = "used" | "left";
+/** `display` is absent from gateways older than the used/left setting; treat that as "used". */
+export type ModelQuota = { generatedAt: number; pollingEnabled: boolean; display?: QuotaDisplay; logins: QuotaLogin[] };
+export type ModelQuotaSettings = { pollingEnabled: boolean; display: QuotaDisplay };
 
 /** The caller may not read host quota; callers should drop any earlier reading. */
 export class QuotaForbiddenError extends Error {}
@@ -30,21 +33,26 @@ export async function fetchModelQuota(signal?: AbortSignal): Promise<ModelQuota>
   return body;
 }
 
-const [savedSetting, setSavedSetting] = createSignal<{ version: number; pollingEnabled?: boolean }>({ version: 0 });
+const [savedSetting, setSavedSetting] = createSignal<{ version: number } & Partial<ModelQuotaSettings>>({ version: 0 });
 /**
  * The last saved quota setting. It changes after every save so the nav-rail rings refetch at
  * once, and carries the saved value so a disable hides the rings even if that refetch fails.
  */
 export const modelQuotaSavedSetting = savedSetting;
 
-export async function setModelQuotaEnabled(enabled: boolean): Promise<boolean> {
+export async function saveModelQuotaSettings(change: { enabled?: boolean; display?: QuotaDisplay }): Promise<ModelQuotaSettings> {
   const res = await fetch(`${API_BASE}/admin/model-quota`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ enabled }),
+    body: JSON.stringify(change),
   });
   if (!res.ok) throw new Error("Could not save the quota setting.");
-  const body = (await res.json()) as { pollingEnabled: boolean };
-  setSavedSetting((saved) => ({ version: saved.version + 1, pollingEnabled: body.pollingEnabled }));
-  return body.pollingEnabled;
+  const body = (await res.json()) as { pollingEnabled: boolean; display?: QuotaDisplay };
+  const saved: ModelQuotaSettings = { pollingEnabled: body.pollingEnabled, display: body.display === "left" ? "left" : "used" };
+  setSavedSetting((previous) => ({ version: previous.version + 1, ...saved }));
+  return saved;
+}
+
+export async function setModelQuotaEnabled(enabled: boolean): Promise<boolean> {
+  return (await saveModelQuotaSettings({ enabled })).pollingEnabled;
 }

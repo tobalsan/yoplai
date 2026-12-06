@@ -31,6 +31,11 @@ export function modelQuotaEnabled(config: Pick<GatewayConfig, "modelQuota">): bo
   return config.modelQuota?.enabled !== false;
 }
 
+/** Whether rings and bars show the share used (default) or the share left. */
+export function modelQuotaDisplay(config: Pick<GatewayConfig, "modelQuota">): "used" | "left" {
+  return config.modelQuota?.display === "left" ? "left" : "used";
+}
+
 /**
  * Multi-user per the runtime or the loaded config. Config listeners run before extensions
  * reconcile, so during a reload that turns multi-user on only the config says so yet.

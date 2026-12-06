@@ -6,6 +6,7 @@ import { isSuperadmin } from "../../lib/roles";
 import { Button } from "../../components/ui/Button";
 import { ProgressBar } from "../../components/ui/ProgressBar";
 import { resetText } from "../../lib/quota-format";
+import { shownPercent } from "../../lib/quota-ring";
 import AdminLayout from "./AdminLayout";
 
 const POLL_INTERVAL_MS = 20_000;
@@ -36,6 +37,7 @@ export default function Quota() {
     finally { clearTimeout(deadline!); if (activeRequest === controller) activeRequest = undefined; }
   });
   const data = () => result.latest?.data;
+  const display = () => data()?.display ?? "used";
   createEffect(() => {
     if (!permitted()) return;
     const timer = setInterval(() => { if (!result.loading) void refetch(); }, POLL_INTERVAL_MS);
@@ -45,20 +47,20 @@ export default function Quota() {
   const window = (value: QuotaLogin["weekly"], label: string, stale: boolean, exhausted = false) => <div class="quota-window">
     <div class="quota-window-label">{label}{value && reset(value.resetAt)}</div>
     <Show when={value} fallback={<span>—</span>}>{(reading) => <>
-      <ProgressBar percent={reading().usedPercent} label={label} dimmed={stale} tone={exhausted || reading().usedPercent >= 90 ? "critical" : reading().usedPercent >= 75 ? "warning" : "normal"} />
-      <div class="quota-window-value"><strong>{Math.round(reading().usedPercent)}% used</strong><Show when={exhausted}><span class="quota-exhausted">Exhausted</span></Show></div>
+      <ProgressBar percent={shownPercent(reading().usedPercent, display())} label={label} dimmed={stale} tone={exhausted || reading().usedPercent >= 90 ? "critical" : reading().usedPercent >= 75 ? "warning" : "normal"} />
+      <div class="quota-window-value"><strong>{shownPercent(reading().usedPercent, display())}% {display()}</strong><Show when={exhausted}><span class="quota-exhausted">Exhausted</span></Show></div>
     </>}</Show>
   </div>;
   return <AdminLayout title="Quota" description="Subscription usage on this host.">
     <Show when={permitted()} fallback={<p role="alert">Superadmin access required.</p>}>
       <Show when={result.latest?.error}><p role="alert">{result.latest?.error} <Button disabled={result.loading} onClick={() => void refetch()}>Retry</Button></p></Show>
       <Show when={result.loading && !result.latest}><p role="status">Loading quota…</p></Show>
-      <Show when={data()?.logins.length === 0}><p>No quota readings yet.</p><Show when={!data()?.pollingEnabled}><p>Usage limits are off. Turn them on in <a href={withBase("/account/local-clis")}>Local CLIs</a>.</p></Show></Show>
+      <Show when={data()?.logins.length === 0}><p>No quota readings yet.</p><Show when={!data()?.pollingEnabled}><p>Usage limits are off. Turn them on in <a href={withBase("/account/settings")}>General settings</a>.</p></Show></Show>
       <p class="quota-note">Claude updates after each call. ChatGPT readings can be up to 5–10 minutes old. This page refreshes local readings every 20 seconds.</p>
       <For each={data()?.logins}>{(login) => <article class="quota-login">
         <header><h2>{login.provider === "anthropic" ? "Claude" : login.provider === "openai-codex" ? "ChatGPT" : login.provider === "opencode-go" ? "OpenCode Go" : login.provider === "grok" ? "Grok" : login.provider}{login.plan ? ` · ${login.plan}` : ""} <span>{login.accountRef}</span></h2><div class="quota-status"><Show when={login.stale}><span class="quota-badge quota-badge--warning">Stale</span></Show><Show when={login.error}><span class="quota-badge quota-badge--error">Error: {login.error}</span></Show><Show when={!login.stale && !login.error}><span class="quota-badge">Fresh</span></Show></div></header>
         <div class="quota-numbers" classList={{ "quota-numbers--stale": login.stale }}>
-          {login.fiveHourState === "absent" ? <div class="quota-window"><div class="quota-window-label">5-hour window</div><span>none</span></div> : login.fiveHourState === "unknown" ? <div class="quota-window"><div class="quota-window-label">5-hour window<Show when={login.fiveHour}>{(reading) => reset(reading().resetAt)}</Show></div><div>—<Show when={login.fiveHour}>{(reading) => <span class="quota-last-known">Last known: {Math.round(reading().usedPercent)}% used</span>}</Show></div></div> : window(login.fiveHour, "5-hour window", login.stale, login.fiveHourState === "exhausted")}
+          {login.fiveHourState === "absent" ? <div class="quota-window"><div class="quota-window-label">5-hour window</div><span>none</span></div> : login.fiveHourState === "unknown" ? <div class="quota-window"><div class="quota-window-label">5-hour window<Show when={login.fiveHour}>{(reading) => reset(reading().resetAt)}</Show></div><div>—<Show when={login.fiveHour}>{(reading) => <span class="quota-last-known">Last known: {shownPercent(reading().usedPercent, display())}% {display()}</span>}</Show></div></div> : window(login.fiveHour, "5-hour window", login.stale, login.fiveHourState === "exhausted")}
           <div>{window(login.weekly, "Weekly window", login.stale)}<Show when={login.weekly}><p class="quota-pace">Pace {login.weeklyPace === null ? "—" : `${login.weeklyPace.toFixed(2)}×`}</p></Show></div>
         </div>
         <footer class="quota-footer">Updated {login.updatedAt === null ? "—" : <><time dateTime={new Date(login.updatedAt * 1000).toISOString()}>{absolute(login.updatedAt)}</time> ({relative(login.updatedAt - data()!.generatedAt)})</>} · Source: {login.source ? SOURCES[login.source] ?? login.source : "—"}</footer>

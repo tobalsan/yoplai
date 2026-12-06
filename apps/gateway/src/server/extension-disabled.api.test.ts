@@ -89,7 +89,8 @@ describe("extension-disabled API responses", () => {
     const response = await app.request("/api/admin/model-quota");
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.json()).toMatchObject({ pollingEnabled: false, logins: [] });
+    // No modelQuota key in the test config: polling is on by default and rings show usage used.
+    expect(await response.json()).toMatchObject({ pollingEnabled: true, display: "used", logins: [] });
     for (const url of ["/api/admin/model-quota/extra", "/api/admin/model-quota-other", "/api/admin/users"]) {
       const blocked = await app.request(url);
       expect(blocked.status).toBe(404);

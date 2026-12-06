@@ -242,3 +242,33 @@ describe("quotaRing antigravity", () => {
     expect(sorted.map((l) => l.provider).slice(0, 2)).toEqual(["anthropic", "openai-codex"]);
   });
 });
+
+describe("quotaRing with usage left", () => {
+  const left = (over: Partial<QuotaLogin>) => quotaRing(login(over), NOW, "left");
+
+  it("fills arcs and bars with the share left, keeping tones on the share used", () => {
+    const r = left({ fiveHour: five(38), weekly: week(92) });
+    expect(r.mainPercent).toBe(62);
+    expect(r.mainTone).toBe("calm");
+    expect(r.innerPercent).toBe(8);
+    expect(r.innerTone).toBe("crit");
+    expect(r.rows.map((row) => [row.valueText, row.percent, row.tone])).toEqual([["62% left", 62, "calm"], ["8% left", 8, "crit"]]);
+    expect(r.ariaLabel).toBe("Claude: 5-hour window 62% left, weekly 8% left");
+  });
+
+  it("empties the main arc when a limit is reached", () => {
+    const r = left({ fiveHour: five(100) });
+    expect(r.state).toBe("exhausted");
+    expect(r.mainPercent).toBe(0);
+    expect(r.mainTone).toBe("crit");
+  });
+
+  it("words stale and weekly-only readings as left too", () => {
+    expect(left({ stale: true, updatedAt: NOW - 60 }).rows[0]?.valueText).toBe("Last known 80% left");
+    expect(left({ fiveHour: null, fiveHourState: "absent", weekly: week(46) }).ariaLabel).toBe("Claude: weekly limit 54% left, no 5-hour limit");
+  });
+
+  it("clamps readings above 100% used to 0% left", () => {
+    expect(left({ fiveHour: five(104) }).rows[0]).toMatchObject({ valueText: "0% left", percent: 0 });
+  });
+});
