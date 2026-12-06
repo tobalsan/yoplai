@@ -291,7 +291,7 @@ it.each([
   expect(requests.filter((path) => path === "/api/teams" || path === "/api/admin/users/no-team")).toEqual([]);
 });
 
-it("redirects linked Quota to the gateway’s first item without reading local quota", async () => {
+it("redirects linked Quota to the gateway’s first item without showing the local Quota page", async () => {
   const { loadCapabilities, requests } = openAdmin("/admin/quota?gateway=Harbor", undefined, {
     gateways: ["Harbor"],
     additionalResponse: (path) => {
@@ -304,7 +304,9 @@ it("redirects linked Quota to the gateway’s first item without reading local q
   loadCapabilities();
   await findByRole(document.body, "heading", { name: "Users", level: 1 });
   await waitFor(() => expect(location.pathname + location.search).toBe("/admin/users?gateway=Harbor"));
-  expect(requests).not.toContain("/api/admin/model-quota");
+  // The rail's quota rings read the local quota themselves; the redirected page must not render Quota.
+  expect(queryByRole(document.body, "heading", { name: "Quota", level: 1 })).toBeNull();
+  expect(requests).not.toContain("/api/relay/gateways/Harbor/api/admin/model-quota");
 });
 
 it.each(["admin", "superadmin"])("embeds local Teams management for a %s with one page title", async (role) => {

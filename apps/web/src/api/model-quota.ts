@@ -1,6 +1,6 @@
 import { API_BASE, apiFetch as fetch } from "./core";
 
-type QuotaWindow = { usedPercent: number; resetAt: number };
+export type QuotaWindow = { usedPercent: number; resetAt: number; status?: "allowed" | "rejected" | "limited" | "unknown" };
 export type QuotaLogin = {
   provider: string;
   accountRef: string;
@@ -16,9 +16,12 @@ export type QuotaLogin = {
 };
 export type ModelQuota = { generatedAt: number; pollingEnabled: boolean; logins: QuotaLogin[] };
 
+/** The caller may not read host quota; callers should drop any earlier reading. */
+export class QuotaForbiddenError extends Error {}
+
 export async function fetchModelQuota(signal?: AbortSignal): Promise<ModelQuota> {
   const res = await fetch(`${API_BASE}/admin/model-quota`, { signal });
-  if (res.status === 403) throw new Error("Only the superadmin can view model quota.");
+  if (res.status === 403) throw new QuotaForbiddenError("Only the superadmin can view model quota.");
   if (!res.ok) throw new Error("Unable to load quota.");
   return res.json() as Promise<ModelQuota>;
 }

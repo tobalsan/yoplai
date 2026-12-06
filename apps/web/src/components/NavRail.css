@@ -46,6 +46,10 @@
 
 .nav-rail-footer {
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
 .nav-rail-button .schedule-alert-dot {

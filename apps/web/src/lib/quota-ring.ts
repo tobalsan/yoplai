@@ -1,0 +1,116 @@
+import type { QuotaLogin, QuotaWindow } from "../api/model-quota";
+import { resetText, untilText, updatedText } from "./quota-format";
+
+export type QuotaTone = "calm" | "warn" | "crit";
+export type QuotaRingState = "ok" | "exhausted" | "stale" | "error";
+export type QuotaRow = { label: string; valueText: string; percent: number; tone: QuotaTone | "stale"; resetText: string };
+export type QuotaRingModel = {
+  key: string;
+  provider: string;
+  providerName: string;
+  /** Card header: "Claude" or "ChatGPT · Plus"; plan only when the gateway reports one. */
+  title: string;
+  state: QuotaRingState;
+  mainPercent: number | null;
+  mainTone: QuotaTone;
+  innerPercent: number | null;
+  innerTone: QuotaTone;
+  ariaLabel: string;
+  rows: QuotaRow[];
+  note: string | null;
+  alert: { tone: "crit" | "warn" | "muted"; text: string } | null;
+  updated: string;
+};
+
+const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT" };
+const PROVIDER_ORDER = Object.keys(PROVIDER_NAMES);
+const ERROR_TEXT: Record<string, { short: string; text: string }> = {
+  token_error: { short: "sign-in expired", text: "Sign-in expired. Sign in again in Settings → Providers to see usage." },
+  no_account: { short: "no account", text: "No account found. Sign in in Settings → Providers to see usage." },
+  network: { short: "network error", text: "Could not reach the provider. The next poll will retry." },
+  timeout: { short: "request timed out", text: "The usage request timed out. The next poll will retry." },
+  rate_limited: { short: "rate limited", text: "The provider rate-limited the usage request. The next poll will retry." },
+  http_error: { short: "provider error", text: "The provider returned an error. The next poll will retry." },
+  invalid_payload: { short: "unreadable response", text: "The provider sent a usage reading Yoplai could not read." },
+};
+
+export const toneFor = (percent: number): QuotaTone => (percent >= 90 ? "crit" : percent >= 75 ? "warn" : "calm");
+const atLimit = (window: QuotaWindow | null) => !!window && (window.usedPercent >= 100 || window.status === "rejected" || window.status === "limited");
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Fixed rail order: provider (Claude, ChatGPT, then others), then account. */
+export function sortQuotaLogins(logins: QuotaLogin[]): QuotaLogin[] {
+  const rank = (provider: string) => { const i = PROVIDER_ORDER.indexOf(provider); return i < 0 ? PROVIDER_ORDER.length : i; };
+  return [...logins].sort((a, b) => rank(a.provider) - rank(b.provider) || a.provider.localeCompare(b.provider) || a.accountRef.localeCompare(b.accountRef));
+}
+
+export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
+  const providerName = PROVIDER_NAMES[login.provider] ?? login.provider;
+  const plan = login.plan ? capitalise(login.plan) : null;
+  const who = plan ? `${providerName} ${plan}` : providerName;
+  const { fiveHour, weekly } = login;
+  const hasFiveHour = login.fiveHourState !== "absent" && fiveHour !== null;
+  const real = login.error !== null && login.error !== "never_seen";
+  const noWindows = fiveHour === null && weekly === null;
+  const state: QuotaRingState = real ? "error"
+    : login.stale || login.fiveHourState === "unknown" || noWindows ? "stale"
+    : login.fiveHourState === "exhausted" || atLimit(fiveHour) || atLimit(weekly) ? "exhausted"
+    : "ok";
+  const live = state === "ok" || state === "exhausted";
+  const main = hasFiveHour ? fiveHour : weekly;
+  const mainPercent = !live || !main ? null : state === "exhausted" ? 100 : Math.round(main.usedPercent);
+  const inner = live && hasFiveHour && weekly && weekly.usedPercent >= 75 ? Math.round(weekly.usedPercent) : null;
+
+  const windows: [string, QuotaWindow][] = [];
+  if (hasFiveHour) windows.push(["5-hour window", fiveHour]);
+  if (weekly) windows.push(["Weekly", weekly]);
+  const stale = state === "stale";
+  const rows: QuotaRow[] = state === "error" ? [] : windows.map(([label, window]) => {
+    const percent = Math.round(window.usedPercent);
+    return stale
+      ? { label, valueText: `Last known ${percent}% used`, percent, tone: "stale", resetText: "Reset time unknown" }
+      : { label, valueText: `${percent}% used`, percent, tone: toneFor(percent), resetText: resetText(window.resetAt - now) };
+  });
+
+  let alert: QuotaRingModel["alert"] = null;
+  let note: string | null = null;
+  if (state === "error") alert = { tone: "muted", text: ERROR_TEXT[login.error!]?.text ?? `Usage is unavailable (${login.error}).` };
+  else if (stale) {
+    if (rows.length === 0) note = "No usage reading yet.";
+    if (login.updatedAt !== null) {
+      const minutes = Math.max(1, Math.floor((now - login.updatedAt) / 60));
+      alert = { tone: "muted", text: `No new reading for ${minutes} minute${minutes === 1 ? "" : "s"}. The next poll will refresh it.` };
+    }
+  } else {
+    if (login.fiveHourState === "absent") note = "No 5-hour limit on this plan.";
+    if (state === "exhausted") {
+      const fiveHourHit = login.fiveHourState === "exhausted" || (hasFiveHour && atLimit(fiveHour));
+      const window = fiveHourHit ? fiveHour : weekly;
+      alert = { tone: "crit", text: `${fiveHourHit ? "5-hour" : "Weekly"} limit reached. ${providerName} refuses new requests on this login until it resets ${untilText(window!.resetAt - now)}.` };
+    } else if (weekly && login.weeklyPace !== null && login.weeklyPace > 1.1) {
+      alert = { tone: weekly.usedPercent >= 90 ? "crit" : "warn", text: `At this pace the weekly limit runs out before it resets ${untilText(weekly.resetAt - now)}.` };
+    }
+  }
+
+  const numbers = state === "error" ? `usage unavailable, ${ERROR_TEXT[login.error!]?.short ?? login.error}`
+    : stale ? "usage reading out of date"
+    : hasFiveHour ? `5-hour window ${Math.round(fiveHour.usedPercent)}% used${weekly ? `, weekly ${Math.round(weekly.usedPercent)}% used` : ""}`
+    : `weekly limit ${Math.round(weekly!.usedPercent)}% used, no 5-hour limit`;
+
+  return {
+    key: `${login.provider}:${login.accountRef}`,
+    provider: login.provider,
+    providerName,
+    title: plan ? `${providerName} · ${plan}` : providerName,
+    state,
+    mainPercent,
+    mainTone: state === "exhausted" ? "crit" : mainPercent === null ? "calm" : toneFor(mainPercent),
+    innerPercent: inner,
+    innerTone: inner === null ? "calm" : toneFor(inner),
+    ariaLabel: `${who}: ${numbers}`,
+    rows,
+    note,
+    alert,
+    updated: updatedText(login.updatedAt, now),
+  };
+}
