@@ -7759,7 +7759,7 @@ describe("ChatView abort handling", () => {
     setDetailLevel(mode === "full" ? "full" : "simple");
     const image = (fileId: string, filename: string, direction: "inbound" | "outbound") => ({ type: "file", fileId, filename, mimeType: "image/png", size: 10, direction });
     fetchFullHistoryMock.mockResolvedValue({ sessionId: "session-main", messages: [
-      { role: "user", timestamp: 1, content: [image("only-file", "only.png", "inbound")] },
+      { role: "user", timestamp: 1, content: [{ type: "text", text: "Attached file(s)." }, image("only-file", "only.png", "inbound")] },
       { role: "user", timestamp: 2, content: [{ type: "text", text: "Look at this" }, image("cap-file", "cap.png", "inbound")] },
       { role: "assistant", timestamp: 3, content: [image("out-file", "out.png", "outbound")] },
     ] });
@@ -7770,6 +7770,7 @@ describe("ChatView abort handling", () => {
     expect(only.closest(".message.user")).toBeNull();
     expect(bubbleOf(only).classList.contains("image-only")).toBe(true);
     expect(bubbleOf(only).querySelector(".content")).toBeNull();
+    expect(container.textContent).not.toContain("Attached file(s).");
     const captioned = queryByRole(container, "button", { name: "Open cap.png" })!;
     expect(captioned.closest(".message.user")).toBeNull();
     expect(bubbleOf(captioned).classList.contains("image-only")).toBe(false);

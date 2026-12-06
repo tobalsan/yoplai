@@ -62,11 +62,12 @@ export function LegacyUserMessage(props: { files?: FileBlock[]; content: string;
   const readOnly = useContext(ChatReadOnlyContext);
   const inbound = () => (props.files ?? []).filter((file) => file.direction === "inbound");
   const images = createUserImages(() => (readOnly ? [] : inbound()), () => "");
+  const caption = () => (images.thumbs().length && props.content === PLACEHOLDER ? "" : props.content);
   const rest = () => (props.files ?? []).filter((file) => !images.thumbs().some((thumb) => thumb === file));
   return <>
     <UserImageThumbnails images={images.thumbs()} onError={images.fail} />
-    <div class={props.class} classList={{ ...props.classList, "image-only": images.thumbs().length > 0 && !props.content && !rest().length }}>
-      <Show when={props.content}><div class="content">{props.content}</div></Show>
+    <div class={props.class} classList={{ ...props.classList, "image-only": images.thumbs().length > 0 && !caption() && !rest().length }}>
+      <Show when={caption()}><div class="content">{caption()}</div></Show>
       <FileAttachmentList files={rest()} />
       {props.time}
     </div>

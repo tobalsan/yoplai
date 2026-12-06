@@ -647,6 +647,37 @@ describe("desktop relay: chat relay", () => {
     }
   });
 
+  it("keeps a linked chat's image attachment id through a feed reload and serves that id", async () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+    const peer = await startFakeGateway((req, res) => {
+      if (req.url?.startsWith("/api/agents/pom/feed")) {
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ items: [{ id: "u1", role: "user", text: "Attachments: tile.png", attachments: [{ filename: "tile.png", mimeType: "image/png", fileId: id }] }] }));
+      } else if (req.url === `/api/media/download/${id}`) {
+        res.setHeader("content-type", "image/png");
+        res.end(png);
+      } else {
+        res.statusCode = 404;
+        res.end("{}");
+      }
+    });
+    saveGateway({ name: "pic", url: peer.url });
+    try {
+      for (const load of ["first", "after reload"]) {
+        const feed = await (await fetch(localBase + "/api/agents/pom%40pic/feed")).json();
+        const attachment = feed.items[0].attachments[0];
+        expect(attachment.fileId, load).toBe(id);
+        const response = await fetch(`${localBase}/api/media/download/${attachment.fileId}`);
+        expect(response.status, load).toBe(200);
+        expect(Buffer.from(await response.arrayBuffer()).equals(png), load).toBe(true);
+      }
+    } finally {
+      removeGateway("pic");
+      peer.close();
+    }
+  });
+
   it("sends history_updated with the suffix to a subscriber of a remote chat", async () => {
     const ws = new WebSocket(`${localBase.replace("http", "ws")}/ws`);
     const updated = new Promise<WsEvent>((resolve) => {
