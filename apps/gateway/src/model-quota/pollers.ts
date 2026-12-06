@@ -1,10 +1,11 @@
-import type { LoginIdentity, QuotaSource } from "@yoplai/shared";
+import type { LoginIdentity, QuotaSource, RuntimeQuota } from "@yoplai/shared";
 import {
   describeRefreshError,
   type OAuthTokenLookup,
 } from "../sdk/container/oauth-tokens.js";
 import {
   CLAUDE_HEADER_IDLE_SECONDS,
+  QUOTA_AGY_TIMEOUT_MS,
   QUOTA_MAX_BACKOFF_SECONDS,
   QUOTA_POLL_INTERVAL_SECONDS,
   QUOTA_REQUEST_TIMEOUT_MS,
@@ -27,7 +28,8 @@ import {
 } from "./parsers.js";
 import type { QuotaStore } from "./store.js";
 
-type Provider = "anthropic" | "openai-codex" | "opencode-go" | "grok";
+type Provider = "anthropic" | "openai-codex" | "opencode-go" | "grok" | "antigravity";
+const ANTIGRAVITY = "antigravity";
 type ProviderEntry = {
   provider: Provider;
   source: QuotaSource;
@@ -144,6 +146,8 @@ type PollerDeps = {
     provider: string,
     allowedProviders: readonly string[]
   ) => Promise<OAuthTokenLookup>;
+  /** The loaded extension runtime with this id; its optional `quota` hook feeds Antigravity. */
+  agentRuntime?: (id: string) => { quota?(signal?: AbortSignal): Promise<RuntimeQuota | undefined> } | undefined;
   fetch: typeof fetch;
   now: () => number;
   log: (event: QuotaLogEvent) => void;
@@ -198,9 +202,66 @@ export function createQuotaPollers(deps: PollerDeps) {
   function hasReading(identity: LoginIdentity): boolean {
     return deps.store.get(identity).updatedAt !== undefined;
   }
+  let agyController: AbortController | undefined;
+  let agyVisible = false;
+  function agyHide(errorKind: string) {
+    deps.store.clearProvider(ANTIGRAVITY);
+    if (agyVisible)
+      deps.log({ provider: ANTIGRAVITY, source: "agy-usage", outcome: "error", errorKind });
+    agyVisible = false;
+  }
+  async function pollAntigravity(): Promise<void> {
+    if (agyController) return;
+    let runtime: ReturnType<NonNullable<PollerDeps["agentRuntime"]>>;
+    try {
+      runtime = deps.agentRuntime?.(ANTIGRAVITY);
+    } catch {
+      runtime = undefined;
+    }
+    // No runtime or hook (extension removed): no ring, nothing to call, no backoff.
+    if (!runtime?.quota) return agyHide("no_runtime");
+    if (deps.now() < (notBefore.get(ANTIGRAVITY) ?? 0)) return;
+    const controller = new AbortController();
+    agyController = controller;
+    const timeout = setTimeout(() => controller.abort(), QUOTA_AGY_TIMEOUT_MS);
+    try {
+      const aborted = new Promise<never>((_, reject) =>
+        controller.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true })
+      );
+      const observedAt = deps.now();
+      const report = await Promise.race([runtime.quota(controller.signal), aborted]);
+      if (!timer) return;
+      if (!report?.groups.length) throw new Error("no_report");
+      // Replace the whole set so a group that is no longer reported loses its ring.
+      deps.store.clearProvider(ANTIGRAVITY);
+      for (const group of report.groups) {
+        deps.store.record(
+          { provider: ANTIGRAVITY, accountRef: group.id },
+          "agy-usage",
+          group.windows,
+          observedAt,
+          group.label
+        );
+      }
+      backoff.delete(ANTIGRAVITY);
+      notBefore.delete(ANTIGRAVITY);
+      if (!agyVisible) deps.log({ provider: ANTIGRAVITY, source: "agy-usage", outcome: "success" });
+      agyVisible = true;
+    } catch {
+      if (!timer) return;
+      const delay = Math.min((backoff.get(ANTIGRAVITY) ?? QUOTA_POLL_INTERVAL_SECONDS) * 2, QUOTA_MAX_BACKOFF_SECONDS);
+      backoff.set(ANTIGRAVITY, delay);
+      notBefore.set(ANTIGRAVITY, deps.now() + delay);
+      agyHide(controller.signal.aborted ? "timeout" : "no_report");
+    } finally {
+      clearTimeout(timeout);
+      agyController = undefined;
+    }
+  }
   async function pollAll(): Promise<void> {
-    await Promise.all(
-      PROVIDERS.map(async (entry) => {
+    await Promise.all([
+      pollAntigravity(),
+      ...PROVIDERS.map(async (entry) => {
         if (entry.auth === "oauth") return poll(entry);
         if (entry.auth === "cli-login") {
           let login: GrokLogin | undefined;
@@ -230,8 +291,8 @@ export function createQuotaPollers(deps: PollerDeps) {
           new Set(keys.map((key) => apiKeyIdentity(entry.provider, key).accountRef))
         );
         await Promise.all(keys.map((key) => poll(entry, key)));
-      })
-    );
+      }),
+    ]);
   }
   async function poll(
     entry: ProviderEntry,
@@ -412,6 +473,8 @@ export function createQuotaPollers(deps: PollerDeps) {
     },
     /** `undefined` for OAuth providers, whose activity is resolved from the credential. */
     loginActive(identity: LoginIdentity): boolean | undefined {
+      // Antigravity has no credential; the poller owns its logins.
+      if (identity.provider === ANTIGRAVITY) return true;
       const entry = PROVIDERS.find((e) => e.provider === identity.provider);
       if (!entry || entry.auth === "oauth") return undefined;
       return activeRefs.get(entry.provider)?.has(identity.accountRef) ?? false;
@@ -420,6 +483,7 @@ export function createQuotaPollers(deps: PollerDeps) {
       if (timer) clearInterval(timer);
       timer = undefined;
       for (const controller of controllers.values()) controller.abort();
+      agyController?.abort();
     },
   };
 }

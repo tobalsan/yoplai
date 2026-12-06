@@ -888,3 +888,136 @@ describe("CLI-login provider polling (Grok)", () => {
     pollers.stop();
   });
 });
+
+describe("Antigravity quota polling", () => {
+  const w = (kind: "five-hour" | "weekly", usedPercent: number) => ({
+    kind,
+    usedPercent,
+    resetAt: 1790003600,
+    windowSeconds: kind === "weekly" ? 604800 : 18000,
+  });
+  const report = {
+    groups: [
+      { id: "gemini", label: "Gemini", windows: [w("five-hour", 10), w("weekly", 20)] },
+      { id: "claude-gpt", label: "Claude/GPT", windows: [w("weekly", 5)] },
+    ],
+  };
+  function agy(initial: unknown = report) {
+    vi.useFakeTimers();
+    vi.setSystemTime(1790000000000);
+    const now = () => Date.now() / 1000;
+    const store = new QuotaStore({ now, isLoginActive: () => true });
+    const quota = vi.fn<(signal?: AbortSignal) => Promise<unknown>>(async () => initial);
+    let runtime: { quota?: typeof quota } | undefined = { quota };
+    const log = vi.fn();
+    const pollers = createQuotaPollers({
+      store,
+      readCredential: () => undefined,
+      resolveToken: vi.fn(),
+      fetch: vi.fn<typeof fetch>(),
+      now,
+      log,
+      agentRuntime: (id) => (id === "antigravity" ? (runtime as never) : undefined),
+    });
+    return { store, quota, log, pollers, setRuntime: (r: typeof runtime) => (runtime = r) };
+  }
+  const logins = (store: QuotaStore) =>
+    store.list().map((s) => [s.accountRef, s.planLabel, s.source, s.windows.length]);
+
+  it("records one login per reported group", async () => {
+    const { store, pollers } = agy();
+    await pollers.start(true);
+    expect(logins(store)).toEqual([
+      ["gemini", "Gemini", "agy-usage", 2],
+      ["claude-gpt", "Claude/GPT", "agy-usage", 1],
+    ]);
+    pollers.stop();
+  });
+
+  it("removes a group that is no longer reported", async () => {
+    const { store, quota, pollers } = agy();
+    await pollers.start(true);
+    quota.mockResolvedValue({ groups: [report.groups[0]] });
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(logins(store).map((l) => l[0])).toEqual(["gemini"]);
+    pollers.stop();
+  });
+
+  it("clears the logins on failure and backs off before the next call", async () => {
+    const { store, quota, pollers, log } = agy();
+    await pollers.start(true);
+    quota.mockResolvedValue(undefined);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(store.list()).toEqual([]);
+    expect(quota).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(quota).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(quota).toHaveBeenCalledTimes(3);
+    // one line when the ring appears, one when it disappears; none per failed poll
+    expect(log.mock.calls.filter(([e]) => e.provider === "antigravity")).toHaveLength(2);
+    pollers.stop();
+  });
+
+  it("treats a throw like no report, then recovers and resets the backoff", async () => {
+    const { store, quota, pollers } = agy();
+    quota.mockRejectedValue(new Error("boom"));
+    await pollers.start(true);
+    expect(store.list()).toEqual([]);
+    quota.mockResolvedValue(report);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(store.list()).toHaveLength(2);
+    quota.mockResolvedValue(undefined);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(store.list()).toEqual([]);
+    quota.mockResolvedValue(report);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(store.list()).toHaveLength(2);
+    pollers.stop();
+  });
+
+  it("times out a hung hook, aborts it and clears the logins", async () => {
+    const { store, quota, pollers } = agy();
+    let aborted = false;
+    quota.mockImplementation((signal) => new Promise(() => signal?.addEventListener("abort", () => (aborted = true))));
+    const started = pollers.start(true);
+    await vi.advanceTimersByTimeAsync(100_000);
+    await started;
+    expect(aborted).toBe(true);
+    expect(store.list()).toEqual([]);
+    pollers.stop();
+  });
+
+  it("makes no call and clears the logins when the runtime is removed or has no hook", async () => {
+    const { store, quota, pollers, setRuntime } = agy();
+    await pollers.start(true);
+    setRuntime(undefined);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(store.list()).toEqual([]);
+    setRuntime({});
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(quota).toHaveBeenCalledTimes(1);
+    pollers.stop();
+  });
+
+  it("does not poll when polling is disabled", async () => {
+    const { quota, pollers } = agy();
+    await pollers.start(false);
+    expect(quota).not.toHaveBeenCalled();
+  });
+
+  it("does not call the hook concurrently", async () => {
+    const { quota, pollers } = agy();
+    quota.mockImplementation(() => new Promise(() => {}));
+    void pollers.start(true);
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(quota).toHaveBeenCalledTimes(1);
+    pollers.stop();
+  });
+
+  it("keeps the logins active while the poller owns them", async () => {
+    const { pollers } = agy();
+    expect(pollers.loginActive({ provider: "antigravity", accountRef: "gemini" })).toBe(true);
+    pollers.stop();
+  });
+});

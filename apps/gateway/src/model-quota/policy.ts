@@ -8,7 +8,7 @@ function unknown(snapshot: QuotaSnapshot, now: number): boolean {
     snapshot.updatedAt === undefined ||
     now - snapshot.updatedAt > QUOTA_MAX_AGE_SECONDS ||
     snapshot.windows.some(
-      (window) => window.kind !== "other" && now >= window.resetAt
+      (window) => window.kind !== "other" && window.resetAt > 0 && now >= window.resetAt
     )
   );
 }
@@ -21,6 +21,7 @@ export function pace(
   if (unknown(snapshot, now)) return "unknown";
   const window = snapshot.windows.find((window) => window.kind === kind);
   if (!window) return "unknown";
+  if (window.resetAt === 0) return 0; // unused window, reset clock not started
   const elapsed = Math.max(
     QUOTA_PACE_FLOOR,
     Math.min(1, 1 - (window.resetAt - now) / window.windowSeconds)

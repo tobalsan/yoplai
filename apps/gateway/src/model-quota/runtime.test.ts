@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const runtime = vi.hoisted(() => ({ multiUser: false, runtimes: new Set<string>(["grok"]) }));
+const runtime = vi.hoisted(() => ({ multiUser: false, runtimes: new Map<string, { runtime: { quota?: () => Promise<unknown> } }>([["grok", { runtime: {} }]]) }));
 vi.mock("../extensions/registry.js", () => ({
   getExtensionRuntime: () => ({
     isMultiUserEnabled: () => runtime.multiUser,
@@ -41,7 +41,7 @@ describe("Grok quota runtime wiring", () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), "grok-runtime-"));
     vi.stubEnv("GROK_HOME", home);
     runtime.multiUser = false;
-    runtime.runtimes = new Set(["grok"]);
+    runtime.runtimes = new Map([["grok", { runtime: {} }]]);
     fetcher = vi.fn(async () => new Response(JSON.stringify(billing)));
     vi.stubGlobal("fetch", fetcher);
     writeLogin("user-1");
@@ -67,7 +67,7 @@ describe("Grok quota runtime wiring", () => {
 
   it.each([
     ["multi-user gateway", () => { runtime.multiUser = true; }],
-    ["grok runtime not registered", () => { runtime.runtimes = new Set(); }],
+    ["grok runtime not registered", () => { runtime.runtimes = new Map(); }],
   ])("makes no Grok request with a login present on %s", async (_name, close) => {
     close();
     const mod = await import("./runtime.js");
@@ -104,5 +104,18 @@ describe("Grok quota runtime wiring", () => {
     const after = mod.modelQuotaStore.list();
     expect(after).toHaveLength(1);
     expect(after[0].accountRef).not.toBe(before.accountRef);
+  });
+
+  it("shows an Antigravity ring from the loaded runtime's quota hook, and drops it when the runtime unloads", async () => {
+    runtime.runtimes = new Map([["antigravity", { runtime: { quota: async () => ({
+      groups: [{ id: "gemini", label: "Gemini", windows: [{ kind: "weekly", usedPercent: 12, resetAt: T0 / 1000 + 3600, windowSeconds: 604800 }] }],
+    }) } }]]);
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mod.modelQuotaStore.list()).toMatchObject([{ provider: "antigravity", accountRef: "gemini", planLabel: "Gemini", source: "agy-usage", status: "known" }]);
+    runtime.runtimes = new Map();
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(mod.modelQuotaStore.list()).toEqual([]);
   });
 });

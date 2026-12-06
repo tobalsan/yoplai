@@ -22,7 +22,7 @@ export type QuotaRingModel = {
   updated: string;
 };
 
-const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT", "opencode-go": "OpenCode Go", grok: "Grok" };
+const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT", "opencode-go": "OpenCode Go", grok: "Grok", antigravity: "Antigravity" };
 const PROVIDER_ORDER = Object.keys(PROVIDER_NAMES);
 /** CLI-login providers: signing in again happens in the CLI, not in Settings. */
 const PROVIDER_ERROR_TEXT: Record<string, Record<string, string>> = {
@@ -75,7 +75,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
     const percent = Math.round(window.usedPercent);
     return stale
       ? { label, valueText: `Last known ${percent}% used`, percent, tone: "stale", resetText: "Reset time unknown" }
-      : { label, valueText: `${percent}% used`, percent, tone: toneFor(window.usedPercent), resetText: resetText(window.resetAt - now) };
+      : { label, valueText: `${percent}% used`, percent, tone: toneFor(window.usedPercent), resetText: window.resetAt === 0 ? "No reset scheduled" : resetText(window.resetAt - now) };
   });
 
   let alert: QuotaRingModel["alert"] = null;
