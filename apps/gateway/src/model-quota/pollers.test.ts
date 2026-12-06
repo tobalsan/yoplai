@@ -1021,3 +1021,123 @@ describe("Antigravity quota polling", () => {
     pollers.stop();
   });
 });
+
+describe("CLI OAuth login fallback", () => {
+  const CLI_TOKEN = "dummy-cli-access";
+  const claudeUsage = { five_hour: { utilization: 10, resets_at: "2026-11-03T06:00:00Z" }, seven_day: null };
+  function cliSetup(options: {
+    yoplai?: string[];
+    cli?: Record<string, { accessToken: string; expired: boolean } | undefined>;
+  }) {
+    vi.useFakeTimers();
+    vi.setSystemTime(1790000000000);
+    const now = () => Date.now() / 1000;
+    const state = { yoplai: new Set(options.yoplai ?? []), cli: { ...options.cli } };
+    const store = new QuotaStore({ now, isLoginActive: (identity) => pollers.loginActive(identity) ?? state.yoplai.has(identity.provider) });
+    const resolveToken = vi.fn(async () => ({ status: "ok" as const, accessToken: access, expiresAt: 1800000000000 }));
+    const readCliOAuthLogin = vi.fn(async (provider: string) => state.cli[provider]);
+    const fetcher = vi.fn<typeof fetch>(async (url) =>
+      new Response(JSON.stringify(String(url).includes("anthropic") ? claudeUsage : usage))
+    );
+    const log = vi.fn();
+    const pollers = createQuotaPollers({
+      store,
+      readCredential: (provider) => (state.yoplai.has(provider) ? { type: "oauth", access } : undefined),
+      readCliOAuthLogin,
+      resolveToken,
+      fetch: fetcher,
+      now,
+      log,
+    });
+    return { store, state, fetcher, log, pollers, resolveToken, readCliOAuthLogin };
+  }
+  const callsTo = (fetcher: ReturnType<typeof vi.fn>, host: string) =>
+    fetcher.mock.calls.filter(([url]) => String(url).includes(host));
+
+  it("prefers Yoplai's own login and never reads the CLI login", async () => {
+    const { fetcher, pollers, readCliOAuthLogin, resolveToken } = cliSetup({
+      yoplai: ["openai-codex"],
+      cli: { "openai-codex": { accessToken: CLI_TOKEN, expired: false } },
+    });
+    await pollers.start(true);
+    expect(readCliOAuthLogin).not.toHaveBeenCalledWith("openai-codex");
+    expect(resolveToken).toHaveBeenCalledWith("openai-codex", ["openai-codex"]);
+    const [[, init]] = callsTo(fetcher, "chatgpt.com");
+    expect((init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${access}`);
+    pollers.stop();
+  });
+
+  it("polls Codex usage with the CLI token and its ChatGPT account", async () => {
+    const { store, fetcher, log, pollers, resolveToken } = cliSetup({
+      cli: { "openai-codex": { accessToken: access, expired: false } },
+    });
+    await pollers.start(true);
+    expect(resolveToken).not.toHaveBeenCalled();
+    const [[url, init]] = callsTo(fetcher, "chatgpt.com");
+    expect(url).toBe("https://chatgpt.com/backend-api/wham/usage");
+    expect(init?.headers).toMatchObject({ Authorization: `Bearer ${access}`, "ChatGPT-Account-Id": "fixture-account" });
+    expect(init?.redirect).toBe("error");
+    expect(store.list()).toEqual([expect.objectContaining({ provider: "openai-codex", status: "known", source: "wham-usage" })]);
+    expect(JSON.stringify([log.mock.calls, store.list()])).not.toContain(access);
+    pollers.stop();
+  });
+
+  it("polls Claude usage with the Claude Code token as the host login", async () => {
+    const { store, fetcher, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
+    await pollers.start(true);
+    const [[url, init]] = callsTo(fetcher, "anthropic");
+    expect(url).toBe("https://api.anthropic.com/api/oauth/usage");
+    expect(init?.headers).toMatchObject({ Authorization: `Bearer ${CLI_TOKEN}`, "anthropic-beta": "oauth-2025-04-20" });
+    expect(store.list()).toEqual([expect.objectContaining({ provider: "anthropic", accountRef: "host", status: "known" })]);
+    pollers.stop();
+  });
+
+  it("shows no ring and makes no request without a CLI login", async () => {
+    const { store, fetcher, pollers } = cliSetup({});
+    await pollers.start(true);
+    expect(callsTo(fetcher, "chatgpt.com")).toEqual([]);
+    expect(callsTo(fetcher, "anthropic")).toEqual([]);
+    expect(store.list()).toEqual([]);
+    pollers.stop();
+  });
+
+  it("makes no request for an expired CLI token and keeps a seen ring as token_error", async () => {
+    const { store, fetcher, state, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: true } } });
+    await pollers.start(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.list()).toEqual([]);
+    state.cli.anthropic = { accessToken: CLI_TOKEN, expired: false };
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(store.list()).toHaveLength(1);
+    state.cli.anthropic = { accessToken: CLI_TOKEN, expired: true };
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(store.list()[0]).toMatchObject({ errorKind: "token_error" });
+    pollers.stop();
+  });
+
+  it("shows no ring for a refused CLI token and reports it as token_error", async () => {
+    const { store, fetcher, log, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
+    fetcher.mockResolvedValue(new Response("nope", { status: 401 }));
+    await pollers.start(true);
+    expect(store.list()).toEqual([]);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ provider: "anthropic", errorKind: "token_error", httpStatus: 401 }));
+    expect(log.mock.calls[0][0]).not.toHaveProperty("error");
+    pollers.stop();
+  });
+
+  it("drops the CLI ring when the CLI signs out and follows Yoplai once it signs in", async () => {
+    const { store, state, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
+    await pollers.start(true);
+    const host = { provider: "anthropic", accountRef: "host" };
+    expect(pollers.loginActive(host)).toBe(true);
+    state.cli.anthropic = undefined;
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(pollers.loginActive(host)).toBe(false);
+    expect(store.list()).toEqual([]);
+    state.yoplai.add("anthropic");
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(pollers.loginActive(host)).toBeUndefined();
+    pollers.stop();
+  });
+});

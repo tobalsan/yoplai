@@ -48,6 +48,8 @@ Source: [quota reader](../apps/gateway/src/model-routing/quota-reader.ts), [pool
 
 Each gateway process polls only OAuth logins in its own `$YOPLAI_HOME/auth.json`, unless `modelQuota.enabled` is false (the default is on, and a config reload starts or stops the pollers). Pollers run on the host, not in containers. Containers send sanitized quota frames to their host; refresh tokens stay on the host. Passive Claude response-header capture runs even with polling disabled.
 
+For the usage rings only, a single-user gateway with the `codex` or `claude-code` runtime loaded falls back to that CLI's own login when `auth.json` has no OAuth login for the provider: `$CODEX_HOME/auth.json` (ChatGPT mode), or Claude Code's macOS Keychain item `Claude Code-credentials` and then `$CLAUDE_CONFIG_DIR/.credentials.json`. Routing never uses these readings: `readRoutingQuota` resolves the login from `auth.json` only.
+
 Keep the deployment stores separate:
 
 | Host | Subscription ownership | ChatGPT windows |

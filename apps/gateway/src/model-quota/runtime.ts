@@ -12,6 +12,7 @@ import { getExtensionRuntime } from "../extensions/registry.js";
 import { createApiKeyLister } from "./api-keys.js";
 import { resolveLoginIdentity } from "./identity.js";
 import { readGrokCliLogin } from "./grok-cli-login.js";
+import { createClaudeCodeCliLoginReader, readCodexCliLogin } from "./cli-oauth-login.js";
 import { readOpenCodeCliKey } from "./opencode-cli-key.js";
 import { createQuotaPollers } from "./pollers.js";
 import { QuotaStore } from "./store.js";
@@ -21,6 +22,7 @@ export function readQuotaCredential(provider: string) {
 }
 
 let pollers: ReturnType<typeof createQuotaPollers> | undefined;
+const readClaudeCodeCliLogin = createClaudeCodeCliLoginReader();
 let unfollowConfig: (() => void) | undefined;
 
 /** Quota polling and the usage rings are on unless the root config turns them off. */
@@ -75,6 +77,12 @@ export function startModelQuotaPollers(enabled: boolean): void {
     store: modelQuotaStore,
     readCredential: readQuotaCredential,
     listApiKeys,
+    readCliOAuthLogin: async (provider) => {
+      const now = Date.now() / 1000;
+      if (provider === "openai-codex") return cliLoginAllowed("codex") ? readCodexCliLogin({ now }) : undefined;
+      if (provider === "anthropic") return cliLoginAllowed("claude-code") ? readClaudeCodeCliLogin(now) : undefined;
+      return undefined;
+    },
     readCliLogin: (provider) =>
       provider === "grok" && cliLoginAllowed("grok")
         ? readGrokCliLogin({ now: Date.now() / 1000 })

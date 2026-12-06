@@ -19,6 +19,7 @@ import {
   type QuotaCredential,
 } from "./identity.js";
 import { type GrokLogin } from "./grok-cli-login.js";
+import type { CliOAuthLogin } from "./cli-oauth-login.js";
 import {
   parseClaudeUsage,
   parseGrokBilling,
@@ -142,6 +143,8 @@ type PollerDeps = {
   listApiKeys?: (provider: string) => Promise<string[]>;
   /** The saved CLI login of a CLI-login provider; `undefined` when absent or not allowed. */
   readCliLogin?: (provider: string) => GrokLogin | undefined;
+  /** The Codex or Claude Code CLI login, used only while Yoplai has no OAuth login for the provider. */
+  readCliOAuthLogin?: (provider: string) => Promise<CliOAuthLogin | undefined>;
   resolveToken: (
     provider: string,
     allowedProviders: readonly string[]
@@ -262,7 +265,7 @@ export function createQuotaPollers(deps: PollerDeps) {
     await Promise.all([
       pollAntigravity(),
       ...PROVIDERS.map(async (entry) => {
-        if (entry.auth === "oauth") return poll(entry);
+        if (entry.auth === "oauth") return pollOAuth(entry);
         if (entry.auth === "cli-login") {
           let login: GrokLogin | undefined;
           try {
@@ -294,13 +297,44 @@ export function createQuotaPollers(deps: PollerDeps) {
       }),
     ]);
   }
+  /** Yoplai's own OAuth login first; the provider's CLI login only when Yoplai has none. */
+  async function pollOAuth(entry: ProviderEntry): Promise<void> {
+    let credential: QuotaCredential | undefined;
+    try {
+      credential = deps.readCredential(entry.provider);
+    } catch {
+      credential = undefined;
+    }
+    if (credential?.type === "oauth" || !deps.readCliOAuthLogin) {
+      // No CLI login in use: activity follows the Yoplai credential again.
+      activeRefs.delete(entry.provider);
+      return poll(entry);
+    }
+    let login: CliOAuthLogin | undefined;
+    try {
+      login = await deps.readCliOAuthLogin(entry.provider);
+    } catch {
+      login = undefined;
+    }
+    const identity = login && resolveLoginIdentity(entry.provider, { type: "oauth", access: login.accessToken });
+    activeRefs.set(entry.provider, new Set(identity ? [identity.accountRef] : []));
+    if (!login || !identity) return;
+    // An expired login makes no request; the CLI refreshes its own login.
+    if (login.expired) {
+      if (hasReading(identity)) deps.store.markError(identity, entry.source, "token_error");
+      return;
+    }
+    return poll(entry, login.accessToken, identity);
+  }
   async function poll(
     entry: ProviderEntry,
     apiKey?: string,
     loginIdentity?: LoginIdentity
   ): Promise<void> {
     const { provider, source } = entry;
-    const direct = entry.auth !== "oauth";
+    // A key or CLI login token is sent as is; only Yoplai's own OAuth login is resolved and refreshed.
+    const direct = entry.auth !== "oauth" || apiKey !== undefined;
+    const cliLogin = entry.auth === "cli-login" || (entry.auth === "oauth" && direct);
     const apiIdentity = apiKey
       ? (loginIdentity ?? apiKeyIdentity(provider, apiKey))
       : undefined;
@@ -364,6 +398,9 @@ export function createQuotaPollers(deps: PollerDeps) {
           account = extractCodexAccountId(token.accessToken);
           if (provider === "openai-codex" && !account) return undefined;
           secret = token.accessToken;
+        } else if (provider === "openai-codex") {
+          account = extractCodexAccountId(secret!);
+          if (!account) return undefined;
         }
         errorKind = "network";
         const observedAt = deps.now();
@@ -398,8 +435,8 @@ export function createQuotaPollers(deps: PollerDeps) {
           // A refused or subscription-less key is retried hourly, not every cycle.
           if (direct && [401, 403, 404].includes(response.status))
             notBefore.set(loginKey, deps.now() + QUOTA_MAX_BACKOFF_SECONDS);
-          // A refused CLI login needs `grok login`, not a retry.
-          if (entry.auth === "cli-login" && [401, 403].includes(response.status))
+          // A refused CLI login needs the CLI to sign in again, not a retry.
+          if (cliLogin && [401, 403].includes(response.status))
             errorKind = "token_error";
           throw new Error("http_error");
         }
@@ -447,7 +484,7 @@ export function createQuotaPollers(deps: PollerDeps) {
         errorKind,
         // A dead login (refresh `invalid_grant`) and a blip both surface as
         // token_error; the refresh error text tells them apart.
-        ...(errorKind === "token_error" && entry.auth === "oauth"
+        ...(errorKind === "token_error" && !direct
           ? { error: describeRefreshError(error) }
           : {}),
         ...(httpStatus === undefined ? {} : { httpStatus }),
@@ -471,12 +508,14 @@ export function createQuotaPollers(deps: PollerDeps) {
       timer.unref?.();
       await pollAll();
     },
-    /** `undefined` for OAuth providers, whose activity is resolved from the credential. */
+    /** `undefined` for OAuth providers on their Yoplai login, whose activity is resolved from the credential. */
     loginActive(identity: LoginIdentity): boolean | undefined {
       // Antigravity has no credential; the poller owns its logins.
       if (identity.provider === ANTIGRAVITY) return true;
       const entry = PROVIDERS.find((e) => e.provider === identity.provider);
-      if (!entry || entry.auth === "oauth") return undefined;
+      if (!entry) return undefined;
+      // An OAuth provider follows its Yoplai credential unless a CLI login stands in for it.
+      if (entry.auth === "oauth" && !activeRefs.has(entry.provider)) return undefined;
       return activeRefs.get(entry.provider)?.has(identity.accountRef) ?? false;
     },
     stop(): void {

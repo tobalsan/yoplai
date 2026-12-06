@@ -11,7 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
-- Quota rings are on by default. Turn them off under **Settings → Local CLIs → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge.
+- Quota rings are on by default. Turn them off under **Settings → Local CLIs → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge. Without a Yoplai sign-in for Claude or ChatGPT, the rings fall back to the Claude Code or Codex CLI login when that runtime is installed. On macOS, Claude Code's login is read from the Keychain.
 
 ### Added
 
