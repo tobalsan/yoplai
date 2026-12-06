@@ -1,3 +1,4 @@
+import { cliRuntimeNeedsAccount } from "../agent-management/cli-runtimes.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -188,6 +189,7 @@ export class DurableWeb {
     const agent = getAgent(agentId);
     const eligible = () => !this.closing && sharedPlaceEligible(agentId, kind, route.ingress, this.rooms);
     if (!durableAgentEligible(agent) || !eligible()) return { status: "not_durable" };
+    if (cliRuntimeNeedsAccount(agent)) return { status: "ignored" };
     if (input.externallyShared || input.surface !== route.ingress.surface ||
         (kind !== "dm" && !input.mentioned) || !message?.id || !Number.isFinite(message.timestamp) ||
         (!input.text.trim() && !input.attachments?.length && !input.attachmentPreview)) return { status: "ignored" };
@@ -206,7 +208,7 @@ export class DurableWeb {
     if (rooms.isArchived(binding.roomId)) return { status: "ignored" };
     const membership = rooms.localMembership(binding.roomId, agentId);
     if (this.closing || !input.mentioned || input.externallyShared || !membership ||
-        !durableAgentEligible(getAgent(agentId)) || surface !== ingress.surface || !matchesChannel(actor, route) ||
+        !durableAgentEligible(getAgent(agentId)) || cliRuntimeNeedsAccount(getAgent(agentId)) || surface !== ingress.surface || !matchesChannel(actor, route) ||
         !message?.id || !Number.isFinite(message.timestamp) || message.timestamp < binding.createdAt ||
         !input.text.trim()) return { status: "ignored" };
     const prefix = surface === "mattermost" ? "mm" : surface;

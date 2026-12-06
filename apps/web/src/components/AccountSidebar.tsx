@@ -30,7 +30,7 @@ export function AccountSidebar(props: SectionSidebarProps) {
     <SidebarPickerSlot />
     <SidebarGroup>
       <SidebarItem href={general} icon="fa-sliders" current={current(general)} onSelect={props.onSelect}>General</SidebarItem>
-      <Show when={!capabilities.multiUser}>
+      <Show when={!capabilities.multiUser || capabilities.localClis === true}>
         <SidebarItem href={localClis} icon="fa-terminal" current={current(localClis)} onSelect={props.onSelect}>Local CLIs</SidebarItem>
       </Show>
       <Show when={yourTeams.eligible()}>

@@ -1,3 +1,4 @@
+import { readCliRuntimesMode } from "../agent-management/cli-runtimes.js";
 import type {
   AgentConfig,
   Extension,
@@ -148,7 +149,7 @@ export async function prepareStartupConfig(
 
   const runtimes = options?.extensionRuntime?.getAgentRuntimes() ?? collectAgentRuntimes(extensions);
   const routingAgents = resolvedConfig.agents.filter((agent) => {
-    const result = validateAgentRuntime(agent, agent.sdk === undefined ? undefined : runtimes.get(agent.sdk), resolvedConfig.extensions?.multiUser?.enabled === true);
+    const result = validateAgentRuntime(agent, agent.sdk === undefined ? undefined : runtimes.get(agent.sdk), resolvedConfig.extensions?.multiUser?.enabled === true, readCliRuntimesMode(resolvedConfig).mode !== "off");
     if (!result.valid) {
       for (const error of result.errors) {
         logError("Runtime config invalid for agent", error, { agentId: agent.id, agentName: agent.name });

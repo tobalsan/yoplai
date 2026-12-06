@@ -32,6 +32,15 @@ describe("runtime agent validation", () => {
     expect(validateAgentRuntime(agent, singleUser, false)).toEqual({ valid: true, errors: [] });
   });
 
+  it("accepts a single-user runtime on a multi-user gateway once the operator allows it, and still applies the other checks", () => {
+    const singleUser = { ...entry, runtime: { ...runtime, singleUserOnly: true } };
+    expect(validateAgentRuntime(agent, singleUser, true, true)).toEqual({ valid: true, errors: [] });
+    expect(validateAgentRuntime({ ...agent, sandbox: { enabled: true } } as typeof agent, singleUser, true, true)).toEqual({
+      valid: false,
+      errors: ["sandbox is not supported with sdk: echo"],
+    });
+  });
+
   it.each([
     ["modelRouting", { modelRouting: { enabled: true } }],
     ["fallback_model", { fallback_model: { provider: "faux", model: "standby" } }],

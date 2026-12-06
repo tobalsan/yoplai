@@ -45,6 +45,30 @@ model cannot generate instructions, creation uses a template.
 | `"anyone"` | On | Approved users create and edit their own agents. Staff edit agents they can chat with. |
 | `"superadmin"` | On | Superadmins only |
 
+### CLI runtimes on a multi-user gateway
+
+A runtime that sets `singleUserOnly` (every CLI runtime) is refused on a multi-user gateway
+by default. `cliRuntimes.multiUser` sets who may use them. It takes `false`, `"superadmin"`,
+`"admin"` or `"anyone"` (`admin` includes superadmins, `anyone` is any approved user). `true`
+is rejected. A value in `yoplai.json` wins and locks the form. Otherwise a superadmin sets it
+in **Admin → Agent management** under **Who can use local CLI runtimes**, saved in
+`cli-runtimes.json` in `$YOPLAI_HOME` and applied at once. Unset and unsaved means Off.
+
+Saving a level that lets more people in asks the superadmin to accept a warning: the CLIs run
+on this machine with full access and no sandbox, for everyone allowed, and personal plans such
+as Claude Pro or Max may not allow shared use. Each acceptance is recorded in
+`cli-runtimes.json` (`level`, `userId`, `at`). A level set in `yoplai.json` counts as accepted.
+Lowering the level or turning it off saves at once.
+
+At or above the level, an account sees the Device tabs in the model picker (it still needs agent
+edit rights under `agentManagement`) and can chat with CLI runtime agents. Below it, the account
+sees neither, and its turns on those agents are refused on the server. In rooms, the user whose
+message mentions the agent is checked. A channel or DM author with no Yoplai account gets no CLI
+turn. With the setting Off, agents stay listed and new input is refused with the single-user-only
+message. Nothing in `agent.yaml` changes. Team jobs and webhooks are not gated by level.
+`GET /api/runtimes/status` and the Local CLIs page are for superadmins only, and only while the
+setting is on.
+
 A headless gateway behind a loopback reverse proxy should set
 `agentManagement: false` to opt out of the loopback default. Management is
 always on for the local single-user desktop gateway. Each linked gateway
@@ -159,7 +183,7 @@ An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires 
 
 - An unloaded runtime or its providing extension disabled for this agent gives `sdk: <id> is not available: install the extension that provides it`.
 - Enabled `modelRouting`, `fallback_model`, enabled `codemode`, `codemodeLimits` and enabled `toolDeferral` require support from the selected runtime. The error reads `<field> is not supported with sdk: <id>`. The same error applies to `sandbox.enabled: true` for any extension runtime.
-- A single-user-only runtime on a multi-user gateway reports the agent name and runtime ID. A runtime can also report its own configuration errors.
+- A single-user-only runtime on a multi-user gateway, while `cliRuntimes.multiUser` is Off, reports the agent name and runtime ID. A runtime can also report its own configuration errors.
 - The gateway logs runtime configuration errors with the agent name at startup. The agent stays listed and its turns show the error. Other agents continue to run.
 - The removed IDs `openclaw` and `claude` still fail schema validation with `<id> SDK was removed, use pi`.
 

@@ -82,7 +82,7 @@ async function readDeviceRuntimeModels({ runtime }: LoadedAgentRuntime, source: 
  * Agent writes pass the runtime they save, so a CLI account switch within the TTL
  * cannot accept a model the account lost or reject one it gained.
  */
-async function listDeviceRuntimeModels(hidden: ReadonlySet<string>, fresh: ReadonlySet<string> = new Set()): Promise<PickerRow[]> {
+async function listDeviceRuntimeModels(hidden: ReadonlySet<string>, fresh: ReadonlySet<string> = new Set(), singleUserOnly = false): Promise<PickerRow[]> {
   const extensions = getExtensionRuntime();
   const multiUser = extensions.isMultiUserEnabled();
   const runtimes = extensions.getAgentRuntimes();
@@ -92,7 +92,7 @@ async function listDeviceRuntimeModels(hidden: ReadonlySet<string>, fresh: Reado
     const { runtime } = loaded;
     if (hidden.has(runtime.id)) return [];
     const source = deviceTabs.get(runtime.id) ?? "cli";
-    if ((source === "cli" && !runtime.listModels) || (multiUser && runtime.singleUserOnly)) return [];
+    if ((source === "cli" && !runtime.listModels) || (multiUser && runtime.singleUserOnly && !singleUserOnly)) return [];
     const cached = entries.get(runtime.id);
     if (cached && !fresh.has(runtime.id) && (cached.settledAt === undefined || Date.now() - cached.settledAt < DEVICE_MODEL_TTL_MS)) {
       return cached.rows;
@@ -278,10 +278,11 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
     return groups.flat();
   };
   /** Pickers read cached CLI rows. A write passes `fresh` with the runtime ids it validates. */
-  const listModels = async (options: { fresh?: Iterable<string> } = {}): Promise<PickerRow[]> => {
+  /** `singleUserOnly`: the caller may see the CLI runtimes that a multi-user gateway otherwise leaves out. The cache never holds per-user rows: this filters before it. */
+  const listModels = async (options: { fresh?: Iterable<string>; singleUserOnly?: boolean } = {}): Promise<PickerRow[]> => {
     const [loginModels, runtimeModels] = await Promise.all([
       getAuth().then(({ runtime }) => modelsFor(runtime)),
-      hidden.ids().then((ids) => listDeviceRuntimeModels(ids, new Set(options.fresh))),
+      hidden.ids().then((ids) => listDeviceRuntimeModels(ids, new Set(options.fresh), options.singleUserOnly)),
     ]);
     return [...loginModels, ...runtimeModels];
   };

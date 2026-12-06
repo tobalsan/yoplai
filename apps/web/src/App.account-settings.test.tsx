@@ -14,6 +14,7 @@ vi.mock("./auth/client", () => ({
 let root: HTMLDivElement;
 let dispose: (() => void) | undefined;
 let multiUser: boolean;
+let localClisFlag: boolean | undefined;
 let enabled: boolean;
 let unsynced: string[] | undefined;
 let save: (setting: boolean, signal?: AbortSignal | null) => Promise<Response>;
@@ -23,6 +24,7 @@ let runtimeStatuses: (url: URL) => Promise<Response>;
 
 beforeEach(() => {
   multiUser = false;
+  localClisFlag = undefined;
   enabled = false;
   unsynced = undefined;
   chatReads = [];
@@ -45,7 +47,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), location.origin);
     const path = url.pathname;
-    if (path === "/api/capabilities") return Response.json({ multiUser, extensions: {}, agents: [], apps: { available: false }, version: 2, ...(multiUser ? { user } : {}) });
+    if (path === "/api/capabilities") return Response.json({ multiUser, extensions: {}, agents: [], apps: { available: false }, version: 2, ...(multiUser ? { user, localClis: localClisFlag } : {}) });
     if (path === "/api/runtimes/status") return runtimeStatuses(url);
     if (path === "/api/me/durable-mode") {
       if (init?.method === "PUT") return save(JSON.parse(String(init.body)).enabled, init.signal);
@@ -190,6 +192,19 @@ it.each([false, true])("routes Local CLIs and its sidebar item for multi-user %s
     expect(localClis.textContent).toBe("Local CLIs");
     expect(localClis.getAttribute("aria-current")).toBe("page");
   }
+});
+
+// ALG-928: on a multi-user gateway the page is for a superadmin while CLI runtimes are on (the capability says so).
+it.each([[true, true], [false, false], [undefined, false]])("shows Local CLIs on multi-user only when the capability is %s", async (flag, shown) => {
+  multiUser = true;
+  localClisFlag = flag;
+  const read = vi.fn(async () => Response.json([]));
+  runtimeStatuses = read;
+  mount("/account/local-clis");
+  expect(await findByRole(root, "heading", { name: shown ? "Local CLIs" : "General", level: 1 })).toBeTruthy();
+  await waitFor(() => expect(location.pathname).toBe(shown ? "/account/local-clis" : "/account/settings"));
+  const sidebar = within(await findByRole(root, "navigation", { name: "Account settings" }));
+  expect(sidebar.queryByRole("link", { name: "Local CLIs" }) !== null).toBe(shown);
 });
 
 it("shows gateways that missed a Durable mode change and clears the note after a synced save", async () => {

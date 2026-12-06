@@ -117,6 +117,8 @@ const rules: Rule[] = [
   { methods: ["GET"], path: /^\/api\/teams\/[^/]+\/(?:members|agents)$/ },
   { methods: ["GET"], path: /^\/api\/admin\/agent-management$/ },
   { methods: ["PUT"], path: /^\/api\/admin\/agent-management$/, json: true },
+  { methods: ["GET"], path: /^\/api\/admin\/cli-runtimes$/ },
+  { methods: ["PUT"], path: /^\/api\/admin\/cli-runtimes$/, json: true },
   { methods: ["PUT"], path: /^\/api\/admin\/forks\/[^/]+\/teams$/ },
   { methods: ["PATCH"], path: /^\/api\/admin\/forks\/[^/]+\/visibility$/ },
   { methods: ["DELETE"], path: /^\/api\/admin\/teams\/[^/]+\/agents\/[^/]+$/ },

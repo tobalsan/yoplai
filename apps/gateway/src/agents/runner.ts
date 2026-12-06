@@ -1,3 +1,4 @@
+import { assertCliRuntimeRun, readCliRuntimesMode } from "../agent-management/cli-runtimes.js";
 import { findChatCommand } from "./chat-command.js";
 import { isUnavailableModelSourceMessage } from "../desktop/model-auth.js";
 import * as viewContext from "../mcp-apps/view-context.js";
@@ -155,6 +156,8 @@ export async function runAgent(
   const actor = resolveRunActor(actorConfig, params.userId, params);
   await requireActorExecution(agent.id, actorConfig, params.userId, actor);
   params = { ...params, ...actor };
+  // Before any join, queue or dispatch: a turn already admitted may finish, new input may not.
+  await assertCliRuntimeRun(agent, params, actorConfig);
 
   const sessionOwnerId = params.sessionOwnerId === undefined ? params.userId : params.sessionOwnerId ?? undefined;
   const checkLiveSessionOwner = (sessionId: string) => {
@@ -511,7 +514,7 @@ export async function runAgent(
     }
 
     if (!isPiSdk(sdkId)) {
-      const validation = validateAgentRuntime(agent, runtime, actorConfig.extensions?.multiUser?.enabled === true);
+      const validation = validateAgentRuntime(agent, runtime, actorConfig.extensions?.multiUser?.enabled === true, readCliRuntimesMode(actorConfig).mode !== "off");
       if (!validation.valid) throw new UserFacingError(validation.errors.join("\n"));
     }
     const route = await routeSession({ ...routingContext(features.modelRouting), userMessageAt, onTraceMetadata: (metadata) => lifecycle.setTraceMetadata(metadata), signal: abortController.signal }, params.routingDependencies);
