@@ -1,0 +1,108 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const runtime = vi.hoisted(() => ({ multiUser: false, runtimes: new Set<string>(["grok"]) }));
+vi.mock("../extensions/registry.js", () => ({
+  getExtensionRuntime: () => ({
+    isMultiUserEnabled: () => runtime.multiUser,
+    getAgentRuntimes: () => runtime.runtimes,
+  }),
+}));
+vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readStoredCredential: () => undefined,
+}));
+vi.mock("../logging.js", () => ({ logError: vi.fn(), logInfo: vi.fn(), logWarn: vi.fn() }));
+
+const T0 = 1790000000000;
+const day = 86400000;
+const billing = {
+  config: {
+    creditUsagePercent: 30,
+    currentPeriod: { start: new Date(T0 - 5 * day).toISOString(), end: new Date(T0 + 2 * day).toISOString() },
+  },
+};
+
+describe("Grok quota runtime wiring", () => {
+  let home: string;
+  let fetcher: ReturnType<typeof vi.fn>;
+  const writeLogin = (userId: string) =>
+    fs.writeFileSync(
+      path.join(home, "auth.json"),
+      JSON.stringify({ key: "dummy-grok-key", user_id: userId, expires_at: new Date(T0 + day).toISOString() })
+    );
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "grok-runtime-"));
+    vi.stubEnv("GROK_HOME", home);
+    runtime.multiUser = false;
+    runtime.runtimes = new Set(["grok"]);
+    fetcher = vi.fn(async () => new Response(JSON.stringify(billing)));
+    vi.stubGlobal("fetch", fetcher);
+    writeLogin("user-1");
+  });
+
+  afterEach(async () => {
+    (await import("./runtime.js")).stopModelQuotaPollers();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const grokCalls = () => fetcher.mock.calls.filter(([url]) => String(url).includes("cli-chat-proxy.grok.com"));
+
+  it("polls Grok and shows the ring for a login on a single-user gateway with the grok runtime", async () => {
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokCalls()).toHaveLength(1);
+    expect(mod.modelQuotaStore.list()).toMatchObject([{ provider: "grok", source: "grok-billing" }]);
+  });
+
+  it.each([
+    ["multi-user gateway", () => { runtime.multiUser = true; }],
+    ["grok runtime not registered", () => { runtime.runtimes = new Set(); }],
+  ])("makes no Grok request with a login present on %s", async (_name, close) => {
+    close();
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokCalls()).toHaveLength(0);
+    expect(mod.modelQuotaStore.list()).toEqual([]);
+  });
+
+  it("makes no request when quota polling is disabled", async () => {
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokCalls()).toHaveLength(0);
+  });
+
+  it("empties the visible store once the login that had a reading is gone", async () => {
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mod.modelQuotaStore.list()).toHaveLength(1);
+    fs.rmSync(path.join(home, "auth.json"));
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(mod.modelQuotaStore.list()).toEqual([]);
+  });
+
+  it("replaces the ring when the user id changes", async () => {
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const [before] = mod.modelQuotaStore.list();
+    writeLogin("user-2");
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    const after = mod.modelQuotaStore.list();
+    expect(after).toHaveLength(1);
+    expect(after[0].accountRef).not.toBe(before.accountRef);
+  });
+});

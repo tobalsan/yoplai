@@ -398,6 +398,12 @@ describe("parseGrokBilling", () => {
     });
   });
 
+  it("keeps the endpoint's reset even when it is already in the past", () => {
+    expect(
+      parseGrokBilling({ config: { creditUsagePercent: 10, currentPeriod: { end: iso(NOW - DAY) } } }, NOW)
+    ).toMatchObject({ ok: true, windows: [{ resetAt: NOW - DAY }] });
+  });
+
   it("falls back to onDemandUsed / onDemandCap and billingPeriodEnd", () => {
     expect(
       parseGrokBilling(

@@ -210,7 +210,7 @@ const grokVal = (value: unknown): number | undefined =>
 
 export function parseGrokBilling(
   payload: unknown,
-  observedAt: number
+  _observedAt: number
 ): UsageParseResult {
   const invalid = { ok: false as const, error: "invalid_payload" as const, issues: [] };
   const config = isObject(payload) && isObject(payload.config) ? payload.config : undefined;
@@ -237,7 +237,7 @@ export function parseGrokBilling(
       {
         kind: classifyQuotaWindow(windowSeconds) === "weekly" ? "weekly" : "monthly",
         usedPercent: Math.min(100, Math.max(0, used)),
-        resetAt: Math.max(observedAt, end),
+        resetAt: end,
         windowSeconds,
       },
     ],
