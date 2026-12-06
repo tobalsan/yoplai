@@ -1379,12 +1379,11 @@ describe("Mattermost bot", () => {
       expect(reactionCalls()).toEqual([]);
     });
 
-    it("puts 👀 on a Durable DM post and swaps it when the turn ends", async () => {
+    async function withDm(submit: ReturnType<typeof vi.fn>, run: (dm: (text: string) => Promise<void>) => Promise<void>) {
       const ctx = await startComponent();
       const config = ctx.getConfig();
       ctx.getConfig = () => ({ ...config, extensions: { ...config.extensions, multiUser: { enabled: true, sessionSecret: "mattermost-pairing-test-secret" } } });
-      const { settle, admission } = turn();
-      ctx.submitChannelInput = vi.fn().mockResolvedValue(admission);
+      ctx.submitChannelInput = submit;
       const alice = { ...ALICE, email: "alice@example.test" };
       server.users.set(alice.id, alice);
       server.channelMembers.set(DM_CHANNEL, new Set([BOT.id, ALICE.id]));
@@ -1393,16 +1392,37 @@ describe("Mattermost bot", () => {
       });
       registerComponentBot(bot!);
       try {
-        const post = userPost("Where are the pear trays?", { channel_id: DM_CHANNEL });
-        await bot!.handleEvent({ event: "posted", data: { post: JSON.stringify(post), channel_type: "D", sender_name: "@alice" } });
-        await flush();
+        await run(async (text) => {
+          const post = userPost(text, { channel_id: DM_CHANNEL });
+          await bot!.handleEvent({ event: "posted", data: { post: JSON.stringify(post), channel_type: "D", sender_name: "@alice" } });
+          await flush();
+        });
+      } finally {
+        unregister();
+      }
+    }
+
+    it("puts 👀 on a Durable DM post and swaps it when the turn ends", async () => {
+      const { settle, admission } = turn();
+      await withDm(vi.fn().mockResolvedValue(admission), async (dm) => {
+        await dm("Where are the pear trays?");
         expect(reactionCalls()).toEqual(["POST eyes"]);
         settle("done");
         await flush();
         expect(reactionCalls()).toEqual(["POST eyes", "DELETE eyes", "POST white_check_mark"]);
-      } finally {
-        unregister();
-      }
+      });
+    });
+
+    it("adds no reaction to an ignored, duplicate or non-observed DM post", async () => {
+      const submit = vi.fn()
+        .mockResolvedValueOnce({ status: "ignored" })
+        .mockResolvedValueOnce({ status: "admitted", duplicate: true })
+        .mockResolvedValueOnce({ status: "admitted", duplicate: false });
+      await withDm(submit, async (dm) => {
+        for (const text of ["one", "two", "three"]) await dm(text);
+        expect(submit).toHaveBeenCalledTimes(3);
+        expect(reactionCalls()).toEqual([]);
+      });
     });
   });
 });

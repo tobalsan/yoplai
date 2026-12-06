@@ -89,14 +89,13 @@ describe("Durable working reaction", () => {
     } finally { await bot.stop(); }
   });
 
-  it("puts thinking_face on a Durable DM post and removes it when the turn ends", async () => {
+  async function withDm(submit: ReturnType<typeof vi.fn>, run: (app: (typeof apps)[number], dm: (ts: string) => Promise<void>) => Promise<void>) {
     const direct = "D-orchard";
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "slack-durable-reaction-"));
-    const { settle, admission } = turn();
     setSlackContext({
       getConfig: () => ({ agents: [orchard], extensions: { multiUser: { enabled: true } } }),
       getDataDir: () => directory, subscribe: () => () => {},
-      logger: { warn: vi.fn(), error: vi.fn() }, submitChannelInput: vi.fn().mockResolvedValue(admission),
+      logger: { warn: vi.fn(), error: vi.fn() }, submitChannelInput: submit,
     } as unknown as ExtensionContext);
     const peer = createServer((request, response) => {
       response.setHeader("content-type", "application/json");
@@ -112,19 +111,41 @@ describe("Durable working reaction", () => {
     registerComponentBot(bot);
     setSlackPairingService(new SlackPairingService(directory, "https://gateway.example.test"));
     try {
-      await getMessageHandler(app)({
-        message: { channel: direct, channel_type: "im", user: "U-iris", ts: "101.000000", text: "Where are the pear trays?" },
-        body: { team_id: team, event_id: "Ev-101" }, client: app.client,
+      await run(app, async (ts) => {
+        await getMessageHandler(app)({
+          message: { channel: direct, channel_type: "im", user: "U-iris", ts, text: "Where are the pear trays?" },
+          body: { team_id: team, event_id: "Ev-" + ts }, client: app.client,
+        });
       });
-      await flush();
-      expect(reactions(app)).toEqual(["add thinking_face 101.000000"]);
-      settle("done");
-      await flush();
-      expect(reactions(app)).toEqual(["add thinking_face 101.000000", "remove thinking_face 101.000000"]);
     } finally {
       await bot.stop();
       peer.close();
       await fs.rm(directory, { recursive: true, force: true });
     }
+  }
+
+  it("puts thinking_face on a Durable DM post and removes it when the turn ends", async () => {
+    const { settle, admission } = turn();
+    await withDm(vi.fn().mockResolvedValue(admission), async (app, dm) => {
+      await dm("101.000000");
+      await flush();
+      expect(reactions(app)).toEqual(["add thinking_face 101.000000"]);
+      settle("done");
+      await flush();
+      expect(reactions(app)).toEqual(["add thinking_face 101.000000", "remove thinking_face 101.000000"]);
+    });
+  });
+
+  it("adds no reaction to an ignored, duplicate or non-observed DM post", async () => {
+    const submit = vi.fn()
+      .mockResolvedValueOnce({ status: "ignored" })
+      .mockResolvedValueOnce({ status: "admitted", duplicate: true })
+      .mockResolvedValueOnce({ status: "admitted", duplicate: false });
+    await withDm(submit, async (app, dm) => {
+      for (const ts of ["101.000000", "102.000000", "103.000000"]) await dm(ts);
+      await flush();
+      expect(submit).toHaveBeenCalledTimes(3);
+      expect(reactions(app)).toEqual([]);
+    });
   });
 });

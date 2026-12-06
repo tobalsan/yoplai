@@ -562,16 +562,20 @@ describe("Durable working reaction", () => {
     expect(reactionCalls()).toEqual([]);
   });
 
-  it("adds no reaction to an ignored, duplicate or non-observed message", async () => {
+  it.each([
+    ["channel", channelPost, { id: "420", type: 0, guild_id: "401" }],
+    ["DM", dmPost, { id: "410", type: 1 }],
+  ] as const)("adds no reaction to an ignored, duplicate or non-observed %s message", async (_name, post, channel) => {
     const submit = vi.fn()
       .mockResolvedValueOnce({ status: "ignored" })
       .mockResolvedValueOnce({ status: "admitted", duplicate: true })
       .mockResolvedValueOnce({ status: "admitted", duplicate: false });
     await start({ submitChannelInput: submit });
-    discord.channels.set("420", { id: "420", type: 0, guild_id: "401" });
-    for (const id of ["421", "422", "423"]) await discord.message({ ...channelPost, id });
+    discord.channels.set(channel.id, channel);
+    for (const id of [post.id + "1", post.id + "2", post.id + "3"]) await discord.message({ ...post, id });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(submit).toHaveBeenCalledTimes(3);
     expect(reactionCalls()).toEqual([]);
   });
+
 });
