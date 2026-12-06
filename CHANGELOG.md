@@ -11,11 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
-<<<<<<< HEAD
 - One zoomable viewer for images and PDFs (ALG-796): click an agent-sent image or a PDF page (or press Expand) to open it full screen, dark in both themes, with zoom to 800 %, pan, Fit, a multi-page PDF overview and previous/next for several items. Room files open images and PDFs in it too. PDFs above 25 MB are not opened in it. It replaces the old fit-to-screen image preview.
-=======
 - Antigravity quota rings (ALG-936): with `modelQuota.enabled`, the gateway polls an optional runtime `quota()` hook (the Antigravity extension runs `agy -p /usage`) and shows one ring per model group (Gemini; Claude/GPT) with 5-hour and weekly windows. Missing, old or signed-out `agy` means no ring.
->>>>>>> origin/main
 - Grok credits quota ring (ALG-935): with `modelQuota.enabled`, a single-user gateway that has the `grok` runtime polls Grok's billing endpoint using the saved `grok login`, and shows one weekly or monthly credit window with its reset. An expired login shows "Run `grok login`" and makes no request.
 
 ### Fixed
