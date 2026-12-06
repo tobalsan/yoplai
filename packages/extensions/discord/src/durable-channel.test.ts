@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DiscordExtensionConfigSchema, type AgentConfig, type ChannelCommand, type ChannelHistoryReader, type ChannelInput, type ChannelOwnerResolver, type ChannelPlaceVerifier, type ChannelVerifier, type DeliverySink, type DiscordConfig, type ExtensionContext } from "@yoplai/shared";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDiscordBot, createDiscordComponentBot, type DiscordBot } from "./bot.js";
 import { clearDiscordContext, setDiscordContext } from "./context.js";
 import { discordExtension } from "./index.js";
@@ -247,6 +247,97 @@ it.each(["/stop", "!pair"])("leaves mentioned %s in a room-bound thread without 
   expect(command).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();
   expect(discord.posts).toEqual([]);
+});
+
+describe("Durable threadUnlock", () => {
+  const guilds = (threadUnlock: boolean | undefined) => ({
+    "401": { requireMention: true, reactionNotifications: "off" as const, channels: { "415": { enabled: true, threadUnlock } } },
+  });
+  const setup = async (threadUnlock: boolean | undefined, bound = false) => {
+    const started = await start({ isChannelBound: () => bound }, { guilds: guilds(threadUnlock) });
+    discord.channels.set("415", { id: "415", type: 0, guild_id: "401" });
+    for (const thread of ["420", "430"]) {
+      discord.channels.set(thread, { id: thread, type: 11, parent_id: "415", guild_id: "401" });
+    }
+    // 420 starts from the agent's own post, 430 from a human's.
+    discord.resources.set("/channels/415/messages/420", {
+      id: "420", channel_id: "415", content: "Nightly report", author: { id: "900", username: "garden-bot", bot: true },
+    });
+    discord.resources.set("/channels/415/messages/430", {
+      id: "430", channel_id: "415", content: "Check the ferns.", author: { id: "408", username: "reid" },
+    });
+    let n = 500;
+    const say = (thread: string, content: string, author: Record<string, unknown> = { id: "409", username: "morgan" }) =>
+      discord.message({
+        id: String(n++), type: 0, channel_id: thread, guild_id: "401", content, author,
+        mentions: content.includes("<@900>") ? [{ id: "900" }] : [],
+      });
+    const mentioned = () => started.submit.mock.lastCall?.[0] && "mentioned" in started.submit.mock.lastCall[0]
+      ? started.submit.mock.lastCall[0].mentioned : undefined;
+    return { ...started, say, mentioned };
+  };
+
+  it("treats an untagged human reply under its own root as a mention", async () => {
+    const { say, mentioned } = await setup(true);
+    await say("420", "Which jobs?");
+    expect(mentioned()).toBe(true);
+  });
+
+  it("treats an untagged reply as a mention after a mention was admitted in the thread", async () => {
+    const { say, submit, mentioned } = await setup(true);
+    await say("430", "<@900> look");
+    await say("430", "and this");
+    expect(submit.mock.lastCall?.[0]).toMatchObject({ text: "and this" });
+    expect(mentioned()).toBe(true);
+  });
+
+  it("does not unlock the thread a human starts from an admitted top-level mention", async () => {
+    const started = await setup(true);
+    const { say, mentioned } = started;
+    discord.channels.set("440", { id: "440", type: 11, parent_id: "415", guild_id: "401" });
+    discord.resources.set("/channels/415/messages/440", {
+      id: "440", channel_id: "415", content: "<@900> top-level", author: { id: "409", username: "morgan" },
+    });
+    await discord.message({
+      id: "440", type: 0, channel_id: "415", guild_id: "401", content: "<@900> top-level",
+      author: { id: "409", username: "morgan" }, mentions: [{ id: "900" }],
+    });
+    await say("440", "reply in the new thread");
+    expect(started.submit.mock.lastCall?.[0]).toMatchObject({ text: "reply in the new thread" });
+    expect(mentioned()).toBe(false);
+  });
+
+  it("keeps untagged replies under another author's root unmentioned", async () => {
+    const { say, mentioned } = await setup(true);
+    await say("430", "Follow-up");
+    expect(mentioned()).toBe(false);
+  });
+
+  it.each([false, undefined])("keeps replies unmentioned when threadUnlock is %s", async (flag) => {
+    const { say, mentioned } = await setup(flag);
+    await say("420", "Follow-up");
+    expect(mentioned()).toBe(false);
+  });
+
+  it("keeps a room-bound channel mention-only", async () => {
+    const { say, mentioned } = await setup(true, true);
+    await say("420", "Follow-up");
+    expect(mentioned()).toBe(false);
+  });
+
+  it("does not unlock a thread from a mention the gateway ignored", async () => {
+    const { say, submit, mentioned } = await setup(true);
+    submit.mockResolvedValueOnce({ status: "ignored" } as never);
+    await say("430", "<@900>");
+    await say("430", "Follow-up");
+    expect(mentioned()).toBe(false);
+  });
+
+  it("submits nothing for a bot reply under its own root", async () => {
+    const { say, submit } = await setup(true);
+    await say("420", "Bot follow-up", { id: "407", username: "other-bot", bot: true });
+    expect(submit).not.toHaveBeenCalled();
+  });
 });
 
 it("drops a message whose parent lookup failed, including from legacy history", async () => {

@@ -17,3 +17,13 @@ records that as a warning on the run.
 ```json
 { "target": "discord", "channel": "998877665544332211" }
 ```
+
+## Thread unlock
+
+Per-channel option `guilds.<id>.channels.<id>.threadUnlock` (default `false`), same meaning as on
+Mattermost and Slack. On a Durable agent's unbound channels, a human reply with no mention in a
+public or announcement thread counts as a mention when the thread was started from the agent's own
+post, or when the agent was already mentioned in that thread since the gateway started. Replies by
+bots always need a mention, room-bound channels stay mention-only, and the option reads the parent
+channel's config. It takes effect on Durable per-agent bots; component bots accept the field but
+have no Durable path.

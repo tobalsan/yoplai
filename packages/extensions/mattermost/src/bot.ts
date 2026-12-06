@@ -137,6 +137,8 @@ function createBot(params: {
     params.options?.fetch
   );
   const seen = new RecentIds();
+  // Threads where a mention reached the Durable path; with threadUnlock they need no further mention.
+  const mentionedThreads = new Set<string>();
   const channelTypes = new Map<string, string>();
   const userNames = new Map<string, string>();
   let identity: BotIdentity | undefined;
@@ -255,11 +257,17 @@ function createBot(params: {
           if (!bound && !seen.claim(post.id)) return;
           try {
             const threadRoot = await channelThreadRoot(route, post);
+            const typed = /^![a-z]/i.test(gate.text) || !!command;
+            const realMention = mentionsBot(post, inbound.mentions, identity) && !typed;
+            const threadKey = post.root_id || post.id;
+            const unlocked = !realMention && !typed && !bound && route.threadUnlock && !!post.root_id && !isBotPost(post) &&
+              (mentionedThreads.has(threadKey) || (await rootIsOwnPost(route, post.root_id)));
             const result = await ctx.submitChannelInput({
               ...input, surface, text: gate.text, ...(threadRoot && { threadRoot }),
-              mentioned: mentionsBot(post, inbound.mentions, identity) && !/^![a-z]/i.test(gate.text) && !command,
+              mentioned: realMention || unlocked,
               message: { id: post.id, timestamp: post.create_at }, requestId: `mm:${server}:${post.id}`, externallyShared,
             });
+            if (realMention && !bound && route.threadUnlock && result.status === "admitted") mentionedThreads.add(threadKey);
             if (result.status !== "not_durable") return;
           } catch (error) {
             if (!bound) seen.release(post.id);
@@ -481,6 +489,7 @@ function createBot(params: {
     },
     stop: async () => {
       stopped = true;
+      mentionedThreads.clear();
       unregisterIdentity?.();
       unregisterIdentity = undefined;
       socket?.stop();

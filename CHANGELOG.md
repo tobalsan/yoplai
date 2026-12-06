@@ -231,6 +231,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- `threadUnlock` now works on Durable agents' unbound channels on Mattermost and Slack: a human reply without a mention under the agent's own post, or in a thread where it was already mentioned, gets a turn. Discord gains the same `threadUnlock` channel option (default off). Room-bound channels still need a mention (ALG-932).
+
 - Account settings → Local CLIs shows each CLI's logo from its runtime extension, not a generic terminal tile.
 
 - Durable chats keep the partial reply after Stop and mark it **Stopped**, including after reload (ALG-930).

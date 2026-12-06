@@ -489,6 +489,83 @@ describe("Mattermost bot", () => {
     }
   );
 
+  describe("Durable threadUnlock", () => {
+    const durable = async (threadUnlock: boolean | undefined, bound = false, allowBots = false) => {
+      const ctx = await startComponent(
+        { [CHANNEL]: { agent: "support", threadUnlock } },
+        allowBots ? { allowBots } : {}
+      );
+      const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
+      ctx.submitChannelInput = submit;
+      ctx.isChannelBound = () => bound;
+      registerComponentBot(bot!);
+      return submit;
+    };
+    const post = (p: ReturnType<typeof userPost>) =>
+      bot!.handleEvent({ event: "posted", data: { post: JSON.stringify(p), sender_name: "@alice", channel_type: "O" } });
+    const lastMentioned = (submit: ReturnType<typeof vi.fn>) => submit.mock.lastCall?.[0].mentioned;
+
+    it("treats an untagged human reply under its own root as a mention", async () => {
+      const submit = await durable(true);
+      const root = userPost("Scheduled report", { user_id: BOT.id });
+      await post(userPost("Which requests?", { root_id: root.id }));
+      expect(lastMentioned(submit)).toBe(true);
+    });
+
+    it("treats an untagged reply as a mention after a mention was admitted in the thread", async () => {
+      const submit = await durable(true);
+      const root = userPost("Question for nobody");
+      await post(userPost("@yoplai look at this", { root_id: root.id }));
+      await post(userPost("and this", { root_id: root.id }));
+      expect(submit.mock.lastCall?.[0].text).toBe("and this");
+      expect(lastMentioned(submit)).toBe(true);
+      const top = userPost("@yoplai top level");
+      await post(top);
+      await post(userPost("reply to the top-level mention", { root_id: top.id }));
+      expect(submit.mock.lastCall?.[0].text).toBe("reply to the top-level mention");
+      expect(lastMentioned(submit)).toBe(true);
+    });
+
+    it("keeps untagged replies under another author's root unmentioned", async () => {
+      const submit = await durable(true);
+      const root = userPost("Human post");
+      await post(userPost("Follow-up", { root_id: root.id }));
+      expect(lastMentioned(submit)).toBe(false);
+    });
+
+    it.each([false, undefined])("keeps replies unmentioned when threadUnlock is %s", async (flag) => {
+      const submit = await durable(flag);
+      const root = userPost("Scheduled report", { user_id: BOT.id });
+      await post(userPost("Follow-up", { root_id: root.id }));
+      expect(lastMentioned(submit)).toBe(false);
+    });
+
+    it("keeps replies unmentioned on a room-bound channel", async () => {
+      const submit = await durable(true, true);
+      const root = userPost("Scheduled report", { user_id: BOT.id });
+      await post(userPost("Follow-up", { root_id: root.id }));
+      expect(lastMentioned(submit)).toBe(false);
+    });
+
+    it("does not unlock a thread from a mention the gateway ignored", async () => {
+      const submit = await durable(true);
+      submit.mockResolvedValueOnce({ status: "ignored" });
+      const root = userPost("Human post");
+      await post(userPost("@yoplai", { root_id: root.id }));
+      await post(userPost("Follow-up", { root_id: root.id }));
+      expect(lastMentioned(submit)).toBe(false);
+    });
+
+    it("never adds a synthetic mention for a bot under its own root", async () => {
+      const submit = await durable(true, false, true);
+      const root = userPost("Scheduled report", { user_id: BOT.id });
+      await post(userPost("Bot follow-up", {
+        root_id: root.id, user_id: "otherbot000000000000000001", props: { from_bot: "true" },
+      }));
+      if (submit.mock.calls.length) expect(lastMentioned(submit)).toBe(false);
+    });
+  });
+
   it("requires bots to mention even under its own root with threadUnlock", async () => {
     const ctx = await startComponent(
       { [CHANNEL]: { agent: "support", threadUnlock: true } },

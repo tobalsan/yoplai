@@ -134,6 +134,9 @@ export const DiscordConfigSchema = z.object({
             z.object({
               enabled: z.boolean().default(true),
               requireMention: z.boolean().optional(),
+              // Durable agents, unbound channels: a human reply needs no mention in a
+              // thread rooted on the agent's own post or where it was already mentioned.
+              threadUnlock: z.boolean().optional(),
               users: z.array(z.union([z.string(), z.number()])).optional(),
               systemPrompt: z.string().optional(),
             })
@@ -754,6 +757,7 @@ export type OnecliConfig = z.infer<typeof OnecliConfigSchema>;
 export const DiscordExtensionChannelConfigSchema = z.object({
   agent: z.string(),
   requireMention: z.boolean().optional(),
+  threadUnlock: z.boolean().optional(),
 });
 export type DiscordExtensionChannelConfig = z.infer<
   typeof DiscordExtensionChannelConfigSchema
