@@ -6,6 +6,8 @@ import { createSignal } from "solid-js";
 import type { McpAppFile } from "@yoplai/shared/types";
 import { McpAppView } from "./McpAppView";
 
+vi.mock("../viewer/pdf", () => ({ openPdf: vi.fn(() => new Promise(() => {})), PDF_PAGE_CAP: 50, PDF_LIMIT: 25 * 1024 * 1024 }));
+
 const { loadView, loadData, openFile, relay, log } = vi.hoisted(() => ({ loadView: vi.fn(), loadData: vi.fn(), openFile: vi.fn(), relay: vi.fn(), log: vi.fn() }));
 vi.mock("../../api/mcp-apps", () => ({ loadMcpAppView: loadView, loadMcpAppData: loadData, openMcpAppFile: openFile, relayMcpAppRequest: relay, logMcpAppEvent: log }));
 
@@ -1201,5 +1203,83 @@ describe("MCP App view host", () => {
     expect(loadView).toHaveBeenCalledTimes(1);
     expect(getByTitle(container, "boards MCP App")).toBe(frame);
     expect(frame.isConnected).toBe(true);
+  });
+
+  describe("zoomable viewer", () => {
+    const fileOf = (filename: string, mimeType: string) => () => ({ fileId: "file-9", filename, mimeType, size: 4096 });
+    const yoplai = () => loadView.mockResolvedValueOnce({ ...view, server: "yoplai" });
+    const open = (frame: HTMLIFrameElement, params: unknown = {}, extra: Record<string, unknown> = {}) => send(frame, { jsonrpc: "2.0", method: "yoplai/open-viewer", params, ...extra });
+    async function shown(filename: string, mimeType: string, options: { onDisplayMode?: (mode: "inline" | "fullscreen") => void; init?: boolean; server?: string } = {}) {
+      if (options.server !== "boards") yoplai();
+      mount(undefined, undefined, undefined, undefined, { fileOf: fileOf(filename, mimeType), onDisplayMode: options.onDisplayMode });
+      await settle();
+      const frame = getByTitle(container, `${filename} file view`) as HTMLIFrameElement;
+      if (options.init !== false) initialize(frame);
+      return frame;
+    }
+    const viewer = () => queryByRole(document.body, "dialog");
+
+    it("opens the viewer on the shown image from the frame's notification", async () => {
+      const frame = await shown("shot.png", "image/png");
+      open(frame);
+      expect(viewer()!.getAttribute("aria-label")).toBe("shot.png");
+      expect(viewer()!.querySelector<HTMLImageElement>(".viewer-image")!.getAttribute("src")).toBe("/api/media/download/file-9");
+      expect(getByRole(viewer()!, "link", { name: "Download" }).getAttribute("href")).toBe("/api/media/download/file-9");
+    });
+    it("opens a PDF from the same notification and closes with Escape", async () => {
+      const frame = await shown("paper.pdf", "application/pdf");
+      open(frame, { page: 3 });
+      expect(viewer()!.querySelector(".viewer-pages")).toBeTruthy();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(viewer()).toBeNull();
+    });
+    it.each([
+      ["html", "report.html", "text/html"], ["svg", "drawing.svg", "image/svg+xml"], ["text", "log.txt", "text/plain"], ["markdown", "notes.md", "text/markdown"],
+    ])("ignores the notification for a %s file", async (_kind, filename, mime) => {
+      const frame = await shown(filename, mime);
+      open(frame);
+      expect(viewer()).toBeNull();
+    });
+    it("ignores the notification before initialization, from another server, as a request, and from another window", async () => {
+      const early = await shown("shot.png", "image/png", { init: false });
+      open(early);
+      expect(viewer()).toBeNull();
+      initialize(early);
+      open(early, {}, { id: 5 });
+      expect(viewer()).toBeNull();
+      send(early, { jsonrpc: "2.0", method: "yoplai/open-viewer", params: {} }, window);
+      expect(viewer()).toBeNull();
+      dispose(); container.remove();
+      loadView.mockResolvedValueOnce({ ...view, server: "boards" });
+      mount(undefined, undefined, undefined, undefined, { fileOf: fileOf("shot.png", "image/png") });
+      await settle();
+      const other = getByTitle(container, "shot.png file view") as HTMLIFrameElement;
+      initialize(other);
+      open(other);
+      expect(viewer()).toBeNull();
+    });
+    it.each([["shot.png", "image/png"], ["paper.pdf", "application/pdf"]])("opens the viewer from Expand for %s instead of switching to fullscreen", async (filename, mime) => {
+      const changeMode = vi.fn();
+      const frame = await shown(filename, mime, { onDisplayMode: changeMode });
+      const post = vi.spyOn(frame.contentWindow!, "postMessage");
+      getByRole(container, "button", { name: "Expand" }).click();
+      expect(viewer()!.getAttribute("aria-label")).toBe(filename);
+      expect(post).not.toHaveBeenCalled();
+      expect(changeMode).not.toHaveBeenCalled();
+    });
+    it("keeps Expand switching to fullscreen for other files", async () => {
+      const changeMode = vi.fn();
+      const frame = await shown("report.html", "text/html", { onDisplayMode: changeMode });
+      const post = vi.spyOn(frame.contentWindow!, "postMessage");
+      getByRole(container, "button", { name: "Expand" }).click();
+      expect(viewer()).toBeNull();
+      expect(post.mock.calls[0][0]).toMatchObject({ method: "ui/notifications/host-context-changed", params: { displayMode: "fullscreen" } });
+    });
+    it("does nothing when the header is clicked", async () => {
+      await shown("shot.png", "image/png");
+      container.querySelector<HTMLElement>(".mcp-app-view-header")!.click();
+      getByText(container, "shot.png").click();
+      expect(viewer()).toBeNull();
+    });
   });
 });

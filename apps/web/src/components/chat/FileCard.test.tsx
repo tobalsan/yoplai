@@ -69,12 +69,12 @@ describe("sent image files", () => {
     const dialog = getByRole(document.body, "dialog", { name: "diagram.png" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(getByText(dialog, "diagram.png")).toBeTruthy();
-    expect(getByRole(dialog, "img", { name: "diagram.png" }).getAttribute("src"))
+    expect((dialog.querySelector("img") as HTMLElement).getAttribute("src"))
       .toBe("/api/media/download/73b95cf7-43ec-4f5e-a61d-f8d87c74fd29");
     const download = getByRole(dialog, "link", { name: "Download" });
     expect(download.getAttribute("href")).toBe("/api/media/download/73b95cf7-43ec-4f5e-a61d-f8d87c74fd29");
     expect(download.hasAttribute("download")).toBe(true);
-    expect(document.activeElement).toBe(getByRole(dialog, "button", { name: "Close image" }));
+    expect(document.activeElement).toBe(getByRole(dialog, "button", { name: "Close" }));
   });
 
   it.each(["Escape", "close button", "backdrop", "space beside image"])("closes via %s and returns focus to the preview", async (method) => {
@@ -83,11 +83,11 @@ describe("sent image files", () => {
     fireEvent.click(preview);
     await Promise.resolve();
     const dialog = getByRole(document.body, "dialog");
-    fireEvent.click(getByRole(dialog, "img"));
+    fireEvent.click(dialog.querySelector("img")!);
     expect(getByRole(document.body, "dialog")).toBe(dialog);
     if (method === "Escape") fireEvent.keyDown(window, { key: "Escape" });
-    else if (method === "close button") fireEvent.click(getByRole(dialog, "button", { name: "Close image" }));
-    else if (method === "space beside image") fireEvent.click(dialog);
+    else if (method === "close button") fireEvent.click(getByRole(dialog, "button", { name: "Close" }));
+    else if (method === "space beside image") fireEvent.click(dialog.querySelector(".viewer-stage")!);
     else fireEvent.click(dialog.parentElement!);
     expect(queryByRole(document.body, "dialog")).toBeNull();
     expect(document.activeElement).toBe(preview);
@@ -99,7 +99,7 @@ describe("sent image files", () => {
     await Promise.resolve();
     const dialog = getByRole(document.body, "dialog");
     const download = getByRole(dialog, "link", { name: "Download" });
-    const close = getByRole(dialog, "button", { name: "Close image" });
+    const close = getByRole(dialog, "button", { name: "Close" });
     fireEvent.keyDown(window, { key: "Tab" });
     expect(document.activeElement).toBe(download);
     fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
@@ -111,9 +111,9 @@ describe("sent image files", () => {
     fireEvent.click(getByRole(container, "button", { name: "Open diagram.png" }));
     await Promise.resolve();
     const dialog = getByRole(document.body, "dialog");
-    fireEvent.click(getByRole(dialog, "img"));
+    fireEvent.click(dialog.querySelector("img")!);
     // Browsers blur the active control when a non-focusable image is clicked.
-    getByRole(dialog, "button", { name: "Close image" }).blur();
+    getByRole(dialog, "button", { name: "Close" }).blur();
     fireEvent.keyDown(window, { key: "Tab" });
     expect(document.activeElement).toBe(getByRole(dialog, "link", { name: "Download" }));
   });

@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import { roomFileHref, type RoomRef } from "../../api/rooms";
@@ -6,6 +6,7 @@ import { apiFetch } from "../../api/core";
 import { formatFileSize } from "../../lib/attachments";
 import { renderMarkdown } from "../../lib/markdown";
 import { Button } from "../ui/Button";
+import { Viewer } from "../viewer/Viewer";
 import { formatFeedDay } from "../chat/FeedTranscript";
 import "./RoomFilePreview.css";
 import { fileIcons, fileExtension, fileTypeLabel, roomFileBlobType, roomFileKind, type RoomFileKind } from "./roomFiles";
@@ -63,6 +64,57 @@ function Pane(props: { file: ChatProjectFile; note?: string }) {
   </div>;
 }
 
+/** The modal chrome around a preview body: focus, Tab and Esc handling, and Download. */
+function PreviewDialog(props: { name: string; href: string; onClose: () => void; children: JSX.Element }) {
+  let closeButton!: HTMLButtonElement;
+  let downloadLink!: HTMLAnchorElement;
+  onMount(() => {
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        props.onClose();
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        const active = document.activeElement;
+        const target = event.shiftKey
+          ? (active === closeButton ? downloadLink : closeButton)
+          : (active === downloadLink ? closeButton : downloadLink);
+        target.focus();
+      }
+    };
+    // A click into the Markdown frame would send every key, Escape included, to the frame. Take focus back
+    // so Escape keeps closing the dialog; the mouse still scrolls and zooms the frame.
+    const reclaimFocus = () => setTimeout(() => {
+      if (document.activeElement instanceof HTMLIFrameElement) closeButton.focus();
+    });
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", reclaimFocus);
+    closeButton.focus();
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", reclaimFocus);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    });
+  });
+  return <Portal>
+    <div class="room-file-backdrop" onClick={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
+      <section class="room-file-dialog" role="dialog" aria-modal="true" aria-label={props.name}>
+        <header class="room-file-toolbar">
+          <span class="room-file-name" title={props.name}>{props.name}</span>
+          <a ref={downloadLink} class="file-download" href={props.href} download={props.name}>Download</a>
+          <Button ref={closeButton} onClick={props.onClose}>Close</Button>
+        </header>
+        {props.children}
+      </section>
+    </div>
+  </Portal>;
+}
+
 export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; onClose: () => void }) {
   const href = () => roomFileHref(props.room, props.file.id);
   const kind = roomFileKind(props.file);
@@ -84,57 +136,16 @@ export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; o
     if (!state) return fetchable ? <p class="room-file-status" role="status">Loading preview…</p>
       : <Pane file={props.file} note={tooLarge ? "Too large to preview" : undefined} />;
     switch (state.kind) {
-      case "image": return <img class="image-lightbox-image" src={state.url} alt={props.file.name} />;
-      case "pdf": return <iframe class="room-file-frame" title={"Preview of " + props.file.name} src={state.url} />;
+      case "image": case "pdf": return null;
       case "text": return <pre class="room-file-text">{state.text}</pre>;
       case "markdown": return <iframe class="room-file-frame" sandbox="" title={"Preview of " + props.file.name} srcdoc={state.html} />;
     }
   };
-  let closeButton!: HTMLButtonElement;
-  let downloadLink!: HTMLAnchorElement;
-  onMount(() => {
-    const previousFocus = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        props.onClose();
-      } else if (event.key === "Tab") {
-        event.preventDefault();
-        const active = document.activeElement;
-        const target = event.shiftKey
-          ? (active === closeButton ? downloadLink : closeButton)
-          : (active === downloadLink ? closeButton : downloadLink);
-        target.focus();
-      }
-    };
-    // A click into the Markdown or PDF frame would send every key, Escape included, to the frame. Take focus back
-    // so Escape keeps closing the dialog; the mouse still scrolls and zooms the frame.
-    const reclaimFocus = () => setTimeout(() => {
-      if (document.activeElement instanceof HTMLIFrameElement) closeButton.focus();
-    });
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("blur", reclaimFocus);
-    closeButton.focus();
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("blur", reclaimFocus);
-      document.body.style.overflow = previousOverflow;
-      if (previousFocus instanceof HTMLElement) previousFocus.focus();
-    });
-  });
-  return <Portal>
-    <div class="image-lightbox-backdrop" onClick={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
-      <section class="image-lightbox" role="dialog" aria-modal="true" aria-label={props.file.name}>
-        <header class="image-lightbox-toolbar">
-          <span class="image-lightbox-name" title={props.file.name}>{props.file.name}</span>
-          <a ref={downloadLink} class="file-download" href={href()} download={props.file.name}>Download</a>
-          <Button ref={closeButton} onClick={props.onClose}>Close</Button>
-        </header>
-        {body()}
-      </section>
-    </div>
-  </Portal>;
+  const viewable = () => {
+    const state = content();
+    return typeof state === "object" && (state.kind === "image" || state.kind === "pdf") ? state : undefined;
+  };
+  return <Show when={viewable()} fallback={<PreviewDialog name={props.file.name} href={href()} onClose={props.onClose}>{body()}</PreviewDialog>}>
+    {(loaded) => <Viewer items={[{ url: loaded().url, name: props.file.name, kind: loaded().kind, downloadUrl: href() }]} onClose={props.onClose} />}
+  </Show>;
 }

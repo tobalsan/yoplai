@@ -743,7 +743,7 @@ it("previews a file from the room panel's Files list and returns to the panel on
   open.focus();
   fireEvent.click(open);
   const dialog = within(await screen.findByRole("dialog", { name: "orchard.png" }));
-  expect((await dialog.findByRole("img", { name: "orchard.png" })).getAttribute("src")).toBe("blob:room-file");
+  await waitFor(() => expect(document.querySelector(".viewer-image")?.getAttribute("src")).toBe("blob:room-file"));
   expect(created[0]!.type).toBe("image/png");
   expect(dialog.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(path + "/files/f1");
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });

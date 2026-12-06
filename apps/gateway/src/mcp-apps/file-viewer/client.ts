@@ -179,8 +179,12 @@ async function reportPdf() {
             canvas.width = Math.ceil(viewport.width);
             canvas.height = Math.ceil(viewport.height);
             canvas.style.cssText = "display:block;width:100%;height:auto;margin-bottom:12px";
-            canvas.setAttribute("role", "img");
-            canvas.setAttribute("aria-label", `Page ${number} of ${pdf.numPages}`);
+            canvas.setAttribute("role", "button");
+            canvas.tabIndex = 0;
+            canvas.setAttribute("aria-label", `Open page ${number} of ${pdf.numPages} in the viewer`);
+            const openPage = () => window.parent.postMessage({ type: "yoplai-file-open", page: number }, "*");
+            canvas.addEventListener("click", openPage);
+            canvas.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPage(); } });
             pages.append(canvas);
             await page.render({ canvas, viewport }).promise;
             if (renderedWidth !== document.documentElement.clientWidth) break;
@@ -219,6 +223,9 @@ function reportPage(kind: "html" | "markdown" | "pdf", body: string): string {
   }
   if (kind === "pdf") {
     page.body.style.padding = "0";
+    const pageStyle = page.createElement("style");
+    pageStyle.textContent = "canvas{cursor:zoom-in}canvas:focus-visible{outline:2px solid var(--link);outline-offset:-2px}";
+    page.head.append(pageStyle);
     const script = page.createElement("script");
     script.textContent = `(${reportPdf.toString()})()`;
     page.body.append(script);
@@ -269,7 +276,15 @@ async function render(value: unknown) {
       image.alt = file.title || file.filename;
       const encoded = typeof item.blob === "string" ? item.blob : btoa(Array.from(new TextEncoder().encode(String(item.text ?? "")), (byte) => String.fromCharCode(byte)).join(""));
       image.src = `data:${mime};base64,${encoded}`;
-      content.replaceChildren(image);
+      if (mime === "image/svg+xml") { content.replaceChildren(image); return; }
+      // The zoomable viewer lives in the host page: the image is a button that asks the host to open it.
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "open-viewer";
+      open.setAttribute("aria-label", `Open ${file.title || file.filename}`);
+      open.addEventListener("click", () => notify("yoplai/open-viewer"));
+      open.append(image);
+      content.replaceChildren(open);
       return;
     }
     const pre = document.createElement("pre");
@@ -317,6 +332,7 @@ window.addEventListener("message", (event: MessageEvent) => {
     reportFrame.style.height = `${height}px`;
     sizeChanged(height);
   } else if (message.type === "yoplai-file-link" && typeof message.url === "string") openLink(message.url);
+  else if (message.type === "yoplai-file-open" && typeof message.page === "number" && Number.isInteger(message.page) && message.page > 0 && !disposed) notify("yoplai/open-viewer", { page: message.page });
 });
 window.addEventListener("message", (event: MessageEvent) => {
   if (disposed || event.source !== window.parent || event.data?.jsonrpc !== "2.0") return;
