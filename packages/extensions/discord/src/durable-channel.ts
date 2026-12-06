@@ -130,7 +130,6 @@ export async function offerDiscordMessage({
     message: { id: data.id, timestamp: discordTimestamp(data.id, data.timestamp) },
   };
   const result = await ctx.submitChannelInput(owner ? { ...message, owner } : shared);
-  // A thread started from a top-level message shares that message's id.
-  if (realMention && threadUnlock && result.status === "admitted") mentionedThreads.add(thread ?? data.id);
+  if (realMention && threadUnlock && thread && result.status === "admitted") mentionedThreads.add(thread);
   return result.status !== "not_durable";
 }

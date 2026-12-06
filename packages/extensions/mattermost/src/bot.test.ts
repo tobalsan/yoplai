@@ -517,10 +517,12 @@ describe("Mattermost bot", () => {
       const root = userPost("Question for nobody");
       await post(userPost("@yoplai look at this", { root_id: root.id }));
       await post(userPost("and this", { root_id: root.id }));
+      expect(submit.mock.lastCall?.[0].text).toBe("and this");
       expect(lastMentioned(submit)).toBe(true);
       const top = userPost("@yoplai top level");
       await post(top);
       await post(userPost("reply to the top-level mention", { root_id: top.id }));
+      expect(submit.mock.lastCall?.[0].text).toBe("reply to the top-level mention");
       expect(lastMentioned(submit)).toBe(true);
     });
 

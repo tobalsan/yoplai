@@ -284,14 +284,16 @@ describe("Durable threadUnlock", () => {
   });
 
   it("treats an untagged reply as a mention after a mention was admitted in the thread", async () => {
-    const { say, mentioned } = await setup(true);
+    const { say, submit, mentioned } = await setup(true);
     await say("430", "<@900> look");
     await say("430", "and this");
+    expect(submit.mock.lastCall?.[0]).toMatchObject({ text: "and this" });
     expect(mentioned()).toBe(true);
   });
 
-  it("unlocks the thread a human starts from an admitted top-level mention", async () => {
-    const { say, mentioned } = await setup(true);
+  it("does not unlock the thread a human starts from an admitted top-level mention", async () => {
+    const started = await setup(true);
+    const { say, mentioned } = started;
     discord.channels.set("440", { id: "440", type: 11, parent_id: "415", guild_id: "401" });
     discord.resources.set("/channels/415/messages/440", {
       id: "440", channel_id: "415", content: "<@900> top-level", author: { id: "409", username: "morgan" },
@@ -301,7 +303,8 @@ describe("Durable threadUnlock", () => {
       author: { id: "409", username: "morgan" }, mentions: [{ id: "900" }],
     });
     await say("440", "reply in the new thread");
-    expect(mentioned()).toBe(true);
+    expect(started.submit.mock.lastCall?.[0]).toMatchObject({ text: "reply in the new thread" });
+    expect(mentioned()).toBe(false);
   });
 
   it("keeps untagged replies under another author's root unmentioned", async () => {

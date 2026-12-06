@@ -1755,7 +1755,8 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     if (!gate.shouldReply && gate.reason !== "mention_required") return bound;
     if (gate.shouldReply && detectBangCommand(text)?.command === "pair") return pair();
     if (!ctx.submitChannelInput || !team) return bound;
-    const realMention = mentionsSlackBot(data, botUserId) && !/^![a-z]/i.test(text) && !command;
+    const bangText = /^![a-z]/i.test(text);
+    const realMention = mentionsSlackBot(data, botUserId) && !bangText && !command;
     const kind = bound ? "channel" : await classifyPlace(channel, data.channel_type);
     const name = data.userName ?? (realMention && bound ? await getSlackUserDisplayName(clientForDm(), user) : undefined);
     const input = sharedRoute(target.agent.id, team, channel, user, thread);
@@ -1767,7 +1768,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     const threadUnlock = !bound && (target.channelConfig?.threadUnlock ?? target.config.threadUnlock) === true;
     const threadKey = slackThreadUnlockKey(data, true);
     const ownRoot = !!parent && ((botUserId && parent.userId === botUserId) || (botId && parent.botId === botId));
-    const unlocked = threadUnlock && !realMention && !command && !!thread && !data.bot_id && user !== botUserId &&
+    const unlocked = threadUnlock && !realMention && !command && !bangText && !!thread && !data.bot_id && user !== botUserId &&
       !!threadKey && (ownRoot || durableMentionedThreads.has(threadKey));
     const mentioned = realMention || unlocked;
     const result = await ctx.submitChannelInput({

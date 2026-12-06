@@ -49,7 +49,8 @@ async function setup(opts: { threadUnlock?: boolean; bound?: boolean } = {}) {
     });
   };
   const mentioned = () => submit.mock.lastCall?.[0].mentioned;
-  return { bot, submit, say, mentioned };
+  const lastText = () => submit.mock.lastCall?.[0].text;
+  return { bot, submit, say, mentioned, lastText };
 }
 
 describe("Durable threadUnlock", () => {
@@ -62,10 +63,11 @@ describe("Durable threadUnlock", () => {
   });
 
   it("treats an untagged reply as a mention after a mention was admitted in the thread", async () => {
-    const { bot, say, mentioned } = await setup({ threadUnlock: true });
+    const { bot, say, mentioned, lastText } = await setup({ threadUnlock: true });
     try {
       await say("<@Ubot> look", HUMAN_ROOT);
       await say("and this", HUMAN_ROOT);
+      expect(lastText()).toBe("and this");
       expect(mentioned()).toBe(true);
       const top = "1795910600.000000";
       await getMessageHandler(apps[0])({
@@ -73,6 +75,7 @@ describe("Durable threadUnlock", () => {
         client: apps[0].client, body: { team_id: team, event_id: "Ev-top" },
       });
       await say("reply under the mention", top);
+      expect(lastText()).toBe("reply under the mention");
       expect(mentioned()).toBe(true);
     } finally { await bot.stop(); }
   });
@@ -107,6 +110,15 @@ describe("Durable threadUnlock", () => {
       submit.mockResolvedValueOnce({ status: "ignored" });
       await say("<@Ubot>", HUMAN_ROOT);
       await say("Follow-up", HUMAN_ROOT);
+      expect(mentioned()).toBe(false);
+    } finally { await bot.stop(); }
+  });
+
+  it("keeps a bang command under its own root unmentioned", async () => {
+    const { bot, say, mentioned, lastText } = await setup({ threadUnlock: true });
+    try {
+      await say("!x", OWN_ROOT);
+      expect(lastText()).toBe("!x");
       expect(mentioned()).toBe(false);
     } finally { await bot.stop(); }
   });
