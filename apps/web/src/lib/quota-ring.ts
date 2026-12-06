@@ -18,7 +18,7 @@ export type QuotaRingModel = {
   ariaLabel: string;
   rows: QuotaRow[];
   note: string | null;
-  alert: { tone: "crit" | "warn" | "muted"; text: string } | null;
+  alert: { tone: "crit" | "warn" | "muted"; text: string; lead?: string } | null;
   updated: string;
 };
 
@@ -75,7 +75,11 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
 
   let alert: QuotaRingModel["alert"] = null;
   let note: string | null = null;
-  if (state === "error") alert = { tone: "muted", text: ERROR_TEXT[login.error!]?.text.replace("{provider}", providerName) ?? `Usage is unavailable (${login.error}).` };
+  if (state === "error") {
+    const full = ERROR_TEXT[login.error!]?.text.replace("{provider}", providerName) ?? `Usage is unavailable (${login.error}).`;
+    const dot = full.indexOf(". ");
+    alert = dot > 0 ? { tone: "muted", lead: full.slice(0, dot + 1), text: full } : { tone: "muted", text: full };
+  }
   else if (stale) {
     if (rows.length === 0) note = "No usage reading yet.";
     if (login.updatedAt !== null) {

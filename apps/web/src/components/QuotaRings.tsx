@@ -75,7 +75,7 @@ function Card(props: { ring: QuotaRingModel; pinned: boolean; top: number; onPoi
         </div>
       )}</For>
       <Show when={props.ring.note}>{(note) => <p class="quota-card-note">{note()}</p>}</Show>
-      <Show when={props.ring.alert}>{(alert) => <p class="quota-card-alert" classList={{ [`quota-card-alert--${alert().tone}`]: true }}>{alert().text}</p>}</Show>
+      <Show when={props.ring.alert}>{(alert) => <p class="quota-card-alert" classList={{ [`quota-card-alert--${alert().tone}`]: true, "quota-card-alert--lead": !!alert().lead }}><Show when={alert().lead} fallback={alert().text}><strong>{alert().lead}</strong>{alert().text.slice(alert().lead!.length)}</Show></p>}</Show>
       <div class="quota-card-foot">
         <span>{props.ring.updated}</span>
         <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/admin/quota")}>Quota page <i class="fa-solid fa-arrow-right" aria-hidden="true" /></a></Show>

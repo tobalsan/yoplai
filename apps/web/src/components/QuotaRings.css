@@ -99,6 +99,7 @@
   font-size: 12px;
   line-height: 1.45;
 }
+.quota-card-alert--lead { margin-top: 0; }
 .quota-card-alert--warn { background: color-mix(in srgb, var(--quota-warn) 16%, transparent); }
 .quota-card-alert--muted { background: color-mix(in srgb, var(--text-tertiary) 14%, transparent); }
 
