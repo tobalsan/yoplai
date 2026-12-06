@@ -23,5 +23,7 @@ export async function fetchModelQuota(signal?: AbortSignal): Promise<ModelQuota>
   const res = await fetch(`${API_BASE}/admin/model-quota`, { signal });
   if (res.status === 403) throw new QuotaForbiddenError("Only the superadmin can view model quota.");
   if (!res.ok) throw new Error("Unable to load quota.");
-  return res.json() as Promise<ModelQuota>;
+  const body = (await res.json()) as ModelQuota;
+  if (!Array.isArray(body?.logins)) throw new Error("Unreadable quota response.");
+  return body;
 }

@@ -59,7 +59,8 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
   const live = state === "ok" || state === "exhausted";
   const main = hasFiveHour ? fiveHour : weekly;
   const mainPercent = !live || !main ? null : state === "exhausted" ? 100 : Math.round(main.usedPercent);
-  const inner = live && hasFiveHour && weekly && weekly.usedPercent >= 75 ? Math.round(weekly.usedPercent) : null;
+  const innerRaw = live && hasFiveHour && weekly && weekly.usedPercent >= 75 ? weekly.usedPercent : null;
+  const inner = innerRaw === null ? null : Math.round(innerRaw);
 
   const windows: [string, QuotaWindow][] = [];
   if (hasFiveHour) windows.push(["5-hour window", fiveHour]);
@@ -69,7 +70,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
     const percent = Math.round(window.usedPercent);
     return stale
       ? { label, valueText: `Last known ${percent}% used`, percent, tone: "stale", resetText: "Reset time unknown" }
-      : { label, valueText: `${percent}% used`, percent, tone: toneFor(percent), resetText: resetText(window.resetAt - now) };
+      : { label, valueText: `${percent}% used`, percent, tone: toneFor(window.usedPercent), resetText: resetText(window.resetAt - now) };
   });
 
   let alert: QuotaRingModel["alert"] = null;
@@ -104,9 +105,9 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
     title: plan ? `${providerName} · ${plan}` : providerName,
     state,
     mainPercent,
-    mainTone: state === "exhausted" ? "crit" : mainPercent === null ? "calm" : toneFor(mainPercent),
+    mainTone: state === "exhausted" ? "crit" : !main || mainPercent === null ? "calm" : toneFor(main.usedPercent),
     innerPercent: inner,
-    innerTone: inner === null ? "calm" : toneFor(inner),
+    innerTone: innerRaw === null ? "calm" : toneFor(innerRaw),
     ariaLabel: `${who}: ${numbers}`,
     rows,
     note,

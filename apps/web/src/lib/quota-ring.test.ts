@@ -22,6 +22,12 @@ describe("quotaRing main arc", () => {
       expect(r.mainTone).toBe(tone);
     });
 
+  it.each([[74.6, "calm"], [89.6, "warn"], [75, "warn"], [90, "crit"]])(
+    "picks the tone from raw usage %f (as the admin bars do): %s", (percent, tone) => {
+      expect(ring({ fiveHour: five(percent) }).mainTone).toBe(tone);
+      expect(ring({ fiveHour: five(percent) }).rows[0]?.tone).toBe(tone);
+    });
+
   it("shows the weekly window when the plan has no 5-hour limit", () => {
     const r = ring({ fiveHour: null, fiveHourState: "absent", weekly: week(46) });
     expect(r.mainPercent).toBe(46);
@@ -32,6 +38,10 @@ describe("quotaRing main arc", () => {
 
   it("adds an inner weekly arc on 5-hour plans from 75%", () => {
     expect(ring({ weekly: week(74) }).innerPercent).toBeNull();
+    expect(ring({ weekly: week(74.6) }).innerPercent).toBeNull();
+    const at75 = ring({ weekly: week(75) });
+    expect(at75.innerPercent).toBe(75);
+    expect(at75.innerTone).toBe("warn");
     const r = ring({ fiveHour: five(20), weekly: week(94) });
     expect(r.innerPercent).toBe(94);
     expect(r.innerTone).toBe("crit");
