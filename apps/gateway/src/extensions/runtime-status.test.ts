@@ -72,3 +72,15 @@ it("detects a CLI only when it is installed and not signed out", async () => {
   expect(await runtimeCliDetected("missing-cli")).toBe(false);
   expect(await runtimeCliDetected("unregistered-cli")).toBe(false);
 });
+
+it("does not reuse a replaced runtime's probe for the same id", async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), "yoplai-runtime-replace-"));
+  await writeRuntimeExtension(root, "a", "a", "swap-cli", false, { installed: true });
+  await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath: root, agents: [] }));
+  expect(await runtimeCliDetected("swap-cli")).toBe(true);
+  // Reinstalled without its CLI: a new runtime object under the same id.
+  await rm(root, { recursive: true, force: true });
+  await writeRuntimeExtension(root, "a2", "a", "swap-cli", false, { installed: false });
+  await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath: root, agents: [] }));
+  expect(await runtimeCliDetected("swap-cli")).toBe(false);
+});

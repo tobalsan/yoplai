@@ -12,6 +12,14 @@ vi.mock("../extensions/registry.js", () => ({
 }));
 const cliDetected = vi.hoisted(() => ({ value: true }));
 vi.mock("../extensions/runtime-status.js", () => ({ runtimeCliDetected: async () => cliDetected.value }));
+const keychain = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<unknown>) }));
+vi.mock("./cli-oauth-login.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./cli-oauth-login.js")>();
+  return {
+    ...actual,
+    createClaudeCodeCliLoginReader: () => async () => (keychain.read ? keychain.read() : undefined),
+  };
+});
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readStoredCredential: () => undefined,
@@ -207,5 +215,53 @@ describe("Codex CLI login fallback wiring", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(runtime.multiUser).toBe(false);
     expect(codexCalls()).toHaveLength(0);
+  });
+});
+
+describe("Claude Code CLI login wiring", () => {
+  let fetcher: ReturnType<typeof vi.fn>;
+  const claudeCalls = () => fetcher.mock.calls.filter(([url]) => String(url).includes("anthropic.com"));
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    vi.stubEnv("CODEX_HOME", path.join(os.tmpdir(), "no-codex-home"));
+    vi.stubEnv("GROK_HOME", path.join(os.tmpdir(), "no-grok-home"));
+    runtime.multiUser = false;
+    runtime.runtimes = new Map([["claude-code", { runtime: {} }]]);
+    cliDetected.value = true;
+    fetcher = vi.fn(async () => new Response(JSON.stringify({ five_hour: { utilization: 10, resets_at: "2026-11-03T06:00:00Z" } })));
+    vi.stubGlobal("fetch", fetcher);
+    (await import("../config/index.js")).setLoadedConfig({} as never);
+  });
+
+  afterEach(async () => {
+    (await import("./runtime.js")).stopModelQuotaPollers();
+    keychain.read = undefined;
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("drops a Keychain login that returns after the gateway went multi-user", async () => {
+    let release!: (login: unknown) => void;
+    keychain.read = () => new Promise((resolve) => { release = resolve; });
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    // The prompt is still open when a reload turns multi-user on; polling stays enabled.
+    runtime.multiUser = true;
+    release({ accessToken: "dummy-claude-cli", expired: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claudeCalls()).toHaveLength(0);
+  });
+
+  it("polls with the Keychain login on a single-user gateway", async () => {
+    keychain.read = async () => ({ accessToken: "dummy-claude-cli", expired: false });
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claudeCalls()).toHaveLength(1);
   });
 });

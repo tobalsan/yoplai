@@ -14,7 +14,8 @@ const ttlMs = 30_000;
 
 function readStatus(runtime: AgentRuntime, refresh: boolean) {
   const cached = cache.get(runtime.id);
-  if (cached && (cached.expiresAt === undefined || (!refresh && cached.expiresAt > Date.now()))) {
+  // A runtime replaced under the same id (reinstall, update) never reuses the old probe.
+  if (cached && cached.runtime === runtime && (cached.expiresAt === undefined || (!refresh && cached.expiresAt > Date.now()))) {
     return cached.result;
   }
   const entry: CachedProbe = {

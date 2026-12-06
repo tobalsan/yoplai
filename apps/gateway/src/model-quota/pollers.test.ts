@@ -1094,6 +1094,36 @@ describe("CLI OAuth login fallback", () => {
     pollers.stop();
   });
 
+  it("sends no CLI request and keeps Yoplai's host reading when Yoplai signs in during the lookup", async () => {
+    const { fetcher, pollers, readCliOAuthLogin, store, state } = cliSetup({});
+    let release!: (login: { accessToken: string; expired: boolean }) => void;
+    readCliOAuthLogin.mockImplementation(async (provider: string) =>
+      provider === "anthropic" ? new Promise((resolve) => { release = resolve; }) : undefined);
+    const started = pollers.start(true);
+    await Promise.resolve();
+    // Yoplai signs in and a Claude run records a fresh header reading on its host login.
+    state.yoplai.add("anthropic");
+    const host = { provider: "anthropic", accountRef: "host" };
+    store.record(host, "headers", [{ kind: "five-hour", usedPercent: 20, resetAt: 1790003600, windowSeconds: 18000 }], Date.now() / 1000);
+    release({ accessToken: CLI_TOKEN, expired: false });
+    await started;
+    const sent = callsTo(fetcher, "anthropic").map(([, init]) => (init?.headers as Record<string, string>).Authorization);
+    expect(sent).not.toContain(`Bearer ${CLI_TOKEN}`);
+    expect(store.get(host).status).toBe("known");
+    pollers.stop();
+  });
+
+  it("never hides Yoplai's host reading while the Claude Code login stands in", async () => {
+    const { pollers, store, state } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
+    await pollers.start(true);
+    const host = { provider: "anthropic", accountRef: "host" };
+    state.yoplai.add("anthropic");
+    store.record(host, "headers", [{ kind: "five-hour", usedPercent: 20, resetAt: 1790003600, windowSeconds: 18000 }], Date.now() / 1000);
+    expect(pollers.loginActive(host)).toBeUndefined();
+    expect(store.get(host).status).toBe("known");
+    pollers.stop();
+  });
+
   it("sends nothing when stopped while the CLI login lookup is pending", async () => {
     const { fetcher, pollers, readCliOAuthLogin, store } = cliSetup({});
     let release!: (login: { accessToken: string; expired: boolean }) => void;

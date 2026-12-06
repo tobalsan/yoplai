@@ -95,11 +95,13 @@ export function startModelQuotaPollers(enabled: boolean): void {
     readCredential: readQuotaCredential,
     listApiKeys,
     readCliOAuthLogin: async (provider) => {
-      if (provider === "openai-codex")
-        return (await cliOAuthLoginAllowed("codex")) ? readCodexCliLogin({ now: Date.now() / 1000 }) : undefined;
-      if (provider === "anthropic")
-        return (await cliOAuthLoginAllowed("claude-code")) ? readClaudeCodeCliLogin(Date.now() / 1000) : undefined;
-      return undefined;
+      const runtimeId = provider === "openai-codex" ? "codex" : provider === "anthropic" ? "claude-code" : undefined;
+      if (!runtimeId || !(await cliOAuthLoginAllowed(runtimeId))) return undefined;
+      const login = runtimeId === "codex"
+        ? readCodexCliLogin({ now: Date.now() / 1000 })
+        : await readClaudeCodeCliLogin(Date.now() / 1000);
+      // A Keychain read can wait on a prompt: the gateway may have gone multi-user meanwhile.
+      return cliLoginAllowed(runtimeId) ? login : undefined;
     },
     readCliLogin: (provider) =>
       provider === "grok" && cliLoginAllowed("grok")

@@ -324,6 +324,17 @@ export function createQuotaPollers(deps: PollerDeps) {
     }
     // Stopped while the lookup ran (a Keychain read can wait on a prompt): send nothing.
     if (started !== run) return;
+    // Yoplai signed in while the lookup ran: its own login wins, and the CLI token is not sent.
+    let signedIn = false;
+    try {
+      signedIn = deps.readCredential(entry.provider)?.type === "oauth";
+    } catch {
+      signedIn = false;
+    }
+    if (signedIn) {
+      activeRefs.delete(entry.provider);
+      return poll(entry);
+    }
     // A Codex login is keyed by its ChatGPT account, so a different account never shares a ring.
     const identity = !login
       ? undefined
@@ -527,11 +538,14 @@ export function createQuotaPollers(deps: PollerDeps) {
       if (identity.provider === ANTIGRAVITY) return true;
       const entry = PROVIDERS.find((e) => e.provider === identity.provider);
       if (!entry) return undefined;
-      // An OAuth provider follows its Yoplai credential unless a CLI login stands in for it.
-      // The Claude Code login has its own identity, so it is never the Yoplai credential's.
-      if (entry.auth === "oauth" && !activeRefs.has(entry.provider))
+      if (entry.auth === "oauth") {
+        // A CLI login standing in is active. Any other login follows the Yoplai credential,
+        // so a CLI login never hides a Yoplai reading (routing reads only those).
+        if (activeRefs.get(entry.provider)?.has(identity.accountRef)) return true;
+        // The Claude Code login has its own identity, so it is never the Yoplai credential's.
         return identity.provider === CLAUDE_CODE_CLI_IDENTITY.provider &&
           identity.accountRef === CLAUDE_CODE_CLI_IDENTITY.accountRef ? false : undefined;
+      }
       return activeRefs.get(entry.provider)?.has(identity.accountRef) ?? false;
     },
     stop(): void {
