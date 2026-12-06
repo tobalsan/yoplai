@@ -1469,7 +1469,10 @@ export class DurableHost {
         await fs.copyFile(source, path.join(sandboxFiles.hostPath, filename), fsConstants.COPYFILE_EXCL);
         return path.posix.join(sandboxFiles.runtimePath, filename);
       });
-      const files = attachments?.map((file) => ({ filename: getAttachmentFilename(file), mimeType: file.mimeType }));
+      const files = attachments?.map((file) => {
+        const fileId = source.surface === "web" ? uploadFileId(file.path) : undefined;
+        return { filename: getAttachmentFilename(file), mimeType: file.mimeType, ...(fileId && { fileId }) };
+      });
       const images = await Promise.all((attachments ?? []).filter(isImageAttachment).map(async (file) => {
         const { path, mimeType } = source.surface === "web" ? file : await normalizeInboundAttachment(file);
         return { filename: getAttachmentFilename(file), path: pathFor ? await pathFor(path) : path, block: {
@@ -2698,4 +2701,11 @@ function sharedMemoryKey(parent: ConversationId) {
 
 function userMemoryKey(owner: string | undefined) {
   return owner === undefined ? undefined : "user:" + owner;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Inbound uploads are stored as `<fileId>.<ext>`; only a UUID basename is a downloadable media id. */
+function uploadFileId(filePath: string): string | undefined {
+  const id = path.basename(filePath, path.extname(filePath));
+  return UUID.test(id) ? id : undefined;
 }

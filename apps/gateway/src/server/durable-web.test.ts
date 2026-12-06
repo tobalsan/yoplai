@@ -49,6 +49,34 @@ describe("Durable web Main", () => {
     }
   });
 
+  it("exposes a web upload's file id in the feed attachments and leaves other files without one", async () => {
+    const gateway = await startDurableTestGateway();
+    try {
+      const inbound = path.join(gateway.home, "media", "inbound");
+      await fs.mkdir(inbound, { recursive: true });
+      const id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+      const image = path.join(inbound, id + ".png");
+      const notes = path.join(inbound, "orchard.txt");
+      await fs.writeFile(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=", "base64"));
+      await fs.writeFile(notes, "Seventeen saplings.");
+      const response = await gateway.send("local", "Look.", {
+        clientSendId: "uuid-upload",
+        attachments: [
+          { path: image, mimeType: "image/png", filename: "tile.png" },
+          { path: notes, mimeType: "text/plain" },
+        ],
+      });
+      expect(response.status, await response.text()).toBe(202);
+      const feed = await gateway.request("local", "/api/agents/pilot/feed");
+      expect((await feed.json()).items[0]).toMatchObject({
+        role: "user", text: "Look.\n\nAttachments: tile.png, orchard.txt",
+        attachments: [{ filename: "tile.png", mimeType: "image/png", fileId: id }, { filename: "orchard.txt", mimeType: "text/plain" }],
+      });
+    } finally {
+      await gateway.close();
+    }
+  });
+
   it("sends a file-only Main message with extracted text and a path for a failed extraction", async () => {
     const gateway = await startDurableTestGateway();
     try {

@@ -2883,7 +2883,7 @@ export type TurnPlan = {
 };
 
 export type FeedItem = FeedMessage & (
-  | { role: "user"; sender: string; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string; senderId?: string; mentions?: RoomMention[] }
+  | { role: "user"; sender: string; attachments?: { filename: string; mimeType: string; fileId?: string }[]; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string; senderId?: string; mentions?: RoomMention[] }
   | { role: "assistant"; toolCallCount: number; stopped?: true; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }
