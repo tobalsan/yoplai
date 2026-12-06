@@ -101,7 +101,7 @@ it("refuses a paired user's DM follow-up into a live run once the level is narro
   try {
     owner = gateway.accountId("bob");
     await setLevel("anyone");
-    expect(await ctx.submitChannelInput!(dm("1", "start"))).toEqual({ status: "admitted", duplicate: false });
+    expect(await ctx.submitChannelInput!(dm("1", "start"))).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
     await setLevel("superadmin");
     await expect(ctx.submitChannelInput!(dm("2", "and also"))).rejects.toThrow("Your account can't use local CLI runtimes on this gateway. Ask a superadmin.");

@@ -45,3 +45,11 @@ export function apiKeyIdentity(provider: string, key: string): LoginIdentity {
     accountRef: createHash("sha256").update(key).digest("hex").slice(0, 16),
   };
 }
+
+/** Identity of a Grok CLI login: the user id, since the key rotates about weekly. */
+export function grokIdentity(userId: string): LoginIdentity {
+  return {
+    provider: "grok",
+    accountRef: createHash("sha256").update(userId).digest("hex").slice(0, 16),
+  };
+}

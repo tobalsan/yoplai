@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Added
+
+- Grok credits quota ring (ALG-935): with `modelQuota.enabled`, a single-user gateway that has the `grok` runtime polls Grok's billing endpoint using the saved `grok login`, and shows one weekly or monthly credit window with its reset. An expired login shows "Run `grok login`" and makes no request.
+
 ### Fixed
 
 - Durable channel and DM posts that start an agent turn now show the working reaction on Mattermost (👀, then ✅ or ❌), Slack (`thinking_face`) and Discord (the ack emoji), removed or swapped when the turn ends. Context-only posts and duplicates get none (ALG-933).

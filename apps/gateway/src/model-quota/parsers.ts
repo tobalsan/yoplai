@@ -198,3 +198,48 @@ export function parseOpenCodeGoUsage(
   }
   return { ok: true, windows };
 }
+
+/*
+ * Grok credit parsing is ported from CodexBar (GrokCreditsProxyFetcher.swift,
+ * parseSnapshot), MIT License, Copyright (c) Peter Steinberger.
+ */
+const GROK_DEFAULT_WINDOW_SECONDS = 2592000;
+
+const grokVal = (value: unknown): number | undefined =>
+  isObject(value) ? toNumber(value.val) : undefined;
+
+export function parseGrokBilling(
+  payload: unknown,
+  _observedAt: number
+): UsageParseResult {
+  const invalid = { ok: false as const, error: "invalid_payload" as const, issues: [] };
+  const config = isObject(payload) && isObject(payload.config) ? payload.config : undefined;
+  if (!config) return invalid;
+  let used = typeof config.creditUsagePercent === "number" && Number.isFinite(config.creditUsagePercent)
+    ? config.creditUsagePercent
+    : undefined;
+  if (used === undefined) {
+    const amount = grokVal(config.onDemandUsed);
+    const cap = grokVal(config.onDemandCap);
+    if (amount !== undefined && cap !== undefined && cap > 0) used = (amount / cap) * 100;
+  }
+  // The period start pairs with whichever end was chosen; never mix the two.
+  const current = isObject(config.currentPeriod) ? config.currentPeriod : {};
+  const currentEnd = toEpochSeconds(current.end);
+  const end = currentEnd ?? toEpochSeconds(config.billingPeriodEnd);
+  const start = toEpochSeconds(currentEnd !== undefined ? current.start : config.billingPeriodStart);
+  if (used === undefined || end === undefined) return invalid;
+  const windowSeconds =
+    start !== undefined && start < end ? end - start : GROK_DEFAULT_WINDOW_SECONDS;
+  return {
+    ok: true,
+    windows: [
+      {
+        kind: classifyQuotaWindow(windowSeconds) === "weekly" ? "weekly" : "monthly",
+        usedPercent: Math.min(100, Math.max(0, used)),
+        resetAt: end,
+        windowSeconds,
+      },
+    ],
+  };
+}

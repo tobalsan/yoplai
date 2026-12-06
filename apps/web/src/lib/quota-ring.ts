@@ -22,8 +22,12 @@ export type QuotaRingModel = {
   updated: string;
 };
 
-const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT", "opencode-go": "OpenCode Go" };
+const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT", "opencode-go": "OpenCode Go", grok: "Grok" };
 const PROVIDER_ORDER = Object.keys(PROVIDER_NAMES);
+/** CLI-login providers: signing in again happens in the CLI, not in Settings. */
+const PROVIDER_ERROR_TEXT: Record<string, Record<string, string>> = {
+  grok: { token_error: "Grok sign-in expired. Run `grok login` on this machine to see usage." },
+};
 const ERROR_TEXT: Record<string, { short: string; text: string }> = {
   token_error: { short: "sign-in expired", text: "Sign-in expired. Sign in to {provider} again in Settings → Providers to see usage." },
   no_account: { short: "no account", text: "No account found. Sign in to {provider} in Settings → Providers to see usage." },
@@ -57,7 +61,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
     : login.fiveHourState === "exhausted" || atLimit(fiveHour) || atLimit(weekly) || atLimit(monthly) ? "exhausted"
     : "ok";
   const live = state === "ok" || state === "exhausted";
-  const main = hasFiveHour ? fiveHour : weekly;
+  const main = hasFiveHour ? fiveHour : weekly ?? monthly;
   const mainPercent = !live || !main ? null : state === "exhausted" ? 100 : Math.round(main.usedPercent);
   const innerRaw = live && hasFiveHour && weekly && weekly.usedPercent >= 75 ? weekly.usedPercent : null;
   const inner = innerRaw === null ? null : Math.round(innerRaw);
@@ -77,7 +81,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
   let alert: QuotaRingModel["alert"] = null;
   let note: string | null = null;
   if (state === "error") {
-    const full = ERROR_TEXT[login.error!]?.text.replace("{provider}", providerName) ?? `Usage is unavailable (${login.error}).`;
+    const full = PROVIDER_ERROR_TEXT[login.provider]?.[login.error!] ?? ERROR_TEXT[login.error!]?.text.replace("{provider}", providerName) ?? `Usage is unavailable (${login.error}).`;
     const dot = full.indexOf(". ");
     alert = dot > 0 ? { tone: "muted", lead: full.slice(0, dot + 1), text: full } : { tone: "muted", text: full };
   }
@@ -88,7 +92,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
       alert = { tone: "muted", text: `No new reading for ${minutes} minute${minutes === 1 ? "" : "s"}. ${login.provider === "openai-codex" ? "ChatGPT readings can lag, the next" : "The next"} poll will refresh it.` };
     }
   } else {
-    if (login.fiveHourState === "absent") note = "No 5-hour limit on this plan.";
+    if (login.fiveHourState === "absent" && login.provider !== "grok") note = "No 5-hour limit on this plan.";
     if (state === "exhausted") {
       const fiveHourHit = login.fiveHourState === "exhausted" || (hasFiveHour && atLimit(fiveHour));
       const [name, window] = fiveHourHit ? ["5-hour", fiveHour] : weekly && (atLimit(weekly) || !atLimit(monthly)) ? ["Weekly", weekly] : ["Monthly", monthly];
@@ -101,7 +105,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
   const numbers = state === "error" ? `usage unavailable, ${ERROR_TEXT[login.error!]?.short ?? login.error}`
     : stale ? "usage reading out of date"
     : hasFiveHour ? `5-hour window ${Math.round(fiveHour.usedPercent)}% used${weekly ? `, weekly ${Math.round(weekly.usedPercent)}% used` : ""}`
-    : `weekly limit ${Math.round(weekly!.usedPercent)}% used, no 5-hour limit`;
+    : `${weekly ? "weekly" : "monthly"} limit ${Math.round(main!.usedPercent)}% used, no 5-hour limit`;
 
   return {
     key: `${login.provider}:${login.accountRef}`,

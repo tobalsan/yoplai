@@ -9,7 +9,7 @@ import AdminLayout from "./AdminLayout";
 
 const POLL_INTERVAL_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 30_000;
-const SOURCES: Record<string, string> = { headers: "Claude response headers", "usage-endpoint": "Claude usage endpoint", "wham-usage": "ChatGPT usage endpoint", "opencode-go-usage": "OpenCode Go usage endpoint" };
+const SOURCES: Record<string, string> = { headers: "Claude response headers", "usage-endpoint": "Claude usage endpoint", "wham-usage": "ChatGPT usage endpoint", "opencode-go-usage": "OpenCode Go usage endpoint", "grok-billing": "Grok billing endpoint" };
 const absolute = (time: number) => new Date(time * 1000).toLocaleString();
 function relative(seconds: number) {
   const amount = Math.abs(seconds);
@@ -55,7 +55,7 @@ export default function Quota() {
       <Show when={data()?.logins.length === 0}><p>No quota readings yet.</p><Show when={!data()?.pollingEnabled}><p>Enable <code>modelQuota.enabled</code> in configuration to poll subscription usage.</p></Show></Show>
       <p class="quota-note">Claude updates after each call. ChatGPT readings can be up to 5–10 minutes old. This page refreshes local readings every 20 seconds.</p>
       <For each={data()?.logins}>{(login) => <article class="quota-login">
-        <header><h2>{login.provider === "anthropic" ? "Claude" : login.provider === "openai-codex" ? "ChatGPT" : login.provider === "opencode-go" ? "OpenCode Go" : login.provider}{login.plan ? ` · ${login.plan}` : ""} <span>{login.accountRef}</span></h2><div class="quota-status"><Show when={login.stale}><span class="quota-badge quota-badge--warning">Stale</span></Show><Show when={login.error}><span class="quota-badge quota-badge--error">Error: {login.error}</span></Show><Show when={!login.stale && !login.error}><span class="quota-badge">Fresh</span></Show></div></header>
+        <header><h2>{login.provider === "anthropic" ? "Claude" : login.provider === "openai-codex" ? "ChatGPT" : login.provider === "opencode-go" ? "OpenCode Go" : login.provider === "grok" ? "Grok" : login.provider}{login.plan ? ` · ${login.plan}` : ""} <span>{login.accountRef}</span></h2><div class="quota-status"><Show when={login.stale}><span class="quota-badge quota-badge--warning">Stale</span></Show><Show when={login.error}><span class="quota-badge quota-badge--error">Error: {login.error}</span></Show><Show when={!login.stale && !login.error}><span class="quota-badge">Fresh</span></Show></div></header>
         <div class="quota-numbers" classList={{ "quota-numbers--stale": login.stale }}>
           {login.fiveHourState === "absent" ? <div class="quota-window"><div class="quota-window-label">5-hour window</div><span>none</span></div> : login.fiveHourState === "unknown" ? <div class="quota-window"><div class="quota-window-label">5-hour window<Show when={login.fiveHour}>{(reading) => reset(reading().resetAt)}</Show></div><div>—<Show when={login.fiveHour}>{(reading) => <span class="quota-last-known">Last known: {Math.round(reading().usedPercent)}% used</span>}</Show></div></div> : window(login.fiveHour, "5-hour window", login.stale, login.fiveHourState === "exhausted")}
           <div>{window(login.weekly, "Weekly window", login.stale)}<Show when={login.weekly}><p class="quota-pace">Pace {login.weeklyPace === null ? "—" : `${login.weeklyPace.toFixed(2)}×`}</p></Show></div>

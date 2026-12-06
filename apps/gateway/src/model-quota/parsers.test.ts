@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseClaudeUsage, parseOpenCodeGoUsage } from "./parsers.js";
+import { parseClaudeUsage, parseGrokBilling, parseOpenCodeGoUsage } from "./parsers.js";
 
 it.each([
   { utilization: 0, resets_at: null },
@@ -380,5 +380,79 @@ describe("parseOpenCodeGoUsage", () => {
     );
     expect(result).toMatchObject({ ok: true });
     if (result.ok) expect(result.windows.map((w) => w.kind)).toEqual(["five-hour"]);
+  });
+});
+
+describe("parseGrokBilling", () => {
+  const NOW = 1_800_000_000; // invented observation time (epoch seconds)
+  const DAY = 86400;
+  const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+  const invalid = { ok: false, error: "invalid_payload", issues: [] };
+
+  it("parses percent + period end into one window", () => {
+    expect(
+      parseGrokBilling({ config: { creditUsagePercent: 42.5, currentPeriod: { end: iso(NOW + DAY) } } }, NOW)
+    ).toEqual({
+      ok: true,
+      windows: [{ kind: "monthly", usedPercent: 42.5, resetAt: NOW + DAY, windowSeconds: 2592000 }],
+    });
+  });
+
+  it("keeps the endpoint's reset even when it is already in the past", () => {
+    expect(
+      parseGrokBilling({ config: { creditUsagePercent: 10, currentPeriod: { end: iso(NOW - DAY) } } }, NOW)
+    ).toMatchObject({ ok: true, windows: [{ resetAt: NOW - DAY }] });
+  });
+
+  it("falls back to onDemandUsed / onDemandCap and billingPeriodEnd", () => {
+    expect(
+      parseGrokBilling(
+        { config: { onDemandUsed: { val: 25 }, onDemandCap: { val: 200 }, billingPeriodEnd: iso(NOW + DAY) } },
+        NOW
+      )
+    ).toMatchObject({ ok: true, windows: [{ usedPercent: 12.5, resetAt: NOW + DAY }] });
+  });
+
+  it.each([
+    ["period only", { config: { currentPeriod: { start: iso(NOW - 5 * DAY), end: iso(NOW + 2 * DAY) } } }],
+    ["percent without reset", { config: { creditUsagePercent: 10 } }],
+    ["cap 0", { config: { onDemandUsed: { val: 5 }, onDemandCap: { val: 0 }, billingPeriodEnd: iso(NOW + DAY) } }],
+    ["not an object", null],
+  ])("rejects %s", (_name, payload) => {
+    expect(parseGrokBilling(payload, NOW)).toEqual(invalid);
+  });
+
+  it.each([[150, 100], [-5, 0]])("clamps %s%% to %s", (raw, clamped) => {
+    expect(
+      parseGrokBilling({ config: { creditUsagePercent: raw, currentPeriod: { end: iso(NOW + DAY) } } }, NOW)
+    ).toMatchObject({ ok: true, windows: [{ usedPercent: clamped }] });
+  });
+
+  it.each([
+    [7, "weekly"],
+    [30, "monthly"],
+    [14, "monthly"],
+  ])("a %s-day period classifies as %s", (days, kind) => {
+    const end = NOW + 2 * DAY;
+    const result = parseGrokBilling(
+      { config: { creditUsagePercent: 1, currentPeriod: { start: iso(end - days * DAY), end: iso(end) } } },
+      NOW
+    );
+    expect(result).toMatchObject({ ok: true, windows: [{ kind, windowSeconds: days * DAY }] });
+  });
+
+  it("uses the 30-day default without a period start", () => {
+    expect(
+      parseGrokBilling({ config: { creditUsagePercent: 1, billingPeriodEnd: iso(NOW + DAY) } }, NOW)
+    ).toMatchObject({ ok: true, windows: [{ kind: "monthly", windowSeconds: 2592000 }] });
+  });
+
+  it("never mixes currentPeriod.end with billingPeriodStart", () => {
+    expect(
+      parseGrokBilling(
+        { config: { creditUsagePercent: 1, currentPeriod: { end: iso(NOW + DAY) }, billingPeriodStart: iso(NOW - 6 * DAY) } },
+        NOW
+      )
+    ).toMatchObject({ ok: true, windows: [{ kind: "monthly", windowSeconds: 2592000 }] });
   });
 });

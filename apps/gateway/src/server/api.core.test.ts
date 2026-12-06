@@ -387,6 +387,27 @@ describe("api core session resolution", () => {
     } finally { clock.mockRestore(); }
   });
 
+  it("returns a monthly-only Grok login with fiveHourState absent", async () => {
+    const now = 1_800_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+    loadConfigValue.modelQuota = { enabled: true };
+    quota.list.mockReturnValue([{ provider: "grok", accountRef: "c6c289e49e9c05b2", status: "known" as const, stale: false, source: "grok-billing" as const, updatedAt: now, windows: [
+      { kind: "monthly" as const, usedPercent: 42, resetAt: now + 864000, windowSeconds: 2592000 },
+    ] }]);
+    try {
+      const { api } = await import("./api.core.js");
+      const body = await (await api.request("/admin/model-quota")).json();
+      expect(body.logins[0]).toMatchObject({
+        provider: "grok",
+        source: "grok-billing",
+        fiveHour: null,
+        fiveHourState: "absent",
+        weekly: null,
+        monthly: { usedPercent: 42, resetAt: now + 864000 },
+      });
+    } finally { clock.mockRestore(); }
+  });
+
   it("reports Pro absence, reset uncertainty and exhausted limits without refreshing providers", async () => {
     const now = 1_800_000_000;
     const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);

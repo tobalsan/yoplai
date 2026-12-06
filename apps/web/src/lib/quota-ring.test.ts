@@ -181,3 +181,39 @@ describe("quotaRing OpenCode Go", () => {
     expect(r.rows.map((row) => row.label)).toEqual(["Weekly", "Monthly"]);
   });
 });
+
+describe("quotaRing Grok", () => {
+  const month = (usedPercent: number) => ({ usedPercent, resetAt: NOW + 20 * D });
+  const grok = (over: Partial<QuotaLogin>) => quotaRing(login({ provider: "grok", accountRef: "0123456789abcdef", source: "grok-billing", fiveHour: null, fiveHourState: "absent", weekly: null, monthly: null, weeklyPace: null, ...over }), NOW);
+
+  it("shows a monthly-only login: main arc, one row, no 5-hour note, readable aria label", () => {
+    const r = grok({ monthly: month(42) });
+    expect(r.providerName).toBe("Grok");
+    expect(r.mainPercent).toBe(42);
+    expect(r.mainTone).toBe("calm");
+    expect(r.rows.map((row) => row.label)).toEqual(["Monthly"]);
+    expect(r.note).toBeNull();
+    expect(r.ariaLabel).toBe("Grok: monthly limit 42% used, no 5-hour limit");
+  });
+
+  it("shows a weekly-only login", () => {
+    const r = grok({ weekly: week(80) });
+    expect(r.mainPercent).toBe(80);
+    expect(r.mainTone).toBe("warn");
+    expect(r.rows.map((row) => row.label)).toEqual(["Weekly"]);
+    expect(r.note).toBeNull();
+    expect(r.ariaLabel).toBe("Grok: weekly limit 80% used, no 5-hour limit");
+  });
+
+  it("points an expired sign-in at `grok login`", () => {
+    const r = grok({ monthly: month(42), error: "token_error" });
+    expect(r.state).toBe("error");
+    expect(r.alert?.text).toBe("Grok sign-in expired. Run `grok login` on this machine to see usage.");
+    expect(r.ariaLabel).toBe("Grok: usage unavailable, sign-in expired");
+  });
+
+  it("orders Grok after OpenCode Go", () => {
+    const sorted = sortQuotaLogins([login({ provider: "grok", accountRef: "a" }), login({ provider: "opencode-go", accountRef: "a" }), login({})]);
+    expect(sorted.map((l) => l.provider)).toEqual(["anthropic", "opencode-go", "grok"]);
+  });
+});

@@ -13,24 +13,27 @@ import {
 import {
   apiKeyIdentity,
   extractCodexAccountId,
+  grokIdentity,
   resolveLoginIdentity,
   type QuotaCredential,
 } from "./identity.js";
+import { type GrokLogin } from "./grok-cli-login.js";
 import {
   parseClaudeUsage,
+  parseGrokBilling,
   parseOpenCodeGoUsage,
   parseWhamUsage,
   type UsageValidationIssue,
 } from "./parsers.js";
 import type { QuotaStore } from "./store.js";
 
-type Provider = "anthropic" | "openai-codex" | "opencode-go";
+type Provider = "anthropic" | "openai-codex" | "opencode-go" | "grok";
 type ProviderEntry = {
   provider: Provider;
   source: QuotaSource;
-  auth: "oauth" | "api-key";
+  auth: "oauth" | "api-key" | "cli-login";
   url: string;
-  /** `secret` is the OAuth access token or the API key; `account` is Codex only. */
+  /** `secret` is the OAuth access token, the API key or the CLI login key; `account` is Codex only. */
   buildHeaders: (secret: string, account?: string) => Record<string, string>;
   parse: (payload: unknown, observedAt: number) => ReturnType<typeof parseClaudeUsage>;
 };
@@ -69,6 +72,17 @@ const PROVIDERS: ProviderEntry[] = [
     url: "https://opencode.ai/zen/go/v1/usage",
     buildHeaders: (secret) => bearer(secret.trim()),
     parse: parseOpenCodeGoUsage,
+  },
+  {
+    provider: "grok",
+    source: "grok-billing",
+    auth: "cli-login",
+    url: "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+    buildHeaders: (secret) => ({
+      ...bearer(secret),
+      "x-xai-token-auth": "xai-grok-cli",
+    }),
+    parse: parseGrokBilling,
   },
 ];
 type QuotaLogEvent = {
@@ -124,6 +138,8 @@ type PollerDeps = {
   readCredential: (provider: string) => QuotaCredential | undefined;
   /** Distinct literal API keys currently available for an API-key provider. */
   listApiKeys?: (provider: string) => Promise<string[]>;
+  /** The saved CLI login of a CLI-login provider; `undefined` when absent or not allowed. */
+  readCliLogin?: (provider: string) => GrokLogin | undefined;
   resolveToken: (
     provider: string,
     allowedProviders: readonly string[]
@@ -140,7 +156,7 @@ export function createQuotaPollers(deps: PollerDeps) {
   const backoff = new Map<string, number>();
   const controllers = new Map<string, AbortController>();
   const failureLogged = new Set<string>();
-  const activeApiRefs = new Map<Provider, Set<string>>();
+  const activeRefs = new Map<Provider, Set<string>>();
   const staleEpisodes = new Map<
     string,
     { firstSeen: number; alerted: boolean }
@@ -186,13 +202,30 @@ export function createQuotaPollers(deps: PollerDeps) {
     await Promise.all(
       PROVIDERS.map(async (entry) => {
         if (entry.auth === "oauth") return poll(entry);
+        if (entry.auth === "cli-login") {
+          let login: GrokLogin | undefined;
+          try {
+            login = deps.readCliLogin?.(entry.provider);
+          } catch {
+            login = undefined;
+          }
+          const identity = login && grokIdentity(login.userId);
+          activeRefs.set(entry.provider, new Set(identity ? [identity.accountRef] : []));
+          if (!login || !identity) return;
+          // An expired login makes no request; the CLI refreshes its own login.
+          if (login.expired) {
+            if (hasReading(identity)) deps.store.markError(identity, entry.source, "token_error");
+            return;
+          }
+          return poll(entry, login.key, identity);
+        }
         let keys: string[] = [];
         try {
           keys = (await deps.listApiKeys?.(entry.provider)) ?? [];
         } catch {
           keys = [];
         }
-        activeApiRefs.set(
+        activeRefs.set(
           entry.provider,
           new Set(keys.map((key) => apiKeyIdentity(entry.provider, key).accountRef))
         );
@@ -200,9 +233,16 @@ export function createQuotaPollers(deps: PollerDeps) {
       })
     );
   }
-  async function poll(entry: ProviderEntry, apiKey?: string): Promise<void> {
+  async function poll(
+    entry: ProviderEntry,
+    apiKey?: string,
+    loginIdentity?: LoginIdentity
+  ): Promise<void> {
     const { provider, source } = entry;
-    const apiIdentity = apiKey ? apiKeyIdentity(provider, apiKey) : undefined;
+    const direct = entry.auth !== "oauth";
+    const apiIdentity = apiKey
+      ? (loginIdentity ?? apiKeyIdentity(provider, apiKey))
+      : undefined;
     const loginKey = JSON.stringify([provider, apiIdentity?.accountRef ?? "oauth"]);
     if (controllers.has(loginKey)) return;
     let identity: LoginIdentity | undefined;
@@ -241,7 +281,7 @@ export function createQuotaPollers(deps: PollerDeps) {
       const work = async () => {
         let secret = apiKey;
         let account: string | undefined;
-        if (!apiKey) {
+        if (!direct) {
           errorKind = "token_error";
           const token = await deps.resolveToken(provider, [provider]);
           if (controller.signal.aborted) return undefined;
@@ -270,7 +310,7 @@ export function createQuotaPollers(deps: PollerDeps) {
           headers: entry.buildHeaders(secret!, account),
           signal: controller.signal,
           // The bearer must never follow a redirect off the usage endpoint.
-          ...(apiKey ? { redirect: "error" as const } : {}),
+          ...(direct ? { redirect: "error" as const } : {}),
         });
         if (controller.signal.aborted) return undefined;
         httpStatus = response.status;
@@ -295,8 +335,11 @@ export function createQuotaPollers(deps: PollerDeps) {
         if (!response.ok) {
           errorKind = "http_error";
           // A refused or subscription-less key is retried hourly, not every cycle.
-          if (apiKey && [401, 403, 404].includes(response.status))
+          if (direct && [401, 403, 404].includes(response.status))
             notBefore.set(loginKey, deps.now() + QUOTA_MAX_BACKOFF_SECONDS);
+          // A refused CLI login needs `grok login`, not a retry.
+          if (entry.auth === "cli-login" && [401, 403].includes(response.status))
+            errorKind = "token_error";
           throw new Error("http_error");
         }
         errorKind = "invalid_payload";
@@ -330,7 +373,7 @@ export function createQuotaPollers(deps: PollerDeps) {
       if (controller.signal.aborted) errorKind = "timeout";
       // An API-key login gets a ring only after its first good reading, and a
       // key that never worked is logged once per process.
-      const seen = !apiKey || (identity && hasReading(identity));
+      const seen = !direct || (identity && hasReading(identity));
       if (identity && seen) deps.store.markError(identity, source, errorKind);
       if (!seen) {
         if (failureLogged.has(loginKey)) return;
@@ -343,7 +386,7 @@ export function createQuotaPollers(deps: PollerDeps) {
         errorKind,
         // A dead login (refresh `invalid_grant`) and a blip both surface as
         // token_error; the refresh error text tells them apart.
-        ...(errorKind === "token_error"
+        ...(errorKind === "token_error" && entry.auth === "oauth"
           ? { error: describeRefreshError(error) }
           : {}),
         ...(httpStatus === undefined ? {} : { httpStatus }),
@@ -354,7 +397,7 @@ export function createQuotaPollers(deps: PollerDeps) {
     } finally {
       if (timeout) clearTimeout(timeout);
       controllers.delete(loginKey);
-      if (identity && (!apiKey || hasReading(identity)))
+      if (identity && (!direct || hasReading(identity)))
         checkStale(identity, provider, source);
     }
   }
@@ -368,10 +411,10 @@ export function createQuotaPollers(deps: PollerDeps) {
       await pollAll();
     },
     /** `undefined` for OAuth providers, whose activity is resolved from the credential. */
-    apiKeyLoginActive(identity: LoginIdentity): boolean | undefined {
+    loginActive(identity: LoginIdentity): boolean | undefined {
       const entry = PROVIDERS.find((e) => e.provider === identity.provider);
-      if (entry?.auth !== "api-key") return undefined;
-      return activeApiRefs.get(entry.provider)?.has(identity.accountRef) ?? false;
+      if (!entry || entry.auth === "oauth") return undefined;
+      return activeRefs.get(entry.provider)?.has(identity.accountRef) ?? false;
     },
     stop(): void {
       if (timer) clearInterval(timer);

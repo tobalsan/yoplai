@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiKeyIdentity, extractCodexAccountId, resolveLoginIdentity } from "./identity.js";
+import { apiKeyIdentity, grokIdentity, extractCodexAccountId, resolveLoginIdentity } from "./identity.js";
 
 const token = (account: string) =>
   `e30.${Buffer.from(
@@ -51,5 +51,13 @@ describe("API-key identity", () => {
     expect(a.provider).toBe("opencode-go");
     expect(apiKeyIdentity("opencode-go", "sk-test-fixture-b").accountRef).not.toBe(a.accountRef);
     expect(JSON.stringify(a)).not.toContain("sk-test");
+  });
+});
+
+describe("Grok identity", () => {
+  it("is the first 16 hex of sha256(user_id), independent of any key", () => {
+    // printf 'user-1' | shasum -a 256
+    expect(grokIdentity("user-1")).toEqual({ provider: "grok", accountRef: "c6c289e49e9c05b2" });
+    expect(grokIdentity("user-2").accountRef).not.toBe("c6c289e49e9c05b2");
   });
 });
