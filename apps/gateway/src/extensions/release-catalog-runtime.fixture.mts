@@ -34,7 +34,7 @@ const multiUser = mode === "fork-race" || runtimeSettings ? {
 } : undefined;
 const agentYaml = path.join(CONFIG_DIR, "agent.yaml");
 const fixtureYaml = "id: fixture\nname: Fixture\nmodel:\n  provider: openai\n  model: fixture\n";
-const config = GatewayConfigSchema.parse({ version: 3, agents: [{ id: "fixture", name: "Fixture", workspace: CONFIG_DIR, ...(["selection", "double-rename"].includes(mode) ? { extensions: { retained: { enabled: true }, dependent: { enabled: true } } } : {}), ...(runtimeChat ? { sdk: "echo" } : { model: { provider: "openai", model: "fixture" } }) }], extensionsPath: root,
+const config = GatewayConfigSchema.parse({ version: 3, agents: [{ id: "fixture", name: "Fixture", workspace: CONFIG_DIR, ...(["selection", "double-rename"].includes(mode) ? { extensions: { retained: { enabled: true }, dependent: { enabled: true } } } : {}), ...(runtimeChat ? { sdk: "echo" } : onboarding ? { sdk: "claude-code" } : { model: { provider: "openai", model: "fixture" } }) }], extensionsPath: root,
   extensions: { ...(!runtimeDefault && !onboarding && mode !== "runtime-remove" ? { sample: { enabled: true } } : {}), ...(["recovery-routes", "restart", "status-race"].includes(mode) ? { other: { enabled: true }, dependent: { enabled: true } } : {}), multiUser }, extensionCatalog: { url: `${base}/catalog.json` } });
 const scribeYaml = fixtureYaml.replace("fixture\nname: Fixture", "scribe\nname: Scribe");
 const scribeDir = path.join(CONFIG_DIR, "agents", "scribe");
@@ -168,6 +168,10 @@ if (onboarding) {
   assert.deepEqual(await modelRows(), []);
   assert.ok(getExtensionRuntime().getAgentRuntimes().has(runtimeId));
   assert.ok(listAgentRuntimes().some(({ id }) => id === runtimeId));
+  // An agent already on the hidden runtime still gets a real reply from it.
+  const hiddenTurn = await runAgent({ agentId: "fixture", sessionId: "hidden-runtime", message: "still here", source: "web" });
+  assert.match(hiddenTurn.payloads[0]?.text ?? "", /^1\.0\.0 new [\da-f-]+: still here$/);
+  assert.deepEqual(await modelRows(), []);
   // A new route set reads the saved choice, so it survives a restart.
   assert.equal((await entry())?.enabled, false);
   await post(runtimeId, { enabled: true });
