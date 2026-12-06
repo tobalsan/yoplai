@@ -1308,6 +1308,7 @@ describe("multi-user api core", () => {
       enableCronMonitoring: false,
       desktopSetup: false,
       dashboardEmbed: { version: 1, assetVersion: "v3", policyVersion: 1, enabled: true },
+      localClis: false,
       user: {
         id: "user-1",
         name: "User One",

@@ -75,3 +75,43 @@ it("does not admit a shared-channel input from an unpaired author", async () => 
     await gateway.close();
   }
 }, 30_000);
+
+// Paired-channel admission can steer into a busy conversation without a new dispatch (ALG-928 live-run check).
+it("refuses a paired user's DM follow-up into a live run once the level is narrowed, and lets the admitted turn finish", async () => {
+  let ctx!: ExtensionContext;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const run = vi.fn(async () => { await held; return { text: "Finished" }; });
+  let owner = "";
+  const gateway = await startDurableTestGateway({
+    multiUser: true, extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run, { singleUserOnly: true })],
+    startChannels(context) {
+      ctx = context;
+      ctx.registerChannelOwnerResolver!("slack", () => owner);
+      ctx.registerDeliverySink("slack", async () => ({ receipt: "receipt" }));
+    },
+  });
+  const setLevel = (level: string) => fs.writeFile(path.join(gateway.home, "cli-runtimes.json"), JSON.stringify({ level, acceptances: [] }));
+  const dm = (id: string, text: string) => ({
+    agentId: "pilot", owner, surface: "slack", requestId: "slack:T-orchard:D-bob:" + id,
+    actor: { surface: "slack", team: "T-orchard", id: "U-bob", name: "Bob" },
+    route: { sink: "slack", destination: { channel: "D-bob" }, ingress: { surface: "slack", team: "T-orchard", botKey: "pilot", channel: "D-bob" } },
+    text,
+  }) as const;
+  try {
+    owner = gateway.accountId("bob");
+    await setLevel("anyone");
+    expect(await ctx.submitChannelInput!(dm("1", "start"))).toEqual({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    await setLevel("superadmin");
+    await expect(ctx.submitChannelInput!(dm("2", "and also"))).rejects.toThrow("Your account can't use local CLI runtimes on this gateway. Ask a superadmin.");
+    release();
+    const feed = await gateway.waitForIdle("bob");
+    expect(feed.items.filter(({ role }) => role === "assistant")).toEqual([expect.objectContaining({ text: "Finished" })]);
+    expect(feed.items.filter(({ role }) => role === "user")).toHaveLength(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    release();
+    await gateway.close();
+  }
+}, 30_000);

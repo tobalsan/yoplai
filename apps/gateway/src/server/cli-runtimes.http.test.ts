@@ -22,6 +22,8 @@ describe("CLI runtimes on a multi-user gateway", () => {
   let member: Account;
   const runs: string[] = [];
   const nativeSeen: (string | undefined)[] = [];
+  const queued: string[] = [];
+  let holdFirst: Promise<void> | undefined;
 
   const get = (url: string, account: Account) => fetch(origin + url, { headers: { Cookie: account.cookie } });
   const write = (method: string, url: string, account: Account, body: unknown) => fetch(origin + url, {
@@ -58,12 +60,15 @@ describe("CLI runtimes on a multi-user gateway", () => {
     const { multiUserExtension } = await import("@yoplai/extension-multi-user");
     const fake = runtimeFixture(async ({ message, host }) => {
       runs.push(message);
+      if (message.startsWith("hold")) await holdFirst;
       // The native CLI session the runtime resumes: what an earlier turn of this same account saved.
       nativeSeen.push(await host.sessionMeta.read("native") as string | undefined);
       await host.sessionMeta.write("native", `native-of:${message}`);
       return { text: "cli reply" };
     }, {
       id: "cli-fake", displayName: "Fake CLI", singleUserOnly: true, listModels: async () => [{ id: "default" }],
+      capabilities: { queueWhileStreaming: true, interrupt: true, toolEvents: true, fullHistory: false },
+      queueMessage: async (_handle, message) => { queued.push(message); },
     });
     const runtime = getExtensionRuntime();
     const open = runtimeFixture(async () => ({ text: "open reply" }), { id: "open-fake", displayName: "Open runtime", listModels: async () => [{ id: "default" }] });
@@ -203,6 +208,31 @@ describe("CLI runtimes on a multi-user gateway", () => {
       const response = await send(member, "second");
       expect(await response.json()).toEqual({ error: denied });
       expect(runs).toHaveLength(before);
+    });
+  });
+
+  describe("live runs", () => {
+    it("refuses a follow-up into a live run once the level is narrowed, never delivers it, and lets the admitted turn finish", async () => {
+      expect((await put(superadmin, { level: "anyone", warningAccepted: true })).status).toBe(200);
+      let release!: () => void;
+      holdFirst = new Promise<void>((resolve) => { release = resolve; });
+      runs.length = 0;
+      queued.length = 0;
+      const sessionId = "live-session";
+      const turn = (message: string) => write("POST", `/api/agents/${cliAgent}/messages`, member, { message, sessionId });
+      try {
+        const first = turn("hold first");
+        await vi.waitFor(() => expect(runs).toEqual(["hold first"]));
+        expect((await put(superadmin, { level: "superadmin" })).status).toBe(200);
+        const followUp = await turn("follow up");
+        expect(await followUp.json()).toEqual({ error: "Your account can't use local CLI runtimes on this gateway. Ask a superadmin." });
+        release();
+        expect((await first).status).toBe(200);
+        expect(queued).toEqual([]);
+        expect(runs).toEqual(["hold first"]);
+      } finally {
+        release();
+      }
     });
   });
 
