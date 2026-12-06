@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractCodexAccountId, resolveLoginIdentity } from "./identity.js";
+import { apiKeyIdentity, extractCodexAccountId, resolveLoginIdentity } from "./identity.js";
 
 const token = (account: string) =>
   `e30.${Buffer.from(
@@ -40,5 +40,16 @@ describe("quota login identity", () => {
     ).toBeUndefined();
     expect(resolveLoginIdentity("openai-codex", undefined)).toBeUndefined();
     expect(resolveLoginIdentity("openai-chatgpt", credential)).toBeUndefined();
+  });
+});
+
+describe("API-key identity", () => {
+  it("is a stable 16-hex hash per key and never contains the key", () => {
+    const a = apiKeyIdentity("opencode-go", "sk-test-fixture-a");
+    expect(a).toEqual(apiKeyIdentity("opencode-go", "sk-test-fixture-a"));
+    expect(a.accountRef).toMatch(/^[0-9a-f]{16}$/);
+    expect(a.provider).toBe("opencode-go");
+    expect(apiKeyIdentity("opencode-go", "sk-test-fixture-b").accountRef).not.toBe(a.accountRef);
+    expect(JSON.stringify(a)).not.toContain("sk-test");
   });
 });

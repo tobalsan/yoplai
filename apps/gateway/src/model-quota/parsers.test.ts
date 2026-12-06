@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { parseClaudeUsage } from "./parsers.js";
+import { describe, expect, it } from "vitest";
+import { parseClaudeUsage, parseOpenCodeGoUsage } from "./parsers.js";
 
 it.each([
   { utilization: 0, resets_at: null },
@@ -264,5 +264,121 @@ it.each([
   expect(parseWhamUsage(payload)).toMatchObject({
     ok: false,
     error: "invalid_payload",
+  });
+});
+
+describe("parseOpenCodeGoUsage", () => {
+  const NOW = 1_800_000_000; // invented observation time (epoch seconds)
+  const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+  const real = {
+    usage: {
+      rolling: { status: "ok", percent: 12, resetsAt: iso(NOW + 3600) },
+      weekly: { status: "rate-limited", percent: 100, resetsAt: iso(NOW + 86400) },
+      monthly: { status: "ok", percent: 40, resetsAt: iso(NOW + 864000) },
+    },
+  };
+
+  it("parses the real payload shape into three windows", () => {
+    expect(parseOpenCodeGoUsage(real, NOW)).toEqual({
+      ok: true,
+      windows: [
+        { kind: "five-hour", usedPercent: 12, resetAt: NOW + 3600, windowSeconds: 18000, status: "allowed" },
+        { kind: "weekly", usedPercent: 100, resetAt: NOW + 86400, windowSeconds: 604800, status: "limited" },
+        { kind: "monthly", usedPercent: 40, resetAt: NOW + 864000, windowSeconds: 2592000, status: "allowed" },
+      ],
+    });
+  });
+
+  it("omits status when unknown or missing", () => {
+    const result = parseOpenCodeGoUsage(
+      { usage: { rolling: { status: "weird", percent: 1, resetsAt: iso(NOW + 5) }, weekly: { percent: 2, resetsAt: iso(NOW + 5) } } },
+      NOW
+    );
+    expect(result).toEqual({
+      ok: true,
+      windows: [
+        { kind: "five-hour", usedPercent: 1, resetAt: NOW + 5, windowSeconds: 18000 },
+        { kind: "weekly", usedPercent: 2, resetAt: NOW + 5, windowSeconds: 604800 },
+      ],
+    });
+  });
+
+  it("accepts alias keys, numeric strings, epoch seconds and epoch ms", () => {
+    const result = parseOpenCodeGoUsage(
+      {
+        usage: {
+          rolling: { usedPercent: "33.5", resetsInSeconds: 600 },
+          weekly: { percent_used: 5, percentUsed: "7", reset_at: (NOW + 100) * 1000 },
+          monthly: { utilization: 9, resetAt: NOW + 200 },
+        },
+      },
+      NOW
+    );
+    expect(result).toEqual({
+      ok: true,
+      windows: [
+        { kind: "five-hour", usedPercent: 33.5, resetAt: NOW + 600, windowSeconds: 18000 },
+        { kind: "weekly", usedPercent: 7, resetAt: NOW + 100, windowSeconds: 604800 },
+        { kind: "monthly", usedPercent: 9, resetAt: NOW + 200, windowSeconds: 2592000 },
+      ],
+    });
+  });
+
+  it("skips an unparseable alias and takes the next parseable one", () => {
+    const result = parseOpenCodeGoUsage(
+      { usage: { rolling: { usagePercent: "n/a", usedPercent: 20, resetInSec: 60 } } },
+      NOW
+    );
+    expect(result).toMatchObject({ ok: true, windows: [{ usedPercent: 20, resetAt: NOW + 60 }] });
+  });
+
+  it("falls back to used / limit and clamps", () => {
+    const result = parseOpenCodeGoUsage(
+      { usage: { rolling: { used: 25, limit: 100, resetInSec: 1 }, weekly: { percent: 250, resetInSec: 1 } } },
+      NOW
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      windows: [{ usedPercent: 25 }, { usedPercent: 100 }],
+    });
+  });
+
+  it("turns a past reset date into now", () => {
+    const result = parseOpenCodeGoUsage({ usage: { rolling: { percent: 1, resetsAt: iso(NOW - 500) } } }, NOW);
+    expect(result).toMatchObject({ ok: true, windows: [{ resetAt: NOW }] });
+  });
+
+  it("omits missing weekly/monthly and treats a non-object weekly as absent", () => {
+    const result = parseOpenCodeGoUsage({ usage: { rolling: { percent: 1, resetInSec: 1 }, weekly: "x" } }, NOW);
+    expect(result).toMatchObject({ ok: true, windows: [{ kind: "five-hour" }] });
+    if (result.ok) expect(result.windows).toHaveLength(1);
+  });
+
+  it("fails on missing rolling, or rolling without percent or reset", () => {
+    expect(parseOpenCodeGoUsage({ usage: {} }, NOW)).toMatchObject({ ok: false, error: "invalid_payload" });
+    expect(parseOpenCodeGoUsage({}, NOW)).toMatchObject({ ok: false });
+    expect(parseOpenCodeGoUsage({ usage: { rolling: { percent: 1 } } }, NOW)).toMatchObject({ ok: false });
+    expect(parseOpenCodeGoUsage({ usage: { rolling: { resetInSec: 1 } } }, NOW)).toMatchObject({ ok: false });
+  });
+
+  it("fails on a weekly object with no percent, drops a bad monthly", () => {
+    expect(
+      parseOpenCodeGoUsage({ usage: { rolling: { percent: 1, resetInSec: 1 }, weekly: { resetInSec: 1 } } }, NOW)
+    ).toMatchObject({ ok: false });
+    const result = parseOpenCodeGoUsage(
+      { usage: { rolling: { percent: 1, resetInSec: 1 }, monthly: { resetInSec: 1 } } },
+      NOW
+    );
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) expect(result.windows).toHaveLength(1);
+  });
+
+  it("drops weekly and monthly windows with no reset info", () => {
+    const result = parseOpenCodeGoUsage(
+      { usage: { rolling: { percent: 1, resetInSec: 1 }, weekly: { percent: 3 }, monthly: { percent: 4 } } },
+      NOW
+    );
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) expect(result.windows.map((w) => w.kind)).toEqual(["five-hour"]);
   });
 });

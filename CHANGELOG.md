@@ -22,6 +22,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - A superadmin can allow CLI runtimes on a multi-user gateway for superadmins, admins or anyone (Admin → Agent management, or `cliRuntimes.multiUser`). It is off by default and asks for a warning before it lets more people in (ALG-928).
 - Quota rings at the bottom of the left icon rail show usage for each Claude and ChatGPT subscription login. A ring turns amber at 75% and red at 90%. Hover, focus or click opens a card with every window and its reset time. Only the single-user owner and multi-user superadmins see them.
 
+- A quota ring for OpenCode Go shows 5-hour, weekly and monthly usage per API key. The key comes from Yoplai, `OPENCODE_API_KEY`, or, on a single-user gateway with the OpenCode runtime, the OpenCode CLI's saved login (read in memory only, never stored). A key without a Go subscription shows no ring (ALG-934).
+
 ### Changed
 
 - Onboarding shows a switch for each detected CLI (Codex CLI, Claude Code, OpenCode CLI, Pi CLI, Grok, Antigravity). Switching it on installs the runtime extension and the models appear with no restart; off hides them without uninstalling. The Keychain note and the Anthropic terms warning for Claude Code are gone (ALG-917).

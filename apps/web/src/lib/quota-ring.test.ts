@@ -8,7 +8,7 @@ const D = 86400;
 const login = (over: Partial<QuotaLogin>): QuotaLogin => ({
   provider: "anthropic", accountRef: "host", source: "headers", updatedAt: NOW - 120, stale: false, error: null,
   fiveHour: { usedPercent: 20, resetAt: NOW + 2 * H }, weekly: { usedPercent: 30, resetAt: NOW + 3 * D },
-  weeklyPace: 0.9, fiveHourState: "ok", ...over,
+  monthly: null, weeklyPace: 0.9, fiveHourState: "ok", ...over,
 });
 const five = (usedPercent: number, status?: "rejected") => ({ usedPercent, resetAt: NOW + 6480, ...(status ? { status } : {}) });
 const week = (usedPercent: number, status?: "limited") => ({ usedPercent, resetAt: NOW + 3 * D + 5 * H, ...(status ? { status } : {}) });
@@ -144,5 +144,40 @@ describe("sortQuotaLogins", () => {
       login({ provider: "openai-codex", accountRef: "a" }), login({ provider: "anthropic", accountRef: "z" }), login({ provider: "anthropic", accountRef: "b" }),
     ]);
     expect(sorted.map((l) => `${l.provider}/${l.accountRef}`)).toEqual(["anthropic/b", "anthropic/z", "openai-codex/a"]);
+  });
+});
+
+describe("quotaRing OpenCode Go", () => {
+  const month = (usedPercent: number, status?: "limited") => ({ usedPercent, resetAt: NOW + 20 * D, ...(status ? { status } : {}) });
+  const go = (over: Partial<QuotaLogin>) => quotaRing(login({ provider: "opencode-go", accountRef: "0123456789abcdef", source: "opencode-go-usage", weeklyPace: null, ...over }), NOW);
+
+  it("names the provider and lists 5-hour, weekly and monthly rows", () => {
+    const r = go({ monthly: month(40) });
+    expect(r.providerName).toBe("OpenCode Go");
+    expect(r.title).toBe("OpenCode Go");
+    expect(r.rows.map((row) => row.label)).toEqual(["5-hour window", "Weekly", "Monthly"]);
+    expect(r.rows[2]).toMatchObject({ valueText: "40% used", percent: 40, tone: "calm" });
+  });
+
+  it("is exhausted with a monthly alert when only the monthly window is at its limit", () => {
+    const r = go({ weekly: null, monthly: month(100) });
+    expect(r.state).toBe("exhausted");
+    expect(r.alert?.text).toMatch(/^Monthly limit reached\. OpenCode Go refuses new requests/);
+  });
+
+  it("names the weekly window before the monthly one", () => {
+    const r = go({ weekly: week(100, "limited"), monthly: month(100) });
+    expect(r.alert?.text).toMatch(/^Weekly limit reached/);
+  });
+
+  it("orders OpenCode Go after Claude and ChatGPT", () => {
+    const sorted = sortQuotaLogins([login({ provider: "opencode-go", accountRef: "a" }), login({ provider: "zzz", accountRef: "a" }), login({ provider: "openai-codex", accountRef: "a" }), login({})]);
+    expect(sorted.map((l) => l.provider)).toEqual(["anthropic", "openai-codex", "opencode-go", "zzz"]);
+  });
+
+  it("works for a login with no 5-hour window", () => {
+    const r = go({ fiveHour: null, fiveHourState: "absent", weekly: week(46), monthly: month(10) });
+    expect(r.mainPercent).toBe(46);
+    expect(r.rows.map((row) => row.label)).toEqual(["Weekly", "Monthly"]);
   });
 });

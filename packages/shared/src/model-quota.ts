@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 export type LoginIdentity = { provider: string; accountRef: string };
-export type QuotaSource = "headers" | "usage-endpoint" | "wham-usage";
+export type QuotaSource = "headers" | "usage-endpoint" | "wham-usage" | "opencode-go-usage";
 export const QuotaWindowSchema = z
   .object({
-    kind: z.enum(["five-hour", "weekly", "other"]),
+    kind: z.enum(["five-hour", "weekly", "monthly", "other"]),
     usedPercent: z.number().finite().min(0).max(100),
     resetAt: z.number().finite().nonnegative(),
     windowSeconds: z.number().finite().positive(),

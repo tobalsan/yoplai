@@ -22,7 +22,7 @@ export type QuotaRingModel = {
   updated: string;
 };
 
-const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT" };
+const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT", "opencode-go": "OpenCode Go" };
 const PROVIDER_ORDER = Object.keys(PROVIDER_NAMES);
 const ERROR_TEXT: Record<string, { short: string; text: string }> = {
   token_error: { short: "sign-in expired", text: "Sign-in expired. Sign in to {provider} again in Settings → Providers to see usage." },
@@ -48,13 +48,13 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
   const providerName = PROVIDER_NAMES[login.provider] ?? login.provider;
   const plan = login.plan ? capitalise(login.plan) : null;
   const who = plan ? `${providerName} ${plan}` : providerName;
-  const { fiveHour, weekly } = login;
+  const { fiveHour, weekly, monthly } = login;
   const hasFiveHour = login.fiveHourState !== "absent" && fiveHour !== null;
   const real = login.error !== null && login.error !== "never_seen";
-  const noWindows = fiveHour === null && weekly === null;
+  const noWindows = fiveHour === null && weekly === null && monthly === null;
   const state: QuotaRingState = real ? "error"
     : login.stale || login.fiveHourState === "unknown" || noWindows ? "stale"
-    : login.fiveHourState === "exhausted" || atLimit(fiveHour) || atLimit(weekly) ? "exhausted"
+    : login.fiveHourState === "exhausted" || atLimit(fiveHour) || atLimit(weekly) || atLimit(monthly) ? "exhausted"
     : "ok";
   const live = state === "ok" || state === "exhausted";
   const main = hasFiveHour ? fiveHour : weekly;
@@ -65,6 +65,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
   const windows: [string, QuotaWindow][] = [];
   if (hasFiveHour) windows.push(["5-hour window", fiveHour]);
   if (weekly) windows.push(["Weekly", weekly]);
+  if (monthly) windows.push(["Monthly", monthly]);
   const stale = state === "stale";
   const rows: QuotaRow[] = state === "error" ? [] : windows.map(([label, window]) => {
     const percent = Math.round(window.usedPercent);
@@ -90,8 +91,8 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
     if (login.fiveHourState === "absent") note = "No 5-hour limit on this plan.";
     if (state === "exhausted") {
       const fiveHourHit = login.fiveHourState === "exhausted" || (hasFiveHour && atLimit(fiveHour));
-      const window = fiveHourHit ? fiveHour : weekly;
-      alert = { tone: "crit", text: `${fiveHourHit ? "5-hour" : "Weekly"} limit reached. ${providerName} refuses new requests on this login until it resets ${untilText(window!.resetAt - now)}.` };
+      const [name, window] = fiveHourHit ? ["5-hour", fiveHour] : weekly && (atLimit(weekly) || !atLimit(monthly)) ? ["Weekly", weekly] : ["Monthly", monthly];
+      alert = { tone: "crit", text: `${name} limit reached. ${providerName} refuses new requests on this login until it resets ${untilText(window!.resetAt - now)}.` };
     } else if (weekly && login.weeklyPace !== null && login.weeklyPace > 1.1) {
       alert = { tone: weekly.usedPercent >= 90 ? "crit" : "warn", text: `At this pace the weekly limit runs out before it resets ${untilText(weekly.resetAt - now)}.` };
     }

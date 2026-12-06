@@ -7,7 +7,10 @@ import {
 import { CONFIG_DIR } from "../config/index.js";
 import { logError, logInfo, logWarn } from "../logging.js";
 import { resolveOAuthToken } from "../sdk/container/oauth-tokens.js";
+import { getExtensionRuntime } from "../extensions/registry.js";
+import { createApiKeyLister } from "./api-keys.js";
 import { resolveLoginIdentity } from "./identity.js";
+import { readOpenCodeCliKey } from "./opencode-cli-key.js";
 import { createQuotaPollers } from "./pollers.js";
 import { QuotaStore } from "./store.js";
 
@@ -15,9 +18,32 @@ export function readQuotaCredential(provider: string) {
   return readStoredCredential(provider, path.join(CONFIG_DIR, "auth.json"));
 }
 
+let pollers: ReturnType<typeof createQuotaPollers> | undefined;
+
+const listApiKeys = createApiKeyLister({
+  readSaved: () => {
+    const credential = readQuotaCredential("opencode-go") as
+      | { type: string; key?: string }
+      | undefined;
+    return credential?.type === "api_key" ? credential.key : undefined;
+  },
+  readEnv: async () => {
+    const { getEnvApiKey } = await import("@earendil-works/pi-ai/compat");
+    const key = getEnvApiKey("opencode-go");
+    return key === "<authenticated>" ? undefined : key;
+  },
+  cliLoginAllowed: () => {
+    const runtime = getExtensionRuntime();
+    return !runtime.isMultiUserEnabled() && runtime.getAgentRuntimes().has("opencode");
+  },
+  readCli: () => readOpenCodeCliKey(),
+});
+
 export const modelQuotaStore = new QuotaStore({
   now: () => Date.now() / 1000,
   isLoginActive(identity) {
+    const apiKeyActive = pollers?.apiKeyLoginActive(identity);
+    if (apiKeyActive !== undefined) return apiKeyActive;
     try {
       return (
         resolveLoginIdentity(
@@ -31,13 +57,13 @@ export const modelQuotaStore = new QuotaStore({
   },
 });
 
-let pollers: ReturnType<typeof createQuotaPollers> | undefined;
 
 export function startModelQuotaPollers(enabled: boolean): void {
   if (!enabled || pollers) return;
   pollers = createQuotaPollers({
     store: modelQuotaStore,
     readCredential: readQuotaCredential,
+    listApiKeys,
     resolveToken: resolveOAuthToken,
     fetch: globalThis.fetch,
     now: () => Date.now() / 1000,
