@@ -1,3 +1,4 @@
+import type { QuotaWindow } from "../model-quota.js";
 import type {
   AgentConfig,
   AgentContext,
@@ -99,6 +100,15 @@ export type RuntimeModel = {
   label?: string;
 };
 
+/** One model group's quota windows, as reported by a runtime's `quota()` hook. */
+export type RuntimeQuotaGroup = {
+  id: string;
+  label: string;
+  windows: QuotaWindow[];
+};
+
+export type RuntimeQuota = { groups: RuntimeQuotaGroup[] };
+
 export type AgentRuntime = {
   id: SdkId;
   displayName: string;
@@ -108,6 +118,8 @@ export type AgentRuntime = {
   validateAgentConfig?(agent: AgentConfig): ValidationResult;
   status?(): Promise<RuntimeStatus>;
   listModels?(): Promise<RuntimeModel[]>;
+  /** Quota per model group; `undefined` when there is nothing to show. */
+  quota?(signal?: AbortSignal): Promise<RuntimeQuota | undefined>;
   resolveDisplayModel(agent: AgentConfig): { provider?: string; model?: string };
   run(params: RuntimeRunParams): Promise<SdkRunResult>;
   queueMessage?(handle: unknown, message: string, context?: ContainerDeliveryContext): Promise<void>;

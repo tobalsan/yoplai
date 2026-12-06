@@ -196,3 +196,13 @@ it("keeps simultaneous active logins' readings and errors separate", () => {
   });
   expect(store.list()).toHaveLength(2);
 });
+it("clears every login of one provider and leaves the others", () => {
+  const store = new QuotaStore({ now: () => 1000, isLoginActive: () => true });
+  const gemini = { provider: "antigravity", accountRef: "gemini" };
+  const other = { provider: "antigravity", accountRef: "claude-gpt" };
+  store.record(gemini, "agy-usage", windows, 1000, "Gemini");
+  store.record(other, "agy-usage", windows, 1000, "Claude/GPT");
+  store.record(claude, "headers", windows, 1000);
+  store.clearProvider("antigravity");
+  expect(store.list().map((s) => s.provider)).toEqual(["anthropic"]);
+});
