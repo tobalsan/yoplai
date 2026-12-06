@@ -11,7 +11,10 @@ vi.mock("../extensions/registry.js", () => ({
   }),
 }));
 const cliDetected = vi.hoisted(() => ({ value: true }));
-vi.mock("../extensions/runtime-status.js", () => ({ runtimeCliDetected: async () => cliDetected.value }));
+vi.mock("../extensions/runtime-status.js", () => ({
+  runtimeCliDetected: async () => cliDetected.value,
+  loadedRuntime: (id: string) => runtime.runtimes.get(id)?.runtime,
+}));
 const keychain = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<unknown>) }));
 vi.mock("./cli-oauth-login.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./cli-oauth-login.js")>();
@@ -252,6 +255,19 @@ describe("Claude Code CLI login wiring", () => {
     await vi.advanceTimersByTimeAsync(0);
     // The prompt is still open when a reload turns multi-user on; polling stays enabled.
     runtime.multiUser = true;
+    release({ accessToken: "dummy-claude-cli", expired: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claudeCalls()).toHaveLength(0);
+  });
+
+  it("drops a Keychain login that returns after the claude-code runtime was replaced", async () => {
+    let release!: (login: unknown) => void;
+    keychain.read = () => new Promise((resolve) => { release = resolve; });
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    // Reinstalled while the prompt is open: a new runtime object whose probe has not run.
+    runtime.runtimes = new Map([["claude-code", { runtime: {} }]]);
     release({ accessToken: "dummy-claude-cli", expired: false });
     await vi.advanceTimersByTimeAsync(0);
     expect(claudeCalls()).toHaveLength(0);

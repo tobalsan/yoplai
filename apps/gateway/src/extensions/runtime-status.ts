@@ -56,10 +56,17 @@ export function loadedExtensionIcon(extensionId: string) {
  * out. It shares the Local CLIs probe cache, so it probes at most once per 30 seconds.
  */
 export async function runtimeCliDetected(runtimeId: string): Promise<boolean> {
-  const runtime = getExtensionRuntime().getAgentRuntimes().get(runtimeId)?.runtime;
+  const runtime = loadedRuntime(runtimeId);
   if (!runtime) return false;
   const status = await readStatus(runtime, false);
+  // Replaced while the probe ran (reinstall, update): the old answer no longer holds.
+  if (loadedRuntime(runtimeId) !== runtime) return false;
   return status?.installed === true && status.signedIn !== false;
+}
+
+/** The runtime object currently loaded under an id; a reinstall loads a new one. */
+export function loadedRuntime(runtimeId: string): AgentRuntime | undefined {
+  return getExtensionRuntime().getAgentRuntimes().get(runtimeId)?.runtime;
 }
 
 export function readRuntimeStatuses({ refresh }: { refresh: boolean }) {

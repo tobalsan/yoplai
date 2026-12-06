@@ -9,7 +9,7 @@ import { CONFIG_DIR, getLoadedConfig, onLoadedConfig } from "../config/index.js"
 import { logError, logInfo, logWarn } from "../logging.js";
 import { resolveOAuthToken } from "../sdk/container/oauth-tokens.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
-import { runtimeCliDetected } from "../extensions/runtime-status.js";
+import { loadedRuntime, runtimeCliDetected } from "../extensions/runtime-status.js";
 import { createApiKeyLister } from "./api-keys.js";
 import { resolveLoginIdentity } from "./identity.js";
 import { readGrokCliLogin } from "./grok-cli-login.js";
@@ -96,12 +96,15 @@ export function startModelQuotaPollers(enabled: boolean): void {
     listApiKeys,
     readCliOAuthLogin: async (provider) => {
       const runtimeId = provider === "openai-codex" ? "codex" : provider === "anthropic" ? "claude-code" : undefined;
-      if (!runtimeId || !(await cliOAuthLoginAllowed(runtimeId))) return undefined;
+      if (!runtimeId) return undefined;
+      const runtime = loadedRuntime(runtimeId);
+      if (!runtime || !(await cliOAuthLoginAllowed(runtimeId))) return undefined;
       const login = runtimeId === "codex"
         ? readCodexCliLogin({ now: Date.now() / 1000 })
         : await readClaudeCodeCliLogin(Date.now() / 1000);
-      // A Keychain read can wait on a prompt: the gateway may have gone multi-user meanwhile.
-      return cliLoginAllowed(runtimeId) ? login : undefined;
+      // A Keychain read can wait on a prompt: the gateway may have gone multi-user, or the
+      // runtime been reinstalled (its new probe not yet run), meanwhile.
+      return cliLoginAllowed(runtimeId) && loadedRuntime(runtimeId) === runtime ? login : undefined;
     },
     readCliLogin: (provider) =>
       provider === "grok" && cliLoginAllowed("grok")

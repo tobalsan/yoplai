@@ -29,7 +29,7 @@ async function writeRuntimeExtension(
         capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
         resolveDisplayModel: ({ model }) => model,
         run: async () => ({ text: "" }),
-        status: async () => (${JSON.stringify(status)}),
+        status: async () => { await globalThis.__statusGate; return ${JSON.stringify(status)}; },
       }],
     };
   `);
@@ -83,4 +83,23 @@ it("does not reuse a replaced runtime's probe for the same id", async () => {
   await writeRuntimeExtension(root, "a2", "a", "swap-cli", false, { installed: false });
   await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath: root, agents: [] }));
   expect(await runtimeCliDetected("swap-cli")).toBe(false);
+});
+
+it("does not trust a probe that resolves after its runtime was replaced", async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), "yoplai-runtime-inflight-"));
+  let open!: () => void;
+  (globalThis as { __statusGate?: Promise<void> }).__statusGate = new Promise((resolve) => { open = resolve; });
+  try {
+    await writeRuntimeExtension(root, "a", "a", "inflight-cli", false, { installed: true });
+    await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath: root, agents: [] }));
+    const detected = runtimeCliDetected("inflight-cli");
+    // Reinstalled without its CLI while the old probe is still running.
+    await rm(root, { recursive: true, force: true });
+    await writeRuntimeExtension(root, "a2", "a", "inflight-cli", false, { installed: false });
+    await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath: root, agents: [] }));
+    open();
+    expect(await detected).toBe(false);
+  } finally {
+    delete (globalThis as { __statusGate?: Promise<void> }).__statusGate;
+  }
 });
