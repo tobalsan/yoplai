@@ -647,27 +647,57 @@ describe("desktop relay: chat relay", () => {
     }
   });
 
-  it("keeps a linked chat's image attachment id through a feed reload and serves that id", async () => {
+  it("sends an uploaded image in a linked chat, reloads the feed, and downloads by the id on that message", async () => {
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-    const id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
-    const peer = await startFakeGateway((req, res) => {
-      if (req.url?.startsWith("/api/agents/pom/feed")) {
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ items: [{ id: "u1", role: "user", text: "Attachments: tile.png", attachments: [{ filename: "tile.png", mimeType: "image/png", fileId: id }] }] }));
-      } else if (req.url === `/api/media/download/${id}`) {
+    const stored = new Map<string, Buffer>();
+    const sent: Array<{ text: string; attachments: Array<{ path: string; mimeType: string; filename: string }> }> = [];
+    const peer = await startFakeGateway((req, res, recorded) => {
+      res.setHeader("content-type", "application/json");
+      if (req.method === "POST" && req.url?.startsWith("/api/media/upload")) {
+        const id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+        stored.set(id, png);
+        res.end(JSON.stringify({ filename: `${id}.png`, path: `/inbound/${id}.png`, mimeType: "image/png" }));
+      } else if (req.url?.startsWith("/api/agents/pom/feed")) {
+        res.end(JSON.stringify({ items: sent.map((m, i) => ({
+          id: `u${i}`, role: "user", text: m.text,
+          attachments: m.attachments.map((a) => ({
+            filename: a.filename, mimeType: a.mimeType, fileId: a.path.split("/").pop()!.replace(/\.[^.]+$/, ""),
+          })),
+        })) }));
+      } else if (req.url?.startsWith("/api/media/download/")) {
+        const body = stored.get(req.url.split("/").pop()!);
+        if (!body) { res.statusCode = 404; res.end("{}"); return; }
         res.setHeader("content-type", "image/png");
-        res.end(png);
+        res.end(body);
       } else {
         res.statusCode = 404;
         res.end("{}");
       }
+      void recorded;
     });
     saveGateway({ name: "pic", url: peer.url });
     try {
+      const form = new FormData();
+      form.set("file", new File([png], "tile.png", { type: "image/png" }));
+      const upload = await fetch(`${localBase}/api/media/upload?agentId=pom%40pic`, { method: "POST", body: form });
+      expect(upload.status).toBe(200);
+      const uploaded = (await upload.json()) as { path: string; mimeType: string; filename: string };
+      const ws = new WebSocket(`${localBase.replace("http", "ws")}/ws`);
+      await new Promise<void>((resolve) => ws.once("open", () => resolve()));
+      ws.send(JSON.stringify({
+        type: "send", agentId: "pom@pic", sessionKey: "pic-key", message: "Attached file(s).",
+        attachments: [{ path: uploaded.path, mimeType: uploaded.mimeType, filename: "tile.png" }],
+      }));
+      await waitFor(() => peer.socketMessages.some((m) => m.type === "send"));
+      const forwarded = peer.socketMessages.find((m) => m.type === "send") as unknown as {
+        message: string; attachments: typeof sent[number]["attachments"];
+      };
+      sent.push({ text: forwarded.message, attachments: forwarded.attachments });
+      ws.close();
       for (const load of ["first", "after reload"]) {
         const feed = await (await fetch(localBase + "/api/agents/pom%40pic/feed")).json();
         const attachment = feed.items[0].attachments[0];
-        expect(attachment.fileId, load).toBe(id);
+        expect(attachment.filename, load).toBe("tile.png");
         const response = await fetch(`${localBase}/api/media/download/${attachment.fileId}`);
         expect(response.status, load).toBe(200);
         expect(Buffer.from(await response.arrayBuffer()).equals(png), load).toBe(true);
