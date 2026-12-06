@@ -1171,6 +1171,7 @@ async function createConfiguredDiscordBot(
   const handledThreadIds = new Set<string>();
   const openingForumThreadIds = new Set<string>();
   const unlockedThreadIds = new Set<string>();
+  const durableMentionedThreads = new Set<string>();
   let cleanupBroadcasts: (() => void) | null = null;
   let botUserId: string | undefined;
   const channelAccess = options.durable && createDiscordChannelAccess(options.durable, () => botUserId);
@@ -1198,7 +1199,7 @@ async function createConfiguredDiscordBot(
         : Promise.resolve({ attachments: [], errors: [] });
     };
     if (channelAccess && await offerDiscordMessage({
-      client, data, channelType: type, agentId: target.agent.id, config: target.config, botId: botUserId, bound, content,
+      client, data, channelType: type, agentId: target.agent.id, config: target.config, botId: botUserId, bound, mentionedThreads: durableMentionedThreads, content,
       isDirectMessage: channelAccess.isDirectMessage, collectFiles: () => collectFiles(AbortSignal.timeout(10_000)),
     }).catch((error: unknown) => {
       handledMessageIds.delete(data.id);
@@ -1465,6 +1466,7 @@ async function createConfiguredDiscordBot(
       handledMessageIds.clear();
       handledThreadIds.clear();
       unlockedThreadIds.clear();
+      durableMentionedThreads.clear();
       stopAllTyping(client);
       disconnectGateway(client);
     },

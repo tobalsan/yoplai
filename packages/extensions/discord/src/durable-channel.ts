@@ -35,25 +35,26 @@ export function discordMessageContent(data: MessageData, config: DiscordConfig, 
   return { ...mention, command, isCommandText: !!command || /^![a-z]/i.test(mention.cleanedContent) };
 }
 
-/** "<author>: <text>" of the message a thread was started from, if there is one. */
+/** The message a thread was started from: "<author>: <text>" if it has text, and whether the agent's bot wrote it. */
 async function discordThreadRoot(client: CarbonClient, data: MessageData, agentId: string, botId: string | undefined) {
   const { parent_channel_id: parent, channel_id: thread } = data;
-  if (!parent || data.id === thread) return undefined;
+  if (!parent || data.id === thread) return {};
   try {
     const root = await client.rest.get(`/channels/${parent}/messages/${thread}`) as
       { content?: string; author?: { id: string; username?: string } };
-    const text = root.content?.trim();
-    if (!text || !root.author) return undefined;
+    if (!root.author) return {};
     const own = root.author.id === botId;
-    return `${own ? getDiscordContext().getAgents().find(({ id }) => id === agentId)?.name ?? agentId : root.author.username ?? root.author.id}: ${text}`;
+    const text = root.content?.trim();
+    const author = own ? getDiscordContext().getAgents().find(({ id }) => id === agentId)?.name ?? agentId : root.author.username ?? root.author.id;
+    return { own, text: text ? `${author}: ${text}` : undefined };
   } catch {
     console.debug(`[discord:${agentId}] Could not resolve thread root`);
-    return undefined;
+    return {};
   }
 }
 
 export async function offerDiscordMessage({
-  client, data, channelType, agentId, config, botId, bound,
+  client, data, channelType, agentId, config, botId, bound, mentionedThreads,
   content: { mentioned, cleanedContent, command, isCommandText }, isDirectMessage, collectFiles,
 }: {
   client: CarbonClient;
@@ -63,6 +64,8 @@ export async function offerDiscordMessage({
   config: DiscordConfig;
   botId: string | undefined;
   bound: boolean;
+  /** Threads where a mention was admitted by the Durable path; owned by the bot, cleared on stop. */
+  mentionedThreads: Set<string>;
   content: ReturnType<typeof discordMessageContent>;
   isDirectMessage: (channel: string) => Promise<boolean>;
   collectFiles: () => Promise<AttachmentResult>;
@@ -110,16 +113,24 @@ export async function offerDiscordMessage({
   const text = gate.isDm ? gate.normalizedContent : cleanedContent;
   const files = gate.isDm ? await collectFiles() : undefined;
   if (gate.isDm && !text && !files?.attachments.length) return true;
-  const threadRoot = gate.isDm ? undefined : await discordThreadRoot(client, data, agentId, botId);
+  const root = gate.isDm ? {} : await discordThreadRoot(client, data, agentId, botId);
+  const threadRoot = root.text;
   const message = {
     ...input,
     requestId: `discord:${guild}:${channel}:${data.id}`,
     text,
     ...(files?.attachments.length && { attachments: files.attachments }),
   };
+  const realMention = !gate.isDm && mentioned && !isCommandText;
+  const thread = data.parent_channel_id ? data.channel_id : undefined;
+  const threadUnlock = !gate.isDm && !bound && gate.channelConfig?.threadUnlock === true;
+  const unlocked = threadUnlock && !realMention && !isCommandText && !!thread && (root.own === true || mentionedThreads.has(thread));
   const shared: ChannelMessageInput = {
-    ...message, ...(threadRoot && { threadRoot }), kind, mentioned: !gate.isDm && mentioned && !isCommandText,
+    ...message, ...(threadRoot && { threadRoot }), kind, mentioned: realMention || unlocked,
     message: { id: data.id, timestamp: discordTimestamp(data.id, data.timestamp) },
   };
-  return (await ctx.submitChannelInput(owner ? { ...message, owner } : shared)).status !== "not_durable";
+  const result = await ctx.submitChannelInput(owner ? { ...message, owner } : shared);
+  // A thread started from a top-level message shares that message's id.
+  if (realMention && threadUnlock && result.status === "admitted") mentionedThreads.add(thread ?? data.id);
+  return result.status !== "not_durable";
 }

@@ -1620,6 +1620,8 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
   const client = app.client as unknown as SlackWebClient;
   const textAccumulators = new Map<string, string>();
   const unlockedThreadKeys = new Set<string>();
+  // Threads where a mention was admitted by the Durable path (unlockedThreadKeys is also filled by legacy listeners).
+  const durableMentionedThreads = new Set<string>();
   // One claim store per bot: sibling bots in the same channel see the same
   // user message under different event_ids, so a shared store would let one
   // bot's claim suppress every other bot's copy.
@@ -1753,21 +1755,28 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     if (!gate.shouldReply && gate.reason !== "mention_required") return bound;
     if (gate.shouldReply && detectBangCommand(text)?.command === "pair") return pair();
     if (!ctx.submitChannelInput || !team) return bound;
-    const mentioned = mentionsSlackBot(data, botUserId) && !/^![a-z]/i.test(text) && !command;
+    const realMention = mentionsSlackBot(data, botUserId) && !/^![a-z]/i.test(text) && !command;
     const kind = bound ? "channel" : await classifyPlace(channel, data.channel_type);
-    const name = data.userName ?? (mentioned && bound ? await getSlackUserDisplayName(clientForDm(), user) : undefined);
+    const name = data.userName ?? (realMention && bound ? await getSlackUserDisplayName(clientForDm(), user) : undefined);
     const input = sharedRoute(target.agent.id, team, channel, user, thread);
     const parent = await getThreadParent(eventClient, channel, thread, ts, team);
     const rootAuthor = !parent ? undefined
       : (botUserId && parent.userId === botUserId) || (botId && parent.botId === botId) ? target.agent.name
         : await getSlackUserDisplayName(eventClient, parent.userId) ?? parent.author;
     const threadRoot = parent?.content.trim() ? `${rootAuthor}: ${parent.content.trim()}` : undefined;
+    const threadUnlock = !bound && (target.channelConfig?.threadUnlock ?? target.config.threadUnlock) === true;
+    const threadKey = slackThreadUnlockKey(data, true);
+    const ownRoot = !!parent && ((botUserId && parent.userId === botUserId) || (botId && parent.botId === botId));
+    const unlocked = threadUnlock && !realMention && !command && !!thread && !data.bot_id && user !== botUserId &&
+      !!threadKey && (ownRoot || durableMentionedThreads.has(threadKey));
+    const mentioned = realMention || unlocked;
     const result = await ctx.submitChannelInput({
       ...input, kind, surface: "slack", text, mentioned, message: { id: ts, timestamp: Number(ts) * 1000 },
       ...(threadRoot && { threadRoot }),
       requestId: `slack:${team}:${channel}:${ts}`, externallyShared,
       actor: { ...input.actor, name: name ?? user },
     });
+    if (realMention && threadUnlock && threadKey && result.status === "admitted") durableMentionedThreads.add(threadKey);
     return result.status !== "not_durable" || isBound(team, channel);
   };
 
@@ -2060,6 +2069,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
       cleanupBroadcasts = null;
       textAccumulators.clear();
       unlockedThreadKeys.clear();
+      durableMentionedThreads.clear();
       stopAllThinkingReactions(client);
       await app.stop();
     },
