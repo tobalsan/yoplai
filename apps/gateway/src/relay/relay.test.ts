@@ -632,6 +632,21 @@ describe("desktop relay: chat relay", () => {
     expect(await viaLocal.text()).toBe("remote file body");
   });
 
+  it("serves an image uploaded through the relay as an <img> source, again on a later load", async () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const form = new FormData();
+    form.set("file", new File([png], "tile.png", { type: "image/png" }));
+    const upload = await fetch(`${localBase}/api/media/upload?agentId=pom%40ams`, { method: "POST", body: form });
+    expect(upload.status).toBe(200);
+    const fileId = ((await upload.json()) as { filename: string }).filename.replace(/\.png$/, "");
+    for (const load of ["first", "after reload"]) {
+      const response = await fetch(`${localBase}/api/media/download/${fileId}`);
+      expect(response.status, load).toBe(200);
+      expect(response.headers.get("content-type"), load).toBe("image/png");
+      expect(Buffer.from(await response.arrayBuffer()).equals(png), load).toBe(true);
+    }
+  });
+
   it("sends history_updated with the suffix to a subscriber of a remote chat", async () => {
     const ws = new WebSocket(`${localBase.replace("http", "ws")}/ws`);
     const updated = new Promise<WsEvent>((resolve) => {

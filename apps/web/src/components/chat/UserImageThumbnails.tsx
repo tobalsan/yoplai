@@ -1,3 +1,4 @@
+import type { JSX } from "solid-js";
 import { For, Show, createMemo, createSignal, useContext } from "solid-js";
 import type { FileBlock } from "@yoplai/shared";
 import { ChatReadOnlyContext, FileAttachmentList } from "./ChatBlocks";
@@ -56,14 +57,18 @@ export function UserImageThumbnails(props: { images: UserAttachment[]; onError: 
   );
 }
 
-/** Legacy transcript: inbound images become thumbnails, every other file (and read-only views) keeps the file list. */
-export function LegacyUserFiles(props: { files?: FileBlock[] }) {
+/** Legacy transcript user message: inbound images become thumbnails above the bubble, other files (and read-only views) keep the file list. */
+export function LegacyUserMessage(props: { files?: FileBlock[]; content: string; class: string; classList?: Record<string, boolean>; time: JSX.Element }) {
   const readOnly = useContext(ChatReadOnlyContext);
   const inbound = () => (props.files ?? []).filter((file) => file.direction === "inbound");
   const images = createUserImages(() => (readOnly ? [] : inbound()), () => "");
   const rest = () => (props.files ?? []).filter((file) => !images.thumbs().some((thumb) => thumb === file));
   return <>
     <UserImageThumbnails images={images.thumbs()} onError={images.fail} />
-    <FileAttachmentList files={rest()} />
+    <div class={props.class} classList={{ ...props.classList, "image-only": images.thumbs().length > 0 && !props.content && !rest().length }}>
+      <Show when={props.content}><div class="content">{props.content}</div></Show>
+      <FileAttachmentList files={rest()} />
+      {props.time}
+    </div>
   </>;
 }

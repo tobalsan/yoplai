@@ -3,7 +3,7 @@ import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { FileBlock } from "@yoplai/shared";
 import { ChatReadOnlyContext } from "./ChatBlocks";
-import { LegacyUserFiles } from "./UserImageThumbnails";
+import { LegacyUserMessage } from "./UserImageThumbnails";
 
 let dispose: (() => void) | undefined;
 afterEach(() => dispose?.());
@@ -13,7 +13,7 @@ const file = (filename: string, direction: FileBlock["direction"], mimeType = "i
 
 function mount(files: FileBlock[], readOnly = false) {
   const root = document.createElement("div");
-  dispose = render(() => <ChatReadOnlyContext.Provider value={readOnly}><LegacyUserFiles files={files} /></ChatReadOnlyContext.Provider>, root);
+  dispose = render(() => <ChatReadOnlyContext.Provider value={readOnly}><LegacyUserMessage class="message user" content="" files={files} time={<div class="message-time" />} /></ChatReadOnlyContext.Provider>, root);
   return root;
 }
 
