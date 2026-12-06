@@ -9,7 +9,8 @@ import { formatTimestamp } from "../../lib/format";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { CopyButton } from "../CopyButton";
-import { ChatReadOnlyContext, CompactionSummary, CompactStatusView, ActivityGroup, ContentBlocks, FileAttachmentList, TranscriptFileCard, ModelMetaDisplay, ActiveToolIndicator, AssistantText, McpAppToolRow } from "./ChatBlocks";
+import { LegacyUserFiles } from "./UserImageThumbnails";
+import { ChatReadOnlyContext, CompactionSummary, CompactStatusView, ActivityGroup, ContentBlocks, TranscriptFileCard, ModelMetaDisplay, ActiveToolIndicator, AssistantText, McpAppToolRow } from "./ChatBlocks";
 import { userText, compactSummary, fullHistoryDisplayRows, type SimpleViewMessage, type SimpleToolMessage, type SimpleSummaryMessage, type FullDisplayRow } from "./chat-history";
 import type { AppViews } from "./appViews";
 
@@ -200,7 +201,7 @@ export function ChatTranscript(props: { agentId: string; gateway?: string; gatew
                               ) : (
                                 <>
                                   <div class="content">{item().content}</div>
-                                  <FileAttachmentList files={item().files} />
+                                  <LegacyUserFiles files={item().files} />
                                 </>
                               )}
                               <div class="message-time">
@@ -318,7 +319,7 @@ export function ChatTranscript(props: { agentId: string; gateway?: string; gatew
                                   <Show when={userText(msg())}>
                                     <div class="content">{userText(msg())}</div>
                                   </Show>
-                                  <FileAttachmentList
+                                  <LegacyUserFiles
                                     files={msg().content.filter(
                                       (b): b is FileBlock => b.type === "file"
                                     )}

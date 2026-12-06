@@ -11,7 +11,7 @@ type WebInput = {
   surface?: "web";
   route: { surface: "web"; user: string };
   text: string;
-  attachments?: { filename: string; mimeType: FileAttachment["mimeType"] }[];
+  attachments?: { filename: string; mimeType: FileAttachment["mimeType"]; fileId?: string }[];
   subagent?: StoredSubagentReport;
 };
 type ChannelEntry = Pick<WebInput, "timestamp" | "text" | "attachments"> & {

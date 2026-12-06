@@ -412,3 +412,17 @@ it("returns ordered answer parts with each round's own timestamp and visible cal
   expect(roomRounds[0]).toMatchObject({ text: "I’ll check the garden.", toolCalls: [{ id: "garden", status: "done" }] });
   expect(roomRounds[0]).not.toHaveProperty("parts");
 });
+
+it("lists every user attachment next to the unchanged text, with fileId only when stored", () => {
+  const id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+  const input = entry(30, InputEntry.kind, { data: {
+    timestamp: 300, sender: { id: "u", name: "Mina" }, surface: "web", route: { surface: "web", user: "u" }, text: "Look",
+    attachments: [{ filename: "tile.png", mimeType: "image/png", fileId: id }, { filename: "notes.txt", mimeType: "text/plain" }],
+  } });
+  const items = feedItems(projectRecords([input], {}, new Set(), "en"));
+  expect(items).toEqual([{
+    id: "m_30", role: "user", sender: "Mina", surface: "web", timestamp: 300,
+    text: "Look\n\nAttachments: tile.png, notes.txt",
+    attachments: [{ filename: "tile.png", mimeType: "image/png", fileId: id }, { filename: "notes.txt", mimeType: "text/plain" }],
+  }]);
+});
