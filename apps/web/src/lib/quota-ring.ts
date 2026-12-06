@@ -75,7 +75,7 @@ export function quotaRing(login: QuotaLogin, now: number): QuotaRingModel {
     const percent = Math.round(window.usedPercent);
     return stale
       ? { label, valueText: `Last known ${percent}% used`, percent, tone: "stale", resetText: "Reset time unknown" }
-      : { label, valueText: `${percent}% used`, percent, tone: toneFor(window.usedPercent), resetText: resetText(window.resetAt - now) };
+      : { label, valueText: `${percent}% used`, percent, tone: toneFor(window.usedPercent), resetText: window.resetAt === 0 ? "No reset scheduled" : resetText(window.resetAt - now) };
   });
 
   let alert: QuotaRingModel["alert"] = null;

@@ -409,6 +409,21 @@ describe("api core session resolution", () => {
     } finally { clock.mockRestore(); }
   });
 
+  it("keeps an unused Antigravity window with no reset deadline as a live ok reading", async () => {
+    const now = 1_800_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+    loadConfigValue.modelQuota = { enabled: true };
+    quota.list.mockReturnValue([{ provider: "antigravity", accountRef: "claude-gpt", planLabel: "Claude/GPT", status: "known" as const, stale: false, source: "agy-usage" as const, updatedAt: now, windows: [
+      { kind: "five-hour" as const, usedPercent: 0, resetAt: 0, windowSeconds: 18000 },
+      { kind: "weekly" as const, usedPercent: 0, resetAt: 0, windowSeconds: 604800 },
+    ] }]);
+    try {
+      const { api } = await import("./api.core.js");
+      const body = await (await api.request("/admin/model-quota")).json();
+      expect(body.logins[0]).toMatchObject({ fiveHourState: "ok", fiveHour: { usedPercent: 0, resetAt: 0 }, weekly: { usedPercent: 0, resetAt: 0 } });
+    } finally { clock.mockRestore(); }
+  });
+
   it("returns a monthly-only Grok login with fiveHourState absent", async () => {
     const now = 1_800_000_000;
     const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
