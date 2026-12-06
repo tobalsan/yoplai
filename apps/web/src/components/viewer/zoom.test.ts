@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPan, clickTarget, imageFit, isOverview, pdfCurrentPage, pdfFit, pdfMin, stepZoom, zoomAround } from "./zoom";
+import { clampPan, clickTarget, imageFit, isOverview, pageAnchorShift, pdfCurrentPage, pdfFit, pdfMin, stepZoom, zoomAround } from "./zoom";
 
 describe("fit", () => {
   it("never upscales an image past 100% and leaves room for the pill", () => {
@@ -86,5 +86,15 @@ describe("pdfCurrentPage", () => {
     expect(pdfCurrentPage(tops, 0, 800)).toBe(1);
     expect(pdfCurrentPage(tops, 900, 800)).toBe(2); // mid 1300
     expect(pdfCurrentPage(tops, 2000, 800)).toBe(3); // mid 2400
+  });
+});
+
+describe("pageAnchorShift", () => {
+  it("scrolls so a point at the centre of a centred page stays under the pointer", () => {
+    // 1440px stage, 100% page (794) centred at left=323; zoom to 200% => width 1588 laid out from left=-? (scroll 0, overflow)
+    // before: page x 323..1117, pointer at 720 => fraction 397/794 = 0.5. after: width 1588 starts at 8 (padding) => centre at 802.
+    const shift = pageAnchorShift({ left: 323, top: 100, width: 794, height: 1123 }, { left: 8, top: 100, width: 1588, height: 2246 }, { x: 720, y: 100 });
+    expect(shift.dx).toBe(82);
+    expect(shift.dy).toBe(0);
   });
 });

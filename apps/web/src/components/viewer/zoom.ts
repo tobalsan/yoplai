@@ -51,3 +51,10 @@ export function pdfCurrentPage(pageTops: number[], scrollTop: number, clientHeig
   pageTops.forEach((top, index) => { if (top <= middle) page = index + 1; });
   return page;
 }
+
+type Rect = { left: number; top: number; width: number; height: number };
+/** Scroll delta that puts the same point of a page back under the client point `at` after the page was resized/moved. */
+export function pageAnchorShift(before: Rect, after: Rect, at: { x: number; y: number }) {
+  const fx = (at.x - before.left) / before.width, fy = (at.y - before.top) / before.height;
+  return { dx: after.left + fx * after.width - at.x, dy: after.top + fy * after.height - at.y };
+}

@@ -88,7 +88,10 @@ export function Viewer(props: ViewerProps) {
   </button>;
 
   return <Portal>
-    <div ref={root} class="viewer" data-backdrop onClick={(event) => {
+    <div ref={root} class="viewer" data-backdrop onMouseDown={() => {
+      // A click or drag on the content must never leave focus outside the dialog.
+      queueMicrotask(() => { if (!root.contains(document.activeElement) || document.activeElement === root) closeButton.focus(); });
+    }} onClick={(event) => {
       if (!gesture.dragged && event.target instanceof Element && event.target.hasAttribute("data-backdrop")) props.onClose();
     }}>
       <section class="viewer-dialog" role="dialog" aria-modal="true" aria-label={item().name}>

@@ -104,6 +104,28 @@ describe("dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("keeps focus inside the viewer after a click or drag on the content, and Esc restores the opener", async () => {
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    open([photo, second]);
+    loaded();
+    const content = dialog().querySelector(".viewer-stage") as HTMLElement;
+    for (const target of [content, image()]) {
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.pointerDown(content, { pointerId: 1, button: 0, clientX: 100, clientY: 100, pointerType: "mouse" });
+      fireEvent.mouseDown(target);
+      fireEvent.pointerMove(content, { pointerId: 1, clientX: 140, clientY: 100, pointerType: "mouse" });
+      fireEvent.pointerUp(content, { pointerId: 1, clientX: 140, clientY: 100, pointerType: "mouse" });
+      fireEvent.mouseUp(target);
+      await tick();
+      expect(dialog().contains(document.activeElement)).toBe(true);
+    }
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+    dispose?.(); dispose = undefined;
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("keeps Tab inside the viewer, even after focus was lost to a click on the content", () => {
     open([photo, second]);
     loaded();

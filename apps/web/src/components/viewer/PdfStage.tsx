@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { PDF_PAGE_CAP, openPdf, type PdfDocument } from "./pdf";
 import type { StageProps } from "./stage";
-import { MAX_SCALE, PDF_PAGE_WIDTH, clickTarget, isOverview, pdfCurrentPage, pdfFit, pdfMin, stepZoom } from "./zoom";
+import { MAX_SCALE, PDF_PAGE_WIDTH, clickTarget, isOverview, pageAnchorShift, pdfCurrentPage, pdfFit, pdfMin, stepZoom } from "./zoom";
 
 const EPS = 0.001;
 const MAX_PIXEL_WIDTH = 8192;
@@ -66,15 +66,32 @@ export function PdfStage(props: StageProps) {
     setPage(pdfCurrentPage(pageElements().map((element) => element.offsetTop), scroller.scrollTop, scroller.clientHeight));
   }
 
-  /** Zoom keeping the point `at` (relative to the stage centre) under the pointer. */
+  /** Zoom keeping the page point under `at` (relative to the stage centre) in place; margins and gaps do not scale. */
   function zoomTo(next: number, at = { x: 0, y: 0 }) {
     const target = Math.min(MAX_SCALE, Math.max(min(), next));
+    const stageRect = stage.getBoundingClientRect();
+    const px = stageRect.left + stageRect.width / 2 + at.x, py = stageRect.top + stageRect.height / 2 + at.y;
+    const elements = pageElements();
+    const rectOf = (element: HTMLElement) => { const r = element.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+    let anchor: { element: HTMLElement; before: ReturnType<typeof rectOf> } | undefined;
+    let best = Infinity;
+    for (const element of elements) {
+      const r = rectOf(element);
+      const distance = py < r.top ? r.top - py : py > r.top + r.height ? py - r.top - r.height : 0;
+      if (distance < best) { best = distance; anchor = { element, before: r }; }
+    }
     const k = target / scale();
     const W = boxWidth(), H = boxHeight();
     const ax = scroller.scrollLeft + W / 2 + at.x, ay = scroller.scrollTop + H / 2 + at.y;
     setZoom(Math.abs(target - fit()) < EPS ? "fit" : target);
-    scroller.scrollLeft = ax * k - W / 2 - at.x;
-    scroller.scrollTop = ay * k - H / 2 - at.y;
+    if (anchor && anchor.before.width > 0) {
+      const shift = pageAnchorShift(anchor.before, rectOf(anchor.element), { x: px, y: py });
+      scroller.scrollLeft += shift.dx;
+      scroller.scrollTop += shift.dy;
+    } else {
+      scroller.scrollLeft = ax * k - W / 2 - at.x;
+      scroller.scrollTop = ay * k - H / 2 - at.y;
+    }
     updatePage();
     scheduleRender();
   }
