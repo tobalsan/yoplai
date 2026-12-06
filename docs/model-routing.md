@@ -46,7 +46,7 @@ Source: [quota reader](../apps/gateway/src/model-routing/quota-reader.ts), [pool
 
 ## Poller ownership per host
 
-Each gateway process polls only OAuth logins in its own `$YOPLAI_HOME/auth.json`, only when `modelQuota.enabled` is true at startup. Pollers run on the host, not in containers. Containers send sanitized quota frames to their host; refresh tokens stay on the host. Passive Claude response-header capture runs even with polling disabled.
+Each gateway process polls only OAuth logins in its own `$YOPLAI_HOME/auth.json`, unless `modelQuota.enabled` is false (the default is on, and a config reload starts or stops the pollers). Pollers run on the host, not in containers. Containers send sanitized quota frames to their host; refresh tokens stay on the host. Passive Claude response-header capture runs even with polling disabled.
 
 Keep the deployment stores separate:
 
@@ -86,7 +86,7 @@ Source: [quota runtime](../apps/gateway/src/model-quota/runtime.ts), [pollers](.
 ### Step 0: prepare each host
 
 1. Set `OPENAI_API_KEY` for the gateway without committing it.
-2. Set `modelQuota.enabled: true` on each host using subscriptions, verify that host's own logins, then restart to start its pollers.
+2. Keep `modelQuota.enabled` on (the default) on each host using subscriptions and verify that host's own logins under Admin → Quota.
 3. Install/review the [routing table](examples/model-routing.json), its version, model IDs, efforts, category definitions and floor. Startup validates catalog/model/effort/category compatibility; hot reload validates structure only.
 4. Opt in one Pi agent in its `agent.yaml`:
 

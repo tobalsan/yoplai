@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Changed
+
+- Quota rings are on by default. Turn them off under **Settings → Local CLIs → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge.
+
 ### Added
 
 - One zoomable viewer for images and PDFs (ALG-796): click an agent-sent image or a PDF page (or press Expand) to open it full screen, dark in both themes, with zoom to 800 %, pan, Fit, a multi-page PDF overview and previous/next for several items. Room files open images and PDFs in it too. PDFs above 25 MB are not opened in it. It replaces the old fit-to-screen image preview.

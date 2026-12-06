@@ -141,7 +141,8 @@ import { resolveDashboardHttpActor, listDashboardRecipients, dashboardOwnerName 
 import { DASHBOARD_EMBED_ASSET_VERSION, DASHBOARD_EMBED_POLICY_VERSION, DASHBOARD_EMBED_VERSION } from "../canvas/embed-contract.js";
 import { getAuditActor, listSettingsChanges, recordSettingsChange } from "../audit/store.js";
 import { diffSettings } from "../audit/diff.js";
-import { modelQuotaStore } from "../model-quota/runtime.js";
+import { modelQuotaEnabled, modelQuotaStore } from "../model-quota/runtime.js";
+import { writeModelQuotaEnabled } from "../model-quota/settings.js";
 import { fiveHourState, pace } from "../model-quota/policy.js";
 import { AVATAR_MIME_TYPES } from "./agent-avatar.js";
 import { getLinkCallbackPort, isRelayEnabled } from "../relay/state.js";
@@ -153,6 +154,7 @@ api.use("/agents/:id", checkManagementWriteOrigin);
 api.use("/agents/:id/settings/*", checkManagementWriteOrigin);
 api.use("/admin/agent-management", checkManagementWriteOrigin);
 api.use("/admin/cli-runtimes", checkManagementWriteOrigin);
+api.use("/admin/model-quota", checkManagementWriteOrigin);
 api.use("/admin/durable/backup", checkManagementWriteOrigin);
 
 async function checkManagementWriteOrigin(c: Context, next: () => Promise<void>) {
@@ -528,7 +530,7 @@ api.get("/admin/model-quota", async (c) => {
         fiveHourState: fiveHourState(snapshot, generatedAt),
       };
     });
-    return c.json({ generatedAt, pollingEnabled: loadConfig().modelQuota?.enabled === true, logins });
+    return c.json({ generatedAt, pollingEnabled: modelQuotaEnabled(loadConfig()), logins });
   } catch {
     return c.json({ error: "Failed to read model quota" }, 500);
   }
@@ -942,6 +944,26 @@ export async function dashboardSessionExists(userId: string, agentId: string, se
 api.route("/", createMcpAppRoutes({ getConfig: loadConfig, getRuntime: getExtensionRuntime, getUserId: getRequestUserId, resolveHistoryFile: resolveExistingSessionHistoryFile }));
 
 /** Machine paths and login state: single-user always, multi-user only for a superadmin while CLI runtimes are on. */
+const modelQuotaBody = z.object({ enabled: z.boolean() }).strict();
+// Turns quota polling and the nav-rail rings on or off without a restart.
+api.put("/admin/model-quota", async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (!(await isSuperadminRequest(c))) return c.json({ error: "forbidden" }, 403);
+  const body = modelQuotaBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "invalid_body" }, 400);
+  const actor = await getAuditActor(c);
+  try {
+    const { before, after } = await writeModelQuotaEnabled(body.data.enabled);
+    if (before !== after) {
+      recordSettingsChange({ ...actor, actorUserId: actor.actorUserId ?? "local", action: "model_quota.update",
+        targetType: "model-quota", changes: [{ field: "enabled", before, after }] });
+    }
+    return c.json({ pollingEnabled: after });
+  } catch (error) {
+    if (error instanceof ExtensionOperationBusyError) return c.json({ error: error.message }, 409);
+    return c.json({ error: "Could not save the quota setting." }, 500);
+  }
+});
 async function showsLocalClis(c: Context) {
   if (!isExtensionLoaded("multiUser")) return true;
   return readCliRuntimesMode().mode !== "off" && await isSuperadminRequest(c);

@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { API_BASE, apiFetch as fetch } from "./core";
 
 export type QuotaWindow = { usedPercent: number; resetAt: number; status?: "allowed" | "rejected" | "limited" | "unknown" };
@@ -27,4 +28,20 @@ export async function fetchModelQuota(signal?: AbortSignal): Promise<ModelQuota>
   const body = (await res.json()) as ModelQuota;
   if (!Array.isArray(body?.logins)) throw new Error("Unreadable quota response.");
   return body;
+}
+
+const [settingVersion, setSettingVersion] = createSignal(0);
+/** Bumps after the quota setting changes so the nav-rail rings refetch at once. */
+export const modelQuotaSettingVersion = settingVersion;
+
+export async function setModelQuotaEnabled(enabled: boolean): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/admin/model-quota`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error("Could not save the quota setting.");
+  const body = (await res.json()) as { pollingEnabled: boolean };
+  setSettingVersion((version) => version + 1);
+  return body.pollingEnabled;
 }

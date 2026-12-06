@@ -107,9 +107,9 @@ describe("Quota", () => {
     m.fetchModelQuota.mockReturnValue(new Promise((done) => { resolve = done; }));
     const container = mount(); expect(container.querySelector('[role="status"]')?.textContent).toBe("Loading quota…");
     resolve({ generatedAt: 1800000000, pollingEnabled: false, logins: [] }); await flush();
-    expect(container.textContent).toContain("No quota readings yet."); expect(container.textContent).toContain("modelQuota");
+    expect(container.textContent).toContain("No quota readings yet."); expect(container.textContent).toContain("Usage limits are off.");
     dispose(); container.remove(); m.fetchModelQuota.mockResolvedValue({ generatedAt: 1800000000, pollingEnabled: true, logins: [] });
-    const enabled = mount(); await flush(); expect(enabled.textContent).toContain("No quota readings yet."); expect(enabled.textContent).not.toContain("modelQuota");
+    const enabled = mount(); await flush(); expect(enabled.textContent).toContain("No quota readings yet."); expect(enabled.textContent).not.toContain("Usage limits are off.");
   });
   it("polls every 20 seconds, skips pending work, retains data on failure and stops after unmount", async () => {
     vi.useFakeTimers();

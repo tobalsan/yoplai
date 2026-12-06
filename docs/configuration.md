@@ -290,7 +290,7 @@ Core `yoplai.json` fields:
 | `sandbox`, `onecli`, `oauth`         | Isolation (incl. `sandbox.gatewayTransport`: `http`/`socket`), proxy, and host OAuth settings |
 | `maintenance`                        | Model for gateway-owned background LLM tasks                        |
 | `modelRouting`                       | Session routing classifier/table; `mode` defaults `off`; see [routing guide](model-routing.md) |
-| `modelQuota`                         | Host subscription polling; `enabled` defaults `false` (restart required); see [quota ownership](model-routing.md#poller-ownership-per-host) |
+| `modelQuota`                         | Host subscription polling and the nav-rail usage rings; `enabled` defaults `true`, applies on reload; see [quota ownership](model-routing.md#poller-ownership-per-host) |
 | `branding`                           | Optional organization name/logo/icon                                |
 | `notifications.channels`             | Named Discord/Slack/Mattermost delivery targets                     |
 | `dream`                              | Global nightly-consolidation prompt/timeout/window                  |
@@ -388,7 +388,7 @@ The classifier requires `OPENAI_API_KEY` in the gateway process environment, inc
 
 Routing mode and agent opt-in changes apply to following turns after hot reload (default mtime polling interval: 5000 ms); running turns are not interrupted. Catalog/effort/category validation runs at startup only, so restart after table changes and for the first switch to `enforce`. `off` retains durable locks, and re-enabling enforcement resumes stored enforce locks.
 
-Root `modelQuota: { "enabled": true }` starts this host's OAuth subscription pollers at gateway startup; omitting it or setting `enabled: false` leaves polling off. Changing it requires restart. Passive Claude quota-header capture runs either way. The store is in memory and local to this gateway; see [poller ownership and host separation](model-routing.md#poller-ownership-per-host). On an `either` routing row, unknown/stale quota locks the usual model; a preferred row may keep its preference.
+Quota polling and the usage rings are on by default. Root `modelQuota: { "enabled": false }` turns them off; **Settings → Local CLIs → Usage limits** (superadmin, `PUT /api/admin/model-quota`) writes the same key. A change applies on the next config reload, without a restart. Passive Claude quota-header capture runs either way. The store is in memory and local to this gateway; see [poller ownership and host separation](model-routing.md#poller-ownership-per-host). On an `either` routing row, unknown/stale quota locks the usual model; a preferred row may keep its preference.
 
 The example merges Pom's per-agent definitions into one global definition per category and deduplicates examples across agents. Review these definitions before rollout: a CRM record list or a simple Excel export remains `single_tool_call`, while an authored report, analytical spreadsheet, or deck is `office_deliverable`. Gordon's base picks map to `anthropic`/`openai-codex`; the pinned offline Pi catalog lacks `gpt-6.1-terra`, so the example uses `gpt-5.6-terra`. `edit_agent_dashboard` copies the office picks with `prefer_claude`; `lead_contact_lookup` copies the single-tool picks with `either`.
 

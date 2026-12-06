@@ -4,7 +4,8 @@ import {
   parseClaudeQuotaHeaders,
   type ContainerRunnerProtocolEvent,
 } from "@yoplai/shared";
-import { CONFIG_DIR } from "../config/index.js";
+import type { GatewayConfig } from "@yoplai/shared";
+import { CONFIG_DIR, onLoadedConfig } from "../config/index.js";
 import { logError, logInfo, logWarn } from "../logging.js";
 import { resolveOAuthToken } from "../sdk/container/oauth-tokens.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
@@ -20,6 +21,12 @@ export function readQuotaCredential(provider: string) {
 }
 
 let pollers: ReturnType<typeof createQuotaPollers> | undefined;
+let unfollowConfig: (() => void) | undefined;
+
+/** Quota polling and the usage rings are on unless the root config turns them off. */
+export function modelQuotaEnabled(config: Pick<GatewayConfig, "modelQuota">): boolean {
+  return config.modelQuota?.enabled !== false;
+}
 
 /** CLI logins are read only on a single-user gateway that has the CLI's runtime. */
 function cliLoginAllowed(runtimeId: string): boolean {
@@ -86,9 +93,23 @@ export function startModelQuotaPollers(enabled: boolean): void {
   void pollers.start(true);
 }
 
-export function stopModelQuotaPollers(): void {
+/** Starts or stops polling whenever a config reload flips `modelQuota.enabled`. */
+export function followModelQuotaConfig(): void {
+  unfollowConfig ??= onLoadedConfig((config) => {
+    if (modelQuotaEnabled(config)) startModelQuotaPollers(true);
+    else stopPolling();
+  });
+}
+
+function stopPolling(): void {
   pollers?.stop();
   pollers = undefined;
+}
+
+export function stopModelQuotaPollers(): void {
+  unfollowConfig?.();
+  unfollowConfig = undefined;
+  stopPolling();
 }
 
 export function captureClaudeQuota(

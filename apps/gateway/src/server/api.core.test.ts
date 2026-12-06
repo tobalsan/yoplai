@@ -35,8 +35,9 @@ function cliRuntime(id: string, displayName: string, status?: AgentRuntime["stat
 }
 
 const getAgent = vi.fn();
-const quota = vi.hoisted(() => ({ list: vi.fn<() => QuotaSnapshot[]>(() => []), poll: vi.fn(), token: vi.fn() }));
-vi.mock("../model-quota/runtime.js", () => ({ modelQuotaStore: { list: quota.list }, startModelQuotaPollers: quota.poll, readQuotaCredential: quota.token }));
+const quota = vi.hoisted(() => ({ list: vi.fn<() => QuotaSnapshot[]>(() => []), poll: vi.fn(), token: vi.fn(), write: vi.fn(async (enabled: boolean) => ({ before: !enabled, after: enabled })) }));
+vi.mock("../model-quota/runtime.js", () => ({ modelQuotaStore: { list: quota.list }, startModelQuotaPollers: quota.poll, readQuotaCredential: quota.token, modelQuotaEnabled: (config: { modelQuota?: { enabled?: boolean } }) => config.modelQuota?.enabled !== false }));
+vi.mock("../model-quota/settings.js", () => ({ writeModelQuotaEnabled: quota.write }));
 const getActiveAgents = vi.fn();
 const isAgentActive = vi.fn();
 const resolveWorkspaceDir = vi.fn((workspace: string) => workspace);
@@ -316,13 +317,35 @@ describe("api core session resolution", () => {
     expect(await (await api.request("/top-extensions")).json()).toEqual(expected);
   });
 
+  it("reports quota polling off only when the config sets enabled to false", async () => {
+    const { api } = await import("./api.core.js");
+    loadConfigValue.modelQuota = { enabled: false };
+    expect(await (await api.request("/admin/model-quota")).json()).toMatchObject({ pollingEnabled: false });
+  });
+
+  it("lets only the owner or superadmin turn quota polling on or off", async () => {
+    const { api } = await import("./api.core.js");
+    const put = (body: unknown) => api.request("/admin/model-quota", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const off = await put({ enabled: false });
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ pollingEnabled: false });
+    expect(quota.write).toHaveBeenLastCalledWith(false);
+    expect((await put({ enabled: "no" })).status).toBe(400);
+    expect((await put({ enabled: true, extra: 1 })).status).toBe(400);
+    multiUserState.loaded = true;
+    multiUserState.authContext = { user: { id: "u", role: "admin" }, session: { id: "s", userId: "u" } };
+    expect((await put({ enabled: true })).status).toBe(403);
+    expect(quota.write).toHaveBeenCalledTimes(1);
+    expect(quota.poll).not.toHaveBeenCalled();
+  });
+
   it("allows only the owner or superadmin to read quota without caching", async () => {
     quota.list.mockReturnValue([]);
     const { api } = await import("./api.core.js");
     const owner = await api.request("/admin/model-quota");
     expect(owner.status).toBe(200);
     expect(owner.headers.get("cache-control")).toBe("no-store");
-    expect(await owner.json()).toMatchObject({ pollingEnabled: false, logins: [] });
+    expect(await owner.json()).toMatchObject({ pollingEnabled: true, logins: [] });
     multiUserState.loaded = true;
     for (const role of [null, "user", "admin", ["user", "admin"]]) {
       multiUserState.authContext = role === null ? null : { user: { id: "u", role }, session: { id: "s", userId: "u" } };
@@ -457,7 +480,7 @@ describe("api core session resolution", () => {
       const { api } = await import("./api.core.js");
       quota.list.mockReturnValue([]);
       for (let i = 0; i < 2; i++) {
-        expect(await (await api.request("/admin/model-quota")).json()).toEqual({ generatedAt: now, pollingEnabled: false, logins: [] });
+        expect(await (await api.request("/admin/model-quota")).json()).toEqual({ generatedAt: now, pollingEnabled: true, logins: [] });
       }
       quota.list.mockReturnValue([
         { ...base, accountRef: "pro", planLabel: "Pro", windows: [weekly] },

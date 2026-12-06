@@ -84,6 +84,30 @@ describe("Grok quota runtime wiring", () => {
     expect(grokCalls()).toHaveLength(0);
   });
 
+  it("is on unless the config sets enabled to false", async () => {
+    const { modelQuotaEnabled } = await import("./runtime.js");
+    expect(modelQuotaEnabled({})).toBe(true);
+    expect(modelQuotaEnabled({ modelQuota: { enabled: true } })).toBe(true);
+    expect(modelQuotaEnabled({ modelQuota: { enabled: false } })).toBe(false);
+  });
+
+  it("starts and stops polling when a config reload flips modelQuota.enabled", async () => {
+    const mod = await import("./runtime.js");
+    const { setLoadedConfig } = await import("../config/index.js");
+    mod.startModelQuotaPollers(false);
+    mod.followModelQuotaConfig();
+    setLoadedConfig({ modelQuota: { enabled: true } } as never);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokCalls()).toHaveLength(1);
+    setLoadedConfig({ modelQuota: { enabled: false } } as never);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(grokCalls()).toHaveLength(1);
+    mod.stopModelQuotaPollers();
+    setLoadedConfig({} as never);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(grokCalls()).toHaveLength(1);
+  });
+
   it("empties the visible store once the login that had a reading is gone", async () => {
     const mod = await import("./runtime.js");
     mod.startModelQuotaPollers(true);

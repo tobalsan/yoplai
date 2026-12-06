@@ -1324,7 +1324,8 @@ const GatewayCommonFields = {
   agentManagement: z.union([z.boolean(), z.enum(["admin", "anyone", "superadmin"])]).optional(),
   /** Who may use single-user-only (CLI) runtimes on a multi-user gateway. An explicit level, never `true`. */
   cliRuntimes: z.object({ multiUser: z.union([z.literal(false), z.enum(["superadmin", "admin", "anyone"])]).optional() }).strict().optional(),
-  modelQuota: z.object({ enabled: z.boolean().default(false) }).optional(),
+  /** Subscription quota polling and the nav-rail usage rings. On unless set to false. */
+  modelQuota: z.object({ enabled: z.boolean().default(true) }).optional(),
   modelRouting: ModelRoutingConfigSchema.optional().default({}),
   apps: z.object({
     origin: z.string().optional(),

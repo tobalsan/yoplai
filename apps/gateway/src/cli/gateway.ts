@@ -123,7 +123,9 @@ async function startLockedGateway(opts: GatewayCommandOptions, homeLock: HomeLoc
     const listener = server = startServer(port, opts.host, extensionRuntime, { channelContext: context, homeLock });
     if (!listener.listening) await once(listener, "listening");
     (await import("../dream/service.js")).startDreamTimers();
-    (await import("../model-quota/runtime.js")).startModelQuotaPollers(config.modelQuota?.enabled === true);
+    const modelQuota = await import("../model-quota/runtime.js");
+    modelQuota.startModelQuotaPollers(modelQuota.modelQuotaEnabled(config));
+    modelQuota.followModelQuotaConfig();
     startGatewayHotReload(runtimeConfig, {
       onError(error) {
         console.warn(

@@ -49,12 +49,42 @@ afterEach(() => {
 });
 
 describe("QuotaRings", () => {
-  it("shows the generic gauge icon and group name for an Antigravity ring", async () => {
+  it("shows the group name and the Antigravity mark for an Antigravity ring", async () => {
     respond(ok([login({ provider: "antigravity", accountRef: "gemini", plan: "Gemini", source: "agy-usage" })]));
     await mount();
     const [ring] = rings();
     expect(ring!.getAttribute("aria-label")).toBe("Antigravity Gemini: 5-hour window 38% used, weekly 46% used");
-    expect(ring!.querySelector("i.fa-gauge-high")).not.toBeNull();
+    expect(ring!.querySelector("i.fa-gauge-high")).toBeNull();
+    expect(ring!.querySelector("svg.quota-ring-logo path")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+  });
+
+  it("draws the provider mark for OpenCode Go and Grok, and the generic gauge for an unknown provider", async () => {
+    respond(ok([
+      login({ provider: "opencode-go", accountRef: "k", source: "opencode-go-usage" }),
+      login({ provider: "grok", accountRef: "g", source: "grok-billing" }),
+      login({ provider: "someday", accountRef: "s" }),
+    ]));
+    await mount();
+    const marks = Object.fromEntries(rings().map((ring) => [ring.getAttribute("aria-label")!.split(":")[0], ring]));
+    expect(marks["OpenCode Go"]!.querySelectorAll("svg.quota-ring-logo path")).toHaveLength(2);
+    expect(marks["Grok"]!.querySelectorAll("svg.quota-ring-logo path")).toHaveLength(2);
+    expect(marks["someday"]!.querySelector("i.fa-gauge-high")).not.toBeNull();
+  });
+
+  it("shows no rings when usage limits are turned off, even with readings", async () => {
+    respond(Response.json({ ...quota([claude]), pollingEnabled: false }));
+    await mount();
+    expect(queryByRole(document.body, "group", { name: "Usage limits" })).toBeNull();
+  });
+
+  it("refetches at once after the usage limits setting changes", async () => {
+    respond(Response.json({ ...quota([claude]), pollingEnabled: false }), Response.json({ pollingEnabled: true }), ok([claude]));
+    await mount();
+    expect(rings()).toHaveLength(0);
+    const { setModelQuotaEnabled } = await import("../api/model-quota");
+    expect(await setModelQuotaEnabled(true)).toBe(true);
+    await flush();
+    expect(rings()).toHaveLength(1);
   });
 
   it("renders one ring per login, Claude before ChatGPT, in a labelled group", async () => {

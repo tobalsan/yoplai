@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createResource, onCleanup } from "solid-js";
 import { fetchModelQuota, type ModelQuota, type QuotaLogin } from "../../api/model-quota";
 import { capabilities } from "../../lib/capabilities";
+import { withBase } from "../../lib/path";
 import { isSuperadmin } from "../../lib/roles";
 import { Button } from "../../components/ui/Button";
 import { ProgressBar } from "../../components/ui/ProgressBar";
@@ -52,7 +53,7 @@ export default function Quota() {
     <Show when={permitted()} fallback={<p role="alert">Superadmin access required.</p>}>
       <Show when={result.latest?.error}><p role="alert">{result.latest?.error} <Button disabled={result.loading} onClick={() => void refetch()}>Retry</Button></p></Show>
       <Show when={result.loading && !result.latest}><p role="status">Loading quota…</p></Show>
-      <Show when={data()?.logins.length === 0}><p>No quota readings yet.</p><Show when={!data()?.pollingEnabled}><p>Enable <code>modelQuota.enabled</code> in configuration to poll subscription usage.</p></Show></Show>
+      <Show when={data()?.logins.length === 0}><p>No quota readings yet.</p><Show when={!data()?.pollingEnabled}><p>Usage limits are off. Turn them on in <a href={withBase("/account/local-clis")}>Local CLIs</a>.</p></Show></Show>
       <p class="quota-note">Claude updates after each call. ChatGPT readings can be up to 5–10 minutes old. This page refreshes local readings every 20 seconds.</p>
       <For each={data()?.logins}>{(login) => <article class="quota-login">
         <header><h2>{login.provider === "anthropic" ? "Claude" : login.provider === "openai-codex" ? "ChatGPT" : login.provider === "opencode-go" ? "OpenCode Go" : login.provider === "grok" ? "Grok" : login.provider}{login.plan ? ` · ${login.plan}` : ""} <span>{login.accountRef}</span></h2><div class="quota-status"><Show when={login.stale}><span class="quota-badge quota-badge--warning">Stale</span></Show><Show when={login.error}><span class="quota-badge quota-badge--error">Error: {login.error}</span></Show><Show when={!login.stale && !login.error}><span class="quota-badge">Fresh</span></Show></div></header>
