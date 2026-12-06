@@ -151,7 +151,7 @@ Pi turns that fail on a transient provider error (rate limit, 5xx, queue/backpre
 
 ### Agent runtimes
 
-Installing a runtime extension makes it available to all eligible agents on the gateway. The model picker's Device tabs offer the runtime's models and use the CLI's own login. Without that extension, the tab uses the CLI's login with the Pi SDK as before. Existing agents keep their settings until you pick a model again.
+Installing a runtime extension makes it available to all eligible agents on the gateway. The model picker's Device tabs offer the runtime's models and use the CLI's own login. A Device tab without its runtime extension is hidden: there is no login-only fallback, and Yoplai no longer reads Pi, Codex, Claude Code or OpenCode logins. Install the extension from the model-access dialog, first-run onboarding or the catalog. An agent still pinned to one of those logins keeps loading, but its turns fail until you pick a CLI runtime model or another source.
 
 Set `extensions.<id>.enabled: false` in `yoplai.json` to disable a runtime extension on the gateway. The same setting in `agent.yaml` opts out one agent. CLI runtime extensions that auto-detect an executable accept an optional `extensions.<id>.path` override from **Admin → Extensions**.
 

@@ -4,14 +4,13 @@ import { completeSimple as defaultCompleteSimple } from "@earendil-works/pi-ai/c
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { isPiSdk, type AgentConfig, type GatewayConfig, type RequiredModelConfig } from "@yoplai/shared";
 import { getAgent, loadConfig, CONFIG_DIR } from "../config/index.js";
-import { isExternalSource, type ExternalSource } from "../desktop/external-sources.js";
-import { createModelAuth } from "../desktop/model-auth.js";
+import { createModelAuth, isLegacyLoginSource, type LegacyLoginSource } from "../desktop/model-auth.js";
 import { durableExtensionEnv } from "../durable/env.js";
 import { logWarn } from "../logging.js";
 
 type CompletionModel = Model<Api>;
 type MaintenanceModel = RequiredModelConfig & {
-  source?: ExternalSource;
+  source?: LegacyLoginSource;
   mode?: "oauth" | "api_key";
 };
 
@@ -80,7 +79,6 @@ async function createModelRuntime(signal: AbortSignal, selected: MaintenanceMode
       primaryModel: selected.model,
       primarySource: selected.source,
       mode: selected.mode,
-      allowExternal: true,
       refreshOnCreate: false,
     });
     return runtime;
@@ -102,7 +100,7 @@ function modelFor(
   const mode = agent.auth?.mode;
   return {
     provider, model,
-    ...(source && isExternalSource(source) && { source, mode: mode === "proxy" ? undefined : mode }),
+    ...(isLegacyLoginSource(source) && { source, mode: mode === "proxy" ? undefined : mode }),
   };
 }
 

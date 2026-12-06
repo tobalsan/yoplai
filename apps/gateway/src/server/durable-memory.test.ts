@@ -7,7 +7,7 @@ import type { AgentMemory, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
-import { claudeModel, piClaudeKey, seedPiClaudeLogin, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
+import { claudeModel, ownedClaudeKey, seedOwnedClaudeKey, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
 
 type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
 const feed = "/api/agents/pilot/feed";
@@ -107,8 +107,8 @@ it("keeps the loop dropped when an in-flight keeper batch tries to edit it", asy
   }
 }, 20_000);
 
-it("commits and serves keeper topics for an agent signed in through Pi", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "durable-keeper-pi-"));
+it("commits and serves keeper topics for an agent on an owned Claude key", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "durable-keeper-owned-"));
   stubDesktopTestEnv(root, path.join(root, ".yoplai"));
   const onBatch = vi.fn();
   const observeTurnKey = vi.fn();
@@ -121,20 +121,20 @@ it("commits and serves keeper topics for an agent signed in through Pi", async (
     });
     const { configureRelay } = await import("../relay/state.js");
     configureRelay("127.0.0.1", false);
-    await seedPiClaudeLogin(root, gateway.home);
-    await gateway.configure(claudeModel.model, "auth:\n  mode: oauth", "pi");
+    await seedOwnedClaudeKey(gateway.home);
+    await gateway.configure(claudeModel.model, "auth:\n  mode: api_key", "owned");
     provider = await stubMaintenanceProvider('{"topics":[{"kind":"open","title":"Lantern inspection","note":"The inspection is pending."}]}');
 
     gateway.script("I will check the lantern.");
-    const turn = await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "lantern-pi" });
+    const turn = await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "lantern-owned" });
     expect(turn.status).toBe(202);
-    expect(observeTurnKey).toHaveBeenCalledWith(piClaudeKey);
+    expect(observeTurnKey).toHaveBeenCalledWith(ownedClaudeKey);
     await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
     expect(onBatch).toHaveBeenCalledWith("committed");
     expect(provider.streamSimple).toHaveBeenCalledWith(
       expect.objectContaining({ provider: "anthropic", id: "claude-haiku-5-5" }),
       expect.anything(),
-      expect.objectContaining({ apiKey: piClaudeKey }),
+      expect.objectContaining({ apiKey: ownedClaudeKey }),
     );
 
     await gateway.restart();

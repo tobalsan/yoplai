@@ -13,7 +13,7 @@ import {
 } from "../validate.js";
 
 describe("startup validation", () => {
-  it("accepts only the Pi external login and refuses it on a multi-user gateway", async () => {
+  it("ignores the removed externalLogins setting, including on a multi-user gateway", async () => {
     const root = GatewayRootConfigSchema.parse({ version: 3, externalLogins: ["pi"] });
     const singleUser = GatewayConfigSchema.parse({ ...root, agents: [] });
     const multiUser = GatewayConfigSchema.parse({
@@ -21,9 +21,8 @@ describe("startup validation", () => {
       extensions: { multiUser: { enabled: true, sessionSecret: "fixture-session-secret-at-least-32-characters", emailAndPassword: { enabled: true } } },
     });
 
-    await expect(prepareStartupConfig(multiUser, [])).rejects.toThrow(/externalLogins.*multi-user/i);
-    await expect(prepareStartupConfig(singleUser, [])).resolves.toMatchObject({ resolvedConfig: { externalLogins: ["pi"] } });
-    expect(() => GatewayRootConfigSchema.parse({ version: 3, externalLogins: ["codex"] })).toThrow(/externalLogins/);
+    await expect(prepareStartupConfig(singleUser, [])).resolves.not.toHaveProperty("resolvedConfig.externalLogins");
+    await expect(prepareStartupConfig(multiUser, [])).resolves.not.toHaveProperty("resolvedConfig.externalLogins");
   });
 
   it("keeps a personal-only token extension enabled while checking shared settings", async () => {

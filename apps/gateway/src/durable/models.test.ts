@@ -26,16 +26,7 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-async function codexAgent(source: "codex" | "pi", expiresInSeconds = 60) {
-  const accountId = "fixture-account";
-  const payload = { exp: Math.floor(Date.now() / 1000) + expiresInSeconds, "https://api.openai.com/auth": { chatgpt_account_id: accountId } };
-  const token = `fake.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
-  const file = path.join(root, source === "codex" ? ".codex/auth.json" : ".pi/agent/auth.json");
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, JSON.stringify(source === "codex"
-    ? { tokens: { access_token: token, account_id: accountId } }
-    : { "openai-codex": { type: "oauth", access: token, accountId } }));
-  await fs.writeFile(path.join(home, "desktop-model-sources.json"), JSON.stringify({ [source]: "enabled" }));
+async function codexAgent(source: "owned" | "codex" | "pi" | "claude-code" | "opencode") {
   await fs.writeFile(path.join(home, "agents/test/agent.yaml"), [
     "id: test", "name: Test", "model:", "  provider: openai-codex",
     `  model: ${modelId}`, `  source: ${source}`, "system: Reply briefly.",
@@ -43,63 +34,55 @@ async function codexAgent(source: "codex" | "pi", expiresInSeconds = 60) {
   const { getAgent } = await import("../config/index.js");
   const { createDurableModels } = await import("./models.js");
   const models = await createDurableModels(getAgent("test")!, async () => undefined);
-  const model = models.getModel("openai-codex", modelId)!;
-  return { models, model, token };
+  return { models, model: models.getModel("openai-codex", modelId)! };
 }
 
-it.each(["codex", "pi"] as const)("streams a reply over SSE with the %s Codex login", async (source) => {
-  const { models, model, token } = await codexAgent(source);
+it("streams a reply with the owned ChatGPT sign-in", async () => {
+  const accountId = "fixture-account";
+  const payload = { exp: Math.floor(Date.now() / 1000) + 3600, "https://api.openai.com/auth": { chatgpt_account_id: accountId } };
+  const token = `fake.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
+  await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({
+    "openai-codex": { type: "oauth", access: token, refresh: "invented-refresh", expires: Date.now() + 3_600_000, accountId },
+  }));
+  const { models, model } = await codexAgent("owned");
   const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response([
     'data: {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_fixture","role":"assistant","content":[]}}',
-    'data: {"type":"response.output_text.delta","output_index":0,"delta":"Desktop reply"}',
+    'data: {"type":"response.output_text.delta","output_index":0,"delta":"Owned reply"}',
     'data: {"type":"response.completed","response":{"id":"resp_fixture","status":"completed"}}',
   ].join("\n\n") + "\n\n", { headers: { "content-type": "text/event-stream" } }));
   const result = await models.streamSimple(model, {
     messages: [{ role: "user", content: "Hello", timestamp: Date.now() }],
   }, { fetch, transport: "websocket" }).result();
   expect(result.stopReason, result.errorMessage).toBe("stop");
-  expect(result.content).toMatchObject([{ type: "text", text: "Desktop reply" }]);
+  expect(result.content).toMatchObject([{ type: "text", text: "Owned reply" }]);
   expect(fetch.mock.calls[0]?.[0]).toBe("https://chatgpt.com/backend-api/codex/responses");
   expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(`Bearer ${token}`);
 });
 
-it("reports a provider-rejected Codex login from the HTTP status", async () => {
-  const { models, model } = await codexAgent("codex");
-  const onResponse = vi.fn();
-  const result = await models.streamSimple(model, { messages: [] }, {
-    fetch: async () => new Response('{"error":{"message":"Provider fixture error"}}', { status: 401 }),
-    onResponse,
-  }).result();
-  expect(onResponse).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }), expect.objectContaining({ id: modelId }));
-  expect(result).toMatchObject({
-    stopReason: "error",
-    errorMessage: "Your Codex login expired. Open Codex once, or sign in here.",
-  });
-});
-
-it("refuses a locally expired Codex login before contacting the provider", async () => {
-  const { models, model } = await codexAgent("codex", -60);
+it.each([
+  { source: "codex", label: "Codex CLI", file: ".codex/auth.json" },
+  { source: "pi", label: "Pi CLI", file: ".pi/agent/auth.json" },
+] as const)("refuses a turn pinned to the removed $label login and never contacts the provider", async ({ source, label, file }) => {
+  const token = `fake.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url")}.sig`;
+  await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+  await fs.writeFile(path.join(root, file), JSON.stringify({ tokens: { access_token: token, account_id: "fixture-account" }, "openai-codex": { type: "oauth", access: token, accountId: "fixture-account" } }));
+  const { models, model } = await codexAgent(source);
   const fetch = vi.fn<typeof globalThis.fetch>();
   const result = await models.streamSimple(model, { messages: [] }, { fetch }).result();
   expect(result).toMatchObject({
     stopReason: "error",
-    errorMessage: "Codex CLI login is not available. Sign in again or pick another source.",
+    errorMessage: `${label} login is no longer supported. Pick a CLI runtime model or another source.`,
   });
   expect(fetch).not.toHaveBeenCalled();
 });
 
 const anthropicModelId = "claude-sonnet-4-6";
 
-async function anthropicAgent(source: "environment" | "owned" | "pi" = "environment", fallback = false) {
+async function anthropicAgent(source: "environment" | "owned" = "environment", fallback = false) {
   const credential = "invented-anthropic-key";
   if (source === "environment") vi.stubEnv("ANTHROPIC_API_KEY", credential);
   if (source === "owned") {
     await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: credential } }));
-  }
-  if (source === "pi") {
-    await fs.mkdir(path.join(root, ".pi/agent"), { recursive: true });
-    await fs.writeFile(path.join(root, ".pi/agent/auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: credential } }));
-    await fs.writeFile(path.join(home, "desktop-model-sources.json"), JSON.stringify({ pi: "enabled" }));
   }
   await fs.writeFile(path.join(home, "agents/test/agent.yaml"), [
     "id: test", "name: Test", "model:", "  provider: anthropic",
@@ -203,7 +186,6 @@ it("gets a reply with more than 20 images including oversized user and tool-resu
 });
 
 it.each([
-  { source: "pi", fallback: false },
   { source: "owned", fallback: false },
   { source: "environment", fallback: false },
   { source: "environment", fallback: true },

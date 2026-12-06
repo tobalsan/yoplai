@@ -28,8 +28,7 @@ let overrides: (path: string, method: string, body: Record<string, unknown>) => 
 const models = [
   { provider: "openrouter", model: "nvidia/nemotron-3.5-lightning:free", name: "Nemotron Lightning", source: "owned", credentialType: "api_key", default: false, ready: false, free: true },
   { provider: "google", model: "environment", name: "Environment", source: "environment", credentialType: "api_key", default: true, ready: false, free: false },
-  { provider: "openai-codex", model: "external", name: "External", source: "codex", credentialType: "oauth", default: true, ready: false, free: false },
-  { provider: "openai-codex", model: "external", name: "External", source: "pi", credentialType: "oauth", default: true, ready: false, free: false },
+  { provider: "pi-cli", model: "cedar", name: "Cedar CLI", source: "pi", runtime: "pi-cli", credentialType: "oauth", default: true, ready: false, free: false },
   { provider: "openai", model: "owned", name: "Owned", source: "owned", credentialType: "api_key", default: true, ready: true, free: false },
 ];
 const response = (body: unknown, status = 200) => Response.json(body, { status });
@@ -71,7 +70,7 @@ beforeEach(() => {
     }
     if (overridden) return overridden;
     if (path === "/api/model-access") return response({
-      owned: [{ providerId: "openai", type: "api_key" }], external: [{ source: "codex", detected: true, enabled: true, denied: false }],
+      owned: [{ providerId: "openai", type: "api_key" }], cliRuntimes: [{ id: "pi-cli", name: "Pi CLI", detected: true, installed: true, enabled: true }],
       attempts: [], apiKeyProviders: [{ id: "openai", name: "OpenAI" }, { id: "mistral", name: "Mistral" }],
     });
     if (path === "/api/model-access/models") return response({ models });
@@ -163,12 +162,11 @@ it.each(["linked", "pending", "unavailable"])("handles a %s server link", async 
   expect(setupWrites).toEqual([expect.objectContaining({ wizardExited: true })]);
 });
 
-it("shows an expired Claude Code alert above the Keychain note while Continue is disabled", async () => {
-  const message = "Your Claude Code login expired. Run `claude` in a terminal, then turn this source off and on again.";
+it("offers a detected Claude Code as an install switch, with no Keychain note, while Continue is disabled", async () => {
   overrides = (path) => {
     if (path === "/api/model-access") return response({
       owned: [], attempts: [], apiKeyProviders: [],
-      external: [{ source: "claude-code", detected: true, enabled: true, denied: false, message }],
+      cliRuntimes: [{ id: "claude-code", name: "Claude Code", detected: true, installed: false, enabled: false }],
     });
     if (path === "/api/model-access/models") return response({ models: [] });
   };
@@ -176,10 +174,9 @@ it("shows an expired Claude Code alert above the Keychain note while Continue is
   await modelScreen();
 
   const row = within(await findByRole(root, "region", { name: "Claude Code" }));
-  const alert = row.getByRole("alert");
-  const note = row.getByText("macOS can ask for Keychain access.");
-  expect(alert.textContent).toBe(message);
-  expect(alert.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(row.getByRole("switch", { name: "Claude Code", checked: false })).toBeTruthy();
+  expect(row.queryByText("macOS can ask for Keychain access.")).toBeNull();
+  expect(row.queryByRole("button", { name: /Anthropic terms/ })).toBeNull();
   expect((await button("Continue") as HTMLButtonElement).disabled).toBe(true);
 });
 
@@ -188,7 +185,7 @@ it("resumes sign-in after reload, submits a code, and cancels a waiting attempt"
   let sentCode: unknown;
   const attempt = () => ({ provider: "openai-codex", handle: "fake-attempt", state });
   overrides = (path, method, body) => {
-    if (path === "/api/model-access") return response({ owned: [], external: [], attempts: state ? [attempt()] : [], apiKeyProviders: [] });
+    if (path === "/api/model-access") return response({ owned: [], cliRuntimes: [], attempts: state ? [attempt()] : [], apiKeyProviders: [] });
     if (path.endsWith("/oauth/openai-codex")) { state = "waiting-browser"; return response(attempt()); }
     if (path.endsWith("/cancel")) { state = undefined; return response({ ...attempt(), state: "cancelled" }); }
     if (path.endsWith("/answer")) { sentCode = body.code; state = undefined; return response({ ...attempt(), state: "done" }); }
@@ -261,7 +258,7 @@ it("filters providers and returns focus after Escape or a keyboard choice", asyn
   expect(await button("Provider: Mistral", form)).toBe(document.activeElement);
 });
 
-it("shows device tabs and selects a Pi CLI login in onboarding", async () => {
+it("shows device tabs and selects a Pi CLI runtime model in onboarding", async () => {
   boot("/setup?step=agent");
   await click("Model: Owned, OpenAI · API key");
   const search = getByRole(root, "combobox", { name: "Search models" });
@@ -269,8 +266,8 @@ it("shows device tabs and selects a Pi CLI login in onboarding", async () => {
   expect(within(getByRole(root, "group", { name: "OpenRouter" })).getByRole("option", { name: /Nemotron Lightning.*Free/ })).toBeTruthy();
   const device = within(getByRole(root, "group", { name: "Device" }));
   fireEvent.click(device.getByRole("tab", { name: "Pi CLI" }));
-  fireEvent.click(getByRole(root, "option", { name: "External" }));
-  expect(await button("Model: External, Pi CLI · ChatGPT subscription")).toBe(document.activeElement);
+  fireEvent.click(getByRole(root, "option", { name: /Cedar CLI/ }));
+  expect(await button("Model: Cedar CLI, Pi CLI · Local CLI")).toBe(document.activeElement);
   expect(queryByRole(root, "listbox")).toBeNull();
 });
 
@@ -968,13 +965,11 @@ it.each(["//elsewhere.test/", "/\\elsewhere.test/", "https://elsewhere.test/", "
   expect(location.pathname).toBe("/setup");
 });
 
-it.each([false, true])("defaults to the CLI replacement with an owned model present: %s", async (hasOwned) => {
+it.each([false, true])("defaults to a Device runtime row ahead of an environment key, and to an owned model ahead of both: owned present %s", async (hasOwned) => {
   const submitted: unknown[] = [];
-  const login = { ...models[2], model: "cedar-login", name: "Cedar Login" };
-  const runtime = { ...login, provider: "codex", model: "cedar-cli", name: "Cedar CLI", runtime: "codex" };
-  const pi = { ...login, model: "spruce-login", name: "Spruce Login", source: "pi" };
+  const runtime = { ...models[2], provider: "codex", model: "cedar-cli", name: "Cedar CLI", source: "codex", runtime: "codex" };
   overrides = (path, method, body) => {
-    if (path === "/api/model-access/models") return response({ models: [login, pi, runtime, ...(hasOwned ? [models[4]] : [])] });
+    if (path === "/api/model-access/models") return response({ models: [models[1], runtime, ...(hasOwned ? [models[3]] : [])] });
     if (path === "/api/agents" && method === "POST") {
       submitted.push(body.model);
       return response({ error: "fixture_stop", message: "Fixture stopped after submission." }, 400);
@@ -994,15 +989,15 @@ it.each([false, true])("defaults to the CLI replacement with an owned model pres
 
 it.each([
   { name: "Pi without the same-id login", sdk: "pi", includeLogin: false, needsRepair: true },
-  { name: "Pi with the same-id login", sdk: "pi", includeLogin: true, needsRepair: false },
+  { name: "Pi with the same-id owned row", sdk: "pi", includeLogin: true, needsRepair: false },
   { name: "the matching CLI", sdk: "opencode", includeLogin: false, needsRepair: false },
-  { name: "an unmapped runtime", sdk: "openai", includeLogin: true, needsRepair: false },
+  { name: "an unmapped runtime with an owned row", sdk: "openai", includeLogin: true, needsRepair: false },
 ])("checks model access for $name", async ({ sdk, includeLogin, needsRepair }) => {
   wizardExited = true;
-  const login = { ...models[2], provider: "opencode", source: "opencode", model: "violet", name: "Violet Login" };
-  const runtime = { ...login, runtime: "opencode", name: "Violet CLI" };
+  const owned = { ...models[3], provider: "opencode", model: "violet", name: "Violet Key" };
+  const runtime = { ...owned, source: "opencode", runtime: "opencode", name: "Violet CLI" };
   overrides = (path) => {
-    if (path === "/api/model-access/models") return response({ models: [runtime, ...(includeLogin ? [login] : [])] });
+    if (path === "/api/model-access/models") return response({ models: [runtime, ...(includeLogin ? [owned] : [])] });
     if (path === "/api/agents/alpha") return response({
       id: "alpha", name: "Alpha", sdk, model: { provider: "opencode", model: "violet" },
     });

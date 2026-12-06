@@ -28,6 +28,8 @@ it("ends a stalled bundle check and permits the next install", () => runFixture(
 
 it("publishes an unconfigured catalog runtime to the Device picker until removal", () => runFixture("runtime-default"), 20_000);
 
+it("installs a CLI runtime from onboarding, hides it without uninstalling, and agrees with the catalog page", () => runFixture("onboarding-runtime"), 25_000);
+
 it("reads bounded runtime status and lets only a superadmin save or clear the binary path", () => runFixture("runtime-settings", 24_000), 27_000);
 
 it("rolls back runtime id conflicts without affecting the installed extension", () => runFixture("runtime-conflicts"), 20_000);

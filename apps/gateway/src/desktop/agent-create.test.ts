@@ -9,18 +9,6 @@ import { serve } from "@hono/node-server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
 
-vi.mock("./external-sources.js", async (load) => {
-  const actual = await load<typeof import("./external-sources.js")>();
-  const sources = new Map<string, ReturnType<typeof actual.createExternalSources>>();
-  return { ...actual, getExternalSources(home: string) {
-    if (!sources.has(home)) sources.set(home, actual.createExternalSources(home, { keychain: {
-      exists: async () => false,
-      read: async () => { throw new Error("The fake Keychain is empty."); },
-    } }));
-    return sources.get(home);
-  } };
-});
-
 const beforeRename = vi.hoisted(() => ({ next: undefined as ((from: string) => Promise<void>) | undefined }));
 vi.mock("node:fs/promises", async (load) => {
   const actual = await load<typeof import("node:fs/promises") & { default: typeof fs }>();

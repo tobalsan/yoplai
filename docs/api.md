@@ -144,13 +144,13 @@ request passes the desktop access checks below.
 | ------ | ---- | ------- |
 | GET/PUT | `/api/desktop-setup` | Read or patch the setup state |
 | GET | `/api/desktop-setup/turns/:agentId/:sessionId/:turnId` | `{ state }`: `none`, `running`, `answered` or `failed` |
-| GET | `/api/model-access` | `{ external, owned, oauthProviders, apiKeyProviders, attempts }` |
+| GET | `/api/model-access` | `{ cliRuntimes, owned, oauthProviders, apiKeyProviders, attempts }`. `cliRuntimes` has one `{ id, name, detected, installed, enabled, version? }` entry for each of `codex`, `claude-code`, `opencode`, `pi-cli`, `grok` and `antigravity` |
 | POST | `/api/model-access/oauth/:provider` | Start sign-in for `openai-codex` or `anthropic`; body `{ replace?, warningAccepted? }`. Returns `202` with the attempt, or `200` with the existing attempt and `resumed: true`. |
 | GET | `/api/model-access/oauth/attempts/:handle` | Read `{ handle, provider, state, message? }` |
 | POST | `/api/model-access/oauth/attempts/:handle/answer` | Submit `{ code }`; returns the attempt |
 | POST | `/api/model-access/oauth/attempts/:handle/cancel` | Cancel without a body; returns the attempt |
 | POST | `/api/model-access/api-key` | Body `{ provider, key, checkOnly?, replace? }`; returns `{ provider, model, ready, saved }` |
-| POST | `/api/model-access/external/:source` | Body `{ enabled, warningAccepted? }` for `codex`, `claude-code`, `opencode`, `pi` |
+| POST | `/api/model-access/cli-runtimes/:id` | Body `{ enabled }` for one of the six ids above (`404` for another id). `true` installs the matching catalog extension unless its runtime is already registered, then shows the CLI's models; `false` hides them and never uninstalls. Returns the updated entry, or `{ error, message }` (`502` catalog unreachable, `404` catalog disabled, `409` busy or the runtime did not start) and leaves the switch off |
 | GET | `/api/model-access/models` | `{ models: [{ provider, model, name, source, credentialType, native?, ready, default, free }] }` |
 | POST | `/api/model-access/models/check` | Body `{ provider, model, source? }`; `{ provider, model, ready }` (`422` with `message` if not ready) |
 | DELETE | `/api/model-access/:provider` | Remove the owned credential (`204`) |
@@ -161,20 +161,25 @@ Attempt `state` is `waiting-browser`, `waiting-code`, `done`, `failed`, or
 `checkOnly: true` to check an API key without saving it.
 
 Each model row identifies one eligible `(source, provider, model)` and reports
-the `credentialType` (`oauth` or `api_key`). `source` is one of `owned`, `pi`,
-`codex`, `claude-code`, `opencode`, or `environment`. Readiness and the default
+the `credentialType` (`oauth` or `api_key`). `source` is `owned` or `environment`
+for a login or key row. A CLI runtime's row also has `runtime`, and its `source`
+names its Device tab (`pi`, `codex`, `claude-code`, `opencode`, or `cli`). The
+gateway no longer reads Pi, Codex, Claude Code or OpenCode logins. Readiness and the default
 are tracked per source. An environment row resolved by the provider itself
 carries `native: true`. The agent management models endpoint returns the same row
 shape and includes Device rows only on a desktop gateway with relay enabled.
 
-External status entries include a `path` (a home-relative directory or `Keychain`)
-and an optional `version`. `warningRequired: true` indicates a Claude login that
-needs consent before use. The enable route returns `409 warning_required` with
-the terms message until the client resubmits with `warningAccepted: true`.
+`detected` is true when the CLI answers `--version` (exit 0, version on stdout or
+stderr). `installed` is true when the runtime is registered in the extension
+runtime, wherever it was installed from. `enabled` is `installed` and not switched
+off in onboarding; the switch-off choice is stored in `desktop-hidden-runtimes.json`
+in the gateway home and only hides the runtime from model lists.
 
 Agent creation and settings accept `{ provider, model, source? }` and settings
 returns the saved `source`. An in-process Pi run uses the saved source for the
-agent's primary model. Source-less agents, per-run overrides, and fallback models
+agent's primary model. An agent still saved with `source` `pi`, `codex`, `claude-code`
+or `opencode` loads, but its turns fail with "<Label> login is no longer supported.
+Pick a CLI runtime model or another source." Source-less agents, per-run overrides, and fallback models
 use normal credential precedence. Container runs use their own auth runtime.
 
 These routes require `YOPLAI_DESKTOP=1`, relay enabled, and multi-user mode off.

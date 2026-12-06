@@ -4,16 +4,21 @@ import { createAssistantMessageEventStream, type Provider } from "@earendil-work
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { vi } from "vitest";
 
-export const piClaudeKey = "sk-ant-oat-maintenance-fixture";
+export const ownedClaudeKey = "fake-owned-maintenance-key";
 export const claudeModel = { provider: "anthropic", model: "claude-haiku-5-5" };
 
+/** A Claude API key saved by Yoplai, the source an agent should be re-picked onto. */
+export async function seedOwnedClaudeKey(configHome: string) {
+  await fs.writeFile(path.join(configHome, "auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: ownedClaudeKey } }));
+}
+
+/** A leftover Pi CLI login. Yoplai no longer reads it. */
 export async function seedPiClaudeLogin(userHome: string, configHome: string) {
   const piHome = path.join(userHome, ".pi", "agent");
   await fs.mkdir(piHome, { recursive: true });
   await fs.writeFile(path.join(piHome, "auth.json"), JSON.stringify({
-    anthropic: { type: "oauth", access: piClaudeKey, expires: Date.now() + 60_000 },
+    anthropic: { type: "oauth", access: "sk-ant-oat-maintenance-fixture", expires: Date.now() + 60_000 },
   }));
-  await fs.writeFile(path.join(configHome, "auth.json"), "{}");
   await fs.writeFile(path.join(configHome, "desktop-model-sources.json"), '{"pi":"warning-accepted"}');
 }
 

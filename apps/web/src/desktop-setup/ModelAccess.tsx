@@ -1,18 +1,19 @@
 import { SearchPicker } from "../components/SearchPicker";
 import { Loading } from "../components/ui/Loading";
 import { For, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import { fetchReleaseCatalog } from "../api/release-catalog";
 import { errorText, readAccess, readModels, request, SetupError, type Attempt, type Model } from "./api";
+import { ModelSourceIcon } from "./ModelSourceIcon";
+import "./ModelPicker.css";
 
 const oauth = [
   { id: "openai-codex", name: "ChatGPT subscription" },
   { id: "anthropic", name: "Claude subscription" },
 ];
-const sources = [
-  { id: "codex", name: "Codex CLI" }, { id: "claude-code", name: "Claude Code" },
-  { id: "opencode", name: "OpenCode CLI" }, { id: "pi", name: "Pi CLI" },
-];
+// The built-in marks are keyed by the Device tab each CLI uses. The other CLIs draw their extension's icon.
+const builtInMarks: Record<string, string> = { codex: "codex", "claude-code": "claude-code", opencode: "opencode", "pi-cli": "pi" };
 const shortList = ["anthropic", "openai", "google", "openrouter", "zai", "opencode", "deepseek"];
-const sourcePath = (id: string) => `model-access/external/${encodeURIComponent(id)}`;
+const cliRuntimePath = (id: string) => `model-access/cli-runtimes/${encodeURIComponent(id)}`;
 const attemptPath = (attempt: Attempt) => `model-access/oauth/attempts/${encodeURIComponent(attempt.handle)}`;
 
 export function ReadyMark() { return <span class="setup-ready">Ready</span>; }
@@ -100,9 +101,15 @@ export function ModelAccess(props: { onContinue: (models: Model[]) => void; edit
       } else confirmError(cause, "replacement_required", "Replace the current credential for this provider?", () => signIn(id, warningAccepted, true));
     }
   };
-  const toggle = async (id: string, enabled: boolean, warningAccepted = false): Promise<void> => {
-    try { await request(sourcePath(id), "POST", { enabled, warningAccepted }); if (!disposed) await reload(); }
-    catch (cause) { confirmError(cause, "warning_required", "", () => toggle(id, enabled, true)); }
+  // Switching a CLI on installs its runtime extension; switching it off only hides its models.
+  const [installing, setInstalling] = createSignal<string>();
+  const [rowErrors, setRowErrors] = createSignal<Record<string, string>>({});
+  const toggleRuntime = async (id: string, enabled: boolean) => {
+    setRowErrors((all) => ({ ...all, [id]: "" }));
+    setInstalling(enabled ? id : undefined);
+    try { await request(cliRuntimePath(id), "POST", { enabled }); if (!disposed) await reload(); }
+    catch (cause) { setRowErrors((all) => ({ ...all, [id]: errorText(cause) })); }
+    finally { setInstalling(undefined); }
   };
   let keyRevision = 0;
   const invalidateKey = () => {
@@ -137,11 +144,21 @@ export function ModelAccess(props: { onContinue: (models: Model[]) => void; edit
   const modelList = () => data()?.models ?? [];
   const ownedReady = (type: string, provider?: string) => modelList().some((model) => model.source === "owned" &&
     (!provider || model.provider === provider) && data()?.access.owned.some((row) => row.providerId === model.provider && row.type === type));
-  const rowOrder = [...sources, ...oauth, { id: "key", name: "API key" }];
-  const external = (id: string) => data()?.access.external.find((row) => row.source === id);
+  const cliRuntime = (id: string) => data()?.access.cliRuntimes.find((row) => row.id === id);
   const ready = (id: string) => id === "key" ? ownedReady("api_key") : oauth.some((row) => row.id === id)
-    ? ownedReady("oauth", id) : modelList().some((model) => !model.runtime && model.source === id);
-  const rows = createMemo(() => rowOrder.filter((row) => !sources.includes(row) || external(row.id)?.detected));
+    ? ownedReady("oauth", id) : modelList().some((model) => model.runtime === id);
+  const rows = createMemo(() => [
+    ...(data()?.access.cliRuntimes ?? []).filter((row) => row.detected).map(({ id, name }) => ({ id, name })),
+    ...oauth, { id: "key", name: "API key" },
+  ]);
+  // Before an install, a CLI without a built-in mark shows its catalog icon, if the catalog can be read.
+  const [catalogIcons] = createResource(async () => {
+    try {
+      return new Map((await fetchReleaseCatalog(undefined))?.entries.flatMap((entry) => entry.iconDataUri ? [[entry.id, entry.iconDataUri] as const] : []));
+    } catch { return new Map<string, string>(); }
+  });
+  const markFor = (id: string) => builtInMarks[id] ?? `cli:${id}`;
+  const imageFor = (id: string) => builtInMarks[id] ? undefined : modelList().find((model) => model.runtime === id)?.runtimeIcon ?? catalogIcons()?.get(id);
 
   return <>
     <Show when={data() || !info.loading} fallback={<div class="setup-model-loading"><Loading label="Looking for models" /></div>}>
@@ -150,24 +167,23 @@ export function ModelAccess(props: { onContinue: (models: Model[]) => void; edit
         const attempt = () => attempts().find((active) => active.provider === row.id);
         return <><section class="setup-model-row" aria-label={row.name} classList={{ "setup-row-ready": ready(row.id) }}>
           <div class="setup-model-line">
+            <Show when={cliRuntime(row.id)}><ModelSourceIcon source={markFor(row.id)} image={imageFor(row.id)} /></Show>
             <div class="setup-row-label"><strong>{row.name}</strong>
-              <Show when={external(row.id)}><span>Found on this device</span></Show>
+              <Show when={cliRuntime(row.id)}><span>Found on this device</span></Show>
+              <Show when={installing() === row.id}><span role="status">Installing…</span></Show>
               <Show when={row.id === "anthropic"}><small class="setup-tag">Experimental</small></Show>
             </div>
             <Show when={ready(row.id)}><ReadyMark /></Show>
-            <Show when={external(row.id)} fallback={
+            <Show when={cliRuntime(row.id)} fallback={
               <Show when={row.id === "key"} fallback={
                 <Show when={!attempt()}><button class="setup-outline" disabled={busy() || info.loading} onClick={() => void perform(() => signIn(row.id))}>Sign in</button></Show>
               }><button class="setup-outline" disabled={busy()} onClick={() => { setEntry(true); setError(""); }}>Add a key</button></Show>
-            }>{(source) => <>
-              <Show when={source().warningRequired}><button type="button" class="setup-outline" disabled={busy()}
-                onClick={() => void perform(() => toggle(row.id, true))}>Review Anthropic terms</button></Show>
-              <button type="button" role="switch" aria-label={row.name} aria-checked={source().enabled} class="setup-switch" disabled={busy()}
-                onClick={() => void perform(() => toggle(row.id, !source().enabled))}><span /></button>
-            </>}</Show>
+            }>{(runtime) =>
+              <button type="button" role="switch" aria-label={row.name} aria-checked={runtime().enabled} class="setup-switch" disabled={busy()}
+                onClick={() => void perform(() => toggleRuntime(row.id, !runtime().enabled))}><span /></button>
+            }</Show>
           </div>
-          <Show when={external(row.id)?.message ?? (external(row.id)?.denied ? "Access denied" : undefined)}>{(message) => <p class="setup-row-note" role="alert">{message()}</p>}</Show>
-          <Show when={row.id === "claude-code"}><p class="setup-row-note">macOS can ask for Keychain access.</p></Show>
+          <Show when={rowErrors()[row.id]}>{(message) => <p class="setup-row-note" role="alert">{message()}</p>}</Show>
           <Show when={attempt()}>{(active) => <div class="setup-row-detail">
             <p role="status">Finish the sign-in in your browser.</p>
             <Show when={active().state === "waiting-code"}>

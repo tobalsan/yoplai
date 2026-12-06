@@ -27,8 +27,8 @@ export const saveSetup = (body: SetupUpdate) => request<DesktopSetupState>("desk
 
 export type Model = { provider: string; model: string; name: string; source: ModelSource; runtime?: string; runtimeName?: string; runtimeIcon?: string; credentialType: "oauth" | "api_key"; native?: true; default: boolean; ready: boolean; free: boolean };
 export type Attempt = { provider: string; handle: string; state: "waiting-browser" | "waiting-code" | "done" | "failed" | "cancelled"; message?: string };
-export type Source = { source: string; detected: boolean; enabled: boolean; denied: boolean; message?: string; path?: string; version?: string; warningRequired?: boolean };
-export type Access = { owned: { providerId: string; type: string }[]; external: Source[]; attempts: Attempt[]; apiKeyProviders: { id: string; name: string }[] };
+export type CliRuntime = { id: string; name: string; detected: boolean; installed: boolean; enabled: boolean; version?: string };
+export type Access = { owned: { providerId: string; type: string }[]; cliRuntimes: CliRuntime[]; attempts: Attempt[]; apiKeyProviders: { id: string; name: string }[] };
 export const readAccess = async (): Promise<Access> => (await setupRequest("model-access", "GET", undefined, AbortSignal.timeout(8_000))).json();
 export const signOutProvider = async (provider: string) => {
   await setupRequest(`model-access/${encodeURIComponent(provider)}`, "DELETE", undefined, AbortSignal.timeout(8_000));
@@ -52,11 +52,7 @@ export function modelKey(model: Pick<Model, "provider" | "model"> & Partial<Pick
   return JSON.stringify(key);
 }
 
-export function pickableModels(models: Model[]) {
-  const runtimeSources = new Set(models.filter((row) => row.runtime).map((row) => row.source));
-  return models.filter((row) => row.runtime || !runtimeSources.has(row.source));
-}
-const sourceOrder: ModelSource[] = ["owned", "codex", "claude-code", "opencode", "pi", "environment"];
+const sourceOrder: ModelSource[] = ["owned", "environment"];
 export function resolveModelChoice(models: Model[], choice: { provider?: string; model: string; source?: ModelSource; runtime?: string }, authMode?: "oauth" | "api_key" | "proxy") {
   const matches = models.filter((row) => row.provider === choice.provider && row.model === choice.model && row.runtime === choice.runtime);
   if (choice.source || choice.runtime) return matches.find((row) => !choice.source || row.source === choice.source);

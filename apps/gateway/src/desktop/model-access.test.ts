@@ -42,26 +42,72 @@ it("checks a new key alone before replacement", async () => {
   expect((await routes.request("/openai", { method: "DELETE" })).status).toBe(204);
 });
 
-it("reports known device paths and caches CLI versions when available", async () => {
+it("lists the six CLI runtimes with what the device has and what is installed", async () => {
   const bin = path.join(root, "bin");
   await fs.mkdir(bin);
   vi.stubEnv("PATH", bin);
-  const pi = path.join(bin, "pi");
-  await fs.writeFile(pi, '#!/bin/sh\nprintf "1.6.0\\n"\n', { mode: 0o700 });
+  // pi prints its version on stderr; agy exits non-zero; codex hangs past the probe limit.
+  await fs.writeFile(path.join(bin, "pi"), '#!/bin/sh\nprintf "pi 1.6.0\\n" >&2\n', { mode: 0o700 });
+  await fs.writeFile(path.join(bin, "grok"), '#!/bin/sh\nprintf "grok 0.9.1\\n"\n', { mode: 0o700 });
+  await fs.writeFile(path.join(bin, "agy"), "#!/bin/sh\nexit 2\n", { mode: 0o700 });
   await fs.writeFile(path.join(bin, "codex"), "#!/bin/sh\ntrap '' TERM\n/bin/sleep 5\n", { mode: 0o700 });
+  const { getExtensionRuntime } = await import("../extensions/registry.js");
+  const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
   const { createModelAccess } = await import("./model-access.js");
   const { routes } = createModelAccess(home);
-  const external = async () => (await (await routes.request("/")).json()).external;
-  expect(await external()).toEqual(expect.arrayContaining([
-    expect.objectContaining({ source: "pi", version: "1.6.0", path: "~/.pi/agent" }),
-    expect.objectContaining({ source: "codex", path: "~/.codex" }),
-    expect.objectContaining({ source: "opencode", path: "~/.local/share/opencode" }),
-    expect.objectContaining({ source: "claude-code", path: "Keychain" }),
-  ]));
-  await fs.unlink(pi);
-  expect(await external()).toContainEqual(expect.objectContaining({ source: "pi", version: "1.6.0" }));
-  expect((await external()).find((row: { source: string }) => row.source === "codex")).not.toHaveProperty("version");
-}, 4_000);
+  const read = async () => (await routes.request("/")).json() as Promise<Record<string, unknown> & { cliRuntimes: Array<Record<string, unknown>> }>;
+  const before = await read();
+  expect(before).not.toHaveProperty("external");
+  expect(before.cliRuntimes).toEqual([
+    { id: "codex", name: "Codex CLI", detected: false, installed: false, enabled: false },
+    { id: "claude-code", name: "Claude Code", detected: false, installed: false, enabled: false },
+    { id: "opencode", name: "OpenCode CLI", detected: false, installed: false, enabled: false },
+    { id: "pi-cli", name: "Pi CLI", detected: true, installed: false, enabled: false, version: "1.6.0" },
+    { id: "grok", name: "Grok", detected: true, installed: false, enabled: false, version: "0.9.1" },
+    { id: "antigravity", name: "Antigravity", detected: false, installed: false, enabled: false },
+  ]);
+  // An extension that registers the runtime, however it got there, reads as installed and on.
+  getExtensionRuntime().publish([runtimeFixture(async () => ({ text: "Fixture reply" }), { id: "grok", listModels: async () => [{ id: "orchid" }] })]);
+  expect((await read()).cliRuntimes.find((row) => row.id === "grok")).toEqual(
+    { id: "grok", name: "Grok", detected: true, installed: true, enabled: true, version: "0.9.1" },
+  );
+}, 6_000);
+
+it("keeps the old login files out of the model list and the old routes gone", async () => {
+  await fs.mkdir(path.join(root, ".codex"), { recursive: true });
+  await fs.writeFile(path.join(root, ".codex/auth.json"), JSON.stringify({ tokens: { access_token: "fake.e30.sig", account_id: "fake" } }));
+  await fs.mkdir(path.join(root, ".pi/agent"), { recursive: true });
+  await fs.writeFile(path.join(root, ".pi/agent/auth.json"), JSON.stringify({ "opencode-go": { type: "api_key", key: "fake-pi-go" } }));
+  await fs.writeFile(path.join(home, "desktop-model-sources.json"), JSON.stringify({ pi: "enabled", codex: "enabled" }));
+  const { createModelAccess } = await import("./model-access.js");
+  const { routes, listModels } = createModelAccess(home);
+  const legacy = new Set(["pi", "codex", "claude-code", "opencode"]);
+  expect((await listModels()).filter((row) => legacy.has(row.source))).toEqual([]);
+  expect((await routes.request("/external/pi", { method: "POST", body: JSON.stringify({ enabled: true }) })).status).toBe(404);
+});
+
+it("hides a CLI runtime's models without uninstalling it, and keeps that choice across restarts", async () => {
+  const { getExtensionRuntime } = await import("../extensions/registry.js");
+  const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
+  const { createModelAccess } = await import("./model-access.js");
+  getExtensionRuntime().publish([runtimeFixture(async () => ({ text: "Fixture reply" }), { id: "opencode", listModels: async () => [{ id: "kite" }] })]);
+  const toggle = (access: ReturnType<typeof createModelAccess>, enabled: boolean) =>
+    access.routes.request("/cli-runtimes/opencode", { method: "POST", body: JSON.stringify({ enabled }) });
+  const rows = async (access: ReturnType<typeof createModelAccess>) => (await access.listModels()).filter((row) => row.runtime === "opencode").map((row) => row.model);
+  const first = createModelAccess(home);
+  expect(await rows(first)).toEqual(["kite"]);
+  const off = await toggle(first, false);
+  expect(off.status).toBe(200);
+  expect(await off.json()).toMatchObject({ id: "opencode", installed: true, enabled: false });
+  expect(await rows(first)).toEqual([]);
+  expect(getExtensionRuntime().getAgentRuntimes().has("opencode")).toBe(true);
+  const restarted = createModelAccess(home);
+  expect(await rows(restarted)).toEqual([]);
+  // Already installed: switching on only clears the choice. It does not call the catalog.
+  const on = await toggle(restarted, true);
+  expect(await on.json()).toMatchObject({ installed: true, enabled: true });
+  expect(await rows(restarted)).toEqual(["kite"]);
+});
 
 it.each(["anthropic", "openai"])("rejects Claude subscription tokens in the public %s API-key form", async (provider) => {
   const call = vi.fn(async () => new Response(null, { status: 401 }));
@@ -167,21 +213,12 @@ it("expires attempts after ten minutes and refuses other browser hosts", async (
   expect(opener).not.toHaveBeenCalled();
 });
 
-it("adds models for the registered Device runtime without replacing login catalog rows", async () => {
-  const { configureRelay } = await import("../relay/state.js");
-  configureRelay("127.0.0.1", false);
+it("lists models for the registered Device runtime", async () => {
   const { getExtensionRuntime } = await import("../extensions/registry.js");
-  const { createExternalSources } = await import("./external-sources.js");
   const { createModelAccess } = await import("./model-access.js");
   const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
-  const external = createExternalSources(home, { keychain: {
-    exists: async () => true,
-    read: async () => JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat-fixture", expiresAt: Date.now() + 60_000 } }),
-  } });
-  await external.enable("claude-code", true, true);
-  const { listModels } = createModelAccess(home, { external });
+  const { listModels } = createModelAccess(home);
   const loginRows = await listModels();
-  expect(loginRows).toContainEqual(expect.objectContaining({ source: "claude-code", provider: "anthropic" }));
   const status = vi.fn(async () => { throw new Error("Status must not run while listing models"); });
   getExtensionRuntime().publish([runtimeFixture(async () => ({ text: "Fixture reply" }), {
     id: "claude-code", displayName: "Fixture CLI", status,

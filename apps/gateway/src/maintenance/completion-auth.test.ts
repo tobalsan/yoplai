@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
-import { claudeModel, piClaudeKey, seedPiClaudeLogin, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
+import { claudeModel, ownedClaudeKey, seedOwnedClaudeKey, seedPiClaudeLogin, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
 import { writeTestAgent, writeTestV3Config } from "../test-utils/v3-config.js";
 
 let root: string;
@@ -26,6 +26,7 @@ beforeEach(async () => {
   });
   await fs.writeFile(path.join(home, "agents", "pilot", ".env"), "MAINTENANCE_FIXTURE=orchard\n");
   await seedPiClaudeLogin(root, home);
+  await seedOwnedClaudeKey(home);
   const { configureRelay } = await import("../relay/state.js");
   configureRelay("127.0.0.1", false);
 });
@@ -36,7 +37,19 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
 });
 
-it("completes with the agent's Pi login when gateway credentials are empty", async () => {
+it("returns no completion for an agent pinned to the removed Pi login", async () => {
+  const { completeMaintenance } = await import("./completion.js");
+  const { streamSimple } = await stubMaintenanceProvider("Orchard inventory");
+  const outcomes: Array<{ error?: string }> = [];
+
+  await expect(completeMaintenance({ ...request, onOutcome: (outcome) => outcomes.push(outcome) })).resolves.toBeNull();
+
+  expect(outcomes[0]?.error).toBe("Pi CLI login is no longer supported. Pick a CLI runtime model or another source.");
+  expect(streamSimple).not.toHaveBeenCalled();
+});
+
+it("completes with the owned key when the agent is pinned to it", async () => {
+  await writeTestAgent(home, { id: "pilot", model: { ...claudeModel, source: "owned" } });
   const { completeMaintenance } = await import("./completion.js");
   const { streamSimple } = await stubMaintenanceProvider("Orchard inventory");
 
@@ -45,18 +58,13 @@ it("completes with the agent's Pi login when gateway credentials are empty", asy
   expect(streamSimple).toHaveBeenCalledWith(
     expect.objectContaining({ provider: "anthropic", id: "claude-haiku-5-5" }),
     expect.anything(),
-    expect.objectContaining({
-      apiKey: piClaudeKey,
-      env: expect.objectContaining({ MAINTENANCE_FIXTURE: "orchard" }),
-    }),
+    expect.objectContaining({ apiKey: ownedClaudeKey }),
   );
 });
 
-it("uses the configured maintenance model and gateway key for a Pi agent", async () => {
+it("uses the configured maintenance model and gateway key for an agent pinned to a removed login", async () => {
   const { loadConfig } = await import("../config/index.js");
-  const { getExternalSources } = await import("../desktop/external-sources.js");
   const { completeMaintenance } = await import("./completion.js");
-  const external = vi.spyOn(getExternalSources(home), "resolve");
   const { streamSimple } = await stubMaintenanceProvider("Gateway inventory");
   await fs.writeFile(path.join(home, "auth.json"), '{"anthropic":{"type":"api_key","key":"fake-gateway-key"}}');
 
@@ -73,7 +81,6 @@ it("uses the configured maintenance model and gateway key for a Pi agent", async
     expect.objectContaining({ apiKey: "fake-gateway-key" }),
   );
   expect(streamSimple.mock.calls[0]?.[2]?.env?.MAINTENANCE_FIXTURE).toBeUndefined();
-  expect(external).not.toHaveBeenCalled();
 });
 
 it.each([undefined, "environment"] as const)(
@@ -83,9 +90,7 @@ it.each([undefined, "environment"] as const)(
       id: "pilot", model: { ...claudeModel, source }, extraYaml: "auth:\n  mode: oauth",
     });
     await fs.writeFile(path.join(home, "auth.json"), '{"anthropic":{"type":"api_key","key":"fake-server-key"}}');
-    const { getExternalSources } = await import("../desktop/external-sources.js");
     const { completeMaintenance } = await import("./completion.js");
-    const external = vi.spyOn(getExternalSources(home), "resolve");
     const { streamSimple } = await stubMaintenanceProvider("Stored inventory");
 
     await expect(completeMaintenance(request)).resolves.toBe("Stored inventory");
@@ -96,11 +101,11 @@ it.each([undefined, "environment"] as const)(
       expect.objectContaining({ apiKey: "fake-server-key" }),
     );
     expect(streamSimple.mock.calls[0]?.[2]?.env?.MAINTENANCE_FIXTURE).toBeUndefined();
-    expect(external).not.toHaveBeenCalled();
-  },
+    },
 );
 
-it("drafts project instructions with the agent's Pi login", async () => {
+it("drafts project instructions with the agent's owned key", async () => {
+  await writeTestAgent(home, { id: "pilot", model: { ...claudeModel, source: "owned" } });
   const { draftProjectInstructions } = await import("./project-instructions.js");
   const { streamSimple } = await stubMaintenanceProvider("Record each crate count by orchard row.");
 
@@ -110,6 +115,6 @@ it("drafts project instructions with the agent's Pi login", async () => {
   expect(streamSimple).toHaveBeenCalledWith(
     expect.objectContaining({ provider: "anthropic", id: "claude-haiku-5-5" }),
     expect.anything(),
-    expect.objectContaining({ apiKey: piClaudeKey }),
+    expect.objectContaining({ apiKey: ownedClaudeKey }),
   );
 });
