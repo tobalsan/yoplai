@@ -482,7 +482,7 @@ api.get("/admin/model-quota", async (c) => {
     const logins = modelQuotaStore.list().map((snapshot) => {
       const window = (kind: "five-hour" | "weekly") => {
         const value = snapshot.windows.find((entry) => entry.kind === kind);
-        return value ? { usedPercent: value.usedPercent, resetAt: value.resetAt } : null;
+        return value ? { usedPercent: value.usedPercent, resetAt: value.resetAt, ...(value.status === undefined ? {} : { status: value.status }) } : null;
       };
       const weeklyPace = pace(snapshot, "weekly", generatedAt);
       return {

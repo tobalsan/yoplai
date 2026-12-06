@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Added
+
+- Quota rings at the bottom of the left icon rail show usage for each Claude and ChatGPT subscription login. A ring turns amber at 75% and red at 90%. Hover, focus or click opens a card with every window and its reset time. Only the single-user owner and multi-user superadmins see them.
+
 ### Changed
 
 - The New agent Description field is a multi-line box and accepts up to 2,000 characters, up from 280.
