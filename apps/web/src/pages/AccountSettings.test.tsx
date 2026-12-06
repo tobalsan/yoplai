@@ -260,6 +260,23 @@ describe("Usage limits setting", () => {
     expect(group.getByRole("radio", { name: "Used", checked: true })).toBeTruthy();
   });
 
+  it("rolls back to the saved setting when a queued save fails after an earlier one succeeded", async () => {
+    let puts = 0;
+    serve((url, init) => url === "/api/admin/model-quota" && init?.method === "PUT" && ++puts === 2 ? new Response(null, { status: 500 }) : undefined);
+    const page = mount();
+    const group = within(await page.findByRole("radiogroup", { name: "Show usage as" }));
+    fireEvent.click(group.getByRole("radio", { name: "Left" }));
+    // Clicked while the Left save is in flight: queued, then rejected by the gateway.
+    fireEvent.click(group.getByRole("radio", { name: "Used" }));
+    expect((await page.findByRole("alert")).textContent).toBe("Could not save. Try again.");
+    expect(quotaPuts).toEqual([{ display: "left" }]);
+    await waitFor(() => expect(group.getByRole("radio", { name: "Left", checked: true })).toBeTruthy());
+    // Used is selectable again, so the user can retry.
+    fireEvent.click(group.getByRole("radio", { name: "Used" }));
+    await waitFor(() => expect(quotaPuts).toEqual([{ display: "left" }, { display: "used" }]));
+    expect(group.getByRole("radio", { name: "Used", checked: true })).toBeTruthy();
+  });
+
   it("stays hidden when the gateway refuses the quota setting", async () => {
     serve((url) => url === "/api/admin/model-quota" ? new Response(null, { status: 403 }) : undefined);
     const page = mount();

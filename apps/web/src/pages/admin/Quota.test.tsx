@@ -27,6 +27,7 @@ describe("Quota", () => {
     for (const [label, percent] of [["5-hour window", "42"], ["Weekly window", "25"]]) {
       const bar = getByRole(container, "progressbar", { name: label });
       expect(bar.getAttribute("aria-valuenow")).toBe(percent);
+      expect(bar.getAttribute("aria-valuetext")).toBe(`${percent}% used`);
       expect(bar.getAttribute("aria-valuemin")).toBe("0");
       expect(bar.getAttribute("aria-valuemax")).toBe("100");
     }
@@ -40,6 +41,7 @@ describe("Quota", () => {
     expect(getByRole(container, "progressbar", { name: "5-hour window" }).getAttribute("aria-valuenow")).toBe("58");
     const weekly = getByRole(container, "progressbar", { name: "Weekly window" });
     expect(weekly.getAttribute("aria-valuenow")).toBe("8");
+    expect(weekly.getAttribute("aria-valuetext")).toBe("8% left");
     // Tone still follows the share used: 8% left is critical.
     expect(weekly.getAttribute("data-tone")).toBe("critical");
   });

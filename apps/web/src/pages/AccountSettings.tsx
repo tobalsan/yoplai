@@ -18,11 +18,16 @@ function UsageLimitsSetting() {
   const displayButtons: HTMLButtonElement[] = [];
   // A change made while a save is in flight is sent once it finishes, not dropped.
   let queued: { enabled?: boolean; display?: QuotaDisplay } | undefined;
+  // What the gateway last confirmed; a failed save rolls back to this, not to the optimistic state.
+  let confirmed: ModelQuotaSettings | undefined;
 
   onMount(() => {
     // Hidden when the setting can't be read, e.g. for a non-superadmin.
     fetchModelQuota().then(
-      (quota) => setSetting({ pollingEnabled: quota.pollingEnabled, display: quota.display ?? "used" }),
+      (quota) => {
+        confirmed = { pollingEnabled: quota.pollingEnabled, display: quota.display ?? "used" };
+        setSetting(confirmed);
+      },
       () => setSetting(undefined),
     );
   });
@@ -35,10 +40,10 @@ function UsageLimitsSetting() {
     setSaving(true);
     setError(false);
     try {
-      const saved = await saveModelQuotaSettings(change);
-      if (!queued) setSetting(saved);
+      confirmed = await saveModelQuotaSettings(change);
+      if (!queued) setSetting(confirmed);
     } catch {
-      if (!queued) setSetting(previous);
+      if (!queued) setSetting(confirmed ?? previous);
       setError(true);
     } finally {
       setSaving(false);

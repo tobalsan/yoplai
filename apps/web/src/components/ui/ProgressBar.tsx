@@ -2,6 +2,8 @@ type ProgressBarProps = {
   percent: number;
   tone?: "normal" | "warning" | "critical";
   label: string;
+  /** Spoken value, e.g. "58% left", when the bare percentage would be ambiguous. */
+  valueText?: string;
   dimmed?: boolean;
 };
 
@@ -15,6 +17,7 @@ export function ProgressBar(props: ProgressBarProps) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={value()}
+      aria-valuetext={props.valueText}
       data-tone={props.tone ?? "normal"}
       data-dimmed={props.dimmed ? "true" : undefined}
     >

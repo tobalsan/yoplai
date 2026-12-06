@@ -47,7 +47,7 @@ export default function Quota() {
   const window = (value: QuotaLogin["weekly"], label: string, stale: boolean, exhausted = false) => <div class="quota-window">
     <div class="quota-window-label">{label}{value && reset(value.resetAt)}</div>
     <Show when={value} fallback={<span>—</span>}>{(reading) => <>
-      <ProgressBar percent={shownPercent(reading().usedPercent, display())} label={label} dimmed={stale} tone={exhausted || reading().usedPercent >= 90 ? "critical" : reading().usedPercent >= 75 ? "warning" : "normal"} />
+      <ProgressBar percent={shownPercent(reading().usedPercent, display())} label={label} valueText={`${shownPercent(reading().usedPercent, display())}% ${display()}`} dimmed={stale} tone={exhausted || reading().usedPercent >= 90 ? "critical" : reading().usedPercent >= 75 ? "warning" : "normal"} />
       <div class="quota-window-value"><strong>{shownPercent(reading().usedPercent, display())}% {display()}</strong><Show when={exhausted}><span class="quota-exhausted">Exhausted</span></Show></div>
     </>}</Show>
   </div>;
