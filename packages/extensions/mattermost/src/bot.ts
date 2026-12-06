@@ -29,6 +29,7 @@ import {
   type MattermostTurnDeps,
 } from "./handlers/message.js";
 import { withThreadBindings } from "./thread-session-bindings.js";
+import { trackDurableTurn } from "./utils/status-reaction.js";
 import { RecentIds } from "./utils/dedupe.js";
 import { matchesUserAllowlist } from "./utils/allowlist.js";
 import {
@@ -268,6 +269,7 @@ function createBot(params: {
               message: { id: post.id, timestamp: post.create_at }, requestId: `mm:${server}:${post.id}`, externallyShared,
             });
             if (realMention && !bound && route.threadUnlock && result.status === "admitted") mentionedThreads.add(threadKey);
+            if (route.acknowledgeMessages) trackDurableTurn(result, rest, identity.id, post.id);
             if (result.status !== "not_durable") return;
           } catch (error) {
             if (!bound) seen.release(post.id);

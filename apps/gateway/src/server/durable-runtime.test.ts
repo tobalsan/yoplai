@@ -758,7 +758,7 @@ it("delivers a CLI file in an owned DM and omits it from an ownerless shared thr
         surface: "slack", team: "T-garden", botKey: "garden-bot", channel: "D-orchard",
       } },
       text: "Check my orchard",
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
       durable: expect.objectContaining({ files: [{ fileId: "orchard", filename: "orchard.txt", size: 16 }] }),
     })));
@@ -771,7 +771,7 @@ it("delivers a CLI file in an owned DM and omits it from an ownerless shared thr
         surface: "slack", team: "T-garden", botKey: "garden-bot", channel: "C-orchard", thread: "100.000000",
       } },
       message: { id: "100.000001", timestamp: 100_000 }, text: "Check the shared orchard",
-    })).toEqual({ status: "admitted", duplicate: false });
+    })).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
       text: "The shared orchard is ready.", durable: expect.objectContaining({ ingress: expect.objectContaining({ thread: "100.000000" }) }),
     })));

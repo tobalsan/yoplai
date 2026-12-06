@@ -92,7 +92,7 @@ it.each([slackDm, discordDm])("delivers the public Main answer once on $surface 
     },
   });
   try {
-    expect(await ctx.submitChannelInput?.(input)).toEqual({ status: "admitted", duplicate: false });
+    expect(await ctx.submitChannelInput?.(input)).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(async () => {
       expect(await fs.readFile(posts, "utf8")).toBe(JSON.stringify({ destination: input.route.destination, text: "The seedlings are ready." }) + "\n");
     }, 3500);
@@ -420,8 +420,13 @@ it("deduplicates real Mattermost post events before and after restart and accept
         { channel_id: DM_CHANNEL, root_id: post.id, message: "", file_ids: [server.uploads[1].id] },
       ]);
     });
-    expect(server.requests.slice(firstRequest).filter(({ method }) => method === "POST").map(({ path }) => path))
+    const sent = server.requests.slice(firstRequest).filter(({ method }) => method === "POST");
+    expect(sent.map(({ path }) => path).filter((path) => path !== "/reactions"))
       .toEqual(["/posts", "/files", "/posts", "/files", "/posts"]);
+    // The Durable turn shows 👀 on the post while it runs and ✅ once it settles.
+    await vi.waitFor(() => expect(server.requests.slice(firstRequest).filter(({ path }) => path.includes("reactions"))
+      .map(({ method, path, body }) => method === "POST" ? (body as { emoji_name: string }).emoji_name : path.split("/").pop()))
+      .toEqual(["eyes", "eyes", "white_check_mark"]));
     await gateway.restart();
     await bot.handleEvent(sendFile);
     expect(server.uploads.map(({ filename }) => filename)).toEqual(["watering.txt", "rotation.txt"]);
@@ -1044,7 +1049,7 @@ it("appends the grouped turn plan to one Slack reply without the model reminder"
       ...Array.from({ length: 5 }, (_, i) => ({ tool: "read", id: "nursery-" + (i + 1), args: { path } })),
       "The seedlings are ready.",
     );
-    expect(await gateway.submit()).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
     const text = [
       "The seedlings are ready.", "", "Nursery checklist",
       "- [x] Count the trays", "- [ ] Water the trays (in progress)", "- [ ] Move them outside (needs attention)", "  Check for frost first.",
@@ -1340,7 +1345,7 @@ it("scopes DM threads and Stop to the linked owner and resumes an interrupted th
 
     owner = bob;
     gateway.script({ tool: "private_report" }, "Bob's report is ready.");
-    expect(await gateway.submit({ ...reply, owner: bob, text: "Read Bob's report." })).toEqual({ status: "admitted", duplicate: false });
+    expect(await gateway.submit({ ...reply, owner: bob, text: "Read Bob's report." })).toMatchObject({ status: "admitted", duplicate: false });
     await vi.waitFor(async () => expect(await gateway.posts()).toMatchObject([
       { text: "Alice's report is ready." }, { ingress: { thread: "352.0" }, text: "Bob's report is ready." },
     ]));

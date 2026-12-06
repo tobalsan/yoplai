@@ -14,7 +14,7 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
-  type ChannelAdmission, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
+  type ChannelAdmission, type TurnOutcome, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
   type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
 import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
@@ -628,11 +628,8 @@ export class DurableHost {
     });
     if (!admitted) return { status: "not_durable" };
     const { submission, duplicate } = admitted;
-    if (!duplicate) {
-      void this.attachSubmission(conversation, submission, input.owner, true)
-        .then((wait) => wait()).catch(() => { /* The public feed records settlement failures. */ });
-    }
-    return { status: "admitted", duplicate };
+    if (duplicate) return { status: "admitted", duplicate };
+    return { status: "admitted", duplicate, settled: this.observeTurn(this.attachSubmission(conversation, submission, input.owner, true)) };
   }
 
   submitSharedChannel(
@@ -674,7 +671,17 @@ export class DurableHost {
     }, eligible).catch((error: unknown) => {
       if (error !== CHANNEL_NO_LONGER_ELIGIBLE && !(error instanceof DurableAccessDenied)) throw error;
     });
-    return admitted ? { status: "admitted", duplicate: admitted.duplicate } : { status: "ignored" };
+    if (!admitted) return { status: "ignored" };
+    if (admitted.duplicate) return { status: "admitted", duplicate: true };
+    return { status: "admitted", duplicate: false, settled: this.observeTurn(this.attachSubmission(conversation, admitted.submission, "", false)) };
+  }
+
+  /** Never rejects: failures are recorded in the feed, the caller only learns the outcome. */
+  private observeTurn(attached: Promise<() => Promise<RunAgentResult>>): Promise<TurnOutcome> {
+    return attached.then((wait) => wait()).then(
+      (result): TurnOutcome => result.meta.aborted ? "stopped" : "done",
+      (): TurnOutcome => "failed",
+    );
   }
 
   private async digestPairedDm(key: string, owner: string, eligible: () => Promise<boolean>) {
@@ -751,11 +758,8 @@ export class DurableHost {
       if (error !== CHANNEL_NO_LONGER_ELIGIBLE && !(error instanceof DurableAccessDenied)) throw error;
     });
     if (!admitted) return { status: "ignored" };
-    if (!admitted.duplicate) {
-      void this.attachSubmission(conversation, admitted.submission, room.ownerUserId, false)
-        .then((wait) => wait()).catch(() => { /* The delivery worker records settlement failures. */ });
-    }
-    return { status: "admitted", duplicate: admitted.duplicate };
+    if (admitted.duplicate) return { status: "admitted", duplicate: true };
+    return { status: "admitted", duplicate: false, settled: this.observeTurn(this.attachSubmission(conversation, admitted.submission, room.ownerUserId, false)) };
   }
 
   async submitWebhook(input: WebhookInput, onCommitted?: () => void | Promise<void>): Promise<WebhookAdmission> {

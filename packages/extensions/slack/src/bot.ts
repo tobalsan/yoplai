@@ -70,6 +70,7 @@ import {
 } from "./utils/threads.js";
 import {
   startThinkingReaction,
+  trackDurableTurn,
   stopAllThinkingReactions,
   stopThinkingReaction,
 } from "./utils/typing.js";
@@ -1778,6 +1779,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
       actor: { ...input.actor, name: name ?? user },
     });
     if (realMention && threadUnlock && threadKey && result.status === "admitted") durableMentionedThreads.add(threadKey);
+    trackDurableTurn(result, eventClient, channel, ts);
     return result.status !== "not_durable" || isBound(team, channel);
   };
 
@@ -1844,6 +1846,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
         const result = await ctx.submitChannelInput("kind" in input
           ? { ...message, kind: input.kind, message: { id: data.ts, timestamp: Number(data.ts) * 1000 }, mentioned: false }
           : { ...message, owner: input.owner });
+        trackDurableTurn(result, eventClient as unknown as SlackWebClient, data.channel, data.ts);
         return result.status !== "not_durable";
       }
     );

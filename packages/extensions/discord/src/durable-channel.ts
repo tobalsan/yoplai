@@ -9,6 +9,7 @@ import {
 import type { CarbonClient } from "./client.js";
 import { getDiscordContext } from "./context.js";
 import { containsMention, processMessage, type MessageData } from "./handlers/message.js";
+import { AckReaction } from "./utils/ack-reaction.js";
 import type { collectDiscordAttachments } from "./utils/attachments.js";
 
 export const DISCORD_SCOPE = "https://discord.com";
@@ -131,5 +132,13 @@ export async function offerDiscordMessage({
   };
   const result = await ctx.submitChannelInput(owner ? { ...message, owner } : shared);
   if (realMention && threadUnlock && thread && result.status === "admitted") mentionedThreads.add(thread);
+  // Durable turns settle after admission: acknowledge only a turn the host reports, and clear it when it ends.
+  if (result.status === "admitted" && result.settled && config.acknowledgeMessages !== false) {
+    const ack = new AckReaction(client, data.channel_id, data.id, config.ackEmoji ?? "👀");
+    void ack.add().then(async () => {
+      await result.settled;
+      await ack.remove();
+    });
+  }
   return result.status !== "not_durable";
 }

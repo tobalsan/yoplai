@@ -28,7 +28,7 @@ it("holds an interview wake during startup and admits it once into the owner's M
     input = { agentId: "pilot", owner, label: "Interview", target: "main", requestId: "interview:pilot-plan", text: "How many people? Five." };
     await gateway.restart();
     expect(beforeConnection).toBe("pending");
-    expect(await wake).toEqual({ status: "admitted", duplicate: false });
+    expect(await wake).toMatchObject({ status: "admitted", duplicate: false });
     expect(await context.submitExtensionInput!(input)).toEqual({ status: "admitted", duplicate: true });
     expect((await gateway.waitForIdle("alice")).items).toMatchObject([
       { role: "user", text: "Our plan is a small pilot." },
@@ -75,7 +75,7 @@ it.each(["open", "closed", "deleted"])("routes an interview wake for a %s privat
       agentId: "pilot", owner: "local", label: "Interview", target: { threadId },
       requestId: "interview:inventory", text: "How many seedlings? Six.",
     };
-    expect(await context.submitExtensionInput!(input)).toEqual({ status: "admitted", duplicate: false });
+    expect(await context.submitExtensionInput!(input)).toMatchObject({ status: "admitted", duplicate: false });
     expect(await context.submitExtensionInput!(input)).toEqual({ status: "admitted", duplicate: true });
     const feed = await gateway.waitForIdle("local", state === "open" ? sessionId : undefined);
     expect(feed.items.slice(-2)).toMatchObject([

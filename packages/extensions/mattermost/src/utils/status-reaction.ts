@@ -1,3 +1,4 @@
+import type { ChannelAdmission } from "@yoplai/shared";
 import type { MattermostRestClient } from "../client.js";
 
 /** Emoji names (Mattermost uses names, not characters). */
@@ -73,4 +74,22 @@ export class StatusReaction {
       // Presentation only.
     }
   }
+}
+
+/**
+ * Durable turns settle after admission: 👀 goes on the post only when the host
+ * reports a turn to wait for (context-only posts and duplicates have none).
+ */
+export function trackDurableTurn(
+  admission: ChannelAdmission,
+  rest: ConstructorParameters<typeof StatusReaction>[0],
+  botUserId: string,
+  postId: string
+): void {
+  if (admission.status !== "admitted" || !admission.settled) return;
+  const status = new StatusReaction(rest, botUserId, postId);
+  void status.start().then(async () => {
+    const outcome = await admission.settled;
+    await status.finish(outcome === "failed" ? "failed" : "done");
+  });
 }

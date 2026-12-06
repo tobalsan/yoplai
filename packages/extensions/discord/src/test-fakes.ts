@@ -22,8 +22,8 @@ export class FakeDiscord {
         return response.json();
       },
       post: async (path: string, options: { body: unknown }) => this.respond("POST", path, options.body).json(),
-      put: async () => undefined,
-      delete: async () => undefined,
+      put: async (path: string) => { this.requests.push({ method: "PUT", path }); },
+      delete: async (path: string) => { this.requests.push({ method: "DELETE", path }); },
     },
     handleDeployRequest: async () => undefined,
   } as unknown as CarbonClient;

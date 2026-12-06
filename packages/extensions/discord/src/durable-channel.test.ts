@@ -514,3 +514,64 @@ it("verifies the parent channel and filters thread history by its sender policy"
   });
   expect(discord.requests).toContainEqual({ method: "GET", path: "/channels/420/messages?before=426&limit=100" });
 });
+
+describe("Durable working reaction", () => {
+  const turn = () => {
+    let settle!: () => void;
+    const settled = new Promise<"done">((resolve) => { settle = () => resolve("done"); });
+    return { settle, admission: { status: "admitted" as const, duplicate: false, settled } };
+  };
+  const eyes = encodeURIComponent("👀");
+  const reactionCalls = () => discord.requests.filter(({ path }) => path.includes("/reactions/"));
+  const channelPost = { id: "421", type: 0, channel_id: "420", guild_id: "401", content: "<@900> Check the ferns.",
+    author: { id: "409", username: "morgan" }, mentions: [{ id: "900" }] };
+  const dmPost = { id: "411", type: 19, channel_id: "410", content: "Check the seedlings.",
+    author: { id: "409", username: "morgan", discriminator: "0421" } };
+
+  it.each([
+    ["channel", channelPost, { id: "420", type: 0, guild_id: "401" }],
+    ["DM", dmPost, { id: "410", type: 1 }],
+  ] as const)("puts the ack emoji on a %s message that starts a turn and removes it when the turn ends", async (_name, post, channel) => {
+    const { settle, admission } = turn();
+    await start({ submitChannelInput: vi.fn(async () => admission) });
+    discord.channels.set(channel.id, channel);
+    await discord.message(post);
+    await vi.waitFor(() => expect(reactionCalls()).toEqual([
+      { method: "PUT", path: `/channels/${post.channel_id}/messages/${post.id}/reactions/${eyes}/@me` },
+    ]));
+    settle();
+    await vi.waitFor(() => expect(reactionCalls().map(({ method }) => method)).toEqual(["PUT", "DELETE"]));
+  });
+
+  it("uses the configured ackEmoji and adds nothing when acknowledgeMessages is false", async () => {
+    const { settle, admission } = turn();
+    await start({ submitChannelInput: vi.fn(async () => admission) }, { ackEmoji: "🌱" });
+    discord.channels.set("420", { id: "420", type: 0, guild_id: "401" });
+    await discord.message(channelPost);
+    await vi.waitFor(() => expect(reactionCalls()[0]?.path).toContain(encodeURIComponent("🌱")));
+    settle();
+    await bot?.stop();
+    bot = null;
+
+    const quiet = turn();
+    await start({ submitChannelInput: vi.fn(async () => quiet.admission) }, { acknowledgeMessages: false });
+    discord.channels.set("420", { id: "420", type: 0, guild_id: "401" });
+    await discord.message(channelPost);
+    quiet.settle();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reactionCalls()).toEqual([]);
+  });
+
+  it("adds no reaction to an ignored, duplicate or non-observed message", async () => {
+    const submit = vi.fn()
+      .mockResolvedValueOnce({ status: "ignored" })
+      .mockResolvedValueOnce({ status: "admitted", duplicate: true })
+      .mockResolvedValueOnce({ status: "admitted", duplicate: false });
+    await start({ submitChannelInput: submit });
+    discord.channels.set("420", { id: "420", type: 0, guild_id: "401" });
+    for (const id of ["421", "422", "423"]) await discord.message({ ...channelPost, id });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(submit).toHaveBeenCalledTimes(3);
+    expect(reactionCalls()).toEqual([]);
+  });
+});

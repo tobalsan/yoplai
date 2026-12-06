@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Durable channel and DM posts that start an agent turn now show the working reaction on Mattermost (👀, then ✅ or ❌), Slack (`thinking_face`) and Discord (the ack emoji), removed or swapped when the turn ends. Context-only posts and duplicates get none (ALG-933).
+
 ### Removed
 
 - **⚠ BREAKING** The gateway no longer reads Pi CLI, Codex CLI, Claude Code or OpenCode logins (files, the OpenCode database and the macOS Keychain). The `externalLogins` setting and `YOPLAI_DESKTOP_KEYCHAIN` are gone; a stale `externalLogins` in `yoplai.json` is ignored. The four Device tabs list only their runtime extension's models, and a tab without its extension is hidden. An agent still saved with one of these login sources keeps loading, but its turns fail with "login is no longer supported" and its picker shows Unavailable: pick a CLI runtime model or another source (ALG-917).
