@@ -133,6 +133,7 @@ describe("quotaRing card text", () => {
   it("explains a token error with what to do", () => {
     const r = ring({ stale: true, error: "token_error" });
     expect(r.alert?.text).toBe("Sign-in expired. Sign in to Claude again in Settings → Providers to see usage.");
+    expect(r.alert?.lead).toBe("Sign-in expired.");
     expect(ring({ stale: true, error: "token_error", provider: "openai-codex" }).alert?.text).toBe("Sign-in expired. Sign in to ChatGPT again in Settings → Providers to see usage.");
   });
 });
