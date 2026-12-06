@@ -1,3 +1,4 @@
+import { assertCliRuntimeRun, readCliRuntimesMode } from "../agent-management/cli-runtimes.js";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { copyJson, type JsonValue } from "@earendil-works/chord/json";
 import {
@@ -172,8 +173,9 @@ export function streamRuntime(
       signal.throwIfAborted();
       if (agent.sdk !== model.provider) throw new Error("Agent runtime selection changed during dispatch.");
       const entry = getExtensionRuntime().getAgentRuntimes().get(agent.sdk);
-      const validation = validateAgentRuntime(agent, entry, config.extensions?.multiUser?.enabled === true);
+      const validation = validateAgentRuntime(agent, entry, config.extensions?.multiUser?.enabled === true, readCliRuntimesMode(config).mode !== "off");
       if (!entry || !validation.valid) throw new UserFacingError(validation.errors.join("\n"));
+      await assertCliRuntimeRun(agent, principal, config);
       const { runtime } = entry;
       let handle: unknown;
       let hasHandle = false;

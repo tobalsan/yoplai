@@ -19,6 +19,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- A superadmin can allow CLI runtimes on a multi-user gateway for superadmins, admins or anyone (Admin → Agent management, or `cliRuntimes.multiUser`). It is off by default and asks for a warning before it lets more people in (ALG-928).
 - Quota rings at the bottom of the left icon rail show usage for each Claude and ChatGPT subscription login. A ring turns amber at 75% and red at 90%. Hover, focus or click opens a card with every window and its reset time. Only the single-user owner and multi-user superadmins see them.
 
 ### Changed

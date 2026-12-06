@@ -1,4 +1,6 @@
 import { Hono, type Context } from "hono";
+import { roomMentions, UserFacingError } from "@yoplai/shared";
+import { assertCliRuntimeRun } from "../agent-management/cli-runtimes.js";
 import { z } from "zod";
 import { listDashboardRecipients } from "../canvas/http-auth.js";
 import { fileListItem, uploadProjectFile } from "../chat-projects/file-http.js";
@@ -384,6 +386,17 @@ export function createRoomRoutes(deps: {
     try {
       const input = await memberMessage(c, rooms, room, userId);
       if (input instanceof Response) return input;
+      // Room runs use a service principal, so the author of the mention is checked here.
+      const mentioned = roomMentions(input.message, rooms.memberships(room.id).map(({ agentId }) => agentId));
+      try {
+        for (const agentId of mentioned) {
+          const agent = getAgent(agentId);
+          if (agent) await assertCliRuntimeRun(agent, { actorKind: "user", actorUserId: userId });
+        }
+      } catch (error) {
+        if (error instanceof UserFacingError) return c.json({ error: error.message }, 403);
+        throw error;
+      }
       const { row, duplicate } = rooms.append(room.id, input.producerId, input.author, input.message, { kind: "user" }, threadId);
       return c.json({ id: row.id, seq: row.seq, duplicate });
     } finally {

@@ -10,7 +10,8 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET    | `/api/ops/metrics`         | Per-agent gateway process counters     |
 | GET    | `/api/admin/durable/delivery` | Durable channel queue and uncertain deliveries |
 | GET    | `/api/capabilities`        | Enabled UI/runtime capabilities        |
-| GET    | `/api/runtimes/status`     | Local CLI status (single-user only)    |
+| GET    | `/api/runtimes/status`     | Local CLI status (single-user, or multi-user superadmin with CLI runtimes on) |
+| GET/PUT | `/api/admin/cli-runtimes` | Who may use CLI runtimes on a multi-user gateway (superadmin) |
 | GET    | `/api/agents`              | List available agents                  |
 | GET    | `/api/agents/:id`          | Agent detail for the caller            |
 | DELETE | `/api/agents/:id`          | Move an agent to its gateway's trash   |
@@ -47,8 +48,17 @@ is unreported, `not-installed` when the binary is missing, and `unknown` when th
 probe is unavailable, fails, or exceeds eight seconds.
 
 The gateway caches probes for 30 seconds. Use `?refresh=1` to recheck. Responses
-use `Cache-Control: no-store`, and multi-user gateways return 404 after their
-usual authentication checks.
+use `Cache-Control: no-store`. A multi-user gateway answers 404 unless the caller is
+a superadmin and CLI runtimes are on (`cliRuntimes.multiUser`). `/api/capabilities` sets
+`localClis: true` for that caller.
+
+### CLI runtimes setting
+
+`GET /api/admin/cli-runtimes` returns `{ mode, source, locked }` (`mode` is `off`, `superadmin`,
+`admin` or `anyone`; `source` is `default`, `ui` or `config`). `PUT` takes `{ level, warningAccepted? }`.
+Multi-user and superadmin only (403 otherwise); a value in `yoplai.json` answers 403 `mode_locked`.
+A level that lets more people in than the saved one answers 409 `warning_required` and saves
+nothing until the request carries `warningAccepted: true`.
 
 ### Agent listing
 

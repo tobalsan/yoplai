@@ -34,6 +34,8 @@ export type AgentSettingsPatch = {
 };
 export type ManagementMode = "off" | "superadmin" | "admin" | "anyone";
 export type ManagementModeSetting = { mode: ManagementMode; source: "default" | "ui" | "config"; locked: boolean };
+/** The gateway answered 409 `warning_required`: the level lets more people in and needs an acceptance. */
+export class WarningRequired extends Error {}
 
 async function request<T>(path: string, gateway?: GatewayName, init?: RequestInit): Promise<T> {
   const write = init?.method && init.method !== "GET";
@@ -44,6 +46,7 @@ async function request<T>(path: string, gateway?: GatewayName, init?: RequestIni
     throw new Error("Could not reach the gateway. Try again.");
   }
   const data = await response.json().catch(() => null);
+  if (response.status === 409 && data?.error === "warning_required") throw new WarningRequired("warning_required");
   if (!response.ok || !data) {
     throw new Error(data?.message ?? (response.status === 403 ? "You do not have permission to make this change." : "The request failed. Try again."));
   }
@@ -90,3 +93,6 @@ export const saveWorkspaceSkills = (agentId: string, disabled: string[], gateway
 export const savePersonalSkills = (agentId: string, ids: string[], gateway?: GatewayName) => request(`${settingsPath(agentId)}/user-skills`, gateway, body("PUT", { ids }));
 export const fetchManagementMode = (gateway?: GatewayName) => request<ManagementModeSetting>("/api/admin/agent-management", gateway);
 export const saveManagementMode = (mode: ManagementMode, gateway?: GatewayName) => request<ManagementModeSetting>("/api/admin/agent-management", gateway, body("PUT", { mode }));
+export const fetchCliRuntimes = (gateway?: GatewayName) => request<ManagementModeSetting>("/api/admin/cli-runtimes", gateway);
+export const saveCliRuntimes = (level: ManagementMode, gateway?: GatewayName, warningAccepted?: boolean) =>
+  request<ManagementModeSetting>("/api/admin/cli-runtimes", gateway, body("PUT", warningAccepted ? { level, warningAccepted } : { level }));

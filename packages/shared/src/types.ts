@@ -1322,6 +1322,8 @@ export const AgentDiscoveryConfigSchema = z.union([
 // Settings shared by the discovery (root) and resolved gateway schemas.
 const GatewayCommonFields = {
   agentManagement: z.union([z.boolean(), z.enum(["admin", "anyone", "superadmin"])]).optional(),
+  /** Who may use single-user-only (CLI) runtimes on a multi-user gateway. An explicit level, never `true`. */
+  cliRuntimes: z.object({ multiUser: z.union([z.literal(false), z.enum(["superadmin", "admin", "anyone"])]).optional() }).strict().optional(),
   modelQuota: z.object({ enabled: z.boolean().default(false) }).optional(),
   modelRouting: ModelRoutingConfigSchema.optional().default({}),
   apps: z.object({
@@ -2321,6 +2323,8 @@ export const CapabilitiesResponseSchema = z.object({
   extensions: z.record(z.string(), z.boolean()),
   agents: z.array(z.string()),
   multiUser: z.boolean(),
+  /** True only for a superadmin on a multi-user gateway that allows CLI runtimes: shows the Local CLIs page. */
+  localClis: z.boolean().optional(),
   authMethods: z
     .object({ google: z.boolean(), emailAndPassword: z.boolean() })
     .optional(),

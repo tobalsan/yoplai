@@ -1,3 +1,4 @@
+import { readCliRuntimesMode } from "./cli-runtimes.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isPiSdk, ThinkLevelSchema, type AgentConfig } from "@yoplai/shared";
@@ -177,7 +178,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
     const canEditAgent = requester.canEditAgent(owner);
     const runtime = requester.multiUser ? (await import("@yoplai/extension-multi-user")).getMultiUserRuntime() : undefined;
     const canSetPublic = !!runtime && canEditAgent && (requester.actor.userId === owner || await deps.canManageVisibility(c, agent.id));
-    return { agent, actor: requester.actor, multiUser: requester.multiUser, canEditAgent, canSetPublic, directory, runtime };
+    return { agent, actor: requester.actor, multiUser: requester.multiUser, cliRuntimes: requester.cliRuntimes, canEditAgent, canSetPublic, directory, runtime };
   }
 
   routes.get(prefix, async (c) => {
@@ -206,7 +207,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
 
   function saveSettings(avatarOnly = false, resetAvatar = false) {
     return async (c: Context) => {
-      const { agent, actor, directory, multiUser, canEditAgent, canSetPublic, runtime } = await resolve(c);
+      const { agent, actor, directory, multiUser, cliRuntimes, canEditAgent, canSetPublic, runtime } = await resolve(c);
       if (!canEditAgent) throw forbidden();
       const { json, upload } = await readManagementBody(c);
       const parsed = settingsPatch.safeParse(json);
@@ -219,7 +220,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
       }
       if (patch.model || patch.fallbackModel) {
         // A CLI row's provider is its runtime id: read that CLI again rather than trust the picker cache.
-        const choices = await deps.listModels({ fresh: patch.model ? [patch.model.provider] : [] });
+        const choices = await deps.listModels({ fresh: patch.model ? [patch.model.provider] : [], singleUserOnly: cliRuntimes });
         const model = patch.model;
         const selected = model && choices.find((choice) => matchesModelChoice(choice, model));
         const fallback = patch.fallbackModel;
@@ -246,7 +247,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
           };
           if (!isPiSdk(next.sdk)) {
             const entry = getExtensionRuntime().getAgentRuntimes().get(next.sdk);
-            const validation = validateAgentRuntime(next, entry, multiUser);
+            const validation = validateAgentRuntime(next, entry, multiUser, readCliRuntimesMode().mode !== "off");
             if (!validation.valid) {
               throw new AgentManagementError("invalid_request", 400, validation.errors[0] ?? "Check the agent runtime settings.");
             }

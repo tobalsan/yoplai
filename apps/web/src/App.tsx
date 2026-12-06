@@ -377,7 +377,7 @@ export default function App() {
         <Route path={accountTeamsPath} component={AccountTeams} />
         <Route path="/account/settings" component={AccountSettings} />
         <Route path="/account/local-clis" component={() => (
-          <Show when={!capabilities.multiUser} fallback={<Navigate href="/account/settings" />}>
+          <Show when={!capabilities.multiUser || capabilities.localClis === true} fallback={<Navigate href="/account/settings" />}>
             <LocalClis />
           </Show>
         )} />

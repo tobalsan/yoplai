@@ -169,7 +169,7 @@ app.use("/api/*", async (c, next) => {
   const runtime = currentExtensionRuntime();
   for (const matcher of runtime.getRouteMatchers()) {
     // These core routes are also available without multi-user.
-    if (matcher.extension === "multiUser" && (path === "/api/me/main-agent" || path === "/api/me/durable-mode" || path === "/api/me/sidebar-order" || path === "/api/me/agent-activity" || path === "/api/me/agent-read" || path === "/api/me/agent-focus" || path === "/api/admin/top-extensions" || path === "/api/admin/model-quota" || path === "/api/admin/agent-management" || path === "/api/admin/durable/delivery" || path === "/api/admin/durable/backup" || ownsExtensionCatalogPath(path))) continue;
+    if (matcher.extension === "multiUser" && (path === "/api/me/main-agent" || path === "/api/me/durable-mode" || path === "/api/me/sidebar-order" || path === "/api/me/agent-activity" || path === "/api/me/agent-read" || path === "/api/me/agent-focus" || path === "/api/admin/top-extensions" || path === "/api/admin/model-quota" || path === "/api/admin/agent-management" || path === "/api/admin/cli-runtimes" || path === "/api/admin/durable/delivery" || path === "/api/admin/durable/backup" || ownsExtensionCatalogPath(path))) continue;
     if (!matcher.matches(path)) continue;
     if (isExtensionEnabled(config, matcher.extension, runtime)) break;
     if (matcher.allowWhenDisabled && runtime.isEnabled(matcher.extension))

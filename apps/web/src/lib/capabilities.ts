@@ -102,6 +102,7 @@ export function setCapabilitiesForTests(
     extensions: value.extensions ?? defaultCapabilities.extensions,
     agents: value.agents ?? defaultCapabilities.agents,
     multiUser: value.multiUser ?? defaultCapabilities.multiUser,
+    localClis: value.localClis,
     desktopSetup: value.desktopSetup === true,
     authMethods: value.authMethods,
     enableCronMonitoring: value.enableCronMonitoring ?? defaultCapabilities.enableCronMonitoring,

@@ -218,6 +218,8 @@ type CreateAccess = {
 
 type CreateOptions = {
   creatorId: string;
+  /** The creator may use single-user-only (CLI) runtimes on a multi-user gateway. */
+  singleUserOnly?: boolean;
   onboarding?: boolean;
   upload?: UploadedAvatar;
   access?: CreateAccess;
@@ -251,7 +253,7 @@ export function createAgentWriter(
         if (found) return { agent: found, status: 200 } as const;
       }
       // A CLI row's provider is its runtime id: read that CLI again rather than trust the picker cache.
-      const models = await listModels({ fresh: [body.model.provider] }).catch(() => { throw new AgentCreateError("model_list_failed"); });
+      const models = await listModels({ fresh: [body.model.provider], singleUserOnly: options.singleUserOnly }).catch(() => { throw new AgentCreateError("model_list_failed"); });
       const selected = models.find((row) => matchesModelChoice(row, body.model));
       if (!selected) throw new AgentCreateError("unavailable_model");
       body.model.runtime = selected.runtime;

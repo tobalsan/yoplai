@@ -43,6 +43,7 @@ export function validateAgentRuntime(
   agent: AgentConfig,
   entry: LoadedAgentRuntime | undefined,
   multiUser: boolean,
+  singleUserOnlyAllowed = false,
 ): ValidationResult {
   const { sdk } = agent;
   const valid = { valid: true, errors: [] };
@@ -51,7 +52,7 @@ export function validateAgentRuntime(
     return { valid: false, errors: [runtimeUnavailableMessage(sdk)] };
   }
   const { runtime } = entry;
-  if (multiUser && runtime.singleUserOnly) {
+  if (multiUser && runtime.singleUserOnly && !singleUserOnlyAllowed) {
     return { valid: false, errors: [`Agent "${agent.name}" cannot use single-user-only runtime "${sdk}" on a multi-user gateway`] };
   }
 

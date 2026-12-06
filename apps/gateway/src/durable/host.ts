@@ -1,3 +1,4 @@
+import { assertCliRuntimeRun } from "../agent-management/cli-runtimes.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
@@ -591,6 +592,8 @@ export class DurableHost {
     { message, clientSendId, attachments, threadId, subagent }: WebSubmission,
     deviceTurnToken?: string,
   ) {
+    // New personal input is refused before it is queued, joined or steered into a live run.
+    if (!subagent) await assertCliRuntimeRun(getAgent(this.agent.id) ?? this.agent, { actorKind: "user", actorUserId: sender.id });
     const thread = threadId === undefined ? undefined : await this.requireThread(sender.id, threadId);
     if (thread?.closed) throw new ThreadError(409, "Thread is closed");
     const conversation = thread ? await this.threadConversation(thread) : await this.openMain(sender.id);
@@ -619,6 +622,8 @@ export class DurableHost {
   }
 
   private async submitPairedChannel(input: DmChannelInput, eligible: () => Promise<boolean>, onCommitted?: () => void | Promise<void>): Promise<ChannelAdmission> {
+    // A steer into a busy conversation needs no dispatch, so the gate sits here too.
+    await assertCliRuntimeRun(getAgent(this.agent.id) ?? this.agent, { actorKind: "user", actorUserId: input.owner });
     const { ingress } = input.route;
     const conversation = ingress.thread
       ? await this.openSurfaceThread(input.owner, ingress)

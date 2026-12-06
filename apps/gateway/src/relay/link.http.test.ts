@@ -678,6 +678,15 @@ describe("browser link between two real gateways", () => {
     expect(await json(await owner("GET", management, 200))).toMatchObject({ mode: "admin" });
     await owner("PUT", management, 200, { mode: currentMode.mode });
 
+    const cliRuntimes = "/api/admin/cli-runtimes";
+    await admin("GET", cliRuntimes, 403);
+    await admin("PUT", cliRuntimes, 403, { level: "anyone", warningAccepted: true });
+    expect(await json(await owner("GET", cliRuntimes, 200))).toEqual({ mode: "off", source: "default", locked: false });
+    expect(await json(await owner("PUT", cliRuntimes, 409, { level: "admin" }))).toEqual({ error: "warning_required" });
+    expect(await json(await owner("PUT", cliRuntimes, 200, { level: "admin", warningAccepted: true }))).toEqual({ mode: "admin", source: "ui", locked: false });
+    expect(await json(await owner("GET", cliRuntimes, 200))).toMatchObject({ mode: "admin" });
+    await owner("PUT", cliRuntimes, 200, { level: "off" });
+
     await member("GET", users + "?role=superadmin", 403, undefined, {
       "x-yoplai-auth-context": Buffer.from(JSON.stringify({ user: { id: staffId, role: "superadmin" }, session: { id: "fixture", userId: staffId } })).toString("base64url"),
       "x-yoplai-role": "superadmin",
@@ -692,6 +701,7 @@ describe("browser link between two real gateways", () => {
     await member("POST", teamAdmin + "/members/" + memberId, 403);
     await member("DELETE", teamAdmin + "/members/" + staffId, 403);
     await member("GET", management, 403);
+    await member("GET", "/api/admin/cli-runtimes", 403);
     await member("PUT", management, 403, { mode: "admin" });
     await member("GET", teamRead + "/members", 200);
     await member("GET", teamRead + "/agents", 200);

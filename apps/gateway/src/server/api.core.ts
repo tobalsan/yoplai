@@ -14,6 +14,7 @@ import { listAgentRuntimes } from "../sdk/registry.js";
 import { ExtensionOperationBusyError, withExtensionMutation } from "../extensions/registry.js";
 import { listsAsCapability } from "../extensions/runtime.js";
 import { agentManagementModeBody, readAgentManagementMode, writeAgentManagementMode } from "../agent-management/mode.js";
+import { cliRuntimeAllowed, cliRuntimesBody, isCliRuntimeAgent, readCliRuntimesMode, widensCliRuntimes, writeCliRuntimesMode } from "../agent-management/cli-runtimes.js";
 import { agentManagementRequest } from "../agent-management/request.js";
 import { desktopSetupAllowed } from "../desktop/guard.js";
 import { createMcpAppRoutes, appsAvailable } from "../mcp-apps/views.js";
@@ -151,6 +152,7 @@ api.use("/agent-management/*", checkManagementWriteOrigin);
 api.use("/agents/:id", checkManagementWriteOrigin);
 api.use("/agents/:id/settings/*", checkManagementWriteOrigin);
 api.use("/admin/agent-management", checkManagementWriteOrigin);
+api.use("/admin/cli-runtimes", checkManagementWriteOrigin);
 api.use("/admin/durable/backup", checkManagementWriteOrigin);
 
 async function checkManagementWriteOrigin(c: Context, next: () => Promise<void>) {
@@ -343,9 +345,10 @@ const managementBodyLimit = bodyLimit({
 
 api.get("/agent-management/models", async (c) => {
   c.header("Cache-Control", "no-store");
-  if (!(await getAgentManagementRequest(c)).canCreate) return c.json({ error: "forbidden" }, 403);
+  const requester = await getAgentManagementRequest(c);
+  if (!requester.canCreate) return c.json({ error: "forbidden" }, 403);
   try {
-    return c.json(modelListResponse(await modelAccess.listModels()));
+    return c.json(modelListResponse(await modelAccess.listModels({ singleUserOnly: requester.cliRuntimes })));
   } catch {
     return c.json({ error: "model_list_failed", message: "Yoplai could not read the model list. Try again." }, 500);
   }
@@ -366,7 +369,7 @@ api.post("/agent-management/agents", managementBodyLimit, async (c) => {
         reservePrivate: forks.reservePrivate,
       };
     }
-    const { agent, status } = await createManagedAgent(json, { creatorId: requester.actor.userId, upload, access });
+    const { agent, status } = await createManagedAgent(json, { creatorId: requester.actor.userId, singleUserOnly: requester.cliRuntimes, upload, access });
     return c.json(agent, status);
   } catch (error) {
     if (error instanceof AgentManagementError) return c.json({ error: error.code, message: error.message }, error.status);
@@ -402,6 +405,31 @@ api.put(agentManagementAdminPath, async (c) => {
   const after = readAgentManagementMode();
   recordSettingsChange({
     ...actor, action: "agent_management.update", targetType: "agent-management",
+    changes: diffSettings({ mode: before.mode }, { mode: after.mode }, []),
+  });
+  return c.json(after);
+});
+
+const cliRuntimesAdminPath = "/admin/cli-runtimes";
+api.use(cliRuntimesAdminPath, async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (!isExtensionLoaded("multiUser") || !(await isSuperadminRequest(c))) return c.json({ error: "forbidden" }, 403);
+  await next();
+});
+api.get(cliRuntimesAdminPath, (c) => c.json(readCliRuntimesMode()));
+api.put(cliRuntimesAdminPath, async (c) => {
+  const actor = await getAuditActor(c);
+  const change = cliRuntimesBody.safeParse(await c.req.json().catch(() => null));
+  const before = readCliRuntimesMode();
+  if (before.locked) return c.json({ error: "mode_locked" }, 403);
+  if (!change.success) return c.json({ error: "invalid_mode" }, 400);
+  const { level, warningAccepted } = change.data;
+  const widening = widensCliRuntimes(level, before.mode);
+  if (widening && warningAccepted !== true) return c.json({ error: "warning_required" }, 409);
+  writeCliRuntimesMode(level, widening && actor.actorUserId ? { userId: actor.actorUserId, at: new Date().toISOString() } : undefined);
+  const after = readCliRuntimesMode();
+  recordSettingsChange({
+    ...actor, action: "cli_runtimes.update", targetType: "cli-runtimes",
     changes: diffSettings({ mode: before.mode }, { mode: after.mode }, []),
   });
   return c.json(after);
@@ -642,7 +670,10 @@ async function getVisibleAgents(c: Context) {
   if (!authContext) return agents;
 
   const { getAgentFilter } = await loadMultiUserApiDeps();
-  return getAgentFilter(authContext.user.id, authContext.user.role)(agents);
+  const visible = getAgentFilter(authContext.user.id, authContext.user.role)(agents);
+  // Below the level, CLI runtime agents are hidden. With the mode off they stay listed.
+  const { mode } = readCliRuntimesMode();
+  return mode === "off" || cliRuntimeAllowed(mode, typeof authContext.user.role === "string" ? authContext.user.role : undefined) ? visible : visible.filter((agent) => !isCliRuntimeAgent(agent));
 }
 
 async function getEligibleMainAgents(c: Context) {
@@ -830,6 +861,7 @@ api.get("/capabilities", async (c) => {
     extensions,
     agents: agents.map((agent) => agent.id),
     multiUser: isMultiUserEnabled,
+    ...(isMultiUserEnabled ? { localClis: await showsLocalClis(c) } : {}),
     desktopSetup: desktopSetupAllowed(c, isMultiUserEnabled, config.ui?.port ?? 3000),
     ...(isMultiUserEnabled
       ? {
@@ -908,9 +940,15 @@ export async function dashboardSessionExists(userId: string, agentId: string, se
 
 api.route("/", createMcpAppRoutes({ getConfig: loadConfig, getRuntime: getExtensionRuntime, getUserId: getRequestUserId, resolveHistoryFile: resolveExistingSessionHistoryFile }));
 
+/** Machine paths and login state: single-user always, multi-user only for a superadmin while CLI runtimes are on. */
+async function showsLocalClis(c: Context) {
+  if (!isExtensionLoaded("multiUser")) return true;
+  return readCliRuntimesMode().mode !== "off" && await isSuperadminRequest(c);
+}
+
 api.get("/runtimes/status", async (c) => {
   c.header("Cache-Control", "no-store");
-  if (isExtensionLoaded("multiUser")) return c.json({ error: "Not found" }, 404);
+  if (!(await showsLocalClis(c))) return c.json({ error: "Not found" }, 404);
   return c.json(await readRuntimeStatuses({ refresh: c.req.query("refresh") === "1" }));
 });
 
