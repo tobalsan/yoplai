@@ -50,6 +50,17 @@ export function loadedExtensionIcon(extensionId: string) {
   return extensionIcon(getExtensionRuntime().getLoadedExtensions().find((extension) => extension.id === extensionId));
 }
 
+/**
+ * Whether a loaded runtime's CLI is installed on this machine and not reported as signed
+ * out. It shares the Local CLIs probe cache, so it probes at most once per 30 seconds.
+ */
+export async function runtimeCliDetected(runtimeId: string): Promise<boolean> {
+  const runtime = getExtensionRuntime().getAgentRuntimes().get(runtimeId)?.runtime;
+  if (!runtime) return false;
+  const status = await readStatus(runtime, false);
+  return status?.installed === true && status.signedIn !== false;
+}
+
 export function readRuntimeStatuses({ refresh }: { refresh: boolean }) {
   const extensions = getExtensionRuntime();
   const loaded = extensions.getAgentRuntimes();

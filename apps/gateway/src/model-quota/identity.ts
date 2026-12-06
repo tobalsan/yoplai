@@ -46,6 +46,12 @@ export function apiKeyIdentity(provider: string, key: string): LoginIdentity {
   };
 }
 
+/**
+ * Identity of a Claude Code CLI login. It is kept apart from Yoplai's own `host` login, which
+ * routing reads, because the CLI may be signed in to a different Claude account.
+ */
+export const CLAUDE_CODE_CLI_IDENTITY: LoginIdentity = { provider: "anthropic", accountRef: "claude-code" };
+
 /** Identity of a Grok CLI login: the user id, since the key rotates about weekly. */
 export function grokIdentity(userId: string): LoginIdentity {
   return {

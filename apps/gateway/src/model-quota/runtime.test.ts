@@ -10,6 +10,8 @@ vi.mock("../extensions/registry.js", () => ({
     getAgentRuntimes: () => runtime.runtimes,
   }),
 }));
+const cliDetected = vi.hoisted(() => ({ value: true }));
+vi.mock("../extensions/runtime-status.js", () => ({ runtimeCliDetected: async () => cliDetected.value }));
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readStoredCredential: () => undefined,
@@ -141,5 +143,69 @@ describe("Grok quota runtime wiring", () => {
     runtime.runtimes = new Map();
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(mod.modelQuotaStore.list()).toEqual([]);
+  });
+});
+
+describe("Codex CLI login fallback wiring", () => {
+  let codexHome: string;
+  let fetcher: ReturnType<typeof vi.fn>;
+  const token = `e30.${Buffer.from(JSON.stringify({
+    exp: T0 / 1000 + 3600,
+    "https://api.openai.com/auth": { chatgpt_account_id: "fixture-account" },
+  })).toString("base64url")}.sig`;
+  const usage = { plan_type: "plus", rate_limit: { primary_window: { used_percent: 10, reset_at: T0 / 1000 + 3600, limit_window_seconds: 18000 } } };
+  const codexCalls = () => fetcher.mock.calls.filter(([url]) => String(url).includes("chatgpt.com"));
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    codexHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-runtime-"));
+    vi.stubEnv("CODEX_HOME", codexHome);
+    vi.stubEnv("GROK_HOME", codexHome);
+    fs.writeFileSync(path.join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: token } }));
+    runtime.multiUser = false;
+    runtime.runtimes = new Map([["codex", { runtime: {} }]]);
+    cliDetected.value = true;
+    fetcher = vi.fn(async () => new Response(JSON.stringify(usage)));
+    vi.stubGlobal("fetch", fetcher);
+    (await import("../config/index.js")).setLoadedConfig({} as never);
+  });
+
+  afterEach(async () => {
+    (await import("./runtime.js")).stopModelQuotaPollers();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    fs.rmSync(codexHome, { recursive: true, force: true });
+  });
+
+  it("polls Codex usage with the CLI login when the codex CLI is detected", async () => {
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(codexCalls()).toHaveLength(1);
+  });
+
+  it.each([
+    ["the codex CLI is not detected", () => { cliDetected.value = false; }],
+    ["the codex runtime is not registered", () => { runtime.runtimes = new Map(); }],
+  ])("makes no Codex request with a CLI login present when %s", async (_name, close) => {
+    close();
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(codexCalls()).toHaveLength(0);
+  });
+
+  it("makes no Codex request once the loaded config turns multi-user on, before extensions reconcile", async () => {
+    const mod = await import("./runtime.js");
+    const { setLoadedConfig } = await import("../config/index.js");
+    mod.followModelQuotaConfig();
+    // The runtime still reports single-user; only the new config says multi-user.
+    setLoadedConfig({ extensions: { multiUser: { enabled: true } } } as never);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.multiUser).toBe(false);
+    expect(codexCalls()).toHaveLength(0);
   });
 });

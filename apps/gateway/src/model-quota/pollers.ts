@@ -13,6 +13,7 @@ import {
 } from "./constants.js";
 import {
   apiKeyIdentity,
+  CLAUDE_CODE_CLI_IDENTITY,
   extractCodexAccountId,
   grokIdentity,
   resolveLoginIdentity,
@@ -158,6 +159,8 @@ type PollerDeps = {
 
 export function createQuotaPollers(deps: PollerDeps) {
   let timer: ReturnType<typeof setInterval> | undefined;
+  // Bumped by stop(), so a lookup that outlives its run (a Keychain prompt, say) sends nothing.
+  let run = 0;
   // Poll state is per login: provider + account ref (OAuth providers have one).
   const notBefore = new Map<string, number>();
   const backoff = new Map<string, number>();
@@ -283,12 +286,14 @@ export function createQuotaPollers(deps: PollerDeps) {
           }
           return poll(entry, login.key, identity);
         }
+        const started = run;
         let keys: string[] = [];
         try {
           keys = (await deps.listApiKeys?.(entry.provider)) ?? [];
         } catch {
           keys = [];
         }
+        if (started !== run) return;
         activeRefs.set(
           entry.provider,
           new Set(keys.map((key) => apiKeyIdentity(entry.provider, key).accountRef))
@@ -310,13 +315,21 @@ export function createQuotaPollers(deps: PollerDeps) {
       activeRefs.delete(entry.provider);
       return poll(entry);
     }
+    const started = run;
     let login: CliOAuthLogin | undefined;
     try {
       login = await deps.readCliOAuthLogin(entry.provider);
     } catch {
       login = undefined;
     }
-    const identity = login && resolveLoginIdentity(entry.provider, { type: "oauth", access: login.accessToken });
+    // Stopped while the lookup ran (a Keychain read can wait on a prompt): send nothing.
+    if (started !== run) return;
+    // A Codex login is keyed by its ChatGPT account, so a different account never shares a ring.
+    const identity = !login
+      ? undefined
+      : entry.provider === "anthropic"
+        ? CLAUDE_CODE_CLI_IDENTITY
+        : resolveLoginIdentity(entry.provider, { type: "oauth", access: login.accessToken });
     activeRefs.set(entry.provider, new Set(identity ? [identity.accountRef] : []));
     if (!login || !identity) return;
     // An expired login makes no request; the CLI refreshes its own login.
@@ -515,12 +528,16 @@ export function createQuotaPollers(deps: PollerDeps) {
       const entry = PROVIDERS.find((e) => e.provider === identity.provider);
       if (!entry) return undefined;
       // An OAuth provider follows its Yoplai credential unless a CLI login stands in for it.
-      if (entry.auth === "oauth" && !activeRefs.has(entry.provider)) return undefined;
+      // The Claude Code login has its own identity, so it is never the Yoplai credential's.
+      if (entry.auth === "oauth" && !activeRefs.has(entry.provider))
+        return identity.provider === CLAUDE_CODE_CLI_IDENTITY.provider &&
+          identity.accountRef === CLAUDE_CODE_CLI_IDENTITY.accountRef ? false : undefined;
       return activeRefs.get(entry.provider)?.has(identity.accountRef) ?? false;
     },
     stop(): void {
       if (timer) clearInterval(timer);
       timer = undefined;
+      run += 1;
       for (const controller of controllers.values()) controller.abort();
       agyController?.abort();
     },

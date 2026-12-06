@@ -5,10 +5,11 @@ import {
   type ContainerRunnerProtocolEvent,
 } from "@yoplai/shared";
 import type { GatewayConfig } from "@yoplai/shared";
-import { CONFIG_DIR, onLoadedConfig } from "../config/index.js";
+import { CONFIG_DIR, getLoadedConfig, onLoadedConfig } from "../config/index.js";
 import { logError, logInfo, logWarn } from "../logging.js";
 import { resolveOAuthToken } from "../sdk/container/oauth-tokens.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
+import { runtimeCliDetected } from "../extensions/runtime-status.js";
 import { createApiKeyLister } from "./api-keys.js";
 import { resolveLoginIdentity } from "./identity.js";
 import { readGrokCliLogin } from "./grok-cli-login.js";
@@ -30,10 +31,26 @@ export function modelQuotaEnabled(config: Pick<GatewayConfig, "modelQuota">): bo
   return config.modelQuota?.enabled !== false;
 }
 
+/**
+ * Multi-user per the runtime or the loaded config. Config listeners run before extensions
+ * reconcile, so during a reload that turns multi-user on only the config says so yet.
+ */
+function multiUser(): boolean {
+  const configured = getLoadedConfig()?.extensions?.multiUser as { enabled?: boolean } | undefined;
+  return getExtensionRuntime().isMultiUserEnabled() || (!!configured && configured.enabled !== false);
+}
+
 /** CLI logins are read only on a single-user gateway that has the CLI's runtime. */
 function cliLoginAllowed(runtimeId: string): boolean {
-  const runtime = getExtensionRuntime();
-  return !runtime.isMultiUserEnabled() && runtime.getAgentRuntimes().has(runtimeId);
+  return !multiUser() && getExtensionRuntime().getAgentRuntimes().has(runtimeId);
+}
+
+/**
+ * The CLI fallback also needs the CLI itself on this machine, not signed out: a runtime
+ * whose CLI was uninstalled must not read its leftover login. Checked again after the probe.
+ */
+async function cliOAuthLoginAllowed(runtimeId: string): Promise<boolean> {
+  return cliLoginAllowed(runtimeId) && (await runtimeCliDetected(runtimeId)) && cliLoginAllowed(runtimeId);
 }
 
 const listApiKeys = createApiKeyLister({
@@ -78,9 +95,10 @@ export function startModelQuotaPollers(enabled: boolean): void {
     readCredential: readQuotaCredential,
     listApiKeys,
     readCliOAuthLogin: async (provider) => {
-      const now = Date.now() / 1000;
-      if (provider === "openai-codex") return cliLoginAllowed("codex") ? readCodexCliLogin({ now }) : undefined;
-      if (provider === "anthropic") return cliLoginAllowed("claude-code") ? readClaudeCodeCliLogin(now) : undefined;
+      if (provider === "openai-codex")
+        return (await cliOAuthLoginAllowed("codex")) ? readCodexCliLogin({ now: Date.now() / 1000 }) : undefined;
+      if (provider === "anthropic")
+        return (await cliOAuthLoginAllowed("claude-code")) ? readClaudeCodeCliLogin(Date.now() / 1000) : undefined;
       return undefined;
     },
     readCliLogin: (provider) =>

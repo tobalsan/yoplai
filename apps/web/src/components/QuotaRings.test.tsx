@@ -87,6 +87,16 @@ describe("QuotaRings", () => {
     expect(rings()).toHaveLength(1);
   });
 
+  it("hides the rings at once after turning usage limits off, even if the refetch fails", async () => {
+    respond(ok([claude]), Response.json({ pollingEnabled: false }), new Error("offline"));
+    await mount();
+    expect(rings()).toHaveLength(1);
+    const { setModelQuotaEnabled } = await import("../api/model-quota");
+    expect(await setModelQuotaEnabled(false)).toBe(false);
+    await flush();
+    expect(rings()).toHaveLength(0);
+  });
+
   it("renders one ring per login, Claude before ChatGPT, in a labelled group", async () => {
     respond(ok([chatgpt, claude]));
     await mount();

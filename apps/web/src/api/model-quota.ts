@@ -30,9 +30,12 @@ export async function fetchModelQuota(signal?: AbortSignal): Promise<ModelQuota>
   return body;
 }
 
-const [settingVersion, setSettingVersion] = createSignal(0);
-/** Bumps after the quota setting changes so the nav-rail rings refetch at once. */
-export const modelQuotaSettingVersion = settingVersion;
+const [savedSetting, setSavedSetting] = createSignal<{ version: number; pollingEnabled?: boolean }>({ version: 0 });
+/**
+ * The last saved quota setting. It changes after every save so the nav-rail rings refetch at
+ * once, and carries the saved value so a disable hides the rings even if that refetch fails.
+ */
+export const modelQuotaSavedSetting = savedSetting;
 
 export async function setModelQuotaEnabled(enabled: boolean): Promise<boolean> {
   const res = await fetch(`${API_BASE}/admin/model-quota`, {
@@ -42,6 +45,6 @@ export async function setModelQuotaEnabled(enabled: boolean): Promise<boolean> {
   });
   if (!res.ok) throw new Error("Could not save the quota setting.");
   const body = (await res.json()) as { pollingEnabled: boolean };
-  setSettingVersion((version) => version + 1);
+  setSavedSetting((saved) => ({ version: saved.version + 1, pollingEnabled: body.pollingEnabled }));
   return body.pollingEnabled;
 }

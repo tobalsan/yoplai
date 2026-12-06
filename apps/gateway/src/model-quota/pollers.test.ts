@@ -1082,14 +1082,31 @@ describe("CLI OAuth login fallback", () => {
     pollers.stop();
   });
 
-  it("polls Claude usage with the Claude Code token as the host login", async () => {
+  it("polls Claude usage with the Claude Code token under its own login, never Yoplai's host login", async () => {
     const { store, fetcher, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
     await pollers.start(true);
     const [[url, init]] = callsTo(fetcher, "anthropic");
     expect(url).toBe("https://api.anthropic.com/api/oauth/usage");
     expect(init?.headers).toMatchObject({ Authorization: `Bearer ${CLI_TOKEN}`, "anthropic-beta": "oauth-2025-04-20" });
-    expect(store.list()).toEqual([expect.objectContaining({ provider: "anthropic", accountRef: "host", status: "known" })]);
+    expect(store.list()).toEqual([expect.objectContaining({ provider: "anthropic", accountRef: "claude-code", status: "known" })]);
+    // Routing reads Yoplai's host login, so the CLI account's quota never steers it.
+    expect(store.get({ provider: "anthropic", accountRef: "host" }).status).toBe("unknown");
     pollers.stop();
+  });
+
+  it("sends nothing when stopped while the CLI login lookup is pending", async () => {
+    const { fetcher, pollers, readCliOAuthLogin, store } = cliSetup({});
+    let release!: (login: { accessToken: string; expired: boolean }) => void;
+    readCliOAuthLogin.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const started = pollers.start(true);
+    await Promise.resolve();
+    pollers.stop();
+    await pollers.start(true);
+    pollers.stop();
+    release({ accessToken: CLI_TOKEN, expired: false });
+    await started;
+    expect(callsTo(fetcher, "anthropic")).toEqual([]);
+    expect(store.list()).toEqual([]);
   });
 
   it("shows no ring and makes no request without a CLI login", async () => {
@@ -1129,15 +1146,22 @@ describe("CLI OAuth login fallback", () => {
   it("drops the CLI ring when the CLI signs out and follows Yoplai once it signs in", async () => {
     const { store, state, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
     await pollers.start(true);
+    const cli = { provider: "anthropic", accountRef: "claude-code" };
     const host = { provider: "anthropic", accountRef: "host" };
-    expect(pollers.loginActive(host)).toBe(true);
+    expect(pollers.loginActive(cli)).toBe(true);
     state.cli.anthropic = undefined;
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
-    expect(pollers.loginActive(host)).toBe(false);
+    expect(pollers.loginActive(cli)).toBe(false);
     expect(store.list()).toEqual([]);
+    state.cli.anthropic = { accessToken: CLI_TOKEN, expired: false };
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(store.list()).toHaveLength(1);
+    // Yoplai signs in: its host login takes over and the CLI ring goes, even with the CLI signed in.
     state.yoplai.add("anthropic");
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(pollers.loginActive(host)).toBeUndefined();
+    expect(pollers.loginActive(cli)).toBe(false);
+    expect(store.list().map((login) => login.accountRef)).toEqual(["host"]);
     pollers.stop();
   });
 });

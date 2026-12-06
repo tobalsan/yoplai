@@ -4,11 +4,14 @@ import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { GatewayConfigSchema } from "@yoplai/shared";
 import { getExtensionRuntime, loadExtensions } from "./registry.js";
-import { readRuntimeStatuses } from "./runtime-status.js";
+import { readRuntimeStatuses, runtimeCliDetected } from "./runtime-status.js";
 
 const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
 
-async function writeRuntimeExtension(root: string, folder: string, id: string, runtimeId: string, withIcon: boolean) {
+async function writeRuntimeExtension(
+  root: string, folder: string, id: string, runtimeId: string, withIcon: boolean,
+  status = { installed: true } as Record<string, unknown>,
+) {
   const dir = path.join(root, folder);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, "package.json"), JSON.stringify({ type: "module" }));
@@ -26,7 +29,7 @@ async function writeRuntimeExtension(root: string, folder: string, id: string, r
         capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
         resolveDisplayModel: ({ model }) => model,
         run: async () => ({ text: "" }),
-        status: async () => ({ installed: true }),
+        status: async () => (${JSON.stringify(status)}),
       }],
     };
   `);
@@ -53,4 +56,19 @@ it("shows the icon of the extension that provides each CLI runtime", async () =>
     },
     { id: "plain-cli", displayName: "plain-cli", installed: true, state: "installed" },
   ]);
+});
+
+it("detects a CLI only when it is installed and not signed out", async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), "yoplai-runtime-detect-"));
+  await writeRuntimeExtension(root, "a", "a", "installed-cli", false, { installed: true });
+  await writeRuntimeExtension(root, "b", "b", "signed-in-cli", false, { installed: true, signedIn: true });
+  await writeRuntimeExtension(root, "c", "c", "signed-out-cli", false, { installed: true, signedIn: false });
+  await writeRuntimeExtension(root, "d", "d", "missing-cli", false, { installed: false });
+  await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath: root, agents: [] }));
+
+  expect(await runtimeCliDetected("installed-cli")).toBe(true);
+  expect(await runtimeCliDetected("signed-in-cli")).toBe(true);
+  expect(await runtimeCliDetected("signed-out-cli")).toBe(false);
+  expect(await runtimeCliDetected("missing-cli")).toBe(false);
+  expect(await runtimeCliDetected("unregistered-cli")).toBe(false);
 });

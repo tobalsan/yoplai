@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { fetchModelQuota, modelQuotaSettingVersion, QuotaForbiddenError, type ModelQuota } from "../api/model-quota";
+import { fetchModelQuota, modelQuotaSavedSetting, QuotaForbiddenError, type ModelQuota } from "../api/model-quota";
 import { capabilities } from "../lib/capabilities";
 import { withBase } from "../lib/path";
 import { isSuperadmin } from "../lib/roles";
@@ -118,8 +118,10 @@ export function QuotaRings() {
   const openRing = () => (open() ? ringFor(open()!.key) : undefined);
 
   createEffect(() => {
-    modelQuotaSettingVersion();
+    const saved = modelQuotaSavedSetting();
     if (!permitted()) { setQuota(undefined); return; }
+    // A just-saved "off" hides the rings now, without waiting for the refetch below.
+    if (saved.pollingEnabled === false) setQuota((data) => (data ? { ...data, pollingEnabled: false } : data));
     let controller: AbortController | undefined;
     let disposed = false;
     const refresh = async () => {
