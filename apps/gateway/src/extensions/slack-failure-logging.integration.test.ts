@@ -105,7 +105,7 @@ describe("Slack terminal failure logs", () => {
     expect(line.startsWith('{"level":"error"')).toBe(true);
     expect(line.split("\n")).toHaveLength(1);
     expect(JSON.parse(line)).toEqual({
-      level: "error", msg: "[slack] agent reply failed",
+      level: "error", ts: expect.any(String), msg: "[slack] agent reply failed",
       agentId: "logging-agent", channel: "slack",
       sessionKey: "slack:C1:1.0", sessionId: session.sessionId,
       message: "Provider unavailable",
@@ -136,7 +136,7 @@ describe("Slack terminal failure logs", () => {
     expect(line.startsWith('{"level":"error"')).toBe(true);
     expect(line.split("\n")).toHaveLength(1);
     expect(JSON.parse(line)).toEqual({
-      level: "error", msg: "[slack] agent reply failed",
+      level: "error", ts: expect.any(String), msg: "[slack] agent reply failed",
       agentId: "logging-agent", channel: "slack",
       sessionKey: "main", sessionId: "result-session",
       message: "Slack delivery unavailable",

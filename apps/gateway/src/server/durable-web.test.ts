@@ -538,7 +538,7 @@ describe("Durable web Main", () => {
         .filter((warning) => warning.agentId === "pilot");
       await expectFailedSend();
       expect(warnings()).toEqual([{
-        level: "warn",
+        level: "warn", ts: expect.any(String),
         msg: "Durable turn failed",
         agentId: "pilot",
         conversationId: Number(await gateway.mainConversationId("local")),

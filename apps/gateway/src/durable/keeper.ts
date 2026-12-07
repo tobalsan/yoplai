@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { Model } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
@@ -5,11 +6,12 @@ import type { ConversationId, EntryId, Harness } from "@earendil-works/pi-durabl
 import { isPiSdk } from "@yoplai/shared";
 import { ZodError } from "zod";
 import { getAgent, loadConfig } from "../config/index.js";
-import { logWarn } from "../logging.js";
+import { logInfo, logWarn } from "../logging.js";
 import { MaintenanceCompletion, type MaintenanceOutcome } from "../maintenance/completion.js";
 import { transcriptBytes, type DurableFeed, type MemoryTranscript } from "./feed.js";
 import { applyKeeperResult, emptyMemory, MemoryDoc, parseKeeperResult } from "./memory.js";
 
+const { version: gatewayVersion } = createRequire(import.meta.url)("../../package.json") as { version: string };
 const IDLE_MS = 30_000;
 const TURN_THRESHOLD = 5;
 const MAX_PROMPT_BYTES = 20_000;
@@ -137,8 +139,10 @@ export type KeeperOptions = { idleMs?: number; turns?: number; onBatch?: (outcom
 
 function promptMemory({ topics, plan }: ReturnType<typeof emptyMemory>, maxBytes: number) {
   let view = { topics, plan };
+  let clipWidth: number | undefined;
   const bytes = () => Buffer.byteLength(JSON.stringify(view));
   for (let width = 128; width >= 8 && bytes() > maxBytes; width /= 2) {
+    clipWidth = width;
     const clip = (text: string) => text.slice(0, width);
     view = {
       topics: topics.map(({ id, kind, title, note }) => ({ id, kind, title: clip(title), note: clip(note), refs: [] })),
@@ -152,8 +156,25 @@ function promptMemory({ topics, plan }: ReturnType<typeof emptyMemory>, maxBytes
     const { goals, nextSteps } = view.plan;
     (goals.length >= nextSteps.length ? goals : nextSteps).pop();
   }
-  return view;
+  return { view, clipWidth };
 }
+
+type Cursor = { from: number | null; through: number };
+
+// One log line per batch: numbers, ids and fixed strings only.
+type BatchLine = {
+  main?: Cursor;
+  sources: { id: number; from: number | null; through: number }[];
+  model?: string;
+  memoryBytes: number;
+  transcriptBytes: number;
+  clipWidth?: number;
+  topicsDropped: number;
+  added: string[];
+  resolved: string[];
+  dropped: string[];
+  notesChanged: number;
+};
 
 type Audience = {
   main?: { id: ConversationId; last: EntryId };
@@ -327,6 +348,16 @@ export class MemoryKeeper {
     const pending = [...audience.sources].sort(([a], [b]) => a - b);
     const id = main?.id ?? pending[0]?.[0];
     let phase = "read";
+    let line: BatchLine | undefined;
+    const emit = (outcome: string, extra: Record<string, unknown> = {}) => {
+      if (!line) return;
+      const { model, clipWidth, ...rest } = line;
+      line = undefined;
+      logInfo("Durable memory keeper batch", {
+        agentId: this.agentId, key, outcome, ...extra,
+        ...(model && { model }), gatewayVersion, ...(clipWidth !== undefined && { clipWidth }), ...rest,
+      });
+    };
     // Used to build diagnostics without logging model data or error messages.
     let seen: { outcome?: MaintenanceOutcome; reply?: string; parsed?: unknown } = {};
     try {
@@ -336,6 +367,19 @@ export class MemoryKeeper {
       const agent = getAgent(this.agentId);
       if (!maintenance && !isPiSdk(agent?.sdk)) return;
       const ref = maintenance ?? agent?.model;
+      const modelRef = ref?.provider ? `${ref.provider}/${ref.model}` : undefined;
+      // Last committed cursors, so ranges don't overlap after a skip commit.
+      let mainCursor: number | null = memory.through;
+      const sourceCursors = new Map<number, number | null>(Object.entries(memory.sources ?? {}).map(([sid, { through }]) => [Number(sid), through]));
+      const rangeOf = (batch: Batch): Pick<BatchLine, "main" | "sources"> => ({
+        ...(batch.mainThrough !== undefined && {
+          main: { from: mainCursor === null ? null : mainCursor + 1, through: batch.mainThrough },
+        }),
+        sources: [...batch.sources].map(([sid, { through }]) => {
+          const last = sourceCursors.get(sid) ?? null;
+          return { id: sid, from: last === null ? null : last + 1, through };
+        }),
+      });
       const model = ref?.provider ? this.models.getModel(ref.provider, ref.model) : undefined;
       const contextTokens = model?.contextWindow ?? DEFAULT_CONTEXT_TOKENS;
       const limits = keeperLimits(model);
@@ -366,11 +410,15 @@ export class MemoryKeeper {
           const queued = audience.sources.get(id);
           if (queued !== undefined && queued <= through) audience.sources.delete(id);
         }
+        if (batch.mainThrough !== undefined) mainCursor = batch.mainThrough;
+        for (const [id, { through }] of batch.sources) sourceCursors.set(id, through);
         phase = "read";
       };
       // A new Main cursor starts at stored history. Stop at the completed run.
       for await (const batch of this.batches(key, memory, main, pending, promptBytes - memoryBytes)) {
         if (this.stop.signal.aborted) return;
+        line = { ...rangeOf(batch), memoryBytes: 0, transcriptBytes: 0, topicsDropped: 0, added: [], resolved: [], dropped: [], notesChanged: 0 };
+        if (modelRef) line.model = modelRef;
         // Room membership can change while reading any of the packed sources.
         const readable = ({ source }: { source?: ConversationId }) => source === undefined || this.mayReadRoomThread(key, source);
         const { messages, toolResults } = key.startsWith("room:")
@@ -378,12 +426,18 @@ export class MemoryKeeper {
           : batch.transcript;
         if (!messages.length && !toolResults.length) {
           await commit(batch);
+          delete line.model;
+          emit("skipped_empty");
           continue;
         }
 
         phase = "completion";
         seen = {};
-        const view = promptMemory(memory, memoryBytes);
+        const { view, clipWidth } = promptMemory(memory, memoryBytes);
+        line.memoryBytes = Buffer.byteLength(JSON.stringify(view));
+        line.transcriptBytes = transcriptBytes({ messages, toolResults });
+        line.topicsDropped = memory.topics.length - view.topics.length;
+        if (clipWidth !== undefined) line.clipWidth = clipWidth;
         const shown = new Set(view.topics.map(({ id }) => id));
         const shownTopics = new Map(memory.topics.filter(({ id }) => shown.has(id)).map((topic) => [topic.id, topic]));
         const text = await MaintenanceCompletion.complete({
@@ -398,6 +452,7 @@ export class MemoryKeeper {
           if (seen.outcome?.failureKind !== "refusal") throw new Error("No maintenance response");
           // The provider would refuse this batch again: move past it with no memory change.
           await commit(batch);
+          emit("skipped_refusal");
           this.options.onBatch?.("failed");
           logWarn("Durable memory keeper skipped a refused batch", {
             agentId: this.agentId, conversationId: id, failureKind: "refusal", skippedMessages: messages.length,
@@ -413,11 +468,27 @@ export class MemoryKeeper {
           : new Set(messages.filter(({ source }) => source === undefined).map(({ id }) => id));
         seen.parsed = replyJson(text);
         const result = parseKeeperResult(seen.parsed);
+        const diff = { added: [] as string[], resolved: [] as string[], dropped: [] as string[], notesChanged: 0 };
         await commit(batch, (doc) => {
+          // Reset: the harness may rerun this callback.
+          diff.added = []; diff.resolved = []; diff.dropped = []; diff.notesChanged = 0;
+          const before = new Map(doc.topics.map((topic) => [topic.id, { kind: topic.kind, note: topic.note }]));
           const update = applyKeeperResult(doc, result, mainRefs, Date.now(), shownTopics);
           doc.topics = update.topics;
           doc.drift = update.drift;
+          const after = new Map(doc.topics.map((topic) => [topic.id, { kind: topic.kind, note: topic.note }]));
+          for (const [tid, now] of after) {
+            const was = before.get(tid);
+            if (!was) diff.added.push(tid);
+            else {
+              if (was.kind === "open" && now.kind === "decision") diff.resolved.push(tid);
+              if (was.note !== now.note) diff.notesChanged++;
+            }
+          }
+          for (const tid of before.keys()) if (!after.has(tid)) diff.dropped.push(tid);
         });
+        if (line) Object.assign(line, diff);
+        emit("committed");
         this.options.onBatch?.("committed");
         memory = await this.harness.snapshot(MemoryDoc, key, this.context) ?? emptyMemory();
       }
@@ -428,6 +499,7 @@ export class MemoryKeeper {
       const failure = phase === "result" && reply !== undefined
         ? rejectedReply(reply, parsed, error)
         : { failureKind: phase === "completion" ? outcome?.failureKind ?? "provider_error" : "internal" };
+      emit("failed", { phase, failureKind: failure.failureKind });
       logWarn("Durable memory keeper failed", {
         agentId: this.agentId, conversationId: id, phase, ...failure,
         ...(outcome && { stopReason: outcome.stopReason, elapsedMs: outcome.elapsedMs }),

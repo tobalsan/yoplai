@@ -57,7 +57,7 @@ export function logInfo(
 ): void {
   console.log(
     JSON.stringify(
-      sanitizeForStorage({ level: "info", msg, ...fields }),
+      sanitizeForStorage({ level: "info", msg, ...fields, ts: new Date().toISOString() }),
       createJsonReplacer()
     )
   );
@@ -69,7 +69,7 @@ export function logWarn(
 ): void {
   console.warn(
     JSON.stringify(
-      sanitizeForStorage({ level: "warn", msg, ...fields }),
+      sanitizeForStorage({ level: "warn", msg, ...fields, ts: new Date().toISOString() }),
       createJsonReplacer()
     )
   );
@@ -95,6 +95,7 @@ export function logError(
         details: structured?.details === undefined ? fields.details : truncateDetails(structured.details),
         message,
         stack: error instanceof Error ? error.stack : undefined,
+        ts: new Date().toISOString(),
       }),
       createJsonReplacer()
     )

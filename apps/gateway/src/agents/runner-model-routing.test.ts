@@ -654,7 +654,7 @@ describe("session model routing through runAgent", () => {
       await appendSessionMeta(agent.id, sessionId, "barrier", true);
       expect(models).toEqual(["selected"]);
       expect(setup.efforts).toEqual(["high"]);
-      expect(warning).toHaveBeenCalledWith(JSON.stringify({ level: "warn", msg: "[model-routing] telemetry write failed" }));
+      expect(warning).toHaveBeenCalledWith(expect.stringMatching(/^\{"level":"warn","msg":"\[model-routing\] telemetry write failed","ts":"[^"]+"\}$/));
     } finally { failure.mockRestore(); warning.mockRestore(); }
   });
 

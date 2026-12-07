@@ -930,7 +930,7 @@ describe("internal tools", () => {
     expect(typeof line).toBe("string");
     expect(line).not.toContain("\n");
     expect(JSON.parse(line as string)).toMatchObject({
-      level: "error",
+      level: "error", ts: expect.any(String),
       msg: "[internal-tools] tool execution failed",
       tool: "project.get",
       agentId: "agent-1",
@@ -1175,7 +1175,7 @@ describe("container file registration", () => {
     });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(warn.mock.calls[0][0]))).toEqual({
-      level: "warn",
+      level: "warn", ts: expect.any(String),
       msg: "[container] file_output failed",
       agentId: "agent-1",
       sessionId: "session-1",
@@ -1206,7 +1206,7 @@ describe("container file registration", () => {
       expect(await response.json()).toHaveProperty("error");
       expect(log).toHaveBeenCalledTimes(1);
       expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
-        level: "error",
+        level: "error", ts: expect.any(String),
         msg: "[container] file_output failed",
         agentId: "agent-1",
         sessionId: "session-1",

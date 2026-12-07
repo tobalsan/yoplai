@@ -2,9 +2,13 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/provid
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createSession, defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { AgentMemory, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
+import { MemoryDoc } from "../durable/memory.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
 import { claudeModel, ownedClaudeKey, seedOwnedClaudeKey, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
@@ -1076,3 +1080,146 @@ it("serves each account's own memory with public references, plan, and context g
     complete.mockRestore();
   }
 }, 20_000);
+
+const canary = "invented-canary-zebra";
+const batchLines = (log: { mock: { calls: unknown[][] } }) =>
+  log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('"msg":"Durable memory keeper batch"'));
+const parsed = (log: { mock: { calls: unknown[][] } }) => batchLines(log).map((line) => JSON.parse(line));
+
+async function setup() {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({ keeper: { turns: 1, onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete");
+  const log = vi.spyOn(console, "log");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let sends = 0;
+  const turn = async (text: string) => {
+    gateway.script("Noted.");
+    expect((await gateway.send("local", text, { clientSendId: "batch-log-" + ++sends })).status).toBe(202);
+  };
+  return { gateway, onBatch, complete, log, warn, turn };
+}
+
+it("keeper batch line: logs net topic changes and the entry range per committed batch, and no private text", async () => {
+  const { gateway, onBatch, complete, log, turn } = await setup();
+  complete
+    .mockResolvedValueOnce(JSON.stringify({ topics: [{ kind: "open", title: "Loop " + canary, note: "Note " + canary }] }))
+    .mockResolvedValueOnce(JSON.stringify({ topics: [
+      { id: "t_1", resolved: true, note: "Closed " + canary },
+      { kind: "open", title: "Second", note: "More" },
+    ] }));
+  try {
+    await turn("First message " + canary);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(batchLines(log)).toHaveLength(1));
+    await turn("Second message");
+    await vi.waitFor(() => expect(batchLines(log)).toHaveLength(2));
+    const [first, second] = parsed(log);
+    expect(first).toMatchObject({ level: "info", outcome: "committed", added: ["t_1"], resolved: [], dropped: [], notesChanged: 0, main: { from: null } });
+    expect(second).toMatchObject({ outcome: "committed", added: ["t_2"], resolved: ["t_1"], dropped: [], notesChanged: 1, model: expect.stringMatching(/^[^/]+\/.+/) });
+    expect(second.main.from).toBe(first.main.through + 1);
+    expect(second.main.through).toBeGreaterThan(first.main.through);
+    // The logged endpoint is the persisted Main cursor, not just internally consistent.
+    const session = createSession(await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot")));
+    try {
+      const stored = await vi.waitFor(async () => {
+        const doc = await session.snapshot(MemoryDoc, "user:local", BACKGROUND_CONTEXT);
+        expect(doc?.through).toBe(second.main.through);
+        return doc;
+      });
+      expect(stored?.through).toBe(second.main.through);
+    } finally {
+      await session.close(BACKGROUND_CONTEXT);
+    }
+    expect(typeof second.gatewayVersion).toBe("string");
+    expect(second.transcriptBytes).toBeGreaterThan(0);
+    expect(second.ts).toMatch(/^\d{4}-/);
+    expect(second.clipWidth).toBeUndefined();
+    expect(batchLines(log).some((line) => line.includes(canary) || line.includes("Second message"))).toBe(false);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("keeper batch line: logs the clip width and dropped topic count when memory is clipped", async () => {
+  const { gateway, onBatch, complete, log, turn } = await setup();
+  const topics = Array.from({ length: 30 }, (_, index) => ({ kind: "open", title: "Loop " + index, note: "n".repeat(600) }));
+  complete.mockResolvedValueOnce(JSON.stringify({ topics })).mockResolvedValue('{"topics":[]}');
+  try {
+    await turn("Seed memory.");
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+    await turn("Another turn.");
+    await vi.waitFor(() => expect(batchLines(log)).toHaveLength(2));
+    const second = parsed(log)[1];
+    expect(second).toMatchObject({ clipWidth: 8, topicsDropped: 7 });
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("keeper batch line: logs a failed batch with phase, failure kind and model on the same line shape", async () => {
+  const { gateway, complete, log, warn, turn } = await setup();
+  complete.mockResolvedValueOnce("not json at all");
+  try {
+    await turn("Will fail.");
+    await vi.waitFor(() => expect(batchLines(log)).toHaveLength(1));
+    expect(parsed(log)[0]).toMatchObject({
+      outcome: "failed", phase: "result", failureKind: "parse", added: [], resolved: [], dropped: [], notesChanged: 0,
+      model: expect.stringContaining("/"), main: { from: null }, memoryBytes: expect.any(Number),
+    });
+    expect(warn).toHaveBeenCalled();
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("keeper batch line: skips a refused batch and the next batch continues from its through", async () => {
+  const { gateway, onBatch, complete, log, turn } = await setup();
+  complete
+    .mockImplementationOnce(async ({ onOutcome }) => {
+      onOutcome?.({ error: "refused", failureKind: "refusal", stopReason: "error", elapsedMs: 1 });
+      return null;
+    })
+    .mockResolvedValue('{"topics":[]}');
+  try {
+    await turn("Refused turn.");
+    await vi.waitFor(() => expect(batchLines(log)).toHaveLength(1));
+    await turn("Next turn.");
+    await vi.waitFor(() => expect(batchLines(log)).toHaveLength(2));
+    const [refused, next] = parsed(log);
+    expect(refused).toMatchObject({ outcome: "skipped_refusal", added: [], dropped: [] });
+    expect(next).toMatchObject({ outcome: "committed" });
+    expect(next.main.from).toBe(refused.main.through + 1);
+    expect(onBatch).toHaveBeenCalled();
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+it("keeper batch line: a refused batch and the next batch of one tick do not overlap in range", async () => {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({ keeper: { idleMs: 400, turns: 1000, onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockImplementationOnce(async ({ onOutcome }) => {
+      onOutcome?.({ error: "refused", failureKind: "refusal", stopReason: "error", elapsedMs: 1 });
+      return null;
+    })
+    .mockResolvedValue('{"topics":[]}');
+  const log = vi.spyOn(console, "log");
+  const lines = () => log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("Durable memory keeper batch")).map((line) => JSON.parse(line));
+  try {
+    for (let index = 0; index < 40; index++) {
+      gateway.script("Ok.");
+      expect((await gateway.send("local", `Long orchard note ${index} ` + "word ".repeat(500), { clientSendId: "tick-" + index })).status).toBe(202);
+    }
+    await vi.waitFor(() => expect(lines().length).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    const [refused, next] = lines();
+    expect(refused).toMatchObject({ outcome: "skipped_refusal", main: { from: null } });
+    expect(next.main.from).toBe(refused.main.through + 1);
+    expect(complete).toHaveBeenCalledTimes(lines().length);
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
