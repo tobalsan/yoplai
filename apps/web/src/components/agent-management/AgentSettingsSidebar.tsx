@@ -48,6 +48,17 @@ export function AgentSettingsSidebar(props: SidebarProps) {
 
 type Fields = Pick<AgentSettingsPatch, "name" | "role" | "description" | "reasoning" | "instructions" | "public">;
 
+const piOnlyLabels: Record<string, string> = {
+  codemode: "Code mode", codemodeLimits: "Code mode", toolDeferral: "Tool deferral", modelRouting: "Model routing",
+};
+
+function piOnlyNote(settings: string[] | undefined) {
+  const labels = [...new Set((settings ?? []).map((name) => piOnlyLabels[name]).filter(Boolean))];
+  if (!labels.length) return undefined;
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)!.toLowerCase()}` : labels[0];
+  return `${list} only ${labels.length > 1 ? "apply" : "applies"} on Yoplai's built-in runtime. ${labels.length > 1 ? "They're" : "It's"} kept and come back when you pick a Yoplai model.`;
+}
+
 function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
   const initial = props.initial;
   const [answered, setAnswered] = createSignal(false);
@@ -210,6 +221,9 @@ function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {
           <ModelField models={knownModels()} value={model()} authMode={props.agent.authMode}
             disabled={modelsLocked()} loading={modelsLoading()} local={!props.agent.gateway} onAccessChanged={retryModels} onChange={setModel} />
           <Show when={models.error}><p role="alert" class="agent-form-error">Could not load models. <button type="button" onClick={() => void retryModels()}>Retry</button></p></Show>
+          <Show when={model()?.runtime && piOnlyNote(initial.piOnlySettings)}>
+            {(note) => <p class="agent-pi-only-note">{note()}</p>}
+          </Show>
           <ReasoningField value={fields().reasoning ?? null} disabled={saving()} onChange={(value: ThinkLevel | null) => edit("reasoning", value)} />
           <label class="agent-fallback-toggle">
             <input type="checkbox" checked={fallbackOn()} disabled={saving() || (!!model()?.runtime && !fallbackOn())} onChange={(event) => setFallbackOn(event.currentTarget.checked)} />

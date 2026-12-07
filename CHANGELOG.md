@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Switching an agent that has code mode, tool deferral or model routing to a CLI model (Antigravity, Codex, Claude Code, OpenCode, Grok, Pi CLI) no longer fails. These settings are kept, paused on the CLI model with a note in the agent settings, and come back when you pick a Yoplai model. `sandbox` and `fallback_model` are still refused.
+
 ### Changed
 
 - Quota rings are on by default. Turn them off under **Settings → General → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge. Without a Yoplai sign-in for Claude or ChatGPT, the rings fall back to the Claude Code or Codex CLI login when that runtime is installed. On macOS, Claude Code's login is read from the Keychain.

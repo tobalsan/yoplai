@@ -39,6 +39,32 @@ export function runtimeUnavailableMessage(id: SdkId): string {
   return `sdk: ${id} is not available: install the extension that provides it`;
 }
 
+export type PiOnlySetting = "modelRouting" | "codemode" | "codemodeLimits" | "toolDeferral";
+
+/** Pi-only settings that are set on the agent, whatever its SDK. */
+export function configuredPiOnlySettings(agent: AgentConfig): PiOnlySetting[] {
+  const set: Array<PiOnlySetting | false | undefined> = [
+    agent.modelRouting?.enabled === true && "modelRouting",
+    agent.codemode === true && "codemode",
+    !!agent.codemodeLimits && "codemodeLimits",
+    !!agent.toolDeferral && agent.toolDeferral.enabled !== false && "toolDeferral",
+  ];
+  return set.filter((s): s is PiOnlySetting => !!s);
+}
+
+/** Configured Pi-only settings that the agent's runtime does not declare; kept in config but not applied. */
+export function inactiveAgentSettings(
+  agent: AgentConfig,
+  features: Partial<RuntimeFeatures> | undefined,
+): PiOnlySetting[] {
+  if (isPiSdk(agent.sdk)) return [];
+  return configuredPiOnlySettings(agent).filter((s) => {
+    if (s === "modelRouting") return !features?.modelRouting;
+    if (s === "toolDeferral") return !features?.toolDeferral;
+    return !features?.codemode;
+  });
+}
+
 export function validateAgentRuntime(
   agent: AgentConfig,
   entry: LoadedAgentRuntime | undefined,
@@ -58,11 +84,7 @@ export function validateAgentRuntime(
 
   const features = runtime.features;
   const unsupported = [
-    agent.modelRouting?.enabled && !features?.modelRouting && "modelRouting",
     agent.fallback_model && !features?.fallbackModel && "fallback_model",
-    agent.codemode && !features?.codemode && "codemode",
-    agent.codemodeLimits && !features?.codemode && "codemodeLimits",
-    agent.toolDeferral && agent.toolDeferral.enabled !== false && !features?.toolDeferral && "toolDeferral",
     agent.sandbox?.enabled && "sandbox",
   ];
   const errors = unsupported.filter((field): field is string => typeof field === "string")

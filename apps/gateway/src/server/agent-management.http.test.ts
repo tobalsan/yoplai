@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { z } from "zod";
 import type { AgentRuntime } from "@yoplai/shared";
 import { writeTestAgent, writeTestV3Config } from "../test-utils/v3-config.js";
@@ -691,6 +691,32 @@ describe("agent management over HTTP", () => {
       validateAgentConfig: (agent) => agent.reasoning === "low"
         ? { valid: true, errors: [] }
         : { valid: false, errors: ["Select low reasoning for the fixture CLI."] },
+    });
+  });
+
+  it("keeps Pi-only settings in agent.yaml but inactive on a CLI model, and refuses sandbox", async () => {
+    await putMode(superadmin, "admin");
+    const id = "pi-only";
+    expect((await create({ name: id, model: legacyChoice }, superadmin)).status).toBe(201);
+    const file = path.join(home, "agents", id, "agent.yaml");
+    const piOnly = { codemode: true, toolDeferral: { enabled: true }, modelRouting: { enabled: true } };
+    await fs.writeFile(file, (await fs.readFile(file, "utf8")) + stringify(piOnly));
+    (await import("../config/index.js")).reloadConfig();
+    const patch = (body: unknown) => write("PATCH", `/api/agents/${id}/settings`, superadmin, body);
+    const settings = async () => (await (await get(`/api/agents/${id}/settings`, superadmin)).json()).piOnlySettings;
+    expect(await settings()).toEqual(["modelRouting", "codemode", "toolDeferral"]);
+
+    await withLocalRuntime(async () => {
+      expect((await patch({ model: localChoice })).status).toBe(200);
+      expect(parse(await fs.readFile(file, "utf8"))).toMatchObject({ sdk: "opencode", ...piOnly });
+      expect(await settings()).toEqual(["modelRouting", "codemode", "toolDeferral"]);
+      expect((await patch({ model: legacyChoice })).status).toBe(200);
+      expect(parse(await fs.readFile(file, "utf8"))).toMatchObject(piOnly);
+      await fs.writeFile(file, (await fs.readFile(file, "utf8")) + "sandbox:\n  enabled: true\n");
+      (await import("../config/index.js")).reloadConfig();
+      const refused = await patch({ model: localChoice });
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ message: "sandbox is not supported with sdk: opencode" });
     });
   });
 

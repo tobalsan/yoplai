@@ -7,11 +7,11 @@ import type {
 } from "@yoplai/shared";
 import { resolveAgentEnv } from "./index.js";
 import { isEnvRef, resolveConfigSecrets, resolveEnvRefSync } from "./secrets.js";
-import { logError } from "../logging.js";
+import { logError, logInfo } from "../logging.js";
 import { extensionSecretFields, resolveExtensionTokenConfig } from "../credentials/extension-tokens.js";
 import { createModelRoutingCatalog, validateModelRouting } from "../model-routing/validate.js";
 import { collectAgentRuntimes, type ExtensionRuntime } from "../extensions/runtime.js";
-import { validateAgentRuntime } from "../sdk/runtime-features.js";
+import { inactiveAgentSettings, validateAgentRuntime } from "../sdk/runtime-features.js";
 
 function uniqueAgentIdValidation(config: GatewayConfig): ValidationResult {
   const seen = new Set<string>();
@@ -155,7 +155,13 @@ export async function prepareStartupConfig(
         logError("Runtime config invalid for agent", error, { agentId: agent.id, agentName: agent.name });
       }
     }
-    return result.valid;
+    if (!result.valid) return false;
+    const inactive = inactiveAgentSettings(agent, agent.sdk === undefined ? undefined : runtimes.get(agent.sdk)?.runtime.features);
+    if (inactive.length) {
+      logInfo("Pi-only agent settings are inactive on this runtime", { agentId: agent.id, sdk: agent.sdk, settings: inactive });
+    }
+    // A stale modelRouting on an agent whose runtime ignores it must not abort startup.
+    return !inactive.includes("modelRouting");
   });
 
   const checks = [

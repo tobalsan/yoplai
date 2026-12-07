@@ -182,9 +182,9 @@ Set `extensions.<id>.enabled: false` in `yoplai.json` to disable a runtime exten
 An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires a `model` block. An extension runtime with no `model` uses `{ provider: <sdk>, model: "default" }` and can require a named model through its own validation.
 
 - An unloaded runtime or its providing extension disabled for this agent gives `sdk: <id> is not available: install the extension that provides it`.
-- Enabled `modelRouting`, `fallback_model`, enabled `codemode`, `codemodeLimits` and enabled `toolDeferral` require support from the selected runtime. The error reads `<field> is not supported with sdk: <id>`. The same error applies to `sandbox.enabled: true` for any extension runtime.
+- `fallback_model` needs support from the selected runtime, and `sandbox.enabled: true` is refused for any extension runtime. The error reads `<field> is not supported with sdk: <id>`. `modelRouting`, `codemode`, `codemodeLimits` and `toolDeferral` are Pi-only: they stay in `agent.yaml` but are inactive on a runtime that does not declare them, and apply again on a Pi model.
 - A single-user-only runtime on a multi-user gateway, while `cliRuntimes.multiUser` is Off, reports the agent name and runtime ID. A runtime can also report its own configuration errors.
-- The gateway logs runtime configuration errors with the agent name at startup. The agent stays listed and its turns show the error. Other agents continue to run.
+- The gateway logs runtime configuration errors with the agent name at startup, and one info line per agent naming its inactive Pi-only settings. The agent stays listed; after an error its turns show the error. Other agents continue to run.
 - The removed IDs `openclaw` and `claude` still fail schema validation with `<id> SDK was removed, use pi`.
 
 ### Agent sandbox keys

@@ -440,7 +440,7 @@ switch (mode) {
     break;
   }
   case "runtime-invalid": {
-    const badAgent = { ...config.agents[0], id: "bad", name: "Bad Echo", codemode: true };
+    const badAgent = { ...config.agents[0], id: "bad", name: "Bad Echo", sandbox: GatewayConfigSchema.shape.agents.element.parse({ ...config.agents[0], sandbox: { enabled: true } }).sandbox };
     const configWithBadAgent = { ...config, agents: [...config.agents, badAgent] };
     const logs: string[] = [];
     const errorLog = console.error;
@@ -452,7 +452,7 @@ switch (mode) {
     } finally {
       console.error = errorLog;
     }
-    const message = "codemode is not supported with sdk: echo";
+    const message = "sandbox is not supported with sdk: echo";
     assert.ok(logs.some((entry) => entry.includes("Bad Echo") && entry.includes(message)), logs.join("\n"));
     const errors: unknown[] = [];
     await assert.rejects(runAgent({

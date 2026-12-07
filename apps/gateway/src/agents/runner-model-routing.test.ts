@@ -15,6 +15,7 @@ import { getMediaInboundDir } from "../media/metadata.js";
 import { piAdapter } from "../sdk/pi/adapter.js";
 import * as containerAdapterModule from "../sdk/container/adapter.js";
 import type { SdkRunParams } from "../sdk/types.js";
+import type { RuntimeRunParams } from "@yoplai/shared";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { agentEventBus, type AgentHistoryEvent } from "./events.js";
 import type { WorkRequestResult, CategoryResult } from "../model-routing/classifier.js";
@@ -468,7 +469,7 @@ describe("session model routing through runAgent", () => {
     expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toEqual(winner);
   });
 
-  it("refuses routing on an extension runtime until it declares support", async () => {
+  it("ignores routing on an extension runtime until it declares support", async () => {
     agent.sdk = "test-runtime";
     configure();
     const extensions = getExtensionRuntime();
@@ -486,7 +487,7 @@ describe("session model routing through runAgent", () => {
     };
     try {
       extensions.publish([{ ...extension, getRuntimes: () => [runtime] }]);
-      await expect(send("Build a report")).rejects.toThrow("modelRouting is not supported with sdk: test-runtime");
+      await expect(send("Build a report")).resolves.toMatchObject({ payloads: [{ text: "answered by usual" }] });
       expect(classifier.checkWorkRequest).not.toHaveBeenCalled();
       expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toBeUndefined();
       extensions.publish([{ ...extension, getRuntimes: () => [{ ...runtime, features: { modelRouting: true } }] }]);
@@ -494,6 +495,46 @@ describe("session model routing through runAgent", () => {
       expect(classifier.checkWorkRequest).toHaveBeenCalledOnce();
     } finally { extensions.publish(previous); }
   });
+  it("gives a CLI runtime neither code mode nor tool deferral while the settings stay saved", async () => {
+    agent.sdk = "test-runtime";
+    agent.codemode = true;
+    agent.toolDeferral = { enabled: true };
+    configure();
+    const extensions = getExtensionRuntime();
+    const previous = extensions.getLoadedExtensions();
+    const extension = defineToolExtension({
+      id: "cli-fixture", displayName: "CLI fixture", description: "Test runtime",
+      configSchema: z.object({}), requiredSecrets: [], createTools: () => [],
+    });
+    let seen: { tools: string[]; prompt: string } | undefined;
+    const runtime = {
+      id: "test-runtime",
+      displayName: "Test runtime",
+      capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
+      resolveDisplayModel: (config: typeof agent) => config.model,
+      run: async ({ host }: Pick<RuntimeRunParams, "host">) => {
+        const mcp = await host.mcp!();
+        const response = await fetch(mcp.url, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${mcp.token}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+        });
+        const { result } = await response.json() as { result: { tools: { name: string }[] } };
+        seen = { tools: result.tools.map((tool) => tool.name), prompt: (await host.systemPrompt()).text };
+        return { text: "cli answered" };
+      },
+    };
+    try {
+      extensions.publish([{ ...extension, getRuntimes: () => [runtime] }]);
+      await expect(send("Build a report")).resolves.toMatchObject({ payloads: [{ text: "cli answered" }] });
+    } finally { extensions.publish(previous); }
+    expect(seen?.tools.length).toBeGreaterThan(0);
+    expect(seen?.tools).not.toContain("codemode");
+    expect(seen?.tools).not.toContain("tool_search");
+    expect(seen?.prompt).not.toMatch(/codemode|tool_search/i);
+    expect(agent.codemode).toBe(true);
+  });
+
   it("correlates the attempt with the persisted human timestamp and exposes routing on the first traced event", async () => {
     configure("shadow");
     const events: AgentHistoryEvent[] = [];
