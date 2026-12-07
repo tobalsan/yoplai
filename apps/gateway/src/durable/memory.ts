@@ -15,7 +15,7 @@ type Topic = { id: string; kind: z.infer<typeof topicKind>; title: string; note:
 type Drift = { note: string; at: number; refs: string[] };
 type Plan = { goals: string[]; nextSteps: string[]; updatedAt: number | null };
 type MemorySource = { through: EntryId | null; last: EntryId; name: string; qualifiedThrough?: EntryId };
-type Memory = { topics: Topic[]; drift: Drift[]; plan: Plan; through: EntryId | null; sources?: Record<number, MemorySource> };
+type Memory = { topics: Topic[]; drift: Drift[]; plan: Plan; through: EntryId | null; sources?: Record<number, MemorySource>; teamDigestsThrough?: number };
 function keepTopics(topics: Topic[], changed: ReadonlySet<string>): Topic[] {
   return topicKind.options.flatMap((kind) => topics.filter((topic) => topic.kind === kind)
     .sort((a, b) => Number(changed.has(b.id)) - Number(changed.has(a.id)))

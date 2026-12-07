@@ -45,6 +45,27 @@ export async function requireActorExecution(agentId: string, config: GatewayConf
   }
 }
 
+const STAFF_ROLES = ["admin", "superadmin"];
+
+/** Admin/superadmin check shared by the team-run HTTP routes and the keeper. */
+export function hasAdminRole(role: unknown): boolean {
+  if (Array.isArray(role)) return role.some((r) => typeof r === "string" && STAFF_ROLES.includes(r));
+  return typeof role === "string" && STAFF_ROLES.includes(role);
+}
+
+/** User-id variant of the team-run gate: live account, staff role, agent access. Errors mean "no". */
+export async function userMayReadTeamRuns(agentId: string, userId: string): Promise<boolean> {
+  try {
+    const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+    const runtime = getMultiUserRuntime();
+    const account = runtime && getEligibleAccount(runtime.db, userId);
+    if (!account || !hasAdminRole(account.role)) return false;
+    return await hasAgentAccess({ user: { id: account.id, email: account.email, role: account.role, approved: true }, session: { id: "team-digest", userId: account.id } }, agentId);
+  } catch {
+    return false;
+  }
+}
+
 function buildHookContext(
   agent: AgentConfig,
   config: GatewayConfig,
