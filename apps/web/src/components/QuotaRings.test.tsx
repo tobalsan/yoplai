@@ -72,7 +72,8 @@ describe("QuotaRings", () => {
     ]);
     fireEvent.click(rings()[1]!);
     const card = getByRole(document.body, "dialog", { name: "Antigravity usage" });
-    expect(card.querySelector(".quota-card-head")!.textContent).toBe("Antigravity");
+    expect(getByRole(card, "heading", { level: 2 }).textContent).toBe("Antigravity");
+    expect(within(card).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Gemini", "Claude/GPT"]);
     const gemini = within(getByRole(card, "region", { name: "Gemini" }));
     expect(gemini.getByText("10% used")).toBeTruthy();
     expect(gemini.getByText("Resets in 1h 0m")).toBeTruthy();

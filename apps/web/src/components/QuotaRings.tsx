@@ -93,7 +93,7 @@ function Usage(props: { rows: QuotaRow[]; note: string | null; alert: QuotaAlert
 function Card(props: { ring: QuotaRingModel; pinned: boolean; top: number; onPointerEnter: () => void; onPointerLeave: () => void; ref: (el: HTMLDivElement) => void; linkRef: (el: HTMLAnchorElement) => void }) {
   return (
     <div ref={props.ref} class="quota-card" role="dialog" aria-label={`${props.ring.providerName} usage`} onPointerEnter={props.onPointerEnter} onPointerLeave={props.onPointerLeave} style={{ top: `${props.top}px` }}>
-      <div class="quota-card-head"><strong>{props.ring.title}</strong></div>
+      <div class="quota-card-head"><h2>{props.ring.title}</h2></div>
       <Show when={props.ring.sections} fallback={<Usage rows={props.ring.rows} note={props.ring.note} alert={props.ring.alert} />}>{(sections) => (
         <For each={sections()}>{(section) => (
           <section class="quota-card-section" aria-label={section.title}>
