@@ -2,7 +2,7 @@ import { defineDocFamily, type ConversationId, type EntryId } from "@earendil-wo
 import { z } from "zod";
 import { oneLine } from "../history/condense.js";
 
-const MAX_TOPICS = 32;
+const MAX_TOPICS_BY_KIND = { open: 12, decision: 12, digest: 8 };
 const MAX_REFS = 8;
 const MAX_NOTE_CHARS = 600;
 const MAX_TITLE_CHARS = 100;
@@ -16,11 +16,10 @@ type Drift = { note: string; at: number; refs: string[] };
 type Plan = { goals: string[]; nextSteps: string[]; updatedAt: number | null };
 type MemorySource = { through: EntryId | null; last: EntryId; name: string; qualifiedThrough?: EntryId };
 type Memory = { topics: Topic[]; drift: Drift[]; plan: Plan; through: EntryId | null; sources?: Record<number, MemorySource> };
-const topicRank = { open: 0, decision: 1, digest: 2 };
-
-function keepTopics(topics: Topic[], changed: ReadonlySet<string> = new Set()): Topic[] {
-  return topics.sort((a, b) => topicRank[a.kind] - topicRank[b.kind]
-    || Number(changed.has(b.id)) - Number(changed.has(a.id))).slice(0, MAX_TOPICS);
+function keepTopics(topics: Topic[], changed: ReadonlySet<string>): Topic[] {
+  return topicKind.options.flatMap((kind) => topics.filter((topic) => topic.kind === kind)
+    .sort((a, b) => Number(changed.has(b.id)) - Number(changed.has(a.id)))
+    .slice(0, MAX_TOPICS_BY_KIND[kind]));
 }
 
 export function emptyMemory(): Memory {
