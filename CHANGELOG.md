@@ -15,6 +15,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- The gateway now provides subagent report-back targeting to compatible CLI runtime extensions in Durable Main and private threads, and tells them to clear inherited targeting in other turns.
 - CLI agents can find and call tools that would otherwise be dropped from oversized MCP tool lists. Exact-name searches return the requested deferred tool first, and Durable prompts describe the same list the CLI receives. Small tool lists are unchanged.
 - Durable memory keeps up to 12 open loops, 12 decisions, and 8 digests independently, so open loops no longer evict decisions or summaries. The keeper drops stored loops and omits new ones for work handed off elsewhere, unless the user explicitly asks to follow up in chat. Existing memory above a cap loses excess topics on the next keeper update, topic resolution, or thread digest write; marking a loop done alone does not trigger the trim.
 - Switching an agent that has code mode, tool deferral or model routing to a CLI model (Antigravity, Codex, Claude Code, OpenCode, Grok, Pi CLI) no longer fails. These settings are kept, paused on the CLI model with a note in the agent settings, and come back when you pick a Yoplai model. `sandbox` and `fallback_model` are still refused.

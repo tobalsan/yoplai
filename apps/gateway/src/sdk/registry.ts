@@ -2,6 +2,7 @@ import { isPiSdk, UserFacingError, type AgentRuntime } from "@yoplai/shared";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import type { SdkAdapter, SdkId } from "./types.js";
 import { piAdapter } from "./pi/adapter.js";
+import { durableReportEnv } from "../durable/env.js";
 import { createRuntimeHost } from "./runtime-host.js";
 import { getRuntimeFeatures, runtimeUnavailableMessage } from "./runtime-features.js";
 
@@ -42,7 +43,7 @@ export function getSdkAdapter(id: SdkId): SdkAdapter {
     async run({ extensionRuntime, ...params }) {
       const { host, close } = createRuntimeHost({ ...params, extensionRuntime }, runtime.displayName);
       try {
-        return await runtime.run({ ...params, host });
+        return await runtime.run({ ...params, env: durableReportEnv(params.agentId), host });
       } finally {
         close();
       }
