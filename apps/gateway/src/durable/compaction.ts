@@ -17,8 +17,11 @@ const OMITTED_TOOLS = "Earlier tool calls in this run are not listed.";
 const PLAN_HEADING = "\nPlan for this turn (continue it, keep the step ids, do not start a new plan):\n";
 const PLAN_CHARS = SUMMARY_CHARS / 4 - PLAN_HEADING.length;
 
+/** Input tokens a Durable conversation may carry before it is trimmed or its CLI session renewed. */
+export const INPUT_CEILING_TOKENS = 150_000;
+
 export function compactionInputCeiling(contextWindow: number, maxOutputTokens: number): number {
-  return Math.min(150_000, Math.floor(0.75 * Math.max(0, contextWindow - maxOutputTokens)));
+  return Math.min(INPUT_CEILING_TOKENS, Math.floor(0.75 * Math.max(0, contextWindow - maxOutputTokens)));
 }
 
 export function createMainCompactionSettings(models: Models) {

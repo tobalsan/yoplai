@@ -8,7 +8,7 @@ import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
 import { oneLine } from "../history/condense.js";
-import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, RUNTIME_API, RuntimeToolsEntry, ThreadNoteEntry, type ReviewDecision, type RuntimeToolView, type StoredSubagentReport } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision, type RuntimeToolView, type StoredSubagentReport } from "./state.js";
 
 type AssistantBlock =
   | { type: "text"; text: string }
@@ -363,6 +363,13 @@ export function projectRecords(
       const { kind, accessError, userMessage } = entry.data;
       records.push(failureRecord(entry.id, note.timestamp, kind,
         userMessage ?? (isSafeModelAccessError(accessError) ? accessError : runFailureMessage(kind, language))));
+    } else if (SessionRenewedEntry.is(entry)) {
+      flush();
+      anchor = undefined;
+      records.push({ kind: "seam", item: {
+        id: "m_" + entry.id, role: "seam", timestamp: entry.data.timestamp, text: "Context compacted",
+        reason: "threshold", carried: { firstKept: "m_" + entry.data.firstKept, indexed: 0 },
+      } });
     } else if (CompactionEntry.is(entry) && entry.head !== undefined) {
       const summary = entry.model?.[0];
       if (summary?.role !== "user") continue;

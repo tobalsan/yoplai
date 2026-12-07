@@ -11,7 +11,7 @@ export function runtimeFixture(run: AgentRuntime["run"], overrides: Partial<Agen
     ...overrides,
   };
   return {
-    id: "echo-fixture", displayName: runtime.displayName, description: "", dependencies: [], routePrefixes: [],
+    id: runtime.id === "echo" ? "echo-fixture" : runtime.id + "-fixture", displayName: runtime.displayName, description: "", dependencies: [], routePrefixes: [],
     configSchema: z.object({}), validateConfig: () => ({ valid: true, errors: [] }), registerRoutes() {},
     async start() {}, async stop() {}, capabilities: () => [],
     getRuntimes: () => [runtime],
