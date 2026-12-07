@@ -181,6 +181,17 @@ it("a thread digest survives while open loops are at cap and keeps its group ord
   expect(putThreadDigest(topics, digest)).toEqual([...topics.slice(0, 24), digest, ...topics.slice(24, -1)]);
 });
 
+it("trims a legacy 32-loop document to the open cap on the next keeper apply but not on a direct drop", () => {
+  const topics = Array.from({ length: 32 }, (_, i): Topic => ({
+    id: `loop-${i}`, kind: "open", title: `Loop ${i}`, note: "Stored.", refs: [],
+  }));
+  const legacy = { ...emptyMemory(), topics };
+  expect(apply(legacy, { topics: [] }, new Set()).topics).toEqual(topics.slice(0, 12));
+
+  editTopic(legacy, { action: "drop", id: "loop-0" });
+  expect(legacy.topics).toEqual(topics.slice(1));
+});
+
 it("checks the full topic shown to the keeper before accepting a change to its id", () => {
   const original = { id: "t_1", kind: "open" as const, title: "Old gate", note: "Needs inspection.", refs: ["m_10"] };
   const replacement = { ...original, title: "New gate" };

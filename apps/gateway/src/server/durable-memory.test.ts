@@ -507,6 +507,40 @@ it("asks for JSON only and retries a keeper reply that holds no JSON", async () 
   }
 }, 20_000);
 
+it("sends the handoff guidance and stores a requested check-back while dropping the handed-off loop", async () => {
+  const onBatch = vi.fn();
+  const gateway = await startDurableTestGateway({ keeper: { idleMs: 60_000, turns: 1, onBatch } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const handoff = "I handed the lantern inspection and roof survey to the field crew. Packing went to the shipping crew; check back with me here tomorrow about packing.";
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockResolvedValueOnce('{"topics":[{"kind":"open","title":"Lantern inspection","note":"The inspection is pending."}]}')
+    .mockResolvedValueOnce(JSON.stringify({ topics: [
+      { id: "t_1", dropped: true, note: "Handed off." },
+      { kind: "open", title: "Packing check-back", note: "The user asked to check back here tomorrow." },
+    ] }));
+  try {
+    gateway.script("I'll keep the inspection on the list.", "Handed off; I'll check back with you.");
+    expect((await gateway.send("local", "The lantern inspection is pending.", { clientSendId: "pending" })).status).toBe(202);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+    expect((await gateway.send("local", handoff, { clientSendId: "handoff" })).status).toBe(202);
+    await vi.waitFor(() => expect(onBatch.mock.calls).toEqual([["committed"], ["committed"]]));
+
+    const { system, prompt } = complete.mock.calls[1]![0];
+    expect(system).toContain("Do not mirror trackers, PRs, background jobs, subagents, or lanes.");
+    expect(system).toContain('unless the user explicitly asked to follow up here, set "dropped": true for stored loops and omit new ones.');
+    expect(JSON.parse(prompt)).toMatchObject({
+      topics: [{ id: "t_1", title: "Lantern inspection" }],
+      messages: expect.arrayContaining([{ role: "user", text: handoff, id: expect.any(String) }]),
+    });
+    const response = await gateway.request("local", memoryRoute);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ topics: [{ kind: "open", title: "Packing check-back" }] });
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+  }
+}, 20_000);
+
 it("replaces the agent plan during a pending keeper tick and keeps the keeper's drift separate", async () => {
   const gateway = await startDurableTestGateway({ keeper: { idleMs: 60_000, turns: 1 } });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
