@@ -1,5 +1,8 @@
-import type { AgentRuntime, FeedWindow } from "@yoplai/shared";
+import type { AgentRuntime, ExtensionContext, FeedWindow, JobTickInput } from "@yoplai/shared";
+import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
+import { sessionHistoryExtension } from "../session-history/index.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";
 import { claudeModel, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
@@ -265,6 +268,136 @@ it("never renews or seeds a room conversation, whatever size the CLI reports", a
     }
     expect(seen[1].message).not.toContain("session_history");
     expect(seen[1].message).not.toContain("Room answer.");
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("never renews or seeds a room-backed thread, whatever size the CLI reports", async () => {
+  const { seen, run } = recorder((params) => {
+    bigTurn(params);
+    return "Thread answer.";
+  });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const post = async (route: string, body: object) => {
+      const response = await gateway.request("local", route, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      });
+      expect(response.ok).toBe(true);
+      return (await response.json()) as { id: string };
+    };
+    const { id } = await post("/api/chat-projects", { name: "Orchard" });
+    const room = "/api/rooms/" + id;
+    await post(room + "/agents", { agentId: "pilot" });
+    await post(room + "/messages", { clientSendId: "room-root", message: "Pear trees are ready." });
+    const thread = room + "/threads/" + (await post(room + "/threads", { messageId: "r_1" })).id;
+    for (const turn of ["first", "second", "third"]) {
+      await post(thread + "/messages", { clientSendId: "thread-" + turn, message: "@pilot Thread " + turn });
+      const count = ["first", "second", "third"].indexOf(turn) + 1;
+      await vi.waitFor(() => expect(seen).toHaveLength(count));
+      await vi.waitFor(async () => {
+        const window = (await (await gateway.request("local", thread + "/feed")).json()) as FeedWindow;
+        expect(window.items.filter(({ role }) => role === "assistant")).toHaveLength(count);
+      });
+    }
+    expect(seen.map(({ native }) => native)).toEqual([undefined, "handle-1", "handle-2"]);
+    // The first turn carries the room thread's existing seed; later turns carry no handoff.
+    for (const { message } of seen.slice(1)) {
+      expect(message).not.toContain("session_history");
+      expect(message).not.toContain("Thread answer.");
+    }
+    expect((await (await gateway.request("local", thread + "/feed")).json() as FeedWindow).items.filter(({ role }) => role === "seam")).toHaveLength(0);
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("never renews or seeds a background job run after a Main conversation with answers", async () => {
+  let context!: ExtensionContext;
+  const { seen, run } = recorder((params, turn) => {
+    bigTurn(params);
+    return "Answer " + turn + ".";
+  });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)], startChannels(started) { context = started; },
+  });
+  try {
+    await say(gateway, "Where are the green crates");
+    const tick = {
+      agentId: "pilot", owner: "local", jobId: "orchard", jobName: "Orchard inventory",
+      tickTime: 1_790_000_000_000, prompt: "Count the pear crates.", signal: new AbortController().signal,
+    } satisfies JobTickInput;
+    for (const tickTime of [tick.tickTime, tick.tickTime + 60_000]) await context.runJobTick?.({ ...tick, tickTime });
+    await say(gateway, "Thanks");
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    const jobs = seen.filter(({ session }) => session !== "durable-main");
+    expect(jobs).toHaveLength(2);
+    for (const { message } of jobs) expect(message).not.toContain("session_history read");
+    expect((await feed(gateway)).items.filter(({ role }) => role === "seam")).toHaveLength(1);
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("adopts the handle of a conversation stored before session records existed, without a seed", async () => {
+  const { seen, run } = recorder(() => "Answer.");
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    await say(gateway, "Before the deploy");
+    await vi.waitFor(async () => expect((await feed(gateway)).items.filter(({ role }) => role === "assistant")).toHaveLength(1));
+    // Rewrite the stored runtime document as the previous release left it: a handle, no session record.
+    await gateway.restart(undefined, async () => {
+      const db = new Database(durableStorePath(gateway.home, "pilot"));
+      const { id } = db.prepare("select id from documents where kind = ?").get('"yoplai.runtime"') as { id: number };
+      db.prepare("delete from document_revisions where document_id = ? and kind = 'delta' and content like ?").run(id, '%"session"%');
+      const base = db.prepare("select seq, content from document_revisions where document_id = ? and kind = 'base'").get(id) as { seq: number; content: string };
+      const legacy = JSON.parse(base.content) as { session?: unknown };
+      delete legacy.session;
+      db.prepare("update document_revisions set content = ? where document_id = ? and seq = ?").run(JSON.stringify(legacy), id, base.seq);
+      db.close();
+    });
+    await say(gateway, "After the deploy");
+    expect(seen).toHaveLength(2);
+    expect(seen[1].native).toBe("handle-1");
+    expect(seen[1].message).toBe(SENDER + "After the deploy");
+    expect((await feed(gateway)).items.filter(({ role }) => role === "seam")).toHaveLength(0);
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("lets the renewed session answer an earlier request by reading its seeded id through session_history", async () => {
+  const { seen, run } = recorder(async (params, turn) => {
+    if (turn === 1) {
+      bigTurn(params);
+      return "The green crates are in the north orchard.";
+    }
+    const id = /\[(m_\d+)\] user[^\n]*\n[^\n]*green crates/.exec(params.message)?.[1];
+    if (!id) throw new Error("The seed carries no id for the earlier request");
+    const mcp = await params.host.mcp?.();
+    if (!mcp) throw new Error("Runtime has no MCP endpoint");
+    const response = await fetch(mcp.url, {
+      method: "POST", headers: { authorization: "Bearer " + mcp.token, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "session_history", arguments: { action: "read", around: id, role: "assistant" } } }),
+    });
+    const body = await response.json();
+    const { result } = body as { result: { content: { text: string }[] } };
+    if (!result) throw new Error(JSON.stringify(body));
+    return result.content.map(({ text }) => text).join("\n");
+  });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo\ntoolDeferral: { enabled: false }", fixtureExtensions: [runtimeFixture(run), sessionHistoryExtension],
+  });
+  try {
+    await say(gateway, "Where are the green crates");
+    await say(gateway, "What did you tell me about the green crates");
+    expect(seen[1].native).toBeUndefined();
+    await vi.waitFor(async () => {
+      const answers = (await feed(gateway)).items.filter(({ role }) => role === "assistant");
+      expect(answers).toHaveLength(2);
+      expect(answers[1].text).toContain("The green crates are in the north orchard.");
+    });
   } finally {
     await gateway.close();
   }
