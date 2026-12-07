@@ -144,7 +144,7 @@ export function keeperLimits(model: Pick<Model<string>, "reasoning"> | undefined
     : { maxTokens: 2_000, timeoutMs: 20_000 };
 }
 
-export type KeeperOptions = { idleMs?: number; turns?: number; onBatch?: (outcome: "committed" | "failed") => void };
+export type KeeperOptions = { idleMs?: number; turns?: number; onBatch?: (outcome: "committed" | "failed") => void; onTick?: (key: string) => void };
 
 function promptMemory({ topics, plan }: ReturnType<typeof emptyMemory>, maxBytes: number) {
   let view = { topics, plan };
@@ -355,6 +355,7 @@ export class MemoryKeeper {
   }
 
   private async tick(key: string, audience: Audience) {
+    this.options.onTick?.(key);
     const main = audience.main;
     const pending = [...audience.sources].sort(([a], [b]) => a - b);
     const id = main?.id ?? pending[0]?.[0];

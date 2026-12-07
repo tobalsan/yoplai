@@ -1397,15 +1397,16 @@ describe("team digests pulled by an active user's keeper (ALG-944)", () => {
   async function setup(onTeamOutcomes: string) {
     let ctx!: ExtensionContext;
     const onBatch = vi.fn();
+    const onTick = vi.fn();
     const gateway = await startDurableTestGateway({
-      multiUser: true, keeper: { idleMs: 60_000, turns: 1, onBatch }, startChannels(context) { ctx = context; },
+      multiUser: true, keeper: { idleMs: 60_000, turns: 1, onBatch, onTick }, startChannels(context) { ctx = context; },
     });
     const { MaintenanceCompletion } = await import("../maintenance/completion.js");
     const complete = vi.spyOn(MaintenanceCompletion, "complete").mockImplementation(async ({ prompt }) => {
       if (prompt.includes("recentTeamOutcomes")) return onTeamOutcomes;
       return prompt.includes("Watch the") ? OPEN : '{"topics":[],"drift":[]}';
     });
-    return { gateway, complete, onBatch, run: (input: JobTickInput) => ctx.runJobTick!(input) };
+    return { gateway, complete, onBatch, onTick, run: (input: JobTickInput) => ctx.runJobTick!(input) };
   }
 
   it("lets an admin's open loop close from a team digest and never feeds a non-admin", async () => {
@@ -1439,14 +1440,36 @@ describe("team digests pulled by an active user's keeper (ALG-944)", () => {
     }
   });
 
-  it("starts no user keeper tick for a burst of 50 team completions", async () => {
+  it("stops feeding digests once the admin role is removed", async () => {
     const { gateway, complete, onBatch, run } = await setup(DROP);
+    try {
+      gateway.script("Noted the sync.", "Three crates.", "Nothing yet.");
+      await gateway.send("alice", "Watch the nightly sync.", { clientSendId: "a1" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+      await run(teamTick);
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
+      const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+      getMultiUserRuntime()!.db.prepare("UPDATE user SET role = 'user' WHERE email = ?").run("alice@example.test");
+      await gateway.send("alice", "Any news?", { clientSendId: "a2" });
+      await vi.waitFor(() => expect(userCalls(complete).some(({ prompt }) => prompt.includes("Any news?"))).toBe(true));
+      expect(userCalls(complete).filter(({ prompt }) => prompt.includes("recentTeamOutcomes"))).toHaveLength(0);
+    } finally {
+      complete.mockRestore();
+      await gateway.close();
+    }
+  });
+
+  it("starts no user keeper tick for a burst of 50 team completions", async () => {
+    const { gateway, complete, onBatch, onTick, run } = await setup(DROP);
     try {
       gateway.script("Noted the sync.", ...Array.from({ length: 50 }, (_, i) => `Count ${i}.`));
       await gateway.send("alice", "Watch the nightly sync.", { clientSendId: "a1" });
       await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+      const userTicks = () => onTick.mock.calls.filter(([key]) => String(key).startsWith("user:")).length;
+      const before = userTicks();
       for (let i = 0; i < 50; i++) await run({ ...teamTick, tickTime: teamTick.tickTime + i * 60_000 });
       await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(userTicks()).toBe(before);
       expect(userCalls(complete)).toHaveLength(1);
     } finally {
       complete.mockRestore();

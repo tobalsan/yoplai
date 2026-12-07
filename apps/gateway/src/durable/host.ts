@@ -38,6 +38,7 @@ import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSe
 
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
+import { isExtensionLoaded } from "../extensions/registry.js";
 import { requireActorExecution, userMayReadTeamRuns, type ExtensionRuntime } from "../extensions/runtime.js";
 import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, subagentReportAsUser } from "./feed-projection.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
@@ -2387,6 +2388,7 @@ export class DurableHost {
 
   /** Read-only: recent team digests `owner` may read, oldest first, within `maxBytes` of `{"recentTeamOutcomes":[...]}`. */
   private async readTeamOutcomes(owner: string, since: number, maxBytes: number): Promise<TeamOutcomes | undefined> {
+    if (!isExtensionLoaded("multiUser") || !durableAgentEligible(getAgent(this.agent.id))) return;
     if (!await userMayReadTeamRuns(this.agent.id, owner)) return;
     const map = await this.harness.snapshot(MainMap, context);
     const rows: TeamOutcomes["outcomes"] = [];

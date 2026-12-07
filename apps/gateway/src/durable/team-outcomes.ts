@@ -30,6 +30,6 @@ export function packTeamOutcomes(rows: TeamOutcomes["outcomes"], maxBytes: numbe
   if (!included.length) return;
   const last = included[included.length - 1]!.at;
   const split = included.length < sorted.length && sorted[included.length]!.at === last;
-  const through = split ? included.findLast((row) => row.at < last)?.at ?? last : last;
+  const through = split ? [...included].reverse().find((row) => row.at < last)?.at ?? last : last;
   return { outcomes: included, through };
 }
