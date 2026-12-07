@@ -69,6 +69,8 @@ export type RuntimeRunParams = {
   nudge?: string;
   attachments?: FileAttachment[];
   workspaceDir: string;
+  /** String values are set in the spawned CLI process env; `undefined` values clear inherited keys. */
+  env?: Record<string, string | undefined>;
   thinkLevel?: ThinkLevel;
   model?: RequiredModelConfig;
   context?: AgentContext;

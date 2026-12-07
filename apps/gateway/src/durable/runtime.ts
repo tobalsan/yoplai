@@ -37,6 +37,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     harness: Harness;
     forkedAt?: EntryId;
     captureToolViews: boolean;
+    env: Record<string, string | undefined>;
     tools: ReturnType<typeof createDurableTools>;
   }
 >;
@@ -152,7 +153,7 @@ export function streamRuntime(
       message.content = message.content.filter((block) => block.type !== "toolCall");
     }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt, captureToolViews, tools } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, RuntimeToolView>();
       const rows: RuntimeToolView[] = [];
       function onEvent(event: StreamEvent) {
@@ -235,7 +236,7 @@ export function streamRuntime(
         agentId: agent.id, agent, model: { ...agent.model, provider: agent.model.provider ?? model.provider }, message: input,
         sessionId: principal.sessionId, sessionOwnerId: principal.sessionOwnerId, userId: principal.userId,
         background: principal.background, thinkLevel: options?.reasoning, abortSignal: signal,
-        workspaceDir: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace),
+        workspaceDir: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), env,
         host: {
           sessionMeta: {
             async read(key) {
@@ -251,7 +252,11 @@ export function streamRuntime(
               }, context);
             },
           },
-          async systemPrompt() { return { text: getCurrentSystemPrompt(transcript.messages) }; },
+          async systemPrompt() {
+            const base = getCurrentSystemPrompt(transcript.messages);
+            const summary = await bridge.summary();
+            return { text: summary ? `${base}\n\n${summary}` : base };
+          },
           async normalizeAttachments(list) { return list; },
           mcp: bridge.mcp,
         },

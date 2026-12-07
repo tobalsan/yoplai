@@ -10,7 +10,7 @@ import type { ExtensionRuntime } from "../extensions/runtime.js";
 
 export type { HistoryEvent, SdkCapabilities, SdkId, SdkRunResult } from "@yoplai/shared";
 
-export type SdkRunParams = Omit<RuntimeRunParams, "host"> & {
+export type SdkRunParams = Omit<RuntimeRunParams, "host" | "env"> & {
   extensionRuntime?: ExtensionRuntime;
 };
 

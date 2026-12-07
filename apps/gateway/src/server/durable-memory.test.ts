@@ -1179,8 +1179,11 @@ it("keeper batch line: logs net topic changes and the entry range per committed 
 
 it("keeper batch line: logs the clip width and dropped topic count when memory is clipped", async () => {
   const { gateway, onBatch, complete, log, turn } = await setup();
-  const kinds = [["open", 12], ["decision", 12], ["digest", 8]] as const;
-  const topics = kinds.flatMap(([kind, count]) => Array.from({ length: count }, (_, index) => ({ kind, title: kind + " " + index, note: "n".repeat(600) })));
+  const topics = [
+    ...Array.from({ length: 12 }, (_, index) => ({ kind: "open", title: "Loop " + index, note: "n".repeat(600) })),
+    ...Array.from({ length: 12 }, (_, index) => ({ kind: "decision", title: "Decision " + index, note: "n".repeat(600) })),
+    ...Array.from({ length: 6 }, (_, index) => ({ kind: "digest", title: "Digest " + index, note: "n".repeat(600) })),
+  ];
   complete.mockResolvedValueOnce(JSON.stringify({ topics })).mockResolvedValue('{"topics":[]}');
   try {
     await turn("Seed memory.");
@@ -1188,7 +1191,7 @@ it("keeper batch line: logs the clip width and dropped topic count when memory i
     await turn("Another turn.");
     await vi.waitFor(() => expect(batchLines(log)).toHaveLength(2));
     const second = parsed(log)[1];
-    expect(second).toMatchObject({ clipWidth: 8, topicsDropped: 9 });
+    expect(second).toMatchObject({ clipWidth: 8, topicsDropped: 7 });
   } finally {
     await gateway.close();
   }

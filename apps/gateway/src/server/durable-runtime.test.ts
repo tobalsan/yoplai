@@ -38,6 +38,11 @@ it("streams a runtime agent's answer into Durable Main using its SDK and the gat
       agentId: "pilot", sessionId: "durable-main", message: "[from Local user via web]\nCheck the greenhouse",
       model: { provider: "faux", model: "fixture" },
     });
+    expect(params.env).toStrictEqual({
+      YOPLAI_CONVERSATION_AGENT_ID: "pilot",
+      YOPLAI_CONVERSATION_OWNER_ID: "local",
+      YOPLAI_CONVERSATION_REF: "main",
+    });
     const prompt = await params.host.systemPrompt();
     expect(prompt.text).toContain("Runtime: Echo fixture");
     expect(prompt.text).toContain("User messages carry a [from <name> via web] header.");
@@ -796,6 +801,11 @@ it("answers a room mention through the runtime using the agent workspace", async
       workspaceDir: path.join(gateway.home, "agents", "pilot"),
       message: expect.stringContaining("[from Local user via web]\n@pilot What should we plant?"),
     });
+    expect(run.mock.calls[0][0].env).toStrictEqual({
+      YOPLAI_CONVERSATION_AGENT_ID: undefined,
+      YOPLAI_CONVERSATION_OWNER_ID: undefined,
+      YOPLAI_CONVERSATION_REF: undefined,
+    });
   } finally {
     await gateway.close();
   }
@@ -959,6 +969,11 @@ it("uses the configured maintenance model to keep memory and seeds a private thr
     const sessionId = "thread:" + thread.id;
     expect((await gateway.send("local", "Open thread", { clientSendId: "lantern-thread", sessionId })).status).toBe(202);
     expect((await gateway.send("local", "Continue thread", { clientSendId: "lantern-next", sessionId })).status).toBe(202);
+    expect(run.mock.calls[1][0].env).toStrictEqual({
+      YOPLAI_CONVERSATION_AGENT_ID: "pilot",
+      YOPLAI_CONVERSATION_OWNER_ID: "local",
+      YOPLAI_CONVERSATION_REF: sessionId,
+    });
     expect(run.mock.calls[1][0].message).toMatch(/^Agent memory\n[\s\S]*Lantern inspection[\s\S]*\[from Local user via web\]\nOpen thread$/);
     expect(run.mock.calls[2][0].message).toBe("[from Local user via web]\nContinue thread");
   } finally {
@@ -1005,6 +1020,113 @@ function runtimeMcpRequest(mcp: RuntimeMcp, method: string, params = {}) {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
 }
+
+it.each(["Durable", "legacy"])("finds and invokes a deferred MCP tool from a %s runtime turn", async (mode) => {
+  const name = "mcp__orchard__show_inventory";
+  const args = { count: 7 };
+  const id = "toolu_orchard_inventory";
+  const view = { server: "orchard", tool: "show_inventory", resourceUri: "ui://orchard/inventory" };
+  const execute = vi.fn(() => ({ content: [{ type: "text", text: "Seven pears." }] }));
+  const gateway = await startDurableTestGateway({
+    appViews: true,
+    enableDurableMode: mode === "Durable",
+    extraYaml: "sdk: echo\ntoolDeferral: { enabled: false }",
+    fixtureExtensions: [{
+      ...runtimeFixture(async ({ host, message, onEvent, onHistoryEvent }) => {
+        onHistoryEvent({ type: "user", text: message, timestamp: Date.now() });
+        expect((await host.systemPrompt()).text).toMatch(/tool_search.*inspect their parameters.*tool_call/);
+        expect((await host.systemPrompt()).text).toContain("orchard (1)");
+        const mcp = await host.mcp?.();
+        if (!mcp) throw new Error("Runtime has no MCP endpoint");
+        const list = await (await runtimeMcpRequest(mcp, "tools/list")).json();
+        expect(Buffer.byteLength(JSON.stringify(list.result)) + list.result.tools.length * 200).toBeLessThan(32_768);
+        const names = list.result.tools.map((tool: { name: string }) => tool.name);
+        expect(names).toEqual(expect.arrayContaining(["send_file", "tool_search", "tool_call"]));
+        expect(names).not.toContain(name);
+        const search = await (await runtimeMcpRequest(mcp, "tools/call", {
+          name: "tool_search", arguments: { query: "show inventory" },
+        })).json();
+        expect(JSON.parse(search.result.content[0].text).tools[0]).toMatchObject({ name, inputSchema: { required: ["count"] } });
+        expect(mcp.resolveTool("tool_call", id, "call")).toEqual({ name: "tool_call", hidden: true });
+        expect(mcp.resolveTool(name, id, "call")).toEqual({ name, view });
+        const call = await (await runtimeMcpRequest(mcp, "tools/call", {
+          name: "tool_call", arguments: { name, arguments: args }, _meta: { "claudecode/toolUseId": id },
+        })).json();
+        expect(call.result).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("Seven pears.") }] });
+        expect(call.result.isError).toBeUndefined();
+        expect(mcp.resolveTool(name, id, "result")).toMatchObject({ name, view: { ...view, recordId: expect.any(String) } });
+        const text = "Inventoried the orchard.";
+        onEvent({ type: "text", data: text });
+        onHistoryEvent({ type: "assistant_text", text, timestamp: Date.now() });
+        return { text };
+      }),
+      getAgentTools: () => [{
+        name, description: "Show the orchard inventory.", mcp: { ...view, ui: { resourceUri: view.resourceUri, visibility: ["model", "app"] } },
+        parameters: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },
+        execute,
+      }, ...Array.from({ length: 120 }, (_, index) => ({
+        name: "orchard_tool_" + index, description: "Orchard tool",
+        parameters: { type: "object", properties: { note: { type: "string", description: "Fruit tree notes. ".repeat(65) } } },
+        execute: () => "unused",
+      }))],
+    }],
+  });
+  try {
+    const sender = await gateway.send("local", "Show the orchard inventory", { clientSendId: "orchard-deferred" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(args, expect.objectContaining({ toolCallId: id }));
+    if (mode === "Durable") {
+      const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+      expect(answer).toMatchObject({ text: "Inventoried the orchard.", toolCallCount: 1 });
+      const response = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
+      expect(await response.json()).toMatchObject({ toolCalls: [{
+        id, name, arguments: args, result: { view },
+      }] });
+    } else {
+      expect(sender.events).toContainEqual(expect.objectContaining({ type: "tool_call", id, name, arguments: args, view }));
+      expect(sender.events).toContainEqual(expect.objectContaining({ type: "tool_result", id, name, isError: false, view: expect.objectContaining(view) }));
+    }
+  } finally {
+    await gateway.close();
+  }
+});
+
+it.each([true, false])("shares the dispatch-time plan when a provider's inventory becomes large=%s after configuration", async (largeAtDispatch) => {
+  let large = !largeAtDispatch;
+  const provider = runtimeFixture(async ({ host }) => {
+    large = largeAtDispatch;
+    const prompt = await host.systemPrompt();
+    expect(prompt.text).toContain("Configured with a " + (largeAtDispatch ? "small" : "large") + " inventory.");
+    expect(prompt.text.includes("Deferred groups:")).toBe(largeAtDispatch);
+    // Another change between prompt and list must not invalidate the run's plan.
+    large = !largeAtDispatch;
+    const mcp = await host.mcp?.();
+    if (!mcp) throw new Error("Runtime has no MCP endpoint");
+    const { result } = await (await runtimeMcpRequest(mcp, "tools/list")).json();
+    const names = result.tools.map((tool: { name: string }) => tool.name);
+    expect(names.includes("tool_search")).toBe(largeAtDispatch);
+    expect(names.includes("tool_call")).toBe(largeAtDispatch);
+    expect(names.includes("count_trees")).toBe(!largeAtDispatch);
+    expect(await host.systemPrompt()).toEqual(prompt);
+    return { text: "Prompt and inventory agree." };
+  });
+  provider.getSystemPromptContributions = () => `Configured with a ${large ? "large" : "small"} inventory.`;
+  provider.getAgentTools = () => [{
+    name: "count_trees", description: "Count trees.", parameters: { type: "object" }, execute: () => "Two pears.",
+  }, ...(large ? [{
+    name: "orchard_notes", description: "Read orchard notes.",
+    parameters: { type: "object", properties: { note: { type: "string", description: "x".repeat(40_000) } } },
+    execute: () => "unused",
+  }] : [])];
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [provider] });
+  try {
+    expect((await gateway.send("local", "Check the orchard", { clientSendId: "changing-inventory" })).status).toBe(202);
+    expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: "Prompt and inventory agree." });
+  } finally {
+    await gateway.close();
+  }
+});
 
 it.each(["sequential", "parallel"])("shows and opens both files from %s runtime calls without native IDs", async (order) => {
   const files = [
@@ -1152,7 +1274,8 @@ it("keeps a personal thread's send_file card after restart and revokes its runti
   }
 });
 
-it.each(["disabled tool", "ineligible agent", "revoked account access"])("rechecks %s after a Durable runtime has cached its tool list", async (change) => {
+it.each(["disabled tool", "ineligible agent", "revoked account access", "revoked wrapped tool"])("rechecks %s after a Durable runtime has cached its tool list", async (change) => {
+  const wrapped = change === "revoked wrapped tool";
   const release = latch();
   let endpoint: RuntimeMcp | undefined;
   let calls = 0;
@@ -1164,7 +1287,8 @@ it.each(["disabled tool", "ineligible agent", "revoked account access"])("rechec
   const tool = {
     ...runtimeFixture(async () => ({ text: "unused" })), id: "orchard-tools", getRuntimes: undefined,
     getAgentTools: () => [{
-      name: "count_trees", description: "Count orchard trees", parameters: { type: "object" },
+      name: "count_trees", description: "Count orchard trees",
+      parameters: wrapped ? { type: "object", properties: { note: { type: "string", description: "x".repeat(40_000) } } } : { type: "object" },
       execute: () => { calls++; return "Two pear trees."; },
     }],
   };
@@ -1176,9 +1300,17 @@ it.each(["disabled tool", "ineligible agent", "revoked account access"])("rechec
       return endpoint;
     });
     const first = await (await runtimeMcpRequest(mcp, "tools/list")).json();
-    expect(first.result.tools).toContainEqual(expect.objectContaining({ name: "count_trees" }));
+    if (wrapped) {
+      expect(first.result.tools).not.toContainEqual(expect.objectContaining({ name: "count_trees" }));
+      const { result } = await (await runtimeMcpRequest(mcp, "tools/call", {
+        name: "tool_search", arguments: { query: "count_trees" },
+      })).json();
+      expect(JSON.parse(result.content[0].text).tools[0]).toMatchObject({ name: "count_trees" });
+    } else {
+      expect(first.result.tools).toContainEqual(expect.objectContaining({ name: "count_trees" }));
+    }
     let denial = "Agent access denied";
-    if (change === "disabled tool") {
+    if (change === "disabled tool" || wrapped) {
       await gateway.configure("fixture", "sdk: echo\nextensions: { orchard-tools: { enabled: false } }");
       denial = "Tool is no longer available.";
     } else if (change === "ineligible agent") {
@@ -1191,13 +1323,35 @@ it.each(["disabled tool", "ineligible agent", "revoked account access"])("rechec
       expect((await gateway.request("bob", "/api/agents/pilot/feed")).status).toBe(403);
     }
     expect(await (await runtimeMcpRequest(mcp, "tools/list")).json()).toEqual(first);
-    expect(await (await runtimeMcpRequest(mcp, "tools/call", { name: "count_trees" })).json()).toMatchObject({
+    const call = wrapped ? { name: "tool_call", arguments: { name: "count_trees" } } : { name: "count_trees" };
+    expect(await (await runtimeMcpRequest(mcp, "tools/call", call)).json()).toMatchObject({
       result: { isError: true, content: [{ type: "text", text: denial }] },
     });
     expect(calls).toBe(0);
   } finally {
     gateway.setSingleAgentMode(null);
     release.resolve();
+    await gateway.close();
+  }
+});
+
+it("clears inherited report-back env for legacy CLI runtime turns", async () => {
+  const clearedEnv = {
+    YOPLAI_CONVERSATION_AGENT_ID: undefined,
+    YOPLAI_CONVERSATION_OWNER_ID: undefined,
+    YOPLAI_CONVERSATION_REF: undefined,
+  };
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "The inventory is ready." });
+  const gateway = await startDurableTestGateway({
+    enableDurableMode: false, extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)],
+  });
+  try {
+    for (const key of Object.keys(clearedEnv)) vi.stubEnv(key, "stale");
+    const sender = await gateway.send("local", "Check the inventory", { clientSendId: "inventory-env" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0].env).toStrictEqual(clearedEnv);
+  } finally {
     await gateway.close();
   }
 });
