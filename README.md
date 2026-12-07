@@ -120,6 +120,8 @@ If a newly released model is missing from Yoplai's bundled catalog, run `pnpm yo
 
 Yoplai no longer reads Pi CLI, Codex CLI, Claude Code or OpenCode logins, and the `externalLogins` setting is ignored. To use those CLIs, install their runtime extension (`pi-cli`, `codex`, `claude-code`, `opencode`) from the extension catalog; an agent saved with a Pi login must be pointed at another model.
 
+CLI agents with large MCP tool catalogs load tool schemas on demand so the CLI does not silently drop tools. This is automatic; small catalogs are unchanged.
+
 ### 6. Start Yoplai
 
 ```bash
