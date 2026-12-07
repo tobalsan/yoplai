@@ -15,6 +15,7 @@ import { getMediaInboundDir } from "../media/metadata.js";
 import { piAdapter } from "../sdk/pi/adapter.js";
 import * as containerAdapterModule from "../sdk/container/adapter.js";
 import type { SdkRunParams } from "../sdk/types.js";
+import type { RuntimeRunParams } from "@yoplai/shared";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { agentEventBus, type AgentHistoryEvent } from "./events.js";
 import type { WorkRequestResult, CategoryResult } from "../model-routing/classifier.js";
@@ -511,7 +512,7 @@ describe("session model routing through runAgent", () => {
       displayName: "Test runtime",
       capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
       resolveDisplayModel: (config: typeof agent) => config.model,
-      run: async ({ host }: Pick<SdkRunParams, "host">) => {
+      run: async ({ host }: Pick<RuntimeRunParams, "host">) => {
         const mcp = await host.mcp!();
         const response = await fetch(mcp.url, {
           method: "POST",
