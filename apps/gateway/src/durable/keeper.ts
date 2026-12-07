@@ -425,8 +425,8 @@ export class MemoryKeeper {
           ? { messages: batch.transcript.messages.filter(readable), toolResults: batch.transcript.toolResults.filter(readable) }
           : batch.transcript;
         if (!messages.length && !toolResults.length) {
-          delete line.model;
           await commit(batch);
+          delete line.model;
           emit("skipped_empty");
           continue;
         }
