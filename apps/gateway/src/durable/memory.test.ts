@@ -210,3 +210,11 @@ it("checks the full topic shown to the keeper before accepting a change to its i
     replacement, omitted, { id: "t_2", kind: "decision", title: "Storage", note: "Use the west shed.", refs: [] }, digest,
   ]);
 });
+
+it("loads an old memory without a team digest watermark and keeps it out of the prompt view", async () => {
+  const { emptyMemory, renderMemory } = await import("./memory.js");
+  const old = emptyMemory();
+  expect(old.teamDigestsThrough).toBeUndefined();
+  const withMark = { ...old, teamDigestsThrough: 1_790_000_000_000 };
+  expect(renderMemory(withMark, 2_000)).toBe(renderMemory(old, 2_000));
+});

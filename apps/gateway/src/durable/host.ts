@@ -38,7 +38,8 @@ import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, INPUT_CEILING_TOKENS, 
 
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
-import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
+import { isExtensionLoaded } from "../extensions/registry.js";
+import { requireActorExecution, userMayReadTeamRuns, type ExtensionRuntime } from "../extensions/runtime.js";
 import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, subagentReportAsUser } from "./feed-projection.js";
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
@@ -50,7 +51,8 @@ import { durableInstructions, durablePromptContributions } from "./prompt.js";
 import { ensureWorkspaceFiles } from "../agents/workspace.js";
 import { buildRuntimeSystemPrompt } from "../sdk/system-prompt.js";
 import { turnPlanTools } from "./turn-plan.js";
-import { MemoryKeeper, type KeeperOptions } from "./keeper.js";
+import { MemoryKeeper, type KeeperOptions, type TeamOutcomes } from "./keeper.js";
+import { packTeamOutcomes } from "./team-outcomes.js";
 import { createMemoryTools } from "./memory-tools.js";
 import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
@@ -262,7 +264,8 @@ export class DurableHost {
       return getMcpAppView({ agentId: agent.id, sessionId: this.sessionRef(conversation.id), userId: owner === "local" ? undefined : owner }, callId);
     }, this.deliveries, storage);
     this.keeper = new MemoryKeeper(harness, this.feed, models, agent.id, options.keeper ?? {}, (key, id) =>
-      this.threadIds.has(id) && this.rooms?.sessionRef(id) === key && this.rooms.mayRun(id) === true);
+      this.threadIds.has(id) && this.rooms?.sessionRef(id) === key && this.rooms.mayRun(id) === true,
+      (owner, since, maxBytes) => this.readTeamOutcomes(owner, since, maxBytes));
     if (roomStore) this.rooms = new RoomConversations(harness, roomStore, agent.id, {
       active: () => durableAgentEligible(getAgent(agent.id)),
       name: () => (getAgent(agent.id) ?? agent).name,
@@ -2401,6 +2404,31 @@ export class DurableHost {
       ...(threadReply && { threadReply }),
       ...(lastMessageAt !== undefined && { lastMessageAt }),
     };
+  }
+
+  /** Read-only: recent team digests `owner` may read, oldest first, within `maxBytes` of `{"recentTeamOutcomes":[...]}`. */
+  private async readTeamOutcomes(owner: string, since: number, maxBytes: number): Promise<TeamOutcomes | undefined> {
+    if (!isExtensionLoaded("multiUser") || !durableAgentEligible(getAgent(this.agent.id))) return;
+    if (!await userMayReadTeamRuns(this.agent.id, owner)) return;
+    const map = await this.harness.snapshot(MainMap, context);
+    const rows: TeamOutcomes["outcomes"] = [];
+    for (const { id } of Object.values(map?.teamParents ?? {})) {
+      const conversation = await this.harness.conversation(id, context);
+      if (!conversation) continue;
+      let cursor: Cursor | undefined;
+      scan: do {
+        const page = await conversation.entries({ order: "descending" }, 100, cursor, context);
+        for (const entry of page.items) {
+          if (!ChildDigestEntry.is(entry)) continue;
+          if (entry.data.timestamp <= since) break scan;
+          rows.push({
+            sourceName: entry.data.name, text: entry.data.text, at: entry.data.timestamp,
+          });
+        }
+        cursor = page.next;
+      } while (cursor);
+    }
+    return packTeamOutcomes(rows, maxBytes);
   }
 
   async listTeamRuns() {
