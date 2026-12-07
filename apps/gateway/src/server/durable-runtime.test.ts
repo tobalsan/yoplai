@@ -38,6 +38,11 @@ it("streams a runtime agent's answer into Durable Main using its SDK and the gat
       agentId: "pilot", sessionId: "durable-main", message: "[from Local user via web]\nCheck the greenhouse",
       model: { provider: "faux", model: "fixture" },
     });
+    expect(params.env).toStrictEqual({
+      YOPLAI_CONVERSATION_AGENT_ID: "pilot",
+      YOPLAI_CONVERSATION_OWNER_ID: "local",
+      YOPLAI_CONVERSATION_REF: "main",
+    });
     const prompt = await params.host.systemPrompt();
     expect(prompt.text).toContain("Runtime: Echo fixture");
     expect(prompt.text).toContain("User messages carry a [from <name> via web] header.");
@@ -729,6 +734,11 @@ it("answers a room mention through the runtime using the agent workspace", async
       workspaceDir: path.join(gateway.home, "agents", "pilot"),
       message: expect.stringContaining("[from Local user via web]\n@pilot What should we plant?"),
     });
+    expect(run.mock.calls[0][0].env).toStrictEqual({
+      YOPLAI_CONVERSATION_AGENT_ID: undefined,
+      YOPLAI_CONVERSATION_OWNER_ID: undefined,
+      YOPLAI_CONVERSATION_REF: undefined,
+    });
   } finally {
     await gateway.close();
   }
@@ -803,6 +813,11 @@ it("uses the configured maintenance model to keep memory and seeds a private thr
     const sessionId = "thread:" + thread.id;
     expect((await gateway.send("local", "Open thread", { clientSendId: "lantern-thread", sessionId })).status).toBe(202);
     expect((await gateway.send("local", "Continue thread", { clientSendId: "lantern-next", sessionId })).status).toBe(202);
+    expect(run.mock.calls[1][0].env).toStrictEqual({
+      YOPLAI_CONVERSATION_AGENT_ID: "pilot",
+      YOPLAI_CONVERSATION_OWNER_ID: "local",
+      YOPLAI_CONVERSATION_REF: sessionId,
+    });
     expect(run.mock.calls[1][0].message).toMatch(/^Agent memory\n[\s\S]*Lantern inspection[\s\S]*\[from Local user via web\]\nOpen thread$/);
     expect(run.mock.calls[2][0].message).toBe("[from Local user via web]\nContinue thread");
   } finally {
@@ -1043,6 +1058,27 @@ it.each(["disabled tool", "ineligible agent", "revoked account access"])("rechec
   } finally {
     gateway.setSingleAgentMode(null);
     release.resolve();
+    await gateway.close();
+  }
+});
+
+it("clears inherited report-back env for legacy CLI runtime turns", async () => {
+  const clearedEnv = {
+    YOPLAI_CONVERSATION_AGENT_ID: undefined,
+    YOPLAI_CONVERSATION_OWNER_ID: undefined,
+    YOPLAI_CONVERSATION_REF: undefined,
+  };
+  const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "The inventory is ready." });
+  const gateway = await startDurableTestGateway({
+    enableDurableMode: false, extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)],
+  });
+  try {
+    for (const key of Object.keys(clearedEnv)) vi.stubEnv(key, "stale");
+    const sender = await gateway.send("local", "Check the inventory", { clientSendId: "inventory-env" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0].env).toStrictEqual(clearedEnv);
+  } finally {
     await gateway.close();
   }
 });

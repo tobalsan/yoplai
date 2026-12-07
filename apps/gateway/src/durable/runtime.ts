@@ -37,6 +37,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     harness: Harness;
     forkedAt?: EntryId;
     captureToolViews: boolean;
+    env: Record<string, string | undefined>;
     tools: ReturnType<typeof createDurableTools>;
   }
 >;
@@ -138,7 +139,7 @@ export function streamRuntime(
       append("thinking", newline + action + " " + oneLine(name).slice(0, 100) + "\n");
     }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt, captureToolViews, tools } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, Extract<StreamEvent, { type: "tool_call" }>>();
       const views: RuntimeToolView[] = [];
       function onEvent(event: StreamEvent) {
@@ -212,7 +213,7 @@ export function streamRuntime(
         agentId: agent.id, agent, model: { ...agent.model, provider: agent.model.provider ?? model.provider }, message: input,
         sessionId: principal.sessionId, sessionOwnerId: principal.sessionOwnerId, userId: principal.userId,
         background: principal.background, thinkLevel: options?.reasoning, abortSignal: signal,
-        workspaceDir: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace),
+        workspaceDir: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), env,
         host: {
           sessionMeta: {
             async read(key) {
