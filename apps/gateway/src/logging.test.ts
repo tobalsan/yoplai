@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { logError, logInfo } from "./logging.js";
+import { logError, logInfo, logWarn } from "./logging.js";
 
 describe("logError", () => {
   it("always emits one JSON line for circular and non-string values", () => {
@@ -56,6 +56,22 @@ describe("logInfo", () => {
       msg: "[container] stderr",
       agentId: "abc",
       message: "some output",
+      ts: expect.any(String),
     });
+  });
+
+  it("dates every structured line with a time callers cannot override", () => {
+    const spies = [
+      [vi.spyOn(console, "log").mockImplementation(() => {}), () => logInfo("a", { ts: "x" })],
+      [vi.spyOn(console, "warn").mockImplementation(() => {}), () => logWarn("b", { ts: "x" })],
+      [vi.spyOn(console, "error").mockImplementation(() => {}), () => logError("c", new Error("e"), { ts: "x" })],
+    ] as const;
+    const before = Date.now();
+    for (const [spy, write] of spies) {
+      write();
+      const { ts } = JSON.parse(spy.mock.calls.at(-1)?.[0] as string);
+      expect(ts).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+      expect(Date.parse(ts)).toBeGreaterThanOrEqual(before);
+    }
   });
 });

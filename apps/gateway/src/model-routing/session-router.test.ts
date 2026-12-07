@@ -202,7 +202,7 @@ describe("durable routing telemetry", () => {
     expect(await routeSession({ ...context(), config: { ...config, mode: "enforce" } }, { classifier })).toMatchObject({ model: { provider: "openai-codex", model: "gpt" }, effort: "high", suppressFallback: true });
     reject(new Error("private disk error canary"));
     await entries();
-    expect(warning).toHaveBeenCalledWith(JSON.stringify({ level: "warn", msg: "[model-routing] telemetry write failed" }));
+    expect(warning).toHaveBeenCalledWith(expect.stringMatching(/^\{"level":"warn","msg":"\[model-routing\] telemetry write failed","ts":"[^"]+"\}$/));
   });
 
   it.each(["off", "scheduler", "scheduler-id", "dream", "compact", "agent", "background", "blank", "opt-out", "model", "non-pi"] as const)("writes nothing and publishes no trace for %s runs", async (kind) => {

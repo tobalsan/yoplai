@@ -302,7 +302,7 @@ describe("pi adapter transient provider retry", () => {
         text: "recovered", aborted: false,
       });
       expect(attempts(log)).toEqual([{
-        level: "info", msg: "[agent] primary model attempt completed",
+        level: "info", ts: expect.any(String), msg: "[agent] primary model attempt completed",
         agentId: "pi-agent", provider: "anthropic", model: "claude-3-5-sonnet-20241022",
         attempt: 1, durationMs: expect.any(Number), outcome: "success",
       }]);
@@ -310,7 +310,7 @@ describe("pi adapter transient provider retry", () => {
 
       await expect(piAdapter.run(makeRunParams(agent))).rejects.toThrow(RELACE_ERROR);
       expect(attempts(warn)).toEqual([{
-        level: "warn", msg: "[agent] primary model attempt completed",
+        level: "warn", ts: expect.any(String), msg: "[agent] primary model attempt completed",
         agentId: "pi-agent", provider: "anthropic", model: "claude-3-5-sonnet-20241022",
         attempt: 1, durationMs: expect.any(Number), outcome: "failure",
         failureCategory: "unavailable", failure: RELACE_ERROR,
@@ -572,7 +572,7 @@ describe("pi adapter transient provider retry", () => {
     ]);
     expect(retryWarnings(warn)).toEqual([
       {
-        level: "warn",
+        level: "warn", ts: expect.any(String),
         msg: `[agent] retrying transient provider error (attempt 1, delay 0s): ${RELACE_ERROR}`,
         agentId: "pi-agent",
       },
@@ -650,7 +650,7 @@ describe("pi adapter transient provider retry", () => {
     // Observe severity and message before the fallback provider starts.
     session.setModel.mockImplementationOnce(async () => {
       expect(error.mock.calls.map(([line]) => JSON.parse(String(line)))).toContainEqual(
-        expect.objectContaining({ level: "error", agentId: "pi-agent", message: primaryFailure })
+        expect.objectContaining({ level: "error", ts: expect.any(String), agentId: "pi-agent", message: primaryFailure })
       );
     });
 
@@ -664,7 +664,7 @@ describe("pi adapter transient provider retry", () => {
     const warnings = warn.mock.calls.map(([line]) => JSON.parse(String(line)));
     expect(warnings.filter((entry) => entry.msg === "[agent] primary model attempt completed")).toHaveLength(1);
     expect(warnings).toContainEqual(expect.objectContaining({
-      level: "warn",
+      level: "warn", ts: expect.any(String),
       msg: "[agent] fallback model attempt completed",
       primaryFailure,
       primaryFailureCategory: "invalid_request",

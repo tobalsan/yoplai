@@ -443,12 +443,12 @@ describe("container adapter", () => {
     expect(errors).toHaveLength(2);
     for (const entry of errors) {
       expect(entry).toMatchObject({
-        level: "error", agentId: "cloud", message: primaryFailure,
+        level: "error", ts: expect.any(String), agentId: "cloud", message: primaryFailure,
         primaryFailureCategory: "invalid_request",
       });
     }
     expect(info.mock.calls.map(([line]) => JSON.parse(String(line)))).toContainEqual(
-      expect.objectContaining({ level: "info", msg: "[container] stderr", message: "ordinary stderr" })
+      expect.objectContaining({ level: "info", ts: expect.any(String), msg: "[container] stderr", message: "ordinary stderr" })
     );
   });
 
@@ -929,7 +929,7 @@ describe("container adapter", () => {
     const message = `ENOENT: no such file or directory, realpath '${path.join(root, "yoplai", "agents", "cloud", "data", "missing.csv")}'`;
     expect(log).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(log.mock.calls[0][0]))).toEqual({
-      level: "warn",
+      level: "warn", ts: expect.any(String),
       msg: "[container] file_output failed",
       agentId: params.agentId,
       sessionId: params.sessionId,
@@ -976,7 +976,7 @@ describe("container adapter", () => {
     const message = `EEXIST: file already exists, mkdir '${outboundPath}'`;
     expect(error).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(error.mock.calls[0][0]))).toMatchObject({
-      level: "error",
+      level: "error", ts: expect.any(String),
       msg: "[container] file_output failed",
       agentId: params.agentId,
       sessionId: params.sessionId,

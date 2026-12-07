@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Changed
+
+- The gateway logs one "Durable memory keeper batch" line per memory keeper batch (outcome, entry range, model, prompt sizes, topic ids added/resolved/dropped; no titles or text). Structured log lines now carry an ISO `ts`.
+
 ### Fixed
 
 - Switching an agent that has code mode, tool deferral or model routing to a CLI model (Antigravity, Codex, Claude Code, OpenCode, Grok, Pi CLI) no longer fails. These settings are kept, paused on the CLI model with a note in the agent settings, and come back when you pick a Yoplai model. `sandbox` and `fallback_model` are still refused.

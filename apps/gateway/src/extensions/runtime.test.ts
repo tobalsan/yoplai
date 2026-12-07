@@ -77,7 +77,7 @@ describe("ExtensionRuntime", () => {
       expect(warn.mock.calls[0]).toHaveLength(1);
       const line = warn.mock.calls[0]![0] as string;
       expect(line.split("\n")).toHaveLength(1);
-      expect(JSON.parse(line)).toEqual({ level: "warn", msg: "Skipping extension tools", extensionId: "broken", agentId: "main", fields: ["config"] });
+      expect(JSON.parse(line)).toEqual({ level: "warn", ts: expect.any(String), msg: "Skipping extension tools", extensionId: "broken", agentId: "main", fields: ["config"] });
     } finally {
       warn.mockRestore();
     }
@@ -96,7 +96,7 @@ describe("ExtensionRuntime", () => {
       expect(warn.mock.calls[0]).toHaveLength(1);
       const line = warn.mock.calls[0]![0] as string;
       expect(line.split("\n")).toHaveLength(1);
-      expect(JSON.parse(line)).toEqual({ level: "warn", msg: "Skipping extension prompt", extensionId: "broken", agentId: "main", fields: ["config"] });
+      expect(JSON.parse(line)).toEqual({ level: "warn", ts: expect.any(String), msg: "Skipping extension prompt", extensionId: "broken", agentId: "main", fields: ["config"] });
     } finally {
       warn.mockRestore();
     }
@@ -467,8 +467,8 @@ describe("ExtensionRuntime", () => {
     await expect(runtime.getTools(agent, config)).resolves.toMatchObject([{ name: "ok" }]);
     await expect(runtime.getPromptContributions(agent, config)).resolves.toEqual(["healthy"]);
     expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-      { level: "warn", msg: "Skipping extension tools", extensionId: "broken", agentId: "main", fields: ["token"] },
-      { level: "warn", msg: "Skipping extension prompt", extensionId: "broken", agentId: "main", fields: ["token"] },
+      { level: "warn", ts: expect.any(String), msg: "Skipping extension tools", extensionId: "broken", agentId: "main", fields: ["token"] },
+      { level: "warn", ts: expect.any(String), msg: "Skipping extension prompt", extensionId: "broken", agentId: "main", fields: ["token"] },
     ]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("super-secret");
     warn.mockRestore();

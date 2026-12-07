@@ -47,15 +47,15 @@ describe("extension registry", () => {
         return JSON.parse(String(call[0]));
       })).toEqual([
         {
-          level: "warn", agentId: "unknown-pair-alpha", extensionId: "unknown-pair-one",
+          level: "warn", ts: expect.any(String), agentId: "unknown-pair-alpha", extensionId: "unknown-pair-one",
           msg: '[extensions] agent "unknown-pair-alpha" references unknown extension "unknown-pair-one"',
         },
         {
-          level: "warn", agentId: "unknown-pair-beta", extensionId: "unknown-pair-one",
+          level: "warn", ts: expect.any(String), agentId: "unknown-pair-beta", extensionId: "unknown-pair-one",
           msg: '[extensions] agent "unknown-pair-beta" references unknown extension "unknown-pair-one"',
         },
         {
-          level: "warn", agentId: "unknown-pair-alpha", extensionId: "unknown-pair-two",
+          level: "warn", ts: expect.any(String), agentId: "unknown-pair-alpha", extensionId: "unknown-pair-two",
           msg: '[extensions] agent "unknown-pair-alpha" references unknown extension "unknown-pair-two"',
         },
       ]);

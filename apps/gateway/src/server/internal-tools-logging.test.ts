@@ -87,7 +87,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "task.complete", agentId: "agent-1", message: "No active task for this session",
     });
   });
@@ -108,7 +108,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toMatchObject({
-      level: "error", msg: "[internal-tools] tool execution failed",
+      level: "error", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool, agentId: "agent-1", message, stack: expect.any(String),
     });
   });
@@ -140,7 +140,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool, agentId: "agent-1", message,
     });
   });
@@ -154,7 +154,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "extract_document", agentId: "agent-1", message: "extract_document requires a path",
     });
   });
@@ -172,7 +172,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "fixture_failure", agentId: "agent-1",
       message: 'MCP error -32602: { "error": "custom prompts require a report_id" }',
     });
@@ -191,7 +191,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toMatchObject({
-      level: "error", msg: "[internal-tools] tool execution failed",
+      level: "error", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "fixture_failure", agentId: "agent-1", message, stack: expect.any(String),
     });
   });
@@ -209,7 +209,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "fixture_failure", agentId: "agent-1", status: 404,
       endpoint: "https://api.example.test/items?token=[REDACTED]",
       message: "Not found token=[REDACTED]\nretry later",
@@ -225,7 +225,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "dashboard_update", agentId: "agent-1",
       message: "Dashboard slug must be one .html filename, e.g. pto-team.html",
     });
@@ -240,7 +240,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "session_history", agentId: "agent-1",
       message: "search requires `query`",
     });
@@ -256,7 +256,7 @@ describe("internal tool failure severity", () => {
     expect(await response.json()).toEqual({ error: "Rate limited" });
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({
-      level: "warn", msg: "[internal-tools] tool execution failed",
+      level: "warn", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "fixture_failure", agentId: "agent-1", status: 429, message: "Rate limited",
     });
   });
@@ -275,7 +275,7 @@ describe("internal tool failure severity", () => {
     expect(lines[0]).not.toContain("fixture-secret");
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toMatchObject({
-      level: "error", msg: "[internal-tools] tool execution failed",
+      level: "error", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "fixture_failure", agentId: "agent-1", status: 500,
       endpoint: "https://api.example.test/items?token=[REDACTED]",
       message: "Server failed token=[REDACTED]\nupstream unavailable",
@@ -290,7 +290,7 @@ describe("internal tool failure severity", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Unexpected 404 while parsing" });
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0])).toMatchObject({ level: "error", message: "Unexpected 404 while parsing" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "error", ts: expect.any(String), message: "Unexpected 404 while parsing" });
     expect(JSON.parse(lines[0])).not.toHaveProperty("status");
   });
 
@@ -303,7 +303,7 @@ describe("internal tool failure severity", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Connection refused" });
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0])).toMatchObject({ level: "error", message: "Connection refused" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "error", ts: expect.any(String), message: "Connection refused" });
   });
 
   it("keeps an unmarked auth-response Zod validation failure at error", async () => {
@@ -317,7 +317,7 @@ describe("internal tool failure severity", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].split("\n")).toHaveLength(1);
     expect(JSON.parse(lines[0])).toMatchObject({
-      level: "error", msg: "[internal-tools] tool execution failed",
+      level: "error", ts: expect.any(String), msg: "[internal-tools] tool execution failed",
       tool: "fixture_failure", agentId: "agent-1", message: expect.stringContaining("invalid_type"),
     });
   });
@@ -331,6 +331,6 @@ describe("internal tool failure severity", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Upstream failure" });
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0])).toMatchObject({ level: "error", message: "Upstream failure" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "error", ts: expect.any(String), message: "Upstream failure" });
   });
 });

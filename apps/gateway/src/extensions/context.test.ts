@@ -108,9 +108,9 @@ describe("createExtensionContext media helpers", () => {
     logger.error("failed", "short failure", { runId: "run-1", channel: "slack" });
 
     for (const [spy, expected] of [
-      [info, { level: "info", msg: "started", jobId: "job-1", message: "first\nsecond" }],
-      [warn, { level: "warn", msg: "refused", agentId: "alpha", status: 404 }],
-      [error, { level: "error", msg: "failed", message: "short failure", runId: "run-1", channel: "slack" }],
+      [info, { level: "info", ts: expect.any(String), msg: "started", jobId: "job-1", message: "first\nsecond" }],
+      [warn, { level: "warn", ts: expect.any(String), msg: "refused", agentId: "alpha", status: 404 }],
+      [error, { level: "error", ts: expect.any(String), msg: "failed", message: "short failure", runId: "run-1", channel: "slack" }],
     ] as const) {
       expect(spy.mock.calls).toHaveLength(1);
       const args = spy.mock.calls[0]!;
@@ -139,17 +139,17 @@ describe("createExtensionContext media helpers", () => {
     logger.error("failed", failure, "ignored", { ignored: true });
 
     expect(info.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-      { level: "info", msg: "empty", details: [] },
-      { level: "info", msg: "multiple", details: [{ jobId: "job-1" }, "extra"] },
-      { level: "info", msg: "array", details: [[1, 2]] },
+      { level: "info", ts: expect.any(String), msg: "empty", details: [] },
+      { level: "info", ts: expect.any(String), msg: "multiple", details: [{ jobId: "job-1" }, "extra"] },
+      { level: "info", ts: expect.any(String), msg: "array", details: [[1, 2]] },
     ]);
     expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-      { level: "warn", msg: "error detail", details: [{ message: "legacy failure", stack: failure.stack }] },
-      { level: "warn", msg: "class detail", details: [{ value: 1 }] },
+      { level: "warn", ts: expect.any(String), msg: "error detail", details: [{ message: "legacy failure", stack: failure.stack }] },
+      { level: "warn", ts: expect.any(String), msg: "class detail", details: [{ value: 1 }] },
     ]);
     expect(error.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-      { level: "error", msg: "alone", message: "alone" },
-      { level: "error", msg: "failed", message: "legacy failure", stack: failure.stack },
+      { level: "error", ts: expect.any(String), msg: "alone", message: "alone" },
+      { level: "error", ts: expect.any(String), msg: "failed", message: "legacy failure", stack: failure.stack },
     ]);
   });
 
@@ -162,7 +162,7 @@ describe("createExtensionContext media helpers", () => {
       details: { retry: true },
     });
     expect(JSON.parse(error.mock.calls[0]![0])).toEqual({
-      level: "error", msg: "failed", message: "Short failure",
+      level: "error", ts: expect.any(String), msg: "failed", message: "Short failure",
       status: 503, endpoint: "https://api.example.test/items", requestId: "req-1",
       details: { retry: true },
     });

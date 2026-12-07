@@ -41,9 +41,9 @@ it.each(["returns null", "throws"] as const)("retries on the next turn when the 
     expect(await fitTranscriptImages(transcript, resize)).toEqual(expected);
     expect(await fitTranscriptImages(transcript, resize)).toEqual(expected);
     expect(resize).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls.flat()).toEqual([JSON.stringify({
-      level: "warn", msg: "Could not fit a Durable transcript image",
-    })]);
+    expect(warn.mock.calls.flat().map((line) => JSON.parse(String(line)))).toEqual([
+      { level: "warn", ts: expect.any(String), msg: "Could not fit a Durable transcript image" },
+    ]);
   } finally {
     warn.mockRestore();
   }
