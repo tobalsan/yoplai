@@ -12,7 +12,7 @@ import { readCatalogRuntime, writeCatalogRuntimePath } from "../extensions/relea
 import { readRuntimeStatuses } from "../extensions/runtime-status.js";
 import { listAgentRuntimes } from "../sdk/registry.js";
 import { ExtensionOperationBusyError, withExtensionMutation } from "../extensions/registry.js";
-import { listsAsCapability } from "../extensions/runtime.js";
+import { hasAdminRole, listsAsCapability } from "../extensions/runtime.js";
 import { agentManagementModeBody, readAgentManagementMode, writeAgentManagementMode } from "../agent-management/mode.js";
 import { cliRuntimeAllowed, cliRuntimesBody, isCliRuntimeAgent, readCliRuntimesMode, widensCliRuntimes, writeCliRuntimesMode } from "../agent-management/cli-runtimes.js";
 import { agentManagementRequest } from "../agent-management/request.js";
@@ -275,14 +275,6 @@ api.delete("/me/connect-prompt/:agentId", async (c) => {
   if (!ctx) return c.json({ supported: false, seen: true, at: null });
   return c.json({ supported: true, ...ctx.store.clear(ctx.userId, c.req.param("agentId")) });
 });
-
-const STAFF_ROLES = ["admin", "superadmin"];
-
-function hasAdminRole(role: unknown): boolean {
-  if (Array.isArray(role))
-    return role.some((r) => typeof r === "string" && STAFF_ROLES.includes(r));
-  return typeof role === "string" && STAFF_ROLES.includes(role);
-}
 
 async function isSuperadminRequest(c: Context): Promise<boolean> {
   if (!isExtensionLoaded("multiUser")) return true;

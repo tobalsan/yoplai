@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- A user's memory keeper now closes or updates its open loops from recent team job and webhook digests the user may read (admins with agent access). It reads them lazily on a tick the user's own activity already caused, capped to an eighth of the prompt budget, and never starts a keeper run or adds topics.
 - The gateway logs one "Durable memory keeper batch" line per memory keeper batch (outcome, entry range, model, prompt sizes, topic ids added/resolved/dropped; no titles or text). Structured log lines now carry an ISO `ts`.
 
 ### Fixed

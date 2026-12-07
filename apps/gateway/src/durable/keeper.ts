@@ -32,6 +32,14 @@ const SYSTEM = [
   "The plan is read-only.",
 ].join("\n");
 
+const TEAM_OUTCOMES_RULE = "recentTeamOutcomes are read-only results of team jobs and webhooks; use them only to set \"dropped\" or \"resolved\" on, or update the note of, an existing open topic they settle; never to add topics or drift, and never cite them in refs.";
+const TEAM_LOOKBACK_MS = 24 * 3_600_000;
+const MIN_TEAM_OUTCOME_BYTES = 512;
+
+export type TeamOutcomes = { outcomes: { sourceName: string; text: string; at: number }[]; through: number };
+/** Read-only pull of the team digests `owner` may read, newer than `since`, within `maxBytes`. */
+export type ReadTeamOutcomes = (owner: string, since: number, maxBytes: number) => Promise<TeamOutcomes | undefined>;
+
 function safeKey(key: string) {
   return KEEPER_FIELDS.has(key) ? key : "<key>";
 }
@@ -175,6 +183,7 @@ type BatchLine = {
   resolved: string[];
   dropped: string[];
   notesChanged: number;
+  teamOutcomes: number;
 };
 
 type Audience = {
@@ -238,6 +247,7 @@ export class MemoryKeeper {
     private readonly agentId: string,
     private readonly options: KeeperOptions,
     private readonly mayReadRoomThread: (key: string, id: ConversationId) => boolean,
+    private readonly readTeamOutcomes?: ReadTeamOutcomes,
   ) {}
 
   noteTurn(key: string, conversationId: ConversationId, last: EntryId) {
@@ -415,10 +425,28 @@ export class MemoryKeeper {
         for (const [id, { through }] of batch.sources) sourceCursors.set(id, through);
         phase = "read";
       };
+      // Lazy pull: only a user's own tick with an open loop reads team digests.
+      let teamFeed: TeamOutcomes | undefined;
+      let teamField = "";
+      const teamBytes = Math.floor(promptBytes / 8);
+      if (key.startsWith("user:") && this.readTeamOutcomes && teamBytes >= MIN_TEAM_OUTCOME_BYTES && memory.topics.some(({ kind }) => kind === "open")) {
+        try {
+          const since = Math.max(memory.teamDigestsThrough ?? 0, Date.now() - TEAM_LOOKBACK_MS);
+          const pulled = await this.readTeamOutcomes(key.slice("user:".length), since, teamBytes);
+          if (pulled?.outcomes.length) {
+            teamFeed = pulled;
+            teamField = JSON.stringify({ recentTeamOutcomes: pulled.outcomes });
+          }
+        } catch {
+          // Best effort: the keeper still maintains its own memory.
+        }
+      }
+      const teamRule = "\n" + TEAM_OUTCOMES_RULE;
+      const teamCost = teamFeed ? Buffer.byteLength(teamField) + Buffer.byteLength(teamRule) : 0;
       // A new Main cursor starts at stored history. Stop at the completed run.
-      for await (const batch of this.batches(key, memory, main, pending, promptBytes - memoryBytes)) {
+      for await (const batch of this.batches(key, memory, main, pending, promptBytes - memoryBytes - teamCost)) {
         if (this.stop.signal.aborted) return;
-        line = { ...rangeOf(batch), memoryBytes: 0, transcriptBytes: 0, topicsDropped: 0, added: [], resolved: [], dropped: [], notesChanged: 0 };
+        line = { ...rangeOf(batch), memoryBytes: 0, transcriptBytes: 0, topicsDropped: 0, added: [], resolved: [], dropped: [], notesChanged: 0, teamOutcomes: 0 };
         if (modelRef) line.model = modelRef;
         // Room membership can change while reading any of the packed sources.
         const readable = ({ source }: { source?: ConversationId }) => source === undefined || this.mayReadRoomThread(key, source);
@@ -441,10 +469,12 @@ export class MemoryKeeper {
         if (clipWidth !== undefined) line.clipWidth = clipWidth;
         const shown = new Set(view.topics.map(({ id }) => id));
         const shownTopics = new Map(memory.topics.filter(({ id }) => shown.has(id)).map((topic) => [topic.id, topic]));
+        const fed = teamFeed;
+        if (fed) line.teamOutcomes = fed.outcomes.length;
         const text = await MaintenanceCompletion.complete({
           agentId: this.agentId, sessionId: this.agentId + ":memory:" + key,
-          system: SYSTEM,
-          prompt: JSON.stringify({ ...view, messages, toolResults }),
+          system: fed ? SYSTEM + teamRule : SYSTEM,
+          prompt: JSON.stringify({ ...view, messages, toolResults, ...(fed && { recentTeamOutcomes: fed.outcomes }) }),
           maxTokens, timeoutMs: limits.timeoutMs,
           onOutcome: (outcome) => { seen.outcome = outcome; },
         });
@@ -477,6 +507,7 @@ export class MemoryKeeper {
           const update = applyKeeperResult(doc, result, mainRefs, Date.now(), shownTopics);
           doc.topics = update.topics;
           doc.drift = update.drift;
+          if (fed) doc.teamDigestsThrough = Math.max(doc.teamDigestsThrough ?? 0, fed.through);
           const after = new Map(doc.topics.map((topic) => [topic.id, { kind: topic.kind, note: topic.note }]));
           for (const [tid, now] of after) {
             const was = before.get(tid);
@@ -490,6 +521,8 @@ export class MemoryKeeper {
         });
         if (line) Object.assign(line, diff);
         emit("committed");
+        // Later batches in this tick do not repeat the outcomes.
+        if (fed) teamFeed = undefined;
         this.options.onBatch?.("committed");
         memory = await this.harness.snapshot(MemoryDoc, key, this.context) ?? emptyMemory();
       }

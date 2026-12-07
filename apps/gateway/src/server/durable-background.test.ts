@@ -1387,3 +1387,91 @@ it.each([
     complete.mockRestore();
   }
 }, 20_000);
+
+describe("team digests pulled by an active user's keeper (ALG-944)", () => {
+  const OPEN = '{"topics":[{"kind":"open","title":"Pear count","note":"Inventory is pending."}]}';
+  const DROP = '{"topics":[{"id":"t_1","note":"Inventory completed.","dropped":true}],"drift":[]}';
+  const userCalls = (complete: { mock: { calls: unknown[][] } }) =>
+    complete.mock.calls.map(([call]) => call as { sessionId: string; prompt: string }).filter(({ sessionId }) => sessionId.includes(":memory:user:"));
+
+  async function setup(onTeamOutcomes: string) {
+    let ctx!: ExtensionContext;
+    const onBatch = vi.fn();
+    const gateway = await startDurableTestGateway({
+      multiUser: true, keeper: { idleMs: 60_000, turns: 1, onBatch }, startChannels(context) { ctx = context; },
+    });
+    const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+    const complete = vi.spyOn(MaintenanceCompletion, "complete").mockImplementation(async ({ prompt }) => {
+      if (prompt.includes("recentTeamOutcomes")) return onTeamOutcomes;
+      return prompt.includes("Watch the") ? OPEN : '{"topics":[],"drift":[]}';
+    });
+    return { gateway, complete, onBatch, run: (input: JobTickInput) => ctx.runJobTick!(input) };
+  }
+
+  it("lets an admin's open loop close from a team digest and never feeds a non-admin", async () => {
+    const { gateway, complete, onBatch, run } = await setup(DROP);
+    try {
+      gateway.script("Noted the sync.", "Noted the other sync.", "Three crates.", "Nothing yet.", "Still nothing.");
+      await gateway.send("alice", "Watch the nightly sync.", { clientSendId: "a1" });
+      await gateway.send("bob", "Watch the nightly sync too.", { clientSendId: "b1" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
+      await run(teamTick);
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(3));
+      expect(userCalls(complete)).toHaveLength(2);
+
+      await gateway.send("bob", "Bob asks for news?", { clientSendId: "b2" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(4));
+      await gateway.send("alice", "Any news?", { clientSendId: "a2" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(5));
+
+      const withOutcomes = userCalls(complete).filter(({ prompt }) => prompt.includes("recentTeamOutcomes"));
+      expect(withOutcomes).toHaveLength(1);
+      expect(JSON.parse(withOutcomes[0]!.prompt).recentTeamOutcomes).toEqual([
+        { sourceName: "Orchard inventory", text: "Orchard inventory completed: Three crates.", at: expect.any(Number) },
+      ]);
+      expect(await (await gateway.request("alice", "/api/agents/pilot/memory")).json()).toMatchObject({ topics: [] });
+      expect(await (await gateway.request("bob", "/api/agents/pilot/memory")).json()).toMatchObject({ topics: [{ title: "Pear count" }] });
+      expect(JSON.stringify(userCalls(complete).filter(({ prompt }) => prompt.includes("Bob asks for news?")).map(({ prompt }) => prompt)))
+        .not.toContain("Three crates");
+    } finally {
+      complete.mockRestore();
+      await gateway.close();
+    }
+  });
+
+  it("starts no user keeper tick for a burst of 50 team completions", async () => {
+    const { gateway, complete, onBatch, run } = await setup(DROP);
+    try {
+      gateway.script("Noted the sync.", ...Array.from({ length: 50 }, (_, i) => `Count ${i}.`));
+      await gateway.send("alice", "Watch the nightly sync.", { clientSendId: "a1" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+      for (let i = 0; i < 50; i++) await run({ ...teamTick, tickTime: teamTick.tickTime + i * 60_000 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(userCalls(complete)).toHaveLength(1);
+    } finally {
+      complete.mockRestore();
+      await gateway.close();
+    }
+  });
+
+  it("keeps the watermark across a restart so a digest is not fed twice", async () => {
+    const { gateway, complete, onBatch, run } = await setup('{"topics":[],"drift":[]}');
+    try {
+      gateway.script("Noted the sync.", "Three crates.", "Nothing yet.", "Still nothing.");
+      await gateway.send("alice", "Watch the nightly sync.", { clientSendId: "a1" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+      await run(teamTick);
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
+      await gateway.send("alice", "Any news?", { clientSendId: "a2" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(3));
+      expect(userCalls(complete).filter(({ prompt }) => prompt.includes("recentTeamOutcomes"))).toHaveLength(1);
+      await gateway.restart();
+      await gateway.send("alice", "Anything else?", { clientSendId: "a3" });
+      await vi.waitFor(() => expect(userCalls(complete).some(({ prompt }) => prompt.includes("Anything else?"))).toBe(true));
+      expect(userCalls(complete).filter(({ prompt }) => prompt.includes("recentTeamOutcomes"))).toHaveLength(1);
+    } finally {
+      complete.mockRestore();
+      await gateway.close();
+    }
+  });
+});

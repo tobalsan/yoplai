@@ -84,3 +84,98 @@ it("keeper batch line: an empty room batch whose cursor commit rejects logs a fa
     keeper.close();
   }
 });
+
+function teamDigestKeeper(key: string, memory: ReturnType<typeof emptyMemory>, readTeamOutcomes: ConstructorParameters<typeof MemoryKeeper>[6]) {
+  const commits: ReturnType<typeof emptyMemory>[] = [];
+  const harness = {
+    snapshot: async () => structuredClone(memory),
+    conversation: async () => ({}),
+    commit: async (fn: (tx: unknown) => Promise<void>) => {
+      const doc = structuredClone(memory);
+      await fn({ doc: async () => doc });
+      Object.assign(memory, doc);
+      commits.push(doc);
+    },
+  } as unknown as Harness;
+  const feed = {
+    async *memoryBatches() {
+      yield { through: 10, toolResults: [], messages: [
+        { id: "m_9", role: "user", text: "Anything new on the nightly sync?" },
+        { id: "m_10", role: "assistant", text: "Still waiting." },
+      ] };
+    },
+  } as unknown as DurableFeed;
+  const keeper = new MemoryKeeper(harness, feed, { getModel: () => ({ contextWindow: 32_000, maxTokens: 4_000 }) } as never,
+    "pilot", { turns: 1 }, () => true, readTeamOutcomes);
+  keeper.noteTurn(key, 1 as ConversationId, 10 as EntryId);
+  return { keeper, commits };
+}
+
+const openLoop = () => {
+  const memory = emptyMemory();
+  memory.topics = [{ id: "t1", kind: "open", title: "Nightly sync", note: "Waiting for it to finish.", refs: [] }];
+  return memory;
+};
+
+it("team outcomes: an open loop gets the digests, the loop closes and the watermark advances in the same commit", async () => {
+  const read = vi.fn(async () => ({ outcomes: [{ sourceName: "Nightly sync", text: "Nightly sync completed: all green.", at: 5_000 }], through: 5_000 }));
+  const complete = vi.spyOn(MaintenanceCompletion, "complete")
+    .mockResolvedValue('{"topics":[{"id":"t1","note":"done","dropped":true}],"drift":[]}');
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const memory = openLoop();
+  const { keeper, commits } = teamDigestKeeper("user:u1", memory, read);
+  try {
+    await vi.waitFor(() => expect(commits).toHaveLength(1));
+    expect(read).toHaveBeenCalledTimes(1);
+    const [owner, since, maxBytes] = read.mock.calls[0] as unknown as [string, number, number];
+    expect(owner).toBe("u1");
+    expect(since).toBeGreaterThan(Date.now() - 24 * 3_600_000 - 5_000);
+    expect(since).toBeLessThanOrEqual(Date.now() - 24 * 3_600_000 + 5_000);
+    const call = complete.mock.calls[0]![0];
+    const prompt = JSON.parse(call.prompt);
+    expect(prompt.recentTeamOutcomes).toEqual([{ sourceName: "Nightly sync", text: "Nightly sync completed: all green.", at: 5_000 }]);
+    expect(call.system).toContain("recentTeamOutcomes");
+    expect(Buffer.byteLength(call.prompt)).toBeLessThanOrEqual(maxBytes * 8);
+    expect(commits[0]!.topics).toEqual([]);
+    expect(commits[0]!.teamDigestsThrough).toBe(5_000);
+  } finally {
+    keeper.close();
+  }
+});
+
+it("team outcomes: a failed completion leaves the watermark unchanged", async () => {
+  const read = vi.fn(async () => ({ outcomes: [{ sourceName: "Nightly sync", text: "completed", at: 5_000 }], through: 5_000 }));
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue(null);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const memory = openLoop();
+  const { keeper, commits } = teamDigestKeeper("user:u1", memory, read);
+  try {
+    await vi.waitFor(() => expect(complete).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(commits).toHaveLength(0);
+    expect(memory.teamDigestsThrough).toBeUndefined();
+  } finally {
+    keeper.close();
+  }
+});
+
+it.each([
+  ["a user with no open loop", "user:u1", () => emptyMemory()],
+  ["a room", "room:r1", openLoop],
+  ["a shared parent", "shared:7", openLoop],
+])("team outcomes: %s never reads digests and keeps the old prompt", async (_name, key, make) => {
+  const read = vi.fn(async () => ({ outcomes: [{ sourceName: "Nightly sync", text: "completed", at: 5_000 }], through: 5_000 }));
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[],"drift":[]}');
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const { keeper, commits } = teamDigestKeeper(key, make(), read);
+  try {
+    await vi.waitFor(() => expect(commits).toHaveLength(1));
+    expect(read).not.toHaveBeenCalled();
+    expect(complete.mock.calls[0]![0].prompt).not.toContain("recentTeamOutcomes");
+    expect(complete.mock.calls[0]![0].system).not.toContain("recentTeamOutcomes");
+    expect(commits[0]!.teamDigestsThrough).toBeUndefined();
+  } finally {
+    keeper.close();
+  }
+});
