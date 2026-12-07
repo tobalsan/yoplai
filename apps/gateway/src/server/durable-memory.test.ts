@@ -2,9 +2,13 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/provid
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createSession, defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { AgentMemory, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
+import { MemoryDoc } from "../durable/memory.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
 import { claudeModel, ownedClaudeKey, seedOwnedClaudeKey, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
@@ -1116,6 +1120,18 @@ it("keeper batch line: logs net topic changes and the entry range per committed 
     expect(second).toMatchObject({ outcome: "committed", added: ["t_2"], resolved: ["t_1"], dropped: [], notesChanged: 1, model: expect.stringMatching(/^[^/]+\/.+/) });
     expect(second.main.from).toBe(first.main.through + 1);
     expect(second.main.through).toBeGreaterThan(first.main.through);
+    // The logged endpoint is the persisted Main cursor, not just internally consistent.
+    const session = createSession(await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot")));
+    try {
+      const stored = await vi.waitFor(async () => {
+        const doc = await session.snapshot(MemoryDoc, "user:local", BACKGROUND_CONTEXT);
+        expect(doc?.through).toBe(second.main.through);
+        return doc;
+      });
+      expect(stored?.through).toBe(second.main.through);
+    } finally {
+      await session.close(BACKGROUND_CONTEXT);
+    }
     expect(typeof second.gatewayVersion).toBe("string");
     expect(second.transcriptBytes).toBeGreaterThan(0);
     expect(second.ts).toMatch(/^\d{4}-/);

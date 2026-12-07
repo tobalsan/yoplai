@@ -683,6 +683,37 @@ it("discards a closed room thread's pending memory after the agent is removed an
   }
 }, 20_000);
 
+it("keeper batch line: a room batch with no readable entries logs skipped_empty with zero sizes and no model", async () => {
+  const gateway = await channelGateway({ threadSweepIntervalMs: 20, keeper: { idleMs: 450 } });
+  const { MaintenanceCompletion } = await import("../maintenance/completion.js");
+  const complete = vi.spyOn(MaintenanceCompletion, "complete").mockResolvedValue('{"topics":[]}');
+  const log = vi.spyOn(console, "log");
+  const lines = () => log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('"msg":"Durable memory keeper batch"')).map((line) => JSON.parse(line));
+  try {
+    const { room, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    gateway.script("Counted.");
+    await gateway.submit(threadMention(gateway.advance(), "Count the pears."));
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    gateway.advance(day);
+    expect((await gateway.request("local", room + "/agents/pilot", { method: "DELETE" })).ok).toBe(true);
+    expect((await gateway.request("local", room + "/agents", json("POST", { agentId: "pilot" }))).ok).toBe(true);
+    await vi.waitFor(() => expect(lines()).toHaveLength(1));
+    const [line] = lines();
+    expect(line).toMatchObject({
+      outcome: "skipped_empty", memoryBytes: 0, transcriptBytes: 0, topicsDropped: 0, added: [], resolved: [], dropped: [], notesChanged: 0,
+    });
+    expect(line.sources).toHaveLength(1);
+    expect(line).not.toHaveProperty("model");
+    expect(line).not.toHaveProperty("clipWidth");
+    expect(complete).not.toHaveBeenCalled();
+  } finally {
+    await gateway.close();
+    complete.mockRestore();
+    log.mockRestore();
+  }
+}, 20_000);
+
 it("retires a channel thread after its room is deleted without leaving a Main note", async () => {
   const archived = vi.fn();
   const noted = vi.fn();

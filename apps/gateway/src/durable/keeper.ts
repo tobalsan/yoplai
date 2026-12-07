@@ -417,13 +417,13 @@ export class MemoryKeeper {
       // A new Main cursor starts at stored history. Stop at the completed run.
       for await (const batch of this.batches(key, memory, main, pending, promptBytes - memoryBytes)) {
         if (this.stop.signal.aborted) return;
+        line = { ...rangeOf(batch), memoryBytes: 0, transcriptBytes: 0, topicsDropped: 0, added: [], resolved: [], dropped: [], notesChanged: 0 };
+        if (modelRef) line.model = modelRef;
         // Room membership can change while reading any of the packed sources.
         const readable = ({ source }: { source?: ConversationId }) => source === undefined || this.mayReadRoomThread(key, source);
         const { messages, toolResults } = key.startsWith("room:")
           ? { messages: batch.transcript.messages.filter(readable), toolResults: batch.transcript.toolResults.filter(readable) }
           : batch.transcript;
-        line = { ...rangeOf(batch), memoryBytes: 0, transcriptBytes: 0, topicsDropped: 0, added: [], resolved: [], dropped: [], notesChanged: 0 };
-        if (modelRef) line.model = modelRef;
         if (!messages.length && !toolResults.length) {
           delete line.model;
           await commit(batch);
