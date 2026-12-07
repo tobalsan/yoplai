@@ -25,7 +25,7 @@ const context = BACKGROUND_CONTEXT;
 /** The CLI session a Durable conversation is using: its runtime, first input and estimated size in tokens. */
 type CliSession = { runtime: string; since: EntryId; tokens: number };
 
-const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: TaskId; session?: CliSession; sessionMeta: Record<string, JsonValue> }>({
+export const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: TaskId; session?: CliSession; sessionMeta: Record<string, JsonValue> }>({
   kind: "yoplai.runtime",
   version: 1,
   scope: "conversation",
@@ -42,6 +42,8 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     forkedAt?: EntryId;
     /** Main and personal threads carry their CLI session across renewals and runtime switches. */
     renewable: boolean;
+    /** Whether a renewal leaves a notice in the conversation's own feed. Shared room feeds show none. */
+    seam: boolean;
     /** Earlier conversation (Memory and messages before `before`) to open a new CLI session with. */
     handoff: (before: EntryId) => Promise<string>;
     captureToolViews: boolean;
@@ -67,7 +69,7 @@ export async function preventRuntimeReplay(harness: Harness, id: ConversationId)
   }
 }
 
-type Session = { runtime: string; promptTokens: number };
+type Session = { runtime: string; promptTokens: number; seam: boolean };
 const SEED_HEADER = "Earlier conversation follows, because this session is new. Bracketed ids can be opened with session_history read, around: <id>.";
 
 async function consumeInputs(conversation: Conversation, transcript: TranscriptContext, forkedAt?: EntryId, session?: Session) {
@@ -129,7 +131,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
         forget();
         seedBefore = first;
         doc.session = fresh;
-        await tx.appendEntry(conversation.id, { kind: SessionRenewedEntry.kind, data: { firstKept: first, timestamp: Date.now() } });
+        if (session.seam) await tx.appendEntry(conversation.id, { kind: SessionRenewedEntry.kind, data: { firstKept: first, timestamp: Date.now() } });
       }
     }
     return { input: input.join("\n\n"), seedBefore };
@@ -201,7 +203,7 @@ export function streamRuntime(
       message.content = message.content.filter((block) => block.type !== "toolCall");
     }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt, renewable, handoff, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, renewable, seam, handoff, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, RuntimeToolView>();
       const rows: RuntimeToolView[] = [];
       function onEvent(event: StreamEvent) {
@@ -259,7 +261,7 @@ export function streamRuntime(
       }
       const runtimeId = getExtensionRuntime().getAgentRuntimes().get(model.provider)?.runtime.id ?? model.provider;
       const consumed = await consumeInputs(conversation, transcript, forkedAt,
-        renewable ? { runtime: runtimeId, promptTokens: Math.ceil(getCurrentSystemPrompt(transcript.messages).length / 4) } : undefined);
+        renewable ? { runtime: runtimeId, promptTokens: Math.ceil(getCurrentSystemPrompt(transcript.messages).length / 4), seam } : undefined);
       if (renewable) sized = { conversation, runtime: runtimeId };
       signal.throwIfAborted();
       let input = consumed.input;

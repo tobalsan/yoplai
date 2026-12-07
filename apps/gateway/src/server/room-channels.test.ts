@@ -3,12 +3,14 @@ import { createSession, defineExtension, defineTool } from "@earendil-works/pi-d
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { AgentRuntime, ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryDoc } from "../durable/memory.js";
 import { ThreadMap } from "../durable/state.js";
 import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
+import { runtimeFixture } from "../test-utils/durable-runtime.js";
 
 type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
 type User = Parameters<Gateway["request"]>[0];
@@ -928,3 +930,45 @@ it("ignores top-level and threaded channel mentions while the room is archived",
     await gateway.close();
   }
 });
+
+it("renews a CLI session in a room-backed channel thread from its own feed, with one notice in that feed", async () => {
+  const seen: { native: unknown; message: string }[] = [];
+  const run: AgentRuntime["run"] = async (params) => {
+    seen.push({ native: await params.host.sessionMeta.read("native"), message: params.message });
+    await params.host.sessionMeta.write("native", "handle-" + seen.length);
+    params.onHistoryEvent({ type: "meta", usage: { input: 160_000, output: 1, totalTokens: 160_001 }, timestamp: Date.now() });
+    return { text: "Thread answer " + seen.length + "." };
+  };
+  const gateway = await channelGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const { id, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    await gateway.submit(threadMention(gateway.advance(), "Count the pear crates."));
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    await gateway.submit(threadMention(gateway.advance(), "Now the plum crates."));
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
+    expect(seen[1].native).toBeUndefined();
+    expect(seen[1].message).toMatch(/\[m_\d+\] user[^\n]*\n[^\n]*Count the pear crates\./);
+    expect(seen[1].message).toMatch(/\[m_\d+\] assistant[^\n]*\n[^\n]*Thread answer 1\./);
+    expect(seen[1].message.match(/Now the plum crates\./g)).toHaveLength(1);
+
+    const session = createSession(await openNodeSqliteStorage(durableStorePath(gateway.home, "pilot")));
+    try {
+      // A bound-channel thread has no public feed route (it answers 404), so read its stored notice entry.
+      const [conversationId] = Object.values((await session.snapshot(ThreadMap, BACKGROUND_CONTEXT))?.threads ?? {})
+        .filter((thread) => thread.roomId === id).map((thread) => thread.conversationId);
+      const db = new Database(durableStorePath(gateway.home, "pilot"), { readonly: true });
+      try {
+        const { notices } = db.prepare("select count(*) as notices from entries where conversation_id = ? and record like ?")
+          .get(conversationId, '%"yoplai.session-renewed"%') as { notices: number };
+        expect(notices).toBe(1);
+      } finally {
+        db.close();
+      }
+    } finally {
+      await session.close(BACKGROUND_CONTEXT);
+    }
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);

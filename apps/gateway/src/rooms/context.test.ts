@@ -53,3 +53,14 @@ it("delivers an already answered mention as context and never as a new trigger",
     content: "[from Alice via web]\n@pilot check the shed\n\n[from Bob via web]\n@pilot and the barn?",
   });
 });
+
+it("keeps this agent's own answers, as assistant rows, when renewing a session", () => {
+  const rows = [
+    event(1, "Alice", "Two pear trees"),
+    event(2, "Pilot", "Both are healthy", { authorKind: "agent", agentId: "pilot" }),
+    event(3, "Scout", "The south bed is ready", { authorKind: "agent", agentId: "scout" }),
+  ];
+  expect(roomHandoffTranscript(rows, "pilot", undefined, true).map(({ id, role }) => [id, role]))
+    .toEqual([["r_1", "user"], ["r_2", "assistant"], ["r_3", "assistant"]]);
+  expect(roomHandoffTranscript(rows, "pilot").map(({ id }) => id)).toEqual(["r_1", "r_3"]);
+});

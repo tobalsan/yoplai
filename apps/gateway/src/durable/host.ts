@@ -344,10 +344,13 @@ export class DurableHost {
       const ref = await host.reportConversationRef(id);
       const env = durableReportEnv(agent.id, owner && ref ? { owner, ref } : undefined);
       const opened = host;
-      const renewable = owner !== undefined && host.rooms?.mayRun(id) === undefined && !host.sharedScopes.has(id) &&
-        (host.mainIds.has(id) || isPrivateThread(thread, owner));
+      const inRoom = host.rooms?.mayRun(id) !== undefined;
+      const renewable = owner !== undefined && !host.sharedScopes.has(id) &&
+        (inRoom || host.mainIds.has(id) || isPrivateThread(thread, owner));
+      // A room's own conversations share the room feed, which shows no per-agent seam.
+      const seam = !host.rooms?.opens(id);
       return {
-        agent, config, principal, conversation, harness, forkedAt, renewable, captureToolViews, tools: host.tools, env,
+        agent, config, principal, conversation, harness, forkedAt, renewable, seam, captureToolViews, tools: host.tools, env,
         handoff: (before: EntryId) => opened.cliSessionSeed(conversation, id, before),
       };
     });
@@ -477,8 +480,9 @@ export class DurableHost {
 
   /** Memory and earlier messages, with ids, to open a new CLI session partway through a conversation. */
   private async cliSessionSeed(conversation: Conversation, id: ConversationId, before: EntryId) {
-    const transcript = handoffTranscript((await this.feed.read(conversation)).records)
-      .filter((entry) => Number(entry.id.slice(2)) < before);
+    const transcript = this.rooms?.opens(id)
+      ? await this.rooms.renewalTranscript(conversation, id, before)
+      : handoffTranscript((await this.feed.read(conversation)).records).filter((entry) => Number(entry.id.slice(2)) < before);
     const key = this.memoryKey(id);
     const memory = key === undefined ? undefined : await this.harness.snapshot(MemoryDoc, key, context);
     const memoryText = memory && renderMemory(memory, COMPACTION_MEMORY_CHARS);

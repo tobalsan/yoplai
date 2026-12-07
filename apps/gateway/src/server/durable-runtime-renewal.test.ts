@@ -242,72 +242,168 @@ it("carries the Durable Memory into the renewed session's seed", async () => {
   }
 }, 40_000);
 
-it("never renews or seeds a room conversation, whatever size the CLI reports", async () => {
-  const { seen, run } = recorder((params) => {
-    bigTurn(params);
-    return "Room answer.";
+type Room = { room: string; post: (route: string, body: object) => Promise<{ id: string }> };
+
+async function openRoom(gateway: Gateway): Promise<Room> {
+  const post = async (route: string, body: object) => {
+    const response = await gateway.request("local", route, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    expect(response.ok).toBe(true);
+    return (await response.json()) as { id: string };
+  };
+  const { id } = await post("/api/chat-projects", { name: "Orchard" });
+  const room = "/api/rooms/" + id;
+  await post(room + "/agents", { agentId: "pilot" });
+  return { room, post };
+}
+
+async function answered(gateway: Gateway, route: string, count: number) {
+  await vi.waitFor(async () => {
+    const window = (await (await gateway.request("local", route + "/feed")).json()) as FeedWindow;
+    expect(window.items.filter(({ role }) => role === "assistant")).toHaveLength(count);
+  });
+}
+
+async function roomItems(gateway: Gateway, route: string) {
+  return ((await (await gateway.request("local", route + "/feed")).json()) as FeedWindow).items;
+}
+
+it("renews a room conversation with Memory-keyed room history, ids and the agent's own replies, with no seam", async () => {
+  const { seen, run } = recorder((params, turn) => {
+    if (turn === 1) bigTurn(params);
+    return "Room answer " + turn + ".";
   });
   const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
   try {
-    const project = await gateway.request("local", "/api/chat-projects", {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Orchard" }),
-    });
-    const { id } = (await project.json()) as { id: string };
-    const room = "/api/rooms/" + id;
-    const post = (route: string, body: object) => gateway.request("local", route, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-    });
-    expect((await post(room + "/agents", { agentId: "pilot" })).ok).toBe(true);
-    for (const turn of ["first", "second"]) {
-      expect((await post(room + "/messages", { message: "@pilot Room " + turn, clientSendId: "room-" + turn })).ok).toBe(true);
-      await vi.waitFor(() => expect(seen).toHaveLength(turn === "first" ? 1 : 2));
-      await vi.waitFor(async () => {
-        const window = (await (await gateway.request("local", room + "/feed")).json()) as FeedWindow;
-        expect(window.items.filter(({ role }) => role === "assistant")).toHaveLength(turn === "first" ? 1 : 2);
-      });
-    }
-    expect(seen[1].message).not.toContain("session_history");
-    expect(seen[1].message).not.toContain("Room answer.");
+    const { room, post } = await openRoom(gateway);
+    await post(room + "/messages", { message: "@pilot Count the pear crates", clientSendId: "room-first" });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await answered(gateway, room, 1);
+    await post(room + "/messages", { message: "@pilot Count the plum crates", clientSendId: "room-second" });
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].native).toBeUndefined();
+    expect(seen[1].message).toContain("session_history read");
+    expect(seen[1].message).toContain("[r_1]");
+    expect(seen[1].message).toContain("Count the pear crates");
+    expect(seen[1].message).toMatch(/\[r_2\] assistant[^\n]*\n[^\n]*Room answer 1\./);
+    expect(seen[1].message.match(/Count the plum crates/g)).toHaveLength(1);
+    await answered(gateway, room, 2);
+    expect((await roomItems(gateway, room)).filter(({ role }) => role === "seam")).toHaveLength(0);
   } finally {
     await gateway.close();
   }
 }, 40_000);
 
-it("never renews or seeds a room-backed thread, whatever size the CLI reports", async () => {
-  const { seen, run } = recorder((params) => {
-    bigTurn(params);
-    return "Thread answer.";
+it("renews a room thread from the thread's own log, without the fork excerpt or a seam", async () => {
+  const { seen, run } = recorder((params, turn) => {
+    if (turn === 1) bigTurn(params);
+    return "Thread answer " + turn + ".";
   });
   const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
   try {
-    const post = async (route: string, body: object) => {
-      const response = await gateway.request("local", route, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-      });
-      expect(response.ok).toBe(true);
-      return (await response.json()) as { id: string };
-    };
-    const { id } = await post("/api/chat-projects", { name: "Orchard" });
-    const room = "/api/rooms/" + id;
-    await post(room + "/agents", { agentId: "pilot" });
+    const { room, post } = await openRoom(gateway);
     await post(room + "/messages", { clientSendId: "room-root", message: "Pear trees are ready." });
     const thread = room + "/threads/" + (await post(room + "/threads", { messageId: "r_1" })).id;
-    for (const turn of ["first", "second", "third"]) {
-      await post(thread + "/messages", { clientSendId: "thread-" + turn, message: "@pilot Thread " + turn });
-      const count = ["first", "second", "third"].indexOf(turn) + 1;
-      await vi.waitFor(() => expect(seen).toHaveLength(count));
-      await vi.waitFor(async () => {
-        const window = (await (await gateway.request("local", thread + "/feed")).json()) as FeedWindow;
-        expect(window.items.filter(({ role }) => role === "assistant")).toHaveLength(count);
-      });
+    await post(thread + "/messages", { clientSendId: "thread-first", message: "@pilot Thread first" });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await answered(gateway, thread, 1);
+    await post(thread + "/messages", { clientSendId: "thread-second", message: "@pilot Thread second" });
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].native).toBeUndefined();
+    expect(seen[1].message).toMatch(/\[t_\d+\] user[^\n]*\n[^\n]*Thread first/);
+    expect(seen[1].message).toMatch(/\[t_\d+\] assistant[^\n]*\n[^\n]*Thread answer 1\./);
+    expect(seen[1].message).not.toContain("r_");
+    expect(seen[1].message).not.toContain("Pear trees are ready.");
+    expect(seen[1].message.match(/Thread second/g)).toHaveLength(1);
+    await answered(gateway, thread, 2);
+    expect((await roomItems(gateway, thread)).filter(({ role }) => role === "seam")).toHaveLength(0);
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("delivers unmentioned room messages once, in the request and not in the renewal seed", async () => {
+  const { seen, run } = recorder((params, turn) => {
+    if (turn === 1) bigTurn(params);
+    return "Room answer " + turn + ".";
+  });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const { room, post } = await openRoom(gateway);
+    await post(room + "/messages", { message: "@pilot Count the pear crates", clientSendId: "room-first" });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await answered(gateway, room, 1);
+    await post(room + "/messages", { message: "Side note about the fence", clientSendId: "side-a" });
+    await post(room + "/messages", { message: "Side note about the gate", clientSendId: "side-b" });
+    await post(room + "/messages", { message: "@pilot Now the plum crates", clientSendId: "room-second" });
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].native).toBeUndefined();
+    const [seed, request] = seen[1].message.split("[from Local user via web]\nSide note about the fence");
+    expect(seed).toContain("Count the pear crates");
+    expect(seed).toContain("Room answer 1.");
+    for (const text of ["Side note about the fence", "Side note about the gate", "Now the plum crates"]) {
+      expect(seen[1].message.match(new RegExp(text, "g"))).toHaveLength(1);
     }
-    expect(seen.map(({ native }) => native)).toEqual([undefined, "handle-1", "handle-2"]);
-    // The first turn carries the room thread's existing seed; later turns carry no handoff.
-    for (const { message } of seen.slice(1)) {
-      expect(message).not.toContain("session_history");
-      expect(message).not.toContain("Thread answer.");
-    }
-    expect((await (await gateway.request("local", thread + "/feed")).json() as FeedWindow).items.filter(({ role }) => role === "seam")).toHaveLength(0);
+    expect(seed).not.toContain("Side note");
+    expect(request).toContain("Side note about the gate");
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("seeds a new CLI with the room when the agent switches runtime, in a room and in a room thread", async () => {
+  const a = recorder(() => "A answered.");
+  const b = recorder(() => "B answered.");
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(a.run), runtimeFixture(b.run, { id: "echo-b", displayName: "Echo B" })],
+  });
+  try {
+    const { room, post } = await openRoom(gateway);
+    await post(room + "/messages", { clientSendId: "room-root", message: "Pear trees are ready." });
+    const thread = room + "/threads/" + (await post(room + "/threads", { messageId: "r_1" })).id;
+    await post(room + "/messages", { message: "@pilot Ask A in the room", clientSendId: "room-a" });
+    await post(thread + "/messages", { message: "@pilot Ask A in the thread", clientSendId: "thread-a" });
+    await vi.waitFor(() => expect(a.seen).toHaveLength(2));
+    await answered(gateway, room, 1);
+    await answered(gateway, thread, 1);
+    await gateway.configure("fixture", "sdk: echo-b");
+    await post(room + "/messages", { message: "@pilot Ask B in the room", clientSendId: "room-b" });
+    await post(thread + "/messages", { message: "@pilot Ask B in the thread", clientSendId: "thread-b" });
+    await vi.waitFor(() => expect(b.seen).toHaveLength(2));
+    const [inRoom, inThread] = ["room", "thread"].map((where) => b.seen.find(({ message }) => message.includes("Ask B in the " + where))!);
+    expect(inRoom.native).toBeUndefined();
+    expect(inRoom.message).toContain("Ask A in the room");
+    expect(inRoom.message).toContain("A answered.");
+    expect(inRoom.message.match(/Ask B in the room/g)).toHaveLength(1);
+    expect(inThread.native).toBeUndefined();
+    expect(inThread.message).toMatch(/\[t_\d+\] user[^\n]*\n[^\n]*Ask A in the thread/);
+    expect(inThread.message.match(/Ask B in the thread/g)).toHaveLength(1);
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("starts a clean CLI session when an agent is removed and re-added, sending a silent message once", async () => {
+  const { seen, run } = recorder(() => "Room answer.");
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const { room, post } = await openRoom(gateway);
+    await post(room + "/messages", { message: "@pilot Count the pear crates", clientSendId: "room-first" });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await answered(gateway, room, 1);
+    await post(room + "/messages", { message: "Silent note about the barn", clientSendId: "silent" });
+    expect((await gateway.request("local", room + "/agents/pilot", { method: "DELETE" })).ok).toBe(true);
+    await post(room + "/agents", { agentId: "pilot" });
+    await post(room + "/messages", { message: "@pilot Now the plum crates", clientSendId: "room-second" });
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].native).toBeUndefined();
+    expect(seen[1].message.match(/Silent note about the barn/g)).toHaveLength(1);
+    expect(seen[1].message.match(/Now the plum crates/g)).toHaveLength(1);
+    // The RoomSeed is the only handoff: a second one would repeat the earlier messages.
+    expect(seen[1].message.match(/Earlier conversation follows/g)).toHaveLength(1);
+    expect(seen[1].message.match(/Count the pear crates/g)).toHaveLength(1);
   } finally {
     await gateway.close();
   }
