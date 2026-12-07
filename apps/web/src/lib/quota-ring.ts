@@ -4,6 +4,9 @@ import { resetText, untilText, updatedText } from "./quota-format";
 export type QuotaTone = "calm" | "warn" | "crit";
 export type QuotaRingState = "ok" | "exhausted" | "stale" | "error";
 export type QuotaRow = { label: string; valueText: string; percent: number; tone: QuotaTone | "stale"; resetText: string };
+export type QuotaAlert = { tone: "crit" | "warn" | "muted"; text: string; lead?: string };
+/** One model group of a subscription that meters groups separately, e.g. Antigravity's Gemini and Claude/GPT. */
+export type QuotaSection = { key: string; title: string; rows: QuotaRow[]; note: string | null; alert: QuotaAlert | null };
 export type QuotaRingModel = {
   key: string;
   provider: string;
@@ -16,14 +19,23 @@ export type QuotaRingModel = {
   innerPercent: number | null;
   innerTone: QuotaTone;
   ariaLabel: string;
+  /** The numbers part of the aria label, without the "Claude Max:" prefix. */
+  summary: string;
   rows: QuotaRow[];
   note: string | null;
-  alert: { tone: "crit" | "warn" | "muted"; text: string; lead?: string } | null;
+  alert: QuotaAlert | null;
+  /** Set on a merged ring: the card shows one section per model group instead of `rows`. */
+  sections?: QuotaSection[];
   updated: string;
 };
 
 const PROVIDER_NAMES: Record<string, string> = { anthropic: "Claude", "openai-codex": "ChatGPT", "opencode-go": "OpenCode Go", grok: "Grok", antigravity: "Antigravity" };
 const PROVIDER_ORDER = Object.keys(PROVIDER_NAMES);
+/**
+ * Providers whose logins are model groups of one subscription, not separate accounts:
+ * the rail shows one ring for all of them (see `quotaRings`).
+ */
+const GROUPED_PROVIDERS = new Set(["antigravity"]);
 /** CLI-login providers: signing in again happens in the CLI, not in Settings. */
 const PROVIDER_ERROR_TEXT: Record<string, Record<string, string>> = {
   grok: { token_error: "Grok sign-in expired. Run `grok login` on this machine to see usage." },
@@ -52,7 +64,52 @@ export function sortQuotaLogins(logins: QuotaLogin[]): QuotaLogin[] {
   return [...logins].sort((a, b) => rank(a.provider) - rank(b.provider) || a.provider.localeCompare(b.provider) || a.accountRef.localeCompare(b.accountRef));
 }
 
-export function quotaRing(login: QuotaLogin, now: number, display: QuotaDisplay = "used"): QuotaRingModel {
+/** Rail rings in rail order, with a grouped provider's model groups merged into one ring. */
+export function quotaRings(logins: QuotaLogin[], now: number, display: QuotaDisplay = "used"): QuotaRingModel[] {
+  // A grouped provider holds its rail position with its provider id.
+  const order: (QuotaLogin | string)[] = [];
+  for (const login of sortQuotaLogins(logins)) {
+    if (!GROUPED_PROVIDERS.has(login.provider)) order.push(login);
+    else if (!order.includes(login.provider)) order.push(login.provider);
+  }
+  // Sections follow the gateway's order, which is the CLI's own (Antigravity lists Gemini first).
+  const inputOrder = (provider: string) => logins.filter((login) => login.provider === provider);
+  return order.map((entry) => typeof entry === "string" ? mergedRing(entry, inputOrder(entry), now, display) : quotaRing(entry, now, display));
+}
+
+const STATE_RANK: Record<QuotaRingState, number> = { exhausted: 3, ok: 2, stale: 1, error: 0 };
+/** How close a group is to its limit: a limit reached first, then the highest share used of any window. */
+const pressure = (login: QuotaLogin, ring: QuotaRingModel) =>
+  STATE_RANK[ring.state] * 1000 + Math.max(...[login.fiveHour, login.weekly, login.monthly].map((window) => window?.usedPercent ?? 0));
+
+/**
+ * One ring for a provider's model groups: it draws the group closest to its limit (so it is an
+ * error ring only when every group is), and the card lists every group.
+ */
+function mergedRing(provider: string, logins: QuotaLogin[], now: number, display: QuotaDisplay): QuotaRingModel {
+  const parts = logins.map((login) => {
+    const label = login.plan ?? login.accountRef;
+    return { login, label, ring: quotaRing({ ...login, plan: undefined }, now, display, `for ${label} models`) };
+  });
+  const tightest = parts.reduce((best, part) => pressure(part.login, part.ring) > pressure(best.login, best.ring) ? part : best);
+  const providerName = tightest.ring.providerName;
+  const latest = Math.max(...logins.map((login) => login.updatedAt ?? -Infinity));
+  const summary = parts.map(({ label, ring }) => `${label} ${ring.summary}`).join("; ");
+  return {
+    ...tightest.ring,
+    key: provider,
+    title: providerName,
+    ariaLabel: `${providerName}: ${summary}`,
+    summary,
+    rows: [],
+    note: null,
+    alert: null,
+    sections: parts.map(({ login, label, ring }) => ({ key: login.accountRef, title: label, rows: ring.rows, note: ring.note, alert: ring.alert })),
+    updated: updatedText(Number.isFinite(latest) ? latest : null, now),
+  };
+}
+
+export function quotaRing(login: QuotaLogin, now: number, display: QuotaDisplay = "used", scope = "on this login"): QuotaRingModel {
   const shown = (window: QuotaWindow) => shownPercent(window.usedPercent, display);
   const word = display === "left" ? "left" : "used";
   const providerName = PROVIDER_NAMES[login.provider] ?? login.provider;
@@ -102,7 +159,7 @@ export function quotaRing(login: QuotaLogin, now: number, display: QuotaDisplay 
     if (state === "exhausted") {
       const fiveHourHit = login.fiveHourState === "exhausted" || (hasFiveHour && atLimit(fiveHour));
       const [name, window] = fiveHourHit ? ["5-hour", fiveHour] : weekly && (atLimit(weekly) || !atLimit(monthly)) ? ["Weekly", weekly] : ["Monthly", monthly];
-      alert = { tone: "crit", text: `${name} limit reached. ${providerName} refuses new requests on this login until it resets ${untilText(window!.resetAt - now)}.` };
+      alert = { tone: "crit", text: `${name} limit reached. ${providerName} refuses new requests ${scope} until it resets ${untilText(window!.resetAt - now)}.` };
     } else if (weekly && login.weeklyPace !== null && login.weeklyPace > 1.1) {
       alert = { tone: weekly.usedPercent >= 90 ? "crit" : "warn", text: `At this pace the weekly limit runs out before it resets ${untilText(weekly.resetAt - now)}.` };
     }
@@ -124,6 +181,7 @@ export function quotaRing(login: QuotaLogin, now: number, display: QuotaDisplay 
     innerPercent: inner,
     innerTone: innerRaw === null ? "calm" : toneFor(innerRaw),
     ariaLabel: `${who}: ${numbers}`,
+    summary: numbers,
     rows,
     note,
     alert,

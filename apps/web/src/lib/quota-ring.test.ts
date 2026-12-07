@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QuotaLogin } from "../api/model-quota";
-import { quotaRing, sortQuotaLogins } from "./quota-ring";
+import { quotaRing, quotaRings, sortQuotaLogins } from "./quota-ring";
 
 const NOW = 1_800_000_000;
 const H = 3600;
@@ -270,5 +270,59 @@ describe("quotaRing with usage left", () => {
 
   it("clamps readings above 100% used to 0% left", () => {
     expect(left({ fiveHour: five(104) }).rows[0]).toMatchObject({ valueText: "0% left", percent: 0 });
+  });
+});
+
+describe("quotaRings", () => {
+  const agy = (accountRef: string, plan: string, over: Partial<QuotaLogin> = {}) =>
+    login({ provider: "antigravity", accountRef, plan, source: "agy-usage", ...over });
+
+  it("keeps one ring per account for other providers, in rail order", () => {
+    const keys = quotaRings([login({ provider: "grok", accountRef: "g" }), login({ accountRef: "b" }), login({ accountRef: "a" })], NOW).map((r) => r.key);
+    expect(keys).toEqual(["anthropic:a", "anthropic:b", "grok:g"]);
+  });
+
+  it("merges Antigravity model groups into one ring at the provider's rail position", () => {
+    const rings = quotaRings([agy("gemini", "Gemini"), login({ provider: "grok", accountRef: "g" }), agy("claude-gpt", "Claude/GPT"), login({})], NOW);
+    expect(rings.map((r) => r.key)).toEqual(["anthropic:host", "grok:g", "antigravity"]);
+    const merged = rings[2]!;
+    expect(merged.title).toBe("Antigravity");
+    expect(merged.rows).toEqual([]);
+    expect(merged.sections?.map((s) => [s.key, s.title, s.rows.map((row) => row.label)])).toEqual([
+      ["gemini", "Gemini", ["5-hour window", "Weekly"]],
+      ["claude-gpt", "Claude/GPT", ["5-hour window", "Weekly"]],
+    ]);
+  });
+
+  it("draws the group closest to its limit", () => {
+    const [ring] = quotaRings([
+      agy("gemini", "Gemini", { fiveHour: five(30), weekly: week(40) }),
+      agy("claude-gpt", "Claude/GPT", { fiveHour: five(10), weekly: week(80) }),
+    ], NOW);
+    expect(ring).toMatchObject({ mainPercent: 10, innerPercent: 80, innerTone: "warn" });
+  });
+
+  it("draws an exhausted group over a busier one, and names the group in its alert", () => {
+    const [ring] = quotaRings([
+      agy("gemini", "Gemini", { fiveHour: five(95), weekly: week(95) }),
+      agy("claude-gpt", "Claude/GPT", { fiveHour: five(100, "rejected") }),
+    ], NOW);
+    expect(ring).toMatchObject({ state: "exhausted", mainPercent: 100, mainTone: "crit" });
+    expect(ring!.sections![1]!.alert?.text).toMatch(/^5-hour limit reached\. Antigravity refuses new requests for Claude\/GPT models until it resets/);
+    expect(ring!.sections![0]!.alert).toBeNull();
+  });
+
+  it("shows the error badge only when every group fails, and keeps each group's error in its section", () => {
+    const failed = { error: "network", fiveHour: null, weekly: null };
+    const [mixed] = quotaRings([agy("gemini", "Gemini", failed), agy("claude-gpt", "Claude/GPT")], NOW);
+    expect(mixed!.state).toBe("ok");
+    expect(mixed!.sections!.find((s) => s.key === "gemini")!.alert?.lead).toBe("Could not reach the provider.");
+    const [broken] = quotaRings([agy("gemini", "Gemini", failed), agy("claude-gpt", "Claude/GPT", failed)], NOW);
+    expect(broken!.state).toBe("error");
+  });
+
+  it("reports the latest update of any group", () => {
+    const [ring] = quotaRings([agy("gemini", "Gemini", { updatedAt: NOW - 600 }), agy("claude-gpt", "Claude/GPT", { updatedAt: NOW - 60 })], NOW);
+    expect(ring!.updated).toBe(quotaRing(login({ updatedAt: NOW - 60 }), NOW).updated);
   });
 });

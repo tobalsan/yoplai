@@ -53,9 +53,32 @@ describe("QuotaRings", () => {
     respond(ok([login({ provider: "antigravity", accountRef: "gemini", plan: "Gemini", source: "agy-usage" })]));
     await mount();
     const [ring] = rings();
-    expect(ring!.getAttribute("aria-label")).toBe("Antigravity Gemini: 5-hour window 38% used, weekly 46% used");
+    expect(ring!.getAttribute("aria-label")).toBe("Antigravity: Gemini 5-hour window 38% used, weekly 46% used");
     expect(ring!.querySelector("i.fa-gauge-high")).toBeNull();
     expect(ring!.querySelector("svg.quota-ring-logo path")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+  });
+
+  it("shows one Antigravity ring for both model groups, with a section per group in its card", async () => {
+    vi.useFakeTimers();
+    respond(ok([
+      login({ provider: "antigravity", accountRef: "gemini", plan: "Gemini", source: "agy-usage", fiveHour: { usedPercent: 10, resetAt: NOW + 3600 }, weekly: { usedPercent: 20, resetAt: NOW + 3 * 86400 } }),
+      login({ provider: "antigravity", accountRef: "claude-gpt", plan: "Claude/GPT", source: "agy-usage", fiveHour: { usedPercent: 0, resetAt: 0 }, weekly: { usedPercent: 0, resetAt: 0 } }),
+      claude,
+    ]));
+    await mount();
+    expect(rings().map((ring) => ring.getAttribute("aria-label"))).toEqual([
+      "Claude: 5-hour window 38% used, weekly 46% used",
+      "Antigravity: Gemini 5-hour window 10% used, weekly 20% used; Claude/GPT 5-hour window 0% used, weekly 0% used",
+    ]);
+    fireEvent.click(rings()[1]!);
+    const card = getByRole(document.body, "dialog", { name: "Antigravity usage" });
+    expect(card.querySelector(".quota-card-head")!.textContent).toBe("Antigravity");
+    const gemini = within(getByRole(card, "region", { name: "Gemini" }));
+    expect(gemini.getByText("10% used")).toBeTruthy();
+    expect(gemini.getByText("Resets in 1h 0m")).toBeTruthy();
+    const other = within(getByRole(card, "region", { name: "Claude/GPT" }));
+    expect(other.getAllByText("0% used")).toHaveLength(2);
+    expect(other.getAllByText("No reset scheduled")).toHaveLength(2);
   });
 
   it("draws the provider mark for OpenCode Go and Grok, and the generic gauge for an unknown provider", async () => {

@@ -3,7 +3,7 @@ import { fetchModelQuota, modelQuotaSavedSetting, QuotaForbiddenError, type Mode
 import { capabilities } from "../lib/capabilities";
 import { withBase } from "../lib/path";
 import { isSuperadmin } from "../lib/roles";
-import { quotaRing, sortQuotaLogins, type QuotaRingModel } from "../lib/quota-ring";
+import { quotaRings, type QuotaAlert, type QuotaRingModel, type QuotaRow } from "../lib/quota-ring";
 import "./QuotaRings.css";
 
 const POLL_MS = 30_000;
@@ -70,24 +70,38 @@ function RingButton(props: { ring: QuotaRingModel; pinned: boolean; onRef: (el: 
   );
 }
 
+/** A login's windows, plus its note and alert. */
+function Usage(props: { rows: QuotaRow[]; note: string | null; alert: QuotaAlert | null }) {
+  return <>
+    <For each={props.rows}>{(row) => (
+      <div class="quota-card-win">
+        <div class="quota-card-line">
+          <span class="quota-card-label">{row.label}</span>
+          <span class="quota-card-pct" classList={{ [`quota-tone-${row.tone}`]: true }}>{row.valueText}</span>
+        </div>
+        <div class="quota-card-bar">
+          <i classList={{ [`quota-fill-${row.tone}`]: true }} style={{ width: `${Math.min(row.percent, 100)}%` }} />
+        </div>
+        <div class="quota-card-reset">{row.resetText}</div>
+      </div>
+    )}</For>
+    <Show when={props.note}>{(note) => <p class="quota-card-note">{note()}</p>}</Show>
+    <Show when={props.alert}>{(alert) => <p class="quota-card-alert" classList={{ [`quota-card-alert--${alert().tone}`]: true, "quota-card-alert--lead": !!alert().lead }}><Show when={alert().lead} fallback={alert().text}><strong>{alert().lead}</strong>{alert().text.slice(alert().lead!.length)}</Show></p>}</Show>
+  </>;
+}
+
 function Card(props: { ring: QuotaRingModel; pinned: boolean; top: number; onPointerEnter: () => void; onPointerLeave: () => void; ref: (el: HTMLDivElement) => void; linkRef: (el: HTMLAnchorElement) => void }) {
   return (
     <div ref={props.ref} class="quota-card" role="dialog" aria-label={`${props.ring.providerName} usage`} onPointerEnter={props.onPointerEnter} onPointerLeave={props.onPointerLeave} style={{ top: `${props.top}px` }}>
       <div class="quota-card-head"><strong>{props.ring.title}</strong></div>
-      <For each={props.ring.rows}>{(row) => (
-        <div class="quota-card-win">
-          <div class="quota-card-line">
-            <span class="quota-card-label">{row.label}</span>
-            <span class="quota-card-pct" classList={{ [`quota-tone-${row.tone}`]: true }}>{row.valueText}</span>
-          </div>
-          <div class="quota-card-bar">
-            <i classList={{ [`quota-fill-${row.tone}`]: true }} style={{ width: `${Math.min(row.percent, 100)}%` }} />
-          </div>
-          <div class="quota-card-reset">{row.resetText}</div>
-        </div>
-      )}</For>
-      <Show when={props.ring.note}>{(note) => <p class="quota-card-note">{note()}</p>}</Show>
-      <Show when={props.ring.alert}>{(alert) => <p class="quota-card-alert" classList={{ [`quota-card-alert--${alert().tone}`]: true, "quota-card-alert--lead": !!alert().lead }}><Show when={alert().lead} fallback={alert().text}><strong>{alert().lead}</strong>{alert().text.slice(alert().lead!.length)}</Show></p>}</Show>
+      <Show when={props.ring.sections} fallback={<Usage rows={props.ring.rows} note={props.ring.note} alert={props.ring.alert} />}>{(sections) => (
+        <For each={sections()}>{(section) => (
+          <section class="quota-card-section" aria-label={section.title}>
+            <h3 class="quota-card-section-head">{section.title}</h3>
+            <Usage rows={section.rows} note={section.note} alert={section.alert} />
+          </section>
+        )}</For>
+      )}</Show>
       <div class="quota-card-foot">
         <span>{props.ring.updated}</span>
         <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/admin/quota")}>Quota page <i class="fa-solid fa-arrow-right" aria-hidden="true" /></a></Show>
@@ -110,7 +124,7 @@ export function QuotaRings() {
   const rings = () => {
     const data = quota();
     // Turned off in Settings → General: no rings, even for readings already captured.
-    return data?.pollingEnabled ? sortQuotaLogins(data.logins).map((login) => quotaRing(login, data.generatedAt, data.display ?? "used")) : [];
+    return data?.pollingEnabled ? quotaRings(data.logins, data.generatedAt, data.display ?? "used") : [];
   };
   const ringFor = (key: string) => rings().find((ring) => ring.key === key);
   // Keyed by string so a refresh updates rings in place and keeps keyboard focus on a ring.
