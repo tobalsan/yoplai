@@ -834,11 +834,13 @@ it("shows a room's native tool rows in the live run trace without Running lines"
 
 it("shows no native thinking or tool rows while a runtime draft waits for review", async () => {
   const release = latch();
+  const emitted = latch();
   const gateway = await startDurableTestGateway({
     extraYaml: "sdk: echo",
     fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
       onEvent({ type: "thinking", data: "Private planning." });
       onEvent({ type: "tool_call", id: "secret-1", name: "read_secret", arguments: { path: "vault.txt" } });
+      emitted.resolve();
       await release.promise;
       return { text: "Public answer." };
     })],
@@ -846,9 +848,42 @@ it("shows no native thinking or tool rows while a runtime draft waits for review
   });
   try {
     expect((await gateway.postMessage("local", "Look around", { clientSendId: "review-live" })).status).toBe(202);
-    await vi.waitFor(async () => expect((await gateway.request("local", "/api/agents/pilot/feed")).status).toBe(200));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await emitted.promise;
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(await readFeed(gateway)).toMatchObject({ live: { text: "", reasoning: [], toolCalls: [] } });
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("shows no native thinking or tool rows in a room run while a runtime draft waits for review", async () => {
+  const release = latch();
+  const emitted = latch();
+  const gateway = await startDurableTestGateway({
+    enableDurableMode: false, extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "thinking", data: "Private planning." });
+      onEvent({ type: "tool_call", id: "secret-1", name: "read_secret", arguments: { path: "vault.txt" } });
+      emitted.resolve();
+      await release.promise;
+      return { text: "Public answer." };
+    })],
+    reviewer: { begin() {}, end() {}, async review() { return { ok: true }; } },
+  });
+  try {
+    const project = await post(gateway, "/api/chat-projects", { name: "Reviewed orchard" });
+    const { id } = await project.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+    expect((await post(gateway, room + "/messages", { message: "@pilot Check the vault", clientSendId: "room-review-live" })).ok).toBe(true);
+    await emitted.promise;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const run = await gateway.request("local", room + "/agents/pilot/run");
+    expect(run.status).toBe(200);
+    const { live } = await run.json() as { live?: { reasoning: string[]; toolCalls: unknown[] } | null };
+    expect(live?.reasoning ?? []).toEqual([]);
+    expect(live?.toolCalls ?? []).toEqual([]);
   } finally {
     release.resolve();
     await gateway.close();

@@ -509,7 +509,8 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
 function projectPartial(live: LiveState, byTask: Readonly<Record<string, ReviewDecision>>) {
   const showReply = live.run !== undefined && byTask[live.run.taskId]?.state === "stream";
   // Runtime turns stream native calls as partial blocks; Durable never runs them. Held drafts show nothing.
-  return publicBlocks(live.generation?.message?.content ?? [], showReply, (call) => showReply ? call : undefined);
+  const runtime = live.generation?.message?.api === RUNTIME_API;
+  return publicBlocks(live.generation?.message?.content ?? [], showReply, (call) => runtime && showReply ? call : undefined);
 }
 
 export function feedDetail(records: readonly PublicRecord[], id: string): FeedDetail | undefined {
