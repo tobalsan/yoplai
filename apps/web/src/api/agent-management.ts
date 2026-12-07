@@ -18,6 +18,8 @@ export type AgentSettings = {
   model?: Omit<ModelChoice, "provider"> & { provider?: string };
   fallbackModel?: { provider?: string; model: string } | null;
   reasoning?: ThinkLevel | null;
+  /** Pi-only settings set on the agent (modelRouting, codemode, codemodeLimits, toolDeferral). */
+  piOnlySettings?: string[];
   instructions?: string;
   skills: { global: Skill[]; agent: ToggleableSkill[]; user: ToggleableSkill[] };
 };

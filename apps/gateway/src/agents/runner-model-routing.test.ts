@@ -468,7 +468,7 @@ describe("session model routing through runAgent", () => {
     expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toEqual(winner);
   });
 
-  it("refuses routing on an extension runtime until it declares support", async () => {
+  it("ignores routing on an extension runtime until it declares support", async () => {
     agent.sdk = "test-runtime";
     configure();
     const extensions = getExtensionRuntime();
@@ -486,7 +486,7 @@ describe("session model routing through runAgent", () => {
     };
     try {
       extensions.publish([{ ...extension, getRuntimes: () => [runtime] }]);
-      await expect(send("Build a report")).rejects.toThrow("modelRouting is not supported with sdk: test-runtime");
+      await expect(send("Build a report")).resolves.toMatchObject({ payloads: [{ text: "answered by usual" }] });
       expect(classifier.checkWorkRequest).not.toHaveBeenCalled();
       expect(await readSessionMeta(agent.id, sessionId, "modelRoute")).toBeUndefined();
       extensions.publish([{ ...extension, getRuntimes: () => [{ ...runtime, features: { modelRouting: true } }] }]);

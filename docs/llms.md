@@ -447,7 +447,7 @@ Both tools require the full current text as `expected`, refuse stale replacement
 
 Pi discovers skills and commands from workspace and user Pi directories. Extension tool names are provider-sanitized for the model while gateway dispatch retains original extension/tool identity.
 
-Pi agents can opt into the built-in JavaScript `codemode` tool with `codemode: true` in `agent.yaml`, on the host or in a container. An absent or false flag leaves it off; existing agents are not enabled automatically. The resource loader registers `createCodemodeExtension({ mode: "on", inlineBudget: 1000, models: false })` before reload/session creation, and the session's explicit tool allowlist includes `codemode` only when enabled. Non-Pi adapters are unchanged.
+Pi agents can opt into the built-in JavaScript `codemode` tool with `codemode: true` in `agent.yaml`, on the host or in a container. An absent or false flag leaves it off; existing agents are not enabled automatically. The resource loader registers `createCodemodeExtension({ mode: "on", inlineBudget: 1000, models: false })` before reload/session creation, and the session's explicit tool allowlist includes `codemode` only when enabled. Non-Pi adapters are unchanged: `codemode` and `codemodeLimits` are Pi-only, so they stay saved but inactive on CLI runtimes (`inactiveAgentSettings` in `sdk/runtime-features.ts`) and apply again on a Pi model.
 
 Container scripts default to 200 admitted nested tool calls and 10 concurrent
 gateway-backed calls per script. Optional positive-integer agent settings
@@ -473,7 +473,7 @@ Nested tool start/end events carry optional `parentToolCallId` through runtime, 
 
 Pi 1.6.0 defaults to two live codemode workers per process across sessions. Additional scripts queue for a free worker for up to 60 seconds, bounded by their script deadline and abort signal; `PI_CODEMODE_MAX_WORKERS` can override the default. Each container has its own limit. The inline budget caps declarations inside the codemode description only: declared callable tools also receive per-tool codemode notes, so agents with large tool sets still incur fixed description overhead. Enabling this flag on CloudiHub agents is a separate rollout decision after ALG-493.
 
-Pi host and container runs defer non-core extension, MCP, project and document tool schemas by default. All permitted tools stay registered and callable; the initial model declaration includes core tools, configured always-on tools, and the model-only `tool_search` loader. `codemode` remains opt-in. Configure each agent in `agent.yaml`:
+Pi host and container runs defer non-core extension, MCP, project and document tool schemas by default. All permitted tools stay registered and callable; the initial model declaration includes core tools, configured always-on tools, and the model-only `tool_search` loader. `codemode` remains opt-in. Tool deferral is Pi-only too: kept but inactive on CLI runtimes. Configure each agent in `agent.yaml`:
 
 ```yaml
 toolDeferral:

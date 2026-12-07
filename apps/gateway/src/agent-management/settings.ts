@@ -15,7 +15,7 @@ import { MAX_UPLOAD_SIZE_BYTES } from "../media/upload.js";
 import { getSkillContext } from "../skills/context.js";
 import { defaultsForAgent, isPersonalSkill } from "../skills/resolver.js";
 import { enabledAgentSkills, SkillError, type SkillActor } from "../skills/types.js";
-import { validateAgentRuntime } from "../sdk/runtime-features.js";
+import { configuredPiOnlySettings, validateAgentRuntime } from "../sdk/runtime-features.js";
 import { readWorkspaceSkills } from "../skills/workspace.js";
 import { writeFileAtomic } from "../util/atomic-write.js";
 import { serializeByKey } from "../util/serialize.js";
@@ -199,6 +199,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
           ? { provider: agent.fallback_model.provider, model: agent.fallback_model.model }
           : null,
         reasoning: agent.reasoning ?? agent.thinkLevel ?? null,
+        piOnlySettings: configuredPiOnlySettings(agent),
         instructions: await readInstructions(directory),
       } : {}),
       skills: await readSkills(agent, actor, multiUser),

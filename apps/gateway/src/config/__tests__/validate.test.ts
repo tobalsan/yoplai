@@ -12,7 +12,53 @@ import {
   validateStartupConfig,
 } from "../validate.js";
 
+vi.mock("../../model-routing/validate.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../model-routing/validate.js")>(),
+  createModelRoutingCatalog: async () => ({ hasChatModel: () => true, hasClassifierModel: () => true, supportedEfforts: () => ["medium", "high"] }),
+}));
+
 describe("startup validation", () => {
+  describe("Pi-only settings on a CLI runtime", () => {
+    const runtime = {
+      id: "cli", displayName: "CLI",
+      capabilities: { queueWhileStreaming: false, interrupt: false, toolEvents: false, fullHistory: false },
+      resolveDisplayModel: (agent: { model: unknown }) => agent.model,
+      run: async () => ({ text: "ok" }),
+    };
+    const extension = { ...defineToolExtension({ id: "cli-fixture", displayName: "CLI", description: "fixture", requiredSecrets: [], configSchema: z.object({}), createTools: () => [] }), getRuntimes: () => [runtime] } as unknown as Extension;
+    const configWith = (agent: Record<string, unknown>) => GatewayConfigSchema.parse({
+      version: 2,
+      modelRouting: {
+        mode: "enforce", version: "v1", floor: [],
+        table: [{ id: "work", definition: "Real work", examples: ["Build a report"], pool: "prefer_chatgpt",
+          claude: { provider: "anthropic", model: "claude", effort: "medium" },
+          chatgpt: { provider: "openai", model: "gpt", effort: "high" } }],
+      },
+      agents: [{ id: "lode", name: "Lode", workspace: "~/agents/lode", sdk: "cli", ...agent }],
+    });
+    const capture = async (config: ReturnType<typeof configWith>) => {
+      const lines: string[] = [];
+      const spies = (["error", "log", "info"] as const).map((level) =>
+        vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); }));
+      try { const prepared = await prepareStartupConfig(config, [extension]); return { prepared, lines }; }
+      finally { spies.forEach((spy) => spy.mockRestore()); }
+    };
+
+    it("keeps the agent routable and logs one info line naming the inactive settings", async () => {
+      const { prepared, lines } = await capture(configWith({ codemode: true }));
+      expect(prepared.resolvedConfig.agents.map((agent) => agent.id)).toEqual(["lode"]);
+      expect(lines.some((line) => line.includes("Runtime config invalid"))).toBe(false);
+      const info = lines.filter((line) => line.includes("inactive"));
+      expect(info).toHaveLength(1);
+      expect(info[0]).toContain("codemode");
+    });
+
+    it("does not abort startup over a stale model routing category on a CLI agent", async () => {
+      const { lines } = await capture(configWith({ modelRouting: { enabled: true, categories: ["gone"] } }));
+      expect(lines.some((line) => line.includes("Runtime config invalid"))).toBe(false);
+    });
+  });
+
   it("ignores the removed externalLogins setting, including on a multi-user gateway", async () => {
     const root = GatewayRootConfigSchema.parse({ version: 3, externalLogins: ["pi"] });
     const singleUser = GatewayConfigSchema.parse({ ...root, agents: [] });

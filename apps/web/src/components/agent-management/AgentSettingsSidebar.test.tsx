@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { findByRole, fireEvent, getByRole, queryByRole, waitFor } from "@testing-library/dom";
+import { findByRole, fireEvent, getByRole, getByText, queryByRole, queryByText, waitFor } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
 import { resolveModelChoice, type Model } from "../../desktop-setup/api";
@@ -137,6 +137,39 @@ it("shows a saved removed-login choice as Unavailable and lets it be re-picked f
     dispose = mount();
     await findByRole(root, "button", { name: /Model: Marigold CLI.*OpenCode CLI · Local CLI/ });
     expect((getByRole(root, "checkbox", { name: "Use a fallback model" }) as HTMLInputElement).disabled).toBe(true);
+  } finally {
+    dispose();
+    root.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("notes which Pi-only settings pause on a CLI model, and only for CLI models", async () => {
+  const cli: Model = { provider: "opencode", model: "marigold", name: "Marigold CLI", source: "opencode", runtime: "opencode", credentialType: "oauth", default: true, ready: true, free: false };
+  const owned: Model = { ...cli, provider: "orchid", model: "tulip", source: "owned", runtime: undefined, name: "Tulip", credentialType: "api_key" };
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/agent-management/models") return Response.json({ models: [cli, owned] });
+    if (path === "/api/agents/fixture/settings") return Response.json({
+      canEditAgent: true, name: "Fixture", skills: { global: [], agent: [], user: [] },
+      model: { provider: "orchid", model: "tulip", source: "owned" }, piOnlySettings: ["codemode"],
+    });
+    return new Response(null, { status: 404 });
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const dispose = render(() => <AgentSettingsSidebar agent={{ id: "fixture", name: "Fixture", authMode: "api_key" }}
+    onClose={() => {}} onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} onSaved={() => {}} />, root);
+  try {
+    const picker = await findByRole(root, "button", { name: /Model: Tulip/ });
+    expect(queryByText(root, /on Yoplai's built-in runtime/)).toBeNull();
+    fireEvent.click(picker);
+    fireEvent.click(getByRole(root, "tab", { name: /CLI/ }));
+    fireEvent.click(getByRole(root, "option", { name: /Marigold CLI/ }));
+    expect(getByText(root, /^Code mode only applies on Yoplai's built-in runtime\. It's kept/)).toBeTruthy();
+    expect(queryByText(root, /Tool deferral/)).toBeNull();
+    fireEvent.click(getByRole(root, "button", { name: /Model: Marigold CLI/ }));
+    fireEvent.click(getByRole(root, "tab", { name: /owned|API|Your/i }));
+    fireEvent.click(getByRole(root, "option", { name: /Tulip/ }));
+    expect(queryByText(root, /on Yoplai's built-in runtime/)).toBeNull();
   } finally {
     dispose();
     root.remove();
