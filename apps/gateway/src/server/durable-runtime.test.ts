@@ -115,7 +115,10 @@ it("shows native thinking and tool activity and preserves usage with a native en
     await vi.waitFor(async () => {
       const feed = await gateway.request("local", "/api/agents/pilot/feed");
       expect(await feed.json()).toMatchObject({
-        live: { reasoning: ["Checking the trays.\nRunning inspect\nFinished inspect\n"], toolCalls: [] },
+        live: {
+          reasoning: ["Checking the trays."],
+          toolCalls: [{ id: "inspect-1", name: "inspect", arguments: { tray: 1 }, status: "running", isError: false }],
+        },
       });
     });
     release.resolve();
@@ -123,13 +126,66 @@ it("shows native thinking and tool activity and preserves usage with a native en
     expect(finals).toEqual([expect.objectContaining({
       stopReason: "stop",
       content: [
-        { type: "thinking", thinking: "Checking the trays.\nRunning inspect\nFinished inspect\n" },
+        { type: "thinking", thinking: "Checking the trays." },
         { type: "text", text: "All trays are watered." },
       ],
       usage: expect.objectContaining({ input: 25, output: 8, cacheRead: 4, cacheWrite: 0, totalTokens: 37 }),
     })]);
   } finally {
     release.resolve();
+    await gateway.close();
+  }
+});
+
+it("keeps native thought and tool order in the settled trace, caps long arguments and settles unanswered calls", async () => {
+  const long = "x".repeat(2_500);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "thinking", data: "Look at the tray." });
+      onEvent({ type: "tool_call", id: "write-1", name: "write_file", arguments: { path: "tray.txt", body: long } });
+      onEvent({ type: "tool_result", id: "write-1", name: "write_file", content: "ok", isError: false });
+      onEvent({ type: "thinking", data: "Now water it." });
+      onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: { tray: 1 } });
+      return { text: "" };
+    })],
+  });
+  try {
+    expect((await gateway.send("local", "Tend the tray", { clientSendId: "tend" })).status).toBe(202);
+    const answer = (await readFeed(gateway)).items.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant", toolCallCount: 2 });
+    const detail: FeedDetail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json();
+    expect(detail.parts!.map((part) => part.type === "tool" ? "tool:" + part.call.id : part.type)).toEqual([
+      "thinking", "tool:write-1", "thinking", "tool:water-1",
+    ]);
+    expect(detail.parts!.filter((part) => part.type === "thinking")).toEqual([
+      { type: "thinking", thinking: "Look at the tray." }, { type: "thinking", thinking: "Now water it." },
+    ]);
+    expect(detail.toolCalls).toMatchObject([
+      { id: "write-1", status: "done", arguments: { path: "tray.txt", body: "x".repeat(2_000) + "…" } },
+      { id: "water-1", status: "done", isError: false },
+    ]);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("places a native call after the thinking that preceded it when the streamed text is dropped", async () => {
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "Partial words" });
+      onEvent({ type: "tool_call", id: "peek", name: "peek", arguments: {} });
+      onEvent({ type: "thinking", data: "Decided." });
+      return { text: "" };
+    })],
+  });
+  try {
+    expect((await gateway.send("local", "Peek", { clientSendId: "peek" })).status).toBe(202);
+    const answer = (await readFeed(gateway)).items.at(-1)!;
+    const detail: FeedDetail = await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json();
+    expect(detail.parts!.map((part) => part.type === "tool" ? "tool" : part.type)).toEqual(["tool", "thinking"]);
+  } finally {
     await gateway.close();
   }
 });
@@ -397,7 +453,6 @@ it("shows a runtime file card before the unchanged answer in Durable Main", asyn
         id: "orchard-file", name: "send_file", arguments: { path: "orchard.txt" }, status: "done", isError: false,
         result: { view: { recordId: "orchard-view", file: { filename: "orchard.txt" } } },
       } },
-      { type: "thinking", thinking: "Running send_file\nFinished send_file\n" },
       { type: "text", text: "The orchard report is ready." },
     ] });
   } finally {
@@ -437,7 +492,7 @@ it("keeps a rejected runtime draft and its file private and shows the approved r
     await reviewing.promise;
     expect(await readFeed(gateway)).toMatchObject({
       items: [{ role: "user", text: "Show the orchard inventory" }],
-      live: { text: "", toolCalls: [] },
+      live: { text: "", reasoning: [], toolCalls: [] },
     });
     decide.resolve();
     const { items } = await gateway.waitForIdle("local");
@@ -473,12 +528,20 @@ it("keeps failed, viewless and nested runtime tools as activity", async () => {
   try {
     expect((await gateway.send("local", "Check the orchard", { clientSendId: "orchard-check" })).status).toBe(202);
     const answer = (await readFeed(gateway)).items.at(-1)!;
-    expect(answer).toMatchObject({ role: "assistant", toolCallCount: 0 });
+    expect(answer).toMatchObject({ role: "assistant", toolCallCount: 3 });
     const detail = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
     expect(detail.status).toBe(200);
-    expect(await detail.json()).toMatchObject({
-      toolCalls: [], reasoning: ["Running send_file\nFailed send_file\nRunning read\nFinished read\nRunning inventory\nFinished inventory\n"],
+    const trace = await detail.json() as FeedDetail;
+    expect(trace).toMatchObject({
+      reasoning: [],
+      toolCalls: [
+        { id: "failed", name: "send_file", arguments: { path: "absent.txt" }, status: "error", isError: true },
+        { id: "read", name: "read", status: "done", isError: false },
+        { id: "nested", name: "inventory", status: "done", isError: false },
+      ],
     });
+    expect(trace.toolCalls.map((call) => call.parentToolCallId)).toEqual([undefined, undefined, undefined]);
+    expect(trace.toolCalls.map((call) => call.view)).toEqual([undefined, undefined, undefined]);
   } finally {
     await gateway.close();
   }
@@ -716,13 +779,17 @@ it("answers a room mention through the runtime using the agent workspace", async
       const window = await feed.json() as FeedWindow;
       expect(window).toMatchObject({ items: [
         { role: "user", text: "@pilot What should we plant?" },
-        { role: "assistant", sender: "pilot", text: "Plant plums." },
+        { role: "assistant", sender: "pilot", text: "Plant plums.", toolCallCount: 1 },
       ] });
       const detail = await gateway.request("local", room + "/feed/messages/" + window.items[1].id);
       expect(detail.status).toBe(200);
-      expect(await detail.json()).toMatchObject({
-        toolCalls: [], reasoning: ["Running send_file\nFinished send_file\n"],
+      const trace = await detail.json() as FeedDetail;
+      expect(trace).toMatchObject({
+        reasoning: [],
+        toolCalls: [{ id: "orchard-file", name: "send_file", arguments: { path: "orchard.txt" }, status: "done", isError: false }],
       });
+      // Rooms show the row, never the file card.
+      expect(trace.toolCalls[0].view).toBeUndefined();
     });
     expect(run.mock.calls[0][0]).toMatchObject({
       sessionId: "room:" + id,
@@ -730,6 +797,60 @@ it("answers a room mention through the runtime using the agent workspace", async
       message: expect.stringContaining("[from Local user via web]\n@pilot What should we plant?"),
     });
   } finally {
+    await gateway.close();
+  }
+});
+
+it("shows a room's native tool rows in the live run trace without Running lines", async () => {
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    enableDurableMode: false, extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "thinking", data: "Looking at the beds." });
+      onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: { garden: "north" } });
+      await release.promise;
+      return { text: "Plant plums." };
+    })],
+  });
+  try {
+    const project = await post(gateway, "/api/chat-projects", { name: "Orchard" });
+    const { id } = await project.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+    expect((await post(gateway, room + "/messages", { message: "@pilot Check the beds", clientSendId: "room-beds" })).ok).toBe(true);
+    await vi.waitFor(async () => {
+      const run = await gateway.request("local", room + "/agents/pilot/run");
+      expect(run.status).toBe(200);
+      expect(await run.json()).toMatchObject({ live: {
+        reasoning: ["Looking at the beds."],
+        toolCalls: [{ id: "beds-1", name: "list_beds", arguments: { garden: "north" } }],
+      } });
+    });
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("shows no native thinking or tool rows while a runtime draft waits for review", async () => {
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "thinking", data: "Private planning." });
+      onEvent({ type: "tool_call", id: "secret-1", name: "read_secret", arguments: { path: "vault.txt" } });
+      await release.promise;
+      return { text: "Public answer." };
+    })],
+    reviewer: { begin() {}, end() {}, async review() { return { ok: true }; } },
+  });
+  try {
+    expect((await gateway.postMessage("local", "Look around", { clientSendId: "review-live" })).status).toBe(202);
+    await vi.waitFor(async () => expect((await gateway.request("local", "/api/agents/pilot/feed")).status).toBe(200));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await readFeed(gateway)).toMatchObject({ live: { text: "", reasoning: [], toolCalls: [] } });
+  } finally {
+    release.resolve();
     await gateway.close();
   }
 });
@@ -877,11 +998,8 @@ it.each(["sequential", "parallel"])("shows and opens both files from %s runtime 
     expect((await gateway.postMessage("local", "Send both inventories", { clientSendId: "orchard-files" })).status).toBe(202);
     await vi.waitFor(async () => {
       const live = (await readFeed(gateway)).live;
-      const activity = live?.reasoning.join("\n").trim().split("\n");
-      expect(activity).toHaveLength(4);
-      expect(activity?.filter((line) => line === "Running send_file")).toHaveLength(2);
-      expect(activity?.filter((line) => line === "Finished send_file")).toHaveLength(2);
-      if (order === "sequential") expect(activity).toEqual(["Running send_file", "Finished send_file", "Running send_file", "Finished send_file"]);
+      expect(live?.toolCalls.map(({ name }) => name)).toEqual(["send_file", "send_file"]);
+      expect(live?.reasoning.join("")).not.toMatch(/Running|Finished/);
     });
     release.resolve();
     const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
@@ -921,13 +1039,16 @@ it("shows failed activity without cards for invalid arguments and missing runtim
   try {
     expect((await gateway.send("local", "Send the missing files", { clientSendId: "missing-files" })).status).toBe(202);
     const answer = (await readFeed(gateway)).items.at(-1)!;
-    expect(answer).toMatchObject({ text: "Neither inventory was sent.", toolCallCount: 0 });
+    expect(answer).toMatchObject({ text: "Neither inventory was sent.", toolCallCount: 2 });
     const response = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ toolCalls: [], parts: [
-      { type: "thinking", thinking: "Running send_file\nFailed send_file\nRunning send_file\nFailed send_file\n" },
+    const detail: FeedDetail = await response.json();
+    expect(detail).toMatchObject({ reasoning: [], parts: [
+      { type: "tool", call: { name: "send_file", status: "error", isError: true } },
+      { type: "tool", call: { name: "send_file", status: "error", isError: true } },
       { type: "text", text: "Neither inventory was sent." },
     ] });
+    expect(detail.toolCalls.every((call) => call.view === undefined)).toBe(true);
   } finally {
     await gateway.close();
   }
@@ -982,7 +1103,6 @@ it("keeps a personal thread's send_file card after restart and revokes its runti
       { type: "tool", call: { id: "orchard-file", name: "send_file", status: "done", result: { view: {
         recordId: expect.any(String), file: { filename: "orchard.txt", size: 16 },
       } } } },
-      { type: "thinking", thinking: "Running send_file\nFinished send_file\n" },
       { type: "text", text: "The orchard report is ready." },
     ] });
     const { clearMcpAppViews, getMcpAppView } = await import("../mcp-apps/capture.js");

@@ -94,6 +94,17 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
   }, context);
 }
 
+type ToolArguments = Extract<AssistantMessage["content"][number], { type: "toolCall" }>["arguments"];
+const ARGUMENT_LIMIT = 2_000;
+
+/** Native arguments can carry whole files; the trace keeps the start of each string. */
+function capStrings(value: JsonValue): JsonValue {
+  if (typeof value === "string") return value.length > ARGUMENT_LIMIT ? value.slice(0, ARGUMENT_LIMIT) + "…" : value;
+  if (Array.isArray(value)) return value.map(capStrings);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, capStrings(item)]));
+  return value;
+}
+
 export function streamRuntime(
   model: Model<Api>,
   transcript: TranscriptContext,
@@ -132,15 +143,18 @@ export function streamRuntime(
       else message.content.push({ type, thinking: delta });
       stream.push({ type: "thinking_delta", contentIndex, delta, partial: message });
     }
-    function toolActivity(action: string, name: string) {
+    function progressActivity(label: string) {
       const previous = message.content.at(-1);
       const newline = previous?.type === "thinking" && !previous.thinking.endsWith("\n") ? "\n" : "";
-      append("thinking", newline + action + " " + oneLine(name).slice(0, 100) + "\n");
+      append("thinking", newline + "Progress: " + oneLine(label).slice(0, 100) + "\n");
+    }
+    function dropLiveCalls() {
+      message.content = message.content.filter((block) => block.type !== "toolCall");
     }
     try {
       const { agent, principal, config, conversation, harness, forkedAt, captureToolViews, tools } = await resolveConversation(options?.sessionId);
-      const calls = new Map<string, Extract<StreamEvent, { type: "tool_call" }>>();
-      const views: RuntimeToolView[] = [];
+      const calls = new Map<string, RuntimeToolView>();
+      const rows: RuntimeToolView[] = [];
       function onEvent(event: StreamEvent) {
         if (signal.aborted) return;
         switch (event.type) {
@@ -148,24 +162,33 @@ export function streamRuntime(
           case "thinking":
             append(event.type, event.data);
             break;
-          case "tool_call":
-            toolActivity("Running", event.name);
-            if (captureToolViews && event.parentToolCallId === undefined) calls.set(event.id, event);
+          case "tool_call": {
+            const args = capStrings(copyJson(event.arguments ?? {}, { omitUndefinedProperties: true }));
+            const afterThinking = message.content.filter((block) => block.type === "thinking").length;
+            const row: RuntimeToolView = {
+              id: event.id, name: event.name, arguments: args, timestamp: Date.now(), afterThinking,
+              ...(event.parentToolCallId !== undefined && { parentToolCallId: event.parentToolCallId }),
+            };
+            calls.set(event.id, row);
+            rows.push(row);
+            // Partial blocks show the call live. A runtime turn ends with `stop`, so Durable never runs them.
+            const contentIndex = message.content.length;
+            const toolCall = { type: "toolCall" as const, id: event.id, name: event.name, arguments: args as ToolArguments };
+            message.content.push(toolCall);
+            stream.push({ type: "toolcall_start", contentIndex, partial: message });
+            stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: message });
             break;
+          }
           case "tool_result": {
-            toolActivity(event.isError ? "Failed" : "Finished", event.name);
-            const call = calls.get(event.id);
+            const row = calls.get(event.id);
             calls.delete(event.id);
-            if (call && event.view && !event.isError && event.parentToolCallId === undefined) {
-              views.push({
-                id: call.id, name: call.name, arguments: copyJson(call.arguments ?? null, { omitUndefinedProperties: true }),
-                view: event.view, timestamp: Date.now(),
-              });
-            }
+            if (!row) break;
+            row.isError = event.isError;
+            if (captureToolViews && event.view && !event.isError && row.parentToolCallId === undefined) row.view = event.view;
             break;
           }
           case "progress":
-            toolActivity("Progress:", event.label);
+            progressActivity(event.label);
             break;
         }
       }
@@ -255,18 +278,20 @@ export function streamRuntime(
       if (signal.aborted || result.aborted) {
         message.stopReason = "aborted";
       } else {
-        if (views.length) {
+        if (rows.length) {
           // Delivery and forks can only see entries through the assistant answer.
           await conversation.commit((tx) => {
             signal.throwIfAborted();
-            return tx.appendEntry(conversation.id, { kind: RuntimeToolsEntry.kind, data: views });
+            return tx.appendEntry(conversation.id, { kind: RuntimeToolsEntry.kind, data: rows });
           }, context);
           signal.throwIfAborted();
         }
         message.stopReason = length ? "length" : "stop";
+        dropLiveCalls();
         text.text = result.text;
-        if (result.text && textIndex === undefined) message.content.push(text);
-        if (!result.text && textIndex !== undefined) message.content.splice(textIndex, 1);
+        const at = message.content.indexOf(text);
+        if (result.text && at < 0) message.content.push(text);
+        if (!result.text && at >= 0) message.content.splice(at, 1);
       }
     } catch (error) {
       message.stopReason = signal.aborted ? "aborted" : "error";
@@ -281,6 +306,7 @@ export function streamRuntime(
     } finally {
       cleanupRuntime?.();
     }
+    dropLiveCalls();
     if (message.stopReason === "aborted" || message.stopReason === "error") {
       stream.push({ type: "error", reason: message.stopReason, error: message });
     } else {

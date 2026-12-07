@@ -15,7 +15,11 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+<<<<<<< HEAD
 - Durable memory keeps up to 12 open loops, 12 decisions, and 8 digests independently, so open loops no longer evict decisions or summaries. The keeper drops stored loops and omits new ones for work handed off elsewhere, unless the user explicitly asks to follow up in chat. Existing memory above a cap loses excess topics on the next keeper update, topic resolution, or thread digest write; marking a loop done alone does not trigger the trim.
+=======
+- Tool calls of CLI runtime agents (Antigravity, Grok, Claude Code, OpenCode) now show as their own tool rows with name, arguments and status, in chats and rooms, instead of `Running`/`Finished` lines inside the Thought section. Room members see the arguments.
+>>>>>>> 06e0fd0c (fix(durable): show CLI tool calls as tool rows)
 - Switching an agent that has code mode, tool deferral or model routing to a CLI model (Antigravity, Codex, Claude Code, OpenCode, Grok, Pi CLI) no longer fails. These settings are kept, paused on the CLI model with a note in the agent settings, and come back when you pick a Yoplai model. `sandbox` and `fallback_model` are still refused.
 
 ### Changed
