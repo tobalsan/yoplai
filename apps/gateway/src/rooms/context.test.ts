@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { roomInput, roomHandoffTranscript } from "./context.js";
+import { roomInput, roomHandoffTranscript, roomRenewalTranscript } from "./context.js";
 import type { RoomMessage } from "./projection.js";
 
 function event(seq: number, authorName: string, text: string, detail: Partial<RoomMessage> = {}): RoomMessage {
@@ -52,4 +52,17 @@ it("delivers an already answered mention as context and never as a new trigger",
     mentionIds: ["r_3"],
     content: "[from Alice via web]\n@pilot check the shed\n\n[from Bob via web]\n@pilot and the barn?",
   });
+});
+
+it("renews with rows before the first undispatched input plus this agent's own answers at any seq", () => {
+  const rows = [
+    event(1, "Alice", "Two pear trees"),
+    event(2, "Pilot", "Both are healthy", { authorKind: "agent", agentId: "pilot" }),
+    event(3, "Bob", "Silent note"),
+    event(4, "Pilot", "Late answer", { authorKind: "agent", agentId: "pilot" }),
+    event(5, "Scout", "Scout after the cutoff", { authorKind: "agent", agentId: "scout" }),
+    event(6, "Alice", "@pilot now"),
+  ];
+  expect(roomRenewalTranscript(rows, "pilot", 3).map(({ id, role }) => [id, role]))
+    .toEqual([["r_1", "user"], ["r_2", "assistant"], ["r_4", "assistant"]]);
 });

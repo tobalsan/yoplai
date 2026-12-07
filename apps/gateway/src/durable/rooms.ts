@@ -8,11 +8,12 @@ import type { DurableStopResult } from "@yoplai/shared";
 import { buildHandoff } from "../history/handoff.js";
 import type { MaintenancePause } from "../durable-mode/maintenance.js";
 import { logError } from "../logging.js";
-import { roomHandoffTranscript, roomInput } from "../rooms/context.js";
+import { roomHandoffTranscript, roomInput, roomRenewalTranscript } from "../rooms/context.js";
 import type { RoomMembership, RoomStore, RoomThreadSource } from "../rooms/store.js";
 import { continueStoppedRun, observeFeed, runIdFor } from "./feed.js";
 import type { RoomDeliveryRoute } from "./delivery.js";
 import { RoomInput } from "./state.js";
+import { RuntimeDoc } from "./runtime.js";
 import { roomHistoryIds, type ReadableConversation } from "./session-history.js";
 
 const context = BACKGROUND_CONTEXT;
@@ -139,6 +140,26 @@ export class RoomConversations {
   private threadHandoff(roomId: string, { forkSeq, forkedFrom }: RoomThreadSource) {
     const transcript = roomHandoffTranscript(this.store.events(roomId, 0, forkSeq), this.agentId, forkedFrom);
     return transcript.length ? buildHandoff({ transcript, maxChars: this.host.handoffMaxChars() }).text : "";
+  }
+
+  /** Whether this conversation is the room's or a web room thread's own, not a bound channel thread's. */
+  opens(id: ConversationId) {
+    const room = this.byConversation.get(id);
+    return !!room && this.byRoom.get(scopeKey(room.roomId, room.threadId)) === room;
+  }
+
+  /**
+   * The room (or thread) log a renewed CLI session opens with: the rows before the first undispatched input, which
+   * arrives in the message itself, and every earlier answer of this agent. Undefined when that input is a fresh `RoomSeed`, which already is the handoff.
+   */
+  async renewalTranscript(conversation: Conversation, id: ConversationId, before: EntryId) {
+    const room = this.byConversation.get(id);
+    const { items } = await conversation.entries({ order: "ascending", minEntryId: before }, 1, undefined, context);
+    const first = items[0];
+    if (!room || !first || first.id !== before || !RoomInput.is(first)) return undefined;
+    const { firstSeq } = first.data;
+    const rows = this.store.events(room.roomId, 0, this.store.lastSeq(room.roomId, room.threadId), room.threadId);
+    return roomRenewalTranscript(rows, this.agentId, firstSeq);
   }
 
   isThread(id: ConversationId) {
@@ -546,6 +567,13 @@ export class RoomConversations {
       delete progress.mirror;
       progress.pending = [];
       delete progress.continuation;
+      // The next dispatch opens a fresh CLI session whose first input is the new RoomSeed, so inputs from before the
+      // removal count as dispatched: the seed already carries them.
+      const runtime = await tx.doc(RuntimeDoc, room.id);
+      delete runtime.session;
+      runtime.sessionMeta = {};
+      const latest = await tx.latestEntryId(room.id);
+      if (latest !== undefined) runtime.dispatched = latest;
     }, context);
   }
 
