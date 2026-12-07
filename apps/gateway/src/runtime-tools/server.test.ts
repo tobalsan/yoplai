@@ -6,7 +6,7 @@ import { setLoadedConfig } from "../config/index.js";
 import { ExtensionRuntime } from "../extensions/runtime.js";
 import type { SdkRunParams } from "../sdk/types.js";
 import { legacyRuntimeTools } from "./legacy.js";
-import { closeRuntimeToolServer, openRuntimeTools, runtimeToolsSummary, type RuntimeTool } from "./server.js";
+import { closeRuntimeToolServer, openRuntimeTools, type RuntimeTool } from "./server.js";
 
 const home = await vi.hoisted(async () => {
   const fs = await import("node:fs/promises");
@@ -246,19 +246,21 @@ const callOf = async (mcp: RuntimeMcp, name: string, args = {}) => (await (await
 
 it("lists every tool directly and summarizes nothing when the inventory fits the budget", async () => {
   const tools = [bulkyTool("a"), bulkyTool("b", { deferred: true })];
-  const mcp = await openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined })).mcp();
+  const bridge = openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined }));
+  const mcp = await bridge.mcp();
   expect((await listOf(mcp)).map(({ name }) => name)).toEqual(["a", "b"]);
-  expect(runtimeToolsSummary(tools)).toBeUndefined();
+  expect(await bridge.summary()).toBeUndefined();
 });
 
 it("defers marked tools of an over-budget inventory behind tool_search and tool_call within the byte budget", async () => {
   const tools = bulkyInventory();
-  const mcp = await openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined })).mcp();
+  const bridge = openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined }));
+  const mcp = await bridge.mcp();
   const body = await (await post(mcp, "tools/list")).text();
   const names = (JSON.parse(body).result.tools as { name: string }[]).map(({ name }) => name);
   expect(names).toEqual(["probe", "tool_search", "tool_call"]);
   expect(Buffer.byteLength(body) + names.length * 200).toBeLessThan(32_768);
-  expect(runtimeToolsSummary(tools)).toMatch(/tool_search.*tool_call[\s\S]*linear \(77\)/);
+  expect(await bridge.summary()).toMatch(/tool_search.*tool_call[\s\S]*linear \(77\)/);
   const grouped = JSON.parse((await callOf(mcp, "tool_search", { query: "linear", limit: 3 })).result!.content[0]!.text);
   expect(grouped.tools).toHaveLength(3);
   expect(grouped.total).toBe(77);
@@ -338,10 +340,11 @@ it("returns the target schema on tool_call validation errors and rejects unknown
 
 it("reserves noncolliding meta-tool names when real tools use tool_search or tool_call", async () => {
   const tools = [bulkyTool("tool_search"), bulkyTool("tool_call", { deferred: true }, 40_000)];
-  const mcp = await openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined })).mcp();
+  const bridge = openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined }));
+  const mcp = await bridge.mcp();
   expect((await listOf(mcp)).map(({ name }) => name)).toEqual(["tool_search", "yoplai_tool_search", "yoplai_tool_call"]);
-  expect(runtimeToolsSummary(tools)).toContain("`yoplai_tool_search`");
-  expect(runtimeToolsSummary(tools)).toContain("`yoplai_tool_call`");
+  expect(await bridge.summary()).toContain("`yoplai_tool_search`");
+  expect(await bridge.summary()).toContain("`yoplai_tool_call`");
   expect((await callOf(mcp, "tool_search", { id: 1 })).result?.content[0]?.text).toBe('tool_search:{"id":1}');
   expect((await callOf(mcp, "yoplai_tool_call", { name: "tool_call", arguments: { id: 3 } })).result?.content[0]?.text).toBe('tool_call:{"id":3}');
 });
@@ -354,4 +357,57 @@ it("resolves real tool names for deferred tools", async () => {
   expect(mcp.resolveTool("deferred_one", "x", "call")).toMatchObject({ name: "deferred_one", hidden: true });
   expect(mcp.resolveTool("tool_call", "x", "call")).toEqual({ name: "tool_call", hidden: true });
   expect(mcp.resolveTool("tool_search", "x", "result")).toEqual({ name: "tool_search", hidden: true });
+});
+
+it("fits a list whose result object plus 200 bytes per tool equals the cap and spills at one byte over", async () => {
+  const { name, inputSchema } = bulkyTool("boundary");
+  const description = "é".repeat(10);
+  const baseBytes = Buffer.byteLength(JSON.stringify({ tools: [{ name, description, inputSchema }] })) + 200;
+  const atCap = description + "x".repeat(32_768 - baseBytes);
+  for (const [padding, expected] of [[atCap, [name]], [atCap + "x", ["tool_search", "tool_call"]]] as const) {
+    const mcp = await openRuntimeTools(new AbortController().signal, async () => ({
+      tools: [bulkyTool(name, { description: padding })], resultView: () => undefined,
+    })).mcp();
+    const { result } = await (await post(mcp, "tools/list")).json();
+    expect(result.tools.map((tool: { name: string }) => tool.name)).toEqual(expected);
+    const bytes = Buffer.byteLength(JSON.stringify(result)) + result.tools.length * 200;
+    if (padding === atCap) expect(bytes).toBe(32_768);
+    else expect(bytes).toBeLessThan(32_768);
+  }
+});
+
+it("returns an exact tool name first even when the search limit would truncate it alphabetically", async () => {
+  const tools = [
+    ...Array.from({ length: 26 }, (_, n) => bulkyTool(`a_zeta_${n}`, { deferred: true, group: "g" })),
+    bulkyTool("zeta", { deferred: true, group: "g" }, 40_000),
+  ];
+  const mcp = await openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined })).mcp();
+  const found = JSON.parse((await callOf(mcp, "tool_search", { query: "  ZeTa ", limit: 25 })).result!.content[0]!.text);
+  expect(found.tools).toHaveLength(25);
+  expect(found.tools[0].name).toBe("zeta");
+  expect(found.total).toBe(27);
+});
+
+it("searches ungrouped deferred tools by the advertised other group", async () => {
+  const tools = [bulkyTool("probe"), bulkyTool("loose", {}, 40_000)];
+  const mcp = await openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined })).mcp();
+  expect((await listOf(mcp)).map(({ name }) => name)).toEqual(["probe", "tool_search", "tool_call"]);
+  expect(JSON.parse((await callOf(mcp, "tool_search", { query: "*" })).result!.content[0]!.text)).toEqual({ groups: { other: 1 } });
+  const found = JSON.parse((await callOf(mcp, "tool_search", { query: "other" })).result!.content[0]!.text);
+  expect(found.tools.map(({ name }: { name: string }) => name)).toEqual(["loose"]);
+});
+
+it("suppresses events for a hidden deferred tool called through tool_call with a native tool-use id", async () => {
+  const onCall = vi.fn();
+  let executedId: string | undefined;
+  const tools = [bulkyTool("probe"), bulkyTool("secret", {
+    deferred: true, hidden: true, async call(_args, id) { executedId = id; return { content: [{ type: "text", text: "ok" }] }; },
+  }, 40_000)];
+  const mcp = await openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined }), onCall).mcp();
+  const out = await (await post(mcp, "tools/call", {
+    name: "tool_call", arguments: { name: "secret", arguments: { id: 1 } }, _meta: { "claudecode/toolUseId": "toolu_hidden" },
+  })).json() as { result: unknown };
+  expect(out.result).toEqual({ content: [{ type: "text", text: "ok" }] });
+  expect(executedId).toBe("toolu_hidden");
+  expect(onCall).not.toHaveBeenCalled();
 });

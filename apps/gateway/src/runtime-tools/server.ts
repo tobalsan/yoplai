@@ -71,7 +71,12 @@ type ToolPlan = {
 const searchArgs = z.object({ query: z.string(), limit: z.number().int().min(1).max(SEARCH_MAX_LIMIT).optional() });
 const dispatchArgs = z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()).default({}) });
 const listEntry = ({ name, description, inputSchema }: ListedTool): ListedTool => ({ name, description, inputSchema });
-// Include one separator byte per entry and reserve the list wrapper up front.
+/**
+ * The cap covers the serialized `tools/list` result object `{"tools":[...]}` (not the JSON-RPC envelope) plus
+ * LIST_ENTRY_OVERHEAD_BYTES per tool. A list whose total equals the cap fits; one byte more spills.
+ */
+const EMPTY_LIST_BYTES = Buffer.byteLength('{"tools":[]}');
+// Each entry costs its JSON, the per-tool allowance, and one comma; the first entry has no comma (refunded in the budget).
 const listBytes = (entry: ListedTool) => Buffer.byteLength(JSON.stringify(listEntry(entry))) + LIST_ENTRY_OVERHEAD_BYTES + 1;
 
 function metaName(base: string, taken: Set<string>) {
@@ -84,7 +89,7 @@ function metaName(base: string, taken: Set<string>) {
 
 /** Single source of truth for which tools are listed eagerly and which are reachable only through the meta-tools. */
 function planTools(tools: readonly RuntimeTool[], maxBytes: number): ToolPlan {
-  const entryBudget = maxBytes - Buffer.byteLength('{"tools":[]}');
+  const entryBudget = maxBytes - EMPTY_LIST_BYTES + 1;
   const taken = new Set(tools.map(({ name }) => name));
   const searchName = metaName("tool_search", taken);
   taken.add(searchName);
@@ -135,11 +140,6 @@ function planTools(tools: readonly RuntimeTool[], maxBytes: number): ToolPlan {
   };
 }
 
-/** Prompt text for CLI runtimes whose tool list will be deferred; undefined when every tool is listed directly. */
-export function runtimeToolsSummary(tools: readonly RuntimeTool[]): string | undefined {
-  return summarizePlan(planTools(tools, DEFAULT_MAX_LIST_BYTES));
-}
-
 function summarizePlan(plan: ToolPlan) {
   if (!plan.deferred.length) return;
   return [
@@ -148,9 +148,11 @@ function summarizePlan(plan: ToolPlan) {
   ].join("\n");
 }
 
+const groupOf = ({ group }: RuntimeTool) => group ?? "other";
+
 function groupCounts(tools: readonly RuntimeTool[]) {
   const counts = new Map<string, number>();
-  for (const { group } of tools) counts.set(group ?? "other", (counts.get(group ?? "other") ?? 0) + 1);
+  for (const tool of tools) counts.set(groupOf(tool), (counts.get(groupOf(tool)) ?? 0) + 1);
   return [...counts].sort(([a], [b]) => a.localeCompare(b));
 }
 
@@ -161,12 +163,14 @@ function searchTools(deferred: readonly RuntimeTool[], query: string, limit: num
   if (!tokens.length || query.trim() === "*") {
     return { groups: Object.fromEntries(groupCounts(deferred)) };
   }
-  const scored: { tool: RuntimeTool; score: number }[] = [];
+  const wanted = query.trim().toLowerCase();
+  const scored: { tool: RuntimeTool; score: number; exact: boolean }[] = [];
   for (const tool of deferred) {
     const name = tool.name.toLowerCase();
-    const group = (tool.group ?? "").toLowerCase();
+    const group = (groupOf(tool)).toLowerCase();
     const aliases = (tool.aliases ?? []).join(" ").toLowerCase();
     const description = tool.description.toLowerCase();
+    const exact = name === wanted;
     let score = 0;
     let all = true;
     for (const token of tokens) {
@@ -175,9 +179,9 @@ function searchTools(deferred: readonly RuntimeTool[], query: string, limit: num
       if (!points) { all = false; break; }
       score += points;
     }
-    if (all) scored.push({ tool, score });
+    if (all || exact) scored.push({ tool, score, exact });
   }
-  scored.sort((a, b) => b.score - a.score || a.tool.name.localeCompare(b.tool.name));
+  scored.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || a.tool.name.localeCompare(b.tool.name));
   return { tools: scored.slice(0, limit).map(({ tool }) => listEntry(tool)), total: scored.length };
 }
 

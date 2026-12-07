@@ -11,7 +11,7 @@ import { requireActorExecution, type ExtensionRuntime } from "../extensions/runt
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
 import { getMcpAppView, yoplaiFileView } from "../mcp-apps/capture.js";
 import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
-import { runtimeToolsSummary, type RuntimeTool } from "../runtime-tools/server.js";
+import type { RuntimeTool } from "../runtime-tools/server.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
@@ -291,9 +291,6 @@ export function createDurableTools(
 
   return {
     authority, extensions, gate, runtimeTools,
-    async runtimeSummary(id: ConversationId) {
-      return runtimeToolsSummary((await runtimeTools(id, undefined)).tools);
-    },
     invisibleNames(selected: readonly string[]) {
       return new Set([TURN_PLAN, ...selected.flatMap((name) => registered.get(name) ?? [])
         .filter(({ extensionId }) => extensionId === "taskLifecycle")

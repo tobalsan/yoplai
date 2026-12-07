@@ -228,7 +228,11 @@ export function streamRuntime(
               }, context);
             },
           },
-          async systemPrompt() { return { text: getCurrentSystemPrompt(transcript.messages) }; },
+          async systemPrompt() {
+            const base = getCurrentSystemPrompt(transcript.messages);
+            const summary = await bridge.summary();
+            return { text: summary ? `${base}\n\n${summary}` : base };
+          },
           async normalizeAttachments(list) { return list; },
           mcp: bridge.mcp,
         },
