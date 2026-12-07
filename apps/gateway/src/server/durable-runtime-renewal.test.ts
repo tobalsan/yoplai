@@ -385,6 +385,67 @@ it("seeds a new CLI with the room when the agent switches runtime, in a room and
   }
 }, 40_000);
 
+it("carries the room's Memory into renewed room and room-thread sessions", async () => {
+  const onBatch = vi.fn();
+  const { seen, run } = recorder((params, turn) => {
+    if (turn <= 2) bigTurn(params);
+    return "The lantern inspection is pending.";
+  });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)],
+    extraConfig: { maintenance: claudeModel }, keeper: { turns: 1, onBatch },
+  });
+  const provider = await stubMaintenanceProvider('{"topics":[{"kind":"open","title":"Lantern inspection","note":"Inspection is pending."}]}');
+  try {
+    await gateway.seedModelKeys({ anthropic: "fixture-maintenance-key" });
+    const { room, post } = await openRoom(gateway);
+    await post(room + "/messages", { message: "@pilot Remember the lantern inspection", clientSendId: "room-first" });
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
+    const thread = room + "/threads/" + (await post(room + "/threads", { messageId: "r_1" })).id;
+    await post(thread + "/messages", { message: "@pilot Thread first", clientSendId: "thread-first" });
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    await answered(gateway, room, 1);
+    await answered(gateway, thread, 1);
+    await post(room + "/messages", { message: "@pilot What is pending", clientSendId: "room-second" });
+    await post(thread + "/messages", { message: "@pilot Thread second", clientSendId: "thread-second" });
+    await vi.waitFor(() => expect(seen).toHaveLength(4));
+    for (const text of ["What is pending", "Thread second"]) {
+      const renewed = seen.find(({ message }) => message.includes(text))!;
+      expect(renewed.native).toBeUndefined();
+      expect(renewed.message).toContain("Lantern inspection");
+      expect(renewed.message).toContain("Inspection is pending.");
+    }
+  } finally {
+    provider.restore();
+    await gateway.close();
+  }
+}, 40_000);
+
+it("seeds a CLI with the room when the agent switches from Pi", async () => {
+  const { seen, run } = recorder(() => "Runtime answered.");
+  const gateway = await startDurableTestGateway({
+    fixtureExtensions: [runtimeFixture(run, { id: "openai" })],
+    modelFixture: { provider: "openai", model: "gpt-4o-mini", observeKey() {} },
+  });
+  try {
+    await gateway.seedModelKeys({ openai: "fixture-openai-key" });
+    gateway.script("Pi answered in the room.");
+    await gateway.configure("gpt-4o-mini", "sdk: pi");
+    const { room, post } = await openRoom(gateway);
+    await post(room + "/messages", { message: "@pilot Count the pear crates", clientSendId: "room-first" });
+    await answered(gateway, room, 1);
+    await gateway.configure("gpt-4o-mini", "sdk: openai");
+    await post(room + "/messages", { message: "@pilot Now the plum crates", clientSendId: "room-second" });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].native).toBeUndefined();
+    expect(seen[0].message).toContain("Count the pear crates");
+    expect(seen[0].message).toContain("Pi answered in the room.");
+    expect(seen[0].message.match(/Now the plum crates/g)).toHaveLength(1);
+  } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
 it("starts a clean CLI session when an agent is removed and re-added, sending a silent message once", async () => {
   const { seen, run } = recorder(() => "Room answer.");
   const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
@@ -401,8 +462,8 @@ it("starts a clean CLI session when an agent is removed and re-added, sending a 
     expect(seen[1].native).toBeUndefined();
     expect(seen[1].message.match(/Silent note about the barn/g)).toHaveLength(1);
     expect(seen[1].message.match(/Now the plum crates/g)).toHaveLength(1);
-    // The RoomSeed is the only handoff: a second one would repeat the earlier messages.
-    expect(seen[1].message.match(/Earlier conversation follows/g)).toHaveLength(1);
+    // The RoomSeed is the only handoff: the runtime adds none.
+    expect(seen[1].message).not.toContain("Earlier conversation follows, because this session is new");
     expect(seen[1].message.match(/Count the pear crates/g)).toHaveLength(1);
   } finally {
     await gateway.close();

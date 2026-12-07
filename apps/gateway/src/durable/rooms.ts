@@ -8,7 +8,7 @@ import type { DurableStopResult } from "@yoplai/shared";
 import { buildHandoff } from "../history/handoff.js";
 import type { MaintenancePause } from "../durable-mode/maintenance.js";
 import { logError } from "../logging.js";
-import { roomHandoffTranscript, roomInput } from "../rooms/context.js";
+import { roomHandoffTranscript, roomInput, roomRenewalTranscript } from "../rooms/context.js";
 import type { RoomMembership, RoomStore, RoomThreadSource } from "../rooms/store.js";
 import { continueStoppedRun, observeFeed, runIdFor } from "./feed.js";
 import type { RoomDeliveryRoute } from "./delivery.js";
@@ -150,17 +150,16 @@ export class RoomConversations {
 
   /**
    * The room (or thread) log a renewed CLI session opens with: the rows before the first undispatched input, which
-   * arrives in the message itself, and every earlier answer of this agent. Empty when that input is a fresh `RoomSeed`.
+   * arrives in the message itself, and every earlier answer of this agent. Undefined when that input is a fresh `RoomSeed`, which already is the handoff.
    */
   async renewalTranscript(conversation: Conversation, id: ConversationId, before: EntryId) {
     const room = this.byConversation.get(id);
     const { items } = await conversation.entries({ order: "ascending", minEntryId: before }, 1, undefined, context);
     const first = items[0];
-    if (!room || !first || first.id !== before || !RoomInput.is(first)) return [];
+    if (!room || !first || first.id !== before || !RoomInput.is(first)) return undefined;
     const { firstSeq } = first.data;
-    const rows = this.store.events(room.roomId, 0, this.store.lastSeq(room.roomId, room.threadId), room.threadId)
-      .filter((row) => row.seq < firstSeq || (row.authorKind === "agent" && row.agentId === this.agentId));
-    return roomHandoffTranscript(rows, this.agentId, undefined, true);
+    const rows = this.store.events(room.roomId, 0, this.store.lastSeq(room.roomId, room.threadId), room.threadId);
+    return roomRenewalTranscript(rows, this.agentId, firstSeq);
   }
 
   isThread(id: ConversationId) {

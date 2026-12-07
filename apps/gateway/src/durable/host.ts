@@ -483,6 +483,7 @@ export class DurableHost {
     const transcript = this.rooms?.opens(id)
       ? await this.rooms.renewalTranscript(conversation, id, before)
       : handoffTranscript((await this.feed.read(conversation)).records).filter((entry) => Number(entry.id.slice(2)) < before);
+    if (!transcript) return "";
     const key = this.memoryKey(id);
     const memory = key === undefined ? undefined : await this.harness.snapshot(MemoryDoc, key, context);
     const memoryText = memory && renderMemory(memory, COMPACTION_MEMORY_CHARS);

@@ -26,12 +26,21 @@ export function roomInput(rows: RoomMessage[], agentId: string, history?: Readon
   };
 }
 
+/** `keepId` stays even when the receiving agent wrote it: a thread forked from that answer starts without the agent's room conversation. */
+export function roomHandoffTranscript(rows: RoomMessage[], agentId: string, keepId?: string): TranscriptEntry[] {
+  return toTranscript(rows.filter((row) => row.id === keepId || visibleTo([row], agentId).length));
+}
+
 /**
- * `keepId` stays even when the receiving agent wrote it: a thread forked from that answer starts without the agent's room conversation.
- * `ownReplies` keeps all of this agent's answers, for a session that renews partway through the room.
+ * What a session renewed partway through the room opens with: rows before `firstSeq` (the first undispatched input
+ * arrives in the message itself) and every answer of this agent, whatever its seq, as `roomInput` drops those from the message.
  */
-export function roomHandoffTranscript(rows: RoomMessage[], agentId: string, keepId?: string, ownReplies = false): TranscriptEntry[] {
-  return rows.filter((row) => ownReplies || row.id === keepId || visibleTo([row], agentId).length).map((row) => ({
+export function roomRenewalTranscript(rows: RoomMessage[], agentId: string, firstSeq: number): TranscriptEntry[] {
+  return toTranscript(rows.filter((row) => row.seq < firstSeq || (row.authorKind === "agent" && row.agentId === agentId)));
+}
+
+function toTranscript(rows: RoomMessage[]): TranscriptEntry[] {
+  return rows.map((row) => ({
     id: row.id, role: row.authorKind === "agent" ? "assistant" : "user",
     timestamp: row.timestamp, text: row.text, author: { name: authorName(row) },
   }));
