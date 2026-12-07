@@ -1394,12 +1394,12 @@ describe("team digests pulled by an active user's keeper (ALG-944)", () => {
   const userCalls = (complete: { mock: { calls: unknown[][] } }) =>
     complete.mock.calls.map(([call]) => call as { sessionId: string; prompt: string }).filter(({ sessionId }) => sessionId.includes(":memory:user:"));
 
-  async function setup(onTeamOutcomes: string) {
+  async function setup(onTeamOutcomes: string, keeper: { idleMs: number; turns: number } = { idleMs: 60_000, turns: 1 }) {
     let ctx!: ExtensionContext;
     const onBatch = vi.fn();
     const onTick = vi.fn();
     const gateway = await startDurableTestGateway({
-      multiUser: true, keeper: { idleMs: 60_000, turns: 1, onBatch, onTick }, startChannels(context) { ctx = context; },
+      multiUser: true, keeper: { ...keeper, onBatch, onTick }, startChannels(context) { ctx = context; },
     });
     const { MaintenanceCompletion } = await import("../maintenance/completion.js");
     const complete = vi.spyOn(MaintenanceCompletion, "complete").mockImplementation(async ({ prompt }) => {
@@ -1458,6 +1458,43 @@ describe("team digests pulled by an active user's keeper (ALG-944)", () => {
       await gateway.close();
     }
   });
+
+  it.each([
+    { name: "a superadmin", fed: true, change: "UPDATE user SET role = 'superadmin'" },
+    { name: "an unbanned approved=false admin", fed: true, change: "UPDATE user SET role = 'admin', approved = 0" },
+    { name: "an ordinary user", fed: false, change: "UPDATE user SET role = 'user'" },
+    { name: "a banned superadmin", fed: false, change: "UPDATE user SET banned = 1" },
+    { name: "an admin without agent access", fed: false, change: "UPDATE user SET role = 'admin'", privateAgent: true },
+    { name: "a superadmin once multi-user is unavailable", fed: false, stopMultiUser: true },
+  ])("feeds a digest to a queued tick of $name: $fed", async ({ fed, change, privateAgent, stopMultiUser }) => {
+    const { gateway, complete, onBatch, run } = await setup(DROP, { idleMs: 700, turns: 2 });
+    try {
+      gateway.script("Noted the sync.", "Three crates.", "Nothing yet.");
+      await gateway.send("alice", "Watch the nightly sync.", { clientSendId: "a1" });
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+      await run(teamTick);
+      await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
+      const before = userCalls(complete).length;
+      await gateway.send("alice", "Any news?", { clientSendId: "a2" });
+      // alice's keeper tick is queued (idle delay); change her standing before it runs
+      if (privateAgent) {
+        const hidden = await gateway.request("alice", "/api/admin/forks/pilot/visibility", {
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ public: false }),
+        });
+        expect(hidden.status).toBe(200);
+      }
+      const multiUser = await import("@yoplai/extension-multi-user");
+      if (change) multiUser.getMultiUserRuntime()!.db.prepare(change + " WHERE email = ?").run("alice@example.test");
+      if (stopMultiUser) await multiUser.multiUserExtension.stop();
+      await vi.waitFor(() => expect(userCalls(complete).length).toBeGreaterThan(before), { timeout: 5_000 });
+      const prompts = userCalls(complete).slice(before).map(({ prompt }) => prompt);
+      expect(prompts.some((prompt) => prompt.includes("Any news?"))).toBe(true);
+      expect(prompts.some((prompt) => prompt.includes("recentTeamOutcomes"))).toBe(fed);
+    } finally {
+      complete.mockRestore();
+      await gateway.close();
+    }
+  }, 20_000);
 
   it("starts no user keeper tick for a burst of 50 team completions", async () => {
     const { gateway, complete, onBatch, onTick, run } = await setup(DROP);
