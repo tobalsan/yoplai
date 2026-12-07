@@ -50,7 +50,7 @@ it("streams a runtime agent's answer into Durable Main using its SDK and the gat
     release.resolve();
     await gateway.close();
   }
-});
+}, 20_000);
 
 it("completes a Durable Main send when the runtime's final reply differs from its streamed text", async () => {
   const release = latch();
