@@ -687,9 +687,12 @@ it("uses the Pi assistant boundary even when Pi and the runtime share a provider
       expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: answer });
     }
     expect(gateway.callCount()).toBe(2);
-    expect(run.mock.calls.map(([params]) => params.message)).toEqual([
-      "[from Local user via web]\nFirst runtime input", "[from Local user via web]\nSecond runtime input",
-    ]);
+    const [first, second] = run.mock.calls.map(([params]) => params.message);
+    // The first runtime turn opens a new CLI session after a Pi exchange, so the earlier chat is carried over.
+    expect(first).toContain("First Pi input");
+    expect(first).toContain("Pi answered the first input.");
+    expect(first.endsWith("[from Local user via web]\nFirst runtime input")).toBe(true);
+    expect(second).toBe("[from Local user via web]\nSecond runtime input");
   } finally {
     await gateway.close();
   }

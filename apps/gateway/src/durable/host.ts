@@ -34,7 +34,7 @@ import { createDurableModels, type DurableModelsFactory } from "./models.js";
 import { IMAGE_DIMENSIONS_REJECTION } from "../provider-bad-request.js";
 import { runtimeFailureMessage } from "./runtime-failure.js";
 import { preventRuntimeReplay } from "./runtime.js";
-import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, createMainCompactionSettings, keptLoadedTools, summarizeCompaction } from "./compaction.js";
+import { COMPACTION_MEMORY_CHARS, compactionInputCeiling, INPUT_CEILING_TOKENS, createMainCompactionSettings, keptLoadedTools, summarizeCompaction } from "./compaction.js";
 
 import { DurableAttachmentError, ThreadError, type DurableWebInput, type WebSender } from "./contract.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
@@ -333,13 +333,20 @@ export class DurableHost {
       const { agent, config, principal } = await host.tools.authority(id);
       const conversation = await harness.conversation(id, context);
       const threadId = host.threadIds.get(id);
-      const forkedAt = threadId === undefined ? undefined : (await harness.snapshot(ThreadMap, context))?.threads[threadId]?.forkedAt;
+      const thread = threadId === undefined ? undefined : (await harness.snapshot(ThreadMap, context))?.threads[threadId];
+      const forkedAt = thread?.forkedAt;
       if (!conversation) throw new DurableAccessDenied();
       const captureToolViews = host.rooms?.mayRun(id) === undefined && host.owners.has(id);
       const owner = host.owners.get(id);
       const ref = await host.reportConversationRef(id);
       const env = durableReportEnv(agent.id, owner && ref ? { owner, ref } : undefined);
-      return { agent, config, principal, conversation, harness, forkedAt, captureToolViews, tools: host.tools, env };
+      const opened = host;
+      const renewable = owner !== undefined && host.rooms?.mayRun(id) === undefined && !host.sharedScopes.has(id) &&
+        (host.mainIds.has(id) || isPrivateThread(thread, owner));
+      return {
+        agent, config, principal, conversation, harness, forkedAt, renewable, captureToolViews, tools: host.tools, env,
+        handoff: (before: EntryId) => opened.cliSessionSeed(conversation, id, before),
+      };
     });
     const compactionSettings = createMainCompactionSettings(models);
     const store = durableStorePath(home, agent.id);
@@ -463,6 +470,19 @@ export class DurableHost {
     if (this.threadIds.has(id) || this.childKeys.has(id) || this.rooms?.isThread(id)) return;
     const key = this.memoryKey(id);
     if (key !== undefined) this.keeper.noteTurn(key, id, last);
+  }
+
+  /** Memory and earlier messages, with ids, to open a new CLI session partway through a conversation. */
+  private async cliSessionSeed(conversation: Conversation, id: ConversationId, before: EntryId) {
+    const transcript = handoffTranscript((await this.feed.read(conversation)).records)
+      .filter((entry) => Number(entry.id.slice(2)) < before);
+    const key = this.memoryKey(id);
+    const memory = key === undefined ? undefined : await this.harness.snapshot(MemoryDoc, key, context);
+    const memoryText = memory && renderMemory(memory, COMPACTION_MEMORY_CHARS);
+    return buildHandoff({
+      transcript, memory: memoryText ? { text: memoryText } : undefined, templates: await readToolLabels(),
+      maxChars: INPUT_CEILING_TOKENS,
+    }).text;
   }
 
   private memoryKey(id: ConversationId) {

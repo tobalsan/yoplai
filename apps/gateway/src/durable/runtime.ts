@@ -15,13 +15,17 @@ import { logWarn } from "../logging.js";
 import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
 import { rememberRuntimeFailure } from "./runtime-failure.js";
-import { FailureNoteEntry, RUNTIME_API, RuntimeToolsEntry, type RuntimeToolView } from "./state.js";
+import { INPUT_CEILING_TOKENS } from "./compaction.js";
+import { FailureNoteEntry, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeToolView } from "./state.js";
 import type { createDurableTools } from "./tools.js";
 
 const alreadyDispatched = "The runtime request was already dispatched.";
 const context = BACKGROUND_CONTEXT;
 
-const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: TaskId; sessionMeta: Record<string, JsonValue> }>({
+/** The CLI session a Durable conversation is using: its runtime, first input and estimated size in tokens. */
+type CliSession = { runtime: string; since: EntryId; tokens: number };
+
+const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: TaskId; session?: CliSession; sessionMeta: Record<string, JsonValue> }>({
   kind: "yoplai.runtime",
   version: 1,
   scope: "conversation",
@@ -36,6 +40,10 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     conversation: Conversation;
     harness: Harness;
     forkedAt?: EntryId;
+    /** Main and personal threads carry their CLI session across renewals and runtime switches. */
+    renewable: boolean;
+    /** Earlier conversation (Memory and messages before `before`) to open a new CLI session with. */
+    handoff: (before: EntryId) => Promise<string>;
     captureToolViews: boolean;
     env: Record<string, string | undefined>;
     tools: ReturnType<typeof createDurableTools>;
@@ -59,7 +67,10 @@ export async function preventRuntimeReplay(harness: Harness, id: ConversationId)
   }
 }
 
-async function consumeInputs(conversation: Conversation, transcript: TranscriptContext, forkedAt?: EntryId) {
+type Session = { runtime: string; promptTokens: number };
+const SEED_HEADER = "Earlier conversation follows, because this session is new. Bracketed ids can be opened with session_history read, around: <id>.";
+
+async function consumeInputs(conversation: Conversation, transcript: TranscriptContext, forkedAt?: EntryId, session?: Session) {
   const messages = transcript.messages.filter((message) => message.role === "user");
   const { entries, contributions } = await conversation.context(context);
   return conversation.commit(async (tx) => {
@@ -77,6 +88,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
       return wasHandled ? index : last;
     }, -1);
     let userIndex = 0;
+    let first: EntryId | undefined;
     const input: string[] = [];
     // Model-visible writes are queued while the generation is in flight.
     // Review can replace a message's text, so pair placed entries with the pinned request in user order.
@@ -89,9 +101,38 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
         input.push(typeof message.content === "string" ? message.content :
           message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n"));
         if (doc.dispatched === undefined || entry.id > doc.dispatched) doc.dispatched = entry.id;
+        first ??= entry.id;
       }
     }
-    return input.join("\n\n");
+    let seedBefore: EntryId | undefined;
+    if (session && first !== undefined) {
+      const fresh = { runtime: session.runtime, since: first, tokens: session.promptTokens };
+      const answered = entries.some((entry) => entry.id < first! && entry.id > (forkedAt ?? 0) &&
+        entry.model?.some((message) => message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted"));
+      const prefix = JSON.stringify([session.runtime]).slice(0, -1) + ",";
+      const handles = () => Object.keys(doc.sessionMeta).filter((key) => key.startsWith(prefix));
+      const forget = () => { for (const key of handles()) delete doc.sessionMeta[key]; };
+      const current = doc.session;
+      if (!current) {
+        if (!answered) doc.session = fresh;
+        else if (handles().length) {
+          doc.session = { ...fresh, tokens: 0 };
+        } else {
+          seedBefore = first;
+          doc.session = fresh;
+        }
+      } else if (current.runtime !== session.runtime) {
+        forget();
+        seedBefore = first;
+        doc.session = fresh;
+      } else if (current.tokens >= INPUT_CEILING_TOKENS) {
+        forget();
+        seedBefore = first;
+        doc.session = fresh;
+        await tx.appendEntry(conversation.id, { kind: SessionRenewedEntry.kind, data: { firstKept: first, timestamp: Date.now() } });
+      }
+    }
+    return { input: input.join("\n\n"), seedBefore };
   }, context);
 }
 
@@ -124,6 +165,13 @@ export function streamRuntime(
   void (async () => {
     let cleanupRuntime: (() => void) | undefined;
     let length = false;
+    // What the CLI saw this turn, to size its session. A runtime-reported `usage` replaces the estimate.
+    let seenChars = 0;
+    let streamedChars = 0;
+    let reportedTokens: number | undefined;
+    const countedCalls = new Set<string>();
+    const countedResults = new Set<string>();
+    let sized: { conversation: Conversation; runtime: string } | undefined;
     const text = { type: "text" as const, text: "" };
     let textIndex: number | undefined;
     function append(type: "text" | "thinking", delta: string) {
@@ -153,10 +201,26 @@ export function streamRuntime(
       message.content = message.content.filter((block) => block.type !== "toolCall");
     }
     try {
-      const { agent, principal, config, conversation, harness, forkedAt, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
+      const { agent, principal, config, conversation, harness, forkedAt, renewable, handoff, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, RuntimeToolView>();
       const rows: RuntimeToolView[] = [];
       function onEvent(event: StreamEvent) {
+        switch (event.type) {
+          case "text": streamedChars += event.data.length; break;
+          case "thinking": seenChars += event.data.length; break;
+          case "tool_call":
+            if (!countedCalls.has(event.id)) {
+              countedCalls.add(event.id);
+              seenChars += JSON.stringify(event.arguments ?? {}).length;
+            }
+            break;
+          case "tool_result":
+            if (!countedResults.has(event.id)) {
+              countedResults.add(event.id);
+              seenChars += event.content.length;
+            }
+            break;
+        }
         if (signal.aborted) return;
         switch (event.type) {
           case "text":
@@ -193,8 +257,17 @@ export function streamRuntime(
             break;
         }
       }
-      const input = await consumeInputs(conversation, transcript, forkedAt);
+      const runtimeId = getExtensionRuntime().getAgentRuntimes().get(model.provider)?.runtime.id ?? model.provider;
+      const consumed = await consumeInputs(conversation, transcript, forkedAt,
+        renewable ? { runtime: runtimeId, promptTokens: Math.ceil(getCurrentSystemPrompt(transcript.messages).length / 4) } : undefined);
+      if (renewable) sized = { conversation, runtime: runtimeId };
       signal.throwIfAborted();
+      let input = consumed.input;
+      if (consumed.seedBefore !== undefined) {
+        const seed = await handoff(consumed.seedBefore);
+        if (seed) input = `${SEED_HEADER}\n\n${seed}\n\n${input}`;
+      }
+      seenChars += input.length;
       if (agent.sdk !== model.provider) throw new Error("Agent runtime selection changed during dispatch.");
       const entry = getExtensionRuntime().getAgentRuntimes().get(agent.sdk);
       const validation = validateAgentRuntime(agent, entry, config.extensions?.multiUser?.enabled === true, readCliRuntimesMode(config).mode !== "off");
@@ -271,6 +344,7 @@ export function streamRuntime(
           if (event.stopReason === "length" || event.stopReason === "max_tokens") length = true;
           if (event.usage) {
             const { input, output, cacheRead = 0, cacheWrite = 0, totalTokens, cost } = event.usage;
+            reportedTokens = input + cacheRead + cacheWrite;
             message.usage = {
               input, output, cacheRead, cacheWrite, totalTokens,
               cost: { ...message.usage.cost, ...cost },
@@ -294,6 +368,7 @@ export function streamRuntime(
         message.stopReason = length ? "length" : "stop";
         dropLiveCalls();
         text.text = result.text;
+        streamedChars = Math.max(streamedChars, result.text.length);
         const at = message.content.indexOf(text);
         if (result.text && at < 0) message.content.push(text);
         if (!result.text && at >= 0) message.content.splice(at, 1);
@@ -310,6 +385,15 @@ export function streamRuntime(
       }
     } finally {
       cleanupRuntime?.();
+    }
+    if (sized) {
+      const { conversation, runtime } = sized;
+      // The CLI context grew even when the turn was aborted or failed.
+      const added = Math.ceil((seenChars + streamedChars) / 4);
+      await conversation.commit(async (tx) => {
+        const doc = await tx.doc(RuntimeDoc, conversation.id);
+        if (doc.session?.runtime === runtime) doc.session.tokens = reportedTokens ?? doc.session.tokens + added;
+      }, context).catch((error: unknown) => logWarn("Durable runtime session size not recorded", { error: String(error) }));
     }
     dropLiveCalls();
     if (message.stopReason === "aborted" || message.stopReason === "error") {

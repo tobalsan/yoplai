@@ -4,7 +4,7 @@ import type { FeedItem } from "@yoplai/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
 import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectRecords, projectReplyRounds, projectRunRounds } from "./feed-projection.js";
-import { ChildDigestEntry, FailureNoteEntry, InputEntry, RUNTIME_API, RuntimeToolsEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
+import { ChildDigestEntry, FailureNoteEntry, InputEntry, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 const conversationId = 1 as ConversationId;
 const task = 8 as TaskId;
@@ -424,5 +424,13 @@ it("lists every user attachment next to the unchanged text, with fileId only whe
     id: "m_30", role: "user", sender: "Mina", surface: "web", timestamp: 300,
     text: "Look\n\nAttachments: tile.png, notes.txt",
     attachments: [{ filename: "tile.png", mimeType: "image/png", fileId: id }, { filename: "notes.txt", mimeType: "text/plain" }],
+  }]);
+});
+
+it("shows a renewed CLI session as a threshold seam that starts at the first carried input", () => {
+  const renewed = entry(12, SessionRenewedEntry.kind, { data: { firstKept: 9, timestamp: 120 } });
+  expect(feedItems(projectRecords([renewed], {}, new Set(), "en"))).toEqual([{
+    id: "m_12", role: "seam", timestamp: 120, text: "Context compacted", reason: "threshold",
+    carried: { firstKept: "m_9", indexed: 0 },
   }]);
 });

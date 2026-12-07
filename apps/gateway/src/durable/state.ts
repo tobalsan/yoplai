@@ -100,6 +100,8 @@ export type RuntimeToolView = {
   afterThinking?: number;
 };
 export const RuntimeToolsEntry = defineEntry<RuntimeToolView[]>("yoplai.runtime-tools");
+/** Passive marker: the CLI session was renewed. `firstKept` is the first input the new session received. */
+export const SessionRenewedEntry = defineEntry<{ firstKept: EntryId; timestamp: number }>("yoplai.session-renewed");
 
 export const AbortedRuns = defineDoc<{ byFirst: Record<string, number[]> }>({
   kind: "yoplai.aborted-runs",
