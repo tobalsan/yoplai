@@ -90,8 +90,14 @@ export type RuntimeToolView = {
   id: string;
   name: string;
   arguments: JsonValue;
-  view: McpAppViewReference;
+  view?: McpAppViewReference;
   timestamp: number;
+  /** Set on native calls. A call that got no result is settled, not failed. */
+  isError?: boolean;
+  /** Stored for the record; display rows are flat. */
+  parentToolCallId?: string;
+  /** Thinking blocks before the call. Entries without it (views only) project first. */
+  afterThinking?: number;
 };
 export const RuntimeToolsEntry = defineEntry<RuntimeToolView[]>("yoplai.runtime-tools");
 

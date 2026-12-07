@@ -244,6 +244,10 @@ export function projectReplyRounds(entries: readonly EntryRecord[], byTask: Read
   });
 }
 
+function runtimeCall({ id, name, arguments: args, view }: RuntimeToolView): PublicToolCall {
+  return { type: "toolCall", id, name, arguments: args, view };
+}
+
 export function projectRecords(
   entries: readonly EntryRecord[],
   byTask: Readonly<Record<string, ReviewDecision>>,
@@ -274,20 +278,29 @@ export function projectRecords(
       const runtimeTools = projected.showReply && message.stopReason !== "aborted" && message.api === RUNTIME_API
         ? pending.runtimeTools?.filter(({ name }) => !invisible.has(name)) ?? []
         : [];
-      const content: PublicBlock[] = runtimeTools.map(({ id, name, arguments: args, view }) =>
-        ({ type: "toolCall", id, name, arguments: args, view }));
+      const content: PublicBlock[] = [];
+      const placed = runtimeTools.filter(({ afterThinking }) => afterThinking !== undefined);
+      const emitAfter = (thinking: number) => {
+        for (const tool of placed) if (tool.afterThinking === thinking) content.push(runtimeCall(tool));
+      };
+      for (const tool of runtimeTools) if (tool.afterThinking === undefined) content.push(runtimeCall(tool));
+      let thinking = 0;
+      emitAfter(0);
       for (const block of projected.content) {
         content.push(block);
+        if (block.type === "thinking") emitAfter(++thinking);
         if (block.type !== "toolCall" || block.name !== "codemode") continue;
         for (const { call } of results.get(block.id)?.nested ?? []) content.push(call);
       }
+      // Calls placed after thinking that is no longer public (redacted) still show, last.
+      for (const tool of placed) if (tool.afterThinking! > thinking) content.push(runtimeCall(tool));
       if (!content.length) continue;
       records.push({ kind: "assistant", id: anchor ?? "m_" + entry.id, entryId: entry.id, messageTimestamp: message.timestamp, message: {
         role: "assistant", content, timestamp: decision?.answeredAt ?? message.timestamp,
         meta: { api: message.api, provider: message.provider, model: message.model, usage: publicUsage(message.usage), stopReason: message.stopReason },
       } });
-      for (const { id, name, view, timestamp } of runtimeTools) {
-        records.push({ kind: "result", message: { role: "toolResult", toolCallId: id, toolName: name, view, isError: false, timestamp, content: [] } });
+      for (const { id, name, view, timestamp, isError } of runtimeTools) {
+        records.push({ kind: "result", message: { role: "toolResult", toolCallId: id, toolName: name, view, isError: isError ?? false, timestamp, content: [] } });
       }
       for (const [id, result] of results) {
         if (!result || !visible.has(id)) continue;
@@ -495,7 +508,9 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
 
 function projectPartial(live: LiveState, byTask: Readonly<Record<string, ReviewDecision>>) {
   const showReply = live.run !== undefined && byTask[live.run.taskId]?.state === "stream";
-  return publicBlocks(live.generation?.message?.content ?? [], showReply, () => undefined);
+  // Runtime turns stream native calls as partial blocks; Durable never runs them. Held drafts show nothing.
+  const runtime = live.generation?.message?.api === RUNTIME_API;
+  return publicBlocks(live.generation?.message?.content ?? [], showReply, (call) => runtime && showReply ? call : undefined);
 }
 
 export function feedDetail(records: readonly PublicRecord[], id: string): FeedDetail | undefined {
@@ -604,6 +619,14 @@ export function projectLive(
 ): FeedLive {
   const blocks = projectPartial(live, byTask);
   const toolCalls: FeedToolCall[] = [];
+  // A call is done once a later block exists; the last block's call is running. Errors show once the turn settles.
+  blocks.forEach((block, index) => {
+    if (block.type !== "toolCall" || hiddenNames.has(block.name)) return;
+    toolCalls.push({
+      id: block.id, name: block.name, arguments: block.arguments,
+      status: index < blocks.length - 1 ? "done" : "running", isError: false,
+    });
+  });
   if (live.tools?.length) {
     const calls = new Map<string, PublicToolCall>();
     const results = new Map<string, PublicResult>();
