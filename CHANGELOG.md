@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Durable memory caps each topic kind (12 open loops, 12 decisions, 8 digests) instead of sharing one pool, so a pile of open loops no longer evicts every decision and thread digest. The memory keeper now opens loops only for follow-ups in the conversation and drops settled ones, rather than mirroring issue trackers and background jobs.
 - Switching an agent that has code mode, tool deferral or model routing to a CLI model (Antigravity, Codex, Claude Code, OpenCode, Grok, Pi CLI) no longer fails. These settings are kept, paused on the CLI model with a note in the agent settings, and come back when you pick a Yoplai model. `sandbox` and `fallback_model` are still refused.
 
 ### Changed

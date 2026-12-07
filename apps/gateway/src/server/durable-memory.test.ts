@@ -497,8 +497,9 @@ it("asks for JSON only and retries a keeper reply that holds no JSON", async () 
     const { messages }: { messages: { role: string; text: string }[] } = JSON.parse(complete.mock.calls[1]![0].prompt);
     expect(messages.filter(({ role }) => role === "user").map(({ text }) => text)).toEqual(["File clipping 0", "File clipping 1"]);
     const { system } = complete.mock.calls[0]![0];
-    expect(system).toContain('The input is one JSON object: "topics" and "plan" are the stored memory, "messages" and "toolResults" are new excerpts of the conversation. Long texts are cut short.');
-    expect(system).toContain("and nothing else: no prose and no Markdown");
+    expect(system).toContain('Input JSON: "topics" and "plan" are stored memory; "messages" and "toolResults" are new excerpts, possibly clipped.');
+    expect(system).toContain('Return only a JSON object with "topics" and "drift" arrays');
+    expect(system).toContain("No prose or Markdown");
   } finally {
     await gateway.close();
     warn.mockRestore();

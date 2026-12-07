@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyKeeperResult, emptyMemory, parseKeeperResult, renderMemory } from "./memory.js";
+import { applyKeeperResult, editTopic, emptyMemory, parseKeeperResult, putThreadDigest, renderMemory, threadDigest } from "./memory.js";
 
 function apply(doc: ReturnType<typeof emptyMemory>, reply: unknown, refs: ReadonlySet<string>) {
   return applyKeeperResult(doc, parseKeeperResult(reply), refs, 200);
@@ -83,7 +83,7 @@ it("accepts but does not store resolved flags on new topics", () => {
   }));
 });
 
-it("bounds stored memory while keeping open loops ahead of digests", () => {
+it("bounds stored memory and trims long notes, refs and drift", () => {
   const refs = Array.from({ length: 12 }, (_, i) => "m_" + (i + 1));
   const merged = apply(emptyMemory(), {
     topics: [
@@ -92,8 +92,10 @@ it("bounds stored memory while keeping open loops ahead of digests", () => {
     ],
     drift: Array.from({ length: 10 }, (_, i) => ({ note: "Detour " + i + "\nfinish", refs: ["m_12", "m_13"] })),
   }, new Set(refs));
-  expect(merged.topics).toHaveLength(32);
-  expect(merged.topics.find(({ title }) => title === "Packing list")).toMatchObject({
+  expect(merged.topics).toHaveLength(9);
+  expect(merged.topics.filter(({ kind }) => kind === "digest")).toHaveLength(8);
+  expect(merged.topics[0]).toMatchObject({
+    title: "Packing list",
     note: "a".repeat(600),
     refs: ["m_5", "m_6", "m_7", "m_8", "m_9", "m_10", "m_11", "m_12"],
   });
@@ -117,21 +119,66 @@ it("renders complete priority lines and keeps citation ids inline", () => {
   expect(renderMemory(emptyMemory(), 4_000)).toBeUndefined();
 });
 
-it("keeps every open loop at capacity by evicting the decision", () => {
-  const loops = Array.from({ length: 31 }, (_, i) => ({
-    id: `loop-${i}`, kind: "open" as const, title: `Crate ${i}`, note: "Awaiting count.", refs: [],
+type Topic = ReturnType<typeof emptyMemory>["topics"][number];
+const kinds = ["open", "decision", "digest"] as const;
+const caps = { open: 12, decision: 12, digest: 8 };
+
+function fullMemory() {
+  const topics = kinds.flatMap((kind) => Array.from({ length: caps[kind] }, (_, i): Topic => ({
+    id: `${kind}-${i}`, kind, title: `${kind} ${i}`, note: "Stored.", refs: [],
+  })));
+  return { ...emptyMemory(), topics };
+}
+
+function countKinds(topics: Topic[]) {
+  return Object.fromEntries(kinds.map((kind) => [kind, topics.filter((t) => t.kind === kind).length]));
+}
+
+it.each(kinds)("a full %s group does not evict the other kinds", (kind) => {
+  const doc = fullMemory();
+  const result = apply(doc, { topics: [{ kind, title: "Extra", note: "New." }] }, new Set());
+  expect(result.topics).toEqual(kinds.flatMap((group) => {
+    const stored = doc.topics.filter((t) => t.kind === group);
+    return group === kind ? [{ id: "t_1", kind, title: "Extra", note: "New.", refs: [] }, ...stored.slice(0, -1)] : stored;
   }));
-  const doc = {
-    ...emptyMemory(),
-    topics: [{ id: "gate", kind: "decision" as const, title: "Delivery gate", note: "Use the south gate.", refs: [] }, ...loops],
-  };
-  const result = apply(doc, {
-    topics: [{ kind: "open", title: "Last crate", note: "Awaiting a label." }],
-  }, new Set());
-  expect(result.topics).toHaveLength(32);
-  expect(result.topics[0]).toMatchObject({ kind: "open", title: "Last crate" });
-  expect(result.topics.at(-1)).toMatchObject({ id: "loop-30", kind: "open" });
-  expect(result.topics.every(({ kind }) => kind === "open")).toBe(true);
+});
+
+it("within a full kind, changed items win and the oldest unchanged one is evicted", () => {
+  const doc = fullMemory();
+  const result = apply(doc, { topics: [
+    { id: "open-5", note: "Still waiting." },
+    { kind: "open", title: "Fresh", note: "New." },
+  ] }, new Set());
+  const open = result.topics.filter(({ kind }) => kind === "open");
+  expect(open[0]).toMatchObject({ id: "open-5", note: "Still waiting." });
+  expect(open[1]).toMatchObject({ title: "Fresh" });
+  expect(open.slice(2)).toEqual(doc.topics.slice(0, 11).filter(({ id }) => id !== "open-5"));
+});
+
+it("resolving an open loop into a decision with editTopic keeps it at full open and decision caps", () => {
+  const doc = fullMemory();
+  editTopic(doc, { action: "resolve", id: "open-11", note: "Settled." });
+  expect(countKinds(doc.topics)).toEqual({ open: 11, decision: 12, digest: 8 });
+  expect(doc.topics.find(({ kind }) => kind === "decision")).toMatchObject({ id: "open-11", note: "Settled." });
+  expect(doc.topics.some(({ id }) => id === "decision-11")).toBe(false);
+});
+
+it("resolving an open loop through the keeper survives while open loops are at cap", () => {
+  const doc = fullMemory();
+  const result = apply(doc, { topics: [
+    { id: "open-7", resolved: true, note: "Use the south gate." },
+    { kind: "open", title: "Another", note: "Waiting." },
+  ] }, new Set());
+  expect(countKinds(result.topics)).toEqual(caps);
+  expect(result.topics[0]).toMatchObject({ kind: "open", title: "Another" });
+  expect(result.topics.find(({ kind }) => kind === "decision")).toMatchObject({ id: "open-7" });
+  expect(result.topics.some(({ id }) => id === "decision-11")).toBe(false);
+});
+
+it("a thread digest survives while open loops are at cap and keeps its group order", () => {
+  const { topics } = fullMemory();
+  const digest = threadDigest("new", "Gate planning", "Recheck.");
+  expect(putThreadDigest(topics, digest)).toEqual([...topics.slice(0, 24), digest, ...topics.slice(24, -1)]);
 });
 
 it("checks the full topic shown to the keeper before accepting a change to its id", () => {
