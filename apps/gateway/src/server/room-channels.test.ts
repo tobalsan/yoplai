@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryDoc } from "../durable/memory.js";
 import { ThreadMap } from "../durable/state.js";
 import { durableStorePath } from "../durable/store-path.js";
+import { claudeModel, stubMaintenanceProvider } from "../test-utils/maintenance-provider.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";
 
@@ -969,6 +970,41 @@ it("renews a CLI session in a room-backed channel thread from its own feed, with
       await session.close(BACKGROUND_CONTEXT);
     }
   } finally {
+    await gateway.close();
+  }
+}, 40_000);
+
+it("carries the room's Memory into a renewed room-backed channel thread session", async () => {
+  const onBatch = vi.fn();
+  const seen: { native: unknown; message: string }[] = [];
+  const run: AgentRuntime["run"] = async (params) => {
+    seen.push({ native: await params.host.sessionMeta.read("native"), message: params.message });
+    await params.host.sessionMeta.write("native", "handle-" + seen.length);
+    params.onHistoryEvent({ type: "meta", usage: { input: 160_000, output: 1, totalTokens: 160_001 }, timestamp: Date.now() });
+    return { text: "Thread answer " + seen.length + "." };
+  };
+  const gateway = await channelGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)],
+    extraConfig: { maintenance: claudeModel }, keeper: { turns: 1, onBatch },
+  });
+  const provider = await stubMaintenanceProvider('{"topics":[{"kind":"open","title":"Quince grafting","note":"Grafting waits for frost."}]}');
+  try {
+    await gateway.seedModelKeys({ anthropic: "fixture-maintenance-key" });
+    const { room, channels } = await createRoom(gateway, "local");
+    expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
+    expect((await gateway.request("local", room + "/messages", json("POST", { message: "@pilot Remember quince grafting", clientSendId: "room-first" }))).ok).toBe(true);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledWith("committed"));
+    await gateway.submit(threadMention(gateway.advance(), "Count the pear crates."));
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(1));
+    await gateway.submit(threadMention(gateway.advance(), "Now the plum crates."));
+    await vi.waitFor(() => expect(gateway.posts).toHaveLength(2));
+    const renewed = seen.find(({ message }) => message.includes("Now the plum crates."))!;
+    expect(renewed.native).toBeUndefined();
+    expect(renewed.message).toMatch(/\[m_\d+\] user/);
+    expect(renewed.message).toContain("Quince grafting");
+    expect(renewed.message).toContain("Grafting waits for frost.");
+  } finally {
+    provider.restore();
     await gateway.close();
   }
 }, 40_000);
