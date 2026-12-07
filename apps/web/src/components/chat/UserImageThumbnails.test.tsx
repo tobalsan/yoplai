@@ -1,0 +1,33 @@
+import { afterEach, expect, it } from "vitest";
+import { getByRole, queryByRole } from "@testing-library/dom";
+import { render } from "solid-js/web";
+import type { FileBlock } from "@yoplai/shared";
+import { ChatReadOnlyContext } from "./ChatBlocks";
+import { LegacyUserMessage } from "./UserImageThumbnails";
+
+let dispose: (() => void) | undefined;
+afterEach(() => dispose?.());
+
+const file = (filename: string, direction: FileBlock["direction"], mimeType = "image/png"): FileBlock =>
+  ({ type: "file", fileId: "f-" + filename, filename, mimeType, size: 10, direction });
+
+function mount(files: FileBlock[], readOnly = false) {
+  const root = document.createElement("div");
+  dispose = render(() => <ChatReadOnlyContext.Provider value={readOnly}><LegacyUserMessage class="message user" content="" files={files} time={<div class="message-time" />} /></ChatReadOnlyContext.Provider>, root);
+  return root;
+}
+
+it("shows an inbound image as a thumbnail and other files as names", () => {
+  const root = mount([file("tile.png", "inbound"), file("plan.pdf", "inbound", "application/pdf")]);
+  expect(getByRole(root, "button", { name: "Open tile.png" })).toBeTruthy();
+  expect(root.querySelector(".message-files")?.textContent).toContain("plan.pdf");
+  expect(root.querySelector(".message-files")?.textContent).not.toContain("tile.png");
+});
+
+it("keeps an outbound image as a name, and read-only views name-only", () => {
+  expect(queryByRole(mount([file("out.png", "outbound")]), "button")).toBeNull();
+  dispose?.();
+  const root = mount([file("tile.png", "inbound")], true);
+  expect(queryByRole(root, "button")).toBeNull();
+  expect(root.textContent).toContain("tile.png");
+});

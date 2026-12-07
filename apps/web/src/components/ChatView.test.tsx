@@ -7755,6 +7755,31 @@ describe("ChatView abort handling", () => {
     dispose();
   });
 
+  it.each(["simple", "full"])("shows an inbound image above an unpainted bubble and keeps an outbound image as a card in %s history", async (mode) => {
+    setDetailLevel(mode === "full" ? "full" : "simple");
+    const image = (fileId: string, filename: string, direction: "inbound" | "outbound") => ({ type: "file", fileId, filename, mimeType: "image/png", size: 10, direction });
+    fetchFullHistoryMock.mockResolvedValue({ sessionId: "session-main", messages: [
+      { role: "user", timestamp: 1, content: [{ type: "text", text: "Attached file(s)." }, image("only-file", "only.png", "inbound")] },
+      { role: "user", timestamp: 2, content: [{ type: "text", text: "Look at this" }, image("cap-file", "cap.png", "inbound")] },
+      { role: "assistant", timestamp: 3, content: [image("out-file", "out.png", "outbound")] },
+    ] });
+    const { container, dispose } = renderView();
+    await waitFor(() => expect(queryByRole(container, "button", { name: "Open only.png" })).not.toBeNull());
+    const only = queryByRole(container, "button", { name: "Open only.png" })!;
+    const bubbleOf = (button: HTMLElement) => button.closest(".user-thumbs")!.nextElementSibling as HTMLElement;
+    expect(only.closest(".message.user")).toBeNull();
+    expect(bubbleOf(only).classList.contains("image-only")).toBe(true);
+    expect(bubbleOf(only).querySelector(".content")).toBeNull();
+    expect(container.textContent).not.toContain("Attached file(s).");
+    const captioned = queryByRole(container, "button", { name: "Open cap.png" })!;
+    expect(captioned.closest(".message.user")).toBeNull();
+    expect(bubbleOf(captioned).classList.contains("image-only")).toBe(false);
+    expect(bubbleOf(captioned).textContent).toContain("Look at this");
+    expect(queryByRole(container, "button", { name: "Open out.png" })).not.toBeNull();
+    expect(container.querySelectorAll(".user-thumbs")).toHaveLength(2);
+    dispose();
+  });
+
   it.each(["simple", "full"])("keeps two filenames in separate %s views and restores the superseded version's card", async (mode) => {
     enableAppViews();
     setDetailLevel(mode === "full" ? "full" : "simple");

@@ -9,7 +9,8 @@ import { formatTimestamp } from "../../lib/format";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { CopyButton } from "../CopyButton";
-import { ChatReadOnlyContext, CompactionSummary, CompactStatusView, ActivityGroup, ContentBlocks, FileAttachmentList, TranscriptFileCard, ModelMetaDisplay, ActiveToolIndicator, AssistantText, McpAppToolRow } from "./ChatBlocks";
+import { LegacyUserMessage } from "./UserImageThumbnails";
+import { ChatReadOnlyContext, CompactionSummary, CompactStatusView, ActivityGroup, ContentBlocks, TranscriptFileCard, ModelMetaDisplay, ActiveToolIndicator, AssistantText, McpAppToolRow } from "./ChatBlocks";
 import { userText, compactSummary, fullHistoryDisplayRows, type SimpleViewMessage, type SimpleToolMessage, type SimpleSummaryMessage, type FullDisplayRow } from "./chat-history";
 import type { AppViews } from "./appViews";
 
@@ -106,6 +107,14 @@ export function ChatTranscript(props: { agentId: string; gateway?: string; gatew
     return -1;
   });
 
+  const legacyTime = (item: SimpleViewMessage, row: SimpleViewMessage) => (
+    <div class="message-time">
+      {formatTimestamp(item.timestamp)}
+      <Show when={copyTurnFor(row)}>
+        {(texts) => <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard(texts()))} />}
+      </Show>
+    </div>
+  );
 
   return <ChatReadOnlyContext.Provider value={props.readOnly ?? false}>
           <Show when={historyCursor()}>
@@ -179,6 +188,7 @@ export function ChatTranscript(props: { agentId: string; gateway?: string; gatew
                         </Show>
                         <Show when={visible()}>
                           {(item) => (
+                            <Show when={item().role === "user"} fallback={
                             <div
                               class={`message ${item().role}${skipAnim ? " no-anim" : ""}`}
                               classList={{
@@ -188,28 +198,26 @@ export function ChatTranscript(props: { agentId: string; gateway?: string; gatew
                               }}
                               role={item().meta?.failure?.kind === "tool_interrupted" ? "status" : undefined}
                             >
-                              {item().role === "assistant" ? (
-                                <>
-                                  <Show when={item().content}>
-                                    <AssistantText class="content markdown-content" text={item().content} options={{ copyCode: true }} />
-                                  </Show>
-                                  <For each={item().files ?? []}>
-                                    {(file) => <TranscriptFileCard file={file} hidesFileCard={props.appViews.hidesFileCard} />}
-                                  </For>
-                                </>
-                              ) : (
-                                <>
-                                  <div class="content">{item().content}</div>
-                                  <FileAttachmentList files={item().files} />
-                                </>
-                              )}
-                              <div class="message-time">
-                                {formatTimestamp(item().timestamp)}
-                                <Show when={copyTurnFor(row())}>
-                                  {(texts) => <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard(texts()))} />}
-                                </Show>
-                              </div>
-                            </div>
+                              <Show when={item().content}>
+                                <AssistantText class="content markdown-content" text={item().content} options={{ copyCode: true }} />
+                              </Show>
+                              <For each={item().files ?? []}>
+                                {(file) => <TranscriptFileCard file={file} hidesFileCard={props.appViews.hidesFileCard} />}
+                              </For>
+                              {legacyTime(item(), row())}
+                            </div>}>
+                              <LegacyUserMessage
+                                class={`message user${skipAnim ? " no-anim" : ""}`}
+                                classList={{
+                                  "legacy-message-highlight": props.highlightHistoryIndex !== undefined && item().historyIndex === props.highlightHistoryIndex,
+                                  "system-message": !!item().meta?.failure,
+                                  "tool-interrupted": item().meta?.failure?.kind === "tool_interrupted",
+                                }}
+                                content={item().content}
+                                files={item().files}
+                                time={legacyTime(item(), row())}
+                              />
+                            </Show>
                           )}
                         </Show>
                         <Show
@@ -314,19 +322,14 @@ export function ChatTranscript(props: { agentId: string; gateway?: string; gatew
                           return (
                             <>
                               <Show when={msg().role === "user"}>
-                                <div class="message user">
-                                  <Show when={userText(msg())}>
-                                    <div class="content">{userText(msg())}</div>
-                                  </Show>
-                                  <FileAttachmentList
-                                    files={msg().content.filter(
-                                      (b): b is FileBlock => b.type === "file"
-                                    )}
-                                  />
-                                  <div class="message-time">
-                                    {formatTimestamp(msg().timestamp)}
-                                  </div>
-                                </div>
+                                <LegacyUserMessage
+                                  class="message user"
+                                  content={userText(msg())}
+                                  files={msg().content.filter(
+                                    (b): b is FileBlock => b.type === "file"
+                                  )}
+                                  time={<div class="message-time">{formatTimestamp(msg().timestamp)}</div>}
+                                />
                               </Show>
                               <Show when={compactSummary(msg()) !== undefined}>
                                 <CompactionSummary text={compactSummary(msg())!} timestamp={msg().timestamp} />

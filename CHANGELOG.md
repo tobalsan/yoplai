@@ -19,6 +19,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Quota rings and bars can show the share of each limit left instead of the share used. Set it under **Settings → General → Usage limits → Show usage as**, which writes `modelQuota.display: "left"`. The rail rings, their cards and the Admin → Quota page all follow it. Colours still warn as a limit runs low.
 
 - Antigravity quota rings (ALG-936): with `modelQuota.enabled`, the gateway polls an optional runtime `quota()` hook (the Antigravity extension runs `agy -p /usage`) and shows one ring per model group (Gemini; Claude/GPT) with 5-hour and weekly windows. Missing, old or signed-out `agy` means no ring.
+- Images you send in an agent chat show as thumbnails above your message (ALG-937). Click one to open the viewer, with previous/next across that message's images. A thumbnail that fails to load falls back to the file name. Older messages keep the file name. Feed items now carry `attachments` (with a `fileId` for web uploads).
 - Grok credits quota ring (ALG-935): with `modelQuota.enabled`, a single-user gateway that has the `grok` runtime polls Grok's billing endpoint using the saved `grok login`, and shows one weekly or monthly credit window with its reset. An expired login shows "Run `grok login`" and makes no request.
 
 ### Fixed

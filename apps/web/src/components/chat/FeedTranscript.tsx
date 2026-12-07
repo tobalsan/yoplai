@@ -1,3 +1,4 @@
+import { UserImageThumbnails, createUserImages } from "./UserImageThumbnails";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { isNoReply } from "@yoplai/shared/no-reply";
@@ -743,9 +744,12 @@ export function FeedTranscript(props: TranscriptProps & {
         classList={{ "feed-flash": !!item() && props.flashing === item()?.id, "feed-row-actions-open": actionsOpen() === key }}>
         <Show when={transcript().days.get(key)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <Show when={user()}>
-          {(message) => <>
-            <div class="message user no-anim">
-              <div class="content">{props.userContent ? props.userContent(message) : message().text}</div>
+          {(message) => { const images = createUserImages(() => message().attachments, () => message().text); const text = images.text; return <>
+            <Show when={!props.userContent}><UserImageThumbnails images={images.thumbs()} onError={images.fail} /></Show>
+            <div class="message user no-anim" classList={{ "image-only": !props.userContent && images.thumbs().length > 0 && !text() }}>
+              <Show when={props.userContent || text()}>
+                <div class="content">{props.userContent ? props.userContent(message) : text()}</div>
+              </Show>
               <div class="message-time">
                 <Show when={props.userAvatar} fallback={<>
                   {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
@@ -765,7 +769,7 @@ export function FeedTranscript(props: TranscriptProps & {
               </div>
             </Show>
             {props.threadLink?.(message().id)}
-          </>}
+          </>; }}
         </Show>
         <Show when={key.startsWith("answer:")}>
           <Show when={assistantSender()}>{(name) =>

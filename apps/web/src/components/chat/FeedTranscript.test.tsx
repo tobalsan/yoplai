@@ -313,3 +313,67 @@ it("does not append an older live partial after detail already contains newer me
   const last = await waitFor(() => getByText(root, "The orchard is ready."));
   expectOrder(getByText(root, "I’ll look around."), getByText(root, "The gate is clear."), last);
 });
+
+const img = (filename: string, fileId?: string) => ({ filename, mimeType: "image/png", ...(fileId && { fileId }) });
+const sent = (text: string, attachments: { filename: string; mimeType: string; fileId?: string }[]): FeedItem =>
+  ({ id: "m_1", role: "user", sender: "Local user", timestamp: started, text, attachments });
+const noLoad = async () => { throw new Error("no detail"); };
+
+it.each([
+  ["a send with an empty message", "Attachments: tile.png"],
+  ["the composer placeholder", "Attached file(s).\n\nAttachments: tile.png"],
+])("shows an image-only send (%s) as a thumbnail without a bubble or file name", async (_name, text) => {
+  mount(noLoad, "simple").frame([sent(text, [img("tile.png", "f1")])]);
+  const button = await waitFor(() => getByRole(root, "button", { name: "Open tile.png" }));
+  expect(button.querySelector("img")?.getAttribute("src")).toBe("/api/media/download/f1");
+  const bubble = root.querySelector(".message.user")!;
+  expect(bubble.classList.contains("image-only")).toBe(true);
+  expect(bubble.querySelector(".content")).toBeNull();
+  expect(bubble.textContent).toContain("Local user");
+  expect(root.textContent).not.toContain("tile.png");
+  expect(root.textContent).not.toContain("Attached file(s).");
+  expectOrder(button, bubble);
+});
+
+it("keeps typed text and lists non-image files under the thumbnails", async () => {
+  mount(noLoad, "simple").frame([sent("Look at these\n\nAttachments: a.png, b.png, plan.pdf",
+    [img("a.png", "f1"), img("b.png", "f2"), { filename: "plan.pdf", mimeType: "application/pdf", fileId: "f3" }])]);
+  await waitFor(() => getByRole(root, "button", { name: "Open a.png" }));
+  expect(queryAllByRole(root, "button", { name: /^Open / })).toHaveLength(2);
+  expect(root.querySelector(".message.user")?.classList.contains("image-only")).toBe(false);
+  expect(root.querySelector(".message.user .content")?.textContent).toBe("Look at these\n\nAttachments: plan.pdf");
+});
+
+it("drops only a thumbnail that fails to load and names that file in the text", async () => {
+  mount(noLoad, "simple").frame([sent("Attachments: a.png, b.png", [img("a.png", "f1"), img("b.png", "f2")])]);
+  const first = await waitFor(() => getByRole(root, "button", { name: "Open a.png" }));
+  fireEvent.error(first.querySelector("img")!);
+  await waitFor(() => expect(queryByRole(root, "button", { name: "Open a.png" })).toBeNull());
+  expect(getByRole(root, "button", { name: "Open b.png" })).toBeTruthy();
+  expect(root.querySelector(".message.user .content")?.textContent).toBe("Attachments: a.png");
+});
+
+it("renders today's text when no attachment can be a thumbnail", async () => {
+  mount(noLoad, "simple").frame([sent("Look\n\nAttachments: tile.png", [img("tile.png")])]);
+  await waitFor(() => expect(root.querySelector(".message.user .content")?.textContent).toBe("Look\n\nAttachments: tile.png"));
+  expect(queryAllByRole(root, "button", { name: /^Open / })).toHaveLength(0);
+});
+
+it("opens the viewer on the clicked image with only this message's images", async () => {
+  mount(noLoad, "simple").frame([sent("Attachments: a.png, b.png", [img("a.png", "f1"), img("b.png", "f2")])]);
+  fireEvent.click(await waitFor(() => getByRole(root, "button", { name: "Open b.png" })));
+  const dialog = await waitFor(() => getByRole(document.body, "dialog"));
+  expect(dialog.textContent).toContain("b.png");
+  expect(dialog.textContent).toContain("2 / 2");
+});
+
+it("keeps the open viewer steady when a thumbnail fails to load afterwards", async () => {
+  mount(noLoad, "simple").frame([sent("Attachments: a.png, b.png", [img("a.png", "f1"), img("b.png", "f2")])]);
+  const second = await waitFor(() => getByRole(root, "button", { name: "Open b.png" }));
+  fireEvent.click(second);
+  const dialog = await waitFor(() => getByRole(document.body, "dialog"));
+  fireEvent.error(root.querySelector("img[alt='a.png']")!);
+  await waitFor(() => expect(queryByRole(root, "button", { name: "Open a.png" })).toBeNull());
+  expect(dialog.textContent).toContain("b.png");
+  expect(dialog.textContent).toContain("2 / 2");
+});
