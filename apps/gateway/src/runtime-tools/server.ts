@@ -13,6 +13,11 @@ export type RuntimeTool = {
   call(args: Record<string, unknown>, id: string, signal: AbortSignal): Promise<ToolResult>;
   view?: McpAppView;
   hidden?: boolean;
+  /** Eligible to leave `tools/list` first when the inventory exceeds the list budget. */
+  deferred?: boolean;
+  /** Server/extension label used by `tool_search`. */
+  group?: string;
+  aliases?: string[];
 };
 
 type ToolSource = {
@@ -21,11 +26,12 @@ type ToolSource = {
 };
 
 type ToolCallEvent =
-  | { phase: "call"; id: string; name: string; arguments: Record<string, unknown>; view?: McpAppView }
-  | { phase: "result"; id: string; name: string; content: unknown[]; isError: boolean; view?: McpAppViewReference };
+  | { phase: "call"; id: string; name: string; arguments: Record<string, unknown>; view?: McpAppView; indirect?: true }
+  | { phase: "result"; id: string; name: string; content: unknown[]; isError: boolean; view?: McpAppViewReference; indirect?: true };
 
 type Run = {
   inventory(): Promise<Map<string, RuntimeTool>>;
+  plan(): Promise<ToolPlan>;
   resultView: ToolSource["resultView"];
   onCall?: (event: ToolCallEvent) => void;
   signal: AbortSignal;
@@ -47,6 +53,133 @@ const callSchema = z.object({
 });
 const runs = new Map<string, Run>();
 let listener: { server: ReturnType<typeof createServer>; url: Promise<string> } | undefined;
+
+export const DEFAULT_MAX_LIST_BYTES = 32_768;
+/** Clients such as Antigravity add their own per-tool framing to every listed tool. */
+const LIST_ENTRY_OVERHEAD_BYTES = 200;
+const SEARCH_DEFAULT_LIMIT = 10;
+const SEARCH_MAX_LIMIT = 25;
+
+type ListedTool = { name: string; description: string; inputSchema: object };
+type ToolPlan = {
+  listed: ListedTool[];
+  deferred: RuntimeTool[];
+  searchName: string;
+  callName: string;
+};
+
+const searchArgs = z.object({ query: z.string(), limit: z.number().int().min(1).max(SEARCH_MAX_LIMIT).optional() });
+const dispatchArgs = z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()).default({}) });
+const listEntry = ({ name, description, inputSchema }: ListedTool): ListedTool => ({ name, description, inputSchema });
+// Include one separator byte per entry and reserve the list wrapper up front.
+const listBytes = (entry: ListedTool) => Buffer.byteLength(JSON.stringify(listEntry(entry))) + LIST_ENTRY_OVERHEAD_BYTES + 1;
+
+function metaName(base: string, taken: Set<string>) {
+  if (!taken.has(base)) return base;
+  for (let n = 0; ; n++) {
+    const candidate = n === 0 ? `yoplai_${base}` : `yoplai_${base}_${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/** Single source of truth for which tools are listed eagerly and which are reachable only through the meta-tools. */
+function planTools(tools: readonly RuntimeTool[], maxBytes: number): ToolPlan {
+  const entryBudget = maxBytes - Buffer.byteLength('{"tools":[]}');
+  const taken = new Set(tools.map(({ name }) => name));
+  const searchName = metaName("tool_search", taken);
+  taken.add(searchName);
+  const callName = metaName("tool_call", taken);
+  const sized = tools.map((tool) => ({ tool, bytes: listBytes(tool) }));
+  if (sized.reduce((sum, { bytes }) => sum + bytes, 0) <= entryBudget) {
+    return { listed: tools.map(listEntry), deferred: [], searchName, callName };
+  }
+  const searchTool: ListedTool = {
+    name: searchName,
+    description: `Search deferred tools by name, group, or keywords and return their schemas for ${callName}. Use "*" to list groups.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: 'Keywords, tool name, or group; "*" lists groups' },
+        limit: { type: "integer", minimum: 1, maximum: SEARCH_MAX_LIMIT, description: `Default ${SEARCH_DEFAULT_LIMIT}` },
+      },
+      required: ["query"],
+    },
+  };
+  const callTool: ListedTool = {
+    name: callName,
+    description: `Call any tool by its exact name (use ${searchName} to find deferred tools and their schemas).`,
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string" }, arguments: { type: "object" } },
+      required: ["name"],
+    },
+  };
+  const metaBytes = listBytes(searchTool) + listBytes(callTool);
+  if (metaBytes > entryBudget) throw new RangeError("Tool list budget is too small for the deferral tools");
+  const eager = sized.filter(({ tool }) => !tool.deferred);
+  let eagerBytes = eager.reduce((sum, { bytes }) => sum + bytes, 0);
+  const bySize = [...eager].sort((a, b) => b.bytes - a.bytes || a.tool.name.localeCompare(b.tool.name));
+  const spilled = new Set<RuntimeTool>();
+  for (const { tool, bytes } of bySize) {
+    if (eagerBytes + metaBytes <= entryBudget) break;
+    spilled.add(tool);
+    eagerBytes -= bytes;
+  }
+  return {
+    listed: [
+      ...eager.filter(({ tool }) => !spilled.has(tool)).map(({ tool }) => listEntry(tool)),
+      searchTool, callTool,
+    ],
+    deferred: tools.filter((tool) => tool.deferred || spilled.has(tool)),
+    searchName, callName,
+  };
+}
+
+/** Prompt text for CLI runtimes whose tool list will be deferred; undefined when every tool is listed directly. */
+export function runtimeToolsSummary(tools: readonly RuntimeTool[]): string | undefined {
+  return summarizePlan(planTools(tools, DEFAULT_MAX_LIST_BYTES));
+}
+
+function summarizePlan(plan: ToolPlan) {
+  if (!plan.deferred.length) return;
+  return [
+    `${plan.deferred.length} tools are deferred and not listed directly. Call \`${plan.searchName}\` with a query to inspect their parameters, then invoke them with \`${plan.callName}\` ({ name, arguments }).`,
+    `Deferred groups: ${groupCounts(plan.deferred).map(([group, count]) => `${group} (${count})`).join(", ")}.`,
+  ].join("\n");
+}
+
+function groupCounts(tools: readonly RuntimeTool[]) {
+  const counts = new Map<string, number>();
+  for (const { group } of tools) counts.set(group ?? "other", (counts.get(group ?? "other") ?? 0) + 1);
+  return [...counts].sort(([a], [b]) => a.localeCompare(b));
+}
+
+const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+function searchTools(deferred: readonly RuntimeTool[], query: string, limit: number) {
+  const tokens = words(query);
+  if (!tokens.length || query.trim() === "*") {
+    return { groups: Object.fromEntries(groupCounts(deferred)) };
+  }
+  const scored: { tool: RuntimeTool; score: number }[] = [];
+  for (const tool of deferred) {
+    const name = tool.name.toLowerCase();
+    const group = (tool.group ?? "").toLowerCase();
+    const aliases = (tool.aliases ?? []).join(" ").toLowerCase();
+    const description = tool.description.toLowerCase();
+    let score = 0;
+    let all = true;
+    for (const token of tokens) {
+      const points = (name.includes(token) ? 4 : 0) + (group === token || words(group).includes(token) ? 4 : 0) +
+        (aliases.includes(token) ? 2 : 0) + (description.includes(token) ? 1 : 0);
+      if (!points) { all = false; break; }
+      score += points;
+    }
+    if (all) scored.push({ tool, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.tool.name.localeCompare(b.tool.name));
+  return { tools: scored.slice(0, limit).map(({ tool }) => listEntry(tool)), total: scored.length };
+}
 
 function listenerUrl() {
   if (listener) return listener.url;
@@ -82,34 +215,45 @@ export async function closeRuntimeToolServer() {
 }
 
 /** A turn owns one lazily opened endpoint and one immutable inventory. */
-export function openRuntimeTools(runSignal: AbortSignal, load: () => Promise<ToolSource>, onCall?: Run["onCall"]) {
+export function openRuntimeTools(runSignal: AbortSignal, load: () => Promise<ToolSource>, onCall?: Run["onCall"],
+  options: { maxListBytes?: number } = {}) {
   const controller = new AbortController();
   const signal = AbortSignal.any([runSignal, controller.signal]);
   let endpoint: Promise<RuntimeMcp> | undefined;
   let source: ToolSource | undefined;
   let tools: Map<string, RuntimeTool> | undefined;
   let pending: Promise<Map<string, RuntimeTool>> | undefined;
+  let planned: Promise<ToolPlan> | undefined;
+  let plan: ToolPlan | undefined;
+  const inventory = () => pending ??= load().then((loaded) => {
+    source = loaded;
+    return tools = new Map(loaded.tools.map((tool) => [tool.name, tool]));
+  });
+  const getPlan = () => planned ??= inventory().then((map) =>
+    plan = planTools([...map.values()], options.maxListBytes ?? DEFAULT_MAX_LIST_BYTES));
 
   function resolveTool(name: string, id: string, phase: "call"): RuntimeToolDisplay<McpAppView> | undefined;
   function resolveTool(name: string, id: string, phase: "result"): RuntimeToolDisplay<McpAppViewReference> | undefined;
   function resolveTool(name: string, id: string, phase: "call" | "result") {
+    if (signal.aborted) return;
+    if (plan?.deferred.length && (name === plan.searchName || name === plan.callName)) return { name, hidden: true };
     const tool = tools?.get(name);
-    if (!tool || signal.aborted) return;
+    if (!tool) return;
     const view = phase === "call" ? tool.view : source?.resultView(id);
     return { name, ...(view ? { view } : {}), ...(tool.hidden ? { hidden: true } : {}) };
   }
 
   const close = () => controller.abort();
   return {
+    async summary() {
+      signal.throwIfAborted();
+      return summarizePlan(await getPlan());
+    },
     mcp() {
       signal.throwIfAborted();
       return endpoint ??= (async () => {
         const token = randomBytes(32).toString("base64url");
-        const inventory = () => pending ??= load().then((loaded) => {
-          source = loaded;
-          return tools = new Map(loaded.tools.map((tool) => [tool.name, tool]));
-        });
-        runs.set(token, { signal, close, inventory, onCall, resultView: (id) => source?.resultView(id) });
+        runs.set(token, { signal, close, inventory, plan: getPlan, onCall, resultView: (id) => source?.resultView(id) });
         signal.addEventListener("abort", () => runs.delete(token), { once: true });
         try {
           const url = await listenerUrl();
@@ -185,9 +329,9 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     case "ping": return result({});
     case "tools/list": {
       try {
-        const inventory = await run.inventory();
+        const { listed } = await run.plan();
         signal.throwIfAborted();
-        return result({ tools: [...inventory.values()].map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+        return result({ tools: listed });
       } catch { return fail(-32603, "Tool inventory unavailable"); }
     }
     case "tools/call": {
@@ -197,28 +341,62 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       const metaId = _meta?.["claudecode/toolUseId"];
       const cliId = typeof metaId === "string" && metaId ? metaId : undefined;
       const callId = cliId ?? randomUUID();
+      let plan: ToolPlan;
+      let inventory: Map<string, RuntimeTool>;
+      try {
+        inventory = await run.inventory();
+        plan = await run.plan();
+        signal.throwIfAborted();
+      } catch (error) {
+        return result({ content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true });
+      }
+      const text = (message: string, isError = true): ToolResult => ({ content: [{ type: "text", text: message }], ...(isError ? { isError } : {}) });
+      if (plan.deferred.length && name === plan.searchName) {
+        const search = searchArgs.safeParse(args);
+        if (!search.success) return result(text(search.error.message));
+        const { query, limit = SEARCH_DEFAULT_LIMIT } = search.data;
+        return result(text(JSON.stringify(searchTools(plan.deferred, query, limit)), false));
+      }
+      const viaMeta = plan.deferred.length > 0 && name === plan.callName;
+      let targetName = name;
+      let targetArgs = args;
+      if (viaMeta) {
+        const call = dispatchArgs.safeParse(args);
+        if (!call.success) return result(text(call.error.message));
+        ({ name: targetName, arguments: targetArgs } = call.data);
+        if (targetName === plan.searchName || targetName === plan.callName) {
+          return result(text(`${targetName} cannot be called through ${plan.callName}; call it directly.`));
+        }
+        if (!inventory.has(targetName)) return result(text(`Unknown tool: ${targetName}. Call ${plan.searchName} to find available tools.`));
+      }
       let onCall: Run["onCall"];
       let outcome: ToolResult;
+      const marker = viaMeta ? { indirect: true as const } : {};
       try {
-        const tool = (await run.inventory()).get(name);
+        const tool = inventory.get(targetName);
         if (!tool) return fail(-32602, `Unknown tool: ${name}`);
-        signal.throwIfAborted();
-        onCall = cliId || tool.hidden ? undefined : run.onCall;
-        let validated = args;
+        onCall = (cliId && !viaMeta) || tool.hidden ? undefined : run.onCall;
+        let validated = targetArgs;
         try {
           validated = validateToolArguments({ ...tool, parameters: tool.inputSchema }, {
-            type: "toolCall", id: callId, name, arguments: args as ToolCall["arguments"],
+            type: "toolCall", id: callId, name: targetName, arguments: targetArgs as ToolCall["arguments"],
           }) as Record<string, unknown>;
+        } catch (error) {
+          if (viaMeta) {
+            const message = error instanceof Error ? error.message : String(error);
+            throw new Error(`${message}\nInput schema for ${targetName}: ${JSON.stringify(tool.inputSchema)}`);
+          }
+          throw error;
         } finally {
-          onCall?.({ phase: "call", id: callId, name, arguments: structuredClone(validated), view: tool.view });
+          onCall?.({ phase: "call", id: callId, name: targetName, arguments: structuredClone(validated), view: tool.view, ...marker });
         }
         outcome = await tool.call(validated, callId, signal);
         signal.throwIfAborted();
       } catch (error) {
-        outcome = { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true };
+        outcome = text(error instanceof Error ? error.message : String(error));
       }
       const { content, isError } = outcome;
-      onCall?.({ phase: "result", id: callId, name, content, isError: !!isError, view: isError ? undefined : run.resultView(callId) });
+      onCall?.({ phase: "result", id: callId, name: targetName, content, isError: !!isError, view: isError ? undefined : run.resultView(callId), ...marker });
       return result({ content, ...(isError ? { isError } : {}) });
     }
     default: return fail(-32601, "Method not found");

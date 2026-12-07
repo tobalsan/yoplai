@@ -11,7 +11,7 @@ import { requireActorExecution, type ExtensionRuntime } from "../extensions/runt
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
 import { getMcpAppView, yoplaiFileView } from "../mcp-apps/capture.js";
 import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
-import type { RuntimeTool } from "../runtime-tools/server.js";
+import { runtimeToolsSummary, type RuntimeTool } from "../runtime-tools/server.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableCoreTools, executeDurableCoreTool } from "./core-tools.js";
 import { durableExtensionEnv } from "./env.js";
@@ -162,23 +162,30 @@ export function createDurableTools(
   async function runtimeTools(id: ConversationId, emitProgress: ExtensionAgentToolContext["emitProgress"]) {
     const { principal } = await authority(id);
     const descriptors = await describe(id);
+    const { tools: metadata } = createToolDeferralCatalog(descriptors.filter(({ kind }) => kind !== "room"));
     return {
-      tools: descriptors.map((tool): RuntimeTool => ({
-        name: tool.name, description: tool.description, inputSchema: tool.parameters,
-        hidden: tool.extensionId === "taskLifecycle",
-        view: tool.kind === "core" && tool.canonicalName === "send_file" ? yoplaiFileView
-          : tool.mcp?.ui?.resourceUri ? { server: tool.mcp.server, tool: tool.mcp.tool, resourceUri: tool.mcp.ui.resourceUri } : undefined,
-        async call(args, callId, signal) {
-          const { block } = await checkCall(id, tool);
-          if (block) throw new Error(block);
-          signal.throwIfAborted();
-          const result = await execute(id, tool, args, {
-            callId, signal, emitProgress: (event) => { if (!signal.aborted) emitProgress?.(event); },
-          });
-          const { output, isError } = gatewayToolResult(result);
-          return { content: output, isError };
-        },
-      })),
+      tools: descriptors.map((tool): RuntimeTool => {
+        const meta = metadata.get(tool.name);
+        return {
+          name: tool.name, description: tool.description, inputSchema: tool.parameters,
+          deferred: meta?.exposure === "deferred",
+          group: meta?.namespace?.aliases?.[0] ?? tool.extensionId,
+          aliases: meta?.namespace && [meta.namespace.name, ...meta.namespace.aliases ?? []],
+          hidden: tool.extensionId === "taskLifecycle",
+          view: tool.kind === "core" && tool.canonicalName === "send_file" ? yoplaiFileView
+            : tool.mcp?.ui?.resourceUri ? { server: tool.mcp.server, tool: tool.mcp.tool, resourceUri: tool.mcp.ui.resourceUri } : undefined,
+          async call(args, callId, signal) {
+            const { block } = await checkCall(id, tool);
+            if (block) throw new Error(block);
+            signal.throwIfAborted();
+            const result = await execute(id, tool, args, {
+              callId, signal, emitProgress: (event) => { if (!signal.aborted) emitProgress?.(event); },
+            });
+            const { output, isError } = gatewayToolResult(result);
+            return { content: output, isError };
+          },
+        };
+      }),
       resultView: (callId: string) => getMcpAppView({ ...principal, agentId }, callId),
     };
   }
@@ -284,6 +291,9 @@ export function createDurableTools(
 
   return {
     authority, extensions, gate, runtimeTools,
+    async runtimeSummary(id: ConversationId) {
+      return runtimeToolsSummary((await runtimeTools(id, undefined)).tools);
+    },
     invisibleNames(selected: readonly string[]) {
       return new Set([TURN_PLAN, ...selected.flatMap((name) => registered.get(name) ?? [])
         .filter(({ extensionId }) => extensionId === "taskLifecycle")

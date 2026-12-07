@@ -1629,6 +1629,7 @@ export class DurableHost {
       const contributions = await durablePromptContributions(agent, config, principal, this.runtime, shared);
       const prompt = await buildRuntimeSystemPrompt(agent, workspaceDir, displayName, undefined, firstRun, {
         contributions, runtimePath: principal.conversationFiles.runtimePath,
+        deferredToolsSummary: await this.tools.runtimeSummary(id),
       });
       const primary = { provider: agent.sdk, modelId: agent.model.model };
       const change: AgentChange = {

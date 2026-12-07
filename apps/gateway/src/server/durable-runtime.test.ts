@@ -850,6 +850,77 @@ function runtimeMcpRequest(mcp: RuntimeMcp, method: string, params = {}) {
   });
 }
 
+it.each(["Durable", "legacy"])("finds and invokes a deferred MCP tool from a %s runtime turn", async (mode) => {
+  const name = "mcp__orchard__show_inventory";
+  const args = { count: 7 };
+  const id = "toolu_orchard_inventory";
+  const view = { server: "orchard", tool: "show_inventory", resourceUri: "ui://orchard/inventory" };
+  const execute = vi.fn(() => ({ content: [{ type: "text", text: "Seven pears." }] }));
+  const gateway = await startDurableTestGateway({
+    appViews: true,
+    enableDurableMode: mode === "Durable",
+    extraYaml: "sdk: echo\ntoolDeferral: { enabled: false }",
+    fixtureExtensions: [{
+      ...runtimeFixture(async ({ host, message, onEvent, onHistoryEvent }) => {
+        onHistoryEvent({ type: "user", text: message, timestamp: Date.now() });
+        expect((await host.systemPrompt()).text).toMatch(/tool_search.*inspect their parameters.*tool_call/);
+        expect((await host.systemPrompt()).text).toContain("orchard (1)");
+        const mcp = await host.mcp?.();
+        if (!mcp) throw new Error("Runtime has no MCP endpoint");
+        const list = await (await runtimeMcpRequest(mcp, "tools/list")).json();
+        expect(Buffer.byteLength(JSON.stringify(list.result)) + list.result.tools.length * 200).toBeLessThan(32_768);
+        const names = list.result.tools.map((tool: { name: string }) => tool.name);
+        expect(names).toEqual(expect.arrayContaining(["send_file", "tool_search", "tool_call"]));
+        expect(names).not.toContain(name);
+        const search = await (await runtimeMcpRequest(mcp, "tools/call", {
+          name: "tool_search", arguments: { query: "show inventory" },
+        })).json();
+        expect(JSON.parse(search.result.content[0].text).tools[0]).toMatchObject({ name, inputSchema: { required: ["count"] } });
+        expect(mcp.resolveTool("tool_call", id, "call")).toEqual({ name: "tool_call", hidden: true });
+        expect(mcp.resolveTool(name, id, "call")).toEqual({ name, view });
+        const call = await (await runtimeMcpRequest(mcp, "tools/call", {
+          name: "tool_call", arguments: { name, arguments: args }, _meta: { "claudecode/toolUseId": id },
+        })).json();
+        expect(call.result).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("Seven pears.") }] });
+        expect(call.result.isError).toBeUndefined();
+        expect(mcp.resolveTool(name, id, "result")).toMatchObject({ name, view: { ...view, recordId: expect.any(String) } });
+        const text = "Inventoried the orchard.";
+        onEvent({ type: "text", data: text });
+        onHistoryEvent({ type: "assistant_text", text, timestamp: Date.now() });
+        return { text };
+      }),
+      getAgentTools: () => [{
+        name, description: "Show the orchard inventory.", mcp: { ...view, ui: { resourceUri: view.resourceUri, visibility: ["model", "app"] } },
+        parameters: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },
+        execute,
+      }, ...Array.from({ length: 120 }, (_, index) => ({
+        name: "orchard_tool_" + index, description: "Orchard tool",
+        parameters: { type: "object", properties: { note: { type: "string", description: "Fruit tree notes. ".repeat(65) } } },
+        execute: () => "unused",
+      }))],
+    }],
+  });
+  try {
+    const sender = await gateway.send("local", "Show the orchard inventory", { clientSendId: "orchard-deferred" }, "ws");
+    await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(args, expect.objectContaining({ toolCallId: id }));
+    if (mode === "Durable") {
+      const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+      expect(answer).toMatchObject({ text: "Inventoried the orchard.", toolCallCount: 1 });
+      const response = await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id);
+      expect(await response.json()).toMatchObject({ toolCalls: [{
+        id, name, arguments: args, result: { view },
+      }] });
+    } else {
+      expect(sender.events).toContainEqual(expect.objectContaining({ type: "tool_call", id, name, arguments: args, view }));
+      expect(sender.events).toContainEqual(expect.objectContaining({ type: "tool_result", id, name, isError: false, view: expect.objectContaining(view) }));
+    }
+  } finally {
+    await gateway.close();
+  }
+});
+
 it.each(["sequential", "parallel"])("shows and opens both files from %s runtime calls without native IDs", async (order) => {
   const files = [
     { filename: "pears.txt", title: "Pear inventory", text: "Two pear trees.\n" },
