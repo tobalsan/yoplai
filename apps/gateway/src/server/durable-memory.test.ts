@@ -1179,7 +1179,11 @@ it("keeper batch line: logs net topic changes and the entry range per committed 
 
 it("keeper batch line: logs the clip width and dropped topic count when memory is clipped", async () => {
   const { gateway, onBatch, complete, log, turn } = await setup();
-  const topics = Array.from({ length: 30 }, (_, index) => ({ kind: "open", title: "Loop " + index, note: "n".repeat(600) }));
+  const topics = [
+    ...Array.from({ length: 12 }, (_, index) => ({ kind: "open", title: "Loop " + index, note: "n".repeat(600) })),
+    ...Array.from({ length: 12 }, (_, index) => ({ kind: "decision", title: "Decision " + index, note: "n".repeat(600) })),
+    ...Array.from({ length: 6 }, (_, index) => ({ kind: "digest", title: "Digest " + index, note: "n".repeat(600) })),
+  ];
   complete.mockResolvedValueOnce(JSON.stringify({ topics })).mockResolvedValue('{"topics":[]}');
   try {
     await turn("Seed memory.");
