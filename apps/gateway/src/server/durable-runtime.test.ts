@@ -195,6 +195,45 @@ it("places a native call after the thinking that preceded it when the streamed t
   }
 });
 
+it("keeps narration, thinking and tool calls in the order they happened, live and settled", async () => {
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "Reading the " });
+      onEvent({ type: "text", data: "trays." });
+      onEvent({ type: "tool_call", id: "read-1", name: "read", arguments: {} });
+      onEvent({ type: "tool_result", id: "read-1", name: "read", content: "ok", isError: false });
+      onEvent({ type: "text", data: "Now watering." });
+      onEvent({ type: "thinking", data: "Which tray?" });
+      onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: {} });
+      onEvent({ type: "tool_result", id: "water-1", name: "water", content: "ok", isError: false });
+      onEvent({ type: "text", data: "All watered." });
+      await release.promise;
+      return { text: "All watered." };
+    })],
+  });
+  const order = (parts: NonNullable<FeedDetail["parts"]>) =>
+    parts.map((part) => part.type === "tool" ? "tool:" + part.call.id : part.type === "text" ? "text:" + part.text : "thinking:" + part.thinking);
+  const expected = ["text:Reading the trays.", "tool:read-1", "text:Now watering.", "thinking:Which tray?", "tool:water-1", "text:All watered."];
+  try {
+    expect((await gateway.postMessage("local", "Water", { clientSendId: "order" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const feed = await (await gateway.request("local", "/api/agents/pilot/feed")).json();
+      expect(order(feed.live.parts)).toEqual(expected);
+    });
+    release.resolve();
+    const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant" });
+    const read = async () => (await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json() as FeedDetail);
+    expect(order((await read()).parts!)).toEqual(expected);
+    expect(order((await read()).parts!)).toEqual(expected);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
 function observeFinals(finals: AssistantMessage[]) {
   return (factory: DurableModelsFactory): DurableModelsFactory => async (...args) => {
     const models = await factory(...args);
@@ -985,7 +1024,7 @@ it("uses the configured maintenance model to keep memory and seeds a private thr
   }
 });
 
-it("streams a continuous reply when native tool activity falls between text chunks", async () => {
+it("splits streamed text around native tool activity into separate blocks", async () => {
   const sendTail = latch();
   const finish = latch();
   const gateway = await startDurableTestGateway({
@@ -1005,10 +1044,10 @@ it("streams a continuous reply when native tool activity falls between text chun
     const sender = await gateway.send("local", "Check the orchard", { clientSendId: "interleaved-tool" }, "ws");
     await vi.waitFor(() => expect(streamed(sender)).toBe("Orchard "));
     sendTail.resolve();
-    await vi.waitFor(async () => expect((await readFeed(gateway)).live?.text).toBe("Orchard ready."));
+    await vi.waitFor(async () => expect((await readFeed(gateway)).live?.parts?.map((part) => part.type === "text" ? part.text : part.type)).toEqual(["Orchard ", "tool", "ready."]));
     finish.resolve();
     await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
-    expect(streamed(sender)).toBe("Orchard ready.");
+    expect(streamed(sender)).toBe("Orchard \nready.");
     expect(sender.events.some(({ type }) => type === "error")).toBe(false);
   } finally {
     sendTail.resolve();

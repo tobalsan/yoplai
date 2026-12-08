@@ -16,7 +16,7 @@ import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
 import { rememberRuntimeFailure } from "./runtime-failure.js";
 import { INPUT_CEILING_TOKENS } from "./compaction.js";
-import { FailureNoteEntry, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeToolView } from "./state.js";
+import { FailureNoteEntry, isRuntimeText, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeRow, type RuntimeTextView, type RuntimeToolView } from "./state.js";
 import type { createDurableTools } from "./tools.js";
 
 const alreadyDispatched = "The runtime request was already dispatched.";
@@ -174,18 +174,26 @@ export function streamRuntime(
     const countedCalls = new Set<string>();
     const countedResults = new Set<string>();
     let sized: { conversation: Conversation; runtime: string } | undefined;
-    const text = { type: "text" as const, text: "" };
-    let textIndex: number | undefined;
+    const rows: RuntimeRow[] = [];
+    // The narration row behind each streamed text block.
+    const textRows = new Map<object, RuntimeTextView>();
     function append(type: "text" | "thinking", delta: string) {
       if (!delta) return;
       if (type === "text") {
-        // Durable's feed joins separate text blocks with newlines.
-        if (textIndex === undefined) {
-          textIndex = message.content.length;
-          message.content.push(text);
+        // Text extends the last block only when that block is text, so narration keeps its place.
+        const last = message.content.at(-1);
+        const contentIndex = last?.type === "text" ? message.content.length - 1 : message.content.length;
+        if (last?.type === "text") {
+          last.text += delta;
+          textRows.get(last)!.text += delta;
+        } else {
+          const block = { type: "text" as const, text: delta };
+          const row: RuntimeTextView = { type: "text", text: delta, afterThinking: message.content.filter((item) => item.type === "thinking").length };
+          message.content.push(block);
+          textRows.set(block, row);
+          rows.push(row);
         }
-        text.text += delta;
-        stream.push({ type: "text_delta", contentIndex: textIndex, delta, partial: message });
+        stream.push({ type: "text_delta", contentIndex, delta, partial: message });
         return;
       }
       const previous = message.content.at(-1);
@@ -205,7 +213,6 @@ export function streamRuntime(
     try {
       const { agent, principal, config, conversation, harness, forkedAt, renewable, seam, handoff, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, RuntimeToolView>();
-      const rows: RuntimeToolView[] = [];
       function onEvent(event: StreamEvent) {
         switch (event.type) {
           case "text": streamedChars += event.data.length; break;
@@ -359,21 +366,23 @@ export function streamRuntime(
       if (signal.aborted || result.aborted) {
         message.stopReason = "aborted";
       } else {
-        if (rows.length) {
+        // The final reply is the one stored text block; earlier narration becomes ordered rows.
+        const last = message.content.at(-1);
+        const trailing = last?.type === "text" ? textRows.get(last) : undefined;
+        dropLiveCalls();
+        const kept = result.text ? rows.filter((row) => row !== trailing) : rows.filter((row) => !isRuntimeText(row));
+        message.content = message.content.filter((block) => block.type !== "text");
+        if (result.text) message.content.push({ type: "text", text: result.text });
+        if (kept.length) {
           // Delivery and forks can only see entries through the assistant answer.
           await conversation.commit((tx) => {
             signal.throwIfAborted();
-            return tx.appendEntry(conversation.id, { kind: RuntimeToolsEntry.kind, data: rows });
+            return tx.appendEntry(conversation.id, { kind: RuntimeToolsEntry.kind, data: kept });
           }, context);
           signal.throwIfAborted();
         }
         message.stopReason = length ? "length" : "stop";
-        dropLiveCalls();
-        text.text = result.text;
         streamedChars = Math.max(streamedChars, result.text.length);
-        const at = message.content.indexOf(text);
-        if (result.text && at < 0) message.content.push(text);
-        if (!result.text && at >= 0) message.content.splice(at, 1);
       }
     } catch (error) {
       message.stopReason = signal.aborted ? "aborted" : "error";

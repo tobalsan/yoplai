@@ -4,7 +4,7 @@ import { fireEvent, getByRole, getByText, queryAllByRole, queryByRole, queryByTe
 import { render } from "solid-js/web";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { RunViewer } from "./RunViewer";
-import type { FeedDetail, FeedItem, FeedLive, FeedToolCall } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall } from "@yoplai/shared/types";
 import type { HistoryViewMode } from "../../api/types";
 import { createFeedDetails, FeedTranscript, feedAppViewCalls } from "./FeedTranscript";
 import { createFeedWindow } from "./feed-window";
@@ -376,4 +376,65 @@ it("keeps the open viewer steady when a thumbnail fails to load afterwards", asy
   await waitFor(() => expect(queryByRole(root, "button", { name: "Open a.png" })).toBeNull());
   expect(dialog.textContent).toContain("b.png");
   expect(dialog.textContent).toContain("2 / 2");
+});
+
+const narrate = (text: string): FeedPart => ({ type: "text", text, timestamp: started });
+const runCalls = (status: "running" | "done" = "done"): FeedToolCall[] => [
+  { id: "read", name: "read_tray", status, isError: false },
+  { id: "water", name: "water_tray", status, isError: false },
+];
+const runParts = (calls: FeedToolCall[]): FeedPart[] => [
+  narrate("Reading the trays."), { type: "tool", call: calls[0] },
+  narrate("Now watering."), { type: "thinking", thinking: "Which tray?" }, { type: "tool", call: calls[1] },
+  narrate("All watered."),
+];
+const liveRun = (parts: FeedPart[], calls: FeedToolCall[]): FeedLive => ({
+  runId: "orchard", toolCalls: calls, reasoning: ["Which tray?"],
+  text: "Reading the trays.\nNow watering.\nAll watered.", parts,
+});
+
+it("shows live narration between the activity groups it happened around, with no stored answer yet", async () => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "full");
+  const calls = runCalls();
+  frame([], liveRun(runParts(calls), calls));
+  const first = await waitFor(() => getByText(root, "Reading the trays."));
+  const groups = queryAllByRole(root, "button", { name: /tool call/ });
+  expect(groups).toHaveLength(2);
+  expectOrder(first, groups[0], getByText(root, "Now watering."), groups[1], getByText(root, "All watered."));
+});
+
+it("keeps the same narration order through live, settled-without-detail and settled-with-detail", async () => {
+  const pending: ((detail: FeedDetail) => void)[] = [];
+  const { frame } = mount(() => new Promise<FeedDetail>((resolve) => pending.push(resolve)), "full");
+  const calls = runCalls();
+  const parts = runParts(calls);
+  const check = () => {
+    expect(queryAllByRole(root, "button", { name: /tool call/ })).toHaveLength(2);
+    expect(root.textContent!.match(/Reading the trays\./g)).toHaveLength(1);
+    expect(root.textContent!.match(/Now watering\./g)).toHaveLength(1);
+    expect(root.textContent!.match(/All watered\./g)).toHaveLength(1);
+    const groups = queryAllByRole(root, "button", { name: /tool call/ });
+    expectOrder(getByText(root, "Reading the trays."), groups[0], getByText(root, "Now watering."), groups[1], getByText(root, "All watered."));
+  };
+  const live = liveRun(parts, calls);
+  frame([], live);
+  await waitFor(check);
+  const stored: FeedItem = { id: "m_2", role: "assistant", timestamp: started, text: "Reading the trays.\nNow watering.\nAll watered.", toolCallCount: 2 };
+  frame([stored], null);
+  await waitFor(() => expect(pending).toHaveLength(1));
+  check();
+  pending.shift()!({ id: "m_2", timestamp: started, text: stored.text, reasoning: ["Which tray?"], toolCalls: calls, parts });
+  await waitFor(() => expect(root.querySelector(".feed-row")).toBeTruthy());
+  await waitFor(check);
+});
+
+it("keeps narration visible and shows the silent notice for a NO_REPLY final part", async () => {
+  const calls = runCalls().slice(0, 1);
+  const parts: FeedPart[] = [narrate("Checking the tray."), { type: "tool", call: calls[0] }, narrate("NO_REPLY")];
+  const text = "Checking the tray.\nNO_REPLY";
+  const { frame } = mount(async () => ({ id: "m_2", timestamp: started, text, reasoning: [], toolCalls: calls, parts }), "full");
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text, toolCallCount: 1 }]);
+  await waitFor(() => getByText(root, "Checking the tray."));
+  expect(getByText(root, /chose not to reply anything/)).toBeTruthy();
+  expect(queryByText(root, "NO_REPLY")).toBeNull();
 });

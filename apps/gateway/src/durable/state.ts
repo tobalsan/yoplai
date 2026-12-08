@@ -99,7 +99,11 @@ export type RuntimeToolView = {
   /** Thinking blocks before the call. Entries without it (views only) project first. */
   afterThinking?: number;
 };
-export const RuntimeToolsEntry = defineEntry<RuntimeToolView[]>("yoplai.runtime-tools");
+/** Narration that came before the final answer. Placed like a tool row. */
+export type RuntimeTextView = { type: "text"; text: string; afterThinking: number };
+export type RuntimeRow = RuntimeToolView | RuntimeTextView;
+export const isRuntimeText = (row: RuntimeRow): row is RuntimeTextView => "type" in row;
+export const RuntimeToolsEntry = defineEntry<RuntimeRow[]>("yoplai.runtime-tools");
 /** Passive marker: the CLI session was renewed. `firstKept` is the first input the new session received. */
 export const SessionRenewedEntry = defineEntry<{ firstKept: EntryId; timestamp: number }>("yoplai.session-renewed");
 

@@ -2931,7 +2931,7 @@ export type FeedPart =
 
 export type FeedDetail = FeedMessage & { reasoning: string[]; toolCalls: FeedToolCall[]; parts?: FeedPart[] };
 export type FeedHit = Pick<FeedMessage, "id" | "timestamp"> & { role: "user" | "assistant"; snippet: string };
-export type FeedLive = Pick<FeedDetail, "text" | "reasoning" | "toolCalls"> & { runId?: string; plan?: TurnPlan };
+export type FeedLive = Pick<FeedDetail, "text" | "reasoning" | "toolCalls"> & { runId?: string; plan?: TurnPlan; /** Thinking, text and calls in the order they happened. */ parts?: FeedPart[] };
 
 export type RoomRunStatus = { agentId: string; messageId: string; runId: string; startedBy: { id: string; name: string } };
 export type RoomMention = { agentId: string; state: "received" | "working" | "replied" | "ended"; replyId?: string };
