@@ -70,6 +70,10 @@ export async function getModelPolicy(harness: Harness, id: ConversationId) {
   return { primary: state?.primary, fallback: live?.run?.inputs.some((input) => state?.attempts[input] !== undefined) ?? false };
 }
 
+export async function fallbackOriginalInputs(tx: Tx, conversation: ConversationId, id: SubmissionId) {
+  return (await tx.doc(FallbackDoc, conversation)).attempts[id]?.inputs ?? [];
+}
+
 export async function originalFallbackInput(harness: Harness, conversation: Conversation, id: SubmissionId) {
   const state = await harness.snapshot(FallbackDoc, conversation.id, context);
   return state?.attempts[id]?.inputs[0];

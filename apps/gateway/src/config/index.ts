@@ -424,11 +424,6 @@ export function loadConfig(configPathOverride?: string): GatewayConfig {
     }
   }
 
-  // Apply defaults
-  for (const agent of result.agents) {
-    if (!agent.queueMode) agent.queueMode = "queue";
-  }
-
   if (!configPathOverride) {
     rawLoadedConfig = result;
     cachedConfig = result;

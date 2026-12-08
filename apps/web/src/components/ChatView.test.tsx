@@ -7379,8 +7379,16 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(streamMessageMock).toHaveBeenCalledTimes(1));
   });
 
-  it.each(["queue", "interrupt"])("handles an MCP App message during %s streaming without interrupting", async (queueMode) => {
-    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Agent", queueMode });
+  it.each(["queue", "interrupt", "steer"])("handles an MCP App message during classic %s streaming without interrupting", async (queueMode) => {
+    const durable = queueMode === "steer";
+    if (durable) {
+      routeState.agentId = "agent-1@east";
+      routeState.session = "session-main";
+      await seedDurableMode(true);
+    }
+    fetchAgentMock.mockResolvedValue({
+      id: routeState.agentId, name: "Agent", queueMode, durable, ...(durable && { gateway: "east" }),
+    });
     const cleanup = vi.fn();
     streamMessageMock.mockReturnValue(cleanup);
     const { container, replies, send } = await openMessageApp();
@@ -7390,13 +7398,51 @@ describe("ChatView abort handling", () => {
     container.querySelector<HTMLButtonElement>(".send-btn")!.click();
     await waitFor(() => expect(streamMessageMock).toHaveBeenCalledTimes(1));
     send("Selected object");
-    if (queueMode === "queue") {
+    if (queueMode !== "interrupt") {
       await waitFor(() => expect(replies).toHaveBeenCalledWith({ jsonrpc: "2.0", id: "view-message", result: {} }, "https://apps.test"));
       expect(streamMessageMock).toHaveBeenCalledTimes(2);
     } else {
       await waitFor(() => expect(replies).toHaveBeenCalledWith(expect.objectContaining({ id: "view-message", error: expect.objectContaining({ code: -32000 }) }), "https://apps.test"));
       expect(streamMessageMock).toHaveBeenCalledTimes(1);
     }
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(postAbortMock).not.toHaveBeenCalled();
+  });
+
+  it("sends composer and view follow-ups during a Durable steer turn", async () => {
+    enableAppViews();
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true, queueMode: "steer" });
+    const view = { server: "fixture", tool: "draw", resourceUri: "ui://fixture/view.html", recordId: "drawing-record" };
+    const feed: FeedWindow = {
+      ...feedWindow([feedMessage(1)]),
+      live: {
+        runId: "drawing-run", text: "Drawing the orchard", reasoning: [],
+        toolCalls: [{ id: "garden-drawing", name: "fixture_draw", status: "done", isError: false, result: { text: "Drawn", view } }],
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+      Response.json(String(input).includes("/feed?") ? feed : {}),
+    ));
+    const cleanup = vi.fn();
+    streamMessageMock.mockReturnValue(cleanup);
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(queryByTitle(container, "fixture MCP App")).not.toBeNull());
+    const frame = queryByTitle(container, "fixture MCP App") as HTMLIFrameElement;
+    initializeApp(frame);
+    const replies = vi.spyOn(frame.contentWindow!, "postMessage");
+    const composer = getByRole(container, "textbox");
+    fireEvent.input(composer, { target: { value: "Count the trees" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(streamMessageMock).toHaveBeenCalledTimes(1));
+    expect(queryByRole(container, "button", { name: "Stop agent" })).not.toBeNull();
+
+    appMessage(frame, { jsonrpc: "2.0", id: "follow-up", method: "ui/message", params: {
+      role: "user", content: [{ type: "text", text: "Select the pears" }],
+    } });
+    await waitFor(() => expect(replies).toHaveBeenCalledWith(
+      { jsonrpc: "2.0", id: "follow-up", result: {} }, "https://apps.test",
+    ));
+    expect(streamMessageMock.mock.calls.map((call) => call[1])).toEqual(["Count the trees", "Select the pears"]);
     expect(cleanup).not.toHaveBeenCalled();
     expect(postAbortMock).not.toHaveBeenCalled();
   });

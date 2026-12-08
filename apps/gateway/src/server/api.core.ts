@@ -24,7 +24,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { DURABLE_MAIN_SESSION_ID, isPiSdk, resolveDefaultProjectManager, resolveHomeDir } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, isPiSdk, resolveDefaultProjectManager, resolveHomeDir, resolveQueueMode } from "@yoplai/shared";
 import { eligibleMainAgents } from "@yoplai/shared/main-agent";
 import { readMcpServerSources } from "../capabilities/catalog.js";
 import { aggregateMcpCandidates, readMcpIconCache, readSharedMcpServerSources, readTopExtensions, sanitizeTopExtensions, writeTopExtensions } from "../extensions/top-extensions.js";
@@ -987,24 +987,27 @@ api.get("/agents", async (c) => {
     ? configDefaultId
     : (agents[0]?.id ?? null);
   return c.json(
-    await Promise.all(agents.map(async (a) => ({
-      id: a.id,
-      name: a.name,
-      description: a.description,
-      role: a.role,
-      canDelete: canDeleteAgent(readAgentOwner(a.workspace)),
-      avatar: resolveAvatarForApi(a),
-      ...(includePrivateMeta ? { model: a.model } : {}),
-      sdk: a.sdk ?? "pi",
-      runtimeName: a.sdk && !isPiSdk(a.sdk) ? (runtimeNames?.get(a.sdk) ?? a.sdk) : undefined,
-      ...(await durableModeFor(userId, a) ? { durable: true } : {}),
-      ...(includePrivateMeta && a.workspace
-        ? { workspace: resolveWorkspaceDir(a.workspace) }
-        : {}),
-      authMode: a.auth?.mode,
-      queueMode: a.queueMode ?? "queue",
-      isDefaultProjectManager: a.id === visibleDefaultId,
-    })))
+    await Promise.all(agents.map(async (a) => {
+      const durable = await durableModeFor(userId, a);
+      return {
+        id: a.id,
+        name: a.name,
+        description: a.description,
+        role: a.role,
+        canDelete: canDeleteAgent(readAgentOwner(a.workspace)),
+        avatar: resolveAvatarForApi(a),
+        ...(includePrivateMeta ? { model: a.model } : {}),
+        sdk: a.sdk ?? "pi",
+        runtimeName: a.sdk && !isPiSdk(a.sdk) ? (runtimeNames?.get(a.sdk) ?? a.sdk) : undefined,
+        ...(durable ? { durable: true } : {}),
+        ...(includePrivateMeta && a.workspace
+          ? { workspace: resolveWorkspaceDir(a.workspace) }
+          : {}),
+        authMode: a.auth?.mode,
+        queueMode: resolveQueueMode(a, { durable }),
+        isDefaultProjectManager: a.id === visibleDefaultId,
+      };
+    }))
   );
 });
 
@@ -1251,6 +1254,7 @@ api.get("/agents/:id", async (c) => {
     return c.json({ error: "Agent not found" }, 404);
   }
   const includePrivateMeta = await canViewAgentPrivateMeta(c);
+  const durable = await durableModeFor(await getRequestUserId(c), agent);
   return c.json({
     id: agent.id,
     name: agent.name,
@@ -1263,8 +1267,8 @@ api.get("/agents/:id", async (c) => {
       ? { workspace: resolveWorkspaceDir(agent.workspace) }
       : {}),
     authMode: agent.auth?.mode,
-    queueMode: agent.queueMode ?? "queue",
-    ...(await durableModeFor(await getRequestUserId(c), agent) ? { durable: true } : {}),
+    queueMode: resolveQueueMode(agent, { durable }),
+    ...(durable ? { durable: true } : {}),
   });
 });
 

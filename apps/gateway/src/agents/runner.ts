@@ -5,7 +5,7 @@ import * as viewContext from "../mcp-apps/view-context.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { classifyRunFailure, getUserFacingErrorMessage, isPiSdk, isSafetyRefusal, runFailureMessage, UserFacingError } from "@yoplai/shared";
+import { classifyRunFailure, getUserFacingErrorMessage, isPiSdk, isSafetyRefusal, resolveQueueMode, runFailureMessage, UserFacingError } from "@yoplai/shared";
 import type {
   RunAgentParams as SharedRunAgentParams,
   RunAgentResult as SharedRunAgentResult,
@@ -433,7 +433,7 @@ export async function runAgent(
     message, source: params.source, sender: params.sender, background: params.background, model: params.model,
   });
   const joinPolicy = {
-    queueMode: activeTask?.status === "active" ? "queue" : agent.queueMode ?? "queue",
+    queueMode: activeTask?.status === "active" ? "queue" : resolveQueueMode(agent, { durable: false }),
     message,
     sender: params.sender,
     params: { ...params, message, thinkLevel: params.thinkLevel ?? directiveThinkLevel, sessionOwnerId: sessionOwnerId ?? null },
