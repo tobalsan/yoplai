@@ -875,15 +875,30 @@ export function EditAgent() {
         </Show>
 
         <Show when={agent() && tab() === "extensions"}>
-          <Show when={singleUser() || isSuperadmin()}>
-            <A href={gateway() === undefined ? "/settings/extensions" : `/settings/admin/extensions?gateway=${encodeURIComponent(gateway()!)}`}>Browse the catalog</A>
-          </Show>
           <section class="edit-agent-extensions">
             <div class="edit-agent-ext-head">
               <h2 class="edit-agent-section-title">Extensions</h2>
-              <Show when={mcpAvailable() && canConfigureMcpTeam()}>
-                <button type="button" class="mcp-ext-add-button" onClick={() => { setMcpError(undefined); setAddOpen(true); }}>Add custom extension</button>
-              </Show>
+              <div class="edit-agent-ext-actions">
+                <Show when={singleUser() || isSuperadmin()}>
+                  <A class="mcp-ext-add-button edit-agent-ext-action" href={gateway() === undefined ? "/settings/extensions" : `/settings/admin/extensions?gateway=${encodeURIComponent(gateway()!)}`}>
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+                      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+                      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+                      <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+                    </svg>
+                    Browse the catalog
+                  </A>
+                </Show>
+                <Show when={mcpAvailable() && canConfigureMcpTeam()}>
+                  <button type="button" class="mcp-ext-add-button edit-agent-ext-action" onClick={() => { setMcpError(undefined); setAddOpen(true); }}>
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                      <path d="M8 3v10M3 8h10" />
+                    </svg>
+                    Add custom extension
+                  </button>
+                </Show>
+              </div>
             </div>
             <Show when={!addOpen() ? mcpError() : undefined}>{(message) => <p role="alert" class="mcp-ext-error">{message()}</p>}</Show>
             <Show when={mcpServers.error}>

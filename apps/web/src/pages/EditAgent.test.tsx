@@ -1449,7 +1449,22 @@ describe("EditAgent", () => {
     await mountEdit("scribe");
     expect(container.querySelector(".edit-agent-ext-name")?.textContent).toBe("Docs");
     expect(container.textContent).toContain("Failed to load extensions");
-    expect(container.querySelector<HTMLButtonElement>(".mcp-ext-add-button")?.disabled).toBe(false);
+    expect(container.querySelector<HTMLButtonElement>("button.mcp-ext-add-button")?.disabled).toBe(false);
+  });
+
+  it("puts Browse the catalog left of Add custom extension in the Extensions heading on a single-user gateway", async () => {
+    setCapabilitiesForTests({ multiUser: false, extensions: { mcp: true } });
+    setSession("user");
+    fetchAgentsMock.mockResolvedValue([agent({ id: "scribe" })]);
+    fetchMcpServersMock.mockResolvedValue({ canConfigureTeam: true, servers: [] });
+    await mountEdit("scribe");
+    const actions = Array.from(container.querySelectorAll<HTMLElement>(".edit-agent-ext-head .edit-agent-ext-action"));
+    expect(actions.map((action) => [action.tagName, action.textContent?.trim()])).toEqual([
+      ["A", "Browse the catalog"],
+      ["BUTTON", "Add custom extension"],
+    ]);
+    expect(actions[0]!.getAttribute("href")).toBe("/settings/extensions");
+    expect(actions.every((action) => action.querySelector("svg[aria-hidden='true']"))).toBe(true);
   });
 
 
