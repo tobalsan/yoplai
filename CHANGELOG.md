@@ -17,6 +17,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- In rooms, the card that opens from an agent's @mention no longer slips under the next message. **Open run** can be reached and clicked again.
 - Tool calls of CLI runtime agents (Antigravity, Grok, Claude Code, OpenCode) now show as their own tool rows with name, arguments and status, in chats and rooms, instead of `Running`/`Finished` lines inside the Thought section. Room members see the arguments.
 - The gateway now provides subagent report-back targeting to compatible CLI runtime extensions in Durable Main and private threads, and tells them to clear inherited targeting in other turns.
 - CLI agents can find and call tools that would otherwise be dropped from oversized MCP tool lists. Exact-name searches return the requested deferred tool first, and Durable prompts describe the same list the CLI receives. Small tool lists are unchanged.
