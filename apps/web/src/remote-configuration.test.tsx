@@ -222,7 +222,7 @@ describe("webhook page route", () => {
     expect(gateways.log().filter((line) => line.includes("/webhooks"))).toEqual([]);
   });
 
-  it("opens the generic page for a local agent while the local gateway has no webhooks", async () => {
+  it("opens the generic page for a local agent while the local gateway does not load webhooks", async () => {
     gateways.on("GET", "/api/agents/assistant/extensions", { json: { extensions: [entry({ id: "webhooks", displayName: "Local hooks", tier: "toggle-only" })] } });
     mount("/agents/assistant/extensions/webhooks");
     await vi.waitFor(() => expect(text()).toContain("Local hooks"));

@@ -341,6 +341,7 @@ describe("WebhooksConfigPage", () => {
     expect(container.textContent).toContain(
       "No webhooks configured for this agent."
     );
+    expect(container.textContent).toContain("webhooks: entry to its agent.yaml");
     expect(container.querySelector('[role="radio"]')).toBeNull();
   });
 

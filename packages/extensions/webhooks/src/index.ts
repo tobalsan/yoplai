@@ -40,6 +40,31 @@ export function getGatewayBaseUrl(ctx: ExtensionContext): string {
   return resolveWebhookBaseUrl(ctx.getConfig());
 }
 
+let hostContext: ExtensionContext | undefined;
+// URLs already logged since start, so a config reload logs only new or rotated ones.
+const loggedUrls = new Set<string>();
+
+function hasWebhooks(ctx: ExtensionContext): boolean {
+  return ctx.getAgents().some((agent) => Object.keys(agent.webhooks ?? {}).length > 0);
+}
+
+function syncWebhookSecrets(ctx: ExtensionContext): void {
+  const { secrets } = ensureWebhookSecrets(ctx.getDataDir(), ctx.getAgents());
+  setWebhooksRuntime({ ctx, secrets });
+
+  const baseUrl = getGatewayBaseUrl(ctx);
+  for (const agent of ctx.getAgents()) {
+    for (const webhookName of Object.keys(agent.webhooks ?? {})) {
+      const secret = secrets[webhookSecretKey(agent.id, webhookName)];
+      if (!secret) continue;
+      const url = `${baseUrl}/hooks/${agent.id}/${webhookName}/${secret}`;
+      if (loggedUrls.has(url)) continue;
+      loggedUrls.add(url);
+      ctx.logger.info(`[webhooks] ${agent.id}/${webhookName} -> ${url}`);
+    }
+  }
+}
+
 const webhooksExtension: Extension = {
   id: "webhooks",
   displayName: "Webhooks",
@@ -61,18 +86,25 @@ const webhooksExtension: Extension = {
     registerWebhookRoutes(app);
   },
   async start(ctx: ExtensionContext) {
-    const { secrets } = ensureWebhookSecrets(ctx.getDataDir(), ctx.getAgents());
-    setWebhooksRuntime({ ctx, secrets });
-
-    const baseUrl = getGatewayBaseUrl(ctx);
-    for (const agent of ctx.getAgents()) {
-      for (const webhookName of Object.keys(agent.webhooks ?? {})) {
-        const secret = secrets[webhookSecretKey(agent.id, webhookName)];
-        if (!secret) continue;
-        ctx.logger.info(
-          `[webhooks] ${agent.id}/${webhookName} -> ${baseUrl}/hooks/${agent.id}/${webhookName}/${secret}`
-        );
-      }
+    hostContext = ctx;
+    loggedUrls.clear();
+    // With no webhooks configured, the secret store is not read, so a leftover or broken file cannot stop the gateway.
+    if (!hasWebhooks(ctx)) {
+      setWebhooksRuntime({ ctx });
+      return;
+    }
+    syncWebhookSecrets(ctx);
+  },
+  // A webhook added to agent.yaml on a running gateway gets its URL secret here, before anyone opens its page.
+  async onConfigReload() {
+    if (!hostContext || !hasWebhooks(hostContext)) return;
+    // A broken secret file must not fail the gateway's whole config reload; the Webhooks page reports it.
+    try {
+      syncWebhookSecrets(hostContext);
+    } catch (error) {
+      hostContext.logger.warn(
+        `[webhooks] could not update webhook secrets: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   },
   async stop() {
@@ -80,6 +112,7 @@ const webhooksExtension: Extension = {
       await terminateRunningScripts(WEBHOOK_SCRIPT_OWNER);
     } finally {
       clearWebhooksRuntime();
+      hostContext = undefined;
     }
   },
   capabilities() {

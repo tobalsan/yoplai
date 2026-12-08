@@ -18,7 +18,8 @@ import {
   registerWebhookRoutes,
   setWebhooksRuntime,
 } from "./routes.js";
-import { getWebhookSecretsPath, saveWebhookSecrets } from "./secrets.js";
+import { getWebhookSecretsPath, loadWebhookSecrets, saveWebhookSecrets } from "./secrets.js";
+import { webhooksExtension } from "./index.js";
 
 function createContext(params: {
   agent?: AgentConfig;
@@ -787,6 +788,27 @@ describe("webhook routes", () => {
     ).toBe(404);
   });
 
+  it("returns 404 for inherited object names, before checking the secret", async () => {
+    const agent = AgentConfigSchema.parse({
+      id: "sales",
+      name: "Sales",
+      workspace: "/tmp",
+      model: { model: "claude" },
+      webhooks: {},
+    });
+    setWebhooksRuntime({
+      ctx: createContext({ agent }),
+      secrets: { "sales:constructor": "secret" },
+    });
+    const app = createApp();
+
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      expect(
+        await getStatus(app, `http://localhost/hooks/sales/${name}/secret`)
+      ).toBe(404);
+    }
+  });
+
   it("returns 404 and starts no run for a disabled webhook, even with the right secret", async () => {
     const agent = AgentConfigSchema.parse({
       id: "sales",
@@ -1463,5 +1485,80 @@ describe("webhook routes", () => {
     );
 
     expect(response.status).toBe(413);
+  });
+});
+
+describe("webhooks extension lifecycle", () => {
+  const dirs: string[] = [];
+
+  afterEach(async () => {
+    await webhooksExtension.stop?.();
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function setup() {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-webhook-life-"));
+    dirs.push(dataDir);
+    let agent = AgentConfigSchema.parse({
+      id: "sales",
+      name: "Sales",
+      workspace: "/tmp",
+      model: { model: "claude" },
+    });
+    const info = vi.fn();
+    const ctx: ExtensionContext = {
+      ...createContext({ agent, dataDir }),
+      getAgent: (id) => (agent.id === id ? agent : undefined),
+      getAgents: () => [agent],
+      logger: { info, warn: () => undefined, error: () => undefined },
+    };
+    return {
+      ctx,
+      dataDir,
+      info,
+      addWebhook() {
+        agent = AgentConfigSchema.parse({ ...agent, webhooks: { notion: { prompt: "hello" } } });
+      },
+    };
+  }
+
+  it("starts with no webhooks without reading a broken secret file", async () => {
+    const { ctx, dataDir } = setup();
+    const filePath = getWebhookSecretsPath(dataDir);
+    fs.writeFileSync(filePath, "{ not json", "utf8");
+
+    await expect(webhooksExtension.start(ctx)).resolves.toBeUndefined();
+
+    expect(fs.readFileSync(filePath, "utf8")).toBe("{ not json");
+    expect(await getStatus(createApp(), "http://localhost/hooks/sales/notion/secret")).toBe(404);
+  });
+
+  it("writes no secret file when it starts with no webhooks", async () => {
+    const { ctx, dataDir } = setup();
+
+    await webhooksExtension.start(ctx);
+    await webhooksExtension.onConfigReload?.();
+
+    expect(fs.existsSync(getWebhookSecretsPath(dataDir))).toBe(false);
+  });
+
+  it("gives a webhook added after start its secret on config reload, ready to accept", async () => {
+    const { ctx, dataDir, info, addWebhook } = setup();
+    await webhooksExtension.start(ctx);
+
+    addWebhook();
+    await webhooksExtension.onConfigReload?.();
+
+    const secret = loadWebhookSecrets(dataDir)["sales:notion"];
+    expect(secret).toMatch(/\S{16,}/);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining(`/hooks/sales/notion/${secret}`));
+    const response = await createApp().fetch(
+      new Request(`http://localhost/hooks/sales/notion/${secret}`, { method: "POST", body: "{}" })
+    );
+    expect(response.status).toBe(200);
+
+    info.mockClear();
+    await webhooksExtension.onConfigReload?.();
+    expect(info).not.toHaveBeenCalled();
   });
 });

@@ -156,6 +156,13 @@ app.use("/api/*", (c, next) => {
   if (currentExtensionRuntime().isEnabled("multiUser") && c.req.path !== GATEWAY_LIST_PATH) return next();
   return configurationRelay(c, next);
 });
+// Core routes under multi-user prefixes (`/api/me`, `/api/admin`) that a single-user gateway also serves.
+// Exact paths only: anything below them stays behind the multi-user extension.
+const singleUserCorePaths = new Set([
+  "/api/me/main-agent", "/api/me/durable-mode", "/api/me/sidebar-order", "/api/me/agent-activity", "/api/me/agent-read", "/api/me/agent-focus",
+  "/api/admin/top-extensions", "/api/admin/model-quota", "/api/admin/agent-management", "/api/admin/cli-runtimes",
+  "/api/admin/durable/delivery", "/api/admin/durable/backup", "/api/admin/skills",
+]);
 app.use("/api/*", async (c, next) => {
   let config: GatewayConfig;
   try {
@@ -169,7 +176,7 @@ app.use("/api/*", async (c, next) => {
   const runtime = currentExtensionRuntime();
   for (const matcher of runtime.getRouteMatchers()) {
     // These core routes are also available without multi-user.
-    if (matcher.extension === "multiUser" && (path === "/api/me/main-agent" || path === "/api/me/durable-mode" || path === "/api/me/sidebar-order" || path === "/api/me/agent-activity" || path === "/api/me/agent-read" || path === "/api/me/agent-focus" || path === "/api/admin/top-extensions" || path === "/api/admin/model-quota" || path === "/api/admin/agent-management" || path === "/api/admin/cli-runtimes" || path === "/api/admin/durable/delivery" || path === "/api/admin/durable/backup" || ownsExtensionCatalogPath(path))) continue;
+    if (matcher.extension === "multiUser" && (singleUserCorePaths.has(path) || ownsExtensionCatalogPath(path))) continue;
     if (!matcher.matches(path)) continue;
     if (isExtensionEnabled(config, matcher.extension, runtime)) break;
     if (matcher.allowWhenDisabled && runtime.isEnabled(matcher.extension))

@@ -98,6 +98,18 @@ describe("extension-disabled API responses", () => {
     }
   });
 
+  it("serves the Skills settings page on a single-user gateway", async () => {
+    const { app } = await import("./index.js");
+    const response = await app.request("/api/admin/skills");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ skills: [], agent: [], system: expect.any(Array) });
+    for (const url of ["/api/admin/skills/extra", "/api/admin/skills-other"]) {
+      const blocked = await app.request(url);
+      expect(blocked.status).toBe(404);
+      expect(await blocked.json()).toEqual({ error: "extension_disabled", extension: "multiUser" });
+    }
+  });
+
   it("gates routes loaded from an external extension", async () => {
     const { getExtensionRuntime } = await import("../extensions/registry.js");
     getExtensionRuntime().load([

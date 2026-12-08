@@ -226,7 +226,11 @@ export default function WebhooksConfigPage() {
         <Show
           when={target().state === "ready" && !webhooks.loading && !loadError() && webhooks()?.length === 0}
         >
-          <p class="webhooks-note">No webhooks configured for this agent.</p>
+          <p class="webhooks-note">
+            No webhooks configured for this agent. To add one, add a{" "}
+            <code>webhooks:</code> entry to its <code>agent.yaml</code>. The
+            gateway picks it up within a few seconds. Reload this page to see its URL.
+          </p>
         </Show>
         <Show when={!webhooks.loading && (webhooks()?.length ?? 0) > 0}>
           <ul class="schedule-list">

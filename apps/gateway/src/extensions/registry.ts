@@ -296,12 +296,9 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
       import("@yoplai/extension-webhooks").then(
         (module) => module.webhooksExtension
       ),
-    getConfig: (config) => {
-      const hasWebhooks = config.agents?.some(
-        (agent) => agent.webhooks && Object.keys(agent.webhooks).length > 0
-      );
-      return hasWebhooks ? { _perAgent: true } : undefined;
-    },
+    // Webhooks load on every gateway, so an agent's Webhooks page opens before its first webhook exists.
+    // With none configured it reads no secret file; `/hooks/<agent>/<name>/<secret>` answers 404 for any undeclared name.
+    getConfig: () => ({ _perAgent: true }),
     routePrefixes: ["/hooks"],
   },
   multiUser: {

@@ -29,7 +29,8 @@ import { verifyWebhookSignature } from "./verify.js";
 
 type WebhooksRuntime = {
   ctx: ExtensionContext;
-  secrets: WebhookSecrets;
+  /** Omitted when no webhook is configured, so the secret store is left unread. */
+  secrets?: WebhookSecrets;
 };
 
 let runtime: WebhooksRuntime | null = null;
@@ -45,7 +46,7 @@ function clip(value: string, max: number): string {
 }
 
 export function setWebhooksRuntime(next: WebhooksRuntime): void {
-  setCachedWebhookSecrets(next.ctx.getDataDir(), next.secrets);
+  if (next.secrets) setCachedWebhookSecrets(next.ctx.getDataDir(), next.secrets);
   runtime = next;
 }
 
@@ -397,7 +398,10 @@ export function registerWebhookRoutes(app: Hono): void {
     const webhookName = c.req.param("name");
     const providedSecret = c.req.param("secret");
     const agent = current.ctx.getAgent(agentId);
-    const webhookConfig = agent?.webhooks?.[webhookName];
+    // Own entries only, so a name like `constructor` cannot reach secret validation.
+    const webhookConfig = agent?.webhooks && Object.hasOwn(agent.webhooks, webhookName)
+      ? agent.webhooks[webhookName]
+      : undefined;
 
     if (
       !agent ||

@@ -587,6 +587,8 @@ Extensions load through `extensions.<id>` unless documented auto-load compatibil
 | `telegram`     | Telegram transport and proactive delivery                                | [README](../packages/extensions/telegram/README.md)                  |
 | `webhooks`     | Signed inbound webhooks, Mine/Team credentials, prompt-file model/reasoning and fail-open gates, optional scoped sessions and aborts | [`packages/extensions/webhooks`](../packages/extensions/webhooks/)   |
 
+The registry loads `webhooks` on every gateway (`getConfig` always returns `{ _perAgent: true }`), so `/api/capabilities` lists it and the agent's bespoke Webhooks page opens with no webhooks configured. With none configured, `start` does not read `webhook-secrets.json` (a broken leftover file cannot stop the gateway) and writes nothing. `/hooks/:agentId/:name/:secret` returns 404 before secret validation for an unknown agent, a name the agent does not declare as an own key of `webhooks`, a disabled webhook or an inactive agent; `/hooks/:agentId/:name` without a secret segment always returns 401. The extension's `onConfigReload` runs `ensureWebhookSecrets` when some agent has webhooks, so a webhook hand-added to `agent.yaml` gets its URL secret (and a logged URL) on the next hot reload, without a restart or a page visit; a secret-file error there is logged and does not fail the reload.
+
 Webhook `credentialMode` defaults to `team`; `owner` forwards `ownerUserId` as
 the run requester and session owner, with existing personal-then-team credential
 resolution. Missing owners or owner mode without multi-user enabled reject with

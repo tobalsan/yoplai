@@ -18,7 +18,7 @@ extensions:
     enabled: true
 ```
 
-Some messaging transports retain supported per-agent compatibility config. Webhooks auto-load when an agent declares webhooks.
+Some messaging transports retain supported per-agent compatibility config. Webhooks load on every gateway, with no config switch, so an agent's **Webhooks** page opens before its first webhook exists.
 
 ## Built-in catalog
 

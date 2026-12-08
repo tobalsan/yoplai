@@ -160,6 +160,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "webhooks",
       "human-chat",
       "scheduler",
       "heartbeat",
@@ -170,6 +171,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "webhooks",
       "human-chat",
       "scheduler",
       "heartbeat",
@@ -286,6 +288,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "webhooks",
       "human-chat",
       "multiUser",
     ]);
@@ -317,6 +320,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "webhooks",
       "human-chat",
       "heartbeat",
     ]);
@@ -345,6 +349,18 @@ describe("extension registry", () => {
     const result = await loadExtensions(config);
 
     expect(result.filter((extension) => extension.id !== "mcp").map((extension) => extension.id)).toContain("webhooks");
+    expect(isExtensionLoaded("webhooks")).toBe(true);
+  });
+
+  it("loads webhooks before any agent has a webhook, so the Webhooks page opens", async () => {
+    const config = GatewayConfigSchema.parse({
+      version: 2,
+      agents: [{ id: "main", name: "Main", workspace: "~/agents/main", model: { provider: "anthropic", model: "claude" } }],
+      extensions: {},
+    });
+
+    await loadExtensions(config);
+
     expect(isExtensionLoaded("webhooks")).toBe(true);
   });
 
@@ -426,6 +442,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "webhooks",
       "human-chat",
       "scheduler",
     ]);
@@ -457,6 +474,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "webhooks",
       "human-chat",
       "scheduler",
       "heartbeat",
@@ -487,6 +505,7 @@ describe("extension registry", () => {
       "canvas",
       "sessionHistory",
       "deviceTools",
+      "webhooks",
       "human-chat",
       "heartbeat",
     ]);

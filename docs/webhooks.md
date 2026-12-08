@@ -21,7 +21,9 @@ webhooks:
     maxPayloadSize: 1048576
 ```
 
-On startup Yoplai creates `$YOPLAI_HOME/webhook-secrets.json` with restrictive permissions and logs URL:
+The gateway picks up a webhook added to a running gateway's `agent.yaml` within a few seconds, without a restart. Until an agent has a webhook, its **Webhooks** page says how to add one. Reload the page to see a new webhook's URL.
+
+On startup, and when the gateway picks up a new webhook, Yoplai stores its URL secret in `$YOPLAI_HOME/webhook-secrets.json` with restrictive permissions and logs the URL:
 
 ```text
 [webhooks] sales/notion -> http://127.0.0.1:4000/hooks/sales/notion/<secret>

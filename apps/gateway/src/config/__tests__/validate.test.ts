@@ -114,7 +114,7 @@ describe("startup validation", () => {
       const extensions = await loadExtensions(config);
       // Canvas is a core extension; optional extensions must be opted in.
       await expect(validateStartupConfig(config, extensions)).resolves.toEqual({
-        loaded: ["canvas", "sessionHistory", "deviceTools", "human-chat"],
+        loaded: ["canvas", "sessionHistory", "deviceTools", "webhooks", "human-chat"],
         skipped: [],
       });
       expect(
@@ -286,7 +286,7 @@ describe("startup validation", () => {
 
     const extensions = await loadExtensions(config);
     await expect(validateStartupConfig(config, extensions)).resolves.toEqual({
-      loaded: ["canvas", "sessionHistory", "deviceTools", "human-chat", "scheduler", "heartbeat"],
+      loaded: ["canvas", "sessionHistory", "deviceTools", "webhooks", "human-chat", "scheduler", "heartbeat"],
       skipped: [],
     });
   });

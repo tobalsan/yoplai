@@ -28,6 +28,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- An agent's **Webhooks** page opens before the agent has a webhook. It said "This extension is not available on this gateway", because the gateway loaded webhooks only once some agent already had one. The empty page now says to add a `webhooks:` entry to the agent's `agent.yaml`, which the gateway picks up within a few seconds, without a restart. Reload the page to see the new webhook's URL.
+- On a single-user gateway, **Settings > Skills** loads again. It showed "Unable to load skills" because its skill list was only served when multi-user was turned on.
 - Chats and room run panels now show live thinking and visible CLI tool calls during reply review, while keeping draft text hidden until approval.
 - Completed CLI replies still go through review when tool discovery is slow or fails. Unclassified tool calls stay hidden.
 - Reply review hides internal CLI tool calls and keeps tool rounds private when the reviewer cannot start. Room run panels discard unconfirmed thinking when a run ends without a reply.
