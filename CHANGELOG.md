@@ -17,7 +17,11 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+<<<<<<< HEAD
 - CLI runtime agents now show their thinking, narration and tool calls in the order they happened, live and after the turn settles, instead of piling all tool calls above one joined text block. The delivered reply is still the final answer only. In rooms, the run panel keeps its flat trace and its round text now includes the narration.
+=======
+- In rooms, the card that opens from an agent's @mention no longer slips under the next message. **Open run** can be reached and clicked again.
+>>>>>>> origin/main
 - Tool calls of CLI runtime agents (Antigravity, Grok, Claude Code, OpenCode) now show as their own tool rows with name, arguments and status, in chats and rooms, instead of `Running`/`Finished` lines inside the Thought section. Room members see the arguments.
 - The gateway now provides subagent report-back targeting to compatible CLI runtime extensions in Durable Main and private threads, and tells them to clear inherited targeting in other turns.
 - CLI agents can find and call tools that would otherwise be dropped from oversized MCP tool lists. Exact-name searches return the requested deferred tool first, and Durable prompts describe the same list the CLI receives. Small tool lists are unchanged.

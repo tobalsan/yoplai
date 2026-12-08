@@ -125,6 +125,9 @@
 .room-view .message.assistant .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
 /* A quiet tint marks the message the pointer is on, or the one opened by a tap. */
 .room-view .feed-row:has(> .message.user, > .room-assistant-attribution) { position: relative; isolation: isolate; }
+/* Isolation traps the mention card's z-index inside its row, so later rows would paint over it and take its clicks.
+   Lift the row above its siblings while its card is open, but keep it under the composer's @ picker (z-index 5). */
+.room-view .feed-row:has(.room-mention-card) { z-index: 1; }
 .room-view .feed-row:has(> .message.user, > .room-assistant-attribution)::before {
   content: "";
   position: absolute;
