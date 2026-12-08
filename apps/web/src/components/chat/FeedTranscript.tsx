@@ -273,6 +273,8 @@ function liveAnswerParts(parts: FeedPart[]): AnswerPart[] {
 
 /** Adds the settled final reply to held live parts: it replaces a trailing draft, or follows a trailing tool call. */
 function settledFinal(parts: AnswerPart[], stored: string): AnswerPart[] {
+  // An empty final reply drops all narration, as the settled message does.
+  if (!stored) return parts.filter((part) => part.type !== "text");
   const endsOnText = parts.at(-1)?.type === "text";
   const narration = parts.filter((part) => part.type === "text");
   let rest = stored;

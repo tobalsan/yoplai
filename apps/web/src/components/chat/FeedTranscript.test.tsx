@@ -487,3 +487,19 @@ it("puts the settled final reply after a trailing tool call, before and after de
   await waitFor(check);
   expect(root.textContent!.match(/Done/g)).toHaveLength(1);
 });
+
+it("shows only activity for an empty settled reply, while detail is pending and after it resolves", async () => {
+  const calls = runCalls().slice(0, 1);
+  const parts: FeedPart[] = [narrate("Checking"), { type: "tool", call: calls[0] }, { type: "thinking", thinking: "Hmm" }];
+  const live: FeedLive = { runId: "orchard", toolCalls: calls, reasoning: ["Hmm"], text: "Checking", parts };
+  const pending: ((detail: FeedDetail) => void)[] = [];
+  const { frame } = mount(() => new Promise<FeedDetail>((resolve) => pending.push(resolve)), "full");
+  frame([], live);
+  await waitFor(() => getByText(root, "Checking"));
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "", toolCallCount: 1 }], null);
+  await waitFor(() => expect(queryByText(root, "Checking")).toBeNull());
+  await waitFor(() => expect(pending).toHaveLength(1));
+  pending.shift()!({ id: "m_2", timestamp: started, text: "", reasoning: ["Hmm"], toolCalls: calls, parts: [{ type: "tool", call: calls[0] }, { type: "thinking", thinking: "Hmm" }] });
+  await waitFor(() => expect(root.querySelector(".feed-row")).toBeTruthy());
+  expect(queryByText(root, "Checking")).toBeNull();
+});
