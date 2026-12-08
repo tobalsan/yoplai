@@ -3,7 +3,7 @@ import { AgentDoc, AssistantEntry, CompactionEntry, LiveDoc, ToolResultEntry, ty
 import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, RoomRunTrace, TurnPlan } from "@yoplai/shared";
 import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, projectRunRounds, publicText, closedThreadEvent, subagentReportAsUser, type PublicRecord } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
-import { AbortedRuns, ChildInputEntry, InputEntry, isPrivateThread, ReviewDoc, RoomInput, ThreadMap, ThreadNoteEntry } from "./state.js";
+import { AbortedRuns, ChildInputEntry, InputEntry, isPrivateThread, ReviewDoc, RUNTIME_API, RoomInput, ThreadMap, ThreadNoteEntry } from "./state.js";
 import type { DeliveryQueue } from "./outbox.js";
 
 export const emptyFeedWindow: FeedWindow = { items: [], hasBefore: false, hasAfter: false, live: null };
@@ -235,6 +235,16 @@ export class DurableFeed {
     return answer && feedDetail(answer.records, answer.id);
   }
 
+  /** Room panels interleave only CLI runtime turns; native rounds keep the flat buckets. */
+  async roomAnswerDetail(conversation: Conversation, answerId: EntryId) {
+    const answer = await this.answerProjection(conversation, answerId);
+    const detail = answer && feedDetail(answer.records, answer.id);
+    if (!detail) return;
+    const runtime = answer.records.some((record) => record.kind === "assistant" && record.id === answer.id && record.message.meta?.api === RUNTIME_API);
+    if (runtime) return detail;
+    return { ...detail, parts: undefined };
+  }
+
   async roomRun(conversation: Conversation): Promise<RoomRunTrace | undefined> {
     const observed = await this.observe(conversation);
     const run = observed.live?.run;
@@ -250,6 +260,7 @@ export class DurableFeed {
     const projection = await this.project(conversation, entries, observed.selected);
     const live = await this.live(conversation, observed, projection, false);
     if (!live?.runId) return;
+    if (observed.live?.generation?.message?.api !== RUNTIME_API) delete live.parts;
     const current = (await this.harness.snapshot(LiveDoc, conversation.id, context))?.run;
     if (!current || await runIdFor(this.harness, conversation, current) !== live.runId) return;
     const items = projectRunRounds(projection.records);

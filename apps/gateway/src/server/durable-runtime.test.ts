@@ -909,6 +909,53 @@ it("shows no native thinking or tool rows while a runtime draft waits for review
   }
 });
 
+it("shows a CLI room run's thinking, narration and tool calls in arrival order, live and settled", async () => {
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    enableDurableMode: false, extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "First I check the beds." });
+      onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: { garden: "north" } });
+      onEvent({ type: "tool_result", id: "beds-1", name: "list_beds", content: "3 beds", isError: false });
+      onEvent({ type: "text", data: "Now the soil." });
+      onEvent({ type: "thinking", data: "Soil may be dry." });
+      onEvent({ type: "tool_call", id: "soil-1", name: "probe_soil", arguments: { bed: 2 } });
+      onEvent({ type: "tool_result", id: "soil-1", name: "probe_soil", content: "dry", isError: false });
+      onEvent({ type: "text", data: "Water bed two." });
+      await release.promise;
+      return { text: "Water bed two." };
+    })],
+  });
+  const order = (parts: Array<{ type: string; text?: string; thinking?: string; call?: { id: string } }>) =>
+    parts.map((part) => part.text ?? part.thinking ?? part.call?.id);
+  try {
+    const project = await post(gateway, "/api/chat-projects", { name: "Ordered orchard" });
+    const { id } = await project.json() as { id: string };
+    const room = "/api/rooms/" + id;
+    expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+    expect((await post(gateway, room + "/messages", { message: "@pilot Check the beds", clientSendId: "room-order" })).ok).toBe(true);
+    await vi.waitFor(async () => {
+      const run = await (await gateway.request("local", room + "/agents/pilot/run")).json() as { live: { parts: Parameters<typeof order>[0] } };
+      expect(order(run.live.parts)).toEqual(["First I check the beds.", "beds-1", "Now the soil.", "Soil may be dry.", "soil-1", "Water bed two."]);
+    });
+    release.resolve();
+    let reply!: { id: string; role: string; text: string };
+    await vi.waitFor(async () => {
+      const window = await (await gateway.request("local", room + "/feed")).json() as { items: Array<{ id: string; role: string; text: string }>; roomRuns: unknown[] };
+      expect(window.roomRuns).toEqual([]);
+      reply = window.items.at(-1)!;
+      expect(reply.role).toBe("assistant");
+    });
+    expect(reply.text).toBe("Water bed two.");
+    const detail = await (await gateway.request("local", room + "/feed/messages/" + reply.id)).json() as { parts: Parameters<typeof order>[0] };
+    expect(order(detail.parts)).toEqual(["First I check the beds.", "beds-1", "Now the soil.", "Soil may be dry.", "soil-1", "Water bed two."]);
+    expect(detail.parts.at(-1)).toMatchObject({ type: "text", text: "Water bed two." });
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
 it("shows no native thinking or tool rows in a room run while a runtime draft waits for review", async () => {
   const release = latch();
   const emitted = latch();

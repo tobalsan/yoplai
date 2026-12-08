@@ -1,9 +1,10 @@
 import { For, Index, Show, createSignal, onCleanup } from "solid-js";
-import type { FeedToolCall } from "@yoplai/shared/types";
+import type { FeedPart, FeedToolCall } from "@yoplai/shared/types";
 import { registerNova } from "../../lib/nova";
 import { AssistantText } from "../chat/ChatBlocks";
 
-export type Round = { reasoning: string[]; toolCalls: FeedToolCall[]; live: boolean };
+/** `parts` (CLI runtimes) carries thinking, narration and calls in arrival order; without it the buckets render. */
+export type Round = { reasoning: string[]; toolCalls: FeedToolCall[]; live: boolean; parts?: FeedPart[] };
 
 /** One short line for a tool call's arguments: the first string value, else truncated JSON. */
 export function argumentSummary(args: unknown) {
@@ -39,27 +40,48 @@ function NovaIcon() {
   return <span ref={host} class="room-step-icon"><canvas ref={(element) => onCleanup(registerNova(element, host))} /></span>;
 }
 
+function ReasoningStep(props: { text: string; live: boolean }) {
+  return <div class="room-step" classList={{ live: props.live }}>
+    <span class="room-step-icon"><i class="fa-regular fa-lightbulb" aria-hidden="true" /></span>
+    <div class="room-step-label"><span class="room-step-kind">Reasoning</span></div>
+    <p class="room-step-text">{props.text}</p>
+  </div>;
+}
+
+function ToolStep(props: { call: FeedToolCall }) {
+  return <div class="room-step" classList={{ live: props.call.status === "running" }}>
+    <Show when={props.call.status === "running"} fallback={
+      <span class="room-step-icon"><i classList={{ "fa-solid": true, "fa-check": !props.call.isError, "fa-xmark": props.call.isError, ok: !props.call.isError, bad: props.call.isError }} aria-hidden="true" /></span>}>
+      <NovaIcon />
+    </Show>
+    <div class="room-step-label"><code>{props.call.name}</code><span class="room-step-arg">{argumentSummary(props.call.arguments)}</span></div>
+    <Show when={props.call.result?.text}>{(text) => <ToolResult text={text()} />}</Show>
+  </div>;
+}
+
 /** A flat trace of a run: reasoning and tool calls per round, then the reply text. */
 export function RoomRunTrace(props: { rounds: Round[]; answer: string }) {
   return <div class="room-trace">
     <For each={props.rounds}>{(round) => <>
-      <Index each={round.reasoning}>{(text, index) =>
-        <div class="room-step" classList={{ live: round.live && index === round.reasoning.length - 1 && !round.toolCalls.length }}>
-          <span class="room-step-icon"><i class="fa-regular fa-lightbulb" aria-hidden="true" /></span>
-          <div class="room-step-label"><span class="room-step-kind">Reasoning</span></div>
-          <p class="room-step-text">{text()}</p>
-        </div>}
-      </Index>
-      <Index each={round.toolCalls}>{(call) =>
-        <div class="room-step" classList={{ live: call().status === "running" }}>
-          <Show when={call().status === "running"} fallback={
-            <span class="room-step-icon"><i classList={{ "fa-solid": true, "fa-check": !call().isError, "fa-xmark": call().isError, ok: !call().isError, bad: call().isError }} aria-hidden="true" /></span>}>
-            <NovaIcon />
+      <Show when={round.parts} fallback={<>
+        <Index each={round.reasoning}>{(text, index) =>
+          <ReasoningStep text={text()} live={round.live && index === round.reasoning.length - 1 && !round.toolCalls.length} />}
+        </Index>
+        <Index each={round.toolCalls}>{(call) => <ToolStep call={call()} />}</Index>
+      </>}>{(parts) =>
+        <Index each={parts()}>{(part, index) => <>
+          <Show when={part().type === "thinking"}>
+            <ReasoningStep text={(part() as Extract<FeedPart, { type: "thinking" }>).thinking} live={round.live && index === parts().length - 1} />
           </Show>
-          <div class="room-step-label"><code>{call().name}</code><span class="room-step-arg">{argumentSummary(call().arguments)}</span></div>
-          <Show when={call().result?.text}>{(text) => <ToolResult text={text()} />}</Show>
-        </div>}
-      </Index>
+          <Show when={part().type === "tool"}><ToolStep call={(part() as Extract<FeedPart, { type: "tool" }>).call} /></Show>
+          <Show when={part().type === "text"}>
+            <div class="room-step">
+              <span class="room-step-icon"><i class="fa-regular fa-comment" aria-hidden="true" /></span>
+              <AssistantText class="room-step-narration markdown-content" text={(part() as Extract<FeedPart, { type: "text" }>).text} />
+            </div>
+          </Show>
+        </>}</Index>
+      }</Show>
     </>}</For>
     <Show when={props.answer}><AssistantText class="room-trace-answer markdown-content" text={props.answer} options={{ copyCode: true }} /></Show>
   </div>;

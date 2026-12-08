@@ -169,6 +169,57 @@ it("tracks a mention through receipt, work, and reply and reads message sequence
   await waitFor(() => expect(writes).toEqual([{ seq: 7 }, { seq: 8 }]));
 });
 
+it("shows a CLI run's narration, reasoning and calls in arrival order and the final reply once", async () => {
+  const request = { id: "r_7", role: "user", sender: "Morgan", senderId: "local", timestamp: Date.now(), text: "@pilot check the beds" };
+  const call = (id: string, name: string, status: "running" | "done") => ({ id, name, arguments: {}, status, isError: false });
+  const final = "Water bed two.";
+  routes((url) => {
+    if (url === path + "/agents/pilot/run") return Response.json({
+      runId: "run-1", items: [], live: { text: "", reasoning: ["Soil may be dry."], toolCalls: [call("b", "probe_soil", "running"), call("a", "list_beds", "done")],
+        parts: [
+          { type: "text", text: "First I check the beds.", timestamp: 1 },
+          { type: "tool", call: call("a", "list_beds", "done") },
+          { type: "thinking", thinking: "Soil may be dry." },
+          { type: "tool", call: call("b", "probe_soil", "running") },
+        ] },
+    });
+    if (url === path + "/feed/messages/r_8") return Response.json({
+      id: "r_8", role: "assistant", timestamp: request.timestamp, text: final, reasoning: ["Soil may be dry."],
+      toolCalls: [call("a", "list_beds", "done"), call("b", "probe_soil", "done")],
+      parts: [
+        { type: "text", text: "First I check the beds.", timestamp: 1 },
+        { type: "tool", call: call("a", "list_beds", "done") },
+        { type: "thinking", thinking: "Soil may be dry." },
+        { type: "tool", call: call("b", "probe_soil", "done") },
+        { type: "text", text: final, timestamp: 2 },
+      ],
+    });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  await page.findByRole("heading", { name: /Orchard/, level: 1 });
+  const expected = { type: "subscribeRoomFeed", roomId: "orchard", limit: 50 };
+  const socket = () => Socket.sockets.find((socket) => socket.requests.some((request) => JSON.stringify(request) === JSON.stringify(expected)));
+  await waitFor(() => expect(socket()).toBeTruthy());
+  const run = { agentId: "pilot", messageId: "r_7", runId: "run-1", startedBy: { id: "local", name: "Morgan" } };
+  socket()!.frame({ ...feed, type: "feed_snapshot", roomId: "orchard", seq: 1, roomRuns: [run],
+    items: [{ ...request, mentions: [{ agentId: "pilot", state: "working" }] }] });
+  const pill = await page.findByRole("button", { name: "@pilot, Working" });
+  pill.focus();
+  fireEvent.pointerEnter(pill);
+  fireEvent.click(await page.findByRole("button", { name: "Open run" }));
+  await page.findByRole("complementary", { name: "Run" });
+  const steps = () => [...root.querySelectorAll(".room-trace > *")].map((node) => node.textContent!.trim());
+  await waitFor(() => expect(steps().length).toBe(4));
+  expect(steps().map((text) => text.replace(/\s+/g, " "))).toEqual(["First I check the beds.", "list_beds", "ReasoningSoil may be dry.", "probe_soil"]);
+  socket()!.frame({ ...feed, type: "feed_delta", roomId: "orchard", seq: 2,
+    upsert: [{ ...request, mentions: [{ agentId: "pilot", state: "replied", replyId: "r_8" }] },
+      { id: "r_8", role: "assistant", sender: "Pilot", timestamp: Date.now(), text: final, toolCallCount: 2 }] });
+  await waitFor(() => expect(steps()).toHaveLength(5));
+  expect(steps().map((text) => text.replace(/\s+/g, " "))).toEqual(["First I check the beds.", "list_beds", "ReasoningSoil may be dry.", "probe_soil", final]);
+  expect([...root.querySelectorAll(".room-trace *")].filter((node) => node.children.length === 0 && node.textContent === final)).toHaveLength(1);
+});
+
 it("keeps an instruction draft after a failed save and allows cancel and retry", async () => {
   let saved = "Read the orchard logs.";
   let reject = true;

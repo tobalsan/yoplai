@@ -162,4 +162,5 @@
 .room-step-out[aria-expanded="true"] { display: block; max-height: 240px; overflow: auto; }
 .room-step-out:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
 
+.room-step-narration { margin-top: 1px; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
 .room-trace-answer { margin-top: 12px; font-size: 13.5px; }

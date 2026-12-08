@@ -77,7 +77,7 @@ type Frame = z.infer<typeof frames>;
 type FrameBinding = z.infer<z.ZodObject<typeof binding>>;
 type Control = Extract<Frame, { op: "room_stop" | "room_cancel_mention" | "room_run" | "room_detail" }>;
 type Command<T extends Control = Control> = T extends Control ? Omit<T, keyof FrameBinding> : never;
-type AnswerTrace = Pick<FeedDetail, "reasoning" | "toolCalls">;
+type AnswerTrace = Pick<FeedDetail, "reasoning" | "toolCalls" | "parts">;
 type CancelResult = "cancelled" | "forbidden" | "missing" | "conflict" | undefined;
 type Controls = {
   stopRoom(roomId: string, agentId: string, requester: string, runId?: string, threadId?: string): Promise<DurableStopResult | { forbidden: true } | undefined>;

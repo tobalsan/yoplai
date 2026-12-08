@@ -514,7 +514,7 @@ export class DurableHost {
   async roomDetail(roomId: string, ref: { conversationId: number; answerId: number }, threadId?: string) {
     const conversation = await this.rooms?.conversationFor(roomId, threadId);
     if (!conversation || conversation.id !== ref.conversationId) return;
-    const detail = await this.feed.answerDetail(conversation, ref.answerId as EntryId);
+    const detail = await this.feed.roomAnswerDetail(conversation, ref.answerId as EntryId);
     // Removal or a config change can occur while the transcript is read.
     if (this.rooms?.mayRun(conversation.id)) return detail;
   }

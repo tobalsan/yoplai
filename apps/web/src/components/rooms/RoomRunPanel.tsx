@@ -1,5 +1,5 @@
 import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import type { FeedDetail, FeedItem, FeedLive, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedPart, FeedLive, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
 import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
 import { fetchRoomMessage, stopRoomRun, type RoomScope } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
@@ -82,11 +82,11 @@ export function RoomRunPanel(props: {
   // A run has its own trace. Intermediate rounds are already materialized by the run endpoint.
   const [rounds, setRounds] = createSignal<Round[]>([]);
   const [answer, setAnswer] = createSignal("");
-  function show(items: Pick<FeedDetail, "reasoning" | "toolCalls">[], live: FeedLive | null) {
+  function show(items: Pick<FeedDetail, "reasoning" | "toolCalls" | "parts">[], live: FeedLive | null) {
     batch(() => {
       setError("");
-      setRounds([...items.map(({ reasoning, toolCalls }) => ({ reasoning, toolCalls, live: false })),
-        ...(live ? [{ reasoning: live.reasoning, toolCalls: live.toolCalls, live: true }] : [])]);
+      setRounds([...items.map(({ reasoning, toolCalls, parts }) => ({ reasoning, toolCalls, live: false, parts })),
+        ...(live ? [{ reasoning: live.reasoning, toolCalls: live.toolCalls, live: true, parts: live.parts }] : [])]);
     });
   }
 
@@ -106,7 +106,9 @@ export function RoomRunPanel(props: {
         setEnded(false);
         setReplied(true);
         setAnswer(value.text);
-        show([value], null);
+        // The answer block shows the final reply, so the trace drops it as a step.
+        const parts: FeedPart[] | undefined = value.parts?.at(-1)?.type === "text" ? value.parts.slice(0, -1) : value.parts;
+        show([{ ...value, parts }], null);
       } catch {
         if (!controller.signal.aborted) failed();
       }

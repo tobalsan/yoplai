@@ -294,6 +294,10 @@ it("puts a local answer and a borrowed answer in the same room feed", async () =
         expect.objectContaining({ role: "assistant", text: "Checked by the linked iris." }),
       ]) });
     }, { timeout: 12_000, interval: 200 });
+    const window = await (await desktop.request(room + "/feed")).json() as FeedWindow;
+    const borrowed = window.items.find((item) => item.role === "assistant" && item.text === "Checked by the linked iris.")!;
+    const detail = await (await desktop.request(room + "/feed/messages/" + borrowed.id)).json();
+    expect(detail).not.toHaveProperty("parts");
   } finally {
     await desktop.close();
     await hub.close();
