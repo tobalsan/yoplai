@@ -5,7 +5,7 @@ import { render } from "solid-js/web";
 import App from "./App";
 import { resetCapabilitiesForTests } from "./lib/capabilities";
 
-const user = { id: "user-1", name: "Alice", email: "alice@example.test" };
+const user: { id: string; name: string; email: string; role?: string } = { id: "user-1", name: "Alice", email: "alice@example.test" };
 vi.mock("./auth/client", () => ({
   useSession: () => () => ({ data: { user, session: { id: "session-1" } }, isPending: false }),
   signOut: vi.fn(),
@@ -23,6 +23,7 @@ let suggestionsRequested: boolean;
 let runtimeStatuses: (url: URL) => Promise<Response>;
 
 beforeEach(() => {
+  delete user.role;
   multiUser = false;
   localClisFlag = undefined;
   enabled = false;
@@ -105,7 +106,7 @@ it("shows CLI states, limits version and path to present tools, and copies a log
   const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   try {
-    mount("/account/local-clis");
+    mount("/settings/local-clis");
     const page = within(await findByRole(root, "main", { name: "Local CLIs" }));
     expect(await page.findByRole("heading", { name: "Local CLIs" })).toBeTruthy();
     const rows = within(await page.findByRole("list"));
@@ -150,9 +151,9 @@ it("keeps rows while refreshing, then offers Retry on failure and the catalog wh
     .mockReturnValueOnce(refreshing.promise)
     .mockResolvedValueOnce(Response.json([]));
   runtimeStatuses = read;
-  mount("/account/local-clis");
+  mount("/settings/local-clis");
   const page = within(await findByRole(root, "main", { name: "Local CLIs" }));
-  expect(page.getByRole("status").textContent).toBe("Checking local CLIs…");
+  expect(page.getByRole("status").textContent).toBe("Checking Local CLIs…");
   expect(page.getByRole<HTMLButtonElement>("button", { name: "Checking…" }).disabled).toBe(true);
 
   first.resolve(Response.json([{ id: "coding", displayName: "Coding CLI", state: "signed-in" }]));
@@ -164,47 +165,65 @@ it("keeps rows while refreshing, then offers Retry on failure and the catalog wh
 
   refreshing.resolve(new Response(null, { status: 404 }));
   const error = await page.findByRole("alert");
-  expect(error.textContent).toContain("Could not check local CLIs.");
+  expect(error.textContent).toContain("Could not check Local CLIs.");
   expect(page.queryByRole("button", { name: "Refresh" })).toBeNull();
   within(error).getByRole("button", { name: "Retry" }).click();
 
   const catalog = await page.findByRole("link", { name: "extension catalog" });
-  expect(catalog.getAttribute("href")).toBe("/admin/extensions");
-  expect(catalog.parentElement?.textContent).toBe("No local CLI runtimes. Install one from the extension catalog.");
+  expect(catalog.getAttribute("href")).toBe("/settings/extensions");
+  expect(catalog.parentElement?.textContent).toBe("No CLI runtimes. Install one from the extension catalog.");
   expect(read).toHaveBeenCalledTimes(3);
   expect(page.queryByRole("button", { name: "Refresh" })).toBeNull();
 });
 
-it.each([false, true])("routes Local CLIs and its sidebar item for multi-user %s", async (mode) => {
+it.each([false, true])("sends the old Local CLIs link to its Settings page for multi-user %s", async (mode) => {
   multiUser = mode;
   const read = vi.fn(async () => Response.json([]));
   runtimeStatuses = read;
   mount("/account/local-clis");
   expect(await findByRole(root, "heading", { name: mode ? "General" : "Local CLIs", level: 1 })).toBeTruthy();
-  await waitFor(() => expect(location.pathname).toBe(mode ? "/account/settings" : "/account/local-clis"));
-  const sidebar = within(await findByRole(root, "navigation", { name: "Account settings" }));
+  // A multi-user gateway without the capability has no CLIs page: it ends on General, with no status request.
+  await waitFor(() => expect(location.pathname).toBe(mode ? "/settings/general" : "/settings/local-clis"));
+  const sidebar = within(await findByRole(root, "navigation", { name: "Settings" }));
   if (mode) {
-    expect(sidebar.queryByRole("link", { name: "Local CLIs" })).toBeNull();
+    expect(sidebar.queryByRole("link", { name: /CLIs$/ })).toBeNull();
     expect(read).not.toHaveBeenCalled();
   } else {
-    const [general, localClis] = sidebar.getAllByRole("link");
-    expect(general.textContent).toBe("General");
-    expect(localClis.textContent).toBe("Local CLIs");
-    expect(localClis.getAttribute("aria-current")).toBe("page");
+    const headings = sidebar.getAllByRole("heading", { level: 3 }).map((item) => item.textContent);
+    expect(headings).toEqual(["Account", "Configuration"]);
+    expect(sidebar.getByRole("link", { name: "Local CLIs", current: "page" })).toBeTruthy();
+    expect(sidebar.queryByRole("link", { name: "Server CLIs" })).toBeNull();
   }
 });
 
 // ALG-928: on a multi-user gateway the page is for a superadmin while CLI runtimes are on (the capability says so).
-it.each([[true, true], [false, false], [undefined, false]])("shows Local CLIs on multi-user only when the capability is %s", async (flag, shown) => {
+it.each([[true, true], [false, false], [undefined, false]])("shows Server CLIs on multi-user only when the capability is %s", async (flag, shown) => {
   multiUser = true;
+  user.role = "superadmin";
   localClisFlag = flag;
   const read = vi.fn(async () => Response.json([]));
   runtimeStatuses = read;
   mount("/account/local-clis");
-  expect(await findByRole(root, "heading", { name: shown ? "Local CLIs" : "General", level: 1 })).toBeTruthy();
-  await waitFor(() => expect(location.pathname).toBe(shown ? "/account/local-clis" : "/account/settings"));
-  const sidebar = within(await findByRole(root, "navigation", { name: "Account settings" }));
-  expect(sidebar.queryByRole("link", { name: "Local CLIs" }) !== null).toBe(shown);
+  expect(await findByRole(root, "heading", { name: shown ? "Server CLIs" : "General", level: 1 })).toBeTruthy();
+  await waitFor(() => expect(location.pathname).toBe(shown ? "/settings/admin/server-clis" : "/settings/general"));
+  const sidebar = within(await findByRole(root, "navigation", { name: "Settings" }));
+  expect(sidebar.queryByRole("link", { name: "Server CLIs" }) !== null).toBe(shown);
+  expect(sidebar.queryByRole("link", { name: "Local CLIs" })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(shown ? 1 : 0);
+  if (shown) {
+    const page = within(await findByRole(root, "main", { name: "Server CLIs" }));
+    expect(page.getByText("Coding tools on the gateway's server that your agents can run on. Yoplai checks them but never signs in for you.")).toBeTruthy();
+  }
+});
+
+it("keeps direct Server CLIs on this server even when the URL names a gateway", async () => {
+  multiUser = true;
+  user.role = "superadmin";
+  localClisFlag = true;
+  mount("/settings/admin/server-clis?gateway=Harbor");
+  const page = within(await findByRole(root, "main", { name: "Server CLIs" }));
+  expect((await page.findByRole("link", { name: "extension catalog" })).getAttribute("href")).toBe("/settings/admin/extensions");
+  expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toContain("/api/runtimes/status");
 });
 
 it("shows gateways that missed a Durable mode change and clears the note after a synced save", async () => {
@@ -214,7 +233,7 @@ it("shows gateways that missed a Durable mode change and clears the note after a
     enabled = setting;
     return Response.json({ enabled, unsynced: ["studio", "office"] });
   };
-  mount("/account/settings");
+  mount("/settings/general");
   const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
   expect(await findByText(root, "Not updated on lab. Syncs on reconnect.")).toBeTruthy();
   control.click();
@@ -229,7 +248,7 @@ it("shows gateways that missed a Durable mode change and clears the note after a
 });
 
 it("loads the setting, saves changes and reverts a failed save with an error toast", async () => {
-  mount("/account/settings");
+  mount("/settings/general");
   const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
   await waitFor(() => expect(control.disabled).toBe(false));
   expect(control.getAttribute("aria-checked")).toBe("false");
@@ -251,7 +270,7 @@ it("reverts a stalled save when it times out and accepts another change", async 
   enabled = true;
   const deadline = new AbortController();
   vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
-  mount("/account/settings");
+  mount("/settings/general");
   const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
   await waitFor(() => expect(control.disabled).toBe(false));
   expect(control.getAttribute("aria-checked")).toBe("true");
@@ -282,14 +301,14 @@ it.each([false, true])("opens account settings through the sidebar with multi-us
   const menu = await findByRole(root, "menu");
   expect(Boolean(queryByRole(menu, "menuitem", { name: "Sign out" }))).toBe(mode);
   expect(queryByRole(menu, "menuitem", { name: /^(Pairings|Link(?:ed)? gateways?|Linked devices)$/i })).toBeNull();
-  (await findByRole(menu, "menuitem", { name: "Account settings" })).click();
+  (await findByRole(menu, "menuitem", { name: "Settings" })).click();
   expect(await findByRole(root, "heading", { name: "General", level: 1 })).toBeTruthy();
-  expect(await findByRole(root, "navigation", { name: "Account settings" })).toBeTruthy();
-  await waitFor(() => expect(location.pathname).toBe("/account/settings"));
+  expect(await findByRole(root, "navigation", { name: "Settings" })).toBeTruthy();
+  await waitFor(() => expect(location.pathname).toBe("/settings/general"));
 });
 
 it("loads the updated chat detail when opened while the setting is saving", async () => {
-  mount("/account/settings");
+  mount("/settings/general");
   const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
   const apply = save;
   let settle!: () => void;
@@ -324,15 +343,80 @@ it("updates Pairings when the first gateway is linked and disconnected on the sa
       default: return normalFetch(input, init);
     }
   });
-  mount("/remote-gateways");
-  const sidebar = within(await findByRole(root, "navigation", { name: "Account settings" }));
+  mount("/settings/linked-gateways");
+  const sidebar = within(await findByRole(root, "navigation", { name: "Settings" }));
   expect(sidebar.queryByRole("link", { name: "Pairings" })).toBeNull();
+  expect(sidebar.queryByRole("heading", { name: /Administration/ })).toBeNull();
   const address = await findByRole(root, "textbox", { name: "Remote gateway address" });
   fireEvent.input(address, { target: { value: gateway.remote } });
   fireEvent.submit(address.closest("form")!);
   expect(await findByRole(root, "button", { name: "Disconnect orchard" })).toBeTruthy();
-  expect((await sidebar.findByRole("link", { name: "Pairings" })).getAttribute("href")).toBe("/account/connections?gateway=orchard");
+  expect((await sidebar.findByRole("link", { name: "Pairings" })).getAttribute("href")).toBe("/settings/pairings");
+  // The linked gateway is administrable (single-user), so Administration appears in place and goes again on disconnect.
+  expect((await sidebar.findByRole("heading", { name: /Administration/ })).textContent).toBe("Administrationorchard");
   fireEvent.click(getByRole(root, "button", { name: "Disconnect orchard" }));
   await waitFor(() => expect(sidebar.queryByRole("link", { name: "Pairings" })).toBeNull());
-  expect(location.pathname).toBe("/remote-gateways");
+  await waitFor(() => expect(sidebar.queryByRole("heading", { name: /Administration/ })).toBeNull());
+  expect(location.pathname).toBe("/settings/linked-gateways");
+});
+
+// Last: these load the Durable mode (General) or the linked shell, and the read is cached for the rest of the file.
+function linkHarbor(localClis: boolean | undefined) {
+  const calls: string[] = [];
+  const normalFetch = fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), location.origin).pathname;
+    calls.push(path);
+    if (path === "/api/capabilities") return Response.json({ multiUser: false, extensions: {}, agents: [], version: 2, relayLink: { available: true } });
+    if (path === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Harbor" }] });
+    if (path === "/api/relay/gateways/Harbor/api/capabilities") {
+      return Response.json({ multiUser: true, extensions: {}, user: { id: "op", role: "superadmin" }, ...(localClis === undefined ? {} : { localClis }) });
+    }
+    if (path === "/api/relay/gateways/Harbor/api/runtimes/status") {
+      return Response.json([{ id: "codex", displayName: "Codex", state: "not-installed" }]);
+    }
+    return normalFetch(input, init);
+  });
+  return calls;
+}
+
+it("reads the Server CLIs of a linked superadmin gateway through the relay, apart from Local CLIs", async () => {
+  const calls = linkHarbor(true);
+  mount("/settings/admin/server-clis?gateway=Harbor");
+  const page = within(await findByRole(root, "main", { name: "Server CLIs" }));
+  const row = await page.findByRole("listitem", { name: "Codex: Not installed" });
+  expect(row.textContent).toContain("Not found on the gateway's server. Install Codex, then Refresh.");
+  expect(calls).toContain("/api/relay/gateways/Harbor/api/runtimes/status");
+  expect(calls).not.toContain("/api/runtimes/status");
+  const sidebar = within(await findByRole(root, "navigation", { name: "Settings" }));
+  expect(sidebar.getByRole("link", { name: "Server CLIs", current: "page" }).getAttribute("href")).toBe("/settings/admin/server-clis?gateway=Harbor");
+  expect(sidebar.getByRole("link", { name: "Local CLIs" }).getAttribute("href")).toBe("/settings/local-clis");
+  expect(await findByText(root, "Harbor · Superadmin", { selector: ".settings-scope" })).toBeTruthy();
+});
+
+it.each([false, undefined])("sends Server CLIs of a gateway whose capability is %s to General and makes no status request", async (flag) => {
+  const calls = linkHarbor(flag);
+  mount("/settings/admin/server-clis?gateway=Harbor");
+  expect(await findByRole(root, "heading", { name: "General", level: 1 })).toBeTruthy();
+  await waitFor(() => expect(location.pathname).toBe("/settings/general"));
+  expect(calls.filter((path) => path.endsWith("/runtimes/status"))).toEqual([]);
+});
+
+it("applies the Server CLIs capability guard when the desktop URL omits the gateway", async () => {
+  const calls = linkHarbor(false);
+  mount("/settings/admin/server-clis");
+  await waitFor(() => expect(location.pathname + location.search).toBe("/settings/general"));
+  expect(calls.filter((path) => path.endsWith("/runtimes/status"))).toEqual([]);
+});
+
+it.each([
+  ["/account/settings", false, "/settings/general"],
+  ["/account/teams", false, "/settings/teams"],
+  ["/account/connections?gateway=east", false, "/settings/pairings"],
+  ["/account/gateway-links", true, "/settings/linked-devices"],
+  ["/remote-gateways", false, "/settings/linked-gateways"],
+])("sends the old link %s to %s", async (path, mode, destination) => {
+  multiUser = mode;
+  mount(path);
+  await waitFor(() => expect(location.pathname + location.search).toBe(destination));
 });

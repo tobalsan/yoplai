@@ -6,7 +6,7 @@ import { fetchMyTeams } from "../api/teams";
 import { capabilities } from "./capabilities";
 import { stripBase } from "./path";
 
-export const accountTeamsPath = "/account/teams";
+export const accountTeamsPath = "/settings/teams";
 const timeout = () => AbortSignal.timeout(10_000);
 
 // Read each gateway independently, without making the page wait for the slowest one.

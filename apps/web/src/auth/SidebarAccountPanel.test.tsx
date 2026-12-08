@@ -74,14 +74,14 @@ describe("SidebarAccountPanel", () => {
     dispose();
   });
 
-  it("lists Account settings and Archive as links, then Theme, who you are, and Sign out last", () => {
+  it("lists Settings and Archive as links, then Theme, who you are, and Sign out last", () => {
     setCapabilitiesForTests({ multiUser: true });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
     const { toggle, menu } = openMenu();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent?.trim())).toEqual(["Account settings", "Archive", "Sign out"]);
-    expect(items[0].getAttribute("href")).toBe("/account/settings");
+    expect(items.map((item) => item.textContent?.trim())).toEqual(["Settings", "Archive", "Sign out"]);
+    expect(items[0].getAttribute("href")).toBe("/settings");
     expect(items[1].getAttribute("href")).toBe("/archive");
     expect(menu.querySelector(".fa-box-archive")).not.toBeNull();
     expect(menu.querySelector(".fa-right-from-bracket")).not.toBeNull();
@@ -107,21 +107,21 @@ describe("SidebarAccountPanel", () => {
     const dispose = render(() => <SidebarAccountPanel hideArchive />, document.body);
     const { menu } = openMenu();
     expect(within(menu).queryByRole("menuitem", { name: "Archive" })).toBeNull();
-    expect(within(menu).getByRole("menuitem", { name: "Account settings" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Settings" })).toBeTruthy();
     dispose();
   });
 
-  it("offers Admin first to staff only", () => {
-    setCapabilitiesForTests({ multiUser: true, user: { id: "u1", role: "admin" } });
+  it.each(["user", "admin"])("offers one Settings item, and no Admin item, to a %s", (role) => {
+    setCapabilitiesForTests({ multiUser: true, user: { id: "u1", role } });
     const dispose = render(() => <SidebarAccountPanel />, document.body);
     const { menu } = openMenu();
-    const admin = within(menu).getAllByRole("menuitem")[0];
-    expect(admin.textContent?.trim()).toBe("Admin");
-    expect(admin.getAttribute("href")).toBe("/admin");
+    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim());
+    expect(items.slice(0, 2)).toEqual(["Settings", "Archive"]);
+    expect(items).not.toContain("Admin");
     dispose();
   });
 
-  it.each([["/admin/users", true], ["/account/settings", true], ["/chat/agent", false]])("marks the gear current on %s: %s", async (path, current) => {
+  it.each([["/settings/admin/users", true], ["/settings/general", true], ["/admin/users", true], ["/chat/agent", false]])("marks the gear current on %s: %s", async (path, current) => {
     setCapabilitiesForTests({ multiUser: true });
     setPathname(path);
     const dispose = render(() => <SidebarAccountPanel />, document.body);

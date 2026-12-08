@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { findByRole, queryByRole } from "@testing-library/dom";
+import { findByRole, queryByRole, waitFor } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import App from "./App";
 import { resetCapabilitiesForTests } from "./lib/capabilities";
@@ -39,6 +39,7 @@ it("shows the linked gateways of a local gateway at /remote-gateways, with the g
   history.replaceState({}, "", "/remote-gateways");
   dispose = render(() => <App />, root);
   expect(await findByRole(root, "heading", { name: "Linked gateways" })).toBeTruthy();
+  await waitFor(() => expect(location.pathname).toBe("/settings/linked-gateways"));
   expect(await findByRole(root, "button", { name: "Disconnect work" })).toBeTruthy();
   const gear = await findByRole(root, "button", { name: "Settings" });
   expect(gear.getAttribute("aria-current")).toBe("page");

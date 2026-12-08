@@ -5,7 +5,7 @@ import { render } from "solid-js/web";
 import { Suspense, type JSX } from "solid-js";
 import { setCapabilitiesForTests, resetCapabilitiesForTests } from "../lib/capabilities";
 import { PairingApiError } from "../api/connections";
-import { fireEvent, within } from "@testing-library/dom";
+import { within } from "@testing-library/dom";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import type { GatewayList } from "../api/gateway";
 
@@ -27,10 +27,10 @@ vi.mock("../api/connections", async (importOriginal) => ({
 import { AccountConnections } from "./AccountConnections";
 
 function mountPage(history = createMemoryHistory()) {
-  history.set({ value: "/account/connections", replace: true });
+  history.set({ value: "/settings/pairings", replace: true });
   return render(() => (
     <MemoryRouter history={history} root={(props: { children?: JSX.Element }) => <Suspense>{props.children}</Suspense>}>
-      <Route path="/account/connections" component={AccountConnections} />
+      <Route path="/settings/pairings" component={AccountConnections} />
     </MemoryRouter>
   ), root);
 }
@@ -72,7 +72,6 @@ describe("AccountConnections", () => {
     expect(root.textContent).toContain("Mattermost @ember");
     expect(root.textContent).toContain("https://board.example.test");
     expect(root.textContent).toContain("Linked");
-    expect(root.textContent).toContain("Send !pair to an agent on Threadit or Mattermost to link an account.");
   });
 
   it("unlinks an account and refreshes the displayed links", async () => {
@@ -99,7 +98,7 @@ describe("AccountConnections", () => {
     fetchPairingsMock.mockResolvedValue([]);
     dispose = mountPage();
     await tick();
-    expect(root.textContent).toContain("No pairings yet.");
+    expect(root.textContent).toContain("No pairings on this gateway.");
     expect(root.textContent).not.toMatch(/Threadit|Mattermost|!pair/);
   });
 
@@ -147,6 +146,7 @@ describe("AccountConnections", () => {
       .mockReturnValueOnce(new Promise<Response>((resolve) => { finishAlice = resolve; }))
       .mockResolvedValueOnce(Response.json({ links: [{ id: "bob-link", surface: "mattermost", scope: "https://chat.example.test", externalId: "user-ember", username: "ember", linkedAt: 1704067200000 }] }));
     dispose = mountPage();
+    await tick();
     setSession({ data: { user: { id: "bob" } } });
     await tick();
     expect(root.textContent).toContain("Mattermost @ember");
@@ -172,11 +172,11 @@ describe("AccountConnections", () => {
     root.querySelector<HTMLButtonElement>("button")!.click();
     await tick();
     expect(unpairMock).toHaveBeenCalledWith(pairing, undefined);
-    expect(root.textContent).toContain("No pairings yet.");
+    expect(root.textContent).toContain("No pairings on this gateway.");
     expect(root.textContent).not.toContain("Loading linked accounts…");
     await vi.waitFor(() => expect(signal?.aborted).toBe(true), { timeout: 10_000 });
     await tick();
-    expect(root.textContent).toContain("No pairings yet.");
+    expect(root.textContent).toContain("No pairings on this gateway.");
     expect(root.textContent).not.toMatch(/Threadit|Mattermost|!pair/);
   }, 15_000);
 
@@ -243,6 +243,7 @@ describe("AccountConnections", () => {
       .mockReturnValueOnce(new Promise((resolve) => { resolveAlice = resolve; }))
       .mockResolvedValueOnce([{ workspaceId: "T2", slackUserId: "U2", pairedAt: 2000 }]);
     dispose = mountPage();
+    await tick();
     setSession({ data: { user: { id: "bob" } } });
     await tick();
     expect(root.textContent).toContain("U2");
@@ -252,7 +253,7 @@ describe("AccountConnections", () => {
     expect(root.textContent).not.toContain("U1");
   });
 
-  it("shows the Slack section under its own heading", async () => {
+  it("shows one list with no group heading and the empty line on a direct multi-user gateway", async () => {
     setCapabilitiesForTests({ multiUser: true });
     const [session] = createSignal({ data: { user: { id: "alice" } } });
     useSessionMock.mockReturnValue(session);
@@ -260,8 +261,8 @@ describe("AccountConnections", () => {
     dispose = mountPage();
     await tick();
     expect(within(root).getByRole("heading", { level: 1, name: "Pairings" })).toBeTruthy();
-    expect(within(root).getByRole("heading", { level: 2, name: "Slack" })).toBeTruthy();
-    expect(root.textContent).toContain("No pairings yet.");
+    expect(within(root).queryByRole("heading", { level: 2 })).toBeNull();
+    expect(root.textContent).toContain("No pairings on this gateway.");
   });
 
   it("explains why this computer has no pairings when there are no linked gateways", async () => {
@@ -279,34 +280,69 @@ describe("AccountConnections", () => {
     expect(fetchPairingsMock).not.toHaveBeenCalled();
   });
 
-  it("offers a linked gateway and keeps Pairings scope in the URL", async () => {
+  it("groups pairings by linked gateway, says when one has none, and shows no picker", async () => {
     setCapabilitiesForTests({ multiUser: false });
     const [session] = createSignal({ data: null, isPending: false });
     useSessionMock.mockReturnValue(session);
-    fetchGatewayListMock.mockResolvedValue({ state: "ready", names: ["east"] });
-    fetchMock.mockResolvedValue(Response.json({ version: 2, multiUser: false, extensions: {}, agents: [] }));
-    const history = createMemoryHistory();
-    dispose = mountPage(history);
+    fetchGatewayListMock.mockResolvedValue({ state: "ready", names: ["east", "lab"] });
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/relay/gateways/east/api/capabilities") return Response.json({ multiUser: true, extensions: {}, user: { id: "owner-east" } });
+      if (path === "/api/relay/gateways/lab/api/capabilities") return Response.json({ multiUser: true, extensions: {}, user: { id: "owner-lab" } });
+      return Response.json({ links: [] });
+    });
+    fetchPairingsMock.mockImplementation(async (gateway?: string) => gateway === "east" ? [pairing] : []);
+    dispose = mountPage();
     const screen = within(root);
-    const heading = screen.getByRole("heading", { name: "Pairings", level: 1 });
-    const picker = await screen.findByRole("combobox", { name: "Gateway" });
-    const localDescription = screen.getByText("Manage the accounts linked to your Yoplai account.");
-    expect(heading.compareDocumentPosition(localDescription) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(localDescription.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText("This computer", { ignore: "option" })).toBeTruthy();
-    expect(within(screen.getByRole("status")).getByText("This computer has no multi-user sign-in. Pick a linked gateway to manage its pairings.")).toBeTruthy();
+    const east = await screen.findByRole("region", { name: "east" });
+    const lab = screen.getByRole("region", { name: "lab" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["east", "lab"]);
+    await vi.waitFor(() => expect(within(east).getByText("Slack user U1")).toBeTruthy());
+    await vi.waitFor(() => expect(within(lab).getByText("No pairings on lab.")).toBeTruthy());
+    expect(within(east).queryByText(/No pairings on/)).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByText("This computer has no multi-user sign-in.")).toBeNull();
+    expect(fetchPairingsMock).not.toHaveBeenCalledWith(undefined);
+  });
 
-    fireEvent.change(picker, { target: { value: "east" } });
-    await screen.findByText("This gateway has no multi-user sign-in.");
-    expect(history.get()).toBe("/account/connections?gateway=east");
-    const namedDescription = screen.getByText("Manage the accounts linked to your account on east.");
-    expect(heading.compareDocumentPosition(namedDescription) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(namedDescription.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(screen.getByRole("status")).getByText("No pairings on this gateway")).toBeTruthy();
+  it("retries failed gateway discovery without showing it as an empty list", async () => {
+    setCapabilitiesForTests({ multiUser: false });
+    useSessionMock.mockReturnValue(() => ({ data: null, isPending: false }));
+    fetchGatewayListMock.mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValue({ state: "ready", names: ["lab"] });
+    fetchMock.mockImplementation(async (input) => String(input).endsWith("/api/capabilities")
+      ? Response.json({ multiUser: true, extensions: {}, user: { id: "owner-lab" } })
+      : Response.json({ links: [] }));
+    fetchPairingsMock.mockResolvedValue([]);
+    dispose = mountPage();
+    const screen = within(root);
+    const error = within(await screen.findByRole("alert"));
+    expect(error.getByText("Could not read the linked gateways.")).toBeTruthy();
+    expect(screen.queryByText("This computer has no multi-user sign-in.")).toBeNull();
+    error.getByRole("button", { name: "Retry" }).click();
+    expect(await screen.findByText("No pairings on lab.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 
-    fireEvent.change(picker, { target: { value: "" } });
-    await screen.findByText("Manage the accounts linked to your Yoplai account.");
-    await vi.waitFor(() => expect(history.get()).toBe("/account/connections"));
+  it("keeps the other gateways when one linked gateway fails", async () => {
+    setCapabilitiesForTests({ multiUser: false });
+    const [session] = createSignal({ data: null, isPending: false });
+    useSessionMock.mockReturnValue(session);
+    fetchGatewayListMock.mockResolvedValue({ state: "ready", names: ["east", "lab"] });
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/relay/gateways/east/api/capabilities") return Response.json({}, { status: 504 });
+      if (path === "/api/relay/gateways/lab/api/capabilities") return Response.json({ multiUser: true, extensions: {}, user: { id: "owner-lab" } });
+      return Response.json({ links: [] });
+    });
+    fetchPairingsMock.mockResolvedValue([pairing]);
+    dispose = mountPage();
+    const screen = within(root);
+    const lab = await screen.findByRole("region", { name: "lab" });
+    await vi.waitFor(() => expect(within(lab).getByText("Slack user U1")).toBeTruthy());
+    const east = screen.getByRole("region", { name: "east" });
+    expect(within(east).getByRole("alert").textContent).toContain("Could not read the account of the remote gateway.");
+    expect(within(east).getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
   it.each([
@@ -321,9 +357,9 @@ describe("AccountConnections", () => {
     fetchMock.mockResolvedValueOnce(Response.json({ links: [{ id: "alice-link", surface: "threadit", scope: "https://board.example.test", externalId: "31", username: "river", linkedAt: 1704067200000 }] }));
     dispose = mountPage();
     await tick();
-    expect(within(root).queryByRole("heading", { level: 2, name: "Slack" })).toBeNull();
+    expect(within(root).queryByRole("region", { name: "Slack pairings" })).toBeNull();
     expect(within(root).queryByRole("alert")).toBeNull();
-    expect(within(root).getByRole("heading", { level: 2, name: "Threadit and Mattermost" })).toBeTruthy();
+    expect(within(root).getByRole("region", { name: "Threadit and Mattermost accounts" })).toBeTruthy();
     expect(within(root).queryByText("No pairings on this gateway.")).toBeNull();
   });
 
@@ -335,6 +371,6 @@ describe("AccountConnections", () => {
     dispose = mountPage();
     await tick();
     expect(within(root).getByRole("alert").textContent).toBe("Failed to load Slack pairings");
-    expect(within(root).getByRole("heading", { level: 2, name: "Slack" })).toBeTruthy();
+    expect(within(root).getByRole("region", { name: "Slack pairings" })).toBeTruthy();
   });
 });

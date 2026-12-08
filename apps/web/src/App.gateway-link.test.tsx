@@ -59,7 +59,7 @@ it("shows the consent page of a signed-in user at /gateway-link", async () => {
   await waitFor(() => expect(getByRole(root, "button", { name: "Approve" })).toBeTruthy());
   expect(getByRole(root, "button", { name: "Refuse" })).toBeTruthy();
   expect(root.textContent).toContain("Work laptop");
-  expect(getByRole(root, "link", { name: "Manage linked devices" }).getAttribute("href")).toBe("/account/gateway-links");
+  expect(getByRole(root, "link", { name: "Manage linked devices" }).getAttribute("href")).toBe("/settings/linked-devices");
   // The page only reads. It makes no answer call on its own.
   expect(calls.some((path) => path.endsWith("/approve") || path.endsWith("/deny"))).toBe(false);
 });
@@ -73,7 +73,7 @@ it("sends a signed-out user to sign in and keeps the request for the return", as
 });
 
 it("lists linked devices at /account/gateway-links", async () => {
-  history.replaceState({}, "", "/account/gateway-links");
+  history.replaceState({}, "", "/settings/linked-devices");
   dispose = render(() => <App />, root);
   expect(await findByRole(root, "heading", { name: "Linked devices" })).toBeTruthy();
   expect(await findByRole(root, "button", { name: "Revoke Work laptop" })).toBeTruthy();

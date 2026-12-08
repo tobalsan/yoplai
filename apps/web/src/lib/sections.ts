@@ -1,6 +1,6 @@
 export type SectionId =
   | "chats" | "agents" | "board" | "orchestrator"
-  | "skills" | "dashboards" | "admin" | "account";
+  | "skills" | "dashboards" | "settings";
 
 export type Section = { id: SectionId; title: string };
 
@@ -11,8 +11,7 @@ const titles: Record<SectionId, string> = {
   orchestrator: "Orchestrator",
   skills: "Skills",
   dashboards: "Dashboards",
-  admin: "Admin",
-  account: "Account settings",
+  settings: "Settings",
 };
 
 const homes: Record<SectionId, string> = {
@@ -22,8 +21,7 @@ const homes: Record<SectionId, string> = {
   orchestrator: "/orchestrator",
   skills: "/skills",
   dashboards: "/dashboards",
-  admin: "/admin",
-  account: "/account/settings",
+  settings: "/settings",
 };
 
 /** The default destination when entering a section. */
@@ -40,15 +38,16 @@ const owners: Record<string, SectionId> = {
   skills: "skills",
   dashboards: "dashboards",
   "remote-dashboards": "dashboards",
-  admin: "admin",
-  account: "account",
-  "remote-gateways": "account",
+  settings: "settings",
+  // Old settings URLs redirect, and a redirect must not flash the Chats sidebar.
+  admin: "settings",
+  account: "settings",
+  "remote-gateways": "settings",
 };
 
 /** The section a path (without base) belongs to. Single source for the rail, sidebar host, gear and top bar. */
 export function sectionForPath(pathname: string): Section {
   const segment = pathname.split("/")[1] ?? "";
   const id = Object.hasOwn(owners, segment) ? owners[segment] : "chats";
-  const title = /^\/account\/local-clis\/?$/.test(pathname) ? "Local CLIs" : titles[id];
-  return { id, title };
+  return { id, title: titles[id] };
 }

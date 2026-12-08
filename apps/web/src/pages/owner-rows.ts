@@ -15,6 +15,8 @@ export function createOwnerRows<Row>(options: {
   /** True when a failed list read says that the gateway cannot hold these rows at all. */
   isUnavailable: (cause: unknown) => boolean;
   onAvailable: (available: boolean) => void;
+  /** The row count after each read, or `undefined` while the rows are unknown (loading, failed, no owner). */
+  onRows?: (count: number | undefined) => void;
   loadFailure: string;
   removeFailure: string;
 }) {
@@ -37,10 +39,12 @@ export function createOwnerRows<Row>(options: {
     const currentRequest = ++requestId;
     setLoading(true);
     setError(undefined);
+    options.onRows?.(undefined);
     try {
       const next = await options.list();
       if (!current(visit) || currentRequest !== requestId) return false;
       setRows(next);
+      options.onRows?.(next.length);
       setUnavailable(false);
       options.onAvailable(true);
       return true;
@@ -69,6 +73,7 @@ export function createOwnerRows<Row>(options: {
     const visit: Visit | undefined = userId ? { userId } : undefined;
     activeVisit = visit;
     setRows([]);
+    options.onRows?.(undefined);
     setError(undefined);
     setPending(undefined);
     setUnknown(false);

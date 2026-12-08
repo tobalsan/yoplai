@@ -1,0 +1,60 @@
+/* The head sits above a page that keeps its own container, so it takes that container's width and padding. */
+.settings-frame-head {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 36px 40px 0;
+}
+
+.settings-frame:has(> .admin-page) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.settings-frame:has(> .admin-page) > .admin-page { flex: 1; min-height: 0; }
+.settings-frame:has(> .admin-page) > .settings-frame-head { max-width: none; margin: 0; padding: 28px 28px 0; }
+.settings-frame-head + .account-page,
+.settings-frame-head + .account-teams { padding-top: 0; }
+.settings-frame-head + .admin-page { padding-top: 8px; }
+
+.settings-scope {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-scope i { font-size: 12px; }
+
+.settings-back { display: none; }
+
+@media (max-width: 768px) {
+  .settings-frame:has(> .settings-list-page) {
+    min-height: 100%;
+    background: var(--bg-surface);
+  }
+
+  .settings-frame-head,
+  .settings-frame:has(> .admin-page) > .settings-frame-head { padding: 16px 18px 0; }
+  .settings-frame-head + .account-page,
+  .settings-frame-head + .account-teams { padding-top: 8px; }
+  .settings-frame-head + .admin-page { padding-top: 8px; padding-inline: 18px; }
+
+  .settings-back {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    min-height: 44px;
+    margin: 0 0 8px -6px;
+    padding: 0 6px;
+    color: var(--text-secondary);
+    font-size: 16px;
+    text-decoration: none;
+  }
+}

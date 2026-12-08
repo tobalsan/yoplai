@@ -53,7 +53,7 @@ function GatewayTeams(props: { gateway: AccountTeamGateway; agents: Map<string, 
     <section aria-label={gateway.label}>
       <header class="account-teams-gateway">
         <h2><i class="fa-solid fa-server" aria-hidden="true" />{gateway.label}</h2>
-        <Show when={isSuperadmin()}><A class="team-button" href="/admin/teams">Manage in Admin</A></Show>
+        <Show when={isSuperadmin()}><A class="team-button" href="/settings/admin/teams">Manage in Admin</A></Show>
       </header>
       <Show when={gateway.loading() && !gateway.teams()}><p role="status">Loading teams…</p></Show>
       <Show when={gateway.failed()}>

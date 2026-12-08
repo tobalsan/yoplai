@@ -876,7 +876,7 @@ export function EditAgent() {
 
         <Show when={agent() && tab() === "extensions"}>
           <Show when={singleUser() || isSuperadmin()}>
-            <A href={gateway() === undefined ? "/admin/extensions" : `/admin/extensions?gateway=${encodeURIComponent(gateway()!)}`}>Browse the catalog</A>
+            <A href={gateway() === undefined ? "/settings/extensions" : `/settings/admin/extensions?gateway=${encodeURIComponent(gateway()!)}`}>Browse the catalog</A>
           </Show>
           <section class="edit-agent-extensions">
             <div class="edit-agent-ext-head">

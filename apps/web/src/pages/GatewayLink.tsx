@@ -108,7 +108,7 @@ export function GatewayLink() {
                 </Show>
                 <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
                 <p class="gateway-link-meta">
-                  <A href="/account/gateway-links">Manage linked devices</A>
+                  <A href="/settings/linked-devices">Manage linked devices</A>
                 </p>
               </Show>
             )}

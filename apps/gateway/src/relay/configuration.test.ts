@@ -130,6 +130,22 @@ describe("configuration transport", () => {
     }
   });
 
+  it("reads the CLI runtime status of a linked single-user gateway with no key", async () => {
+    const saved = fixture.gateways;
+    fixture.gateways = [{ name: "bench", url: "https://bench.test" }];
+    answer = () => Response.json([{ id: "codex", displayName: "Codex", state: "installed" }]);
+    try {
+      const response = await app.request(`${prefix("bench")}/api/runtimes/status?refresh=1`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([{ id: "codex", displayName: "Codex", state: "installed" }]);
+      expect(records[0].url.href).toBe("https://bench.test/api/runtimes/status?refresh=1");
+      expect(records[0].headers.has("authorization")).toBe(false);
+      expect(localCalls).toEqual([]);
+    } finally {
+      fixture.gateways = saved;
+    }
+  });
+
   it("suffixes the selected agent catalog", async () => {
     answer = () => Response.json([{ id: "agent", avatar: "/api/agents/agent/avatar" }]);
     expect(await (await app.request(`${prefix()}/api/agents`)).json()).toEqual([{ id: "agent@east", avatar: "/api/agents/agent%40east/avatar", gateway: "east" }]);

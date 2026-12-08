@@ -38,14 +38,14 @@ describe("SurfaceLinksSection on a linked gateway", () => {
     mount();
     await tick();
     expect(within(root).getByText("Threadit @river")).toBeTruthy();
-    fireEvent.click(within(root).getByRole("button", { name: "Unlink" }));
+    fireEvent.click(within(root).getByRole("button", { name: "Unpair" }));
     await tick();
     expect(calls()).toEqual([
       "GET /api/relay/gateways/ams/api/surface-links",
       "DELETE /api/relay/gateways/ams/api/surface-links/link-threadit",
       "GET /api/relay/gateways/ams/api/surface-links",
     ]);
-    expect(within(root).getByText("No Threadit or Mattermost accounts are linked.")).toBeTruthy();
+    expect(within(root).queryByText("Threadit @river")).toBeNull();
   });
 
   it.each([
@@ -56,7 +56,7 @@ describe("SurfaceLinksSection on a linked gateway", () => {
     fetchMock.mockResolvedValue(body ? Response.json(body, { status }) : new Response("404 Not Found", { status }));
     mount();
     await tick();
-    expect(within(root).queryByRole("heading", { name: "Threadit and Mattermost" })).toBeNull();
+    expect(within(root).queryByRole("region", { name: "Threadit and Mattermost accounts" })).toBeNull();
     expect(within(root).queryByRole("alert")).toBeNull();
     expect(available.at(-1)).toBe(false);
   });
@@ -82,7 +82,7 @@ describe("SurfaceLinksSection on a linked gateway", () => {
       .mockResolvedValueOnce(Response.json({ error: "extension_disabled" }, { status: 404 }));
     mount();
     await tick();
-    fireEvent.click(within(root).getByRole("button", { name: "Unlink" }));
+    fireEvent.click(within(root).getByRole("button", { name: "Unpair" }));
     await tick();
     expect(within(root).getAllByRole("alert")[0]!.textContent).toBe("The remote gateway is offline.");
     expect(within(root).getByRole("button", { name: "Retry" })).toBeTruthy();

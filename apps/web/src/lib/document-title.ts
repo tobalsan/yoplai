@@ -8,11 +8,11 @@ const sectionRoutes: Array<[RegExp, string]> = [
   [/^\/rooms\/[^/]+(?:\/[^/]+)?$/, "Rooms"],
   [/^\/dashboards(?:\/.*)?$/, "Dashboards"],
   [/^\/skills(?:\/.*)?$/, "Skills"],
-  [/^\/admin\/skills$/, "Skills"],
+  [/^\/settings\/(?:admin\/)?skills$/, "Skills"],
   [/^\/teams$/, "Teams"],
-  [/^\/admin\/teams$/, "Teams"],
-  [/^\/admin\/users$/, "Users"],
-  [/^\/account\/settings$/, "Account settings"],
+  [/^\/settings\/admin\/teams$/, "Teams"],
+  [/^\/settings\/admin\/users$/, "Users"],
+  [/^\/settings\/general$/, "Account settings"],
   [/^\/login$/, "Sign in"],
 ];
 

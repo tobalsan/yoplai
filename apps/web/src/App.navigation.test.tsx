@@ -147,15 +147,15 @@ it("keeps the Agents page visible until Skills loads without showing the boot sp
   }
 });
 
-it("holds the Agents page while the lazy Admin page loads users", async () => {
+it("holds the Agents page while the lazy Administration page loads users", async () => {
   multiUser = true;
   const users = holdResponse("/api/admin/users");
   dispose = render(() => <App />, root);
   const source = await findByRole(root, "link", { name: "Edit Demo agent" });
 
   try {
-    (await findByRole(root, "button", { name: "Settings" })).click();
-    getByRole(root, "menuitem", { name: "Admin" }).click();
+    history.pushState(null, "", "/settings/admin/users");
+    dispatchEvent(new PopStateEvent("popstate"));
     await users.requested;
     expect(source.isConnected).toBe(true);
 

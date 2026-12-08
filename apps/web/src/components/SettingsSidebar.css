@@ -1,0 +1,41 @@
+.settings-sidebar .sidebar-header {
+  margin-bottom: 4px;
+}
+
+.settings-sidebar .sidebar-group:first-of-type {
+  margin-top: 6px;
+}
+
+.settings-sidebar .sidebar-group-aside i {
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+.settings-sidebar .sidebar-item-icon {
+  font-size: 13px;
+}
+
+.settings-sidebar .sidebar-group-aside {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* /settings on a phone: the list is the page, so it takes the full width and has no rail edge. */
+.settings-list-page .sidebar-nav {
+  width: 100%;
+  padding: 12px 14px 24px;
+  border: 0;
+}
+
+.settings-list-page .sidebar-header h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.settings-list-page .sidebar-group {
+  font-size: 13px;
+}
+
+.settings-list-page .sidebar-item-count {
+  font-size: 12px;
+}

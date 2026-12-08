@@ -73,16 +73,20 @@ describe("sidebar host", () => {
     }
   });
 
-  it("shows Admin's People links and enables the sidebar toggle on the Users page", () => {
+  it("shows an admin's Administration links in the one Settings sidebar and enables the toggle on the Users page", () => {
     session.role = "admin";
     setCapabilitiesForTests({ multiUser: true, user: { id: "mira", name: "Mira", role: "admin" } });
-    const { dispose } = mountShell("/admin/users");
+    const { dispose } = mountShell("/settings/admin/users");
     try {
-      const admin = within(getByRole(document.body, "navigation", { name: "Admin" }));
-      expect(admin.getByRole("heading", { name: "People" })).toBeTruthy();
+      const admin = within(getByRole(document.body, "navigation", { name: "Settings" }));
+      expect(admin.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Account", "Administration"]);
       expect(admin.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-        ["Users", "/admin/users"],
-        ["Teams", "/admin/teams"],
+        ["General", "/settings/general"],
+        ["Your teams", "/settings/teams"],
+        ["Pairings", "/settings/pairings"],
+        ["Linked devices", "/settings/linked-devices"],
+        ["Users", "/settings/admin/users"],
+        ["Teams", "/settings/admin/teams"],
       ]);
       expect(admin.getByRole("link", { name: "Users", current: "page" })).toBeTruthy();
       expect(toggle().disabled).toBe(false);
@@ -226,16 +230,16 @@ describe("mobile drawer", () => {
     }
   });
 
-  it("shows Account settings in the mobile drawer and closes it after selecting an item", async () => {
+  it("shows Settings in the mobile drawer and closes it after selecting an item", async () => {
     mobile();
     setCapabilitiesForTests({ multiUser: true, user: { id: "reader", role: "user" } });
-    const { dispose, history } = mountShell("/account/settings");
+    const { dispose, history } = mountShell("/settings/general");
     try {
       toggle().click();
-      const drawer = within(getByRole(document.body, "navigation", { name: "Account settings" }));
+      const drawer = within(getByRole(document.body, "navigation", { name: "Settings" }));
       expect(drawer.getByRole("link", { name: "General", current: "page" })).toBeTruthy();
       drawer.getByRole("link", { name: "Linked devices" }).click();
-      await vi.waitFor(() => expect(history.get()).toBe("/account/gateway-links"));
+      await vi.waitFor(() => expect(history.get()).toBe("/settings/linked-devices"));
       expect(toggle().getAttribute("aria-expanded")).toBe("false");
     } finally {
       dispose();
@@ -255,11 +259,11 @@ describe("mobile drawer", () => {
     } finally { dispose(); }
   });
 
-  it("closes the Admin drawer when selecting the current item or another page", async () => {
+  it("closes the Settings drawer when selecting the current item or another page", async () => {
     mobile();
     setCapabilitiesForTests({ multiUser: false });
-    const { dispose, history } = mountShell("/admin/extensions");
-    const drawer = () => queryByRole(document.body, "navigation", { name: "Admin" });
+    const { dispose, history } = mountShell("/settings/extensions");
+    const drawer = () => queryByRole(document.body, "navigation", { name: "Settings" });
     try {
       toggle().click();
       expect(getByRole(document.body, "navigation", { name: "Primary" })).toBeTruthy();
@@ -268,7 +272,7 @@ describe("mobile drawer", () => {
 
       toggle().click();
       getByRole(drawer()!, "link", { name: "Quota" }).click();
-      await vi.waitFor(() => expect(history.get()).toBe("/admin/quota"));
+      await vi.waitFor(() => expect(history.get()).toBe("/settings/quota"));
       expect(drawer()).toBeNull();
     } finally { dispose(); }
   });
@@ -289,9 +293,9 @@ describe("mobile drawer", () => {
   it.each([
     ["/skills", "Skills"],
     ["/dashboards", "Dashboards"],
-    ["/admin/users", "Admin"],
-    ["/account/settings", "Account settings"],
-    ["/account/local-clis", "Local CLIs"],
+    ["/settings/admin/users", "Settings"],
+    ["/settings/general", "Settings"],
+    ["/settings/local-clis", "Settings"],
   ])(
     "names the section in the top bar on %s", (path, title) => {
       mobile();

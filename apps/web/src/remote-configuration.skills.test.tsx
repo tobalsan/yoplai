@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { within } from "@testing-library/dom";
+import { AccountTeamsProvider } from "./lib/account-teams";
 import { Dynamic, render } from "solid-js/web";
 import { Show, Suspense, type JSX } from "solid-js";
 import { MemoryRouter, Route, createMemoryHistory, useLocation } from "@solidjs/router";
@@ -49,8 +51,8 @@ function SkillsLayout(props: { children?: JSX.Element }) {
     <Show when={location.pathname === "/skills" || location.pathname.startsWith("/skills/")}>
       <Dynamic component={sectionSidebars.skills} collapsed={() => false} isCurrentSection />
     </Show>
-    <Show when={location.pathname === "/admin/skills"}>
-      <Dynamic component={sectionSidebars.admin} collapsed={() => false} isCurrentSection />
+    <Show when={location.pathname === "/settings/admin/skills"}>
+      <AccountTeamsProvider><Dynamic component={sectionSidebars.settings} collapsed={() => false} isCurrentSection /></AccountTeamsProvider>
     </Show>
     {props.children}
   </Suspense>;
@@ -63,7 +65,7 @@ function mount(path: string) {
     <MemoryRouter history={history} root={SkillsLayout}>
       <Route path="/skills" component={Skills} />
       <Route path="/skills/:id" component={Skills} />
-      <Route path="/admin/skills" component={AdminSkills} />
+      <Route path="/settings/admin/skills" component={AdminSkills} />
       <Route path="/review-away" component={() => <h1>Other page</h1>} />
     </MemoryRouter>
   ), container);
@@ -539,25 +541,34 @@ describe("skill administration of a chosen gateway", () => {
   beforeEach(() => {
     gateways.on("GET", "/api/admin/skills", { json: adminData("Local Admin Skill") });
     gateways.on("GET", `${east}/api/admin/skills`, { json: adminData("East Admin Skill") });
+    gateways.on("GET", `${west}/api/admin/skills`, { json: adminData("West Admin Skill") });
     gateways.on("GET", `${east}/api/skills/recipients`, { json: { users: [{ id: "u2", name: "Una", email: "una@example.test" }] } });
   });
 
   it("lists the skills of the chosen gateway only, keeps equal IDs apart, and links with the gateway", async () => {
-    mount("/admin/skills");
+    mount("/settings/admin/skills");
     await vi.waitFor(() => expect(text()).toContain("Local Admin Skill"));
-    await vi.waitFor(() => expect([...select().options].map((option) => option.text)).toContain("east — Superadmin"));
-    choose("east");
+    const nav = () => within(container.querySelector<HTMLElement>('nav[aria-label="Settings"]')!);
+    const pick = async (name: RegExp) => {
+      (await nav().findByRole("button", { name: /Gateway to administer/ })).click();
+      nav().getByRole("option", { name }).click();
+    };
+    (await nav().findByRole("button", { name: /Gateway to administer/ })).click();
+    expect(nav().getAllByRole("option").map((option) => option.textContent)).toEqual(expect.arrayContaining(["eastSuperadmin", "westSingle-user"]));
+    nav().getByRole("option", { name: /west/ }).click();
+    await vi.waitFor(() => expect(text()).toContain("West Admin Skill"));
+    await pick(/east/);
     await vi.waitFor(() => expect(text()).toContain("East Admin Skill"));
     expect(text()).not.toContain("Local Admin Skill");
     expect(link("East Admin Skill")?.getAttribute("href")).toBe("/skills/same-id?gateway=east");
-    const adminLinks = Array.from(container.querySelectorAll('nav[aria-label="Admin"] a'));
+    const adminLinks = Array.from(container.querySelectorAll('nav[aria-label="Settings"] a')).filter((item) => item.getAttribute("href")?.startsWith("/settings/admin/"));
     expect(adminLinks.map((item) => [item.textContent, item.getAttribute("href")])).toEqual([
-      ["Users", "/admin/users?gateway=east"],
-      ["Teams", "/admin/teams?gateway=east"],
-      ["Agent management", "/admin/agent-management?gateway=east"],
-      ["Extensions", "/admin/extensions?gateway=east"],
-      ["MCP servers", "/admin/mcp-servers?gateway=east"],
-      ["Skills", "/admin/skills?gateway=east"],
+      ["Users", "/settings/admin/users?gateway=east"],
+      ["Teams", "/settings/admin/teams?gateway=east"],
+      ["Agent management", "/settings/admin/agent-management?gateway=east"],
+      ["Extensions", "/settings/admin/extensions?gateway=east"],
+      ["MCP servers", "/settings/admin/mcp-servers?gateway=east"],
+      ["Skills", "/settings/admin/skills?gateway=east"],
     ]);
     expect(adminLinks.filter((item) => item.getAttribute("aria-current") === "page").map((item) => item.textContent)).toEqual(["Skills"]);
   });
@@ -566,7 +577,7 @@ describe("skill administration of a chosen gateway", () => {
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/admin`, { json: { ok: true } });
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/owner`, { json: { ok: true } });
     gateways.on("DELETE", `${east}/api/skill-ids/${wire("same-id")}`, { json: { ok: true } });
-    mount("/admin/skills?gateway=east");
+    mount("/settings/admin/skills?gateway=east");
     await vi.waitFor(() => expect(labelled("Disable East Admin Skill")).not.toBeNull());
     labelled("Disable East Admin Skill")!.click();
     await vi.waitFor(() => expect(writes().find((request) => request.url === `${east}/api/skill-ids/${wire("same-id")}/admin`)?.body).toEqual({ disabledByAdmin: true }));
@@ -585,7 +596,7 @@ describe("skill administration of a chosen gateway", () => {
     gateways.on("PUT", `${east}/api/skill-ids/${wire(id)}/system`, { json: { ok: true } });
     gateways.on("GET", `${east}/api/skill-ids/${wire(id)}/default`, { json: { outsidePaths: [] } });
     gateways.on("POST", `${east}/api/skill-ids/${wire(id)}/default`, { json: { id: "default:tool", name: "tool" } });
-    mount("/admin/skills?gateway=east");
+    mount("/settings/admin/skills?gateway=east");
     await vi.waitFor(() => expect(labelled("Mark Agent Tool as system")).not.toBeNull());
     labelled("Mark Agent Tool as system")!.click();
     await vi.waitFor(() => expect(writes().find((request) => request.url === `${east}/api/skill-ids/${wire(id)}/system`)?.body).toEqual({ system: true }));
@@ -599,7 +610,7 @@ describe("skill administration of a chosen gateway", () => {
 
   it("shows role denial for a remote requester that is not its superadmin, with no admin call", async () => {
     gateways.on("GET", `${east}/api/capabilities`, { json: caps({ user: { id: "u", role: "user" } }) });
-    mount("/admin/skills?gateway=east");
+    mount("/settings/admin/skills?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Superadmin access required."));
     expect(log()).not.toContain(`GET ${east}/api/admin/skills`);
   });
@@ -607,7 +618,7 @@ describe("skill administration of a chosen gateway", () => {
   it("shows a failed capabilities read with a Retry, never a missing role, and recovers without navigation", async () => {
     let answer: { status: number; json: unknown } = { status: 500, json: {} };
     gateways.on("GET", `${east}/api/capabilities`, () => answer);
-    mount("/admin/skills?gateway=east");
+    mount("/settings/admin/skills?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Could not read your permissions on east."));
     expect(text()).not.toContain("Superadmin access required.");
     expect(log()).not.toContain(`GET ${east}/api/admin/skills`);
@@ -618,14 +629,14 @@ describe("skill administration of a chosen gateway", () => {
   });
 
   it("makes no call for a gateway that is not configured", async () => {
-    mount("/admin/skills?gateway=ghost");
+    mount("/settings/admin/skills?gateway=ghost");
     await vi.waitFor(() => expect(text()).toContain('The gateway "ghost" is not linked.'));
     expect(log().some((line) => line.includes("/ghost/") || line.endsWith("/api/admin/skills"))).toBe(false);
   });
 
   it("reads the same list again after a failed admin write, and keeps the controls off until a read works", async () => {
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/admin`, { status: 502, json: { error: "gateway_offline" } });
-    mount("/admin/skills?gateway=east");
+    mount("/settings/admin/skills?gateway=east");
     await vi.waitFor(() => expect(labelled("Disable East Admin Skill")).not.toBeNull());
     gateways.on("GET", `${east}/api/admin/skills`, { status: 502, json: { error: "gateway_offline" } });
     labelled("Disable East Admin Skill")!.click();
@@ -639,13 +650,13 @@ describe("skill administration of a chosen gateway", () => {
   it("ignores a late admin answer after the page moved to Local and back, and after the page closed", async () => {
     let fail: (() => void) | undefined;
     gateways.on("PUT", `${east}/api/skill-ids/${wire("same-id")}/admin`, () => new Promise<FakeAnswer>((resolve) => { fail = () => resolve({ status: 403, json: { error: "forbidden" } }); }));
-    mount("/admin/skills?gateway=east");
+    mount("/settings/admin/skills?gateway=east");
     await vi.waitFor(() => expect(labelled("Disable East Admin Skill")).not.toBeNull());
     labelled("Disable East Admin Skill")!.click();
     await vi.waitFor(() => expect(fail).toBeDefined());
-    history.set({ value: "/admin/skills" });
+    history.set({ value: "/settings/admin/skills" });
     await vi.waitFor(() => expect(text()).toContain("Local Admin Skill"));
-    history.set({ value: "/admin/skills?gateway=east" });
+    history.set({ value: "/settings/admin/skills?gateway=east" });
     await vi.waitFor(() => expect(labelled("Disable East Admin Skill")?.hasAttribute("disabled")).toBe(false));
     const before = gateways.requests.length;
     fail!();
@@ -656,7 +667,7 @@ describe("skill administration of a chosen gateway", () => {
   });
 
   it("keeps the local administration unchanged", async () => {
-    mount("/admin/skills");
+    mount("/settings/admin/skills");
     await vi.waitFor(() => expect(text()).toContain("Local Admin Skill"));
     expect(log()).toContain("GET /api/admin/skills");
     expect(log().filter((line) => line.includes("/api/relay/gateways/") && !line.endsWith("/capabilities"))).toEqual([]);
@@ -977,7 +988,7 @@ describe("nested skill IDs through the alias", () => {
     gateways.on("PUT", `${east}/api/skill-ids/${wire(nestedId)}/system`, { json: { ok: true } });
     gateways.on("GET", `${east}/api/skill-ids/${wire(nestedId)}/default`, { json: { outsidePaths: [] } });
     gateways.on("POST", `${east}/api/skill-ids/${wire(nestedId)}/default`, { json: { id: "default:nested", name: "nested" } });
-    mount("/admin/skills?gateway=east");
+    mount("/settings/admin/skills?gateway=east");
     await vi.waitFor(() => expect(labelled("Mark East Nested as system")).not.toBeNull());
     expect(link("East Nested")?.getAttribute("href")).toBe(`/skills/${encodedNested}?gateway=east`);
     labelled("Mark East Nested as system")!.click();

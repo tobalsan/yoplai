@@ -9,12 +9,10 @@ Gateway starts Solid.js UI by default. UI discovers enabled features from `/api/
 - `/chat/:agentId` — direct agent chat
 - `/shared/:token` — login-required, read-only shared chat (multi-user only)
 - `/projects` — project lifecycle when projects/board enabled
-- `/teams` — opens Admin → Teams for multi-user staff, Your teams for members, or Agents in single-user mode.
-- `/account/teams` — lists your teams, colleagues, and agents on this computer and linked multi-user gateways.
-- `/admin` — opens the first item in the Admin sidebar. Single-user owners see Extensions, MCP servers, Skills and Quota. On a multi-user computer, staff see People (Users and Teams), and superadmins also see Agent management and the Platform group.
-- `/admin/users` — User access management for staff on this computer.
-- `/admin/teams` — Teams management for staff on this computer.
-- `/admin/extensions` — open **Extensions** from the Admin sidebar to manage **Top extensions**: starred extensions/MCP servers sort first and are suggested in the chat **Connect <agent> to your tools** prompt (shown once per user and agent, with **Connect tools** in the sidebar footer to reopen it)
+- `/teams` — opens Administration → Teams (`/settings/admin/teams`) for multi-user staff, Your teams (`/settings/teams`) for members, or Agents in single-user mode.
+- `/settings` — the one Settings menu (gear). One sidebar with up to three groups, same heading style. **Account** (General `/settings/general`, Your teams `/settings/teams`, Pairings `/settings/pairings`, Linked gateways `/settings/linked-gateways` on a single-user gateway or Linked devices `/settings/linked-devices` on a multi-user one). **Configuration** (single-user gateway only: Local CLIs, Extensions, MCP servers, Skills, Quota at `/settings/<page>`; it always means this computer). **Administration** (a multi-user gateway you administer: Users, Teams, Agent management, Server CLIs, Extensions, MCP servers, Skills, and Quota on a direct multi-user gateway, at `/settings/admin/<page>`, plus `?gateway=<name>` on a desktop linked to gateways). Server CLIs shows only when that gateway's capabilities say `localClis`. On a desktop linked to gateways, a custom picker under the Administration heading chooses the gateway when you administer two or more (one gateway shows its name beside the heading); it changes only Administration. A line above the page title says "This computer" or "<gateway> · <Role>". On a phone, `/settings` shows the whole list as the page and each page has a back link. Old `/admin/*`, `/account/*` and `/remote-gateways` links redirect.
+- `/settings/admin/users` and `/settings/admin/teams` — User access and Teams management for staff on this computer (a multi-user gateway) or a linked gateway.
+- `/settings/extensions` (this computer) and `/settings/admin/extensions` (a gateway) — open **Extensions** from the Settings sidebar to manage **Top extensions**: starred extensions/MCP servers sort first and are suggested in the chat **Connect <agent> to your tools** prompt (shown once per user and agent, with **Connect tools** in the sidebar footer to reopen it)
 
 Persistent left navigation adapts to capabilities and role. Branding comes from capability config when set.
 

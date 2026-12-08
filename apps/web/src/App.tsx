@@ -17,8 +17,8 @@ import {
 } from "solid-js";
 import { fetchAgents } from "./api";
 import { PageNavigationContext } from "./api/core";
-import { adminGatewayFromSearch, firstAdminPage } from "./components/AdminSidebar";
-import { useRequester } from "./lib/requester";
+import { SettingsFrame } from "./components/SettingsFrame";
+import { adminGatewayFromSearch } from "./lib/settings-nav";
 import { useSectionGateways } from "./lib/section-gateway";
 import { ChatView } from "./components/ChatView";
 import { ConnectToolsPrompt } from "./components/ConnectToolsPrompt";
@@ -45,6 +45,9 @@ import { AccountTeams } from "./pages/AccountTeams";
 import { accountTeamsPath } from "./lib/account-teams";
 import { AccountSettings } from "./pages/AccountSettings";
 import { LocalClis } from "./pages/LocalClis";
+import {
+  AdministrationRoute, ConfigurationRoute, LegacyAdminRoute, LegacyLocalClisRoute, QuotaPage, ServerClisPage, SettingsIndexRoute,
+} from "./pages/SettingsRoutes";
 import { GatewayLink } from "./pages/GatewayLink";
 import { GatewayLinks } from "./pages/GatewayLinks";
 import { RemoteGateways } from "./pages/RemoteGateways";
@@ -237,8 +240,8 @@ function AppFrame(props: RouteSectionProps) {
   const preparingPage = () => isRouting() && pageUrl() !== committedUrl;
 
   createEffect(() => {
-    if (/^\/admin\/[^/]/.test(stripBase(location.pathname))) {
-      gateways.remember("admin", adminGatewayFromSearch(location.search));
+    if (/^\/settings\/admin\/[^/]/.test(stripBase(location.pathname))) {
+      gateways.remember("settings", adminGatewayFromSearch(location.search));
     }
   });
 
@@ -304,29 +307,9 @@ function AgentsRoute() {
 function TeamsRoute() {
   const destination = () => {
     if (!capabilities.multiUser) return "/agents";
-    return hasStaffRole(capabilities.user?.role) ? "/admin/teams" : accountTeamsPath;
+    return hasStaffRole(capabilities.user?.role) ? "/settings/admin/teams" : accountTeamsPath;
   };
   return <Show when={capabilitiesReady()}><Navigate href={destination} /></Show>;
-}
-
-function AdminIndexRoute() {
-  const location = useLocation();
-  const preferences = useSectionGateways();
-  const requester = useRequester(() => adminGatewayFromSearch(location.search) ?? preferences.chosen("admin"));
-  return <Show when={requester().ready}>
-    <Navigate href={() => firstAdminPage(requester())} />
-  </Show>;
-}
-
-function AdminQuotaRoute() {
-  const location = useLocation();
-  const gateway = () => adminGatewayFromSearch(location.search);
-  const requester = useRequester(gateway);
-  return <Show when={gateway() !== undefined} fallback={<LazyAdminQuotaPage />}>
-    <Show when={requester().ready}>
-      <Navigate href={() => firstAdminPage(requester())} />
-    </Show>
-  </Show>;
 }
 
 function LoginRoute() {
@@ -364,25 +347,37 @@ export default function App() {
         <Route path="/shared/:token" component={SharedChat} />
         <Route path="/chat/:agentId/:view?" component={ChatView} />
         {renderExtensionRoutes()}
-        <Route path="/admin" component={AdminIndexRoute} />
-        <Route path="/admin/skills" component={LazyAdminSkillsPage} />
-        <Route path="/admin/agent-management" component={LazyAgentManagementPage} />
-        <Route path="/admin/quota" component={AdminQuotaRoute} />
-        <Route path="/admin/users" component={LazyAdminUsersPage} />
-        <Route path="/admin/teams" component={LazyAdminTeamsPage} />
-        <Route path="/admin/extensions" component={LazyAdminExtensionsPage} />
-        <Route path="/admin/mcp-servers" component={LazyAdminMcpServersPage} />
         <Route path="/archive" component={SessionArchive} />
-        <Route path="/account/connections" component={AccountConnections} />
-        <Route path={accountTeamsPath} component={AccountTeams} />
-        <Route path="/account/settings" component={AccountSettings} />
-        <Route path="/account/local-clis" component={() => (
-          <Show when={!capabilities.multiUser || capabilities.localClis === true} fallback={<Navigate href="/account/settings" />}>
-            <LocalClis />
-          </Show>
-        )} />
-        <Route path="/account/gateway-links" component={GatewayLinks} />
-        <Route path="/remote-gateways" component={RemoteGateways} />
+        <Route path="/settings" component={SettingsFrame}>
+          <Route path="/" component={SettingsIndexRoute} />
+          <Route path="/general" component={AccountSettings} />
+          <Route path="/teams" component={AccountTeams} />
+          <Route path="/pairings" component={AccountConnections} />
+          <Route path="/linked-gateways" component={RemoteGateways} />
+          <Route path="/linked-devices" component={GatewayLinks} />
+          <Route path="/local-clis" component={() => <ConfigurationRoute page="local-clis" component={LocalClis} />} />
+          <Route path="/extensions" component={() => <ConfigurationRoute page="extensions" component={LazyAdminExtensionsPage} />} />
+          <Route path="/mcp-servers" component={() => <ConfigurationRoute page="mcp-servers" component={LazyAdminMcpServersPage} />} />
+          <Route path="/skills" component={() => <ConfigurationRoute page="skills" component={LazyAdminSkillsPage} />} />
+          <Route path="/quota" component={() => <ConfigurationRoute page="quota" component={LazyAdminQuotaPage} />} />
+          <Route path="/admin/users" component={() => <AdministrationRoute page="users" component={LazyAdminUsersPage} />} />
+          <Route path="/admin/teams" component={() => <AdministrationRoute page="teams" component={LazyAdminTeamsPage} />} />
+          <Route path="/admin/agent-management" component={() => <AdministrationRoute page="agent-management" component={LazyAgentManagementPage} />} />
+          <Route path="/admin/server-clis" component={() => <AdministrationRoute page="server-clis" component={ServerClisPage} />} />
+          <Route path="/admin/extensions" component={() => <AdministrationRoute page="extensions" component={LazyAdminExtensionsPage} />} />
+          <Route path="/admin/mcp-servers" component={() => <AdministrationRoute page="mcp-servers" component={LazyAdminMcpServersPage} />} />
+          <Route path="/admin/skills" component={() => <AdministrationRoute page="skills" component={LazyAdminSkillsPage} />} />
+          <Route path="/admin/quota" component={() => <AdministrationRoute page="quota" component={() => <QuotaPage local={LazyAdminQuotaPage} />} />} />
+        </Route>
+        {/* Old settings URLs keep working. */}
+        <Route path="/admin" component={() => <Navigate href="/settings" />} />
+        <Route path="/admin/:page" component={LegacyAdminRoute} />
+        <Route path="/account/settings" component={() => <Navigate href="/settings/general" />} />
+        <Route path="/account/teams" component={() => <Navigate href="/settings/teams" />} />
+        <Route path="/account/connections" component={() => <Navigate href="/settings/pairings" />} />
+        <Route path="/account/local-clis" component={LegacyLocalClisRoute} />
+        <Route path="/account/gateway-links" component={() => <Navigate href="/settings/linked-devices" />} />
+        <Route path="/remote-gateways" component={() => <Navigate href="/settings/linked-gateways" />} />
       </Route>
     </Router>
   );

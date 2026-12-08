@@ -104,7 +104,7 @@ function Card(props: { ring: QuotaRingModel; pinned: boolean; top: number; onPoi
       )}</Show>
       <div class="quota-card-foot">
         <span>{props.ring.updated}</span>
-        <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/admin/quota")}>Quota page <i class="fa-solid fa-arrow-right" aria-hidden="true" /></a></Show>
+        <Show when={props.pinned}><a ref={props.linkRef} href={withBase("/settings/quota")}>Quota page <i class="fa-solid fa-arrow-right" aria-hidden="true" /></a></Show>
       </div>
     </div>
   );

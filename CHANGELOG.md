@@ -12,9 +12,12 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Added
 
 - Admins, superadmins and single users can set up an MCP server without dynamic client registration (Slack, HubSpot, Google) in the UI. **Add custom extension** asks for the OAuth client ID and optional secret, shows the redirect URL to register, and signs in through a popup. The server page has a **Configure OAuth app** section to change the client ID and replace, add or remove the secret. The secret is stored in the agent `.env` (`mcp.json` keeps a `${NAME}` reference) and is never sent back to the browser. Extensions get an optional `updateAgentEnv` host hook for this; saving it restarts the agent's Durable sandbox containers.
+- Server CLIs for a linked gateway: Settings → Administration → Server CLIs shows the CLIs installed on that gateway's server (superadmin, while CLI runtimes are on). The relay forwards `GET /api/runtimes/status`.
 
 ### Changed
 
+- One **Settings** item in the gear menu replaces Admin and Account settings. One sidebar has Account, Configuration (this computer) and Administration (a gateway you administer, with a gateway picker when you administer two or more). New URLs: `/settings/<page>` and `/settings/admin/<page>`; old `/admin/*`, `/account/*` and `/remote-gateways` links redirect. On a phone `/settings` shows the whole list.
+- Pairings on a desktop are grouped by linked gateway, with no picker.
 - The room run panel of a CLI runtime agent now shows thinking, narration and tool calls in the order they happened, live and after a reload; the final reply stays the answer below the trace.
 - A renewed CLI session now gets a compact `Older requests` index (one line per older request, with `session_history` ids) instead of verbose older excerpts, in the main chat, threads, rooms and room threads, and the "Memory refreshed" marker shows how many older requests were indexed.
 - CLI runtime agents (Claude Code, Codex, OpenCode, Antigravity, Grok, Pi CLI) now renew their CLI session once it grows past 150K tokens, in the main chat, in each personal thread, and in rooms, room threads and room-backed threads. A renewed room session opens with the room's earlier messages and the agent's own replies. Removing and re-adding an agent starts a clean CLI session. The new session gets the current system prompt and a handoff (Memory, older excerpts, recent messages with `session_history` ids), and the feed shows a "Memory refreshed" marker (none in shared room feeds). A switch to another runtime, or from a Pi model, carries the conversation over the same way.

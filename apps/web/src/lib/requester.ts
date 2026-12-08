@@ -18,6 +18,8 @@ export type Requester = {
   ready: boolean;
   unknown: boolean;
   multiUser: boolean;
+  /** The gateway's server may show its CLIs to this account (`capabilities.localClis`). */
+  localClis: boolean;
   enableCronMonitoring: boolean;
   user?: { id: string; name?: string | null; email?: string | null; image?: string | null; role?: SessionRole };
   isExtensionEnabled: (id: string) => boolean;
@@ -30,17 +32,17 @@ export type Requester = {
 // Retrying a gateway also refreshes other visible requesters, such as the sidebar.
 const [remoteAttempts, setRemoteAttempts] = createStore<Record<string, number | undefined>>({});
 
-export function useRequester(gateway: Accessor<GatewayName>): Accessor<Requester> {
+export function useRequester(gateway: Accessor<GatewayName>, linkRevision: Accessor<number> = () => 0): Accessor<Requester> {
   const session = useSession();
   const insideAppFrame = useContext(PageNavigationContext) !== undefined;
   const [remote] = createResource(
     () => {
       const name = gateway();
-      return name === undefined ? null : { name, attempt: remoteAttempts[gatewayKey(name)] };
+      return name === undefined ? null : { name, attempt: remoteAttempts[gatewayKey(name)], revision: linkRevision() };
     },
-    async ({ name }) => {
-      try { return { gateway: name, caps: await fetchGatewayCapabilities(name, AbortSignal.timeout(10_000)) }; }
-      catch { return { gateway: name, caps: undefined }; }
+    async ({ name, revision }) => {
+      const caps = await fetchGatewayCapabilities(name, AbortSignal.timeout(10_000)).catch(() => undefined);
+      return { gateway: name, revision, caps };
     }
   );
   return createMemo<Requester>(() => {
@@ -55,6 +57,7 @@ export function useRequester(gateway: Accessor<GatewayName>): Accessor<Requester
         ready: !localSession?.isPending && capabilitiesReady(),
         unknown: capabilitiesFailed(),
         multiUser: capabilities.multiUser,
+        localClis: capabilities.localClis === true,
         enableCronMonitoring: capabilities.enableCronMonitoring === true,
         user,
         isExtensionEnabled: (id) => capabilities.extensions[id] === true,
@@ -64,14 +67,16 @@ export function useRequester(gateway: Accessor<GatewayName>): Accessor<Requester
       };
     }
     const result = remote.state === "ready" || remote.state === "refreshing" ? remote() : undefined;
-    const caps = result?.gateway === name ? result.caps : undefined;
-    const loaded = result?.gateway === name;
+    // A replacement may keep the name and change the bearer owner.
+    const loaded = result?.gateway === name && result.revision === linkRevision();
+    const caps = loaded ? result.caps : undefined;
     const role = caps?.user?.role;
     return {
       gateway: name,
       ready: loaded,
       unknown: loaded && !caps,
       multiUser: caps?.multiUser === true,
+      localClis: caps?.localClis === true,
       enableCronMonitoring: caps?.enableCronMonitoring === true,
       user: caps?.user,
       isExtensionEnabled: (id) => caps?.extensions[id] === true,

@@ -564,6 +564,9 @@ describe("browser link between two real gateways", () => {
     expect(open?.url).toBe(plainBase);
     expect(open?.token).toBeUndefined();
     expect(open?.managed).toBeUndefined();
+    const status = await fetch(`${localBase}/api/relay/gateways/open/api/runtimes/status?refresh=1`);
+    expect(status.status).toBe(200);
+    expect(Array.isArray(await json(status))).toBe(true);
   }, 120_000);
 
   it("saves Durable mode while a gateway is offline and catches it up on reconnect", async () => {
@@ -685,6 +688,13 @@ describe("browser link between two real gateways", () => {
     expect(await json(await owner("PUT", cliRuntimes, 409, { level: "admin" }))).toEqual({ error: "warning_required" });
     expect(await json(await owner("PUT", cliRuntimes, 200, { level: "admin", warningAccepted: true }))).toEqual({ mode: "admin", source: "ui", locked: false });
     expect(await json(await owner("GET", cliRuntimes, 200))).toMatchObject({ mode: "admin" });
+    await owner("PUT", cliRuntimes, 200, { level: "off" });
+    const cliStatus = "/api/runtimes/status";
+    await owner("GET", cliStatus, 404);
+    await owner("PUT", cliRuntimes, 200, { level: "superadmin", warningAccepted: true });
+    expect(Array.isArray(await json(await owner("GET", cliStatus + "?refresh=1", 200)))).toBe(true);
+    await admin("GET", cliStatus, 404);
+    await member("GET", cliStatus, 404);
     await owner("PUT", cliRuntimes, 200, { level: "off" });
 
     await member("GET", users + "?role=superadmin", 403, undefined, {
