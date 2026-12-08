@@ -426,6 +426,7 @@ export function createRoomRoutes(deps: {
       if (trace) {
         detail.reasoning = trace.reasoning;
         detail.toolCalls = trace.toolCalls;
+        if (trace.parts) detail.parts = trace.parts;
       }
     }
     return c.json(detail);
@@ -475,6 +476,7 @@ export function createRoomRoutes(deps: {
       if (trace) {
         detail.reasoning = trace.reasoning;
         detail.toolCalls = trace.toolCalls;
+        if (trace.parts) detail.parts = trace.parts;
       }
     }
     return c.json(detail);

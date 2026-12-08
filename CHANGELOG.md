@@ -11,6 +11,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- The room run panel of a CLI runtime agent now shows thinking, narration and tool calls in the order they happened, live and after a reload; the final reply stays the answer below the trace.
 - A renewed CLI session now gets a compact `Older requests` index (one line per older request, with `session_history` ids) instead of verbose older excerpts, in the main chat, threads, rooms and room threads, and the "Memory refreshed" marker shows how many older requests were indexed.
 - CLI runtime agents (Claude Code, Codex, OpenCode, Antigravity, Grok, Pi CLI) now renew their CLI session once it grows past 150K tokens, in the main chat, in each personal thread, and in rooms, room threads and room-backed threads. A renewed room session opens with the room's earlier messages and the agent's own replies. Removing and re-adding an agent starts a clean CLI session. The new session gets the current system prompt and a handoff (Memory, older excerpts, recent messages with `session_history` ids), and the feed shows a "Memory refreshed" marker (none in shared room feeds). A switch to another runtime, or from a Pi model, carries the conversation over the same way.
 - A user's memory keeper now closes or updates its open loops from recent team job and webhook digests the user may read (admins with agent access). It reads them lazily on a tick the user's own activity already caused, capped to an eighth of the prompt budget, and never starts a keeper run or adds topics.

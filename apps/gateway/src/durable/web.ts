@@ -310,7 +310,7 @@ export class DurableWeb {
     }
   }
 
-  async roomDetail(roomId: string, agentId: string, ref: { conversationId: number; answerId: number }, threadId?: string): Promise<Pick<FeedDetail, "reasoning" | "toolCalls"> | undefined> {
+  async roomDetail(roomId: string, agentId: string, ref: { conversationId: number; answerId: number }, threadId?: string): Promise<Pick<FeedDetail, "reasoning" | "toolCalls" | "parts"> | undefined> {
     const membership = this.rooms?.membership(roomId, agentId);
     if (membership?.peer) {
       try {
