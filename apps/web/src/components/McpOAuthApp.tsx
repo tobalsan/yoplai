@@ -4,6 +4,7 @@ import { McpIcon } from "./McpExtensionCard";
 const COPIED_MS = 1500;
 
 const Check = () => <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg>;
+const CopyIcon = () => <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" /></svg>;
 const Lock = () => <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>;
 const Eye = (props: { off: boolean }) => (
   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -13,19 +14,20 @@ const Eye = (props: { off: boolean }) => (
 );
 
 /** Copy button that reads "Copied" for a moment. `ref` lets a page move focus to it. */
-export function CopyRedirectButton(props: { text: string; ref?: (element: HTMLButtonElement) => void }) {
+export function CopyRedirectButton(props: { text: string; onCopied?: () => void; ref?: (element: HTMLButtonElement) => void }) {
   const [copied, setCopied] = createSignal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
   const copy = async () => {
     try { await navigator.clipboard.writeText(props.text); } catch { return; }
     setCopied(true);
+    props.onCopied?.();
     clearTimeout(timer);
     timer = setTimeout(() => setCopied(false), COPIED_MS);
   };
   return (
     <button type="button" class="mcp-oauth-copy" ref={props.ref} onClick={() => void copy()}>
-      <Show when={copied()} fallback="Copy"><Check /> Copied</Show>
+      <Show when={copied()} fallback={<><CopyIcon /> Copy</>}><Check /> Copied</Show>
     </button>
   );
 }
@@ -67,8 +69,10 @@ export function McpOAuthStep(props: McpOAuthStepProps): JSX.Element {
         <span class="mcp-oauth-num" aria-hidden="true">1</span>
         <div>
           <p>In {props.displayName}, create an OAuth app and add this redirect URL to it.</p>
-          <div class="mcp-oauth-redirect" classList={{ "mcp-oauth-invalid": props.redirectError }}>
-            <code>{props.redirectUri}</code>
+          <div class="mcp-oauth-redirect-row">
+            <div class="mcp-oauth-redirect" classList={{ "mcp-oauth-invalid": props.redirectError }}>
+              <code>{props.redirectUri}</code>
+            </div>
             <CopyRedirectButton text={props.redirectUri} ref={props.copyRef} />
           </div>
           <Show when={props.redirectError}>
@@ -128,7 +132,8 @@ export const MCP_OAUTH_APP_STYLES = `
 .mcp-oauth-step-row { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; }
 .mcp-oauth-step-row > div { display: grid; gap: 8px; min-width: 0; }
 .mcp-oauth-num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--bg-base); border: 1px solid var(--border-default); color: var(--text-secondary); }
-.mcp-oauth-redirect { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 8px 8px 10px; background: var(--bg-base); }
+.mcp-oauth-redirect-row { display: flex; align-items: center; gap: 8px; }
+.mcp-oauth-redirect { flex: 1; min-width: 0; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 10px; background: var(--bg-base); }
 .mcp-oauth-redirect code { flex: 1; min-width: 0; }
 .mcp-ext-dialog button.mcp-oauth-copy { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .mcp-oauth-fields label { display: grid; gap: 5px; }

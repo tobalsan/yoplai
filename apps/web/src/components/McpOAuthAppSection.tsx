@@ -83,7 +83,7 @@ export function McpOAuthAppSection(props: { agentId: string; gateway?: string; n
           <p class="mcp-oauth-muted">{props.displayName} signs people in through this app. Changes apply to everyone on this agent.</p>
           <div class="mcp-oauth-row">
             <span class="mcp-oauth-label">Redirect URL</span>
-            <div class="mcp-oauth-value"><code>{redirectUri()}</code><CopyRedirectButton text={redirectUri()!} /></div>
+            <div class="mcp-oauth-value"><code>{redirectUri()}</code><CopyRedirectButton text={redirectUri()!} onCopied={() => setJustSaved(false)} /></div>
           </div>
           <div class="mcp-oauth-row">
             <label class="mcp-oauth-label" for={`${panelId}-client`}>Client ID</label>
