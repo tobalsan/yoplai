@@ -34,6 +34,11 @@
 .settings-back { display: none; }
 
 @media (max-width: 768px) {
+  .settings-frame:has(> .settings-list-page) {
+    min-height: 100%;
+    background: var(--bg-surface);
+  }
+
   .settings-frame-head,
   .settings-frame:has(> .admin-page) > .settings-frame-head { padding: 16px 18px 0; }
   .settings-frame-head + .account-page,
