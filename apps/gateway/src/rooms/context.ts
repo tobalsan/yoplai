@@ -43,5 +43,6 @@ function toTranscript(rows: RoomMessage[]): TranscriptEntry[] {
   return rows.map((row) => ({
     id: row.id, role: row.authorKind === "agent" ? "assistant" : "user",
     timestamp: row.timestamp, text: row.text, author: { name: authorName(row) },
+    ...(row.surface && { surface: row.surface }), ...(row.authorKind === "digest" && { digest: true as const }),
   }));
 }

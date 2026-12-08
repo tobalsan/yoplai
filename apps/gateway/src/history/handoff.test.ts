@@ -374,6 +374,7 @@ describe("buildHandoff", () => {
         recentTokens: 0,
         omissionTokens: 50,
       },
+      indexed: 0,
     });
   });
 
@@ -419,5 +420,59 @@ describe("buildHandoff", () => {
     });
 
     expect(text).toContain("[call] → constructor (no result)");
+  });
+});
+
+describe("buildHandoff older index", () => {
+  // The first padding entry falls outside the recent window; as a reply it is not an indexed request.
+  const fill = padding.map((entry, i): TranscriptEntry => (i === 0 ? { ...entry, role: "assistant" } : entry));
+  const day = Date.UTC(2026, 0, 5, 10);
+  const request = (id: string, text: string, extra: Partial<TranscriptEntry> = {}): TranscriptEntry =>
+    ({ id, role: "user", text, timestamp: day, author: { name: "Ana" }, surface: "web", ...extra });
+
+  it("replaces older excerpts with one line per older user request, newest first", () => {
+    const { text, indexed } = buildHandoff({
+      transcript: [request("m_1", "Keep the\n blue tiles."), assistant("m_2", "ok"), request("m_3", "Price the batch"), ...fill],
+      olderIndex: true,
+    });
+    expect(text).not.toContain("## Older excerpts");
+    expect(text).toContain(
+      "## Older requests\nBracketed ids identify older requests. Open any with session_history read, around: <id>.\n" +
+      "[m_3] 2026-01-05 · Ana · web · Price the batch\n[m_1] 2026-01-05 · Ana · web · Keep the blue tiles."
+    );
+    expect(indexed).toBe(2);
+    expect(text).toContain("0 omitted user messages not carried");
+  });
+
+  it("omits the surface segment when unknown and skips digest entries", () => {
+    const { text, indexed } = buildHandoff({
+      transcript: [
+        request("r_1", "Plan the launch", { surface: undefined }),
+        request("r_2", "Thread closed: shipped", { digest: true }),
+        ...fill,
+      ],
+      olderIndex: true,
+    });
+    expect(text).toContain("[r_1] 2026-01-05 · Ana · Plan the launch");
+    expect(text).not.toContain("[r_2] 2026");
+    expect(indexed).toBe(1);
+  });
+
+  it("keeps the newest requests within 12,000 characters", () => {
+    const many = Array.from({ length: 100 }, (_, i) => request(`m_${i}`, "x".repeat(300)));
+    const { text, indexed } = buildHandoff({ transcript: [...many, ...fill], olderIndex: true });
+    const section = text.split("## Older requests\n")[1].split("\n\n")[0];
+    expect(section.length + "## Older requests\n".length).toBeLessThanOrEqual(12_000);
+    // Each line is 17 + 3 + 2*3 + ~200 chars; the budget fits fewer than all 100.
+    expect(indexed).toBeGreaterThan(40);
+    expect(indexed).toBeLessThan(100);
+    expect(section).toContain("[m_99]");
+    expect(section).not.toContain("[m_0]");
+  });
+
+  it("reports no index without the option", () => {
+    const { text, indexed } = buildHandoff({ transcript: [request("m_1", "Keep blue"), ...fill] });
+    expect(indexed).toBe(0);
+    expect(text).toContain("## Older excerpts");
   });
 });

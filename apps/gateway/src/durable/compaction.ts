@@ -2,7 +2,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { CompactionEntry, LiveDoc, type CompactionHooks, type Cursor, type EntryId, type EntryRecord, type HookApi } from "@earendil-works/pi-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import type { AgentConfig } from "@yoplai/shared";
-import { messageText, messageToolCalls, oneLine } from "../history/condense.js";
+import { indexLine, messageText, messageToolCalls, oneLine } from "../history/condense.js";
 import { projectRecords, subagentReportAsUser } from "./feed-projection.js";
 import { ChildDigestEntry, InputEntry, ReviewDoc } from "./state.js";
 import { formatModelTurnPlan } from "./turn-plan.js";
@@ -144,10 +144,7 @@ export async function summarizeCompaction(
         if (!InputEntry.is(entry)) continue;
         const [record] = projectRecords([entry], {}, new Set(), "en").map(subagentReportAsUser);
         if (record?.kind !== "user") continue;
-        const date = new Date(record.message.timestamp).toISOString().slice(0, 10);
-        const sender = oneLine(record.sender).replaceAll(" · ", " / ");
-        const excerpt = oneLine(messageText(record.message)).slice(0, 200);
-        lines.push({ text: `[${record.id}] ${date} · ${sender} · ${record.surface} · ${excerpt}`, digest: false });
+        lines.push({ text: indexLine({ id: record.id, timestamp: record.message.timestamp, sender: record.sender, surface: record.surface, text: messageText(record.message) }), digest: false });
       }
       cursor = page.next;
     } while (cursor !== undefined);

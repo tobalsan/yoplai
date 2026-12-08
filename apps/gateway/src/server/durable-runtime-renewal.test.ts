@@ -559,3 +559,75 @@ it("lets the renewed session answer an earlier request by reading its seeded id 
     await gateway.close();
   }
 }, 40_000);
+
+// ALG-952: renewal seeds a compact Older requests index and the seam reports how many requests it indexed.
+const FILLER = "z".repeat(9_000);
+
+it("indexes older requests in the renewal seed, reports the count on the seam and opens an indexed id", async () => {
+  const { seen, run } = recorder(async (params, turn) => {
+    if (turn === 11) bigTurn(params);
+    if (turn < 12) return "Reply " + turn + ".";
+    const id = /\[(m_\d+)\] \d{4}-\d{2}-\d{2} · [^\n]* · web · Where are the green crates/.exec(params.message)?.[1];
+    if (!id) throw new Error("The index carries no id for the earlier request");
+    const mcp = await params.host.mcp?.();
+    if (!mcp) throw new Error("Runtime has no MCP endpoint");
+    const response = await fetch(mcp.url, {
+      method: "POST", headers: { authorization: "Bearer " + mcp.token, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "session_history", arguments: { action: "read", around: id } } }),
+    });
+    const { result } = (await response.json()) as { result: { content: { text: string }[] } };
+    return result.content.map(({ text }) => text).join("\n");
+  });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo\ntoolDeferral: { enabled: false }", fixtureExtensions: [runtimeFixture(run), sessionHistoryExtension],
+  });
+  try {
+    await say(gateway, "Where are the green crates");
+    for (let i = 2; i <= 11; i++) {
+      expect((await gateway.send("local", `Filler request ${i} ${FILLER}`, { clientSendId: "filler-" + i })).status).toBe(202);
+      await vi.waitFor(() => expect(seen).toHaveLength(i), { timeout: 20_000 });
+    }
+    await say(gateway, "Final question about the barn");
+    const message = seen[11].message;
+    expect(message).toContain("## Older requests\n");
+    expect(message).not.toContain("## Older excerpts");
+    const lines = message.split("## Older requests\n")[1].split("\n\n")[0].split("\n").slice(1);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toMatch(/^\[m_\d+\] \d{4}-\d{2}-\d{2} · .+ · web · .+/);
+    expect(lines.at(-1)).toContain("Where are the green crates");
+    const seams = (await feed(gateway)).items.filter((item) => item.role === "seam");
+    expect(seams).toHaveLength(1);
+    expect(seams[0]).toMatchObject({ carried: { indexed: lines.length } });
+    await vi.waitFor(async () => {
+      const answers = (await feed(gateway)).items.filter(({ role }) => role === "assistant");
+      expect(answers).toHaveLength(12);
+      expect(answers[11].text).toContain("Where are the green crates");
+    });
+  } finally {
+    await gateway.close();
+  }
+}, 120_000);
+
+it("indexes older room requests with r_ ids and leaves the room without a seam", async () => {
+  const { seen, run } = recorder((params, turn) => {
+    if (turn === 11) bigTurn(params);
+    return "Room reply " + turn + ".";
+  });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const { room, post } = await openRoom(gateway);
+    for (let i = 1; i <= 12; i++) {
+      const text = i === 1 ? "Count the pear crates" : `Filler request ${i} ${FILLER}`;
+      await post(room + "/messages", { message: "@pilot " + text, clientSendId: "room-" + i });
+      await vi.waitFor(() => expect(seen).toHaveLength(i), { timeout: 20_000 });
+      await answered(gateway, room, i);
+    }
+    const message = seen[11].message;
+    expect(message).toContain("## Older requests\n");
+    expect(message).not.toContain("## Older excerpts");
+    expect(message).toMatch(/\[r_\d+\] \d{4}-\d{2}-\d{2} · [^\n]* · @pilot Count the pear crates/);
+    expect((await roomItems(gateway, room)).filter(({ role }) => role === "seam")).toHaveLength(0);
+  } finally {
+    await gateway.close();
+  }
+}, 120_000);

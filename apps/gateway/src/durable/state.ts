@@ -105,7 +105,7 @@ export type RuntimeRow = RuntimeToolView | RuntimeTextView;
 export const isRuntimeText = (row: RuntimeRow): row is RuntimeTextView => "type" in row;
 export const RuntimeToolsEntry = defineEntry<RuntimeRow[]>("yoplai.runtime-tools");
 /** Passive marker: the CLI session was renewed. `firstKept` is the first input the new session received. */
-export const SessionRenewedEntry = defineEntry<{ firstKept: EntryId; timestamp: number }>("yoplai.session-renewed");
+export const SessionRenewedEntry = defineEntry<{ firstKept: EntryId; timestamp: number; indexed?: number }>("yoplai.session-renewed");
 
 export const AbortedRuns = defineDoc<{ byFirst: Record<string, number[]> }>({
   kind: "yoplai.aborted-runs",

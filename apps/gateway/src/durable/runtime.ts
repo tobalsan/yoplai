@@ -45,7 +45,7 @@ export type RuntimeConversation = (sessionId: string | undefined) => Promise<
     /** Whether a renewal leaves a notice in the conversation's own feed. Shared room feeds show none. */
     seam: boolean;
     /** Earlier conversation (Memory and messages before `before`) to open a new CLI session with. */
-    handoff: (before: EntryId) => Promise<string>;
+    handoff: (before: EntryId) => Promise<{ text: string; indexed: number }>;
     captureToolViews: boolean;
     env: Record<string, string | undefined>;
     tools: ReturnType<typeof createDurableTools>;
@@ -107,6 +107,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
       }
     }
     let seedBefore: EntryId | undefined;
+    let renewedAt: EntryId | undefined;
     if (session && first !== undefined) {
       const fresh = { runtime: session.runtime, since: first, tokens: session.promptTokens };
       const answered = entries.some((entry) => entry.id < first! && entry.id > (forkedAt ?? 0) &&
@@ -131,10 +132,10 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
         forget();
         seedBefore = first;
         doc.session = fresh;
-        if (session.seam) await tx.appendEntry(conversation.id, { kind: SessionRenewedEntry.kind, data: { firstKept: first, timestamp: Date.now() } });
+        renewedAt = first;
       }
     }
-    return { input: input.join("\n\n"), seedBefore };
+    return { input: input.join("\n\n"), seedBefore, renewedAt: session?.seam ? renewedAt : undefined };
   }, context);
 }
 
@@ -274,7 +275,14 @@ export function streamRuntime(
       let input = consumed.input;
       if (consumed.seedBefore !== undefined) {
         const seed = await handoff(consumed.seedBefore);
-        if (seed) input = `${SEED_HEADER}\n\n${seed}\n\n${input}`;
+        if (seed.text) input = `${SEED_HEADER}\n\n${seed.text}\n\n${input}`;
+        // The seam records how many older requests the seed indexed, so it follows the seed.
+        if (consumed.renewedAt !== undefined) {
+          const firstKept = consumed.renewedAt;
+          await conversation.commit((tx) => tx.appendEntry(conversation.id, {
+            kind: SessionRenewedEntry.kind, data: { firstKept, timestamp: Date.now(), indexed: seed.indexed },
+          }), context);
+        }
       }
       seenChars += input.length;
       if (agent.sdk !== model.provider) throw new Error("Agent runtime selection changed during dispatch.");

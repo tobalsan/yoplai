@@ -26,7 +26,7 @@ it("builds ordered attributed input from a delivery window and a public handoff 
   expect(roomHandoffTranscript(rows.slice(0, 4), "pilot")).toEqual([
     { id: "r_1", role: "user", timestamp: 101, author: { name: "Alice" }, text: "Two pear trees" },
     { id: "r_2", role: "assistant", timestamp: 102, author: { name: "Scout" }, text: "The south bed is ready" },
-    { id: "r_4", role: "user", timestamp: 104, author: { name: "Thread digest" }, text: "Order new stakes" },
+    { id: "r_4", role: "user", timestamp: 104, author: { name: "Thread digest" }, text: "Order new stakes", digest: true },
   ]);
 });
 
