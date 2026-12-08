@@ -49,6 +49,43 @@ it("keeps stopped text and thinking without publishing tool activity from that r
   });
 });
 
+it("projects stored runtime rows in order, keeping narration even when a tool name is hidden", () => {
+  const rows = entry(10, RuntimeToolsEntry.kind, { data: [
+    { type: "text", text: "Opening it.", afterThinking: 0 },
+    { id: "legacy", name: "open_lantern", arguments: {}, timestamp: 100, afterThinking: 0 },
+    { id: "quiet", name: "hidden_tool", arguments: {}, timestamp: 101, afterThinking: 0 },
+    { type: "text", text: "Checking the wick.", afterThinking: 0 },
+    { id: "wick", name: "check_wick", arguments: {}, timestamp: 102, afterThinking: 1 },
+  ] });
+  const answer = entry(11, AssistantEntry.kind, {
+    model: [{ ...fauxAssistantMessage([
+      { type: "thinking", thinking: "Is it lit?" },
+      { type: "text", text: "Lit." },
+    ], { timestamp: 110 }), api: RUNTIME_API }],
+  });
+  const records = projectRecords([rows, answer], { [task]: { state: "stream" } }, new Set(["hidden_tool"]), "en");
+  expect(feedDetail(records, "m_11")!.parts!.map((part) =>
+    part.type === "tool" ? "tool:" + part.call.id : part.type === "text" ? "text:" + part.text : "thinking")).toEqual([
+    "text:Opening it.", "tool:legacy", "text:Checking the wick.", "thinking", "tool:wick", "text:Lit.",
+  ]);
+});
+
+it("projects a stored runtime entry without text rows as before", () => {
+  const rows = entry(10, RuntimeToolsEntry.kind, { data: [
+    { id: "a", name: "open_lantern", arguments: {}, timestamp: 100 },
+    { id: "b", name: "check_wick", arguments: {}, timestamp: 101, afterThinking: 1 },
+  ] });
+  const answer = entry(11, AssistantEntry.kind, {
+    model: [{ ...fauxAssistantMessage([
+      { type: "thinking", thinking: "Is it lit?" },
+      { type: "text", text: "Lit." },
+    ], { timestamp: 110 }), api: RUNTIME_API }],
+  });
+  const records = projectRecords([rows, answer], { [task]: { state: "stream" } }, new Set(), "en");
+  expect(feedDetail(records, "m_11")!.parts!.map((part) => part.type === "tool" ? "tool:" + part.call.id : part.type))
+    .toEqual(["tool:a", "thinking", "tool:b", "text"]);
+});
+
 it("omits a stopped reply before any visible content streamed", () => {
   const stopped = entry(11, AssistantEntry.kind, {
     model: [fauxAssistantMessage("", { stopReason: "aborted" })],
@@ -102,7 +139,7 @@ it("clears the stopped marker when a later round continues the same answer", () 
     [task]: { state: "stream" }, [nextTask]: { state: "stream" },
   }, new Set(), "en");
   expect(feedItems(records)).toEqual([
-    { id: "m_11", role: "assistant", text: "The lantern is lit.\nThe path is clear.", timestamp: 110, toolCallCount: 0 },
+    { id: "m_11", role: "assistant", text: "The lantern is lit.\nThe path is clear.", reply: "The path is clear.", timestamp: 110, toolCallCount: 0 },
   ]);
 });
 
@@ -386,7 +423,7 @@ it("returns ordered answer parts with each round's own timestamp and visible cal
 
   expect(feedItems(records)).toEqual([{
     id: "m_70", role: "assistant", timestamp: 400,
-    text: "I’ll check the garden.\nThe first bed is ready.\nThe garden is ready.", toolCallCount: 3,
+    text: "I’ll check the garden.\nThe first bed is ready.\nThe garden is ready.", reply: "The garden is ready.", toolCallCount: 3,
   }]);
   expect(feedDetail(records, "m_70")).toMatchObject({
     reasoning: ["Look outside.", "Look under the leaves.", "Check the last bed."],

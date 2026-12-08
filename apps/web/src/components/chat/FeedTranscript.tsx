@@ -215,10 +215,10 @@ function orderedAnswerParts(item: Assistant, detail: FeedDetail, live: FeedLive 
   const storedIds = new Set(detail.toolCalls.map(({ id }) => id));
   const unmatched = fresh ? [...liveCalls.values()].filter(({ id }) => !storedIds.has(id)) : [];
   const children = new Map<string, FeedToolCall[]>();
-  const topLevel: FeedToolCall[] = [];
+  const topLevel = new Set<string>();
   for (const call of unmatched) {
     const parent = call.parentToolCallId;
-    if (!parent) topLevel.push(call);
+    if (!parent) topLevel.add(call.id);
     else {
       const siblings = children.get(parent) ?? [];
       siblings.push(call);
@@ -240,16 +240,50 @@ function orderedAnswerParts(item: Assistant, detail: FeedDetail, live: FeedLive 
       appendCall(update ? mergeToolCall(stored, update) : stored);
     }
   }
-  topLevel.forEach(appendCall);
   // The frame can contain more stored text while its detail is in flight.
   const prefix = detail.text ? detail.text + "\n" : "";
-  if (!sameText && item.text.startsWith(prefix)) {
-    parts.push({ type: "text", text: item.text.slice(prefix.length) });
+  const extraText = !sameText && item.text.startsWith(prefix) ? item.text.slice(prefix.length) : undefined;
+  if (currentLive?.parts) {
+    if (extraText) parts.push({ type: "text", text: extraText });
+    const storedText = new Set(detail.parts.flatMap((part) => part.type === "text" ? [part.text] : []));
+    const storedThinking = new Set(detail.parts.flatMap((part) => part.type === "thinking" ? [part.thinking] : []));
+    // The live round continues in the order it happened.
+    for (const part of currentLive.parts) {
+      if (part.type === "tool") {
+        if (topLevel.delete(part.call.id)) appendCall(liveCalls.get(part.call.id)!);
+      } else if (part.type === "thinking") {
+        if (!storedThinking.has(part.thinking)) parts.push(part);
+      } else if (!storedText.has(part.text)) parts.push({ type: "text", text: part.text });
+    }
+    liveCalls.forEach((call, id) => { if (topLevel.delete(id)) appendCall(call); });
+    return parts;
   }
+  for (const id of topLevel) appendCall(liveCalls.get(id)!);
+  if (extraText) parts.push({ type: "text", text: extraText });
   const lastText = parts.findLast((part) => part.type === "text")?.text;
   for (const thinking of currentLive?.reasoning ?? []) parts.push({ type: "thinking", thinking });
   if (currentLive?.text && currentLive.text !== lastText) parts.push({ type: "text", text: currentLive.text });
   return parts;
+}
+
+/** Live text has no stored time yet. */
+function liveAnswerParts(parts: FeedPart[]): AnswerPart[] {
+  return parts.map((part) => part.type === "text" ? { type: "text", text: part.text } : part);
+}
+
+/** Adds the settled final reply to held live parts: it replaces a trailing draft, or follows a trailing tool call. */
+function settledFinal(parts: AnswerPart[], stored: string): AnswerPart[] {
+  // An empty final reply drops all narration, as the settled message does.
+  if (!stored) return parts.filter((part) => part.type !== "text");
+  const endsOnText = parts.at(-1)?.type === "text";
+  const narration = parts.filter((part) => part.type === "text");
+  let rest = stored;
+  for (const part of endsOnText ? narration.slice(0, -1) : narration) {
+    if (!rest.startsWith(part.text)) return parts;
+    rest = rest.slice(part.text.length).replace(/^\n/, "");
+  }
+  if (!endsOnText) return rest ? [...parts, { type: "text", text: rest }] : parts;
+  return parts.map((part, index) => index === parts.length - 1 ? { type: "text", text: rest } : part);
 }
 
 function FeedAnswerParts(props: TranscriptProps & {
@@ -689,15 +723,38 @@ export function FeedTranscript(props: TranscriptProps & {
         const partial = activity()?.text;
         return stored && partial && stored !== partial ? stored + "\n" + partial : partial || stored;
       };
-      const silent = () => settled() && !assistant()?.stopped && isNoReply(text() ?? "");
+      // The settled final reply decides silence; narration before it does not.
+      // Before detail loads (a reload), the item's `reply` is the final reply at the end of the joined text.
+      const joined = () => {
+        const all = text() ?? "";
+        const reply = assistant()?.reply;
+        return reply !== undefined && !activity()?.text && all.length > reply.length && all.endsWith(reply)
+          ? { head: all.slice(0, all.length - reply.length).replace(/\n$/, ""), tail: reply }
+          : { head: "", tail: all };
+      };
+      const finalText = () => orderedAnswer()?.parts.findLast((part) => part.type === "text")?.text ?? joined().tail;
+      const silent = () => settled() && !assistant()?.stopped && isNoReply(finalText() ?? "");
       const timestamp = Date.now();
+      // The last ordered live parts of this answer, kept for the window before its detail loads.
+      const lastLive = createMemo((previous: FeedPart[] | undefined) => {
+        const parts = activity()?.parts;
+        return parts?.length ? parts : previous;
+      });
       const orderedAnswer = createMemo((previous: { id: string; parts: AnswerPart[] } | undefined) => {
         const message = assistant();
         const loaded = detail();
-        if (!message || !loaded) return;
-        const earlier = previous?.id === message.id && !settledDetail() ? previous.parts : undefined;
-        const parts = orderedAnswerParts(message, loaded, activity(), earlier);
-        return parts ? { id: message.id, parts } : undefined;
+        if (message && loaded) {
+          const earlier = previous?.id === message.id && !settledDetail() ? previous.parts : undefined;
+          const parts = orderedAnswerParts(message, loaded, activity(), earlier);
+          return parts ? { id: message.id, parts } : undefined;
+        }
+        const frame = activity();
+        if (!message && frame?.parts?.length) return { id: "live", parts: liveAnswerParts(frame.parts) };
+        const held = lastLive();
+        if (message && !frame && held && message.toolCallCount > 0 &&
+          held.filter((part) => part.type === "tool").length === message.toolCallCount) {
+          return { id: message.id, parts: settledFinal(liveAnswerParts(held), message.text) };
+        }
       });
       const flatLive = () => {
         const current = activity();
@@ -707,9 +764,11 @@ export function FeedTranscript(props: TranscriptProps & {
           ? { ...current, toolCalls: [], reasoning: saved.toolCallCount && saved.text ? [] : current.reasoning }
           : current;
       };
+      // Only the final reply can be silent; narration before it never is.
+      const quiet = (bubble: { footer: boolean }) => silent() && bubble.footer;
       const AnswerMessage = (bubble: { text?: string; timestamp?: number; footer: boolean; streaming?: boolean }) =>
         <div class="message assistant no-anim" classList={{ "full-message": props.mode === "full", streaming: bubble.streaming }}>
-          <Show when={silent()} fallback={
+          <Show when={quiet(bubble)} fallback={
             <Show when={bubble.text}>{(content) =>
               <AssistantText class="content markdown-content" text={content()} options={{ copyCode: true }} />
             }</Show>
@@ -722,14 +781,14 @@ export function FeedTranscript(props: TranscriptProps & {
             </div>
           </Show>
           <Show when={bubble.footer && plan()}>{(current) => <TurnChecklist plan={current()} settled={settled()} />}</Show>
-          <Show when={(!silent() && bubble.timestamp !== undefined && !assistantSender())
-            || (bubble.footer && timedAssistant() && (!silent() || assistant()?.deliveries?.length))}>
+          <Show when={(!quiet(bubble) && bubble.timestamp !== undefined && !assistantSender())
+            || (bubble.footer && timedAssistant() && (!quiet(bubble) || assistant()?.deliveries?.length))}>
             <div class="message-time">
-              <Show when={!silent() && !assistantSender() && bubble.timestamp !== undefined}><FeedTime timestamp={bubble.timestamp!} /></Show>
+              <Show when={!quiet(bubble) && !assistantSender() && bubble.timestamp !== undefined}><FeedTime timestamp={bubble.timestamp!} /></Show>
               <Show when={bubble.footer && timedAssistant()}>{(message) => <>
                 <Show when={message().stopped}>{" "}<span>Stopped</span></Show>
                 <For each={message().deliveries}>{(delivery) => <span>{delivery.surface} · {delivery.state}</span>}</For>
-                <Show when={!silent() && message().text}>
+                <Show when={!quiet(bubble) && message().text}>
                   <span class="feed-reply-actions">
                     <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
                     <StartThreadButton id={message().id} />
@@ -782,13 +841,16 @@ export function FeedTranscript(props: TranscriptProps & {
           <Show when={orderedAnswer()?.parts} fallback={<>
             <FeedActivity {...props} live={flatLive()} detail={detail()} settled={settledDetail()}
               timestamp={assistant()?.timestamp ?? timestamp} waiting={!!activity() && !text() && !assistant()?.toolCallCount} />
+            <Show when={!orderedAnswer() && joined().head}>
+              <AnswerMessage text={joined().head} footer={false} />
+            </Show>
             <Show when={text() || assistant()?.deliveries?.length || plan()}>
-              <AnswerMessage text={text()} timestamp={timedAssistant()?.timestamp} footer streaming={isRunning()} />
+              <AnswerMessage text={joined().tail} timestamp={timedAssistant()?.timestamp} footer streaming={isRunning()} />
             </Show>
           </>}>{(parts) =>
             <FeedAnswerParts {...props} parts={parts()} timestamp={assistant()?.timestamp ?? timestamp} running={isRunning()}
               renderText={(part, last) => <AnswerMessage text={part().text} timestamp={part().timestamp} footer={last()}
-                streaming={isRunning() && last() && part().text === activity()?.text && part().timestamp === undefined} />}
+                streaming={isRunning() && last() && (!!activity()?.parts || part().text === activity()?.text) && part().timestamp === undefined} />}
               renderFooter={() => <Show when={assistant()?.deliveries?.length || plan()}><AnswerMessage footer /></Show>} />
           }</Show>
         </Show>

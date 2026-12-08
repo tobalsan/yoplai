@@ -195,6 +195,45 @@ it("places a native call after the thinking that preceded it when the streamed t
   }
 });
 
+it("keeps narration, thinking and tool calls in the order they happened, live and settled", async () => {
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "Reading the " });
+      onEvent({ type: "text", data: "trays." });
+      onEvent({ type: "tool_call", id: "read-1", name: "read", arguments: {} });
+      onEvent({ type: "tool_result", id: "read-1", name: "read", content: "ok", isError: false });
+      onEvent({ type: "text", data: "Now watering." });
+      onEvent({ type: "thinking", data: "Which tray?" });
+      onEvent({ type: "tool_call", id: "water-1", name: "water", arguments: {} });
+      onEvent({ type: "tool_result", id: "water-1", name: "water", content: "ok", isError: false });
+      onEvent({ type: "text", data: "All watered." });
+      await release.promise;
+      return { text: "All watered." };
+    })],
+  });
+  const order = (parts: NonNullable<FeedDetail["parts"]>) =>
+    parts.map((part) => part.type === "tool" ? "tool:" + part.call.id : part.type === "text" ? "text:" + part.text : "thinking:" + part.thinking);
+  const expected = ["text:Reading the trays.", "tool:read-1", "text:Now watering.", "thinking:Which tray?", "tool:water-1", "text:All watered."];
+  try {
+    expect((await gateway.postMessage("local", "Water", { clientSendId: "order" })).status).toBe(202);
+    await vi.waitFor(async () => {
+      const feed = await (await gateway.request("local", "/api/agents/pilot/feed")).json();
+      expect(order(feed.live.parts)).toEqual(expected);
+    });
+    release.resolve();
+    const answer = (await gateway.waitForIdle("local")).items.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant" });
+    const read = async () => (await (await gateway.request("local", "/api/agents/pilot/feed/messages/" + answer.id)).json() as FeedDetail);
+    expect(order((await read()).parts!)).toEqual(expected);
+    expect(order((await read()).parts!)).toEqual(expected);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
 function observeFinals(finals: AssistantMessage[]) {
   return (factory: DurableModelsFactory): DurableModelsFactory => async (...args) => {
     const models = await factory(...args);
@@ -985,7 +1024,7 @@ it("uses the configured maintenance model to keep memory and seeds a private thr
   }
 });
 
-it("streams a continuous reply when native tool activity falls between text chunks", async () => {
+it("splits streamed text around native tool activity into separate blocks", async () => {
   const sendTail = latch();
   const finish = latch();
   const gateway = await startDurableTestGateway({
@@ -1005,10 +1044,10 @@ it("streams a continuous reply when native tool activity falls between text chun
     const sender = await gateway.send("local", "Check the orchard", { clientSendId: "interleaved-tool" }, "ws");
     await vi.waitFor(() => expect(streamed(sender)).toBe("Orchard "));
     sendTail.resolve();
-    await vi.waitFor(async () => expect((await readFeed(gateway)).live?.text).toBe("Orchard ready."));
+    await vi.waitFor(async () => expect((await readFeed(gateway)).live?.parts?.map((part) => part.type === "text" ? part.text : part.type)).toEqual(["Orchard ", "tool", "ready."]));
     finish.resolve();
     await vi.waitFor(() => expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" })));
-    expect(streamed(sender)).toBe("Orchard ready.");
+    expect(streamed(sender)).toBe("Orchard \nready.");
     expect(sender.events.some(({ type }) => type === "error")).toBe(false);
   } finally {
     sendTail.resolve();
@@ -1390,6 +1429,41 @@ it("opens a legacy send_file view under the Claude tool-use ID after the runtime
     const route = `/api/agents/pilot/sessions/${session}/mcp-apps/toolu_inventory/view`;
     const response = await gateway.request("local", route, { method: "POST", headers: { Origin: "http://localhost:3000" } });
     expect(await response.json()).toMatchObject({ available: true, server: "yoplai", toolName: "send_file", args: { title: "Orchard inventory" } });
+  } finally {
+    await gateway.close();
+  }
+});
+
+it("delivers only the final reply to a channel when the turn streamed narration around tool calls", async () => {
+  let channels!: ExtensionContext;
+  const deliver = vi.fn<DeliverySink>().mockResolvedValue({ receipt: "202.000001" });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "Reading the trays." });
+      onEvent({ type: "tool_call", id: "read-1", name: "read", arguments: {} });
+      onEvent({ type: "tool_result", id: "read-1", name: "read", content: "ok", isError: false });
+      onEvent({ type: "text", data: "Now watering." });
+      return { text: "The trays are watered." };
+    })],
+    startChannels(ctx) {
+      channels = ctx;
+      ctx.registerChannelPlaceVerifier?.("slack", () => true);
+      ctx.registerChannelOwnerResolver?.("slack", () => "local");
+      ctx.registerDeliverySink("slack", deliver);
+    },
+  });
+  try {
+    expect(await channels.submitChannelInput?.({
+      owner: "local", agentId: "pilot", surface: "slack", requestId: "narrated-orchard",
+      actor: { surface: "slack", team: "T-garden", id: "U-iris", name: "Iris" },
+      route: { sink: "slack", destination: { channel: "D-orchard" }, ingress: {
+        surface: "slack", team: "T-garden", botKey: "garden-bot", channel: "D-orchard",
+      } },
+      text: "Water the trays",
+    })).toMatchObject({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalled());
+    expect(deliver.mock.calls.map(([post]) => post.text)).toEqual(["The trays are watered."]);
   } finally {
     await gateway.close();
   }

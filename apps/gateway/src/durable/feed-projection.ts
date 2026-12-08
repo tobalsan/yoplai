@@ -8,7 +8,7 @@ import { isSafeModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
 import { oneLine } from "../history/condense.js";
-import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision, type RuntimeToolView, type StoredSubagentReport } from "./state.js";
+import { ChildDigestEntry, ChildInputEntry, FailureNoteEntry, InputEntry, RoomInput, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision, isRuntimeText, type RuntimeRow, type RuntimeToolView, type StoredSubagentReport } from "./state.js";
 
 type AssistantBlock =
   | { type: "text"; text: string }
@@ -244,6 +244,10 @@ export function projectReplyRounds(entries: readonly EntryRecord[], byTask: Read
   });
 }
 
+function runtimeBlock(row: RuntimeRow): PublicBlock {
+  return isRuntimeText(row) ? { type: "text", text: row.text } : runtimeCall(row);
+}
+
 function runtimeCall({ id, name, arguments: args, view }: RuntimeToolView): PublicToolCall {
   return { type: "toolCall", id, name, arguments: args, view };
 }
@@ -258,8 +262,8 @@ export function projectRecords(
   const records: PublicRecord[] = [];
   let anchor: string | undefined;
   const notes: EventRecord[] = [];
-  let runtimeTools: RuntimeToolView[] | undefined;
-  let pending: { entry: EntryRecord; results: Map<string, ToolResult | null>; plans: TurnPlan[]; interruptions: FailureRecord[]; runtimeTools?: RuntimeToolView[] } | undefined;
+  let runtimeTools: RuntimeRow[] | undefined;
+  let pending: { entry: EntryRecord; results: Map<string, ToolResult | null>; plans: TurnPlan[]; interruptions: FailureRecord[]; runtimeTools?: RuntimeRow[] } | undefined;
   const flush = () => {
     if (!pending) return;
     const { entry, results, plans, interruptions } = pending;
@@ -276,14 +280,14 @@ export function projectRecords(
       }, { includeAborted: true });
       if (!projected) continue;
       const runtimeTools = projected.showReply && message.stopReason !== "aborted" && message.api === RUNTIME_API
-        ? pending.runtimeTools?.filter(({ name }) => !invisible.has(name)) ?? []
+        ? pending.runtimeTools?.filter((row) => isRuntimeText(row) || !invisible.has(row.name)) ?? []
         : [];
       const content: PublicBlock[] = [];
       const placed = runtimeTools.filter(({ afterThinking }) => afterThinking !== undefined);
       const emitAfter = (thinking: number) => {
-        for (const tool of placed) if (tool.afterThinking === thinking) content.push(runtimeCall(tool));
+        for (const tool of placed) if (tool.afterThinking === thinking) content.push(runtimeBlock(tool));
       };
-      for (const tool of runtimeTools) if (tool.afterThinking === undefined) content.push(runtimeCall(tool));
+      for (const tool of runtimeTools) if (tool.afterThinking === undefined) content.push(runtimeBlock(tool));
       let thinking = 0;
       emitAfter(0);
       for (const block of projected.content) {
@@ -293,13 +297,15 @@ export function projectRecords(
         for (const { call } of results.get(block.id)?.nested ?? []) content.push(call);
       }
       // Calls placed after thinking that is no longer public (redacted) still show, last.
-      for (const tool of placed) if (tool.afterThinking! > thinking) content.push(runtimeCall(tool));
+      for (const tool of placed) if (tool.afterThinking! > thinking) content.push(runtimeBlock(tool));
       if (!content.length) continue;
       records.push({ kind: "assistant", id: anchor ?? "m_" + entry.id, entryId: entry.id, messageTimestamp: message.timestamp, message: {
         role: "assistant", content, timestamp: decision?.answeredAt ?? message.timestamp,
         meta: { api: message.api, provider: message.provider, model: message.model, usage: publicUsage(message.usage), stopReason: message.stopReason },
       } });
-      for (const { id, name, view, timestamp, isError } of runtimeTools) {
+      for (const row of runtimeTools) {
+        if (isRuntimeText(row)) continue;
+        const { id, name, view, timestamp, isError } = row;
         records.push({ kind: "result", message: { role: "toolResult", toolCallId: id, toolName: name, view, isError: isError ?? false, timestamp, content: [] } });
       }
       for (const [id, result] of results) {
@@ -495,6 +501,11 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
         if (text) answer.text = answer.text ? answer.text + "\n" + text : text;
         answer.toolCallCount += count;
       }
+      // The last text block is the settled final reply; set only when narration precedes it.
+      let finalReply: string | undefined;
+      for (const block of message.content) if (block.type === "text") finalReply = block.text;
+      if (finalReply !== undefined) answer.reply = finalReply;
+      if (answer.reply === answer.text) delete answer.reply;
       if (record.message.meta?.stopReason === "aborted") answer.stopped = true;
       else delete answer.stopped;
       answerEndedAt.set(answer, message.timestamp);
@@ -674,9 +685,23 @@ export function projectLive(
       visible.add(slot.callId);
     }
   }
+  // Partial blocks are in arrival order; native calls from live slots follow them.
+  const byId = new Map(toolCalls.map((call) => [call.id, call]));
+  const parts: FeedPart[] = [];
+  const placed = new Set<string>();
+  for (const block of blocks) {
+    if (block.type === "thinking") parts.push({ type: "thinking", thinking: block.thinking });
+    else if (block.type === "text") parts.push({ type: "text", text: block.text, timestamp: live.generation?.message?.timestamp ?? Date.now() });
+    else if (block.type === "toolCall" && byId.has(block.id)) {
+      parts.push({ type: "tool", call: byId.get(block.id)! });
+      placed.add(block.id);
+    }
+  }
+  for (const call of toolCalls) if (!placed.has(call.id)) parts.push({ type: "tool", call });
   return {
     text: publicText(blocks),
     reasoning: blocks.flatMap((block) => block.type === "thinking" ? [block.thinking] : []),
     toolCalls,
+    parts,
   };
 }

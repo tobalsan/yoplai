@@ -2889,7 +2889,7 @@ export type TurnPlan = {
 
 export type FeedItem = FeedMessage & (
   | { role: "user"; sender: string; attachments?: { filename: string; mimeType: string; fileId?: string }[]; surface?: "web" | ChannelSurface | "job" | "webhook"; run?: string; senderId?: string; mentions?: RoomMention[] }
-  | { role: "assistant"; toolCallCount: number; stopped?: true; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
+  | { role: "assistant"; toolCallCount: number; reply?: string; stopped?: true; sender?: string; deliveries?: FeedDelivery[]; plan?: TurnPlan; replyTo?: string[] }
   | { role: "failure"; kind: RunFailureKind }
   | { role: "seam"; reason: "manual" | "threshold" | "overflow"; carried: { firstKept: string; indexed: number } }
   // In Main, `text` contains only the outcome. `threadId` means the caller can reopen the thread.
@@ -2931,7 +2931,7 @@ export type FeedPart =
 
 export type FeedDetail = FeedMessage & { reasoning: string[]; toolCalls: FeedToolCall[]; parts?: FeedPart[] };
 export type FeedHit = Pick<FeedMessage, "id" | "timestamp"> & { role: "user" | "assistant"; snippet: string };
-export type FeedLive = Pick<FeedDetail, "text" | "reasoning" | "toolCalls"> & { runId?: string; plan?: TurnPlan };
+export type FeedLive = Pick<FeedDetail, "text" | "reasoning" | "toolCalls"> & { runId?: string; plan?: TurnPlan; /** Thinking, text and calls in the order they happened. */ parts?: FeedPart[] };
 
 export type RoomRunStatus = { agentId: string; messageId: string; runId: string; startedBy: { id: string; name: string } };
 export type RoomMention = { agentId: string; state: "received" | "working" | "replied" | "ended"; replyId?: string };
