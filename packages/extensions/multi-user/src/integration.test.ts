@@ -509,7 +509,7 @@ describe("multi-user integration", () => {
       await expect(response.json()).resolves.toEqual({
         version: 2,
         apps: { available: false },
-        extensions: { canvas: true, deviceTools: true, sessionHistory: true },
+        extensions: { canvas: true, deviceTools: true, sessionHistory: true, webhooks: true },
         agents: ["main"],
         multiUser: false,
         enableCronMonitoring: false,
