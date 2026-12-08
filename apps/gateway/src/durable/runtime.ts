@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import { defineDoc, InboxDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
-import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type StreamEvent } from "@yoplai/shared";
+import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeSteerImage, type StreamEvent } from "@yoplai/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { oneLine } from "../history/condense.js";
@@ -146,7 +146,7 @@ const STEERING_POLL_MS = 100;
 
 function watchRuntimeInbox(
   conversation: Conversation, harness: Harness, task: TaskId, signal: AbortSignal,
-  steer: (text: string) => Promise<"accepted" | "rejected">, count: (chars: number) => void,
+  steer: (text: string, images?: RuntimeSteerImage[]) => Promise<"accepted" | "rejected">, count: (chars: number) => void,
 ) {
   const id = conversation.id;
   const closed = new AbortController();
@@ -158,10 +158,11 @@ function watchRuntimeInbox(
     while (!stopped.aborted) {
       // InboxDoc keeps items in ascending ID order.
       const head = (await harness.snapshot(InboxDoc, id, context))?.items[0];
-      if (head?.mode === "steer" && typeof head.content === "string" && head.entry?.kind === InputEntry.kind) {
+      if (head?.mode === "steer" && head.entry?.kind === InputEntry.kind) {
         const { entry, content } = head;
         const data = entry.data as StoredInput;
-        if (!data.attachments && isHumanInput(data)) {
+        if (isHumanInput(data) && (typeof content === "string" ||
+            content.every((block) => block.type === "text" || block.type === "image"))) {
           const eligible = await conversation.commit(async (tx) => {
             const { run } = await tx.doc(LiveDoc, id);
             const inbox = await tx.doc(InboxDoc, id);
@@ -170,9 +171,13 @@ function watchRuntimeInbox(
           }, context);
           if (stopped.aborted) return;
           if (eligible) {
+            const text = typeof content === "string" ? content
+              : content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+            const images = typeof content === "string" ? undefined
+              : content.filter((block) => block.type === "image").map((block) => ({ ...block }));
             awaitingAcceptance = true;
             try {
-              if (await steer(content) !== "accepted") return;
+              if (await steer(text, images?.length ? images : undefined) !== "accepted") return;
             } catch {
               return;
             } finally {
@@ -182,7 +187,7 @@ function watchRuntimeInbox(
               logWarn("Durable runtime accepted a steer after the turn closed", { conversationId: id, submissionId: head.id });
               return;
             }
-            count(content.length);
+            count(text.length);
             placing = conversation.commit(async (tx) => {
               const { run } = await tx.doc(LiveDoc, id);
               const inbox = await tx.doc(InboxDoc, id);
@@ -502,7 +507,7 @@ export function streamRuntime(
           if (signal.aborted) void abort();
           else if (steer && consumed.task !== undefined && runtimeRunning && !closeSteering) {
             closeSteering = watchRuntimeInbox(conversation, harness, consumed.task, signal,
-              (text) => steer(handle, text), (chars) => { seenChars += chars; });
+              (text, images) => steer(handle, text, images), (chars) => { seenChars += chars; });
           }
         },
         onEvent: publish,

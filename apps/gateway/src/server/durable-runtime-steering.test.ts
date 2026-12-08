@@ -49,7 +49,7 @@ it("settles a follow-up steered into the running CLI turn with its answer", asyn
     expect((await gateway.postMessage("local", "Water the orchard", { clientSendId: "orchard" })).status).toBe(202);
     await started.promise;
     const followUp = await gateway.send("local", "Start with the pear trees", { clientSendId: "pear-first" }, "ws");
-    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(handle, "[from Local user via web]\nStart with the pear trees"));
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(handle, "[from Local user via web]\nStart with the pear trees", undefined));
     await vi.waitFor(async () => {
       expect((await readFeed(gateway)).items.map(({ text }) => text)).toEqual([
         "Water the orchard", "Start with the pear trees",
@@ -101,7 +101,7 @@ it("reviews and delivers the running web turn's answer to a paired Slack follow-
     await vi.waitFor(async () => expect((await readFeed(gateway)).items).toContainEqual(
       expect.objectContaining({ text: "Check the pears first" }),
     ));
-    expect(steer).toHaveBeenCalledWith("orchard-turn", "[from Iris via slack]\nCheck the pears first");
+    expect(steer).toHaveBeenCalledWith("orchard-turn", "[from Iris via slack]\nCheck the pears first", undefined);
     held.release.resolve();
     await expect(result.settled).resolves.toBe("done");
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ text: "Orchard inspected." })));
@@ -150,7 +150,7 @@ it.each(["rejected", "throws"] as const)("runs the queued inputs next when the s
     await held.started.promise;
     await send(gateway, "Inspect the pears", "pears");
     await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(
-      "orchard-turn", "[from Local user via web]\nInspect the pears",
+      "orchard-turn", "[from Local user via web]\nInspect the pears", undefined,
     ));
     await attempted.promise;
     await send(gateway, "Inspect the apples", "apples");
@@ -251,7 +251,140 @@ it("does not redispatch a placed steer when the gateway restarts mid-turn", asyn
   }
 }, 20_000);
 
-it.each(["document", "image", "extension", "subagent", "followUp"] as const)(
+it("steers extracted document context into the active CLI turn", async () => {
+  const held = heldRuntime();
+  const steer = vi.fn(async () => "accepted" as const);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [steeringRuntime(held.run, steer)],
+  });
+  try {
+    await send(gateway, "Inspect the orchard", "orchard");
+    await held.started.promise;
+    const inbound = path.join(gateway.home, "media", "inbound");
+    await fs.mkdir(inbound, { recursive: true });
+    const filename = path.join(inbound, "orchard.txt");
+    await fs.writeFile(filename, "Four plum trees.");
+    expect((await gateway.postMessage("local", "Check the survey", {
+      clientSendId: "survey", attachments: [{ path: filename, mimeType: "text/plain" }],
+    })).status).toBe(202);
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(
+      "orchard-turn", expect.stringMatching(/Check the survey[\s\S]*File: orchard\.txt[\s\S]*Four plum trees\./), undefined,
+    ));
+    await vi.waitFor(async () => expect((await readFeed(gateway)).items.map(({ text }) => text)).toEqual([
+      "Inspect the orchard", "Check the survey\n\nAttachments: orchard.txt",
+    ]));
+    held.release.resolve();
+    await gateway.waitForIdle("local");
+    expect(held.run).toHaveBeenCalledTimes(1);
+  } finally {
+    held.release.resolve();
+    await gateway.close();
+  }
+}, 20_000);
+
+const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
+const imageBlock = { type: "image", mimeType: "image/png", data: pixel };
+
+async function sendLeaf(gateway: Gateway, withDocument = false) {
+  const inbound = path.join(gateway.home, "media", "inbound");
+  await fs.mkdir(inbound, { recursive: true });
+  const imagePath = path.join(inbound, "leaf.png");
+  await fs.writeFile(imagePath, Buffer.from(pixel, "base64"));
+  const attachments = [{ path: imagePath, mimeType: "image/png" as const }];
+  const document = path.join(inbound, "orchard.txt");
+  if (withDocument) await fs.writeFile(document, "Four plum trees.");
+  expect((await gateway.postMessage("local", "Check this leaf", {
+    clientSendId: "leaf",
+    attachments: withDocument ? [{ path: document, mimeType: "text/plain" }, ...attachments] : attachments,
+  })).status).toBe(202);
+}
+
+it("steers an image and keeps its attachment in the active turn", async () => {
+  const held = heldRuntime();
+  const steer = vi.fn(async () => "accepted" as const);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [steeringRuntime(held.run, steer)],
+  });
+  try {
+    await send(gateway, "Inspect the orchard", "orchard");
+    await held.started.promise;
+    await sendLeaf(gateway);
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(
+      "orchard-turn", expect.stringMatching(/Check this leaf[\s\S]*Image: leaf\.png\nPath: .*leaf\.png/), [imageBlock],
+    ));
+    await vi.waitFor(async () => expect((await readFeed(gateway)).items).toContainEqual(
+      expect.objectContaining({
+        text: "Check this leaf\n\nAttachments: leaf.png",
+        attachments: [{ filename: "leaf.png", mimeType: "image/png" }],
+      }),
+    ));
+    held.release.resolve();
+    await gateway.waitForIdle("local");
+    expect(held.run).toHaveBeenCalledTimes(1);
+  } finally {
+    held.release.resolve();
+    await gateway.close();
+  }
+}, 20_000);
+
+it("runs a rejected image steer on the next CLI turn", async () => {
+  const held = heldRuntime();
+  const steer = vi.fn(async () => "rejected" as const);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [steeringRuntime(held.run, steer)],
+  });
+  try {
+    await send(gateway, "Inspect the orchard", "orchard");
+    await held.started.promise;
+    await sendLeaf(gateway);
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(
+      "orchard-turn", expect.stringContaining("Image: leaf.png"), [imageBlock],
+    ));
+    expect((await readFeed(gateway)).items.map(({ text }) => text)).toEqual(["Inspect the orchard"]);
+    held.release.resolve();
+    expect((await gateway.waitForIdle("local")).items.map(({ text }) => text)).toEqual([
+      "Inspect the orchard", "Orchard inspected.", "Check this leaf\n\nAttachments: leaf.png", "Follow-up completed.",
+    ]);
+    expect(held.run).toHaveBeenCalledTimes(2);
+    expect(held.run.mock.calls[1][0].message).toContain("Image: leaf.png");
+  } finally {
+    held.release.resolve();
+    await gateway.close();
+  }
+}, 20_000);
+
+it("steers a mixed follow-up with both extracted document text and the image", async () => {
+  const held = heldRuntime();
+  const steer = vi.fn(async () => "accepted" as const);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [steeringRuntime(held.run, steer)],
+  });
+  try {
+    await send(gateway, "Inspect the orchard", "orchard");
+    await held.started.promise;
+    await sendLeaf(gateway, true);
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(
+      "orchard-turn", expect.stringMatching(/File: orchard\.txt[\s\S]*Four plum trees\.[\s\S]*Image: leaf\.png/), [imageBlock],
+    ));
+    await vi.waitFor(async () => expect((await readFeed(gateway)).items).toContainEqual(
+      expect.objectContaining({
+        text: "Check this leaf\n\nAttachments: orchard.txt, leaf.png",
+        attachments: [
+          { filename: "orchard.txt", mimeType: "text/plain" },
+          { filename: "leaf.png", mimeType: "image/png" },
+        ],
+      }),
+    ));
+    held.release.resolve();
+    await gateway.waitForIdle("local");
+    expect(held.run).toHaveBeenCalledTimes(1);
+  } finally {
+    held.release.resolve();
+    await gateway.close();
+  }
+}, 20_000);
+
+it.each(["extension", "subagent", "followUp"] as const)(
   "keeps a %s input and an eligible text input behind it in submission order",
   async (kind) => {
     const held = heldRuntime();
@@ -272,20 +405,10 @@ it.each(["document", "image", "extension", "subagent", "followUp"] as const)(
         const result = kind === "extension" ? await channels.submitExtensionInput!(input)
           : await channels.submitSubagentReport!({ ...input, runId: "sar_survey", status: "done", output: "Four trees." });
         expect(result).toMatchObject({ status: "admitted", duplicate: false });
-      } else if (kind === "followUp") {
+      } else {
         await gateway.configure("fixture", "sdk: echo\nqueueMode: queue");
         await send(gateway, firstText, "first");
         await gateway.configure("fixture", "sdk: echo\nqueueMode: steer");
-      } else {
-        const inbound = path.join(gateway.home, "media", "inbound");
-        await fs.mkdir(inbound, { recursive: true });
-        const filename = path.join(inbound, kind === "document" ? "orchard.txt" : "leaf.png");
-        const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
-        await fs.writeFile(filename, kind === "document" ? "Four plum trees." : Buffer.from(pixel, "base64"));
-        expect((await gateway.postMessage("local", firstText, {
-          clientSendId: "first",
-          attachments: [{ path: filename, mimeType: kind === "document" ? "text/plain" : "image/png" }],
-        })).status).toBe(202);
       }
       await send(gateway, "Check the second request", "second");
       await delay(250);
@@ -295,8 +418,6 @@ it.each(["document", "image", "extension", "subagent", "followUp"] as const)(
       held.release.resolve();
       const feed = await gateway.waitForIdle("local");
       const rendered = {
-        document: firstText + "\n\nAttachments: orchard.txt",
-        image: firstText + "\n\nAttachments: leaf.png",
         extension: firstText, subagent: "Four trees.", followUp: firstText,
       };
       expect(feed.items.map(({ text }) => text)).toEqual([
@@ -304,8 +425,6 @@ it.each(["document", "image", "extension", "subagent", "followUp"] as const)(
       ]);
       expect(held.run).toHaveBeenCalledTimes(2);
       expect(held.run.mock.calls[1][0].message).toMatch(/Check the first request[\s\S]*Check the second request$/);
-      if (kind === "document") expect(held.run.mock.calls[1][0].message).toContain("Four plum trees.");
-      if (kind === "image") expect(held.run.mock.calls[1][0].message).toContain("Image: leaf.png");
     } finally {
       held.release.resolve();
       await gateway.close();

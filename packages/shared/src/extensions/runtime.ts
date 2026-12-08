@@ -17,7 +17,10 @@ import type {
 
 export type SdkCapabilities = {
   queueWhileStreaming: boolean;
-  /** Supports injecting text into an active Durable turn through steer. */
+  /**
+   * Supports injecting input into an active Durable turn through steer.
+   * If images are present and unsupported, steer must return "rejected" so the input remains queued.
+   */
   steering?: boolean;
   interrupt: boolean;
   toolEvents: boolean;
@@ -113,6 +116,13 @@ export type RuntimeQuotaGroup = {
 
 export type RuntimeQuota = { groups: RuntimeQuotaGroup[] };
 
+export type RuntimeSteerImage = {
+  type: "image";
+  mimeType: string;
+  /** Base64 image bytes without a data URL prefix. */
+  data: string;
+};
+
 export type AgentRuntime = {
   id: SdkId;
   displayName: string;
@@ -127,7 +137,11 @@ export type AgentRuntime = {
   resolveDisplayModel(agent: AgentConfig): { provider?: string; model?: string };
   run(params: RuntimeRunParams): Promise<SdkRunResult>;
   queueMessage?(handle: unknown, message: string, context?: ContainerDeliveryContext): Promise<void>;
-  /** Use the active onSessionHandle value. Acknowledge acceptance by the end of run. Rejection keeps the input queued. */
-  steer?(handle: unknown, message: string): Promise<"accepted" | "rejected">;
+  /**
+   * Use the active onSessionHandle value and acknowledge acceptance by the end of run.
+   * If images?.length is nonzero and the runtime cannot forward them, return "rejected".
+   * Rejection keeps the input queued for the next turn.
+   */
+  steer?(handle: unknown, message: string, images?: RuntimeSteerImage[]): Promise<"accepted" | "rejected">;
   abort?(handle: unknown): void;
 };
