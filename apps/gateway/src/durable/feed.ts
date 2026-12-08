@@ -36,17 +36,17 @@ export function entryId(id: string): EntryId | undefined {
 
 export type FeedSelector = { direction: "before" | "after" | "around"; id: string };
 
-async function stoppedTasksBefore(harness: Harness, conversation: Conversation, run: NonNullable<LiveState["run"]>) {
+async function stoppedTasksBefore(harness: Harness, conversation: Conversation, run: NonNullable<LiveState["run"]>, tx?: Tx) {
   if (run.first === undefined) return [];
-  const stopped = await harness.snapshot(AbortedRuns, conversation.id, context);
+  const stopped = tx ? await tx.doc(AbortedRuns, conversation.id) : await harness.snapshot(AbortedRuns, conversation.id, context);
   return stopped?.byFirst[run.first]?.filter((lastTask) => lastTask < run.taskId) ?? [];
 }
 
-export async function runIdFor(harness: Harness, conversation: Conversation, run: NonNullable<LiveState["run"]>) {
+export async function runIdFor(harness: Harness, conversation: Conversation, run: NonNullable<LiveState["run"]>, tx?: Tx) {
   if (run.first === undefined) return;
   // An older watch revision can still be projected after an abort. Count only
   // the aborts that preceded this generation, even when the first entry is reused.
-  const count = (await stoppedTasksBefore(harness, conversation, run)).length;
+  const count = (await stoppedTasksBefore(harness, conversation, run, tx)).length;
   return `${run.first}-${count}`;
 }
 

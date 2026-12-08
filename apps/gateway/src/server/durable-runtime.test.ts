@@ -520,7 +520,7 @@ it.each(["stalls", "fails"])("delivers the reviewed runtime answer and hides unc
   }
 });
 
-it("batches two queued inputs in order and preserves the same branded failure for both waiters", async () => {
+it.each(["queue", "steer"])("with %s, batches queued CLI inputs in order and preserves the failure for both waiters", async (mode) => {
   const started = latch();
   const release = latch();
   const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async () => {
@@ -529,7 +529,7 @@ it("batches two queued inputs in order and preserves the same branded failure fo
     return { text: "Initial watering complete." };
   }).mockRejectedValueOnce({ userFacing: true, message: "Local runtime sign-in expired." });
   const queueMessage = vi.fn();
-  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run, { queueMessage })] });
+  const gateway = await startDurableTestGateway({ extraYaml: `sdk: echo\nqueueMode: ${mode}`, fixtureExtensions: [runtimeFixture(run, { queueMessage })] });
   try {
     expect((await gateway.postMessage("local", "Water now", { clientSendId: "water-now" })).status).toBe(202);
     await started.promise;

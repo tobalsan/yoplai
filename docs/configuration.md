@@ -150,7 +150,7 @@ Common fields:
 | `auth.profileId`                      | Optional Pi credential profile id                           |
 | `reasoning`                           | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`   |
 | `thinkLevel`                          | Deprecated alias for `reasoning`                            |
-| `queueMode`                           | `queue` or `interrupt`                                      |
+| `queueMode`                           | `steer`, `queue`, or `interrupt`. Defaults to `steer` in Durable and `queue` in classic sessions. |
 | `retryMaxAttempts`                    | Attempts for a transient provider error; default 3          |
 | `fallback_model`                      | Optional fallback `{ provider, model }`                     |
 | `modelRouting`                        | Pi chat opt-in; defaults disabled, optional `categories`; see [routing guide](model-routing.md) |
@@ -485,7 +485,11 @@ Views receive only declared CSP origins; wildcards and entries with paths are dr
 
 ## Sessions
 
-`sessionKey` is logical conversation name (default `main`). `sessions.idleMinutes` defaults to 360. Agent `queueMode: queue` appends follow-ups to active work; `interrupt` aborts active run before starting new one.
+`sessionKey` identifies the logical conversation and defaults to `main`. `sessions.idleMinutes` defaults to 360.
+
+In Durable chats, `queueMode: steer` is the default. Pi adds follow-ups after the current tool round. CLI runtimes finish the current turn before processing the follow-ups. Explicit `queue` waits for the current turn to finish on both Pi and CLI runtimes. With `interrupt`, a new message from the same requester stops the active turn and starts the next one. Messages from other participants wait their turn. Background inputs such as subagent reports retain steering behavior.
+
+Classic sessions default to `queue` and also use it when configured with `steer`. Classic queueing can deliver to the active turn if its runtime supports it. Classic `interrupt` stops the active turn for the same requester.
 
 Agent-to-agent callers can identify the sending agent and hop count. Root `agentLoop.maxAgentTurns` defaults to 8 consecutive agent-authored inbound turns per conversation, and `agentLoop.maxHops` defaults to 5. Either value can be overridden for an agent with the same `agentLoop` object in `agent.yaml`. Human-authored turns reset the consecutive-turn counter; turns over either limit are completed silently without invoking the model.
 

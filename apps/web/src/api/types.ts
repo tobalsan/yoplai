@@ -49,7 +49,7 @@ export type {
   ToolCallBlock,
 };
 
-export type QueueMode = "queue" | "interrupt";
+export type QueueMode = "steer" | "queue" | "interrupt";
 
 // Upload response from /api/media/upload
 export type UploadResponse = {
@@ -76,7 +76,7 @@ export type Agent = {
   };
   workspace?: string;
   authMode?: "oauth" | "api_key" | "proxy";
-  queueMode?: QueueMode; // default "queue"
+  queueMode?: QueueMode; // Effective gateway mode (defaults to "steer" in Durable and "queue" otherwise).
   durable?: boolean;
   canDelete?: boolean;
   isDefaultProjectManager?: boolean;

@@ -1,4 +1,4 @@
-import { DURABLE_MAIN_SESSION_ID, targetsDurableMain } from "@yoplai/shared/types";
+import { DURABLE_MAIN_SESSION_ID, resolveQueueMode, targetsDurableMain } from "@yoplai/shared/types";
 // Flicker: keep immutable streamingBlocks() reads, batch completion/reset, and
 // history/block identity for transcript Index/non-keyed branches and reply copy.
 // Run under the page owner; pagination fetch/guard precedes the synchronous
@@ -1383,7 +1383,7 @@ export function createChatSession(input: ChatSessionInput) {
     const messageText = text || "Attached file(s).";
     const levelToSend = pendingThinkLevel() ?? thinkingLevel();
     const currentAgent = agent();
-    const queueMode = currentAgent?.queueMode ?? "queue";
+    const queueMode = resolveQueueMode(currentAgent ?? {}, { durable: false });
     const durable = durableSession();
     const isDurableSend = durable !== undefined;
     const targetSessionId = durable ?? explicitSessionId();
@@ -2014,7 +2014,9 @@ export function createChatSession(input: ChatSessionInput) {
     if (input.isUploading()) throw new Error("An upload is in progress");
     if (loading()) throw new Error("History is loading");
     if (text.trim().startsWith("/")) throw new Error("Slash commands are not allowed from views");
-    if (isStreaming() && (agent()?.queueMode ?? "queue") !== "queue") throw new Error("Agent is busy; wait for the response");
+    if (isStreaming() && !durableMain() && resolveQueueMode(agent() ?? {}, { durable: false }) === "interrupt") {
+      throw new Error("Agent is busy; wait for the response");
+    }
   };
   const sendFromView = async (text: string): Promise<void> => {
     flushFinished();

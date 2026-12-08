@@ -21,6 +21,20 @@ describe("config validation", () => {
     if (tmpDir) await fs.rm(tmpDir, { recursive: true, force: true });
     tmpDir = undefined;
   });
+  it("preserves omitted and explicit queue modes when loading agent YAML", async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-queue-config-"));
+    const omitted = path.join(tmpDir, "agents", "omitted");
+    const queued = path.join(tmpDir, "agents", "queued");
+    await writeAgent(omitted, "omitted");
+    await writeAgent(queued, "queued");
+    await fs.appendFile(path.join(queued, "agent.yaml"), "queueMode: queue\n");
+    await fs.writeFile(path.join(tmpDir, "yoplai.json"), JSON.stringify({ version: 3, agents: "agents/*" }));
+    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    const { loadConfig } = await import("./index.js");
+    const modes = Object.fromEntries(loadConfig().agents.map(({ id, queueMode }) => [id, queueMode]));
+    expect(modes).toStrictEqual({ omitted: undefined, queued: "queue" });
+  });
+
   it("validates a minimal v3 root config with agent globs", () => {
     const result = GatewayRootConfigSchema.safeParse({
       version: 3,

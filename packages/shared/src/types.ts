@@ -351,7 +351,7 @@ const AgentConfigBaseSchema = z.object({
   legacyChannelExtensions: z.array(z.enum(["discord", "slack", "telegram", "irc", "mattermost"])).optional(),
   reasoning: ThinkLevelSchema.optional(),
   thinkLevel: ThinkLevelSchema.optional(),
-  queueMode: z.enum(["queue", "interrupt"]).optional().default("queue"),
+  queueMode: z.enum(["steer", "queue", "interrupt"]).optional(),
   agentLoop: AgentLoopConfigSchema.optional(),
   // Transient provider-error retry, shared by host and sandboxed Pi runs.
   retryMaxAttempts: z.number().int().positive().optional(),
@@ -402,6 +402,16 @@ export const AgentConfigSchema = AgentConfigBaseSchema.transform(
   } => resolveAgentModel(value, ctx)
 );
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;
+
+type AgentQueueConfig = Pick<AgentConfig, "queueMode">;
+type QueueMode = NonNullable<AgentConfig["queueMode"]>;
+
+export function resolveQueueMode(agent: AgentQueueConfig, options: { durable: false }): Exclude<QueueMode, "steer">;
+export function resolveQueueMode(agent: AgentQueueConfig, options: { durable: boolean }): QueueMode;
+export function resolveQueueMode({ queueMode }: AgentQueueConfig, { durable }: { durable: boolean }): QueueMode {
+  if (durable) return queueMode ?? "steer";
+  return queueMode === "interrupt" ? "interrupt" : "queue";
+}
 
 const LegacyAgentChannelsSchema = z.object({
   discord: DiscordConfigSchema.optional(),

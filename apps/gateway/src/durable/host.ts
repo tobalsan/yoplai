@@ -14,8 +14,8 @@ import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-searc
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
-  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
-  type ChannelAdmission, type TurnOutcome, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
+  DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, resolveQueueMode, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
+  type ChannelActor, type ChannelAdmission, type TurnOutcome, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
   type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
 import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
@@ -44,7 +44,7 @@ import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, subagentRep
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
-import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
+import { abortWithoutFallback, durableFailureKind, fallbackOriginalInputs, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv, durableReportEnv } from "./env.js";
 import { DurableSandboxPool } from "./sandbox/pool.js";
 import { durableInstructions, durablePromptContributions } from "./prompt.js";
@@ -103,6 +103,36 @@ async function hasWork(tx: Tx, id: ConversationId) {
   return Boolean((await tx.doc(LiveDoc, id)).run) || (await tx.doc(InboxDoc, id)).items.some(({ mode }) => mode !== "write");
 }
 
+type Requester = { sender: WebSender } | { owner?: string; actor: ChannelActor };
+
+function requesterOwner(requester: Requester) {
+  return "sender" in requester ? requester.sender.id : requester.owner;
+}
+
+function sameRequester(a: Requester, b: Requester) {
+  const ownerA = requesterOwner(a);
+  const ownerB = requesterOwner(b);
+  if (ownerA !== undefined && ownerB !== undefined) return ownerA === ownerB;
+  return "actor" in a && "actor" in b && a.actor.id === b.actor.id &&
+    a.actor.surface === b.actor.surface && channelWorkspace(a.actor) === channelWorkspace(b.actor);
+}
+
+async function inputsFromRequester(tx: Tx, conversation: ConversationId, inputs: SubmissionId[], requester: Requester) {
+  let matched = false;
+  const pending = new Set(inputs);
+  for (const id of pending) {
+    const submission = await tx.submission(id);
+    if (submission?.type === "continue") {
+      for (const original of await fallbackOriginalInputs(tx, conversation, id)) pending.add(original);
+      continue;
+    }
+    const entry = submission?.entry === undefined ? undefined : await tx.entry(InputEntry, submission.entry);
+    if (!entry || !sameRequester(entry.data, requester)) return false;
+    matched = true;
+  }
+  return matched;
+}
+
 function surfaceThreadKey(ingress: ChannelIngress) {
   const workspace = channelWorkspace(ingress);
   return `sthread:${ingress.surface}:${workspace}:${ingress.channel}:${ingress.thread}`;
@@ -157,7 +187,7 @@ export type ReadOnlyChat = {
   messageCount: number;
   firstUserMessage: string;
 };
-type WebSubmission = DurableWebInput & { threadId?: string; subagent?: StoredSubagentReport };
+type WebSubmission = DurableWebInput & { threadId?: string; subagent?: StoredSubagentReport; extension?: true };
 type Admission = {
   surface: "web";
   sender: WebSender;
@@ -166,6 +196,7 @@ type Admission = {
   attachments?: FileAttachment[];
   deviceTurnToken?: string;
   subagent?: StoredSubagentReport;
+  extension?: true;
 } | DmChannelInput | RoomThreadAdmission | SharedChannelAdmission;
 type ReadSharedHistory = (notBefore: number, after?: ChannelMessage) => Promise<ChannelHistoryResult | undefined>;
 type SharedChannelAdmission = ChannelMessageInput & {
@@ -594,7 +625,7 @@ export class DurableHost {
     if (target !== "main") {
       const { threadId } = target;
       try {
-        const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, threadId, subagent });
+        const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, threadId, subagent, extension: true });
         return { status: "admitted", duplicate };
       } catch (error) {
         if (!(error instanceof ThreadError) || (error.status !== 404 && error.status !== 409)) throw error;
@@ -602,7 +633,7 @@ export class DurableHost {
       message = `Thread ${threadId}:\n${text}`;
       clientSendId += ":main";
     }
-    const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, subagent });
+    const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, subagent, extension: true });
     return { status: "admitted", duplicate };
   }
 
@@ -623,7 +654,7 @@ export class DurableHost {
 
   private async admitWebInput(
     sender: WebSender,
-    { message, clientSendId, attachments, threadId, subagent }: WebSubmission,
+    { message, clientSendId, attachments, threadId, subagent, extension }: WebSubmission,
     deviceTurnToken?: string,
   ) {
     // New personal input is refused before it is queued, joined or steered into a live run.
@@ -637,7 +668,7 @@ export class DurableHost {
       return true;
     };
     const admitted = await this.admit(conversation, {
-      surface: "web", sender, text: message, requestId: "web:" + clientSendId, attachments, deviceTurnToken, subagent,
+      surface: "web", sender, text: message, requestId: "web:" + clientSendId, attachments, deviceTurnToken, subagent, extension,
     }, checkThread).catch((error: unknown) => {
       // Thread deletion can also revoke access while idle model configuration is in flight.
       checkThread?.();
@@ -1442,6 +1473,12 @@ export class DurableHost {
     // Right after the input is committed, so a failure later still leaves the producer pin.
     await onCommitted?.();
     await this.options.afterInputCommit?.();
+    if (admitted.interruptRunId !== undefined) {
+      const owner = requesterOwner(source) ?? "";
+      await this.stopConversation(conversation, owner, eligible ?? (() => this.mayReadFeed(owner, owner)), {
+        runId: admitted.interruptRunId, pendingInput: admitted.submission.id,
+      });
+    }
     return admitted;
   }
 
@@ -1455,13 +1492,13 @@ export class DurableHost {
       if (eligible && !await eligible()) throw CHANNEL_NO_LONGER_ELIGIBLE;
       const submission = await this.harness.submission(existing.id, context);
       if (!submission) throw new Error("Could not find the admitted Durable input.");
-      return { submission, duplicate: true };
+      return { submission, duplicate: true, interruptRunId: undefined };
     };
     const existing = await findDuplicate();
     if (existing) return existing;
 
     // An inbox item supersedes an onYield continuation in Durable, so a distinct
-    // input waits out the review window (see waitForReviewWindow), and steers otherwise.
+    // input waits out the review window (see waitForReviewWindow).
     const previous = this.admissions.get(id) ?? Promise.resolve();
     const admission = previous.then(async () => {
       const roomInput = "notBefore" in source ? source : undefined;
@@ -1538,7 +1575,7 @@ export class DurableHost {
         let releaseCommit: (() => void) | undefined;
         return conversation.commit(async (tx) => {
           const existing = await tx.submissionByRequest(conversation.id, requestId);
-          if (existing) return { submissionId: existing.id, duplicate: true };
+          if (existing) return { submissionId: existing.id, duplicate: true, interruptRunId: undefined };
           // Checked inside the commit: a window can open after the wait in the loop below.
           if (this.review.reviewWindowOpen(id)) return REVIEW_WINDOW_OPEN;
           const live = await tx.doc(LiveDoc, id);
@@ -1571,11 +1608,17 @@ export class DurableHost {
           const withRoot = root ? `Thread started from: ${root}\n\n${modelText}` : modelText;
           const inputText = missed ? `${withRoot}\n\n${missed}` : withRoot;
           const content = images.length ? [{ type: "text" as const, text: inputText }, ...images.map(({ block }) => block)] : inputText;
+          const mode = resolveQueueMode(getAgent(this.agent.id) ?? this.agent, { durable: true });
+          const background = source.surface === "web" && (source.extension || source.subagent);
+          const interruptRunId = mode === "interrupt" && !background && live.run &&
+            await inputsFromRequester(tx, id, live.run.inputs, source)
+            ? await runIdFor(this.harness, conversation, live.run, tx)
+            : undefined;
           const submissionId = await conversation.submit(tx, {
             type: "input",
             requestId,
             content,
-            whenBusy: "steer",
+            whenBusy: background || mode === "steer" ? "steer" : "followUp",
             onAbort: "keep",
             entry: {
               kind: InputEntry.kind,
@@ -1601,7 +1644,7 @@ export class DurableHost {
           } else if (source.surface !== "web" && source.owner !== undefined) {
             await this.deliveries.enqueue(tx, id, submissionId, source, timestamp);
           }
-          return { submissionId, duplicate: false };
+          return { submissionId, duplicate: false, interruptRunId };
         }, context).finally(() => releaseCommit?.());
       });
       let admission;
@@ -1630,13 +1673,13 @@ export class DurableHost {
         if (admitted === REVIEW_WINDOW_OPEN) await this.review.waitForReviewWindow(conversation, context);
         else admission = admitted;
       }
-      const { submissionId, duplicate } = admission;
+      const { submissionId, duplicate, interruptRunId } = admission;
       const submission = await this.harness.submission(submissionId, context);
       if (!submission) throw new Error("Could not find the admitted Durable input.");
       if (!duplicate && source.surface === "web" && source.deviceTurnToken && (this.mainIds.has(id) || this.threadIds.has(id))) {
         this.deviceTurnTokens.set(id, source.deviceTurnToken);
       }
-      return { submission, duplicate };
+      return { submission, duplicate, interruptRunId };
     });
     const tail = admission.then(() => undefined, () => { /* The sender receives the admission error. */ });
     this.admissions.set(id, tail);
@@ -2218,7 +2261,7 @@ export class DurableHost {
 
   async stop(principal: string, runId?: string, threadId?: string): Promise<DurableStopResult | { forbidden: true }> {
     const conversation = await this.feedConversation(principal, threadId);
-    return this.stopConversation(conversation, principal, () => this.mayReadFeed(principal, principal), runId);
+    return this.stopConversation(conversation, principal, () => this.mayReadFeed(principal, principal), { runId });
   }
 
   stopRoom(roomId: string, userId: string, eligible: () => boolean, runId?: string, threadId?: string) {
@@ -2259,21 +2302,26 @@ export class DurableHost {
     const live = conversation && await this.harness.snapshot(LiveDoc, conversation.id, context);
     if (!conversation || !live?.run) return { status: await eligible() ? "already_finished" : "not_durable" };
     const runId = await runIdFor(this.harness, conversation, live.run);
-    const result = await this.stopConversation(conversation, "", eligible, runId);
+    const result = await this.stopConversation(conversation, "", eligible, { runId });
     return "forbidden" in result ? { status: "not_durable" } : result;
   }
 
   private async stopConversation(
-    conversation: Conversation | undefined, principal: string, eligible: () => Promise<boolean>, runId?: string,
+    conversation: Conversation | undefined, principal: string, eligible: () => boolean | Promise<boolean>,
+    { runId, pendingInput }: { runId?: string; pendingInput?: SubmissionId } = {},
   ): Promise<DurableStopResult | { forbidden: true }> {
     if (!conversation) return await eligible() ? { status: "already_finished" } : { forbidden: true };
     const id = conversation.id;
     return this.mutateConversation(id, async () => {
       if (!await eligible()) return { forbidden: true };
-      const run = (await this.harness.snapshot(LiveDoc, id, context))?.run;
-      if (!run || (runId !== undefined && runId !== await runIdFor(this.harness, conversation, run))) {
-        return { status: "already_finished" };
-      }
+      const matches = await conversation.commit(async (tx) => {
+        const { run } = await tx.doc(LiveDoc, id);
+        if (!run || (pendingInput !== undefined && run.afterRun)) return false;
+        if (runId !== undefined && runId !== await runIdFor(this.harness, conversation, run, tx)) return false;
+        // A fallback can reuse the previous run's ID and already own the new input.
+        return pendingInput === undefined || (await tx.submission(pendingInput))?.status === "queued";
+      }, context);
+      if (!matches) return { status: "already_finished" };
       await conversation.abort(context);
       await this.continueKeptInputs(conversation, principal);
       return { status: "stopped" };

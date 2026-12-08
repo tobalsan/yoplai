@@ -670,3 +670,12 @@ describe("gateway link contracts", () => {
     expect(GatewayLinkTokenInputSchema.safeParse({ ...base, verifier: `${"v".repeat(42)}!` }).success).toBe(false);
   });
 });
+
+it("accepts queue modes without filling in an omitted mode", () => {
+  const agent = { id: "orchard", name: "Orchard", workspace: "/orchard", model: { model: "test" } };
+  for (const queueMode of ["steer", "queue", "interrupt"]) {
+    expect(AgentConfigSchema.parse({ ...agent, queueMode }).queueMode).toBe(queueMode);
+  }
+  expect(AgentConfigSchema.parse(agent).queueMode).toBeUndefined();
+  expect(AgentConfigSchema.safeParse({ ...agent, queueMode: "replace" }).success).toBe(false);
+});
