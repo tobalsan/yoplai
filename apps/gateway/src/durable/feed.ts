@@ -546,6 +546,7 @@ export class DurableFeed {
         }
       }
     }
+    // The task decision carries the CLI catalog's hidden names even without a preloaded projection.
     const review = source ? source.review : await this.harness.snapshot(ReviewDoc, conversation.id, context);
     return {
       ...projectLive(live, source?.records ?? [], review?.byTask ?? {}, source?.hiddenNames ?? this.invisibleNames(observed.selected),

@@ -27,6 +27,7 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Fixed
 
 - Chats and room run panels now show live thinking and visible CLI tool calls during reply review, while keeping draft text hidden until approval.
+- Reply review hides internal CLI tool calls and keeps tool rounds private when the reviewer cannot start. Room run panels discard unconfirmed thinking when a run ends without a reply.
 - CLI runtime agents now show their thinking, narration and tool calls in the order they happened, live and after the turn settles, instead of piling all tool calls above one joined text block. The delivered reply is still the final answer only. In rooms, the run panel keeps its flat trace and its round text now includes the narration.
 - In rooms, the card that opens from an agent's @mention no longer slips under the next message. **Open run** can be reached and clicked again.
 - Tool calls of CLI runtime agents (Antigravity, Grok, Claude Code, OpenCode) now show as their own tool rows with name, arguments and status, in chats and rooms, instead of `Running`/`Finished` lines inside the Thought section. Room members see the arguments.

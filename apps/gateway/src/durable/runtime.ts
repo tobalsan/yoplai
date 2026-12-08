@@ -1,3 +1,4 @@
+import { addAbortListener } from "node:events";
 import { assertCliRuntimeRun, readCliRuntimesMode } from "../agent-management/cli-runtimes.js";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { copyJson, type JsonValue } from "@earendil-works/chord/json";
@@ -16,7 +17,7 @@ import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
 import { rememberRuntimeFailure } from "./runtime-failure.js";
 import { INPUT_CEILING_TOKENS } from "./compaction.js";
-import { FailureNoteEntry, isRuntimeText, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeRow, type RuntimeTextView, type RuntimeToolView } from "./state.js";
+import { FailureNoteEntry, isRuntimeText, ReviewDoc, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeRow, type RuntimeTextView, type RuntimeToolView } from "./state.js";
 import type { createDurableTools } from "./tools.js";
 
 const alreadyDispatched = "The runtime request was already dispatched.";
@@ -135,7 +136,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
         renewedAt = first;
       }
     }
-    return { input: input.join("\n\n"), seedBefore, renewedAt: session?.seam ? renewedAt : undefined };
+    return { input: input.join("\n\n"), task, seedBefore, renewedAt: session?.seam ? renewedAt : undefined };
   }, context);
 }
 
@@ -301,24 +302,55 @@ export function streamRuntime(
           logWarn("Durable runtime abort failed", { agentId: agent.id, sdk: runtime.id, error });
         }
       };
+      let visibilityReady = false;
+      let publishingClosed = false;
+      async function recordVisibility() {
+        const hidden = await bridge.hiddenNames();
+        if (hidden.length && consumed.task !== undefined) {
+          const task = consumed.task;
+          await conversation.commit(async (tx) => {
+            const decision = (await tx.doc(ReviewDoc, conversation.id)).byTask[task];
+            if (decision) decision.hiddenTools = [...new Set([...(decision.hiddenTools ?? []), ...hidden])];
+          }, context);
+        }
+      }
+      // Some runtimes emit calls without requesting an MCP inventory first. Hold these events in order
+      // until the very same catalog used by the bridge has published its visibility to the feed.
+      let queued: StreamEvent[] | undefined;
+      let pendingEvents: Promise<void> | undefined;
+      function publish(event: StreamEvent) {
+        if (publishingClosed || signal.aborted) return;
+        if (queued) { queued.push(event); return; }
+        if (visibilityReady || event.type !== "tool_call") { onEvent(event); return; }
+        queued = [event];
+        pendingEvents = recordVisibility().then(() => {
+          const events = queued;
+          queued = undefined;
+          visibilityReady = true;
+          for (const item of events ?? []) onEvent(item);
+        });
+        void pendingEvents.catch(() => { /* Awaited after the runtime returns. */ });
+      }
       const bridge = openRuntimeTools(
         signal,
-        () => tools.runtimeTools(conversation.id, (event) => onEvent({ type: "progress", ...event })),
+        () => tools.runtimeTools(conversation.id, (event) => publish({ type: "progress", ...event })),
         (event) => {
           const { phase, id, name, view } = event;
           if (phase === "call") {
-            onEvent({ type: "tool_call", id, name, arguments: event.arguments, view });
+            publish({ type: "tool_call", id, name, arguments: event.arguments, view });
           } else {
             const content = event.content.flatMap((block) =>
               block && typeof block === "object" && "type" in block && block.type === "text" &&
               "text" in block && typeof block.text === "string" ? [block.text] : [],
             ).join("\n");
-            onEvent({ type: "tool_result", id, name, content, isError: event.isError, view });
+            publish({ type: "tool_result", id, name, content, isError: event.isError, view });
           }
         },
       );
       signal.addEventListener("abort", abort, { once: true });
       cleanupRuntime = () => {
+        publishingClosed = true;
+        queued = undefined;
         bridge.close();
         signal.removeEventListener("abort", abort);
       };
@@ -355,7 +387,7 @@ export function streamRuntime(
           hasHandle = true;
           if (signal.aborted) void abort();
         },
-        onEvent,
+        onEvent: publish,
         onHistoryEvent(event) {
           if (event.type !== "meta") return;
           if (event.stopReason === "length" || event.stopReason === "max_tokens") length = true;
@@ -369,6 +401,15 @@ export function streamRuntime(
           }
         },
       });
+      if (pendingEvents && !signal.aborted && !result.aborted) {
+        let listener: Disposable | undefined;
+        const stopped = new Promise<void>((resolve) => { listener = addAbortListener(signal, () => resolve()); });
+        try {
+          await Promise.race([pendingEvents, stopped]);
+        } finally {
+          listener?.[Symbol.dispose]();
+        }
+      }
       cleanupRuntime();
       cleanupRuntime = undefined;
       if (signal.aborted || result.aborted) {

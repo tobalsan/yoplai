@@ -249,6 +249,14 @@ export function openRuntimeTools(runSignal: AbortSignal, load: () => Promise<Too
 
   const close = () => controller.abort();
   return {
+    async hiddenNames() {
+      signal.throwIfAborted();
+      const [map, plan] = await Promise.all([inventory(), getPlan()]);
+      signal.throwIfAborted();
+      const hidden = [...map.values()].filter((tool) => tool.hidden).map((tool) => tool.name);
+      if (plan.deferred.length) hidden.push(plan.searchName, plan.callName);
+      return hidden;
+    },
     async summary() {
       signal.throwIfAborted();
       return summarizePlan(await getPlan());

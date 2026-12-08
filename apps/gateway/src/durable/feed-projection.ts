@@ -216,6 +216,10 @@ function publicBlocks(
   });
 }
 
+function reviewerUnavailable(decision: ReviewDecision | undefined) {
+  return decision?.by !== undefined || decision?.unavailable === true;
+}
+
 function projectStoredAssistant(
   message: StoredAssistant,
   decision: ReviewDecision | undefined,
@@ -223,7 +227,7 @@ function projectStoredAssistant(
   { includeAborted = false } = {},
 ) {
   const aborted = message.stopReason === "aborted";
-  if (message.stopReason === "error" || (aborted && !includeAborted)) return;
+  if (reviewerUnavailable(decision) || message.stopReason === "error" || (aborted && !includeAborted)) return;
   const showReply = decision?.state === "stream" ||
     (decision?.state === "approved" && decision.digest === draftDigest(message.content));
   const blocks = aborted ? message.content.filter((block) =>
@@ -315,7 +319,9 @@ export function projectRecords(
         for (const nested of result.nested) records.push({ kind: "result", message: nested.message });
       }
     }
-    for (const plan of plans) records.push({ kind: "plan", entryId: entry.id, plan });
+    if (!reviewerUnavailable(decision)) {
+      for (const plan of plans) records.push({ kind: "plan", entryId: entry.id, plan });
+    }
     if (interruptions.length) {
       records.push(...interruptions);
       anchor = undefined;
@@ -630,7 +636,7 @@ export function projectLive(
   viewFor: (id: string) => unknown,
 ): FeedLive {
   const decision = live.run && byTask[live.run.taskId];
-  const reviewAvailable = decision?.by === undefined && !decision?.unavailable;
+  const reviewAvailable = !reviewerUnavailable(decision);
   const showReply = reviewAvailable && decision?.state === "stream";
   const showTrace = showReply || (reviewAvailable && decision?.state === "held");
   const message = live.generation?.message;
