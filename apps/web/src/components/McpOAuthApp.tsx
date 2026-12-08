@@ -92,7 +92,7 @@ export function McpOAuthStep(props: McpOAuthStepProps): JSX.Element {
           <label>
             <span>Client secret · <span class="mcp-oauth-muted">optional</span></span>
             <span class="mcp-oauth-secret">
-              <input type={reveal() ? "text" : "password"} value={props.secret} disabled={props.waiting} autocomplete="off" spellcheck={false}
+              <input type={reveal() ? "text" : "password"} value={props.secret} disabled={props.waiting} autocomplete="new-password" spellcheck={false}
                 onInput={(event) => props.onSecret(event.currentTarget.value)} />
               <button type="button" class="mcp-oauth-eye" aria-label={reveal() ? "Hide client secret" : "Show client secret"} aria-pressed={reveal()} onClick={() => setReveal(!reveal())}><Eye off={reveal()} /></button>
             </span>

@@ -89,9 +89,6 @@ export function McpOAuthAppSection(props: { agentId: string; gateway?: string; n
             <label class="mcp-oauth-label" for={`${panelId}-client`}>Client ID</label>
             <div class="mcp-oauth-value"><input id={`${panelId}-client`} type="text" autocomplete="off" spellcheck={false} value={clientId()} onInput={(event) => { setClientEdit(event.currentTarget.value); setJustSaved(false); }} /></div>
           </div>
-          <Show when={clientChanged()}>
-            <p class="mcp-oauth-info" role="note"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2" /><path d="M8 7.2v3.6M8 5.2v.01" /></svg>A new client ID signs everyone out of {props.displayName} on this agent. Each person reconnects once.</p>
-          </Show>
           <div class="mcp-oauth-row">
             <label class="mcp-oauth-label" for={`${panelId}-secret`}>Client secret</label>
             <div class="mcp-oauth-value">
@@ -101,11 +98,14 @@ export function McpOAuthAppSection(props: { agentId: string; gateway?: string; n
                 <Show when={secretShown()}><button type="button" class="oauth-btn oauth-btn-danger" onClick={() => { setMode("remove"); setJustSaved(false); }}>Remove</button></Show>
                 <Show when={mode() === "remove"}><button type="button" class="oauth-btn" onClick={() => setMode("keep")}>Keep current</button></Show>
               </>}>
-                <input id={`${panelId}-secret`} type="password" autocomplete="off" placeholder="Paste the new secret" value={secretText()} onInput={(event) => { setSecretText(event.currentTarget.value); setJustSaved(false); }} />
+                <input id={`${panelId}-secret`} type="password" autocomplete="new-password" placeholder="Paste the new secret" value={secretText()} onInput={(event) => { setSecretText(event.currentTarget.value); setJustSaved(false); }} />
                 <button type="button" class="oauth-btn" onClick={() => { setMode("keep"); setSecretText(""); }}>Keep current</button>
               </Show>
             </div>
           </div>
+          <Show when={clientChanged()}>
+            <p class="mcp-oauth-info" role="note"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2" /><path d="M8 7.2v3.6M8 5.2v.01" /></svg>A new client ID signs everyone out of {props.displayName} on this agent. Each person reconnects once.</p>
+          </Show>
           <Show when={error()}>{(message) => <p class="oauth-error" role="alert">{message()}</p>}</Show>
           <div class="mcp-oauth-actions">
             <Show when={justSaved()}><span class="mcp-oauth-saved" role="status"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg> Saved</span></Show>
@@ -137,8 +137,8 @@ export const MCP_OAUTH_SECTION_STYLES = `
 .mcp-oauth-value input { flex: 1; min-width: 0; box-sizing: border-box; border: 1px solid var(--border-default); border-radius: 7px; padding: 8px 9px; color: var(--text-primary); background: var(--bg-base); font: inherit; font-size: 13px; }
 .mcp-oauth-dots { flex: 1; color: var(--text-secondary); letter-spacing: 1px; }
 .mcp-oauth-copy { display: inline-flex; align-items: center; gap: 4px; flex: none; border: 1px solid var(--border-default); border-radius: 8px; padding: 8px 14px; background: var(--bg-base); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
-.mcp-oauth-info { display: grid !important; grid-template-columns: 14px 1fr; gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(26, 115, 232, .1); color: var(--text-primary); }
-.mcp-oauth-info svg { margin-top: 2px; color: #1a73e8; }
+.mcp-oauth-info { display: grid !important; grid-template-columns: 14px 1fr; gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(128, 128, 128, .12); color: var(--text-primary); }
+.mcp-oauth-info svg { margin-top: 2px; color: var(--text-secondary); }
 .mcp-oauth-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .mcp-oauth-saved { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; color: #188038; font-size: 13px; }
 .mcp-oauth-section .oauth-btn-primary { display: inline-flex; align-items: center; gap: 6px; }
