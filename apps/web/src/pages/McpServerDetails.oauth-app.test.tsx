@@ -88,6 +88,8 @@ describe("Configure OAuth app section", () => {
     ["a shared server", () => fetchMcpServersMock.mockResolvedValue(list({ shared: true, enabled: true }))],
     ["a DCR server without a saved client ID", () => fetchMcpServerConfigMock.mockResolvedValue(configView(undefined))],
     ["an older extension without the redirect URL", () => fetchMcpServerConfigMock.mockResolvedValue(configView({ clientId: "cid-1" }, { oauthRedirectUri: undefined }))],
+    ["a server list still loading", () => fetchMcpServersMock.mockReturnValue(new Promise(() => {}))],
+    ["a failed server list read", () => fetchMcpServersMock.mockRejectedValue(new Error("boom"))],
     ["a failed config read", () => fetchMcpServerConfigMock.mockRejectedValue(new Error("boom"))],
   ])("is hidden for %s", async (_name, arrange) => {
     arrange();
