@@ -74,7 +74,7 @@ describe("scheduler agent tools", () => {
 
   it("offers the requester's paired Slack destination in the run prompt", async () => {
     const alpha = agent("alpha", "/tmp/fixture-agent");
-    const config: GatewayConfig = { version: 3, agents: [alpha], sessions: { idleMinutes: 360 } };
+    const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { multiUser: { enabled: true, sessionSecret: "test-session-secret" } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext({
       ...context(config),
       getDeliveryOffers: async (_agent, { userId }) => userId === "requester-1"
@@ -123,9 +123,30 @@ describe("scheduler agent tools", () => {
     }
   });
 
-  it("preserves credential guidance during discovery and when no delivery options exist", async () => {
+  it("describes scheduling and available channel delivery without asking the single user to choose credentials", async () => {
     const alpha = agent("alpha", "/tmp/fixture-agent");
     const config: GatewayConfig = { version: 3, agents: [alpha], sessions: { idleMinutes: 360 } };
+    setSchedulerContext({
+      ...context(config),
+      getDeliveryOffers: async () => [{ target: "slack", label: "Slack", channel: true }],
+    });
+
+    const prompt = await schedulerExtension.getSystemPromptContributions!(alpha, { config });
+    expect(prompt).toContain("Channel on Slack");
+    expect(prompt).not.toMatch(/private|owner|team|credentialMode/i);
+    const tools = await schedulerExtension.getAgentTools!(alpha, { config });
+    for (const name of ["scheduler.create_job", "scheduler.update_job"]) {
+      const tool = tools.find((entry) => entry.name === name)!;
+      expect(tool.description).not.toMatch(/private to you|choose owner|choose team/i);
+      expect(tool.parameters).toMatchObject({ properties: { credentialMode: {
+        description: "Leave this unset on this gateway.",
+      } } });
+    }
+  });
+
+  it("preserves credential guidance during discovery and when no delivery options exist", async () => {
+    const alpha = agent("alpha", "/tmp/fixture-agent");
+    const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { multiUser: { enabled: true, sessionSecret: "test-session-secret" } }, sessions: { idleMinutes: 360 } };
     const original = await schedulerExtension.getSystemPromptContributions!(alpha);
     expect(original).toContain("Scheduled jobs: Mine (owner)");
     expect(await schedulerExtension.getSystemPromptContributions!(alpha, { config })).toBe(original);

@@ -79,7 +79,7 @@ export function CredentialScopeTabs(props: {
   children: JSX.Element;
 }) {
   const enabled = (scope: CredentialScope) =>
-    !props.disabled && !(scope === "personal" && (props.personalDisabled || props.hidePersonal));
+    !props.disabled && !(scope === "personal" && props.personalDisabled);
 
   const select = (scope: CredentialScope) => {
     if (scope !== props.value && enabled(scope)) props.onChange(scope);
@@ -97,42 +97,44 @@ export function CredentialScopeTabs(props: {
   };
 
   return (
-    <div class="cred-tabs" data-active={props.value}>
+    <div class="cred-tabs" data-active={props.hidePersonal ? undefined : props.value}>
       <style>{CREDENTIAL_SCOPE_TABS_STYLES}</style>
-      <div class="cred-tabs-list" role="tablist" aria-label="Credentials for" onKeyDown={onKeyDown}>
-        <For each={props.hidePersonal ? TABS.filter((tab) => tab.scope === "team") : TABS}>
-          {(tab) => (
-            <button
-              type="button"
-              role="tab"
-              class="cred-tab"
-              data-scope={tab.scope}
-              aria-selected={props.value === tab.scope}
-              tabIndex={props.value === tab.scope ? 0 : -1}
-              disabled={!enabled(tab.scope)}
-              title={tab.scope === "personal" && props.personalDisabled ? "Sign in to use your own credentials" : undefined}
-              onClick={() => select(tab.scope)}
-            >
-              <ScopeIcon scope={tab.scope} />
-              <span class="cred-tab-text">
-                <span class="cred-tab-label">
-                  {tab.label}
-                  <Show when={tab.scope === "team" && props.teamLocked}>
-                    <span class="cred-tab-admin" title="Admin only: managed by an admin" aria-label="Admin only">
-                      <LockIcon />
-                    </span>
-                  </Show>
-                  <Show when={props.status?.[tab.scope]}>
-                    {(status) => <StatusPill status={status()} class="cred-tab-status" />}
-                  </Show>
+      <Show when={!props.hidePersonal}>
+        <div class="cred-tabs-list" role="tablist" aria-label="Credentials for" onKeyDown={onKeyDown}>
+          <For each={TABS}>
+            {(tab) => (
+              <button
+                type="button"
+                role="tab"
+                class="cred-tab"
+                data-scope={tab.scope}
+                aria-selected={props.value === tab.scope}
+                tabIndex={props.value === tab.scope ? 0 : -1}
+                disabled={!enabled(tab.scope)}
+                title={tab.scope === "personal" && props.personalDisabled ? "Sign in to use your own credentials" : undefined}
+                onClick={() => select(tab.scope)}
+              >
+                <ScopeIcon scope={tab.scope} />
+                <span class="cred-tab-text">
+                  <span class="cred-tab-label">
+                    {tab.label}
+                    <Show when={tab.scope === "team" && props.teamLocked}>
+                      <span class="cred-tab-admin" title="Admin only: managed by an admin" aria-label="Admin only">
+                        <LockIcon />
+                      </span>
+                    </Show>
+                    <Show when={props.status?.[tab.scope]}>
+                      {(status) => <StatusPill status={status()} class="cred-tab-status" />}
+                    </Show>
+                  </span>
+                  <span class="cred-tab-caption">{tab.caption}</span>
                 </span>
-                <span class="cred-tab-caption">{tab.caption}</span>
-              </span>
-            </button>
-          )}
-        </For>
-      </div>
-      <div class="cred-tabs-panel" role="tabpanel">
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <div class="cred-tabs-panel" role={props.hidePersonal ? undefined : "tabpanel"}>
         {props.children}
       </div>
     </div>

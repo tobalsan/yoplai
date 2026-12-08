@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getByRole, getAllByRole, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 
 const { fetchConnectionsMock, disconnectMock, fetchMcpMock, disconnectMcpMock, useSessionMock } = vi.hoisted(() => ({
@@ -47,6 +48,23 @@ afterEach(() => {
 });
 
 describe("AgentConnectionsPanel", () => {
+  it("shows one status per connection on a linked single-user gateway", async () => {
+    fetchCapsMock.mockResolvedValue({ multiUser: false, extensions: {} });
+    fetchConnectionsMock.mockResolvedValue([
+      { kind: "oauth", id: "google", name: "Google Drive", personal: false, team: true },
+      { kind: "extension", id: "exa", name: "Exa", personal: false, team: false },
+    ]);
+    dispose = render(() => <AgentConnectionsPanel agentId="scribe" gateway="east" />, root);
+    await tick();
+
+    expect(getByRole(root, "heading", { name: "Connections" })).toBeDefined();
+    expect(root.textContent).toContain("Accounts this agent signs in with.");
+    const [drive, exa] = getAllByRole(root, "listitem");
+    expect(within(drive!).getByText("Connected")).toBeDefined();
+    expect(within(exa!).getByText("Not connected")).toBeDefined();
+    expect(root.textContent).not.toMatch(/Whole team|Just me/);
+  });
+
   it("shows personal and team presence and disconnects only the personal grant", async () => {
     fetchConnectionsMock.mockResolvedValue([{ kind: "oauth", id: "google", name: "Google Drive", personal: true, team: true }]);
     disconnectMock.mockResolvedValue(undefined);

@@ -18,7 +18,7 @@ import { EMPTY_TOP_EXTENSIONS, fetchTopExtensions } from "../api/top-extensions"
 import { gatewayKey, qualifyAgentRoute, rawAgentId, type GatewayName } from "../api/gateway";
 import { useAgentTarget } from "../lib/agent-target";
 import { RequesterFailure } from "../lib/page-visit";
-import { useRequester } from "../lib/requester";
+import { isSingleUser, useRequester } from "../lib/requester";
 import { createResourceKey } from "../lib/resource-key";
 import { createOAuthPopupFlow, type OAuthVerdict } from "../lib/oauth-popup-flow";
 import { fetchMcpStatus, type McpServerStatus } from "../api/connections";
@@ -312,7 +312,7 @@ export function EditAgent() {
   // Without the mcp extension on the gateway, the page reads no MCP servers and shows no MCP control.
   const mcpAvailable = () => requester().isExtensionEnabled("mcp");
   // A known single-user gateway has no personal connections.
-  const singleUser = () => requester().ready && !requester().unknown && !requester().multiUser;
+  const singleUser = () => isSingleUser(requester());
   const [mcpServers, { refetch: refetchMcpServers }] = createResource(
     createResourceKey(() => (mcpAvailable() ? agentKey() : null)),
     async (key) => ({ agentId: key.id, gateway: key.gateway, list: await fetchMcpServersFast(key.id, undefined, key.gateway) })
@@ -797,7 +797,7 @@ export function EditAgent() {
           <div class="edit-agent-tabs-row">
             <div class="edit-agent-tabs" role="tablist" aria-label="Agent sections">
               <button type="button" role="tab" aria-selected={tab() === "extensions"} onClick={() => setTab("extensions")}>Extensions</button>
-              <button type="button" role="tab" aria-selected={tab() === "connections"} onClick={() => setTab("connections")}>My connections</button>
+              <button type="button" role="tab" aria-selected={tab() === "connections"} onClick={() => setTab("connections")}>{singleUser() ? "Connections" : "My connections"}</button>
               <Show when={dashboardAgentId()}><button type="button" role="tab" aria-selected={tab() === "dashboards"} onClick={() => setTab("dashboards")}>Dashboards</button></Show>
               <Show when={dashboardAgentId() && requester().isExtensionEnabled("scheduler")}><button type="button" role="tab" aria-selected={tab() === "schedules"} onClick={() => setTab("schedules")}>Scheduled jobs</button></Show>
             </div>
@@ -835,7 +835,7 @@ export function EditAgent() {
             </Show>
             <Show when={!dashboards.error}>
               <ul class="edit-agent-dashboard-list">
-                <For each={sections().top}>{(dashboard) => <li class="edit-agent-dashboard"><DashboardListRow dashboard={dashboard} gateway={gateway()} onManage={() => setAccessDashboard(dashboard)} onClaim={() => openClaim(dashboard)} /></li>}</For>
+                <For each={sections().top}>{(dashboard) => <li class="edit-agent-dashboard"><DashboardListRow singleUser={singleUser()} dashboard={dashboard} gateway={gateway()} onManage={() => setAccessDashboard(dashboard)} onClaim={() => openClaim(dashboard)} /></li>}</For>
               </ul>
               <Show when={sections().sub.length}>
                 <div class="edit-agent-subpages">
@@ -852,9 +852,9 @@ export function EditAgent() {
                             <>{i() > 0 ? ", " : ""}<a href={dashboardOpenHref(parent, gateway()) ?? "#"} target="_blank" rel="noopener noreferrer">{parent.title}</a></>
                           )}</For>
                         </Show>
-                        <span>{" · "}{ownershipLabel(item.dashboard)}</span>
+                        <Show when={!singleUser()}><span>{" · "}{ownershipLabel(item.dashboard)}</span></Show>
                         <span class="edit-agent-subpage-actions">
-                          <DashboardListActions dashboard={item.dashboard} gateway={gateway()} onManage={() => setAccessDashboard(item.dashboard)} onClaim={() => openClaim(item.dashboard)} />
+                          <DashboardListActions singleUser={singleUser()} dashboard={item.dashboard} gateway={gateway()} onManage={() => setAccessDashboard(item.dashboard)} onClaim={() => openClaim(item.dashboard)} />
                         </span>
                       </li>
                     )}</For>
@@ -864,7 +864,7 @@ export function EditAgent() {
             </Show>
           </section>
           <Show when={accessDashboard()}>{(dashboard) => <DashboardAccessDialog dashboard={dashboard()} gateway={gateway()} onClose={() => setAccessDashboard(undefined)} onSaved={async () => { await refetchDashboards(); }} />}</Show>
-          <Show when={claimTarget()}>{(dashboard) => <ConfirmDialog title="Claim dashboard" description="This publishes the current HTML and makes the dashboard private to you. Previous viewers lose access until you share it." confirmLabel="Claim dashboard" error={claimError()} onCancel={() => setClaimTarget(undefined)} onConfirm={async () => {
+          <Show when={claimTarget()}>{(dashboard) => <ConfirmDialog title="Claim dashboard" description={singleUser() ? undefined : "This publishes the current HTML and makes the dashboard private to you. Previous viewers lose access until you share it."} confirmLabel="Claim dashboard" error={claimError()} onCancel={() => setClaimTarget(undefined)} onConfirm={async () => {
             const key = addIdentity();
             const mine = addGeneration;
             const live = () => addGeneration === mine && addIdentity() === key;
@@ -936,6 +936,7 @@ export function EditAgent() {
                     </>}>
                       {(step) => (
                         <McpOAuthStep
+                          singleUser={singleUser()}
                           displayName={step().displayName} iconUrl={step().iconUrl} url={step().url} redirectUri={step().redirectUri}
                           clientId={oauthClientId()} onClientId={setOauthClientId} secret={oauthSecret()} onSecret={setOauthSecret}
                           waiting={addFlowBusy()} clientError={oauthFieldError("client")} redirectError={oauthFieldError("redirect")}

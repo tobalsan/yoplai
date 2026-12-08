@@ -1,3 +1,4 @@
+import { useGatewayModes } from "../lib/account-teams";
 import { useLocation } from "@solidjs/router";
 import { For, Show, createComputed, createMemo, createSignal, on } from "solid-js";
 import { DashboardAccessDialog } from "../components/DashboardAccessDialog";
@@ -14,6 +15,7 @@ import "./PageEmpty.css";
 export function Dashboards() {
   const location = useLocation();
   const state = useDashboardList();
+  const { singleUser } = useGatewayModes();
   const preferences = useSectionGateways();
   const scope = () => dashboardScope(location.search);
   const scopeKey = createMemo(() => dashboardGatewayValue(scope()));
@@ -74,7 +76,7 @@ export function Dashboards() {
         <ul class="dashboards-list">
           <For each={[...rows().keys()]}>{(key) =>
             <Show when={rows().get(key)}>{(row) =>
-              <DashboardPageRow row={row()} showGateway={scope().kind === "all"}
+              <DashboardPageRow row={row()} singleUser={singleUser(row().gateway)} showGateway={scope().kind === "all"}
                 avatar={state.avatar(row().dashboard.agentId)} pinPending={state.pinPending(row())}
                 onPin={() => void visit()?.togglePin(row())}
                 onManage={() => setManaging(row())}

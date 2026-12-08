@@ -23,6 +23,23 @@ beforeEach(() => setCapabilitiesForTests({ multiUser: true }));
 afterEach(resetCapabilitiesForTests);
 afterEach(() => { dispose?.(); document.body.replaceChildren(); vi.unstubAllGlobals(); });
 
+it("shows a connected single-user MCP server without scope tabs or usage notes", async () => {
+  setCapabilitiesForTests({ multiUser: false });
+  vi.stubGlobal("fetch", () => Promise.resolve(json({
+    servers: [{ ...docs, shared: true, enabled: true, teamState: "connected", teamAccount: "me@example.test" }],
+    canConfigureTeam: true,
+  })));
+  dispose = render(() => <McpServerDetails />, document.body);
+  await tick();
+  await tick();
+
+  expect(getByRole(document.body, "button", { name: "Disable" })).toBeDefined();
+  expect(getByRole(document.body, "button", { name: "Disconnect" })).toBeDefined();
+  expect(document.body.textContent).toContain("me@example.test");
+  expect(queryByRole(document.body, "tablist")).toBeNull();
+  expect(document.body.textContent).not.toContain("Used by everyone on this agent");
+});
+
 it.each([
   { personalState: "connected", label: "Connected", reconnect: false },
   { personalState: "needs_reconnect", label: "Reconnect", reconnect: true },

@@ -10,7 +10,7 @@ import type { CredentialScope } from "../components/CredentialScopeTabs";
 import { ExtensionConfigForm, type ConnectSettingsActions } from "./ExtensionConfigForm";
 import { decodeRouteParam } from "../lib/path";
 import { useAgentTarget } from "../lib/agent-target";
-import { useRequester, type Requester } from "../lib/requester";
+import { isSingleUser, useRequester, type Requester } from "../lib/requester";
 import { gatewayKey, qualifyAgentRoute } from "../api/gateway";
 
 /**
@@ -48,7 +48,7 @@ export function ExtensionDetails(props: {
   const [formBusy, setFormBusy] = createSignal(false);
   // The OAuth card's selected tab also selects which settings the form edits.
   const [pickedScope, setScope] = createSignal<CredentialScope>("personal");
-  const singleUser = () => requester().ready && !requester().unknown && !requester().multiUser;
+  const singleUser = () => isSingleUser(requester());
   const scope = () => singleUser() ? "team" : pickedScope();
   let settingsActions: ConnectSettingsActions | undefined;
   const [toggleError, setToggleError] = createSignal<string | null>(null);
@@ -259,9 +259,9 @@ export function ExtensionDetails(props: {
                           title={
                             ext().managedAtRoot && !ext().teamOnly
                               ? "Configured in agent.yaml — edit the file to change."
-                              : ext().canConfigureTeam === false
+                              : !singleUser() && ext().canConfigureTeam === false
                               ? "Ask an agent manager"
-                              : !ext().enabled && ext().configurable === false
+                              : !singleUser() && !ext().enabled && ext().configurable === false
                               ? "The agent must be assigned to a team to enable this extension"
                               : undefined
                           }

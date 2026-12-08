@@ -7,7 +7,7 @@ import { archiveRoom, fetchRoom, fetchRoomFeed, fetchRoomFiles, fetchRoomMessage
   roomAgentMention, roomHref, saveRoomSharing, uploadRoomFile, type RoomRef, type RoomScope, type RoomThread } from "../api/rooms";
 import { RoomMessageContent, type RoomRunSelection } from "../components/rooms/MentionPill";
 import { RoomAgentAvatar, RoomFaces, RoomPersonAvatar } from "../components/rooms/RoomAgentAvatar";
-import { useRequester } from "../lib/requester";
+import { isSingleUser, useRequester } from "../lib/requester";
 import { PageToolbar } from "../components/PageToolbar";
 import { createAppViews } from "../components/chat/appViews";
 import { createFeedWindow, FEED_PAGE_SIZE } from "../components/chat/feed-window";
@@ -509,7 +509,7 @@ function RoomView(props: { room: RoomRef }) {
         <Show when={selectedRun()} keyed>{(selection) =>
           <RoomRunPanel room={{ ...room, threadId: threadParam() }} selection={selection} onClose={closePanel}
             agent={profiles().find((agent) => agent.id === selection.agentId)} agents={profiles()} status={roomStatus()} viewerId={viewerId()}
-            owner={context().role === "owner"} />
+            owner={context().role === "owner"} singleUser={isSingleUser(requester())} />
         }</Show>
         <Show when={showShare() && sharing()}>
           <DashboardAccessDialog dashboard={{ id: room.id, title: context().name, shares: context().shares }} gateway={room.gateway}

@@ -14,7 +14,7 @@ const Chevron = (props: { open: boolean }) => (
  * unless the saved entry has a client ID and the extension reports its redirect URL.
  * The page mounts one section per gateway, agent and server.
  */
-export function McpOAuthAppSection(props: { agentId: string; gateway?: string; name: string; displayName: string; onSaved: () => void }) {
+export function McpOAuthAppSection(props: { agentId: string; gateway?: string; name: string; displayName: string; singleUser: boolean; onSaved: () => void }) {
   const bound = { agent: props.agentId, name: props.name, gateway: props.gateway };
   const panelId = createUniqueId();
   let disposed = false;
@@ -80,7 +80,7 @@ export function McpOAuthAppSection(props: { agentId: string; gateway?: string; n
           <Chevron open={open()} />
         </button>
         <div id={panelId} class="mcp-oauth-section-body" hidden={!open()}>
-          <p class="mcp-oauth-muted">{props.displayName} signs people in through this app. Changes apply to everyone on this agent.</p>
+          <p class="mcp-oauth-muted">{props.singleUser ? `This agent signs in to ${props.displayName} through this app.` : `${props.displayName} signs people in through this app. Changes apply to everyone on this agent.`}</p>
           <div class="mcp-oauth-row">
             <span class="mcp-oauth-label">Redirect URL</span>
             <div class="mcp-oauth-value"><code>{redirectUri()}</code><CopyRedirectButton text={redirectUri()!} onCopied={() => setJustSaved(false)} /></div>
@@ -104,7 +104,7 @@ export function McpOAuthAppSection(props: { agentId: string; gateway?: string; n
             </div>
           </div>
           <Show when={clientChanged()}>
-            <p class="mcp-oauth-info" role="note"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2" /><path d="M8 7.2v3.6M8 5.2v.01" /></svg>A new client ID signs everyone out of {props.displayName} on this agent. Each person reconnects once.</p>
+            <p class="mcp-oauth-info" role="note"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2" /><path d="M8 7.2v3.6M8 5.2v.01" /></svg>{props.singleUser ? `A new client ID disconnects ${props.displayName} on this agent. Reconnect after saving.` : `A new client ID signs everyone out of ${props.displayName} on this agent. Each person reconnects once.`}</p>
           </Show>
           <Show when={error()}>{(message) => <p class="oauth-error" role="alert">{message()}</p>}</Show>
           <div class="mcp-oauth-actions">

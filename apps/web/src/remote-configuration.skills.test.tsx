@@ -52,7 +52,7 @@ function SkillsLayout(props: { children?: JSX.Element }) {
       <Dynamic component={sectionSidebars.skills} collapsed={() => false} isCurrentSection />
     </Show>
     <Show when={location.pathname === "/settings/admin/skills"}>
-      <AccountTeamsProvider><Dynamic component={sectionSidebars.settings} collapsed={() => false} isCurrentSection /></AccountTeamsProvider>
+      <Dynamic component={sectionSidebars.settings} collapsed={() => false} isCurrentSection />
     </Show>
     {props.children}
   </Suspense>;
@@ -62,7 +62,7 @@ function mount(path: string) {
   history = createMemoryHistory();
   history.set({ value: path, replace: true });
   dispose = render(() => (
-    <MemoryRouter history={history} root={SkillsLayout}>
+    <MemoryRouter history={history} root={(props) => <AccountTeamsProvider><SkillsLayout>{props.children}</SkillsLayout></AccountTeamsProvider>}>
       <Route path="/skills" component={Skills} />
       <Route path="/skills/:id" component={Skills} />
       <Route path="/settings/admin/skills" component={AdminSkills} />
@@ -100,6 +100,17 @@ afterEach(() => {
 });
 
 describe("skills of a chosen gateway", () => {
+  it("shows a counted Shared with me item only after a linked gateway confirms multi-user mode", async () => {
+    const linked = Promise.withResolvers<FakeAnswer>();
+    gateways.on("GET", `${east}/api/capabilities`, () => linked.promise);
+    mount("/skills");
+    await vi.waitFor(() => expect(sidebarLink("/skills")?.querySelector('[aria-label="1 item"]')).toBeTruthy());
+    expect(sidebarLink("/skills?view=shared")).toBeUndefined();
+
+    linked.resolve({ json: caps() });
+    await vi.waitFor(() => expect(sidebarLink("/skills?view=shared")?.querySelector('[aria-label="0 items"]')).toBeTruthy());
+  });
+
   it("uses counted sidebar links to show all agent workspaces or one encoded agent ID", async () => {
     const hr = { ...skill("agent:hr:leave", "Leave calendar"), kind: "agent", agentId: "hr", agentName: "HR" };
     const pom = { ...skill("agent:pom@quiet:notes", "Meeting notes"), kind: "agent", agentId: "pom@quiet", agentName: "Pom" };
@@ -193,10 +204,11 @@ describe("skills of a chosen gateway", () => {
     expect(container.querySelector("main select")).toBeNull();
     expect(log().some((line) => line.endsWith("/api/skills"))).toBe(false);
     gateways.on("GET", "/api/relay/gateways", { json: { gateways: [{ name: "east" }, { name: "west" }] } });
+    const priorListReads = log().filter((line) => line.endsWith("/api/relay/gateways")).length;
     button("Retry")?.click();
     await vi.waitFor(() => expect(Array.from(picker()?.options ?? [], (option) => option.textContent)).toEqual(["This computer", "east", "west"]));
     await vi.waitFor(() => expect(text()).toContain("No skills in this workspace."));
-    expect(log().filter((line) => line.endsWith("/api/relay/gateways"))).toHaveLength(2);
+    expect(log().filter((line) => line.endsWith("/api/relay/gateways"))).toHaveLength(priorListReads + 1);
     choose("west");
     await vi.waitFor(() => expect(history.get()).toBe("/skills?view=agents&gateway=west"));
     expect(current()?.[0]?.getAttribute("href")).toBe("/skills?view=agents&gateway=west");
@@ -209,7 +221,7 @@ describe("skills of a chosen gateway", () => {
     expect(Array.from(current() ?? [], (item) => item.getAttribute("href"))).toEqual(["/skills"]);
     expect(sidebarLink("/skills")?.querySelector('[aria-label="1 item"]')).toBeTruthy();
     expect(sidebar()?.querySelector<HTMLButtonElement>('button[aria-label="Add skill"]')?.disabled).toBe(false);
-    expect(log().some((line) => line.startsWith(`GET ${east}/`) || line.startsWith(`GET ${west}/`))).toBe(false);
+    expect(log().some((line) => (line.startsWith(`GET ${east}/`) || line.startsWith(`GET ${west}/`)) && !line.endsWith("/api/capabilities"))).toBe(false);
   });
 
   it("uses the page’s upload action from the sidebar and blocks another write until a read succeeds", async () => {
@@ -309,7 +321,7 @@ describe("skills of a chosen gateway", () => {
     mount("/skills?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Linked gateways are not available on this gateway."));
     expect(gateways.requests.filter((request) => request.url.startsWith("/api/skills"))).toEqual([]);
-    expect(gateways.requests.filter((request) => request.url.startsWith(east))).toEqual([]);
+    expect(gateways.requests.filter((request) => request.url.startsWith(east) && !request.url.endsWith("/api/capabilities"))).toEqual([]);
   });
 
   it("shows a refusal and an offline gateway as errors, and keeps no local rows", async () => {
@@ -543,6 +555,18 @@ describe("skill administration of a chosen gateway", () => {
     gateways.on("GET", `${east}/api/admin/skills`, { json: adminData("East Admin Skill") });
     gateways.on("GET", `${west}/api/admin/skills`, { json: adminData("West Admin Skill") });
     gateways.on("GET", `${east}/api/skills/recipients`, { json: { users: [{ id: "u2", name: "Una", email: "una@example.test" }] } });
+  });
+
+  it("shows skill and date columns on a linked single-user gateway", async () => {
+    mount("/settings/admin/skills?gateway=west");
+    const page = within(container);
+    await page.findByRole("link", { name: "West Admin Skill" });
+    expect(page.getByRole("heading", { name: "Your skills" })).toBeDefined();
+    expect(page.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Skill", "Updated", "Actions"]);
+    expect(page.queryByRole("button", { name: "Transfer West Admin Skill" })).toBeNull();
+    page.getByRole("button", { name: "Delete West Admin Skill" }).click();
+    expect(within(await page.findByRole("alertdialog")).getByRole("heading").textContent).toBe("Delete this skill?");
+    expect(container.textContent).toContain("on this gateway");
   });
 
   it("lists the skills of the chosen gateway only, keeps equal IDs apart, and links with the gateway", async () => {

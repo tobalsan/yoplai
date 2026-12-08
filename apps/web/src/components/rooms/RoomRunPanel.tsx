@@ -21,6 +21,7 @@ export function RoomRunPanel(props: {
   status: Pick<FeedWindow, "roomRuns" | "roomQueued">;
   viewerId?: string;
   owner: boolean;
+  singleUser: boolean;
   onClose: () => void;
 }) {
   const [error, setError] = createSignal("");
@@ -183,7 +184,7 @@ export function RoomRunPanel(props: {
             <p role="alert" class="room-error">{error()} <button type="button" class="room-run-retry" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>
           </Show>
         </div>
-        <footer class="room-run-foot"><i class="fa-solid fa-user-group" aria-hidden="true" />Everyone in this room can see this run.</footer>
+        <Show when={!props.singleUser}><footer class="room-run-foot"><i class="fa-solid fa-user-group" aria-hidden="true" />Everyone in this room can see this run.</footer></Show>
       </div>
     </ChatSidePanel>
   </>;

@@ -11,7 +11,7 @@ import {
 } from "solid-js";
 import { disconnectOAuth, fetchOAuthStatus, oauthAuthorizeUrl, readOAuthStatus, startRemoteOAuth, type OAuthConnectionState, type OAuthStatus } from "../api/oauth";
 import { RequesterFailure } from "../lib/page-visit";
-import type { Requester } from "../lib/requester";
+import { isSingleUser, type Requester } from "../lib/requester";
 import { createOAuthPopupFlow, type OAuthVerdict } from "../lib/oauth-popup-flow";
 import { CredentialScopeTabs, preferredScope, STATUS_CONNECTED, STATUS_NOT_SET_UP, STATUS_RECONNECT, type CredentialScope, type ScopeStatus } from "./CredentialScopeTabs";
 import { onOAuthReturn } from "../lib/oauth-popup";
@@ -68,7 +68,7 @@ export function OAuthConnectCard(props: {
   const requester = () => props.requester();
   const flow = createOAuthPopupFlow();
   const [ownScope, setOwnScope] = createSignal<CredentialScope>(oauthResult?.scope ?? "personal");
-  const singleUser = () => requester().ready && !requester().unknown && !requester().multiUser;
+  const singleUser = () => isSingleUser(requester());
   const scope = () => singleUser() ? "team" : props.scope ?? ownScope();
   const setScope = (next: CredentialScope) => {
     setOwnScope(next);
@@ -303,7 +303,7 @@ export function OAuthConnectCard(props: {
           </Switch>
           </Show>
         </div>
-        <Show when={teamReadOnly()}>
+        <Show when={teamReadOnly() && !singleUser()}>
           <p class="oauth-shared-note">
             {connected() || needsGrant()
               ? TEAM_MANAGED_NOTE
@@ -312,8 +312,8 @@ export function OAuthConnectCard(props: {
                 : "The whole team connection is not set up. An admin must connect it."}
           </p>
         </Show>
-        <Show when={lifecycle() === "needs_reconnect" && !teamReadOnly()}>
-          <ReconnectWarning />
+        <Show when={lifecycle() === "needs_reconnect" && (singleUser() || !teamReadOnly())}>
+          <ReconnectWarning singleUser={singleUser()} />
         </Show>
         <Show when={(connected() || needsGrant()) && status()?.account}>
           <div class="oauth-connected-detail">
@@ -323,7 +323,7 @@ export function OAuthConnectCard(props: {
             </div>
           </div>
         </Show>
-        <Show when={connected() || needsGrant()}>
+        <Show when={!singleUser() && (connected() || needsGrant())}>
           <ScopeUsageNote scope={scope()} />
         </Show>
         <Show when={(loading() || !requester().ready) && !status()}>

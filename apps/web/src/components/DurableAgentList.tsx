@@ -4,6 +4,7 @@ import { fetchAgents } from "../api";
 import { fetchAgentFocus } from "../api/agent-focus";
 import { deleteAgent } from "../api/agents";
 import { fetchMainAgentPreference } from "../api/main-agent";
+import { useGatewayModes } from "../lib/account-teams";
 import { agentActivity, agentExitPhase, finishedAgentTurns } from "../lib/agent-activity";
 import { registerNova } from "../lib/nova";
 import { gatewayInitials } from "../lib/gateway-initials";
@@ -92,6 +93,7 @@ export function DurableAgentList(props: {
   announceFinish: (text: string) => void;
 }) {
   const navigate = useNavigate();
+  const { anyMultiUser } = useGatewayModes();
   const [creatingRoom, setCreatingRoom] = createSignal(false);
   const [deletingRoom, setDeletingRoom] = createSignal<SidebarRoom>();
   const [deleteRoomError, setDeleteRoomError] = createSignal("");
@@ -1160,7 +1162,7 @@ export function DurableAgentList(props: {
         </div>
         <Show when={showEmptyRooms() && !roomsCollapsed()}>
           <div class="durable-room-empty">
-            <p><span>No rooms yet.</span><br /><span>A room is one chat for people and agents.</span></p>
+            <p><span>No rooms yet.</span><br /><span>{anyMultiUser() ? "A room is one chat for people and agents." : "A room is one chat with several agents."}</span></p>
             <button type="button" onClick={() => setCreatingRoom(true)}>
               <i class="fa-solid fa-plus" aria-hidden="true" />
               Create a room

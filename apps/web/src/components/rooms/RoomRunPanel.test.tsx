@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { RoomRunPanel } from "./RoomRunPanel";
 
 it.each(["feed then 404", "404 alone"])("discards held thinking when a room run ends without a reply (%s)", async (end) => {
+  const multiUser = end === "feed then 404";
   const run = { agentId: "pilot", messageId: "r_7", runId: "run-1", startedBy: { id: "local", name: "Morgan" } };
   const requestUrl = "/api/rooms/orchard/feed/messages/r_7";
   const runUrl = "/api/rooms/orchard/agents/pilot/run";
@@ -34,9 +35,10 @@ it.each(["feed then 404", "404 alone"])("discards held thinking when a room run 
   try {
     dispose = render(() => <RoomRunPanel room={{ id: "orchard" }}
       selection={{ agentId: run.agentId, messageId: run.messageId, runId: run.runId, name: "Pilot" }}
-      status={{ roomRuns: roomRuns() }} owner={true} onClose={() => {}} />, root);
+      status={{ roomRuns: roomRuns() }} owner={true} singleUser={!multiUser} onClose={() => {}} />, root);
     const panel = within(within(root).getByRole("complementary", { name: "Run" }));
     await vi.advanceTimersByTimeAsync(0);
+    expect(Boolean(panel.queryByText("Everyone in this room can see this run."))).toBe(multiUser);
     expect(panel.getByText(confirmed)).toBeTruthy();
     expect(panel.getByText(held)).toBeTruthy();
 

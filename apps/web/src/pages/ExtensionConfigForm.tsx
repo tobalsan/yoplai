@@ -143,9 +143,15 @@ export function ExtensionConfigForm(props: {
   };
 
   const [confirmingRemove, setConfirmingRemove] = createSignal(false);
-  const removeQuestion = () => personalTab()
-    ? "Remove your personal credentials? Your requests will use the team credentials, if any."
-    : "Remove the team credentials? Everyone without personal credentials loses access until they are set up again.";
+  const singleApiKey = () => fields().length === 1 && fields()[0]?.secret;
+  const removeQuestion = () => {
+    if (props.singleUser) {
+      return singleApiKey() ? "Remove the API key saved on this agent?" : "Remove the credentials saved on this agent?";
+    }
+    return personalTab()
+      ? "Remove your personal credentials? Your requests will use the team credentials, if any."
+      : "Remove the team credentials? Everyone without personal credentials loses access until they are set up again.";
+  };
 
   const removeCredentials = async () => {
     const personal = personalTab();
@@ -281,7 +287,7 @@ export function ExtensionConfigForm(props: {
           onInput={(e) => setValue(field.name, e.currentTarget.value)}
         />
       </Show>
-      <Show when={field.secret && entry()?.personalSecretFields === undefined}>
+      <Show when={!props.singleUser && field.secret && entry()?.personalSecretFields === undefined}>
         <span class="ext-config-hint">Shared with the whole team.</span>
       </Show>
       <Show when={field.description}>
@@ -430,7 +436,9 @@ export function ExtensionConfigForm(props: {
           onClick={() => setConfirmingRemove(true)}
         >
           <WarningIcon />
-          {personalTab() ? "Remove my credentials" : "Remove team credentials"}
+          {props.singleUser
+            ? singleApiKey() ? "Remove API key" : "Remove credentials"
+            : personalTab() ? "Remove my credentials" : "Remove team credentials"}
         </button>
       </Show>
       <Show when={saved()}>
@@ -449,7 +457,7 @@ export function ExtensionConfigForm(props: {
       </Show>
     </div>
     </Show>
-    <Show when={teamReadOnly() && (entry().oauth || entry().personalSecretFields === undefined)}>
+    <Show when={!props.singleUser && teamReadOnly() && (entry().oauth || entry().personalSecretFields === undefined)}>
       <p class="ext-config-scope-note">These settings are managed by an admin.</p>
     </Show>
     <Show when={error()}>
@@ -487,15 +495,17 @@ export function ExtensionConfigForm(props: {
                       disabled={blocked()}
                       onChange={(next) => { setCredentialScope(next); setSaved(false); setError(null); setConfirmingRemove(false); }}
                     >
-                      <p class="ext-config-scope-note">
-                        {credentialScope() === "personal"
-                          ? "Your own credentials and settings, stored encrypted and used only for your requests. Fields left at the team value keep following it."
-                          : teamReadOnly()
-                            ? teamConfigured()
-                              ? "Whole team credentials are managed by an admin. They are used when you have no credentials of your own."
-                              : "Whole team credentials are not set up. An admin must configure them."
-                            : "Shared with everyone on this agent who has no credentials of their own."}
-                      </p>
+                      <Show when={!props.singleUser}>
+                        <p class="ext-config-scope-note">
+                          {credentialScope() === "personal"
+                            ? "Your own credentials and settings, stored encrypted and used only for your requests. Fields left at the team value keep following it."
+                            : teamReadOnly()
+                              ? teamConfigured()
+                                ? "Whole team credentials are managed by an admin. They are used when you have no credentials of your own."
+                                : "Whole team credentials are not set up. An admin must configure them."
+                              : "Shared with everyone on this agent who has no credentials of their own."}
+                        </p>
+                      </Show>
                       {formBody()}
                     </CredentialScopeTabs>
                   </Show>

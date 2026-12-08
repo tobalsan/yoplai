@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
+import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { JSX } from "solid-js";
 import { OAuthConnectCard } from "./OAuthConnectCard";
@@ -29,6 +30,22 @@ afterEach(() => {
 });
 
 describe("OAuthConnectCard scope", () => {
+  it("offers a direct reconnect without credential scope wording on single-user gateways", async () => {
+    setCapabilitiesForTests({ multiUser: false });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      state: "needs_reconnect", connected: false, provider: "google", canConfigureTeam: true,
+    })));
+    const assign = vi.fn();
+    vi.stubGlobal("location", { href: "http://localhost/connections", pathname: "/connections", search: "", hash: "", assign });
+    dispose = render(() => <Card agentId="probe" provider="google" label="Google" />, document.body);
+    await flush();
+
+    expect(queryByRole(document.body, "tablist")).toBeNull();
+    expect(document.body.textContent).toContain("The connection needs reconnecting.");
+    getByRole(document.body, "button", { name: "Reconnect" }).click();
+    expect(assign).toHaveBeenCalledWith("/api/oauth/google/authorize?agent=probe&scope=team&returnTo=%2Fconnections");
+  });
+
   it("shows each scope's own connection and both states on the tab pills", async () => {
     const fetchMock = vi.fn(async (input: string) => new Response(JSON.stringify(input.includes("scope=personal")
       ? { connected: true, provider: "google", account: "alice@example.test", scopes: [] }

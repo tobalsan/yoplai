@@ -128,8 +128,11 @@ describe("requester extension API tokens", () => {
     runtime.load([tokenExtension("zendesk", request), unrelated]);
     const [tool] = await runtime.getTools(agent, config, "alice");
     const refusal = await tool.execute({}, { agent, config, env: state.env, userId: "alice" });
-    expect(refusal).toMatchObject({ error: "extension_credentials_required", connectUrl: "http://localhost:3000/agents/support/extensions/zendesk/config" });
-    expect(JSON.stringify(refusal)).toContain("Just me");
+    expect(refusal).toMatchObject({
+      error: "extension_credentials_required",
+      connectUrl: "http://localhost:3000/agents/support/extensions/zendesk/config",
+      message: "Add a token on the agent's page: [Configure zendesk](http://localhost:3000/agents/support/extensions/zendesk/config).",
+    });
     expect(request).not.toHaveBeenCalled();
     expect(await runtime.executeTool(agent, "plain_ping", {}, config)).toEqual({ found: true, result: "pong" });
     expect((await runtime.getPromptContributions(agent, config, "alice"))[0]).toContain("http://localhost:3000/agents/support/extensions/zendesk/config");

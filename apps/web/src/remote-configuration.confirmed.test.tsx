@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { Suspense, type JSX } from "solid-js";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
@@ -30,7 +31,6 @@ let gateways: ReturnType<typeof createFakeGateways>;
 let container: HTMLElement;
 let dispose: (() => void) | undefined;
 let history: ReturnType<typeof createMemoryHistory>;
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const text = () => container.textContent ?? "";
 const button = (name: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim().startsWith(name));
 const link = (name: string) => Array.from(container.querySelectorAll<HTMLAnchorElement>("a")).find((item) => item.textContent?.includes(name));
@@ -133,7 +133,6 @@ describe("Mine credentials of a remote scheduled job", () => {
     id: "job-1", agentId: "assistant@east", name: "Digest", credentialMode: "team", createdByUserId: "other",
     schedule: { cron: "0 8 * * *", tz: "UTC" }, payload: { message: "Send digest" }, enabled: true, ...partial,
   });
-  const mine = () => container.querySelector<HTMLButtonElement>('[role="radiogroup"] [role="radio"]:nth-of-type(1)');
   const radio = (label: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find((item) => item.textContent?.trim() === label);
 
   beforeEach(() => {
@@ -141,22 +140,26 @@ describe("Mine credentials of a remote scheduled job", () => {
     gateways.on("GET", `${east}/api/schedules?agent=${agent}`, { json: [job()] });
   });
 
-  it("disables Mine and sends nothing when the remote confirmed no user", async () => {
+  it("hides ownership choices and pauses without changing the saved mode on a linked single-user gateway", async () => {
     gateways.on("GET", `${east}/api/capabilities`, { json: caps({ multiUser: false, user: undefined }) });
+    gateways.on("GET", `${east}/api/schedules?agent=${agent}`, { json: [job({ createdByDisplayName: "Alice" })] });
+    gateways.on("PATCH", `${east}/api/schedules/${agent}/job-1`, { json: job({ enabled: false }) });
     mount("/schedules");
-    await vi.waitFor(() => expect(text()).toContain("Digest"));
-    await vi.waitFor(() => expect(radio("Mine")?.disabled).toBe(true));
-    radio("Mine")!.click();
-    await tick();
-    expect(nonReads()).toEqual([]);
-    // The Team control still works for a single-user gateway.
-    expect(radio("Team")?.disabled).toBe(false);
-    void mine;
+    const toggle = await vi.waitFor(() => {
+      const rowToggle = getByRole(container, "switch", { name: "Run Digest on schedule" });
+      expect(queryByRole(container, "radiogroup")).toBeNull();
+      expect(text()).not.toContain("Created by");
+      return rowToggle;
+    });
+    toggle.click();
+    await vi.waitFor(() => expect(nonReads()).toHaveLength(1));
+    expect(nonReads()[0]).toMatchObject({ method: "PATCH", body: { enabled: false } });
+    expect(nonReads()[0]?.body).not.toHaveProperty("credentialMode");
   });
 
   it("does not copy the local identity to a remote page", async () => {
     setCapabilitiesForTests({ extensions: { scheduler: true }, multiUser: true, enableCronMonitoring: true, user: { id: "local-bob", role: "admin" } } as never);
-    gateways.on("GET", `${east}/api/capabilities`, { json: caps({ multiUser: false, user: undefined }) });
+    gateways.on("GET", `${east}/api/capabilities`, { json: caps({ multiUser: true, user: undefined }) });
     mount("/schedules");
     await vi.waitFor(() => expect(text()).toContain("Digest"));
     await vi.waitFor(() => expect(radio("Mine")?.disabled).toBe(true));

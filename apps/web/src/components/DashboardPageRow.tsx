@@ -7,6 +7,7 @@ import { accessOf, dashboardDateFormat, dashboardViewHref, ownershipLabel, rowTa
 export function DashboardPageRow(props: {
   row: LocatedDashboard;
   showGateway: boolean;
+  singleUser: boolean;
   avatar?: string | null;
   pinPending?: boolean;
   onPin: () => void;
@@ -23,7 +24,7 @@ export function DashboardPageRow(props: {
   const meta = () => {
     const row = dashboard();
     const parts = [];
-    if (!row.isOwner && (row.shared || row.legacy)) parts.push(ownershipLabel(row));
+    if (!props.singleUser && !row.isOwner && (row.shared || row.legacy)) parts.push(ownershipLabel(row));
     parts.push(`Built by ${row.agentName}`);
     const date = row.updatedAt ?? row.publishedAt;
     if (date) parts.push(dashboardDateFormat.format(new Date(date)));
@@ -42,20 +43,22 @@ export function DashboardPageRow(props: {
       </span>
     </>
   );
-  return <li class="dashboard-page-row">
+  return <li class="dashboard-page-row" classList={{ "dashboard-page-row-single": props.singleUser }}>
     <span class="dashboard-page-avatar" aria-hidden="true">
       <AgentAvatarFill agentId={dashboard().agentId} avatar={props.avatar} />
     </span>
     <Show when={open()} fallback={<div class="dashboard-page-title">{title()}</div>}>{(href) =>
       <A class="dashboard-page-title" href={href()}>{title()}</A>
     }</Show>
-    <div class="dashboard-page-access">
-      <Show when={accessOf(dashboard())}>{(access) =>
-        <span class="dashboard-page-badge" classList={{ "dashboard-page-badge-shared": access().shared }} title={access().title}>
-          <i class={`fa-solid ${access().icon}`} aria-hidden="true" />{access().label}
-        </span>
-      }</Show>
-    </div>
+    <Show when={!props.singleUser}>
+      <div class="dashboard-page-access">
+        <Show when={accessOf(dashboard())}>{(access) =>
+          <span class="dashboard-page-badge" classList={{ "dashboard-page-badge-shared": access().shared }} title={access().title}>
+            <i class={`fa-solid ${access().icon}`} aria-hidden="true" />{access().label}
+          </span>
+        }</Show>
+      </div>
+    </Show>
     <div class="dashboard-page-actions">
       <Show when={open()}>{(href) =>
         <A class="dashboard-page-action" href={href()}>
@@ -79,7 +82,7 @@ export function DashboardPageRow(props: {
       </button>
       <Show when={menu()}>{(initial) => <DashboardRowMenu trigger={trigger} initial={initial()} close={closeMenu}
         title={dashboard().title} pinned={!!dashboard().pinned} pinPending={props.pinPending} openHref={targets().open}
-        owner={dashboard().isOwner} onPin={props.onPin} onManage={props.onManage} onDelete={props.onDelete} />}</Show>
+        owner={dashboard().isOwner} singleUser={props.singleUser} onPin={props.onPin} onManage={props.onManage} onDelete={props.onDelete} />}</Show>
     </div>
   </li>;
 }
@@ -93,6 +96,7 @@ function DashboardRowMenu(props: {
   pinPending?: boolean;
   openHref?: string;
   owner: boolean;
+  singleUser: boolean;
   onPin: () => void;
   onManage: () => void;
   onDelete: () => void;
@@ -170,9 +174,11 @@ function DashboardRowMenu(props: {
     </button>
     <Show when={props.owner}>
       <hr role="separator" />
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => run(props.onManage)}>
-        <i class="fa-solid fa-user-lock" aria-hidden="true" />Manage access
-      </button>
+      <Show when={!props.singleUser}>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => run(props.onManage)}>
+          <i class="fa-solid fa-user-lock" aria-hidden="true" />Manage access
+        </button>
+      </Show>
       <button type="button" role="menuitem" tabIndex={-1} class="dashboard-row-menu-delete" onClick={() => run(props.onDelete)}>
         <i class="fa-solid fa-trash" aria-hidden="true" />Delete
       </button>

@@ -51,6 +51,7 @@ export function DashboardListActions(props: {
   dashboard: RowDashboard;
   /** Linked gateway that owns the dashboard. Absent for a local dashboard. */
   gateway?: string;
+  singleUser?: boolean;
   onManage?: () => void;
   onClaim?: () => void;
   onDelete?: () => void;
@@ -75,7 +76,7 @@ export function DashboardListActions(props: {
       setCopied(false);
     }
   };
-  const canManage = () => props.dashboard.isOwner && !!props.onManage;
+  const canManage = () => !props.singleUser && props.dashboard.isOwner && !!props.onManage;
   const canClaim = () => props.dashboard.legacy && !!props.onClaim;
   const canDelete = () => props.dashboard.isOwner && !!props.onDelete;
   return (
@@ -134,6 +135,7 @@ export function DashboardListActions(props: {
       <style>{`
         .dashboard-list-row { container-type: inline-size; border-bottom: 1px solid var(--border-subtle); }
         .dashboard-list-row__grid { display: grid; grid-template-columns: minmax(0, 1fr) 112px auto; align-items: center; column-gap: 16px; row-gap: 6px; padding: 12px 0; }
+        .dashboard-list-row__grid-single { grid-template-columns: minmax(0, 1fr) auto; }
         .dashboard-list-row__text { min-width: 0; }
         .dashboard-list-row__text strong { display: block; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
         .dashboard-list-row__meta { display: block; margin-top: 2px; font-size: 12px; color: var(--text-secondary); }
@@ -171,6 +173,7 @@ export function DashboardListActions(props: {
 export function DashboardListRow(props: {
   dashboard: RowDashboard;
   gateway?: string;
+  singleUser?: boolean;
   showAgent?: boolean;
   onManage?: () => void;
   onClaim?: () => void;
@@ -181,7 +184,7 @@ export function DashboardListRow(props: {
 }) {
   const meta = () => {
     const dashboard = props.dashboard;
-    const parts = [ownershipLabel(dashboard)];
+    const parts = props.singleUser ? [] : [ownershipLabel(dashboard)];
     const when = dashboard.updatedAt ?? dashboard.publishedAt;
     if (when) parts.push(dashboardDateFormat.format(new Date(when)));
     if (props.showAgent && dashboard.agentName) parts.push(dashboard.agentName);
@@ -190,19 +193,21 @@ export function DashboardListRow(props: {
   };
   return (
     <div class="dashboard-list-row">
-      <div class="dashboard-list-row__grid">
+      <div class="dashboard-list-row__grid" classList={{ "dashboard-list-row__grid-single": props.singleUser }}>
         <div class="dashboard-list-row__text">
           <strong>{props.dashboard.title}</strong>
           <span class="dashboard-list-row__meta">{meta()}</span>
         </div>
-        <div class="dashboard-list-row__access">
-          <Show when={accessOf(props.dashboard)}>{(access) => (
-            <span class="dashboard-access-pill" classList={{ "dashboard-access-pill--shared": access().shared }} title={access().title}>
-              <i class={`fa-solid ${access().icon}`} aria-hidden="true" />{access().label}
-            </span>
-          )}</Show>
-        </div>
-        <DashboardListActions dashboard={props.dashboard} gateway={props.gateway} onManage={props.onManage} onClaim={props.onClaim} onDelete={props.onDelete} reserveDelete={props.reserveDelete} onPin={props.onPin} pinPending={props.pinPending} />
+        <Show when={!props.singleUser}>
+          <div class="dashboard-list-row__access">
+            <Show when={accessOf(props.dashboard)}>{(access) => (
+              <span class="dashboard-access-pill" classList={{ "dashboard-access-pill--shared": access().shared }} title={access().title}>
+                <i class={`fa-solid ${access().icon}`} aria-hidden="true" />{access().label}
+              </span>
+            )}</Show>
+          </div>
+        </Show>
+        <DashboardListActions singleUser={props.singleUser} dashboard={props.dashboard} gateway={props.gateway} onManage={props.onManage} onClaim={props.onClaim} onDelete={props.onDelete} reserveDelete={props.reserveDelete} onPin={props.onPin} pinPending={props.pinPending} />
       </div>
     </div>
   );

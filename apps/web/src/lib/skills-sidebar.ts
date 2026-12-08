@@ -6,7 +6,7 @@ import type { Agent } from "../api/types";
 
 type AgentSkills = { id: string; name: string; rows: SkillRow[] };
 type SkillCategoryDetail = Pick<SkillRow, "id" | "kind" | "canManage" | "agentId" | "agentName">;
-type SkillVisit = { gateway: GatewayName; multiUser: boolean; add?: SkillAddAction };
+type SkillVisit = { gateway: GatewayName; add?: SkillAddAction };
 
 export type SkillAddAction = {
   disabled: boolean;

@@ -116,6 +116,10 @@ function needsCallTimeRebind(extension: Extension): boolean {
   return Boolean(extension.oauth) || extensionSecretFields(extension).length > 0;
 }
 
+function agentTokenInstruction(extension: Extension, url: string): string {
+  return `Add a token on the agent's page: [Configure ${extension.displayName}](${url}).`;
+}
+
 function rebindAtCallTime(extension: Extension, tool: ExtensionAgentTool): ExtensionAgentTool["execute"] {
   return async (args: unknown, context: ExtensionAgentToolContext) => {
     const env = (context as ScopedToolContext)[scopedToolEnv];
@@ -125,7 +129,9 @@ function rebindAtCallTime(extension: Extension, tool: ExtensionAgentTool): Exten
       return {
         isError: true,
         error: "extension_credentials_required",
-        message: `Add your own token using Just me at [Configure ${extension.displayName}](${connectUrl}) before using this tool. An admin can also configure Whole team credentials.`,
+        message: context.config.extensions?.multiUser?.enabled
+          ? `Add your own token using Just me at [Configure ${extension.displayName}](${connectUrl}) before using this tool. An admin can also configure Whole team credentials.`
+          : agentTokenInstruction(extension, connectUrl),
         connectUrl,
       };
     }
@@ -492,7 +498,9 @@ export class ExtensionRuntime {
         try {
           const scoped = resolveExtensionTokenConfig(extension, agent, config, userId, undefined, identity?.env);
           if (scoped.missing.length) return [
-            `${extension.displayName} requires credentials. Ask the user to add their own token using Just me at [Configure ${extension.displayName}](${scoped.connectUrl}) before using its tools. For Slack requests, call the requested tool to receive a single personal connection link; do not send this web configuration link.`,
+            config.extensions?.multiUser?.enabled
+              ? `${extension.displayName} requires credentials. Ask the user to add their own token using Just me at [Configure ${extension.displayName}](${scoped.connectUrl}) before using its tools. For Slack requests, call the requested tool to receive a single personal connection link; do not send this web configuration link.`
+              : `${extension.displayName} requires credentials. ${agentTokenInstruction(extension, scoped.connectUrl)} For Slack requests, call the requested tool to receive a connection link; do not send this web configuration link.`,
           ];
           const hookContext = buildHookContext(scoped.agent, scoped.config, userId, identity);
           const contribution = await extension.getSystemPromptContributions?.(

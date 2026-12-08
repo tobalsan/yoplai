@@ -229,7 +229,7 @@ function SkillsView(props: { gateway?: GatewayName; id?: string }) {
     disabled: !!busy() || unknown() || !listData(),
     busy: busy() === "upload" || busy() === "create",
   };
-  sidebar.publishVisit(() => ({ gateway, multiUser: multiUser(), add: addAction() }));
+  sidebar.publishVisit(() => ({ gateway, add: addAction() }));
   const addMenu = createSkillAddMenu(addAction);
   const owner = (row: SkillRow) => row.kind === "builtin" ? "Built-in" : row.kind === "default" ? "Default" : row.kind === "agent" ? `${row.agentName} workspace` : row.canManage ? "" : row.ownerName;
   const skillRow = (row: SkillRow, byAgent: boolean) => <li class="skill-row">

@@ -7,7 +7,7 @@ import {
   type AgentConnection,
 } from "../api/connections";
 import type { ExtensionCatalogEntry } from "../api/extensions";
-import { useRequester } from "../lib/requester";
+import { isSingleUser, useRequester } from "../lib/requester";
 import { ScopeIcon, STATUS_PILL_STYLES, StatusPill, STATUS_CONNECTED, STATUS_NOT_CONNECTED } from "./CredentialScopeTabs";
 
 export function AgentConnectionsPanel(props: {
@@ -74,7 +74,7 @@ export function AgentConnectionsPanel(props: {
   // The MCP part needs the mcp extension on the gateway. A gateway that is not ready or not known has none.
   const mcpAvailable = () => props.includeMcp === true && requester().isExtensionEnabled("mcp");
   // A known single-user gateway has no personal connections, so the panel shows the team connection only.
-  const showPersonal = () => !(requester().ready && !requester().unknown && !requester().multiUser);
+  const showPersonal = () => !isSingleUser(requester());
 
   createEffect(() => {
     const agentId = props.agentId;
@@ -114,14 +114,15 @@ export function AgentConnectionsPanel(props: {
     }
   };
 
+  const heading = () => showPersonal() ? "My connections" : "Connections";
   const rows = () => [...connections(), ...mcpConnections()];
 
   return (
-    <section class="agent-connections" aria-label="My connections">
+    <section class="agent-connections" aria-label={heading()}>
       <style>{STATUS_PILL_STYLES + AGENT_CONNECTIONS_STYLES}</style>
       <header class="agent-connections-head">
-        <h2>My connections</h2>
-        <p>{showPersonal() ? "Your own connections sit next to the team fallback. Disconnecting removes only yours; the team connection stays." : "These connections belong to the team."}</p>
+        <h2>{heading()}</h2>
+        <p>{showPersonal() ? "Your own connections sit next to the team fallback. Disconnecting removes only yours; the team connection stays." : "Accounts this agent signs in with."}</p>
       </header>
       <Show when={loading()}><p class="agent-connections-note" role="status">Loading connections…</p></Show>
       <Show when={error()}>{(message) => <p role="alert" class="agent-connections-error">{message()}</p>}</Show>
@@ -136,7 +137,7 @@ export function AgentConnectionsPanel(props: {
             const key = `${connection.kind}:${connection.id}`;
             const name = displayName(connection);
             return (
-              <li class="agent-connection">
+              <li class="agent-connection" classList={{ "agent-connection-single": !showPersonal() }}>
                 <div class="agent-connection-service">
                   <span class="agent-connection-mark" aria-hidden="true">
                     <Show when={iconFor(connection, props.extensions)} fallback={name.charAt(0).toUpperCase()}>
@@ -169,13 +170,15 @@ export function AgentConnectionsPanel(props: {
                   </Show>
                 </div>
                 </Show>
-                <div class="agent-connection-scope" data-scope="team">
-                  <ScopeIcon scope="team" class="agent-connection-scope-icon" />
-                  <span class="agent-connection-scope-text">
-                    <Show when={showPersonal()}><span class="agent-connection-scope-label">Whole team</span></Show>
-                    <StatusPill status={connection.team ? STATUS_CONNECTED : STATUS_NOT_CONNECTED} />
-                  </span>
-                </div>
+                <Show when={showPersonal()} fallback={<StatusPill status={connection.team ? STATUS_CONNECTED : STATUS_NOT_CONNECTED} />}>
+                  <div class="agent-connection-scope" data-scope="team">
+                    <ScopeIcon scope="team" class="agent-connection-scope-icon" />
+                    <span class="agent-connection-scope-text">
+                      <span class="agent-connection-scope-label">Whole team</span>
+                      <StatusPill status={connection.team ? STATUS_CONNECTED : STATUS_NOT_CONNECTED} />
+                    </span>
+                  </div>
+                </Show>
               </li>
             );
           }}</For>
@@ -256,6 +259,9 @@ const AGENT_CONNECTIONS_STYLES = `
   .agent-connection-service { grid-column: 1 / -1; }
   .agent-connection-scope[data-scope="team"] { padding-left: 0; border-left: 0; }
 }
+.agent-connection-single { grid-template-columns: minmax(0, 1fr) auto; }
+.agent-connection-single .agent-connection-service { grid-column: auto; }
+.agent-connection-single .agent-connection-mark { width: 32px; height: 32px; }
 @media (prefers-reduced-motion: reduce) {
   .agent-connection, .agent-connection-disconnect { transition: none; }
 }

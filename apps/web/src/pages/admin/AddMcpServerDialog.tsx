@@ -3,6 +3,7 @@ import { Button } from "../../components/ui/Button";
 
 export function AddMcpServerDialog(props: {
   where: string;
+  singleUser: boolean;
   busy: boolean;
   disabled: boolean;
   error?: string;
@@ -61,7 +62,7 @@ export function AddMcpServerDialog(props: {
         }}>
           <div class="mcps-dialog-header">
             <h2 id={title}>Add MCP server</h2>
-            <p id={description}>Every agent on {props.where} can turn it on. People connect their own account.</p>
+            <p id={description}>Every agent on {props.where} can turn it on. {props.singleUser ? "Connect it from the agent's page." : "People connect their own account."}</p>
           </div>
           <label>Server URL<input ref={url} name="url" type="url" required placeholder="https://mcp.example.com/mcp" /></label>
           <label><span>Name <span class="mcps-optional">· optional</span></span><input name="name" type="text" maxLength={100} placeholder="e.g. Atlassian" /></label>

@@ -108,6 +108,8 @@
   border-bottom: 1px solid var(--border-default);
 }
 
+.dashboard-page-row-single { grid-template-columns: 32px minmax(0, 1fr) auto; }
+
 .dashboard-page-avatar {
   display: inline-grid;
   place-items: center;
@@ -192,6 +194,7 @@ a.dashboard-page-title:focus-visible { outline: 2px solid var(--accent); outline
   .dashboard-page-row { grid-template-columns: 32px auto minmax(0, 1fr); padding-block: 8px; }
   .dashboard-page-title { grid-column: 2 / -1; }
   .dashboard-page-access { grid-column: 2; }
+  .dashboard-page-row-single .dashboard-page-actions { grid-column: 2 / -1; }
   .dashboard-page-action, .dashboards-notice .ui-button { min-width: 44px; min-height: 44px; }
   .dashboard-page-action { padding-inline: 6px; }
 }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
+import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { DashboardListRow } from "./DashboardListRow";
 import type { DashboardRow } from "../api/dashboards";
@@ -49,6 +50,14 @@ describe("DashboardListRow ownership label", () => {
     show(row({}));
     expect(root.querySelector('button[aria-pressed]')).toBeNull();
   });
+  it("shows a single-user dashboard without ownership or sharing details", () => {
+    dispose = render(() => <DashboardListRow dashboard={row({ isOwner: true })} singleUser onManage={() => {}} />, root);
+    expect(root.textContent).toContain("Revenue");
+    expect(root.textContent).not.toMatch(/Owned by you|Private/);
+    expect(queryByRole(root, "button", { name: "Manage access" })).toBeNull();
+    expect(getByRole(root, "link", { name: "Open" })).toBeDefined();
+  });
+
   it("says Owned by you for owners and offers Manage access", () => {
     show(row({ isOwner: true, shares: [{ kind: "user", id: "u", mode: "read" }] }));
     expect(root.textContent).toContain("Owned by you");

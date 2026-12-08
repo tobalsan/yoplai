@@ -1,3 +1,4 @@
+import { useGatewayModes } from "../lib/account-teams";
 import { useLocation, useNavigate } from "@solidjs/router";
 import { THIS_COMPUTER_GATEWAY } from "@yoplai/shared/types";
 import { For, Show, createMemo, onMount } from "solid-js";
@@ -14,6 +15,7 @@ export function DashboardsSidebar(props: SectionSidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const state = useDashboardList();
+  const { anyMultiUser } = useGatewayModes();
   const preferences = useSectionGateways();
   const activeLocation = () => props.pendingLocation?.() ?? location;
   const pathname = () => stripBase(activeLocation().pathname);
@@ -48,9 +50,11 @@ export function DashboardsSidebar(props: SectionSidebarProps) {
       <SidebarItem href={dashboardHref("owned", scope())} current={view() === "owned"} count={list().complete ? list().owned.length : undefined}>
         Your dashboards
       </SidebarItem>
-      <SidebarItem href={dashboardHref("shared", scope())} current={view() === "shared"} count={list().complete ? list().shared.length : undefined}>
-        Shared with me
-      </SidebarItem>
+      <Show when={anyMultiUser()}>
+        <SidebarItem href={dashboardHref("shared", scope())} current={view() === "shared"} count={list().complete ? list().shared.length : undefined}>
+          Shared with me
+        </SidebarItem>
+      </Show>
     </SidebarGroup>
     <Show when={pinned().size}>
       <SidebarGroup label="Pinned">
