@@ -14,6 +14,8 @@ function latch() {
   return { promise, resolve };
 }
 
+const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGAAAAEEAIFw9selAAAAAElFTkSuQmCC";
+
 it("streams a runtime agent's answer into Durable Main using its SDK and the gateway transcript", async () => {
   const release = latch();
   const run = vi.fn<AgentRuntime["run"]>();
@@ -562,6 +564,57 @@ it.each(["queue", "steer"])("with %s, batches queued CLI inputs in order and pre
   }
 });
 
+it("passes only newly consumed CLI images, in queued send order", async () => {
+  const release = latch();
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async () => {
+    await release.promise;
+    return { text: "Orchard noted." };
+  }).mockResolvedValue({ text: "Files received." });
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo\nqueueMode: queue", fixtureExtensions: [runtimeFixture(run)] });
+  try {
+    const inbound = path.join(gateway.home, "media", "inbound");
+    await fs.mkdir(inbound, { recursive: true });
+    const sendImage = async (name: string, data: string) => {
+      const file = path.join(inbound, name + ".png");
+      await fs.writeFile(file, Buffer.from(data, "base64"));
+      expect((await gateway.postMessage("local", "Inspect " + name, {
+        clientSendId: name, attachments: [{ path: file, mimeType: "image/png" }],
+      })).status).toBe(202);
+      return await fs.realpath(file);
+    };
+    const orchard = await sendImage("orchard", pixel);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    const first = run.mock.calls[0][0];
+    expect(first.message).toContain("Image: orchard.png\nPath: " + orchard);
+    expect(first.message).not.toContain(pixel);
+    expect(first.images).toEqual([{ type: "image", mimeType: "image/png", data: pixel }]);
+
+    const apple = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQI12NgYPj/HwADAgH/HXJk1AAAAABJRU5ErkJggg==";
+    const pear = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    await sendImage("apple", apple);
+    await sendImage("pear", pear);
+    release.resolve();
+    await gateway.waitForIdle("local");
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1][0].images).toEqual([
+      { type: "image", mimeType: "image/png", data: apple },
+      { type: "image", mimeType: "image/png", data: pear },
+    ]);
+
+    const notes = path.join(inbound, "notes.txt");
+    await fs.writeFile(notes, "The orchard has three rows.");
+    expect((await gateway.send("local", "Read the notes", {
+      clientSendId: "orchard-notes", attachments: [{ path: notes, mimeType: "text/plain" }],
+    })).status).toBe(202);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(run.mock.calls[2][0].message).toContain("The orchard has three rows.");
+    expect(run.mock.calls[2][0].images).toBeUndefined();
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
 async function readFeed(gateway: Awaited<ReturnType<typeof startDurableTestGateway>>) {
   const response = await gateway.request("local", "/api/agents/pilot/feed");
   expect(response.status).toBe(200);
@@ -821,6 +874,9 @@ it("uses the Pi assistant boundary even when Pi and the runtime share a provider
   try {
     await gateway.seedModelKeys({ openai: "fixture-openai-key" });
     gateway.script("Pi answered the first input.", "Pi answered again.");
+    const image = path.join(gateway.home, "media", "inbound", "prior.png");
+    await fs.mkdir(path.dirname(image), { recursive: true });
+    await fs.writeFile(image, Buffer.from(pixel, "base64"));
     const steps = [
       { yaml: "sdk: pi", input: "First Pi input", answer: "Pi answered the first input." },
       { yaml: "sdk: openai", input: "First runtime input", answer: "Runtime answered." },
@@ -829,7 +885,10 @@ it("uses the Pi assistant boundary even when Pi and the runtime share a provider
     ];
     for (const [index, { yaml, input, answer }] of steps.entries()) {
       await gateway.configure("gpt-4o-mini", yaml);
-      expect((await gateway.send("local", input, { clientSendId: "switch-" + index })).status).toBe(202);
+      expect((await gateway.send("local", input, {
+        clientSendId: "switch-" + index,
+        attachments: yaml === "sdk: pi" ? [{ path: image, mimeType: "image/png" }] : undefined,
+      })).status).toBe(202);
       expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({ text: answer });
     }
     expect(gateway.callCount()).toBe(2);
@@ -839,6 +898,7 @@ it("uses the Pi assistant boundary even when Pi and the runtime share a provider
     expect(first).toContain("Pi answered the first input.");
     expect(first.endsWith("[from Local user via web]\nFirst runtime input")).toBe(true);
     expect(second).toBe("[from Local user via web]\nSecond runtime input");
+    expect(run.mock.calls.map(([params]) => params.images)).toEqual([undefined, undefined]);
   } finally {
     await gateway.close();
   }
@@ -889,7 +949,6 @@ it("passes a review nudge for text and preserves Durable attachment context for 
     const text = path.join(inbound, "orchard.txt");
     const pdf = path.join(inbound, "inventory.pdf");
     const image = path.join(inbound, "leaf.png");
-    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
     await fs.writeFile(text, "The east row has seventeen saplings.");
     await fs.writeFile(pdf, "This is not a valid PDF.");
     await fs.writeFile(image, Buffer.from(pixel, "base64"));
@@ -899,6 +958,7 @@ it("passes a review nudge for text and preserves Durable attachment context for 
       attachments: [{ path: text, mimeType: "text/plain" }, { path: pdf, mimeType: "application/pdf" }, { path: image, mimeType: "image/png" }],
     })).status).toBe(202);
     expect(run.mock.calls[0][0].message).toBe("[from Local user via web]\nStart the review\n\nPlease describe the source.");
+    expect(run.mock.calls[0][0].images).toBeUndefined();
     const params = run.mock.calls[1][0];
     expect(params.message).toMatch(/^\[from Local user via web\]\nRead these files/);
     expect(params.message).toContain("The east row has seventeen saplings.");
@@ -907,6 +967,7 @@ it("passes a review nudge for text and preserves Durable attachment context for 
     expect(params.message).not.toContain(await fs.realpath(text));
     expect(params.message).not.toMatch(/Please describe the source|Start the review/);
     expect(params.message).not.toContain(pixel);
+    expect(params.images).toEqual([{ type: "image", mimeType: "image/png", data: pixel }]);
     expect(params.attachments).toBeUndefined();
     expect(params.nudge).toBeUndefined();
     expect(review).toHaveBeenCalledTimes(2);

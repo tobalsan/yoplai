@@ -65,6 +65,12 @@ export type RuntimeRunParams = {
   sessionId: string;
   sessionKey?: string;
   message: string;
+  /**
+   * Inline base64 image blocks from newly consumed user inputs in this Durable turn.
+   * `undefined` when there are none. `message` still includes `Image: <filename>\nPath: <path>`
+   * so runtimes without inline image support can ignore this field and use the file path.
+   */
+  images?: RuntimeImage[];
   source?: string;
   sender?: { kind: string };
   background?: boolean;
@@ -116,12 +122,14 @@ export type RuntimeQuotaGroup = {
 
 export type RuntimeQuota = { groups: RuntimeQuotaGroup[] };
 
-export type RuntimeSteerImage = {
+export type RuntimeImage = {
   type: "image";
   mimeType: string;
   /** Base64 image bytes without a data URL prefix. */
   data: string;
 };
+
+export type RuntimeSteerImage = RuntimeImage;
 
 export type AgentRuntime = {
   id: SdkId;
