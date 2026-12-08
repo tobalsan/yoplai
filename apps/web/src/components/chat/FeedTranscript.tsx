@@ -724,11 +724,13 @@ export function FeedTranscript(props: TranscriptProps & {
         return stored && partial && stored !== partial ? stored + "\n" + partial : partial || stored;
       };
       // The settled final reply decides silence; narration before it does not.
-      // Before detail loads (a reload), the joined text ends with the final reply on its own line.
+      // Before detail loads (a reload), the item's `reply` is the final reply at the end of the joined text.
       const joined = () => {
         const all = text() ?? "";
-        const cut = assistant()?.toolCallCount ? all.lastIndexOf("\n") : -1;
-        return cut >= 0 && isNoReply(all.slice(cut + 1)) ? { head: all.slice(0, cut), tail: all.slice(cut + 1) } : { head: "", tail: all };
+        const reply = assistant()?.reply;
+        return reply !== undefined && !activity()?.text && all.length > reply.length && all.endsWith(reply)
+          ? { head: all.slice(0, all.length - reply.length).replace(/\n$/, ""), tail: reply }
+          : { head: "", tail: all };
       };
       const finalText = () => orderedAnswer()?.parts.findLast((part) => part.type === "text")?.text ?? joined().tail;
       const silent = () => settled() && !assistant()?.stopped && isNoReply(finalText() ?? "");

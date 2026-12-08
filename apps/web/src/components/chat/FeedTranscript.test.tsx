@@ -442,10 +442,10 @@ it("keeps narration visible and shows the silent notice for a NO_REPLY final par
 it("keeps narration and the silent notice on reload while detail is still loading", async () => {
   const calls = runCalls().slice(0, 1);
   const pending: ((detail: FeedDetail) => void)[] = [];
-  const parts: FeedPart[] = [narrate("Checking the tray."), { type: "tool", call: calls[0] }, narrate("NO_REPLY")];
-  const text = "Checking the tray.\nNO_REPLY";
+  const parts: FeedPart[] = [narrate("Checking the tray."), { type: "tool", call: calls[0] }, narrate("NO_REPLY\n")];
+  const text = "Checking the tray.\nNO_REPLY\n";
   const { frame } = mount(() => new Promise<FeedDetail>((resolve) => pending.push(resolve)), "full");
-  frame([{ id: "m_2", role: "assistant", timestamp: started, text, toolCallCount: 1 }]);
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text, reply: "NO_REPLY\n", toolCallCount: 1 }]);
   const check = () => {
     expect(getByText(root, "Checking the tray.")).toBeTruthy();
     expect(getByText(root, /chose not to reply anything/)).toBeTruthy();
@@ -454,6 +454,16 @@ it("keeps narration and the silent notice on reload while detail is still loadin
   await waitFor(check);
   pending.shift()!({ id: "m_2", timestamp: started, text, reasoning: [], toolCalls: calls, parts });
   await waitFor(check);
+});
+
+it("does not call a multiline final answer ending in NO_REPLY silent while detail is loading", async () => {
+  const calls = runCalls().slice(0, 1);
+  const { frame } = mount(() => new Promise<FeedDetail>(() => {}), "full");
+  const reply = "To stay quiet, answer with\nNO_REPLY";
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Checking the tray.\n" + reply, reply, toolCallCount: calls.length }]);
+  await waitFor(() => getByText(root, "Checking the tray."));
+  expect(queryByText(root, /chose not to reply anything/)).toBeNull();
+  expect(root.textContent).toContain("To stay quiet, answer with");
 });
 
 it("shows the settled final reply, not the last live draft, while detail is still loading", async () => {
@@ -465,7 +475,7 @@ it("shows the settled final reply, not the last live draft, while detail is stil
   const { frame } = mount(() => new Promise<FeedDetail>(() => {}), "full");
   frame([], live);
   await waitFor(() => getByText(root, "Draft"));
-  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Checking the tray.\nNO_REPLY", toolCallCount: 1 }], null);
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Checking the tray.\nNO_REPLY", reply: "NO_REPLY", toolCallCount: 1 }], null);
   await waitFor(() => getByText(root, /chose not to reply anything/));
   expect(getByText(root, "Checking the tray.")).toBeTruthy();
   expect(queryByText(root, "Draft")).toBeNull();
@@ -480,7 +490,7 @@ it("shows a changed settled final reply in place of the live draft while detail 
   const { frame } = mount(() => new Promise<FeedDetail>(() => {}), "full");
   frame([], live);
   await waitFor(() => getByText(root, "Draft"));
-  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Checking the tray.\nTray is fine.", toolCallCount: 1 }], null);
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Checking the tray.\nTray is fine.", reply: "Tray is fine.", toolCallCount: 1 }], null);
   await waitFor(() => getByText(root, "Tray is fine."));
   expect(queryByText(root, "Draft")).toBeNull();
 });

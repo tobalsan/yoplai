@@ -139,7 +139,7 @@ it("clears the stopped marker when a later round continues the same answer", () 
     [task]: { state: "stream" }, [nextTask]: { state: "stream" },
   }, new Set(), "en");
   expect(feedItems(records)).toEqual([
-    { id: "m_11", role: "assistant", text: "The lantern is lit.\nThe path is clear.", timestamp: 110, toolCallCount: 0 },
+    { id: "m_11", role: "assistant", text: "The lantern is lit.\nThe path is clear.", reply: "The path is clear.", timestamp: 110, toolCallCount: 0 },
   ]);
 });
 
@@ -423,7 +423,7 @@ it("returns ordered answer parts with each round's own timestamp and visible cal
 
   expect(feedItems(records)).toEqual([{
     id: "m_70", role: "assistant", timestamp: 400,
-    text: "I’ll check the garden.\nThe first bed is ready.\nThe garden is ready.", toolCallCount: 3,
+    text: "I’ll check the garden.\nThe first bed is ready.\nThe garden is ready.", reply: "The garden is ready.", toolCallCount: 3,
   }]);
   expect(feedDetail(records, "m_70")).toMatchObject({
     reasoning: ["Look outside.", "Look under the leaves.", "Check the last bed."],

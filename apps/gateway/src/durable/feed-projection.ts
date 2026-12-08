@@ -501,6 +501,11 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
         if (text) answer.text = answer.text ? answer.text + "\n" + text : text;
         answer.toolCallCount += count;
       }
+      // The last text block is the settled final reply; set only when narration precedes it.
+      let finalReply: string | undefined;
+      for (const block of message.content) if (block.type === "text") finalReply = block.text;
+      if (finalReply !== undefined) answer.reply = finalReply;
+      if (answer.reply === answer.text) delete answer.reply;
       if (record.message.meta?.stopReason === "aborted") answer.stopped = true;
       else delete answer.stopped;
       answerEndedAt.set(answer, message.timestamp);
