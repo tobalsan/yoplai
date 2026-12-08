@@ -307,6 +307,20 @@ describe("api core session resolution", () => {
     expect((await api.request("/agents/alpha/history?sessionId=s1&view=full&limit=100&before=bad")).status).toBe(400);
   });
 
+  it("reports whether each flaggable extension is built in", async () => {
+    buildExtensionCatalog.mockResolvedValue([
+      { id: "webhooks", builtIn: true },
+      { id: "notion", builtIn: false },
+    ]);
+    const { api } = await import("./api.core.js");
+    const response = await api.request("/admin/top-extensions");
+    expect(response.status).toBe(200);
+    expect((await response.json()).candidates.extensions).toEqual([
+      { id: "webhooks", builtIn: true },
+      { id: "notion", builtIn: false },
+    ]);
+  });
+
   it("keeps Top stars despite stored system flags in single-user mode", async () => {
     buildExtensionCatalog.mockResolvedValue([{ id: "webhooks" }]);
     const { api } = await import("./api.core.js");

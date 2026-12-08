@@ -90,7 +90,7 @@ function RuntimePath(props: { gateway: GatewayName; id: string; canWrite: boolea
 }
 
 export function ReleaseCatalog(props: {
-  gateway: GatewayName; ready: boolean; canWrite: boolean; icon: (url?: string) => JSX.Element; onChange: () => void;
+  gateway: GatewayName; ready: boolean; canWrite: boolean; icon: (url?: string) => JSX.Element; onChange?: () => void;
 }) {
   const [catalog, { refetch, mutate }] = createResource(
     createResourceKey(() => props.ready ? { gateway: props.gateway } : null),
@@ -144,7 +144,7 @@ export function ReleaseCatalog(props: {
         setUnknownRows((all) => ({ ...all, [item.id]: false }));
         mutate({ key: gatewayKey(gateway), data: fresh });
         window.dispatchEvent(new CustomEvent(releaseCatalogChanged, { detail: gateway }));
-        props.onChange();
+        props.onChange?.();
         return;
       }
       const entry = await changeReleaseCatalog(gateway, item.id, remove);
@@ -159,7 +159,7 @@ export function ReleaseCatalog(props: {
         } : old);
         mutate({ key: gatewayKey(gateway), data: { ...previous, entries } });
       }
-      props.onChange();
+      props.onChange?.();
       await refetch();
     } catch (error) {
       if (mine !== visit) return;
@@ -175,7 +175,6 @@ export function ReleaseCatalog(props: {
 
   return <Show when={props.ready && (data() || catalog.error)}>
     <section aria-label="Catalog" class="release-catalog">
-      <h2 class="top-heading">Catalog</h2>
       <Show when={catalog.error || data()?.stale}>
         <div class="release-catalog-toolbar">
           <p role="status">{catalog.error instanceof Error ? catalog.error.message : data()?.fetchedAt
@@ -185,13 +184,16 @@ export function ReleaseCatalog(props: {
       </Show>
       <Show when={data()}>
         <div class="release-catalog-toolbar">
-          <TextField label="Search the catalog" type="search" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
+          <label class="release-catalog-search">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
+            <input aria-label="Search the catalog" type="search" placeholder="Search the catalog" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
+          </label>
           <Show when={props.canWrite}>
-            <Button disabled={catalog.loading} onClick={() => void refetch("refresh")}>Refresh</Button>
+            <Button icon="fa-solid fa-rotate" disabled={catalog.loading} onClick={() => void refetch("refresh")}>Refresh</Button>
           </Show>
         </div>
         <div class="release-catalog-filters" aria-label="Categories" role="group">
-          <button type="button" aria-pressed={!category()} onClick={() => setCategory(undefined)}>All categories</button>
+          <button type="button" aria-pressed={!category()} onClick={() => setCategory(undefined)}>All</button>
           <For each={categories()}>{(name) => <button type="button" aria-pressed={category() === name} onClick={() => setCategory(name)}>{name}</button>}</For>
         </div>
         <div class="top-panel">
@@ -206,9 +208,14 @@ export function ReleaseCatalog(props: {
                   <span class="top-sub">{[entry.category, entry.version ?? entry.installedVersion].filter(Boolean).join(" · ")}</span>
                 </div>
                 <div class="release-catalog-actions">
-                  <span class="release-catalog-badge" data-state={unknownRows()[entry.id] ? "unknown" : justUpdated(entry) ? "updated" : entry.state}>
-                    {unknownRows()[entry.id] ? "Outcome unknown" : justUpdated(entry) ? "Updated" : badge(entry)}
-                  </span>
+                  <Show when={entry.state !== "available" || !props.canWrite || unknownRows()[entry.id]}>
+                    <span class="release-catalog-badge" data-state={unknownRows()[entry.id] ? "unknown" : justUpdated(entry) ? "updated" : entry.state}>
+                      <Show when={entry.state === "installed" && !justUpdated(entry) && !unknownRows()[entry.id]}>
+                        <i class="fa-solid fa-check" aria-hidden="true" />
+                      </Show>
+                      {unknownRows()[entry.id] ? "Outcome unknown" : justUpdated(entry) ? "Updated" : badge(entry)}
+                    </span>
+                  </Show>
                   <Show when={props.canWrite && !unknownRows()[entry.id]}>
                     <Show when={entry.state === "available" || entry.state === "update"}>
                       <Button variant="primary" disabled={pending()[entry.id]} onClick={() => void change(entry, false)}>
@@ -254,11 +261,41 @@ export function ReleaseCatalog(props: {
         flex-wrap: wrap;
         gap: 8px;
       }
-      .release-catalog .top-heading { text-wrap: balance; }
-      .release-catalog-toolbar { align-items: end; margin: 12px 0; }
-      .release-catalog-toolbar .ui-field { flex: 1 1 200px; max-width: 360px; }
+      .release-catalog-toolbar { align-items: center; margin: 12px 0; }
+      .release-catalog-search {
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+        gap: 8px;
+        min-height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--border-default);
+        border-radius: 8px;
+        color: var(--text-secondary);
+        font-size: 13px;
+      }
+      .release-catalog-search:focus-within { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+      .release-catalog-search input {
+        width: 100%;
+        border: 0;
+        padding: 0;
+        background: transparent;
+        color: var(--text-primary);
+        font: inherit;
+        outline: none;
+      }
+      .release-catalog-toolbar > .ui-button { min-height: 36px; }
       .release-catalog-toolbar p { margin: 0; align-self: center; color: var(--text-secondary); }
-      .release-catalog-filters { margin: 12px 0; }
+      .release-catalog-filters {
+        flex-wrap: nowrap;
+        gap: 6px;
+        margin: 12px 0;
+        padding: 2px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .release-catalog-filters button { flex-shrink: 0; text-transform: capitalize; }
       .release-catalog-filters button, .release-catalog-badge {
         border: 1px solid var(--border-default);
         border-radius: 999px;
@@ -267,14 +304,25 @@ export function ReleaseCatalog(props: {
         font-weight: 600;
         padding: 4px 10px;
       }
-      .release-catalog-filters button { background: var(--bg-overlay); color: var(--text-primary); cursor: pointer; }
+      .release-catalog-filters button {
+        background: var(--bg-base);
+        color: var(--text-secondary);
+        padding: 3px 8px;
+        font-size: 0.75rem;
+        white-space: nowrap;
+        cursor: pointer;
+      }
       .release-catalog-filters button:hover { background: var(--bg-raised); }
-      .release-catalog-filters button { min-height: 32px; }
+      .release-catalog-filters button { min-height: 28px; }
       .release-catalog-filters button:focus-visible, .release-catalog-title:focus-visible {
         outline: 2px solid var(--text-primary);
         outline-offset: 2px;
       }
-      .release-catalog-filters button[aria-pressed="true"] { background: var(--text-primary); color: var(--bg-base); }
+      .release-catalog-filters button[aria-pressed="true"] {
+        border-color: var(--text-primary);
+        background: var(--bg-surface);
+        color: var(--text-primary);
+      }
       .release-catalog-row + .release-catalog-row { border-top: 1px solid var(--border-default); }
       .release-catalog-row > .top-row { border-bottom: 0; }
       .release-catalog-title {
@@ -292,7 +340,17 @@ export function ReleaseCatalog(props: {
       .release-catalog-actions { align-items: center; }
       .release-catalog .top-sub { font-variant-numeric: tabular-nums; }
       .release-catalog-badge { background: var(--bg-raised); color: var(--text-secondary); }
-      .release-catalog-badge[data-state="installed"], .release-catalog-badge[data-state="updated"] {
+      .release-catalog-badge[data-state="installed"] {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 2px;
+        border: 0;
+        background: transparent;
+        color: var(--text-secondary);
+      }
+      .release-catalog-badge[data-state="installed"] i { color: var(--tone-live); }
+      .release-catalog-badge[data-state="updated"] {
         background: color-mix(in srgb, var(--tone-user) 15%, var(--bg-raised));
         color: var(--text-primary);
       }
@@ -312,8 +370,9 @@ export function ReleaseCatalog(props: {
       }
       @media (max-width: 680px) {
         .release-catalog-row > .top-row { flex-wrap: wrap; }
-        .release-catalog-actions { width: 100%; }
-        .release-catalog .ui-button, .release-catalog-filters button { min-height: 40px; }
+        .release-catalog-actions { width: calc(100% - 48px); margin-left: 48px; }
+        .release-catalog-actions .ui-button { margin-left: auto; }
+        .release-catalog .ui-button { min-height: 40px; }
       }
     `}</style>
   </Show>;

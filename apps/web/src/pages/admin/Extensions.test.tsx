@@ -3,14 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { getByRole, queryByRole, queryByText } from "@testing-library/dom";
 
-const m = vi.hoisted(() => ({ fetchAdminTopExtensions: vi.fn(), saveTopExtensions: vi.fn() }));
+const m = vi.hoisted(() => ({ fetchAdminTopExtensions: vi.fn(), saveTopExtensions: vi.fn(), tab: undefined as string | undefined, role: undefined as string | undefined }));
 vi.mock("../../api/top-extensions", () => m);
 vi.mock("@solidjs/router", () => ({
   A: (props: Record<string, unknown>) => <a {...props} />,
   useLocation: () => ({ pathname: "/admin/extensions", search: "" }),
+  useParams: () => ({ tab: m.tab }),
   useSearchParams: () => [{}, vi.fn()],
 }));
-vi.mock("../../auth/client", () => ({ useSession: () => () => ({ isPending: false, data: null }) }));
+vi.mock("../../auth/client", () => ({ useSession: () => () => ({ isPending: false, data: m.role ? { user: { id: "s", role: m.role } } : null }) }));
 vi.mock("../../api/gateway", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../api/gateway")>()), fetchGatewayList: vi.fn().mockResolvedValue({ state: "unavailable" }) }));
 
 const { default: AdminExtensionsPage } = await import("./Extensions");
@@ -26,6 +27,8 @@ describe("AdminExtensionsPage", () => {
     dispose?.();
     document.body.innerHTML = "";
     vi.clearAllMocks();
+    m.tab = undefined;
+    m.role = undefined;
     resetCapabilitiesForTests();
   });
 
@@ -38,7 +41,7 @@ describe("AdminExtensionsPage", () => {
       candidates: {
         extensions: [
           { id: "exa", displayName: "Exa", description: "", iconDataUri: "data:image/svg+xml;base64,AAAA" },
-          { id: "plain", displayName: "Plain", description: "" },
+          { id: "plain", displayName: "Plain", description: "", builtIn: false },
         ],
         mcp: [
           { url: "https://mcp.linear.app/mcp", displayName: "linear", agentCount: 1, iconUrl: "https://linear.app/icon.png" },
@@ -53,152 +56,75 @@ describe("AdminExtensionsPage", () => {
     return container;
   };
 
-  it("shows extension and MCP icons, with fallbacks", async () => {
-    const container = await mountWith({ multiUser: true, user: { id: "s", role: "superadmin" } });
-    const img = (sel: string) => container.querySelector<HTMLImageElement>(`${sel} img`)?.getAttribute("src");
-    expect(img('[data-extension="exa"]')).toBe("data:image/svg+xml;base64,AAAA");
-    expect(img('[data-mcp="https://mcp.linear.app/mcp"]')).toBe("https://linear.app/icon.png");
-    expect(container.querySelector('[data-extension="plain"] .edit-agent-ext-icon svg')).not.toBeNull();
-    expect(container.querySelector('[data-mcp="https://o.test/mcp"] svg[aria-label="Model Context Protocol"]')).not.toBeNull();
+  it("opens the Visibility tab from its URL and groups candidates by origin", async () => {
+    m.role = "superadmin";
+    m.tab = "visibility";
+    const container = await mountWith({ multiUser: true });
+    expect(getByRole(container, "tab", { name: "Visibility", selected: true })).toBeTruthy();
+    expect(getByRole(container, "tab", { name: "Catalog", selected: false })).toBeTruthy();
+    const builtIn = getByRole(container, "region", { name: "Built in" });
+    const external = getByRole(container, "region", { name: "Installed from the catalog" });
+    const row = getByRole(builtIn, "radiogroup", { name: "Visibility of Exa" });
+    expect(getByRole(external, "radiogroup", { name: "Visibility of Plain" })).toBeTruthy();
+    expect(getByRole(row, "radio", { name: "Standard", checked: true })).toBeTruthy();
+    expect(queryByText(container, "linear", { exact: true })).toBeNull();
   });
 
-  it("lets a superadmin mark and unmark an extension as system", async () => {
-    const container = await mountWith({ multiUser: true, user: { id: "s", role: "superadmin" } });
-    const control = (label: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-    m.saveTopExtensions.mockResolvedValueOnce({ extensions: [], mcp: [], system: { extensions: ["exa"], mcp: [] } });
-    expect(control("Mark Exa as system")).not.toBeNull();
-    control("Mark Exa as system").click();
-    await flush();
-    expect(m.saveTopExtensions).toHaveBeenLastCalledWith({ extensions: [], mcp: [], system: { extensions: ["exa"], mcp: [] } }, undefined);
-    expect(control("Unmark Exa as system").getAttribute("aria-checked")).toBe("true");
-    m.saveTopExtensions.mockResolvedValueOnce({ extensions: [], mcp: [], system: { extensions: [], mcp: [] } });
-    control("Unmark Exa as system").click();
-    await flush();
-    expect(m.saveTopExtensions).toHaveBeenLastCalledWith({ extensions: [], mcp: [], system: { extensions: [], mcp: [] } }, undefined);
-    expect(control("Mark Exa as system").getAttribute("aria-checked")).toBe("false");
+  it("saves mutually exclusive flags and adopts the server's selection", async () => {
+    m.role = "superadmin";
+    m.tab = "visibility";
+    const container = await mountWith({ multiUser: true });
+    const row = getByRole(container, "radiogroup", { name: "Visibility of Exa" });
+    for (const [option, expected] of [
+      ["Featured", { extensions: ["exa"], mcp: [], system: { extensions: [], mcp: [] } }],
+      ["Hidden", { extensions: [], mcp: [], system: { extensions: ["exa"], mcp: [] } }],
+      ["Standard", { extensions: [], mcp: [], system: { extensions: [], mcp: [] } }],
+    ] as const) {
+      m.saveTopExtensions.mockResolvedValueOnce(expected);
+      getByRole(row, "radio", { name: option }).click();
+      await flush();
+      expect(m.saveTopExtensions).toHaveBeenLastCalledWith(expected, undefined);
+      expect(getByRole(row, "radio", { name: option, checked: true })).toBeTruthy();
+    }
+    getByRole(container, "button", { name: "What these mean" }).focus();
+    expect(getByRole(container, "tooltip").textContent).not.toContain("What's listed");
   });
 
-  it("shows the Extensions page heading without the old Admin page navigation", async () => {
-    const container = await mountWith({ multiUser: true, user: { id: "s", role: "superadmin" } });
+  it("keeps the page heading and reads candidates only on Visibility", async () => {
+    m.role = "superadmin";
+    const container = await mountWith({ multiUser: true });
     expect(getByRole(container, "heading", { name: "Extensions", level: 1 })).toBeTruthy();
+    expect(getByRole(container, "tab", { name: "Catalog", selected: true })).toBeTruthy();
     expect(queryByRole(container, "navigation", { name: "Admin sections" })).toBeNull();
-    expect(queryByText(container, "Admin", { exact: true })).toBeNull();
+    expect(m.fetchAdminTopExtensions).not.toHaveBeenCalled();
   });
 
-  it("marks and unmarks an MCP server and immediately shows the server's removal of its Top star", async () => {
-    const container = await mountWith({ multiUser: true, user: { id: "s", role: "superadmin" } });
-    const control = (label: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-    m.saveTopExtensions.mockResolvedValueOnce({ extensions: [], mcp: ["https://mcp.linear.app/mcp"], system: { extensions: [], mcp: [] } });
-    control("Mark linear as top").click();
-    await flush();
-    expect(control("Unmark linear as top").getAttribute("aria-pressed")).toBe("true");
-    m.saveTopExtensions.mockResolvedValueOnce({ extensions: [], mcp: [], system: { extensions: [], mcp: ["https://mcp.linear.app/mcp"] } });
-    control("Mark linear as system").click();
-    await flush();
-    expect(m.saveTopExtensions).toHaveBeenLastCalledWith({ extensions: [], mcp: ["https://mcp.linear.app/mcp"], system: { extensions: [], mcp: ["https://mcp.linear.app/mcp"] } }, undefined);
-    expect(control("Unmark linear as system").getAttribute("aria-checked")).toBe("true");
-    expect(control("Mark linear as top").getAttribute("aria-pressed")).toBe("false");
-    m.saveTopExtensions.mockResolvedValueOnce({ extensions: [], mcp: [], system: { extensions: [], mcp: [] } });
-    control("Unmark linear as system").click();
-    await flush();
-    expect(m.saveTopExtensions).toHaveBeenLastCalledWith({ extensions: [], mcp: [], system: { extensions: [], mcp: [] } }, undefined);
-    expect(control("Mark linear as system").getAttribute("aria-checked")).toBe("false");
-  });
-
-  it("hides System controls in single-user mode", async () => {
+  it("shows only the Catalog in single-user mode", async () => {
     const container = await mountWith({ multiUser: false });
-    expect(container.querySelector('[role="switch"]')).toBeNull();
-    expect(container.querySelector('[aria-label="Mark Exa as top"]')).not.toBeNull();
+    expect(queryByRole(container, "tablist")).toBeNull();
+    expect(queryByText(container, "Exa")).toBeNull();
+    expect(m.fetchAdminTopExtensions).not.toHaveBeenCalled();
   });
 
-  it("unlocks controls after a failed System save so another change can proceed", async () => {
-    const container = await mountWith({ multiUser: true, user: { id: "s", role: "superadmin" } });
-    const control = (label: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-    m.saveTopExtensions.mockRejectedValueOnce(new Error("Network timeout"));
-    control("Mark Exa as system").click();
-    expect(control("Mark linear as system").disabled).toBe(true);
+  it("locks all controls during a write and unlocks after rereading the same gateway on failure", async () => {
+    m.role = "superadmin";
+    m.tab = "visibility";
+    const container = await mountWith({ multiUser: true });
+    const exa = getByRole(container, "radiogroup", { name: "Visibility of Exa" });
+    const plain = getByRole(container, "radiogroup", { name: "Visibility of Plain" });
+    const first = getByRole<HTMLButtonElement>(exa, "radio", { name: "Featured" });
+    const second = getByRole<HTMLButtonElement>(plain, "radio", { name: "Hidden" });
+    const save = Promise.withResolvers<never>();
+    m.saveTopExtensions.mockReturnValueOnce(save.promise);
+    first.click();
+    expect(first.disabled).toBe(true);
+    expect(second.disabled).toBe(true);
+    second.click();
+    expect(m.saveTopExtensions).toHaveBeenCalledTimes(1);
+    save.reject(new Error("Network timeout"));
     await flush();
     expect(container.textContent).toContain("Network timeout");
-    expect(control("Mark linear as system").disabled).toBe(false);
-    m.saveTopExtensions.mockResolvedValueOnce({ extensions: [], mcp: [], system: { extensions: [], mcp: ["https://mcp.linear.app/mcp"] } });
-    control("Mark linear as system").click();
-    await flush();
-    expect(control("Unmark linear as system").getAttribute("aria-checked")).toBe("true");
-    expect(container.textContent).not.toContain("Network timeout");
-  });
-
-  it("lists candidates and toggles stars via PUT", async () => {
-    m.fetchAdminTopExtensions.mockResolvedValue({
-      extensions: ["exa"],
-      mcp: [],
-      system: { extensions: [], mcp: [] },
-      candidates: {
-        extensions: [
-          { id: "exa", displayName: "Exa", description: "Search" },
-          { id: "notion", displayName: "Notion", description: "Docs" },
-        ],
-        mcp: [{ url: "https://mcp.linear.app/mcp", displayName: "linear", agentCount: 3 }],
-      },
-    });
-    m.saveTopExtensions.mockImplementation(async (next) => next);
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    dispose = render(() => <AdminExtensionsPage />, container);
-    await flush();
-
-    expect(container.textContent).toContain("used by 3 agents");
-    const star = (sel: string) => container.querySelector<HTMLButtonElement>(`${sel} .top-star`)!;
-    expect(star('[data-extension="exa"]').getAttribute("aria-pressed")).toBe("true");
-    expect(star('[data-extension="notion"]').getAttribute("aria-pressed")).toBe("false");
-
-    star('[data-extension="notion"]').click();
-    await flush();
-    expect(m.saveTopExtensions).toHaveBeenLastCalledWith({ extensions: ["exa", "notion"], mcp: [], system: { extensions: [], mcp: [] } }, undefined);
-    expect(star('[data-extension="notion"]').getAttribute("aria-pressed")).toBe("true");
-
-    star('[data-mcp="https://mcp.linear.app/mcp"]').click();
-    await flush();
-    expect(m.saveTopExtensions).toHaveBeenLastCalledWith({
-      extensions: ["exa", "notion"],
-      mcp: ["https://mcp.linear.app/mcp"],
-      system: { extensions: [], mcp: [] },
-    }, undefined);
-  });
-
-  it("locks every star while a save is in flight so toggles cannot overwrite each other", async () => {
-    m.fetchAdminTopExtensions.mockResolvedValue({
-      extensions: [],
-      mcp: [],
-      system: { extensions: [], mcp: [] },
-      candidates: {
-        extensions: [
-          { id: "exa", displayName: "Exa", description: "" },
-          { id: "notion", displayName: "Notion", description: "" },
-        ],
-        mcp: [],
-      },
-    });
-    let resolve!: (value: unknown) => void;
-    m.saveTopExtensions.mockReturnValue(new Promise((r) => (resolve = r)));
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    dispose = render(() => <AdminExtensionsPage />, container);
-    await flush();
-    const star = (id: string) => container.querySelector<HTMLButtonElement>(`[data-extension="${id}"] .top-star`)!;
-    star("exa").click();
-    expect(star("notion").disabled).toBe(true);
-    resolve({ extensions: ["exa"], mcp: [], system: { extensions: [], mcp: [] } });
-    await flush();
-    expect(star("notion").disabled).toBe(false);
-    expect(m.saveTopExtensions).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows the forbidden message for non-superadmins", async () => {
-    m.fetchAdminTopExtensions.mockRejectedValue(new Error("Only the superadmin can manage top extensions."));
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    dispose = render(() => <AdminExtensionsPage />, container);
-    await flush();
-    expect(container.textContent).toContain("Only the superadmin");
+    expect(m.fetchAdminTopExtensions.mock.calls).toEqual([[undefined], [undefined]]);
+    expect(second.disabled).toBe(false);
   });
 });

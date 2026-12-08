@@ -6,8 +6,8 @@ type ExtensionFlags = { extensions: string[]; mcp: string[] };
 export type TopExtensions = ExtensionFlags & { system: ExtensionFlags };
 
 type TopExtensionCandidates = {
-  extensions: { id: string; displayName: string; description: string; iconDataUri?: string }[];
-  mcp: { url: string; displayName: string; agentCount: number; iconUrl?: string }[];
+  extensions: { id: string; displayName: string; description: string; builtIn?: boolean; iconDataUri?: string }[];
+  mcp: { url: string; displayName: string; agentCount: number; source?: { shared: boolean; agents: string[] }; iconUrl?: string }[];
 };
 
 export type AdminTopExtensions = TopExtensions & { candidates: TopExtensionCandidates };

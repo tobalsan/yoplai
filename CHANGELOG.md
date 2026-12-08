@@ -16,6 +16,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Extensions and MCP servers in Settings have a separate Visibility tab for multi-user superadmins. Single-user owners see the Catalog or shared servers, and existing Featured flags still apply. Add shared MCP servers from the Add server dialog.
 - Durable chats honor agent YAML `queueMode`. Steer between Pi tool rounds, queue behind the active turn, or interrupt the requester's own turn. A CLI runtime that supports steering can accept follow-ups from the same requester during the turn, including documents and images. Runtimes that cannot forward images leave those follow-ups queued. Other follow-ups wait in the queue.
 - One **Settings** item in the gear menu replaces Admin and Account settings. One sidebar has Account, Configuration (this computer) and Administration (a gateway you administer, with a gateway picker when you administer two or more). New URLs: `/settings/<page>` and `/settings/admin/<page>`; old `/admin/*`, `/account/*` and `/remote-gateways` links redirect. On a phone `/settings` shows the whole list.
 - Pairings on a desktop are grouped by linked gateway, with no picker.

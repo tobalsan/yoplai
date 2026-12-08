@@ -1,8 +1,9 @@
 import { Navigate, useLocation, useParams } from "@solidjs/router";
-import { Show, type Component } from "solid-js";
+import { Show, type Accessor, type Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SettingsSidebar } from "../components/SettingsSidebar";
 import { capabilities } from "../lib/capabilities";
+import { stripBase } from "../lib/path";
 import { useRequester } from "../lib/requester";
 import { useSectionGateways } from "../lib/section-gateway";
 import { adminGatewayFromSearch, adminHref, adminPathFor, useAdminGateways } from "../lib/settings-nav";
@@ -22,8 +23,9 @@ export function SettingsIndexRoute() {
 /** A Configuration page always means this computer. A named gateway or a multi-user gateway is Administration. */
 export function ConfigurationRoute(props: { page: string; component: Component }) {
   const location = useLocation();
+  const params = useParams();
   const administration = () => capabilities.multiUser || adminGatewayFromSearch(location.search) !== undefined;
-  const target = () => `/settings/admin/${props.page === "local-clis" ? "server-clis" : props.page}${location.search}`;
+  const target = () => `/settings/admin/${props.page === "local-clis" ? "server-clis" : props.page}${params.tab ? `/${params.tab}` : ""}${location.search}`;
   return <Show when={!administration()} fallback={<Navigate href={target()} />}>
     <Dynamic component={props.component} />
   </Show>;
@@ -35,6 +37,7 @@ export function ConfigurationRoute(props: { page: string; component: Component }
  */
 export function AdministrationRoute(props: { page: string; component: Component }) {
   const location = useLocation();
+  const params = useParams();
   const preferences = useSectionGateways();
   const gateways = useAdminGateways();
   const needsGateway = () => !capabilities.multiUser && adminGatewayFromSearch(location.search) === undefined;
@@ -42,11 +45,26 @@ export function AdministrationRoute(props: { page: string; component: Component 
     const names = gateways.names();
     const remembered = preferences.chosen("settings");
     const name = remembered !== undefined && names.includes(remembered) ? remembered : names[0];
-    return name === undefined ? "/settings/general" : adminHref(props.page, name);
+    return name === undefined ? "/settings/general" : adminHref(params.tab ? `${props.page}/${params.tab}` : props.page, name);
   };
   return <Show when={!needsGateway()} fallback={<Show when={gateways.settled()}><Navigate href={target()} /></Show>}>
     <Dynamic component={props.component} />
   </Show>;
+}
+
+/** A tab URL is canonicalized only once its gateway and permissions have been read. */
+export function useExtensionSettingsTab(known: Accessor<boolean>, allowed: Accessor<boolean>) {
+  const location = useLocation();
+  const params = useParams();
+  const base = () => {
+    const path = stripBase(location.pathname).replace(/\/$/, "");
+    return params.tab ? path.slice(0, path.lastIndexOf("/")) : path;
+  };
+  return {
+    visibility: () => allowed() && params.tab === "visibility",
+    redirect: () => known() && !!params.tab && (params.tab !== "visibility" || !allowed()),
+    href: (visibility: boolean) => `${base()}${visibility ? "/visibility" : ""}${location.search}`,
+  };
 }
 
 /** Server CLIs exist only when the gateway's capabilities say so. Anything else goes to General without a request. */

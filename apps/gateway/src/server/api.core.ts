@@ -537,9 +537,15 @@ async function listTopExtensionCandidates() {
     id: entry.id,
     displayName: entry.displayName,
     description: entry.description,
+    builtIn: entry.builtIn,
     ...(entry.iconDataUri ? { iconDataUri: entry.iconDataUri } : {}),
   }));
-  const mcp = aggregateMcpCandidates([...(await readMcpServerSources(config.agents)), ...readSharedMcpServerSources(config.agents)], readMcpIconCache());
+  const agentNames = new Map(config.agents.map((agent) => [agent.id, agent.name]));
+  const sources = [...await readMcpServerSources(config.agents), ...readSharedMcpServerSources(config.agents)];
+  const mcp = aggregateMcpCandidates(
+    sources.map((source) => ({ ...source, agentName: agentNames.get(source.agentId) })),
+    readMcpIconCache()
+  );
   return { extensions, mcp };
 }
 

@@ -2,12 +2,13 @@ import { Show, type JSX } from "solid-js";
 
 export default function AdminLayout(props: {
   title: string;
+  class?: string;
   description?: string;
   children?: JSX.Element;
 }) {
   return (
     <>
-      <section class="admin-page">
+      <section class={`admin-page ${props.class ?? ""}`}>
         <header class="admin-page-header">
           <div>
             <h1>{props.title}</h1>

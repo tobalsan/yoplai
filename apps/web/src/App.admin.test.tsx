@@ -375,6 +375,69 @@ it.each([
   });
 });
 
+it.each([
+  ["/settings/extensions/visibility", "superadmin", "/settings/admin/extensions/visibility", "Visibility"],
+  ["/settings/mcp-servers/visibility", "superadmin", "/settings/admin/mcp-servers/visibility", "Visibility"],
+  ["/settings/admin/mcp-servers/unknown", "superadmin", "/settings/admin/mcp-servers", "Servers"],
+  ["/settings/extensions/visibility", undefined, "/settings/extensions", undefined],
+  ["/settings/mcp-servers/visibility", undefined, "/settings/mcp-servers", undefined],
+] as const)("resolves the settings tab URL %s after reading permissions", async (path, role, destination, selected) => {
+  const { loadCapabilities, requests } = openAdmin(path, role);
+  expect(location.pathname).toBe(path);
+  loadCapabilities();
+  await waitFor(() => expect(location.pathname).toBe(destination));
+  if (selected) {
+    await findByRole(document.body, "tab", { name: selected, selected: true });
+  } else {
+    expect(queryByRole(document.body, "tablist")).toBeNull();
+    expect(requests).not.toContain("/api/admin/top-extensions");
+  }
+});
+
+it("keeps the gateway query when following tabs on a linked superadmin's page", async () => {
+  const relay = "/api/relay/gateways/Harbor/api";
+  const { loadCapabilities, requests } = openAdmin("/settings/extensions/visibility?gateway=Harbor", undefined, {
+    gateways: ["Harbor"],
+    additionalResponse: (path) => {
+      if (path === relay + "/capabilities") return Response.json({ multiUser: true, extensions: {}, user: { id: "operator", role: "superadmin" } });
+      if (path === relay + "/admin/top-extensions") return Response.json({ extensions: [], mcp: [], system: { extensions: [], mcp: [] }, candidates: { extensions: [], mcp: [] } });
+      if (path === relay + "/admin/extension-catalog") return Response.json({ entries: [] });
+    },
+  });
+  loadCapabilities();
+  await findByRole(document.body, "tab", { name: "Visibility", selected: true });
+  expect(location.pathname).toBe("/settings/admin/extensions/visibility");
+  expect(requests).toContain(relay + "/admin/top-extensions");
+  expect(requests).not.toContain("/api/admin/top-extensions");
+  const catalog = getByRole(document.body, "tab", { name: "Catalog" });
+  expect(catalog.getAttribute("href")).toBe("/settings/admin/extensions?gateway=Harbor");
+  catalog.click();
+  await findByRole(document.body, "tab", { name: "Catalog", selected: true });
+  expect(getByRole(document.body, "tab", { name: "Visibility" }).getAttribute("href")).toBe("/settings/admin/extensions/visibility?gateway=Harbor");
+});
+
+it("keeps a catalog install pending when switching to Visibility and back", async () => {
+  const operation = Promise.withResolvers<Response>();
+  const row = { id: "sample", name: "Sample", category: "data", usedByAgents: 0, state: "available", version: "1.0.0" };
+  const { loadCapabilities, requests } = openAdmin("/settings/admin/extensions", "superadmin", {
+    additionalResponse: (path) => {
+      if (path === "/api/admin/extension-catalog") return Response.json({ entries: [row] });
+      if (path === "/api/admin/extension-catalog/sample/install") return operation.promise;
+    },
+  });
+  loadCapabilities();
+  const install = await findByRole<HTMLButtonElement>(document.body, "button", { name: "Install" });
+  install.click();
+  await waitFor(() => expect(install.disabled).toBe(true));
+  getByRole(document.body, "tab", { name: "Visibility" }).click();
+  await findByRole(document.body, "tab", { name: "Visibility", selected: true });
+  getByRole(document.body, "tab", { name: "Catalog" }).click();
+  const visible = await findByRole<HTMLButtonElement>(document.body, "button", { name: "Install" });
+  expect(visible.disabled).toBe(true);
+  expect(requests.filter((path) => path === "/api/admin/extension-catalog/sample/install")).toHaveLength(1);
+  operation.resolve(Response.json({ ...row, state: "installed", installedVersion: "1.0.0" }));
+});
+
 it("keeps ?gateway when an old Admin link names a linked gateway, and sends a Configuration page to Administration", async () => {
   const { loadCapabilities } = openAdmin("/admin/extensions?gateway=Harbor", undefined, {
     gateways: ["Harbor"],
