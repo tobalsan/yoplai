@@ -8,17 +8,17 @@ export const OAUTH_POLL_INTERVAL_MS = 2_000;
 export const OAUTH_PREPARE_TIMEOUT_MS = 30_000;
 const MAX_POLL_FAILURES = 3;
 
-export type OAuthFlowFailure = "popup_blocked" | "start_failed" | "status_failed" | "closed" | "timed_out" | "denied" | "unconfirmed";
+export type OAuthFlowFailure = "popup_blocked" | "start_failed" | "status_failed" | "closed" | "timed_out" | "denied" | "unconfirmed" | "attempt_failed";
 
 export type OAuthFlowState =
   | { phase: "idle" }
   | { phase: "preparing" }
   | { phase: "waiting" }
   | { phase: "connected" }
-  | { phase: "failed"; reason: OAuthFlowFailure; message: string };
+  | { phase: "failed"; reason: OAuthFlowFailure; message: string; /** What the page read for an `attempt_failed` ending. */ detail?: string };
 
 /** What the page reads from the remote after each poll. */
-export type OAuthVerdict = "connected" | "denied" | "pending";
+export type OAuthVerdict = "connected" | "denied" | "pending" | { failed: string };
 
 export type OAuthFlowRequest<Snapshot> = {
   /** Reads the remote status. A failed read must throw. */
@@ -43,6 +43,7 @@ const MESSAGES: Record<OAuthFlowFailure, string> = {
   timed_out: "The connection did not finish in time. Try again.",
   denied: "The provider did not grant the required access.",
   unconfirmed: "The gateway cannot confirm a new connection. Check the connection status.",
+  attempt_failed: "Sign-in failed. Try again.",
 };
 
 /** The deadline rejects even when `run` ignores its signal. */
@@ -116,9 +117,9 @@ export function createOAuthPopupFlow() {
     if (!opened) return finish({ phase: "failed", reason: "popup_blocked", message: MESSAGES.popup_blocked });
     popup = opened;
     setState({ phase: "preparing" });
-    const fail = (reason: OAuthFlowFailure, message = MESSAGES[reason]): OAuthFlowState => {
+    const fail = (reason: OAuthFlowFailure, message = MESSAGES[reason], detail?: string): OAuthFlowState => {
       closePopup();
-      return finish({ phase: "failed", reason, message });
+      return finish({ phase: "failed", reason, message, ...(detail === undefined ? {} : { detail }) });
     };
     function finish(next: OAuthFlowState): OAuthFlowState {
       if (current()) setState(next);
@@ -169,6 +170,7 @@ export function createOAuthPopupFlow() {
         if (remaining() === 0) return fail(request.canProve(before) ? "timed_out" : "unconfirmed");
         failures = 0;
         const verdict = request.verdict(before, now);
+        if (typeof verdict === "object") return fail("attempt_failed", MESSAGES.attempt_failed, verdict.failed);
         if (verdict === "connected") {
           closePopup();
           finish({ phase: "connected" });

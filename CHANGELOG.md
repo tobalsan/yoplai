@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Added
+
+- Admins, superadmins and single users can set up an MCP server without dynamic client registration (Slack, HubSpot, Google) in the UI. **Add custom extension** asks for the OAuth client ID and optional secret, shows the redirect URL to register, and signs in through a popup. The server page has a **Configure OAuth app** section to change the client ID and replace, add or remove the secret. The secret is stored in the agent `.env` (`mcp.json` keeps a `${NAME}` reference) and is never sent back to the browser. Extensions get an optional `updateAgentEnv` host hook for this; saving it restarts the agent's Durable sandbox containers.
+
 ### Changed
 
 - CLI runtime agents (Claude Code, Codex, OpenCode, Antigravity, Grok, Pi CLI) now renew their CLI session once it grows past 150K tokens, in the main chat, in each personal thread, and in rooms, room threads and room-backed threads. A renewed room session opens with the room's earlier messages and the agent's own replies. Removing and re-adding an agent starts a clean CLI session. The new session gets the current system prompt and a handoff (Memory, older excerpts, recent messages with `session_history` ids), and the feed shows a "Memory refreshed" marker (none in shared room feeds). A switch to another runtime, or from a Pi model, carries the conversation over the same way.

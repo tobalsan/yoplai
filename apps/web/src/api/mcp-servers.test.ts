@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cachedMcpServers, fetchMcpServer, fetchMcpServers, fetchMcpServersFast, removeMcpServer, refreshMcpServerIcon, refreshMcpCatalogIcon } from "./mcp-servers";
+import { OAuthClientRequiredError, fetchMcpOAuthStatus } from "./mcp-oauth-client";
+import { addMcpServer, cachedMcpServers, fetchMcpServer, fetchMcpServers, fetchMcpServersFast, removeMcpServer, refreshMcpServerIcon, refreshMcpCatalogIcon } from "./mcp-servers";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -97,4 +98,45 @@ it("keeps a refreshed icon in the cache when an earlier live check finishes late
   old.resolve(new Response(JSON.stringify({ servers: [{ name: "docs", iconUrl: "https://old.test/icon.png" }] })));
   await checking;
   expect(cachedMcpServers("icon-race")?.servers[0]?.iconUrl).toBe("https://new.test/icon.png");
+});
+
+describe("addMcpServer with a non-DCR server", () => {
+  const body = { error: "oauth_client_required", message: "no DCR", name: "slack", redirectUri: "https://gw.test/api/mcp/oauth/callback", displayName: "Slack", iconUrl: "/icons/slack.svg" };
+
+  it("turns the 422 answer into a typed error with the redirect URL", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 422 })));
+    const error = await addMcpServer("a", "https://slack.test/mcp", "team").catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(OAuthClientRequiredError);
+    expect(error).toMatchObject({ name: "slack", displayName: "Slack", iconUrl: "/icons/slack.svg", redirectUri: body.redirectUri });
+  });
+
+  it("keeps the plain text of any other failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("Server already added", { status: 409 })));
+    await expect(addMcpServer("a", "https://x.test/mcp", "team")).rejects.toThrow("Server already added");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "other" }), { status: 422 })));
+    await expect(addMcpServer("a", "https://x.test/mcp", "team")).rejects.not.toBeInstanceOf(OAuthClientRequiredError);
+  });
+
+  it("sends the OAuth app and no return path on request", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ server: { name: "slack" }, authorizationUrl: "https://p.test/a" })));
+    vi.stubGlobal("fetch", fetch);
+    await addMcpServer("a", "https://slack.test/mcp", "team", undefined, undefined, { clientId: "cid-1", clientSecret: "shh-1" });
+    expect(JSON.parse(fetch.mock.calls[0]?.[1].body)).toEqual({ url: "https://slack.test/mcp", credentialScope: "team", oauth: { clientId: "cid-1", clientSecret: "shh-1" } });
+  });
+});
+
+it("reads failed attempts next to the server rows of the status", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    servers: [{ name: "slack", url: "https://slack.test/mcp", auth: "oauth", state: "disconnected" }],
+    failedAttempts: [{ url: "https://slack.test/mcp", kind: "client", at: 5 }],
+  }))));
+  expect(await fetchMcpOAuthStatus("a", "team")).toEqual({
+    servers: [{ name: "slack", url: "https://slack.test/mcp", auth: "oauth", state: "disconnected" }],
+    failedAttempts: [{ url: "https://slack.test/mcp", kind: "client", at: 5 }],
+  });
+});
+
+it("reads no failed attempts from an older extension", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ servers: [] }))));
+  expect((await fetchMcpOAuthStatus("a", "team")).failedAttempts).toEqual([]);
 });
