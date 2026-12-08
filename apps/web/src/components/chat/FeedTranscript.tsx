@@ -271,17 +271,17 @@ function liveAnswerParts(parts: FeedPart[]): AnswerPart[] {
   return parts.map((part) => part.type === "text" ? { type: "text", text: part.text } : part);
 }
 
-/** Swaps the last live draft for the settled final reply: the stored text is the narration joined with it. */
+/** Adds the settled final reply to held live parts: it replaces a trailing draft, or follows a trailing tool call. */
 function settledFinal(parts: AnswerPart[], stored: string): AnswerPart[] {
-  const last = parts.findLastIndex((part) => part.type === "text");
-  if (last < 0) return parts;
+  const endsOnText = parts.at(-1)?.type === "text";
+  const narration = parts.filter((part) => part.type === "text");
   let rest = stored;
-  for (const part of parts.slice(0, last)) {
-    if (part.type !== "text") continue;
+  for (const part of endsOnText ? narration.slice(0, -1) : narration) {
     if (!rest.startsWith(part.text)) return parts;
     rest = rest.slice(part.text.length).replace(/^\n/, "");
   }
-  return parts.map((part, index) => index === last ? { ...part, text: rest } : part);
+  if (!endsOnText) return rest ? [...parts, { type: "text", text: rest }] : parts;
+  return parts.map((part, index) => index === parts.length - 1 ? { type: "text", text: rest } : part);
 }
 
 function FeedAnswerParts(props: TranscriptProps & {

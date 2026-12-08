@@ -467,3 +467,23 @@ it("shows a changed settled final reply in place of the live draft while detail 
   await waitFor(() => getByText(root, "Tray is fine."));
   expect(queryByText(root, "Draft")).toBeNull();
 });
+
+it("puts the settled final reply after a trailing tool call, before and after detail arrives", async () => {
+  const calls = runCalls().slice(0, 1);
+  const parts: FeedPart[] = [narrate("Checking"), { type: "tool", call: calls[0] }];
+  const live: FeedLive = { runId: "orchard", toolCalls: calls, reasoning: [], text: "Checking", parts };
+  const pending: ((detail: FeedDetail) => void)[] = [];
+  const { frame } = mount(() => new Promise<FeedDetail>((resolve) => pending.push(resolve)), "full");
+  frame([], live);
+  await waitFor(() => getByText(root, "Checking"));
+  const text = "Checking\nDone";
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text, toolCallCount: 1 }], null);
+  await waitFor(() => getByText(root, "Done"));
+  const check = () => expectOrder(getByText(root, "Checking"), getByRole(root, "button", { name: /tool call/ }), getByText(root, "Done"));
+  check();
+  await waitFor(() => expect(pending).toHaveLength(1));
+  pending.shift()!({ id: "m_2", timestamp: started, text, reasoning: [], toolCalls: calls, parts: [...parts, narrate("Done")] });
+  await waitFor(() => expect(root.querySelector(".feed-row")).toBeTruthy());
+  await waitFor(check);
+  expect(root.textContent!.match(/Done/g)).toHaveLength(1);
+});
