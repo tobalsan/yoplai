@@ -689,3 +689,44 @@ it("indexes older room-thread requests with t_ ids, opens one with session_histo
     await gateway.close();
   }
 }, 120_000);
+
+it("renews on the estimated size of text accepted by a mid-turn steer", async () => {
+  let start!: () => void;
+  let finish!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  const release = new Promise<void>((resolve) => { finish = resolve; });
+  const steer = vi.fn(async () => "accepted" as const);
+  const { seen, run } = recorder(async ({ onSessionHandle }, turn) => {
+    if (turn === 1) {
+      onSessionHandle?.("large-steer");
+      start();
+      await release;
+    }
+    return "Recorded.";
+  });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(run, {
+      capabilities: { queueWhileStreaming: false, interrupt: true, toolEvents: true, fullHistory: false, steering: true },
+      steer,
+    })],
+  });
+  try {
+    expect((await gateway.postMessage("local", "Start the field notes", { clientSendId: "field-notes" })).status).toBe(202);
+    await started;
+    // At roughly four characters per token, these notes alone exceed the 150K renewal ceiling.
+    const notes = "Field notes: " + "x".repeat(610_000);
+    expect((await gateway.postMessage("local", notes, { clientSendId: "long-notes" })).status).toBe(202);
+    await vi.waitFor(async () => expect((await feed(gateway)).items).toHaveLength(2));
+    expect(steer).toHaveBeenCalledTimes(1);
+    finish();
+    await gateway.waitForIdle("local");
+    await say(gateway, "Check the bound notebook");
+    expect(seen).toHaveLength(2);
+    expect(seen[1].native).toBeUndefined();
+    expect((await feed(gateway)).items.filter(({ role }) => role === "seam")).toHaveLength(1);
+  } finally {
+    finish();
+    await gateway.close();
+  }
+}, 30_000);

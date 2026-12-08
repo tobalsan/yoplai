@@ -523,13 +523,15 @@ it.each(["stalls", "fails"])("delivers the reviewed runtime answer and hides unc
 it.each(["queue", "steer"])("with %s, batches queued CLI inputs in order and preserves the failure for both waiters", async (mode) => {
   const started = latch();
   const release = latch();
-  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async () => {
+  const run = vi.fn<AgentRuntime["run"]>().mockImplementationOnce(async ({ onSessionHandle }) => {
+    onSessionHandle?.("orchard-turn");
     started.resolve();
     await release.promise;
     return { text: "Initial watering complete." };
   }).mockRejectedValueOnce({ userFacing: true, message: "Local runtime sign-in expired." });
   const queueMessage = vi.fn();
-  const gateway = await startDurableTestGateway({ extraYaml: `sdk: echo\nqueueMode: ${mode}`, fixtureExtensions: [runtimeFixture(run, { queueMessage })] });
+  const steer = vi.fn(async () => "accepted" as const);
+  const gateway = await startDurableTestGateway({ extraYaml: `sdk: echo\nqueueMode: ${mode}`, fixtureExtensions: [runtimeFixture(run, { queueMessage, steer })] });
   try {
     expect((await gateway.postMessage("local", "Water now", { clientSendId: "water-now" })).status).toBe(202);
     await started.promise;
@@ -552,6 +554,7 @@ it.each(["queue", "steer"])("with %s, batches queued CLI inputs in order and pre
       "[from Local user via web]\nWater now",
       "[from Local user via web]\nCheck the apple trees\n\n[from Local user via web]\nCheck the pear trees",
     ]);
+    expect(steer).not.toHaveBeenCalled();
     expect(queueMessage).not.toHaveBeenCalled();
   } finally {
     release.resolve();

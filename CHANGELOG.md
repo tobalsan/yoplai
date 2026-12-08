@@ -16,7 +16,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
-- Durable chats honor agent YAML `queueMode`. Steer between Pi tool rounds, queue behind the active turn, or interrupt the requester's own turn. CLI runtimes queue steered follow-ups.
+- Durable chats honor agent YAML `queueMode`. Steer between Pi tool rounds, queue behind the active turn, or interrupt the requester's own turn. A CLI runtime that supports steering can accept text follow-ups from the same requester during the turn. Other follow-ups wait in the queue.
 - One **Settings** item in the gear menu replaces Admin and Account settings. One sidebar has Account, Configuration (this computer) and Administration (a gateway you administer, with a gateway picker when you administer two or more). New URLs: `/settings/<page>` and `/settings/admin/<page>`; old `/admin/*`, `/account/*` and `/remote-gateways` links redirect. On a phone `/settings` shows the whole list.
 - Pairings on a desktop are grouped by linked gateway, with no picker.
 - The room run panel of a CLI runtime agent now shows thinking, narration and tool calls in the order they happened, live and after a reload; the final reply stays the answer below the trace.

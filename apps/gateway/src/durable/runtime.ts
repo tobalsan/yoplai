@@ -1,4 +1,5 @@
 import { addAbortListener } from "node:events";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { assertCliRuntimeRun, readCliRuntimesMode } from "../agent-management/cli-runtimes.js";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { copyJson, type JsonValue } from "@earendil-works/chord/json";
@@ -7,7 +8,7 @@ import {
   type Api, type AssistantMessage, type AssistantMessageEventStream, type Model, type TranscriptContext,
 } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
-import { defineDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
+import { defineDoc, InboxDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
 import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type StreamEvent } from "@yoplai/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
@@ -15,9 +16,10 @@ import { oneLine } from "../history/condense.js";
 import { logWarn } from "../logging.js";
 import { openRuntimeTools } from "../runtime-tools/server.js";
 import { validateAgentRuntime } from "../sdk/runtime-features.js";
+import { inputsFromRequester, isHumanInput } from "./requester.js";
 import { rememberRuntimeFailure } from "./runtime-failure.js";
 import { INPUT_CEILING_TOKENS } from "./compaction.js";
-import { FailureNoteEntry, isRuntimeText, ReviewDoc, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeRow, type RuntimeTextView, type RuntimeToolView } from "./state.js";
+import { FailureNoteEntry, InputEntry, isRuntimeText, ReviewDoc, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, type RuntimeRow, type RuntimeTextView, type RuntimeToolView, type StoredInput } from "./state.js";
 import type { createDurableTools } from "./tools.js";
 
 const alreadyDispatched = "The runtime request was already dispatched.";
@@ -140,6 +142,90 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
   }, context);
 }
 
+const STEERING_POLL_MS = 100;
+
+function watchRuntimeInbox(
+  conversation: Conversation, harness: Harness, task: TaskId, signal: AbortSignal,
+  steer: (text: string) => Promise<"accepted" | "rejected">, count: (chars: number) => void,
+) {
+  const id = conversation.id;
+  const closed = new AbortController();
+  const stopped = AbortSignal.any([signal, closed.signal]);
+  let awaitingAcceptance = false;
+  let finished = false;
+  let placing: Promise<boolean> | undefined;
+  async function poll() {
+    while (!stopped.aborted) {
+      // InboxDoc keeps items in ascending ID order.
+      const head = (await harness.snapshot(InboxDoc, id, context))?.items[0];
+      if (head?.mode === "steer" && typeof head.content === "string" && head.entry?.kind === InputEntry.kind) {
+        const { entry, content } = head;
+        const data = entry.data as StoredInput;
+        if (!data.attachments && isHumanInput(data)) {
+          const eligible = await conversation.commit(async (tx) => {
+            const { run } = await tx.doc(LiveDoc, id);
+            const inbox = await tx.doc(InboxDoc, id);
+            return run?.taskId === task && !run.afterRun && inbox.items[0]?.id === head.id &&
+              await inputsFromRequester(tx, id, run.inputs, data);
+          }, context);
+          if (stopped.aborted) return;
+          if (eligible) {
+            awaitingAcceptance = true;
+            try {
+              if (await steer(content) !== "accepted") return;
+            } catch {
+              return;
+            } finally {
+              awaitingAcceptance = false;
+            }
+            if (signal.aborted || finished) {
+              logWarn("Durable runtime accepted a steer after the turn closed", { conversationId: id, submissionId: head.id });
+              return;
+            }
+            count(content.length);
+            placing = conversation.commit(async (tx) => {
+              const { run } = await tx.doc(LiveDoc, id);
+              const inbox = await tx.doc(InboxDoc, id);
+              if (signal.aborted || run?.taskId !== task || run.afterRun || inbox.items[0]?.id !== head.id ||
+                  (await tx.submission(head.id))?.status !== "queued") return false;
+              const doc = await tx.doc(RuntimeDoc, id);
+              signal.throwIfAborted();
+              const placed = await tx.appendEntry(id, {
+                ...entry, model: [{ role: "user", content, timestamp: Date.now() }],
+              });
+              signal.throwIfAborted();
+              inbox.items.shift();
+              tx.placeSubmission(head.id, placed.id);
+              run.inputs.push(head.id);
+              if (doc.dispatched === undefined || doc.dispatched < placed.id) doc.dispatched = placed.id;
+              return true;
+            }, context).catch(() => false);
+            const placed = await placing;
+            placing = undefined;
+            if (!placed) {
+              logWarn("Durable runtime could not place an accepted steer", { conversationId: id, submissionId: head.id });
+              return;
+            }
+            continue;
+          }
+        }
+      }
+      await delay(STEERING_POLL_MS, undefined, { signal: stopped });
+    }
+  }
+  void poll().catch(() => {
+    if (!stopped.aborted) logWarn("Durable runtime inbox watch failed", { conversationId: id });
+  });
+  return async () => {
+    closed.abort();
+    // An acknowledgement and the answer can resolve in the same tick.
+    // Drain those acknowledgements without waiting for a stalled hook.
+    if (awaitingAcceptance && !signal.aborted) await setImmediate();
+    finished = true;
+    await placing;
+  };
+}
+
 type ToolArguments = Extract<AssistantMessage["content"][number], { type: "toolCall" }>["arguments"];
 const ARGUMENT_LIMIT = 2_000;
 const TRACE_VISIBILITY_GRACE_MS = 500;
@@ -169,6 +255,8 @@ export function streamRuntime(
 
   void (async () => {
     let cleanupRuntime: (() => void) | undefined;
+    let closeSteering: ReturnType<typeof watchRuntimeInbox> | undefined;
+    let runtimeRunning = false;
     let length = false;
     // What the CLI saw this turn, to size its session. A runtime-reported `usage` replaces the estimate.
     let seenChars = 0;
@@ -299,6 +387,7 @@ export function streamRuntime(
       const { runtime } = entry;
       let handle: unknown;
       let hasHandle = false;
+      const steer = runtime.capabilities.steering === true ? runtime.steer?.bind(runtime) : undefined;
       const abort = async () => {
         if (!hasHandle) return;
         try {
@@ -378,6 +467,7 @@ export function streamRuntime(
         bridge.close();
         signal.removeEventListener("abort", abort);
       };
+      runtimeRunning = true;
       const result = await runtime.run({
         agentId: agent.id, agent, model: { ...agent.model, provider: agent.model.provider ?? model.provider }, message: input,
         sessionId: principal.sessionId, sessionOwnerId: principal.sessionOwnerId, userId: principal.userId,
@@ -410,6 +500,10 @@ export function streamRuntime(
           handle = value;
           hasHandle = true;
           if (signal.aborted) void abort();
+          else if (steer && consumed.task !== undefined && runtimeRunning && !closeSteering) {
+            closeSteering = watchRuntimeInbox(conversation, harness, consumed.task, signal,
+              (text) => steer(handle, text), (chars) => { seenChars += chars; });
+          }
         },
         onEvent: publish,
         onHistoryEvent(event) {
@@ -425,6 +519,9 @@ export function streamRuntime(
           }
         },
       });
+      runtimeRunning = false;
+      if (closeSteering) await closeSteering();
+      closeSteering = undefined;
       if (pendingEvents && !signal.aborted && !result.aborted) await pendingEvents;
       cleanupRuntime();
       cleanupRuntime = undefined;
@@ -460,6 +557,8 @@ export function streamRuntime(
         }
       }
     } finally {
+      runtimeRunning = false;
+      if (closeSteering) await closeSteering();
       cleanupRuntime?.();
     }
     if (sized) {
