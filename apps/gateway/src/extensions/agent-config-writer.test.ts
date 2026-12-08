@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onAgentEnvChanged } from "../config/agent-env-changes.js";
 import yaml from "js-yaml";
 import {
   AgentYamlConfigSchema,
@@ -12,6 +13,7 @@ import { z } from "zod";
 import {
   ExtensionConfigValidationError,
   secretEnvName,
+  updateAgentEnv,
   updateAgentExtensionConfig,
   updateAgentWebhook,
 } from "./agent-config-writer.js";
@@ -571,5 +573,50 @@ extensions:
     expect(await readFile(path.join(workspaceDir, "agent.yaml"), "utf8")).toBe(
       invalid
     );
+  });
+});
+
+describe("updateAgentEnv", () => {
+  it("upserts and removes lines, keeps the others, writes 0600 and signals", async () => {
+    const envPath = path.join(workspaceDir, ".env");
+    await writeFile(envPath, "KEEP=1\nMCP_OLD_CLIENT_SECRET=old\nMCP_GONE_CLIENT_SECRET=x\n");
+    const changed = vi.fn();
+    const off = onAgentEnvChanged(changed);
+    await updateAgentEnv(workspaceDir, {
+      set: { MCP_OLD_CLIENT_SECRET: "new value", MCP_NEW_CLIENT_SECRET: "n" },
+      remove: ["MCP_GONE_CLIENT_SECRET"],
+    });
+    off();
+    expect(await readFile(envPath, "utf8")).toBe(
+      'KEEP=1\nMCP_OLD_CLIENT_SECRET="new value"\nMCP_NEW_CLIENT_SECRET=n\n'
+    );
+    expect((await stat(envPath)).mode & 0o777).toBe(0o600);
+    expect(changed).toHaveBeenCalledWith(workspaceDir);
+  });
+
+  it("creates the file when it does not exist", async () => {
+    await updateAgentEnv(workspaceDir, { set: { MCP_A_CLIENT_SECRET: "s" } });
+    expect(await readFile(path.join(workspaceDir, ".env"), "utf8")).toBe("MCP_A_CLIENT_SECRET=s\n");
+  });
+
+  it("refuses newline values and invalid names without touching the file", async () => {
+    const envPath = path.join(workspaceDir, ".env");
+    await writeFile(envPath, "KEEP=1\n");
+    await expect(updateAgentEnv(workspaceDir, { set: { MCP_A: "a\nb" } })).rejects.toThrow(/one line/);
+    await expect(updateAgentEnv(workspaceDir, { set: { "1BAD": "a" } })).rejects.toThrow(/Invalid env name/);
+    await expect(updateAgentEnv(workspaceDir, { remove: ["A-B"] })).rejects.toThrow(/Invalid env name/);
+    expect(await readFile(envPath, "utf8")).toBe("KEEP=1\n");
+  });
+
+  it("fails on an unreadable .env instead of overwriting it", async () => {
+    const envPath = path.join(workspaceDir, ".env");
+    await writeFile(envPath, "KEEP=1\n");
+    await chmod(envPath, 0o000);
+    try {
+      await expect(updateAgentEnv(workspaceDir, { set: { MCP_A_CLIENT_SECRET: "s" } })).rejects.toThrow();
+    } finally {
+      await chmod(envPath, 0o600);
+    }
+    expect(await readFile(envPath, "utf8")).toBe("KEEP=1\n");
   });
 });
