@@ -356,16 +356,16 @@ export default function App() {
           <Route path="/linked-gateways" component={RemoteGateways} />
           <Route path="/linked-devices" component={GatewayLinks} />
           <Route path="/local-clis" component={() => <ConfigurationRoute page="local-clis" component={LocalClis} />} />
-          <Route path="/extensions" component={() => <ConfigurationRoute page="extensions" component={LazyAdminExtensionsPage} />} />
-          <Route path="/mcp-servers" component={() => <ConfigurationRoute page="mcp-servers" component={LazyAdminMcpServersPage} />} />
+          <Route path="/extensions/:tab?" component={() => <ConfigurationRoute page="extensions" component={LazyAdminExtensionsPage} />} />
+          <Route path="/mcp-servers/:tab?" component={() => <ConfigurationRoute page="mcp-servers" component={LazyAdminMcpServersPage} />} />
           <Route path="/skills" component={() => <ConfigurationRoute page="skills" component={LazyAdminSkillsPage} />} />
           <Route path="/quota" component={() => <ConfigurationRoute page="quota" component={LazyAdminQuotaPage} />} />
           <Route path="/admin/users" component={() => <AdministrationRoute page="users" component={LazyAdminUsersPage} />} />
           <Route path="/admin/teams" component={() => <AdministrationRoute page="teams" component={LazyAdminTeamsPage} />} />
           <Route path="/admin/agent-management" component={() => <AdministrationRoute page="agent-management" component={LazyAgentManagementPage} />} />
           <Route path="/admin/server-clis" component={() => <AdministrationRoute page="server-clis" component={ServerClisPage} />} />
-          <Route path="/admin/extensions" component={() => <AdministrationRoute page="extensions" component={LazyAdminExtensionsPage} />} />
-          <Route path="/admin/mcp-servers" component={() => <AdministrationRoute page="mcp-servers" component={LazyAdminMcpServersPage} />} />
+          <Route path="/admin/extensions/:tab?" component={() => <AdministrationRoute page="extensions" component={LazyAdminExtensionsPage} />} />
+          <Route path="/admin/mcp-servers/:tab?" component={() => <AdministrationRoute page="mcp-servers" component={LazyAdminMcpServersPage} />} />
           <Route path="/admin/skills" component={() => <AdministrationRoute page="skills" component={LazyAdminSkillsPage} />} />
           <Route path="/admin/quota" component={() => <AdministrationRoute page="quota" component={() => <QuotaPage local={LazyAdminQuotaPage} />} />} />
         </Route>

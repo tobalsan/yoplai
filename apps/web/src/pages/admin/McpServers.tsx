@@ -9,31 +9,23 @@ import {
   updateMcpCatalogServer,
   type McpCatalogServer,
 } from "../../api/mcp-servers";
-import AdminLayout from "./AdminLayout";
-import { McpIcon } from "../../components/McpExtensionCard";
+import { McpIcon, MCP_EXTENSION_STYLES } from "../../components/McpExtensionCard";
+import { Button } from "../../components/ui/Button";
 import { gatewayKey } from "../../api/gateway";
-import { missingGatewayText, useGatewayChoice } from "../../lib/gateway-choice";
-import { RequesterFailure } from "../../lib/page-visit";
-import { useRequester } from "../../lib/requester";
+import { AddMcpServerDialog } from "./AddMcpServerDialog";
+import { ExtensionSettings, useExtensionSettings } from "./ExtensionSettings";
 import { createResourceKey } from "../../lib/resource-key";
 
 const message = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 
 export default function AdminMcpServersPage() {
-  // The explicit gateway choice. A gateway that is not configured makes no call and never means Local.
-  const choice = useGatewayChoice();
-  const gateway = choice.gateway;
-  // The remote requester decides what the page offers. The local session and role never apply to a gateway.
-  const requester = useRequester(gateway);
-  // Local keeps its old behavior: the gateway refuses what the role may not do. A gateway is read-only
-  // until its requester is known, and a remote multi-user gateway allows only its superadmin.
-  const canWrite = () => gateway() === undefined || (requester().ready && !requester().unknown && (!requester().multiUser || requester().isSuperadmin));
-  // The catalog needs the mcp extension on the gateway. A failed capability read is not "not installed".
-  const capabilityKnown = () => choice.ready() && requester().ready && !requester().unknown;
+  const settings = useExtensionSettings();
+  const { choice, gateway, requester, canWrite, known: capabilityKnown } = settings;
   const mcpOn = () => capabilityKnown() && requester().isExtensionEnabled("mcp");
   const mcpOff = () => capabilityKnown() && !requester().isExtensionEnabled("mcp");
+  const [busy, setBusy] = createSignal(false);
   const [result, { mutate, refetch }] = createResource(
-    createResourceKey(() => (mcpOn() ? { gateway: gateway() } : null)),
+    createResourceKey(() => mcpOn() && (!settings.visibility() || busy()) ? { gateway: gateway() } : null),
     async (key): Promise<{ key: string; servers: McpCatalogServer[] }> => ({ key: gatewayKey(key.gateway), servers: await fetchMcpCatalog(key.gateway) })
   );
   // The catalog of another gateway is never current data. Server names repeat across gateways.
@@ -44,10 +36,7 @@ export default function AdminMcpServersPage() {
     return value?.key === gatewayKey(gateway()) ? value.servers : undefined;
   });
   const [error, setError] = createSignal<string>();
-  const [busy, setBusy] = createSignal(false);
-  const [url, setUrl] = createSignal("");
-  const [name, setName] = createSignal("");
-  const [description, setDescription] = createSignal("");
+  const [addOpen, setAddOpen] = createSignal(false);
   const [editing, setEditing] = createSignal<string>();
   const [editName, setEditName] = createSignal("");
   const [editDescription, setEditDescription] = createSignal("");
@@ -67,13 +56,14 @@ export default function AdminMcpServersPage() {
     iconAttempts.clear();
     setError(undefined);
     setBusy(false);
-    setUrl("");
-    setName("");
-    setDescription("");
+    setAddOpen(false);
     setEditing(undefined);
     setConfirming(undefined);
     setIconResults({});
     setListUnknown(false);
+  });
+  createComputed(() => {
+    if (!mcpOn() || settings.visibility()) setAddOpen(false);
   });
   onCleanup(() => { visit++; });
 
@@ -119,7 +109,7 @@ export default function AdminMcpServersPage() {
 
   /** Runs one write for the gateway that is shown now. `uncertain` writes read the list again after an error. */
   async function run(action: (host: string | undefined, live: () => boolean) => Promise<void>, fallback: string, uncertain = true) {
-    if (!choice.ready() || !canWrite() || listUnknown()) return;
+    if (!choice.ready() || !canWrite() || listUnknown() || busy()) return;
     const host = gateway();
     const mine = visit;
     const live = () => visit === mine;
@@ -133,13 +123,12 @@ export default function AdminMcpServersPage() {
     if (live()) setBusy(false);
   }
 
-  const add = (event: Event) => {
-    event.preventDefault();
+  const add = (draft: { url: string; displayName: string; description: string }) => {
     void run(async (host, live) => {
-      await addMcpCatalogServer({ url: url().trim(), displayName: name(), description: description() }, host);
+      await addMcpCatalogServer(draft, host);
       if (!live()) return;
-      setUrl(""); setName(""); setDescription("");
-      await refetch();
+      setAddOpen(false);
+      await settleList(live);
     }, "Failed to add MCP server.");
   };
   const startEdit = (server: McpCatalogServer) => {
@@ -160,46 +149,40 @@ export default function AdminMcpServersPage() {
     setConfirming(undefined);
   }, "Failed to remove MCP server.");
 
-  const missing = () => { const selection = choice.selection(); return selection.state === "missing" ? selection : undefined; };
   const writeOff = () => busy() || !canWrite() || listUnknown();
+  const dialogOpen = () => addOpen() && mcpOn() && !settings.visibility();
+  const closeAdd = () => { setAddOpen(false); setError(undefined); };
+  const addButton = () => (
+    <Button variant="primary" icon="fa-solid fa-plus" disabled={writeOff()} onClick={() => {
+      setError(undefined);
+      setAddOpen(true);
+    }}>Add server</Button>
+  );
 
   return (
-    <AdminLayout
-      title="MCP servers"
-      description="Shared remote MCP servers every agent can enable from its extensions page. Users connect their own account; nothing is connected here."
-    >
-      <Show when={missing()}>{(selection) => <p class="mcps-error" role="alert">{missingGatewayText(selection())} <button type="button" onClick={choice.retry}>Retry</button></p>}</Show>
-      <Show when={choice.ready() && requester().ready && requester().unknown}>
-        <RequesterFailure requester={requester} class="mcps-error">Could not read your permissions on {gateway() ?? "this gateway"}. The controls stay off.</RequesterFailure>
-      </Show>
-      <Show when={gateway() !== undefined && requester().ready && !requester().unknown && requester().multiUser && !requester().isSuperadmin}>
-        <p class="mcps-empty" role="status">Only the superadmin of {gateway()} can change this catalog.</p>
-      </Show>
-      <Show when={mcpOff()}>
-        <p class="mcps-empty" role="status">The MCP extension is not installed on this gateway.</p>
-      </Show>
-      <Show when={mcpOn()}>
-      <form class="mcps-add" onSubmit={add}>
-        <input type="url" required aria-label="Server URL" placeholder="https://mcp.example.com/mcp" value={url()} onInput={(event) => setUrl(event.currentTarget.value)} />
-        <input type="text" maxLength={100} aria-label="Name (optional)" placeholder="Display name, e.g. Atlassian" value={name()} onInput={(event) => setName(event.currentTarget.value)} />
-        <input type="text" maxLength={500} aria-label="Description (optional)" placeholder="What this server gives agents access to" value={description()} onInput={(event) => setDescription(event.currentTarget.value)} />
-        <button type="submit" disabled={writeOff() || !choice.ready()}>Add server</button>
-      </form>
-      </Show>
-      <Show when={error()}>{(text) => <p class="mcps-error" role="alert">{text()}</p>}</Show>
-      <Show when={listUnknown()}>
-        <p class="mcps-error" role="alert">The server list could not be read after the error, and the change may have happened. Read the list before you change it again. <button type="button" disabled={busy()} onClick={() => void retryRead()}>Read list</button></p>
-      </Show>
-      <Show when={choice.ready() && result.error}><p class="mcps-error" role="alert">{message(result.error, "Failed to load MCP servers.")}</p></Show>
-      <div>
+    <ExtensionSettings kind="mcp" settings={settings}>
+      <Show when={!settings.visibility()}>
+        <Show when={mcpOff()}>
+          <p class="mcps-empty" role="status">The MCP extension is not installed on this gateway.</p>
+        </Show>
+        <Show when={mcpOn() && servers()?.length !== 0}>
+          <div class="mcps-toolbar">
+            <Show when={servers()}>{(list) => <span>{list().length} shared {list().length === 1 ? "server" : "servers"}</span>}</Show>
+            {addButton()}
+          </div>
+        </Show>
+        <Show when={!dialogOpen() && error()}>{(text) => <p class="mcps-error" role="alert">{text()}</p>}</Show>
+        <Show when={!dialogOpen() && listUnknown()}>
+          <p class="mcps-error" role="alert">The server list could not be read after the error, and the change may have happened. Read the list before you change it again. <button type="button" disabled={busy()} onClick={() => void retryRead()}>Read list</button></p>
+        </Show>
+        <Show when={choice.ready() && result.error}><p class="mcps-error" role="alert">{message(result.error, "Failed to load MCP servers.")}</p></Show>
         <Show when={servers()} fallback={<Show when={choice.selection().state === "loading" || (choice.ready() && result.loading)}><div class="mcps-empty">Loading…</div></Show>}>
           {(list) => (
-            <Show when={list().length > 0} fallback={<div class="mcps-empty">No shared MCP servers yet.</div>}>
-              <div class="mcps-grid">
+            <Show when={list().length > 0} fallback={<div class="mcps-empty mcps-empty-list"><p>No shared MCP servers yet.</p>{addButton()}</div>}>
               <For each={list()}>
                 {(server) => (
                   <div class="mcps-row" data-server={server.name}>
-                    <McpIcon src={server.iconUrl} />
+                    <McpIcon src={server.iconUrl} plug />
                     <div class="mcps-info">
                       <Show when={editing() === server.name} fallback={
                         <>
@@ -235,33 +218,15 @@ export default function AdminMcpServersPage() {
                   </div>
                 )}
               </For>
-              </div>
             </Show>
           )}
         </Show>
-      </div>
-      <style>{`
-        .mcps-add { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-        .mcps-add input, .mcps-info input { flex: 1; min-width: 160px; padding: 8px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-base); color: var(--text-primary); }
-        .mcps-add button, .mcps-actions button { border: 1px solid var(--border-default); border-radius: 7px; padding: 6px 10px; color: var(--text-primary); background: var(--bg-raised); cursor: pointer; font: inherit; font-size: 13px; }
-        .mcps-add button:disabled, .mcps-actions button:disabled { opacity: .5; cursor: default; }
-        .mcps-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-        .mcps-row { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-raised); }
-        .mcps-row > .edit-agent-ext-icon { align-self: flex-start; }
-        .mcps-actions { flex-wrap: wrap; }
-        @media (max-width: 720px) { .mcps-grid { grid-template-columns: minmax(0, 1fr); } }
-        .mcps-row .edit-agent-ext-icon { flex-shrink: 0; width: 36px; height: 36px; border-radius: 8px; background: #fff; padding: 5px; border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06)); color: var(--text-tertiary); display: flex; align-items: center; justify-content: center; overflow: hidden; }
-        .mcps-row .edit-agent-ext-icon svg { width: 20px; height: 20px; }
-        .mcps-row .edit-agent-ext-icon-img { width: 100%; height: 100%; object-fit: contain; }
-        .mcps-row .mcp-ext-icon-filled { padding: 0; }
-        .mcps-row .mcp-ext-icon-filled .edit-agent-ext-icon-img { object-fit: cover; }
-        .mcps-info { width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-        .mcps-name { color: var(--text-primary); font-weight: 600; }
-        .mcps-sub { color: var(--text-secondary); font-size: 0.82rem; overflow-wrap: anywhere; }
-        .mcps-actions { display: flex; align-items: center; gap: 8px; }
-        .mcps-empty { padding: 16px 18px; color: var(--text-secondary); }
-        .mcps-error { color: var(--error, #ef4444); }
-      `}</style>
-    </AdminLayout>
+        <Show when={dialogOpen()}>
+          <AddMcpServerDialog where={settings.where()} busy={busy()} disabled={writeOff()} error={error()}
+            listUnknown={listUnknown()} recovery={() => void retryRead()} onClose={closeAdd} onAdd={add} />
+        </Show>
+        <style>{MCP_EXTENSION_STYLES}</style>
+      </Show>
+    </ExtensionSettings>
   );
 }

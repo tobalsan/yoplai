@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { Suspense, type JSX } from "solid-js";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
@@ -32,14 +33,20 @@ let history: ReturnType<typeof createMemoryHistory>;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const text = () => container.textContent ?? "";
 const button = (name: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim().startsWith(name));
-const star = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label$="${label} as top"]`);
+const featured = (label: string) => {
+  const row = queryByRole(container, "radiogroup", { name: `Visibility of ${label}` });
+  return row && getByRole<HTMLButtonElement>(row, "radio", { name: "Featured" });
+};
+const setStandard = (label: string) => getByRole(
+  getByRole(container, "radiogroup", { name: `Visibility of ${label}` }), "radio", { name: "Standard" },
+).click();
 function mount(path: string, extra?: () => JSX.Element) {
   history = createMemoryHistory();
   history.set({ value: path, replace: true });
   dispose = render(() => (
     <MemoryRouter history={history} root={(props: { children?: JSX.Element }) => <Suspense>{props.children}</Suspense>}>
-      <Route path="/admin/extensions" component={AdminExtensionsPage} />
-      <Route path="/admin/mcp-servers" component={AdminMcpServersPage} />
+      <Route path="/admin/extensions/:tab?" component={AdminExtensionsPage} />
+      <Route path="/admin/mcp-servers/:tab?" component={AdminMcpServersPage} />
       <Route path="/alerts" component={() => extra?.() ?? <p>none</p>} />
       <Route path="/review-away" component={() => <h1>Other page</h1>} />
     </MemoryRouter>
@@ -72,35 +79,27 @@ afterEach(() => {
 });
 
 describe("global extension administration", () => {
-  it("starts on Local and leaves gateway selection to the sidebar", async () => {
+  it("starts on Local without reading visibility flags", async () => {
     mount("/admin/extensions");
-    await vi.waitFor(() => expect(text()).toContain("Ext local-only"));
-    expect(container.querySelector('select[aria-label="Gateway"]')).toBeNull();
-    expect(gateways.log().some((line) => line.includes("/api/relay/gateways/"))).toBe(false);
+    await vi.waitFor(() => expect(text()).toContain("Install extensions on this computer."));
+    expect(queryByRole(container, "tablist")).toBeNull();
+    expect(gateways.log()).not.toContain("GET /api/admin/top-extensions");
   });
 
-  it("reads and saves the Top flags of the chosen gateway, and keeps equal extension IDs apart", async () => {
-    gateways.on("PUT", `${east}/api/admin/top-extensions`, (request) => ({ json: { ...top([]), ...(request.body as object) } }));
-    mount("/admin/extensions");
-    await vi.waitFor(() => expect(star("Ext exa")).not.toBeNull());
-    expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("false");
-    history.set({ value: history.get() + "?gateway=east" });
-    await vi.waitFor(() => expect(history.get()).toBe("/admin/extensions?gateway=east"));
-    await vi.waitFor(() => expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("true"));
-    expect(text()).not.toContain("Ext local-only");
-    star("Ext exa")!.click();
-    await vi.waitFor(() => expect(gateways.requests.find((request) => request.method === "PUT")?.url).toBe(`${east}/api/admin/top-extensions`));
+  it("reads and saves flags of the chosen gateway", async () => {
+    gateways.on("PUT", `${east}/api/admin/top-extensions`, (request) => ({ json: request.body }));
+    mount("/admin/extensions/visibility?gateway=east");
+    await vi.waitFor(() => expect(featured("Ext exa")?.getAttribute("aria-checked")).toBe("true"));
+    setStandard("Ext exa");
+    await vi.waitFor(() => expect(featured("Ext exa")?.getAttribute("aria-checked")).toBe("false"));
+    expect(gateways.requests.find((request) => request.method === "PUT")?.url).toBe(`${east}/api/admin/top-extensions`);
     expect(gateways.requests.find((request) => request.method === "PUT")?.body).toMatchObject({ extensions: [] });
-    await vi.waitFor(() => expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("false"));
-    // The local flags did not change.
-    history.set({ value: "/admin/extensions" });
-    await vi.waitFor(() => expect(text()).toContain("Ext local-only"));
-    expect(gateways.requests.filter((request) => request.method === "PUT").every((request) => request.url.startsWith(east))).toBe(true);
+    expect(gateways.log()).not.toContain("GET /api/admin/top-extensions");
   });
 
   it("shows the refusal of the remote and no local rows", async () => {
     gateways.on("GET", `${east}/api/admin/top-extensions`, { status: 403, json: { error: "forbidden" } });
-    mount("/admin/extensions?gateway=east");
+    mount("/admin/extensions/visibility?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Only the superadmin can manage top extensions."));
     expect(text()).not.toContain("Ext local-only");
     expect(gateways.requests.map((request) => request.url)).not.toContain("/api/admin/top-extensions");
@@ -108,7 +107,7 @@ describe("global extension administration", () => {
 
   it("shows an offline gateway as an error, not as an empty list", async () => {
     gateways.on("GET", `${east}/api/admin/top-extensions`, { status: 502, json: { error: "gateway_offline" } });
-    mount("/admin/extensions?gateway=east");
+    mount("/admin/extensions/visibility?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("The remote gateway is offline."));
     expect(text()).not.toContain("No extensions.");
   });
@@ -117,68 +116,72 @@ describe("global extension administration", () => {
     mount("/admin/extensions?gateway=ghost");
     await vi.waitFor(() => expect(text()).toContain('The gateway "ghost" is not linked.'));
     expect(gateways.requests.map((request) => request.url)).toEqual(["/api/relay/gateways"]);
-    expect(container.querySelector("button.top-star")).toBeNull();
+    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
   });
 
   it("makes no call for a named gateway while linked gateways are not available", async () => {
     gateways.on("GET", "/api/relay/gateways", { status: 403, json: { error: "relay_unavailable" } });
-    mount("/admin/extensions?gateway=east");
+    mount("/admin/extensions/visibility?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Linked gateways are not available on this gateway."));
     expect(gateways.requests.map((request) => request.url)).toEqual(["/api/relay/gateways"]);
   });
 
   it("keeps the controls off for a remote requester that is not its superadmin, and for an unknown requester", async () => {
     gateways.on("GET", `${east}/api/capabilities`, { json: caps({ user: { id: "u", role: "user" } }) });
-    mount("/admin/extensions?gateway=east");
+    mount("/admin/extensions/visibility?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Only the superadmin of east can change these flags."));
-    expect(star("Ext exa")?.disabled).toBe(true);
+    await vi.waitFor(() => expect(history.get()).toBe("/admin/extensions?gateway=east"));
+    expect(featured("Ext exa")).toBeNull();
+    expect(gateways.log()).not.toContain(`GET ${east}/api/admin/top-extensions`);
     dispose?.();
     container.replaceChildren();
     gateways.on("GET", `${east}/api/capabilities`, { status: 500, json: {} });
-    mount("/admin/extensions?gateway=east");
+    mount("/admin/extensions/visibility?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Could not read your permissions on east."));
-    expect(star("Ext exa")?.disabled).toBe(true);
+    expect(featured("Ext exa")).toBeNull();
+    expect(gateways.log()).not.toContain(`GET ${east}/api/admin/top-extensions`);
     expect(gateways.requests.filter((request) => request.method === "PUT")).toEqual([]);
   });
 
   it("turns the controls on after Retry reads the permissions again, without navigation", async () => {
     let answer: { status: number; json: unknown } = { status: 500, json: {} };
     gateways.on("GET", `${east}/api/capabilities`, () => answer);
-    mount("/admin/extensions?gateway=east");
+    mount("/admin/extensions/visibility?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("Could not read your permissions on east."));
-    expect(star("Ext exa")?.disabled).toBe(true);
+    expect(featured("Ext exa")).toBeNull();
+    expect(gateways.log()).not.toContain(`GET ${east}/api/admin/top-extensions`);
     answer = { status: 200, json: caps({ user: { id: "root", role: "superadmin" } }) };
     Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent === "Retry")!.click();
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
     expect(text()).not.toContain("Could not read your permissions");
   });
 
-  it("lets a single-user remote change its flags, because its linked bearer is its actor", async () => {
-    gateways.on("PUT", `${west}/api/admin/top-extensions`, { json: top(["exa"]) });
-    mount("/admin/extensions?gateway=west");
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
-    star("Ext exa")!.click();
-    await vi.waitFor(() => expect(gateways.requests.some((request) => request.method === "PUT" && request.url === `${west}/api/admin/top-extensions`)).toBe(true));
+  it("redirects a single-user linked Visibility URL to Catalog without reading flags", async () => {
+    mount("/admin/extensions/visibility?gateway=west");
+    await vi.waitFor(() => expect(history.get()).toBe("/admin/extensions?gateway=west"));
+    expect(queryByRole(container, "tablist")).toBeNull();
+    expect(gateways.log()).not.toContain(`GET ${west}/api/admin/top-extensions`);
+    expect(gateways.log()).not.toContain("GET /api/admin/top-extensions");
   });
 
   it("ignores a late save answer after the page moved to Local, also a late error after a return to the same gateway", async () => {
     let finish: (() => void) | undefined;
     gateways.on("PUT", `${east}/api/admin/top-extensions`, () => new Promise<FakeAnswer>((resolve) => { finish = () => resolve({ status: 403, json: { error: "forbidden" } }); }));
-    mount("/admin/extensions?gateway=east");
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
-    star("Ext exa")!.click();
+    mount("/admin/extensions/visibility?gateway=east");
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
+    setStandard("Ext exa");
     await vi.waitFor(() => expect(finish).toBeDefined());
     history.set({ value: "/admin/extensions" });
-    await vi.waitFor(() => expect(text()).toContain("Ext local-only"));
-    history.set({ value: "/admin/extensions?gateway=east" });
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(text()).toContain("Install extensions on this computer."));
+    history.set({ value: "/admin/extensions/visibility?gateway=east" });
+    await tick();
+    expect(featured("Ext exa")?.disabled ?? true).toBe(true);
     finish!();
-    await tick();
-    await tick();
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
     // The old answer shows no error and leaves the new visit usable.
     expect(text()).not.toContain("Only the superadmin can manage top extensions.");
-    expect(star("Ext exa")?.disabled).toBe(false);
-    expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("true");
+    expect(featured("Ext exa")?.disabled).toBe(false);
+    expect(featured("Ext exa")?.getAttribute("aria-checked")).toBe("true");
   });
 
   it("reads the flags after a committed write whose answer failed, and keeps the first change in the next write", async () => {
@@ -191,69 +194,98 @@ describe("global extension administration", () => {
       remote = { ...remote, ...(request.body as object) } as typeof remote;
       return puts.length === 1 ? { status: 502, json: { error: "gateway_offline" } } : { json: remote };
     });
-    mount("/admin/extensions?gateway=east");
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
+    mount("/admin/extensions/visibility?gateway=east");
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
     const reads = () => gateways.log().filter((line) => line === `GET ${east}/api/admin/top-extensions`).length;
     const before = reads();
     let releaseRead: (() => void) | undefined;
     gateways.on("GET", `${east}/api/admin/top-extensions`, () => new Promise<FakeAnswer>((resolve) => { releaseRead = () => resolve({ json: remote }); }));
-    star("Ext exa")!.click();
+    featured("Ext exa")!.click();
     await vi.waitFor(() => expect(text()).toContain("The remote gateway is offline."));
     await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
     // Every switch stays off while the read of the same gateway is pending.
-    expect(star("Ext notion")?.disabled).toBe(true);
-    star("Ext notion")!.click();
+    expect(featured("Ext notion")?.disabled).toBe(true);
+    featured("Ext notion")!.click();
     await tick();
     expect(puts).toHaveLength(1);
     releaseRead!();
-    await vi.waitFor(() => expect(star("Ext notion")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(featured("Ext notion")?.disabled).toBe(false));
     // The fresh snapshot holds the first change, so the second write keeps it.
-    expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("true");
-    star("Ext notion")!.click();
+    expect(featured("Ext exa")?.getAttribute("aria-checked")).toBe("true");
+    featured("Ext notion")!.click();
     await vi.waitFor(() => expect(puts).toHaveLength(2));
     expect(puts[1]).toMatchObject({ extensions: ["exa", "notion"] });
   });
 
   it("keeps every switch off with a Read list button when the read after a failed write fails", async () => {
     gateways.on("PUT", `${east}/api/admin/top-extensions`, { status: 502, json: { error: "gateway_offline" } });
-    mount("/admin/extensions?gateway=east");
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
+    mount("/admin/extensions/visibility?gateway=east");
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
     gateways.on("GET", `${east}/api/admin/top-extensions`, { status: 502, json: { error: "gateway_offline" } });
-    star("Ext exa")!.click();
+    setStandard("Ext exa");
     await vi.waitFor(() => expect(text()).toContain("The flags could not be read after the error"));
-    expect(container.querySelector("button.top-star")).toBeNull();
+    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
     const puts = () => gateways.requests.filter((request) => request.method === "PUT").length;
     expect(puts()).toBe(1);
     gateways.on("GET", `${east}/api/admin/top-extensions`, { json: top(["exa"]) });
     button("Read list")!.click();
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
-    expect(star("Ext exa")?.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
+    expect(featured("Ext exa")?.getAttribute("aria-checked")).toBe("true");
     expect(text()).not.toContain("The flags could not be read");
   });
 
   it("ignores a late read after the visit changed", async () => {
     let finish: (() => void) | undefined;
     gateways.on("PUT", `${east}/api/admin/top-extensions`, { status: 502, json: { error: "gateway_offline" } });
-    mount("/admin/extensions?gateway=east");
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
+    mount("/admin/extensions/visibility?gateway=east");
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
     gateways.on("GET", `${east}/api/admin/top-extensions`, () => new Promise<FakeAnswer>((resolve) => { finish = () => resolve({ status: 502, json: { error: "gateway_offline" } }); }));
-    star("Ext exa")!.click();
+    setStandard("Ext exa");
     await vi.waitFor(() => expect(finish).toBeDefined());
     history.set({ value: "/admin/extensions" });
-    await vi.waitFor(() => expect(text()).toContain("Ext local-only"));
+    await vi.waitFor(() => expect(text()).toContain("Install extensions on this computer."));
     finish!();
     await tick();
     await tick();
     expect(text()).not.toContain("The flags could not be read");
-    expect(container.querySelector<HTMLButtonElement>("button.top-star")?.disabled).toBe(false);
+    expect(queryByRole(container, "radiogroup")).toBeNull();
+  });
+
+  it("waits for an Extensions write before saving MCP visibility on the same gateway", async () => {
+    const current = top([], ["exa"]);
+    const url = "https://mcp.example.test/mcp";
+    const snapshot = { ...current, candidates: { ...current.candidates, mcp: [{ url, displayName: "Example", agentCount: 1 }] } };
+    let saved = current;
+    const write = Promise.withResolvers<void>();
+    gateways.on("GET", `${east}/api/admin/top-extensions`, () => ({ json: { ...snapshot, ...saved, candidates: snapshot.candidates } }));
+    gateways.on("PUT", `${east}/api/admin/top-extensions`, async (request) => {
+      await write.promise;
+      saved = { ...current, ...(request.body as object) };
+      return { json: saved };
+    });
+    mount("/admin/extensions/visibility?gateway=east");
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
+    featured("Ext exa")!.click();
+    const writes = () => gateways.requests.filter((request) => request.method === "PUT");
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+
+    history.set({ value: "/admin/mcp-servers/visibility?gateway=east" });
+    await vi.waitFor(() => expect(getByRole(container, "heading", { name: "MCP servers" })).toBeTruthy());
+    await tick();
+    expect(featured("Example")?.disabled ?? true).toBe(true);
+    write.resolve();
+    await vi.waitFor(() => expect(featured("Example")?.disabled).toBe(false));
+    featured("Example")!.click();
+    await vi.waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]?.body).toEqual({ extensions: ["exa"], mcp: [url], system: { extensions: [], mcp: [] } });
   });
 
   it("starts nothing after the page closes during a save", async () => {
     let finish: (() => void) | undefined;
     gateways.on("PUT", `${east}/api/admin/top-extensions`, () => new Promise<FakeAnswer>((resolve) => { finish = () => resolve({ json: top([]) }); }));
-    mount("/admin/extensions?gateway=east");
-    await vi.waitFor(() => expect(star("Ext exa")?.disabled).toBe(false));
-    star("Ext exa")!.click();
+    mount("/admin/extensions/visibility?gateway=east");
+    await vi.waitFor(() => expect(featured("Ext exa")?.disabled).toBe(false));
+    setStandard("Ext exa");
     await vi.waitFor(() => expect(finish).toBeDefined());
     history.set({ value: "/review-away" });
     await vi.waitFor(() => expect(text()).toContain("Other page"));
@@ -268,7 +300,9 @@ describe("global extension administration", () => {
 describe("MCP catalog administration", () => {
   const server = (name: string, extra: Record<string, unknown> = {}) => ({ name, url: `https://${name}.example.test/mcp`, ...extra });
   const eastCatalog = `${east}/api/mcp/catalog`;
-  const field = (label: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const field = (label: string) => getByRole<HTMLInputElement>(container, "textbox", { name: label });
+  const dialog = () => getByRole(container, "dialog", { name: "Add MCP server" });
+  const submitAdd = () => getByRole<HTMLButtonElement>(dialog(), "button", { name: "Add server" });
   const type = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
   const row = (name: string) => container.querySelector<HTMLElement>(`[data-server="${name}"]`);
   const rowButton = (name: string, label: string) => Array.from(row(name)?.querySelectorAll<HTMLButtonElement>("button") ?? []).find((item) => item.textContent?.trim() === label);
@@ -296,8 +330,9 @@ describe("MCP catalog administration", () => {
     mount("/admin/mcp-servers?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("East Docs"));
     await vi.waitFor(() => expect(button("Add server")?.disabled).toBe(false));
-    type(field("Server URL"), "https://new.example.test/mcp");
     button("Add server")!.click();
+    type(field("Server URL"), "https://new.example.test/mcp");
+    submitAdd().click();
     await vi.waitFor(() => expect(gateways.requests.find((request) => request.method === "POST" && request.url === eastCatalog)?.body).toMatchObject({ url: "https://new.example.test/mcp" }));
     await vi.waitFor(() => expect(button("Add server")?.disabled).toBe(false));
     rowButton(name, "Edit")!.click();
@@ -334,9 +369,10 @@ describe("MCP catalog administration", () => {
     mount("/admin/mcp-servers?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("East Docs"));
     await vi.waitFor(() => expect(button("Add server")?.disabled).toBe(false));
+    button("Add server")!.click();
     type(field("Server URL"), "https://new.example.test/mcp");
     gateways.on("GET", eastCatalog, { status: 502, json: { error: "gateway_offline" } });
-    button("Add server")!.click();
+    submitAdd().click();
     await vi.waitFor(() => expect(text()).toContain("The server list could not be read after the error"));
     expect(button("Add server")?.disabled).toBe(true);
     const posts = () => gateways.requests.filter((request) => request.method === "POST").length;
@@ -381,13 +417,16 @@ describe("MCP catalog administration", () => {
   it("drops the form drafts and the open dialogs when the gateway changes, so nothing reaches Local", async () => {
     mount("/admin/mcp-servers?gateway=east");
     await vi.waitFor(() => expect(text()).toContain("East Docs"));
-    type(field("Server URL"), "https://draft.example.test/mcp");
     await vi.waitFor(() => expect(rowButton("docs", "Edit")?.disabled).toBe(false));
     rowButton("docs", "Edit")!.click();
     await tick();
     expect(field("Name for docs")).not.toBeNull();
+    button("Add server")!.click();
+    type(field("Server URL"), "https://draft.example.test/mcp");
     history.set({ value: "/admin/mcp-servers" });
     await vi.waitFor(() => expect(text()).toContain("Local Docs"));
+    expect(queryByRole(container, "dialog")).toBeNull();
+    button("Add server")!.click();
     expect(field("Server URL").value).toBe("");
     expect(container.querySelector('input[aria-label="Name for docs"]')).toBeNull();
     expect(gateways.requests.filter((request) => request.method === "POST")).toEqual([]);

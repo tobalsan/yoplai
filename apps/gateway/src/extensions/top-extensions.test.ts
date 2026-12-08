@@ -57,14 +57,14 @@ describe("top-extensions store", () => {
     expect(
       aggregateMcpCandidates([
         { agentId: "a", name: "linear", config: { url: "https://mcp.linear.app/mcp" } },
-        { agentId: "b", name: "linear_2", config: { url: "HTTPS://MCP.linear.app/mcp/?x=1" } },
+        { agentId: "b", agentName: "Sales", name: "linear_2", config: { url: "HTTPS://MCP.linear.app/mcp/?x=1" } },
         { agentId: "b", name: "linear_2", config: { url: "https://mcp.linear.app/mcp" } },
         { agentId: "a", name: "local", config: { command: "npx" } },
         { agentId: "a", name: "other", config: { url: "https://o.test/mcp" } },
       ])
     ).toEqual([
-      { url: "https://mcp.linear.app/mcp", displayName: "linear", agentCount: 2 },
-      { url: "https://o.test/mcp", displayName: "other", agentCount: 1 },
+      { url: "https://mcp.linear.app/mcp", displayName: "linear", agentCount: 2, source: { shared: false, agents: ["a", "Sales"] } },
+      { url: "https://o.test/mcp", displayName: "other", agentCount: 1, source: { shared: false, agents: ["a"] } },
     ]);
   });
 
@@ -111,14 +111,14 @@ describe("top-extensions store", () => {
     const shared = readSharedMcpServerSources([agentDir("a", ["atlassian", "pipedrive"]), agentDir("b", ["atlassian"]), { id: "c" }]);
     expect(
       aggregateMcpCandidates([{ agentId: "a", name: "atl", config: { url: "https://mcp.atlassian.com/v1/mcp" } }, ...shared])
-        .map((candidate) => [candidate.displayName, candidate.agentCount])
+        .map((candidate) => [candidate.displayName, candidate.agentCount, candidate.source])
     ).toEqual([
       // Reported name beats config keys; local "atl" on agent a counts once.
-      ["Atlassian MCP", 2],
+      ["Atlassian MCP", 2, { shared: true, agents: ["a", "b"] }],
       // Admin override beats the reported name.
-      ["Pipedrive CRM", 1],
+      ["Pipedrive CRM", 1, { shared: true, agents: ["a"] }],
       // Enabled by nobody: still star-able.
-      ["unused", 0],
+      ["unused", 0, { shared: true, agents: [] }],
     ]);
   });
 

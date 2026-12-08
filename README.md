@@ -179,6 +179,8 @@ Enable optional features in root `extensions`:
 
 Agent-specific tool extensions also require an entry in `agent.yaml`. See [Configuration](docs/configuration.md) and [Extensions](docs/extensions.md).
 
+In Settings, **Extensions** opens the Catalog and **MCP servers** manages shared servers. On a multi-user gateway, a superadmin can use each page's **Visibility** tab to feature or hide entries on agent pages. Use **Add server** on the MCP servers page to add a shared server.
+
 In multi-user mode, add your own extension API token (and, if needed, your own email/subdomain or other settings) on the **Just me** tab of the extension configuration form. Admins of a linked team (and superadmins) can manage **Whole team** credentials; everyone with chat access can edit extensions without secrets or OAuth; existing team tokens remain the fallback. Personal tokens require `oauth.encryptionKey` and stay encrypted on the gateway. See [personal extension tokens](docs/extensions.md#personal-extension-api-tokens).
 
 Use an agent's **My connections** tab to inspect and disconnect your personal connections and see team availability. **Pairings** (page `/settings/pairings`) lets you remove Slack pairings and unlink Threadit or Mattermost accounts. The local Threadit and Mattermost section appears only when an account is linked; the next message from an unlinked account uses the unpaired flow. Disconnecting affects only your credentials and the next request uses team credentials when available.

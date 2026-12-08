@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 
-const m = vi.hoisted(() => ({ refreshMcpCatalogIcon: vi.fn(), fetchMcpCatalog: vi.fn(), addMcpCatalogServer: vi.fn(), updateMcpCatalogServer: vi.fn(), removeMcpCatalogServer: vi.fn(), sessionPending: false, gatewayParam: undefined as string | undefined }));
+const m = vi.hoisted(() => ({ refreshMcpCatalogIcon: vi.fn(), fetchMcpCatalog: vi.fn(), addMcpCatalogServer: vi.fn(), updateMcpCatalogServer: vi.fn(), removeMcpCatalogServer: vi.fn(), sessionPending: false, gatewayParam: undefined as string | undefined, tab: undefined as string | undefined, role: undefined as string | undefined, fetchAdminTopExtensions: vi.fn() }));
 vi.mock("../../api/mcp-servers", async () => ({ ...m, iconRefreshOutcome: (await vi.importActual<typeof import("../../api/mcp-servers")>("../../api/mcp-servers")).iconRefreshOutcome, refreshMcpServerIcon: vi.fn(), ICON_REFRESH_UNCERTAIN: "uncertain", mcpDisplayName: (name: string, title?: string) => title || name }));
 vi.mock("@solidjs/router", () => ({
   A: (props: Record<string, unknown>) => <a {...props} />,
   useLocation: () => ({ pathname: "/admin/mcp-servers", search: "" }),
+  useParams: () => ({ tab: m.tab }),
   useSearchParams: () => [m.gatewayParam === undefined ? {} : { gateway: m.gatewayParam }, vi.fn()],
 }));
-vi.mock("../../auth/client", () => ({ useSession: () => () => ({ isPending: m.sessionPending, data: null }) }));
+vi.mock("../../auth/client", () => ({ useSession: () => () => ({ isPending: m.sessionPending, data: m.role ? { user: { id: "s", role: m.role } } : null }) }));
+vi.mock("../../api/top-extensions", () => ({ fetchAdminTopExtensions: m.fetchAdminTopExtensions }));
 vi.mock("../../api/gateway", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../api/gateway")>()), fetchGatewayList: vi.fn().mockResolvedValue({ state: "unavailable" }) }));
 
 const { fetchGatewayList } = await import("../../api/gateway");
@@ -20,10 +23,10 @@ const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) =>
 describe("AdminMcpServersPage", () => {
   let dispose: () => void;
   beforeEach(() => setCapabilitiesForTests({ extensions: { mcp: true } }));
-  afterEach(() => { dispose?.(); document.body.innerHTML = ""; vi.clearAllMocks(); m.sessionPending = false; m.gatewayParam = undefined; vi.unstubAllGlobals(); resetCapabilitiesForTests(); });
+  afterEach(() => { dispose?.(); document.body.innerHTML = ""; vi.clearAllMocks(); m.sessionPending = false; m.gatewayParam = undefined; m.role = undefined; m.tab = undefined; vi.unstubAllGlobals(); resetCapabilitiesForTests(); });
 
-  async function mount() {
-    m.fetchMcpCatalog.mockResolvedValue([{ name: "linear", url: "https://mcp.linear.app/mcp", displayName: "Linear", description: "Issues" }]);
+  async function mount(servers = [{ name: "linear", url: "https://mcp.linear.app/mcp", displayName: "Linear", description: "Issues" }]) {
+    m.fetchMcpCatalog.mockResolvedValue(servers);
     const container = document.createElement("div");
     document.body.appendChild(container);
     dispose = render(() => <AdminMcpServersPage />, container);
@@ -64,24 +67,87 @@ describe("AdminMcpServersPage", () => {
     expect(m.fetchMcpCatalog).not.toHaveBeenCalled();
   });
 
-  it("lists, adds, edits and removes catalog servers", async () => {
+  it("opens Visibility help on hover, focus and tap and closes it with Escape", async () => {
+    m.role = "superadmin";
+    m.tab = "visibility";
+    setCapabilitiesForTests({ multiUser: true, extensions: {} });
+    m.fetchAdminTopExtensions.mockResolvedValue({
+      mcp: [], extensions: [], system: { mcp: [], extensions: [] },
+      candidates: { extensions: [], mcp: [
+        { url: "https://one.test/mcp", displayName: "One", agentCount: 6, source: { shared: true, agents: [] } },
+        { url: "https://two.test/mcp", displayName: "Two", agentCount: 1, source: { shared: false, agents: ["Pom"] } },
+      ] },
+    });
+    const container = await mount();
+    expect(container.textContent).toContain("Shared · used by 6 agents");
+    expect(container.textContent).toContain("Pom's mcp.json · used by 1 agent");
+    expect(m.fetchMcpCatalog).not.toHaveBeenCalled();
+    const help = getByRole(container, "button", { name: "What these mean" });
+    fireEvent.mouseEnter(help.parentElement!);
+    expect(getByRole(container, "tooltip").textContent).toContain("Shared servers, plus HTTP servers in each agent's mcp.json.");
+    fireEvent.mouseLeave(help.parentElement!);
+    expect(queryByRole(container, "tooltip")).toBeNull();
+    help.focus();
+    expect(getByRole(container, "tooltip")).toBeTruthy();
+    fireEvent.keyDown(help, { key: "Escape" });
+    expect(queryByRole(container, "tooltip")).toBeNull();
+    fireEvent.click(help);
+    expect(getByRole(container, "tooltip")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(queryByRole(container, "tooltip")).toBeNull();
+  });
+
+  it("opens the Add MCP server dialog with the URL focused and closes it with Escape, Cancel or backdrop", async () => {
+    const container = await mount();
+    expect(queryByRole(container, "textbox", { name: "Server URL" })).toBeNull();
+    const open = () => {
+      getByRole(container, "button", { name: "Add server" }).click();
+      return getByRole(container, "dialog", { name: "Add MCP server" });
+    };
+    const dialog = open();
+    await flush();
+    expect(document.activeElement).toBe(getByRole(dialog, "textbox", { name: "Server URL" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(queryByRole(container, "dialog")).toBeNull();
+    getByRole(open(), "button", { name: "Cancel" }).click();
+    expect(queryByRole(container, "dialog")).toBeNull();
+    fireEvent.click(open().parentElement!);
+    expect(queryByRole(container, "dialog")).toBeNull();
+  });
+
+  it("adds from the empty state, stays open while saving, then closes and loads the new list", async () => {
+    const container = await mount([]);
+    const empty = Array.from(container.querySelectorAll("p")).find((item) => item.textContent === "No shared MCP servers yet.")!;
+    getByRole(empty.parentElement!, "button", { name: "Add server" }).click();
+    const dialog = getByRole(container, "dialog", { name: "Add MCP server" });
+    const url = getByRole<HTMLInputElement>(dialog, "textbox", { name: "Server URL" });
+    type(url, "https://x.test/mcp");
+    type(getByRole<HTMLInputElement>(dialog, "textbox", { name: /^Name/ }), "X");
+    const save = Promise.withResolvers<object>();
+    m.addMcpCatalogServer.mockReturnValueOnce(save.promise);
+    m.fetchMcpCatalog.mockResolvedValueOnce([{ name: "x", url: "https://x.test/mcp", displayName: "X" }]);
+    getByRole(dialog, "button", { name: "Add server" }).click();
+    expect(m.addMcpCatalogServer).toHaveBeenCalledWith({ url: "https://x.test/mcp", displayName: "X", description: "" }, undefined);
+    url.blur();
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(document.activeElement).toBe(url);
+    fireEvent.keyDown(url, { key: "Escape" });
+    fireEvent.click(dialog.parentElement!);
+    expect(getByRole(container, "dialog")).toBe(dialog);
+    save.resolve({});
+    await flush();
+    expect(queryByRole(container, "dialog")).toBeNull();
+    expect(container.textContent).toContain("1 shared server");
+    expect(container.textContent).toContain("https://x.test/mcp");
+    getByRole(container, "button", { name: "Add server" }).click();
+    expect(getByRole<HTMLInputElement>(container, "textbox", { name: "Server URL" }).value).toBe("");
+  });
+
+  it("lists, edits and removes catalog servers", async () => {
     const container = await mount();
     expect(container.textContent).toContain("Linear");
     expect(container.textContent).toContain("https://mcp.linear.app/mcp");
     expect(container.textContent).toContain("Issues");
-    expect(container.querySelector('.mcps-grid [data-server="linear"]')).not.toBeNull();
-    expect(Array.from(container.querySelectorAll<HTMLInputElement>(".mcps-add input")).map((input) => input.placeholder)).toEqual([
-      "https://mcp.example.com/mcp",
-      "Display name, e.g. Atlassian",
-      "What this server gives agents access to",
-    ]);
-
-    m.addMcpCatalogServer.mockResolvedValue({});
-    type(container.querySelector<HTMLInputElement>('[aria-label="Server URL"]')!, "https://x.test/mcp");
-    type(container.querySelector<HTMLInputElement>('[aria-label="Name (optional)"]')!, "X");
-    container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await flush();
-    expect(m.addMcpCatalogServer).toHaveBeenCalledWith({ url: "https://x.test/mcp", displayName: "X", description: "" }, undefined);
 
     m.updateMcpCatalogServer.mockResolvedValue({ name: "linear", url: "https://mcp.linear.app/mcp", displayName: "Lin", description: "Issues" });
     click(container, "Edit");
@@ -157,13 +223,18 @@ describe("AdminMcpServersPage", () => {
     expect(Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Refresh icon")?.disabled).toBe(false);
   });
 
-  it("shows add errors", async () => {
+  it("keeps the dialog open with the add error and preserves the draft", async () => {
     const container = await mount();
-    m.addMcpCatalogServer.mockRejectedValue(new Error("Superadmin access required"));
-    type(container.querySelector<HTMLInputElement>('[aria-label="Server URL"]')!, "https://x.test/mcp");
-    container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    m.addMcpCatalogServer.mockRejectedValueOnce(new Error("Superadmin access required"));
+    getByRole(container, "button", { name: "Add server" }).click();
+    const dialog = getByRole(container, "dialog", { name: "Add MCP server" });
+    const url = getByRole<HTMLInputElement>(dialog, "textbox", { name: "Server URL" });
+    type(url, "https://x.test/mcp");
+    getByRole(dialog, "button", { name: "Add server" }).click();
     await flush();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Superadmin access required");
+    expect(getByRole(dialog, "alert").textContent).toContain("Superadmin access required");
+    expect(url.value).toBe("https://x.test/mcp");
+    expect(getByRole<HTMLButtonElement>(dialog, "button", { name: "Add server" }).disabled).toBe(false);
   });
 
   it("shows neutral text and no form or catalog read when the mcp extension is off", async () => {

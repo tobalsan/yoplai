@@ -56,9 +56,9 @@ export function writeTopExtensions(value: TopExtensions): void {
   fs.renameSync(tempPath, filePath);
 }
 
-export type McpCandidate = { url: string; displayName: string; agentCount: number; iconUrl?: string };
+export type McpCandidate = { url: string; displayName: string; agentCount: number; iconUrl?: string; source: { shared: boolean; agents: string[] } };
 
-type McpSource = { agentId: string; name: string; config: Record<string, unknown> };
+type McpSource = { agentId: string; name: string; shared: true; config: Record<string, unknown> };
 
 function readMcpServers(file: string): { root: Record<string, unknown>; servers: Record<string, unknown> } | undefined {
   try {
@@ -88,7 +88,7 @@ export function readSharedMcpServerSources(agents: Array<{ id: string; workspace
   }
   return Object.entries(catalog.servers)
     .filter((entry): entry is [string, Record<string, unknown>] => !!entry[1] && typeof entry[1] === "object" && !Array.isArray(entry[1]))
-    .flatMap(([name, config]) => (enabledBy.get(name) ?? [""]).map((agentId) => ({ agentId, name, config })));
+    .flatMap(([name, config]) => (enabledBy.get(name) ?? [""]).map((agentId) => ({ agentId, name, config, shared: true })));
 }
 
 /** Hostname -> website icon URL, cached by the MCP extension for its server cards. */
@@ -109,27 +109,30 @@ function mcpIconFor(url: string, icons: Record<string, string>): string | undefi
 
 /** Group HTTP MCP servers across agents by normalized URL; stdio servers are ignored. */
 export function aggregateMcpCandidates(
-  sources: Array<{ agentId: string; name: string; config: { url?: unknown; command?: unknown; displayName?: unknown; serverTitle?: unknown } }>,
+  sources: Array<{ agentId: string; agentName?: string; shared?: boolean; name: string; config: { url?: unknown; command?: unknown; displayName?: unknown; serverTitle?: unknown } }>,
   icons: Record<string, string> = {}
 ): McpCandidate[] {
-  const byUrl = new Map<string, { labels: Set<string>; keys: Set<string>; agents: Set<string> }>();
+  const byUrl = new Map<string, { labels: Set<string>; keys: Set<string>; agents: Map<string, string>; shared: boolean }>();
   const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : undefined;
   for (const source of sources) {
     const url = typeof source.config.url === "string" ? normalizeMcpServerUrl(source.config.url) : null;
     if (!url) continue;
-    const group = byUrl.get(url) ?? { labels: new Set<string>(), keys: new Set<string>(), agents: new Set<string>() };
+    const group = byUrl.get(url) ?? { labels: new Set<string>(), keys: new Set<string>(), agents: new Map<string, string>(), shared: false };
     // Prefer a real label (admin override, then the name the server reported) over a config key.
     const label = text(source.config.displayName) ?? text(source.config.serverTitle);
     if (label) group.labels.add(label);
     group.keys.add(source.name);
-    if (source.agentId) group.agents.add(source.agentId);
+    if (source.shared) group.shared = true;
+    if (source.agentId) {
+      group.agents.set(source.agentId, text(source.agentName) ?? group.agents.get(source.agentId) ?? source.agentId);
+    }
     byUrl.set(url, group);
   }
   return [...byUrl]
     .map(([url, group]) => {
       const iconUrl = mcpIconFor(url, icons);
       const displayName = [...(group.labels.size ? group.labels : group.keys)].sort()[0];
-      return { url, displayName, agentCount: group.agents.size, ...(iconUrl ? { iconUrl } : {}) };
+      return { url, displayName, agentCount: group.agents.size, source: { shared: group.shared, agents: [...group.agents.values()] }, ...(iconUrl ? { iconUrl } : {}) };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.url.localeCompare(b.url));
 }

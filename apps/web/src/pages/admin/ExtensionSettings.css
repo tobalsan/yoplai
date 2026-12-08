@@ -1,0 +1,262 @@
+.admin-page.extension-settings-page {
+  padding: 36px max(40px, calc((100% - 680px) / 2)) 32px;
+  background: var(--bg-base);
+}
+
+.settings-frame:has(> .extension-settings-page) > .settings-frame-head {
+  max-width: 760px;
+  margin-inline: auto;
+  padding: 36px 40px 0;
+}
+
+.settings-frame-head + .extension-settings-page { padding-top: 4px; }
+
+.extension-settings-page .admin-page-header {
+  margin-bottom: 20px;
+}
+
+.extension-settings-page .admin-page-header h1 { font-size: 24px; }
+.extension-settings-page .admin-page-header p:last-child {
+  max-width: none;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mcp-settings-page .admin-page-header p:last-child { max-width: 62ch; }
+
+.extension-settings-tabbar {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-default);
+  margin-bottom: 16px;
+}
+
+.extension-settings-tabbar [role="tablist"] { display: flex; gap: 24px; }
+
+.extension-settings-tabbar [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.extension-settings-tabbar [aria-selected="true"] {
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.visibility-help > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.visibility-help > button:hover { color: var(--text-primary); }
+
+.visibility-tooltip {
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  right: 0;
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 32px));
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 16%);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.visibility-tooltip dt { font-weight: 650; color: var(--text-primary); }
+.visibility-tooltip dd { margin: 2px 0 8px; color: var(--text-secondary); }
+.visibility-tooltip dd:last-child { margin-bottom: 0; }
+
+.extension-settings-page .top-row,
+.mcps-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+}
+
+.visibility-row,
+.mcps-row,
+.release-catalog .top-panel { border-top: 1px solid var(--border-default); }
+
+.extension-settings-page .edit-agent-ext-icon {
+  box-sizing: border-box;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  padding: 5px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.extension-settings-page .edit-agent-ext-icon:has(img) { background: #fff; }
+.extension-settings-page .edit-agent-ext-icon svg { width: 20px; height: 20px; }
+.extension-settings-page .edit-agent-ext-icon-img { width: 100%; height: 100%; object-fit: contain; }
+.extension-settings-page .mcp-ext-icon-filled { padding: 0; }
+.extension-settings-page .mcp-ext-icon-filled .edit-agent-ext-icon-img { object-fit: cover; }
+
+.top-info, .mcps-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.top-name, .mcps-name { color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.top-sub, .mcps-sub, .visibility-source {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.top-sub, .visibility-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcps-sub { overflow-wrap: anywhere; }
+.visibility-source, .visibility-heading { color: var(--text-tertiary); font-size: 12px; }
+.visibility-heading { margin: 24px 0 10px; font-weight: 600; }
+
+.visibility-control {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-raised);
+}
+
+.visibility-control button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.visibility-control button:hover:not(:disabled) { color: var(--text-primary); }
+.visibility-control button[aria-checked="true"] {
+  border-color: var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+.visibility-control [aria-checked="true"] .fa-star { color: var(--tone-warning, #c47400); }
+.visibility-control button:disabled { opacity: .65; cursor: default; }
+.visibility-control button:focus-visible,
+.visibility-help > button:focus-visible,
+.extension-settings-tabbar [role="tab"]:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
+
+.mcps-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.mcps-toolbar > button:last-child { margin-left: auto; }
+.mcps-row:has(> [role]) { flex-wrap: wrap; }
+.mcps-row > [role] { flex-basis: 100%; margin-left: 48px; }
+.mcps-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mcps-actions button {
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  padding: 6px 10px;
+  color: var(--text-primary);
+  background: var(--bg-base);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.mcps-actions button:disabled { opacity: .5; cursor: default; }
+.mcps-empty, .top-empty { color: var(--text-secondary); font-size: 14px; }
+.mcps-empty-list {
+  border: 1px dashed var(--border-default);
+  border-radius: 10px;
+  padding: 24px 16px;
+  text-align: center;
+}
+.mcps-empty-list p { margin: 0 0 12px; }
+.mcps-error, .top-error { color: var(--tone-error); }
+
+.mcps-dialog.mcp-ext-dialog {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 20px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 28%);
+}
+.mcps-dialog-header { padding-block: 16px 12px; }
+.mcps-dialog-header p {
+  margin: 20px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mcps-dialog form > p { margin: 0; font-size: 13px; }
+.mcps-optional { color: var(--text-tertiary); }
+.mcps-info > input, .mcps-dialog.mcp-ext-dialog input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+.mcps-dialog.mcp-ext-dialog input:focus { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.mcps-dialog.mcp-ext-dialog input { line-height: 1.25; }
+.mcps-dialog .mcp-ext-dialog-actions { margin-top: 4px; }
+.mcps-dialog.mcp-ext-dialog .ui-button { padding: 8px 12px; font-size: 13px; }
+.mcps-dialog.mcp-ext-dialog .ui-button--primary { background: var(--text-primary); color: var(--bg-base); }
+
+@media (max-width: 768px) {
+  .admin-page.extension-settings-page { padding: 16px 18px 24px; }
+  .settings-frame:has(> .extension-settings-page) > .settings-frame-head { padding: 16px 18px 0; }
+  .settings-frame-head + .extension-settings-page { padding-top: 8px; }
+  .extension-settings-tabbar [role="tab"] { min-height: 44px; }
+}
+
+@media (max-width: 520px) {
+  .extension-settings-tabbar [role="tablist"] { gap: 16px; }
+  .extension-settings-page .visibility-row { flex-wrap: wrap; gap: 8px 12px; }
+  .visibility-control { flex-basis: 100%; }
+  .visibility-control button { flex: 1; min-height: 40px; }
+  .mcps-row { flex-wrap: wrap; }
+  .mcps-info { flex-basis: calc(100% - 48px); }
+  .mcps-actions { flex-basis: calc(100% - 48px); margin-left: 48px; }
+  .mcps-actions button:last-child { margin-left: auto; }
+  .mcps-dialog.mcp-ext-dialog { width: min(440px, calc(100vw - 24px)); }
+  .mcps-dialog.mcp-ext-dialog input { padding: 11px; font-size: 16px; }
+  .mcps-dialog .mcp-ext-dialog-actions { flex-direction: column-reverse; }
+  .mcps-dialog .mcp-ext-dialog-actions button { min-height: 44px; justify-content: center; }
+}

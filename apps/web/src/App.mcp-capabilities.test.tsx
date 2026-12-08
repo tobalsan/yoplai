@@ -57,7 +57,8 @@ it("shows the MCP controls after an install and hides them after a removal, in o
   fireEvent.click(getByRole(card, "button", { name: "Install" }));
   await vi.waitFor(() => expect(getByRole(root, "article", { name: "MCP" }).textContent).toContain("Installed"));
   go("/admin/mcp-servers");
-  await vi.waitFor(() => expect(root.querySelector('[aria-label="Server URL"]')).not.toBeNull());
+  fireEvent.click(await findByRole(root, "button", { name: "Add server" }));
+  expect(getByRole(root, "textbox", { name: "Server URL" })).toBeTruthy();
 
   go("/admin/extensions");
   await findByRole(root, "article", { name: "MCP" });
@@ -67,7 +68,7 @@ it("shows the MCP controls after an install and hides them after a removal, in o
   await vi.waitFor(() => expect(getByRole(root, "article", { name: "MCP" }).textContent).not.toContain("Installed"));
   go("/admin/mcp-servers");
   await vi.waitFor(() => expect(queryByRole(root, "status")?.textContent).toContain("not installed"));
-  expect(root.querySelector('[aria-label="Server URL"]')).toBeNull();
+  expect(queryByRole(root, "button", { name: "Add server" })).toBeNull();
 });
 
 it("keeps a failed local capability read a failure with Retry, not 'not installed'", async () => {
@@ -77,10 +78,11 @@ it("keeps a failed local capability read a failure with Retry, not 'not installe
   dispose = render(() => <App />, root);
   await findByRole(root, "button", { name: "Retry" });
   expect(queryByRole(root, "status")?.textContent ?? "").not.toContain("not installed");
-  expect(root.querySelector('[aria-label="Server URL"]')).toBeNull();
+  expect(queryByRole(root, "button", { name: "Add server" })).toBeNull();
   capabilitiesFail = false;
   fireEvent.click(getByRole(root, "button", { name: "Retry" }));
-  await vi.waitFor(() => expect(root.querySelector('[aria-label="Server URL"]')).not.toBeNull());
+  fireEvent.click(await findByRole(root, "button", { name: "Add server" }));
+  expect(getByRole(root, "textbox", { name: "Server URL" })).toBeTruthy();
   expect(queryByRole(root, "button", { name: "Retry" })).toBeNull();
 });
 
@@ -102,5 +104,5 @@ it("reads again after a removal that finishes while the install refresh is held"
   await vi.waitFor(() => expect(capabilitiesReads).toBe(3));
   go("/admin/mcp-servers");
   await vi.waitFor(() => expect(queryByRole(root, "status")?.textContent).toContain("not installed"));
-  expect(root.querySelector('[aria-label="Server URL"]')).toBeNull();
+  expect(queryByRole(root, "button", { name: "Add server" })).toBeNull();
 });
