@@ -608,12 +608,32 @@ it("indexes older requests in the renewal seed, reports the count on the seam an
   }
 }, 120_000);
 
-it("indexes older room requests with r_ ids and leaves the room without a seam", async () => {
-  const { seen, run } = recorder((params, turn) => {
-    if (turn === 11) bigTurn(params);
-    return "Room reply " + turn + ".";
+async function readAround(params: Parameters<AgentRuntime["run"]>[0], id: string) {
+  const mcp = await params.host.mcp?.();
+  if (!mcp) throw new Error("Runtime has no MCP endpoint");
+  const response = await fetch(mcp.url, {
+    method: "POST", headers: { authorization: "Bearer " + mcp.token, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "session_history", arguments: { action: "read", around: id } } }),
   });
-  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  const body = await response.json();
+  const { result } = body as { result: { content: { text: string }[] } };
+  if (!result) throw new Error(JSON.stringify(body));
+  return result.content.map(({ text }) => text).join("\n");
+}
+
+const roomGateway = (run: AgentRuntime["run"]) => startDurableTestGateway({
+  extraYaml: "sdk: echo\ntoolDeferral: { enabled: false }", fixtureExtensions: [runtimeFixture(run), sessionHistoryExtension],
+});
+
+it("indexes older room requests with r_ ids, opens one with session_history and leaves the room without a seam", async () => {
+  const { seen, run } = recorder(async (params, turn) => {
+    if (turn === 11) bigTurn(params);
+    if (turn < 12) return "Room reply " + turn + ".";
+    const id = /\[(r_\d+)\] \d{4}-\d{2}-\d{2} · [^\n]* · .*Count the pear crates/.exec(params.message)?.[1];
+    if (!id) throw new Error("The index carries no r_ id for the earlier request");
+    return "Opened: " + (await readAround(params, id));
+  });
+  const gateway = await roomGateway(run);
   try {
     const { room, post } = await openRoom(gateway);
     for (let i = 1; i <= 12; i++) {
@@ -625,8 +645,41 @@ it("indexes older room requests with r_ ids and leaves the room without a seam",
     const message = seen[11].message;
     expect(message).toContain("## Older requests\n");
     expect(message).not.toContain("## Older excerpts");
-    expect(message).toMatch(/\[r_\d+\] \d{4}-\d{2}-\d{2} · [^\n]* · @pilot Count the pear crates/);
+    const answers = (await roomItems(gateway, room)).filter(({ role }) => role === "assistant");
+    expect(answers[11].text).toContain("Opened: ");
+    expect(answers[11].text).toContain("Count the pear crates");
     expect((await roomItems(gateway, room)).filter(({ role }) => role === "seam")).toHaveLength(0);
+  } finally {
+    await gateway.close();
+  }
+}, 120_000);
+
+it("indexes older room-thread requests with t_ ids, opens one with session_history and shows no seam", async () => {
+  const { seen, run } = recorder(async (params, turn) => {
+    if (turn === 11) bigTurn(params);
+    if (turn < 12) return "Thread reply " + turn + ".";
+    const id = /\[(t_\d+)\] \d{4}-\d{2}-\d{2} · [^\n]* · .*Count the plum crates/.exec(params.message)?.[1];
+    if (!id) throw new Error("The index carries no t_ id for the earlier request");
+    return "Opened: " + (await readAround(params, id));
+  });
+  const gateway = await roomGateway(run);
+  try {
+    const { room, post } = await openRoom(gateway);
+    await post(room + "/messages", { clientSendId: "room-root", message: "Pear trees are ready." });
+    const thread = room + "/threads/" + (await post(room + "/threads", { messageId: "r_1" })).id;
+    for (let i = 1; i <= 12; i++) {
+      const text = i === 1 ? "Count the plum crates" : `Filler request ${i} ${FILLER}`;
+      await post(thread + "/messages", { message: "@pilot " + text, clientSendId: "thread-" + i });
+      await vi.waitFor(() => expect(seen).toHaveLength(i), { timeout: 20_000 });
+      await answered(gateway, thread, i);
+    }
+    const message = seen[11].message;
+    expect(message).toContain("## Older requests\n");
+    expect(message).not.toContain("## Older excerpts");
+    const answers = (await roomItems(gateway, thread)).filter(({ role }) => role === "assistant");
+    expect(answers[11].text).toContain("Opened: ");
+    expect(answers[11].text).toContain("Count the plum crates");
+    expect((await roomItems(gateway, thread)).filter(({ role }) => role === "seam")).toHaveLength(0);
   } finally {
     await gateway.close();
   }
