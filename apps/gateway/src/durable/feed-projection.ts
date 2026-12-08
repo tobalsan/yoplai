@@ -374,7 +374,7 @@ export function projectRecords(
       anchor = undefined;
       records.push({ kind: "seam", item: {
         id: "m_" + entry.id, role: "seam", timestamp: entry.data.timestamp, text: "Context compacted",
-        reason: "threshold", carried: { firstKept: "m_" + entry.data.firstKept, indexed: 0 },
+        reason: "threshold", carried: { firstKept: "m_" + entry.data.firstKept, indexed: entry.data.indexed ?? 0 },
       } });
     } else if (CompactionEntry.is(entry) && entry.head !== undefined) {
       const summary = entry.model?.[0];

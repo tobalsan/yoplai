@@ -483,14 +483,17 @@ export class DurableHost {
     const transcript = this.rooms?.opens(id)
       ? await this.rooms.renewalTranscript(conversation, id, before)
       : handoffTranscript((await this.feed.read(conversation)).records).filter((entry) => Number(entry.id.slice(2)) < before);
-    if (!transcript) return "";
+    if (!transcript) return { text: "", indexed: 0 };
     const key = this.memoryKey(id);
     const memory = key === undefined ? undefined : await this.harness.snapshot(MemoryDoc, key, context);
     const memoryText = memory && renderMemory(memory, COMPACTION_MEMORY_CHARS);
-    return buildHandoff({
+    const { text, indexed } = buildHandoff({
       transcript, memory: memoryText ? { text: memoryText } : undefined, templates: await readToolLabels(),
       maxChars: INPUT_CEILING_TOKENS,
-    }).text;
+      // Only where session_history can open every indexed id: a room-backed private thread reads the room log, not its own feed.
+      olderIndex: this.rooms?.opens(id) || this.rooms?.sessionRef(id) === undefined,
+    });
+    return { text, indexed };
   }
 
   private memoryKey(id: ConversationId) {

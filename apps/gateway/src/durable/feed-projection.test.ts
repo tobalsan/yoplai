@@ -471,3 +471,8 @@ it("shows a renewed CLI session as a threshold seam that starts at the first car
     carried: { firstKept: "m_9", indexed: 0 },
   }]);
 });
+
+it("shows how many older requests a renewed CLI session indexed", () => {
+  const renewed = entry(12, SessionRenewedEntry.kind, { data: { firstKept: 9, timestamp: 120, indexed: 7 } });
+  expect(feedItems(projectRecords([renewed], {}, new Set(), "en"))).toMatchObject([{ role: "seam", carried: { firstKept: "m_9", indexed: 7 } }]);
+});

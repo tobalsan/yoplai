@@ -1,5 +1,5 @@
 import type { ToolLabelTemplates } from "@yoplai/shared/tool-labels";
-import { formatSize, FULL_MESSAGE_CAP, toolLine } from "./condense.js";
+import { formatSize, FULL_MESSAGE_CAP, indexLine, toolLine } from "./condense.js";
 import type { ToolStep, TranscriptEntry } from "./transcript.js";
 
 const CHARS_PER_TOKEN = 4;
@@ -16,6 +16,9 @@ const REPLY_TEXT_CAP = 1_200;
 const OMITTED_TURN_LIMIT = 3;
 const RECOVERY_TOOL_NAME_HINT_CHARS = 80;
 
+const INDEX_HEADER = "## Older requests\n";
+const INDEX_FRAME = "Bracketed ids identify older requests. Open any with session_history read, around: <id>.";
+const INDEX_CHARS = TOPIC_EXCERPT_CHARS + USER_EXCERPT_CHARS;
 const MEMORY_HEADER = "## Memory\n";
 const OLDER_HEADER = "## Older excerpts\n";
 const STEP_HEADER = "## Condensed steps\n";
@@ -33,6 +36,8 @@ type HandoffInput = {
   memory?: HandoffMemory;
   templates?: ToolLabelTemplates;
   maxChars?: number;
+  /** Replace the older excerpts with a one-line-per-request index of the older user requests. */
+  olderIndex?: boolean;
 };
 
 export type HandoffBreakdown = {
@@ -196,6 +201,21 @@ function selectExcerpts(
   return [...excerpts].sort(([a], [b]) => a - b).map(([, block]) => block);
 }
 
+function selectIndex(omitted: TranscriptEntry[], carried: Set<string>): string[] {
+  const lines: string[] = [];
+  let remaining = INDEX_CHARS - INDEX_HEADER.length - INDEX_FRAME.length;
+  for (let i = omitted.length - 1; i >= 0; i--) {
+    const entry = omitted[i];
+    if (entry.role !== "user" || entry.digest || carried.has(entry.id)) continue;
+    const line = indexLine({ id: entry.id, timestamp: entry.timestamp ?? 0, sender: entry.author?.name || entry.author?.id || "", surface: entry.surface, text: entry.text });
+    if (line.length + 1 > remaining) continue;
+    remaining -= line.length + 1;
+    lines.push(line);
+    carried.add(entry.id);
+  }
+  return lines;
+}
+
 function section(header: string, blocks: string[]): string {
   return blocks.length ? header + blocks.join(SEPARATOR) : "";
 }
@@ -305,24 +325,27 @@ function omissionNotice(
 export function buildHandoff(input: HandoffInput): {
   text: string;
   breakdown: HandoffBreakdown;
+  indexed: number;
 } {
   const maxChars = input.maxChars ?? Infinity;
   const memory = memorySection(input.memory?.text, Math.floor(maxChars / 4));
   const recent = selectRecent(input.transcript, maxChars - memory.length - (memory ? SEPARATOR.length : 0));
   const recentText = section(RECENT_HEADER, recent.messages);
   const omitted = input.transcript.slice(0, recent.start);
-  const older = selectExcerpts(
+  const indexLines = input.olderIndex ? selectIndex(omitted, recent.carried) : [];
+  const older = input.olderIndex ? [] : selectExcerpts(
     omitted,
     recent.carried,
     omittedTurnReplies(input.transcript, recent.start),
     input.memory?.topicRefs
   );
+  const indexText = indexLines.length ? INDEX_HEADER + INDEX_FRAME + "\n" + indexLines.join("\n") : "";
   const steps = selectSteps(input.transcript, recent.start, input.templates);
   const sections: Array<
     [Exclude<keyof HandoffBreakdown, "totalTokens">, string]
   > = [
     ["memoryTokens", memory],
-    ["excerptTokens", section(OLDER_HEADER, older)],
+    ["excerptTokens", input.olderIndex ? indexText : section(OLDER_HEADER, older)],
     ["stepTokens", steps.text],
     ["recentTokens", recentText],
     ["omissionTokens", omissionNotice(omitted, recent.carried, steps)],
@@ -337,6 +360,7 @@ export function buildHandoff(input: HandoffInput): {
   };
   let optionalChars = maxChars - memory.length - recentText.length - (memory && recentText ? SEPARATOR.length : 0);
   let text = "";
+  let indexKept = false;
   for (const [field, part] of sections) {
     if (!part) continue;
     if (field !== "memoryTokens" && field !== "recentTokens") {
@@ -344,10 +368,11 @@ export function buildHandoff(input: HandoffInput): {
       if (cost > optionalChars) continue;
       optionalChars -= cost;
     }
+    if (field === "excerptTokens" && input.olderIndex) indexKept = true;
     const block = text ? SEPARATOR + part : part;
     text += block;
     breakdown[field] = Math.ceil(block.length / CHARS_PER_TOKEN);
   }
   breakdown.totalTokens = Math.ceil(text.length / CHARS_PER_TOKEN);
-  return { text, breakdown };
+  return { text, breakdown, indexed: indexKept ? indexLines.length : 0 };
 }

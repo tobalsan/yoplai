@@ -58,6 +58,14 @@ export function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/** One line of an older-requests index: `[id] YYYY-MM-DD · sender · surface · excerpt`. */
+export function indexLine(request: { id: string; timestamp: number; sender: string; surface?: string; text: string }): string {
+  const date = new Date(request.timestamp).toISOString().slice(0, 10);
+  const sender = oneLine(request.sender).replaceAll(" · ", " / ");
+  const excerpt = oneLine(request.text).slice(0, 200);
+  return [`[${request.id}] ${date}`, sender, ...(request.surface ? [request.surface] : []), excerpt].join(" · ");
+}
+
 export function toolLine(
   call: { name: string; arguments: unknown },
   result: { text: string; isError: boolean } | undefined,
