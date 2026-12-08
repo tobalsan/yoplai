@@ -1,9 +1,9 @@
-import { AssistantEntry, CompactionEntry, ToolResultEntry, type ConversationId, type EntryId, type EntryRecord, type TaskId } from "@earendil-works/pi-durable";
+import { AssistantEntry, CompactionEntry, ToolResultEntry, type ConversationId, type EntryId, type EntryRecord, type LiveState, type TaskId } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai-durable/providers/faux";
 import type { FeedItem } from "@yoplai/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
-import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectRecords, projectReplyRounds, projectRunRounds } from "./feed-projection.js";
+import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectLive, projectRecords, projectReplyRounds, projectRunRounds } from "./feed-projection.js";
 import { ChildDigestEntry, FailureNoteEntry, InputEntry, RUNTIME_API, RuntimeToolsEntry, SessionRenewedEntry, ThreadNoteEntry, type ReviewDecision } from "./state.js";
 
 const conversationId = 1 as ConversationId;
@@ -12,6 +12,58 @@ const task = 8 as TaskId;
 function entry(id: number, kind: string, fields: Pick<EntryRecord, "data" | "model"> = {}): EntryRecord {
   return { id: id as EntryId, conversationId, kind, ...fields, byTaskId: task };
 }
+
+type LiveMessage = NonNullable<NonNullable<LiveState["generation"]>["message"]>;
+const trace: LiveMessage["content"] = [
+  { type: "thinking", thinking: "Check the wick." },
+  { type: "thinking", thinking: "Redacted reasoning.", redacted: true },
+  { type: "toolCall", id: "plan", name: "turn_plan", arguments: { hidden: true } },
+  { type: "toolCall", id: "bookkeeping", name: "hold_bookkeeping", arguments: { hidden: true } },
+  { type: "toolCall", id: "wick", name: "check_wick", arguments: { lamp: 1 } },
+];
+const draft = { type: "text" as const, text: "Unreviewed narration." };
+const call = { id: "wick", name: "check_wick", arguments: { lamp: 1 }, isError: false };
+const noLiveTrace = { text: "", reasoning: [], toolCalls: [], parts: [] };
+
+function liveGeneration(content = [...trace, draft], runtime = true): LiveState {
+  const { api, provider, model, usage, stopReason, timestamp } = fauxAssistantMessage("");
+  const message: LiveMessage = { role: "assistant", content, api: runtime ? RUNTIME_API : api, provider, model, usage, stopReason, timestamp };
+  return { run: { taskId: task, inputs: [], turns: 0 }, generation: { attempt: 1, message } };
+}
+
+it.each([false, true])("streams a held CLI trace without draft text (later text: %s)", (laterText) => {
+  const live = liveGeneration(laterText ? [...trace, draft] : trace);
+  const result = projectLive(live, [], { [task]: { state: "held", hiddenTools: ["hold_bookkeeping"] } },
+    new Set(["turn_plan"]), () => undefined);
+  const tool = { ...call, status: laterText ? "done" : "running" };
+  expect(result).toEqual({ text: "", reasoning: ["Check the wick."], toolCalls: [tool], parts: [
+    { type: "thinking", thinking: "Check the wick." }, { type: "tool", call: tool },
+  ] });
+});
+
+it("streams held Pi thinking and Durable tool slots but not uncommitted calls or draft text", () => {
+  const decisions = { [task]: { state: "held" } } satisfies Record<string, ReviewDecision>;
+  const round = entry(10, AssistantEntry.kind, { model: [fauxAssistantMessage([
+    fauxToolCall("check_wick", { lamp: 1 }, { id: "wick" }),
+  ], { stopReason: "toolUse" })] });
+  const records = projectRecords([round], decisions, new Set(), "en");
+  const live = liveGeneration([...trace, draft], false);
+  live.tools = [{ callId: "wick", name: "check_wick", status: "running" }];
+  const tool = { ...call, status: "running" };
+  expect(projectLive(live, records, decisions, new Set(), () => undefined)).toEqual({
+    text: "", reasoning: ["Check the wick."], toolCalls: [tool], parts: [
+      { type: "thinking", thinking: "Check the wick." }, { type: "tool", call: tool },
+    ],
+  });
+});
+
+it.each<ReviewDecision | undefined>([
+  { state: "held", by: "fixture-reviewer" }, { state: "held", unavailable: true },
+  { state: "rejected" }, { state: "stream", by: "fixture-reviewer" }, undefined,
+])("keeps the generation private without an active review or streaming decision (%j)", (decision) => {
+  expect(projectLive(liveGeneration(), [], decision ? { [task]: decision } : {}, new Set(), () => undefined))
+    .toEqual(noLiveTrace);
+});
 
 it("keeps a streamed partial as a stopped reply", () => {
   const stopped = entry(11, AssistantEntry.kind, {

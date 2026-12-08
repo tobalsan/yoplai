@@ -548,7 +548,7 @@ export class DurableFeed {
     }
     const review = source ? source.review : await this.harness.snapshot(ReviewDoc, conversation.id, context);
     return {
-      ...projectLive(live, source?.records ?? [], review?.byTask ?? {}, source?.hiddenNames ?? new Set(),
+      ...projectLive(live, source?.records ?? [], review?.byTask ?? {}, source?.hiddenNames ?? this.invisibleNames(observed.selected),
         (id) => this.viewFor(conversation, id)),
       runId: await runIdFor(this.harness, conversation, live.run),
       ...(plan ? { plan } : {}),

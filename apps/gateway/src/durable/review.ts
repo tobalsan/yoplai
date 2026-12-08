@@ -128,7 +128,7 @@ export function createReplyReview(
           // When reviewer initialization fails, the generation remains private.
           const by = error instanceof ReplyReviewerStartError ? error.extensionId : undefined;
           await getHarness().commit(async (tx) => {
-            (await tx.doc(ReviewDoc, api.conversationId)).byTask[api.taskId] = { state: "held", hiddenTools, ...(by && { by }) };
+            (await tx.doc(ReviewDoc, api.conversationId)).byTask[api.taskId] = { state: "held", hiddenTools, ...(by !== undefined ? { by } : { unavailable: true }) };
           }, context);
           end(api.conversationId);
         }

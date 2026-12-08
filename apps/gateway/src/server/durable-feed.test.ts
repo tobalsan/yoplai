@@ -396,6 +396,7 @@ it("keeps excluded records and fields out of every feed and compatibility respon
     const sent = gateway.send("local", "Inspect the pear trees", { clientSendId: "exclusion-pears" });
     await reviewing;
     const runningTail = await (await gateway.request("local", feed)).json();
+    // Review is judging the completed draft; the live generation has already cleared.
     expect(runningTail.live).toMatchObject({ text: "", reasoning: [] });
     expect(JSON.stringify(runningTail)).not.toContain(draft);
     release();

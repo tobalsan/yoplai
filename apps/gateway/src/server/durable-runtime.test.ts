@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
-import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RuntimeMcp } from "@yoplai/shared";
+import { defineExtension } from "@earendil-works/pi-durable";
+import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RoomRunTrace, type RuntimeMcp } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import type { DurableModelsFactory } from "../durable/models.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -884,25 +885,54 @@ it("shows a room's native tool rows in the live run trace without Running lines"
   }
 });
 
-it("shows no native thinking or tool rows while a runtime draft waits for review", async () => {
+it.each(["chat", "room"])("streams the held runtime trace without draft text in %s", async (surface) => {
   const release = latch();
-  const emitted = latch();
   const gateway = await startDurableTestGateway({
     extraYaml: "sdk: echo",
+    fixture: { extension: defineExtension({ name: "hold-bookkeeping" }), invisibleTools: ["hold_bookkeeping"] },
     fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
-      onEvent({ type: "thinking", data: "Private planning." });
-      onEvent({ type: "tool_call", id: "secret-1", name: "read_secret", arguments: { path: "vault.txt" } });
-      emitted.resolve();
+      onEvent({ type: "thinking", data: "Look at the beds." });
+      onEvent({ type: "tool_call", id: "plan-private", name: "turn_plan", arguments: { note: "hidden plan" } });
+      onEvent({ type: "tool_call", id: "bookkeeping-private", name: "hold_bookkeeping", arguments: {} });
+      onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: { garden: "north" } });
+      onEvent({ type: "text", data: "Unreviewed narration." });
       await release.promise;
-      return { text: "Public answer." };
+      return { text: "Plant plums." };
     })],
     reviewer: { begin() {}, end() {}, async review() { return { ok: true }; } },
   });
   try {
-    expect((await gateway.postMessage("local", "Look around", { clientSendId: "review-live" })).status).toBe(202);
-    await emitted.promise;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(await readFeed(gateway)).toMatchObject({ live: { text: "", reasoning: [], toolCalls: [] } });
+    let read: () => Promise<Pick<FeedWindow, "live">> = () => readFeed(gateway);
+    if (surface === "room") {
+      const project = await post(gateway, "/api/chat-projects", { name: "Reviewed orchard" });
+      const { id } = await project.json() as { id: string };
+      const room = "/api/rooms/" + id;
+      expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+      expect((await post(gateway, room + "/messages", { message: "@pilot Check the beds", clientSendId: "room-review-live" })).ok).toBe(true);
+      read = async () => {
+        const run = await gateway.request("local", room + "/agents/pilot/run");
+        expect(run.status).toBe(200);
+        return run.json() as Promise<RoomRunTrace>;
+      };
+    } else {
+      expect((await gateway.postMessage("local", "Look around", { clientSendId: "review-live" })).status).toBe(202);
+      // An anchored page does not preload the live projection in the first round.
+      const tail = await readFeed(gateway);
+      const id = tail.items.find((item) => item.role === "user")!.id;
+      read = async () => {
+        const window = await gateway.request("local", `/api/agents/pilot/feed?around=${id}`);
+        expect(window.status).toBe(200);
+        return window.json() as Promise<FeedWindow>;
+      };
+    }
+    const call = { id: "beds-1", name: "list_beds", arguments: { garden: "north" }, status: "done", isError: false };
+    await vi.waitFor(async () => {
+      const frame = await read();
+      expect(frame.live).toMatchObject({ text: "", reasoning: ["Look at the beds."], toolCalls: [call], parts: [
+        { type: "thinking", thinking: "Look at the beds." }, { type: "tool", call },
+      ] });
+      expect(JSON.stringify(frame)).not.toMatch(/Unreviewed narration|turn_plan|hidden plan|hold_bookkeeping|bookkeeping-private/);
+    });
   } finally {
     release.resolve();
     await gateway.close();
@@ -956,33 +986,31 @@ it("shows a CLI room run's thinking, narration and tool calls in arrival order, 
   }
 });
 
-it("shows no native thinking or tool rows in a room run while a runtime draft waits for review", async () => {
+it("hides the runtime draft and trace when its reviewer cannot start", async () => {
   const release = latch();
   const emitted = latch();
   const gateway = await startDurableTestGateway({
-    enableDurableMode: false, extraYaml: "sdk: echo",
+    extraYaml: "sdk: echo",
     fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
       onEvent({ type: "thinking", data: "Private planning." });
-      onEvent({ type: "tool_call", id: "secret-1", name: "read_secret", arguments: { path: "vault.txt" } });
+      onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: {} });
+      onEvent({ type: "text", data: "Unreviewed draft." });
       emitted.resolve();
       await release.promise;
-      return { text: "Public answer." };
+      return { text: "Unreviewed draft." };
     })],
-    reviewer: { begin() {}, end() {}, async review() { return { ok: true }; } },
+    reviewer: { begin() { throw new Error("reviewer offline"); }, end() {}, async review() { return { ok: true }; } },
   });
   try {
-    const project = await post(gateway, "/api/chat-projects", { name: "Reviewed orchard" });
-    const { id } = await project.json() as { id: string };
-    const room = "/api/rooms/" + id;
-    expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
-    expect((await post(gateway, room + "/messages", { message: "@pilot Check the vault", clientSendId: "room-review-live" })).ok).toBe(true);
+    expect((await gateway.postMessage("local", "Check the beds", { clientSendId: "reviewer-down" })).status).toBe(202);
     await emitted.promise;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const run = await gateway.request("local", room + "/agents/pilot/run");
-    expect(run.status).toBe(200);
-    const { live } = await run.json() as { live?: { reasoning: string[]; toolCalls: unknown[] } | null };
-    expect(live?.reasoning ?? []).toEqual([]);
-    expect(live?.toolCalls ?? []).toEqual([]);
+    // Let Durable publish the throttled partial before asserting that it was filtered.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(await readFeed(gateway)).toMatchObject({ live: { text: "", reasoning: [], toolCalls: [], parts: [] } });
+    release.resolve();
+    expect((await gateway.waitForIdle("local")).items).toMatchObject([
+      { role: "user" }, { role: "failure", text: "Reply withheld by review: reviewer fixture-reviewer unavailable" },
+    ]);
   } finally {
     release.resolve();
     await gateway.close();
