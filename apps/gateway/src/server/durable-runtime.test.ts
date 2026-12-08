@@ -416,12 +416,11 @@ it("signals Stop and aborts the published native handle, then accepts a fresh in
   }
 });
 
-it.each(["returns normally", "returns on abort"])("stops without waiting for tool visibility when the runtime %s", async (finish) => {
+it("stops without waiting for tool visibility when the runtime returns on abort", async () => {
   const discovering = latch();
   const release = latch();
   const fixture = runtimeFixture(async ({ abortSignal, onEvent }) => {
     onEvent({ type: "tool_call", id: "pending", name: "inspect_beds", arguments: {} });
-    if (finish === "returns normally") return { text: "Run complete." };
     await new Promise<void>((resolve) => abortSignal.addEventListener("abort", () => resolve(), { once: true }));
     return { text: "", aborted: true };
   });
@@ -446,6 +445,77 @@ it.each(["returns normally", "returns on abort"])("stops without waiting for too
     ));
   } finally {
     release.resolve();
+    await gateway.close();
+  }
+});
+
+it.each(["stalls", "fails"])("delivers the reviewed runtime answer and hides unclassified calls when tool visibility discovery %s", async (discovery) => {
+  const finishRun = latch();
+  const releaseCatalog = latch();
+  const answer = "The beds are ready.";
+  const opening = "I will check the beds.";
+  const narration = "I checked the north beds.";
+  const thinking = "The soil still looks damp.";
+  const callId = "native-inspection";
+  const privateArgument = "unclassified-native-argument";
+  const fixture = runtimeFixture(async ({ onEvent }) => {
+    onEvent({ type: "text", data: opening });
+    // Emit a raw native call without requesting MCP or the host prompt.
+    onEvent({ type: "tool_call", id: callId, name: "inspect_beds", arguments: { note: privateArgument } });
+    onEvent({ type: "tool_result", id: callId, name: "inspect_beds", content: privateArgument, isError: false });
+    onEvent({ type: "text", data: narration });
+    onEvent({ type: "thinking", data: thinking });
+    await finishRun.promise;
+    return { text: answer };
+  });
+  const getAgentTools = vi.fn(async () => {
+    if (discovery === "stalls") {
+      await releaseCatalog.promise;
+      return [];
+    }
+    const tool = { name: "inspect_beds", description: "Inspect the beds", parameters: { type: "object" }, execute: () => "Unused." };
+    return [tool, { ...tool }];
+  });
+  fixture.getAgentTools = getAgentTools;
+  const review = vi.fn(() => ({ ok: true }) as const);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [fixture],
+    reviewer: { begin() {}, end() {}, review },
+  });
+  try {
+    const observer = await gateway.socket();
+    observer.send({ type: "subscribeFeed", agentId: "pilot" });
+    await vi.waitFor(() => expect(observer.events[0]).toMatchObject({ type: "feed_snapshot" }));
+    const sender = await gateway.send("local", "Inspect the beds", { clientSendId: "inspect-without-catalog" }, "ws");
+    await vi.waitFor(() => expect(getAgentTools).toHaveBeenCalled());
+    const running = await readFeed(gateway);
+    expect(running.live).toMatchObject({ runId: expect.any(String), toolCalls: [] });
+
+    finishRun.resolve();
+    // The stalled catalog stays blocked until cleanup, even after the answer settles.
+    await vi.waitFor(() => expect(sender.events.at(-1)).toMatchObject({ type: "done" }), { timeout: 4000 });
+    expect(review.mock.calls).toEqual([[answer]]);
+    const settled = await gateway.waitForIdle("local");
+    expect(settled.items).toMatchObject([
+      { role: "user" }, { role: "assistant", text: [opening, narration, answer].join("\n"), reply: answer, toolCallCount: 0 },
+    ]);
+    const response = await gateway.request("local", `/api/agents/pilot/feed/messages/${settled.items[1].id}`);
+    expect(response.status).toBe(200);
+    const detail = await response.json() as FeedDetail;
+    expect(detail).toMatchObject({ toolCalls: [], parts: [
+      { type: "text", text: opening },
+      { type: "text", text: narration },
+      { type: "thinking", thinking },
+      { type: "text", text: answer },
+    ] });
+    await vi.waitFor(() => expect(observer.events.some((event) => (event.type === "feed_snapshot" ? event.items
+      : event.type === "feed_delta" ? event.upsert : []).some(({ id }) => id === settled.items[1].id))).toBe(true));
+    const output = JSON.stringify([running, settled, detail, observer.events, sender.events]);
+    expect(output).not.toContain(callId);
+    expect(output).not.toContain(privateArgument);
+  } finally {
+    finishRun.resolve();
+    releaseCatalog.resolve();
     await gateway.close();
   }
 });

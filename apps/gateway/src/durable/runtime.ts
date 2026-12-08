@@ -142,6 +142,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
 
 type ToolArguments = Extract<AssistantMessage["content"][number], { type: "toolCall" }>["arguments"];
 const ARGUMENT_LIMIT = 2_000;
+const TRACE_VISIBILITY_GRACE_MS = 500;
 
 /** Native arguments can carry whole files; the trace keeps the start of each string. */
 function capStrings(value: JsonValue): JsonValue {
@@ -179,11 +180,14 @@ export function streamRuntime(
     const rows: RuntimeRow[] = [];
     // The narration row behind each streamed text block.
     const textRows = new Map<object, RuntimeTextView>();
+    let splitBlock = false;
     function append(type: "text" | "thinking", delta: string) {
       if (!delta) return;
+      const previous = splitBlock ? undefined : message.content.at(-1);
+      splitBlock = false;
       if (type === "text") {
-        // Text extends the last block only when that block is text, so narration keeps its place.
-        const last = message.content.at(-1);
+        // Even a dropped tool call separates narration from the next text block.
+        const last = previous;
         const contentIndex = last?.type === "text" ? message.content.length - 1 : message.content.length;
         if (last?.type === "text") {
           last.text += delta;
@@ -198,7 +202,6 @@ export function streamRuntime(
         stream.push({ type: "text_delta", contentIndex, delta, partial: message });
         return;
       }
-      const previous = message.content.at(-1);
       const contentIndex = previous?.type === "thinking" ? message.content.length - 1 : message.content.length;
       if (previous?.type === "thinking") previous.thinking += delta;
       else message.content.push({ type, thinking: delta });
@@ -215,7 +218,7 @@ export function streamRuntime(
     try {
       const { agent, principal, config, conversation, harness, forkedAt, renewable, seam, handoff, captureToolViews, tools, env } = await resolveConversation(options?.sessionId);
       const calls = new Map<string, RuntimeToolView>();
-      function onEvent(event: StreamEvent) {
+      function countEvent(event: StreamEvent) {
         switch (event.type) {
           case "text": streamedChars += event.data.length; break;
           case "thinking": seenChars += event.data.length; break;
@@ -232,6 +235,8 @@ export function streamRuntime(
             }
             break;
         }
+      }
+      function onEvent(event: StreamEvent) {
         if (signal.aborted) return;
         switch (event.type) {
           case "text":
@@ -302,34 +307,53 @@ export function streamRuntime(
           logWarn("Durable runtime abort failed", { agentId: agent.id, sdk: runtime.id, error });
         }
       };
-      let visibilityReady = false;
+      let visibility: "pending" | "ready" | "unavailable" = "pending";
       let publishingClosed = false;
-      async function recordVisibility() {
+      async function recordVisibility(deadline: AbortSignal) {
         const hidden = await bridge.hiddenNames();
+        deadline.throwIfAborted();
         if (hidden.length && consumed.task !== undefined) {
           const task = consumed.task;
           await conversation.commit(async (tx) => {
             const decision = (await tx.doc(ReviewDoc, conversation.id)).byTask[task];
+            deadline.throwIfAborted();
             if (decision) decision.hiddenTools = [...new Set([...(decision.hiddenTools ?? []), ...hidden])];
           }, context);
         }
       }
-      // Some runtimes emit calls without requesting an MCP inventory first. Hold these events in order
-      // until the very same catalog used by the bridge has published its visibility to the feed.
+      // Keep arrival order while classifying tools, but never let a stalled catalog hold up the reply.
       let queued: StreamEvent[] | undefined;
       let pendingEvents: Promise<void> | undefined;
-      function publish(event: StreamEvent) {
-        if (publishingClosed || signal.aborted) return;
-        if (queued) { queued.push(event); return; }
-        if (visibilityReady || event.type !== "tool_call") { onEvent(event); return; }
-        queued = [event];
-        pendingEvents = recordVisibility().then(() => {
+      async function drain() {
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(TRACE_VISIBILITY_GRACE_MS)]);
+        let listener: Disposable | undefined;
+        const expired = new Promise<false>((resolve) => { listener = addAbortListener(deadline, () => resolve(false)); });
+        try {
+          const ready = await Promise.race([recordVisibility(deadline).then(() => !deadline.aborted, () => false), expired]);
+          visibility = ready ? "ready" : "unavailable";
           const events = queued;
           queued = undefined;
-          visibilityReady = true;
-          for (const item of events ?? []) onEvent(item);
-        });
-        void pendingEvents.catch(() => { /* Awaited after the runtime returns. */ });
+          for (const event of events ?? []) emitClassified(event);
+        } finally {
+          listener?.[Symbol.dispose]();
+        }
+      }
+      function isToolEvent(event: StreamEvent) {
+        return event.type === "tool_call" || event.type === "tool_result";
+      }
+      function emitClassified(event: StreamEvent) {
+        if (visibility === "unavailable" && isToolEvent(event)) {
+          if (event.type === "tool_call") splitBlock = true;
+        } else onEvent(event);
+      }
+      function publish(event: StreamEvent) {
+        if (publishingClosed || signal.aborted) return;
+        countEvent(event);
+        if (queued) { queued.push(event); return; }
+        if (visibility !== "pending" || !isToolEvent(event)) { emitClassified(event); return; }
+        queued = [event];
+        pendingEvents = drain();
+        void pendingEvents.catch(() => { /* Event processing failures are handled after the runtime returns. */ });
       }
       const bridge = openRuntimeTools(
         signal,
@@ -401,15 +425,7 @@ export function streamRuntime(
           }
         },
       });
-      if (pendingEvents && !signal.aborted && !result.aborted) {
-        let listener: Disposable | undefined;
-        const stopped = new Promise<void>((resolve) => { listener = addAbortListener(signal, () => resolve()); });
-        try {
-          await Promise.race([pendingEvents, stopped]);
-        } finally {
-          listener?.[Symbol.dispose]();
-        }
-      }
+      if (pendingEvents && !signal.aborted && !result.aborted) await pendingEvents;
       cleanupRuntime();
       cleanupRuntime = undefined;
       if (signal.aborted || result.aborted) {
@@ -417,7 +433,7 @@ export function streamRuntime(
       } else {
         // The final reply is the one stored text block; earlier narration becomes ordered rows.
         const last = message.content.at(-1);
-        const trailing = last?.type === "text" ? textRows.get(last) : undefined;
+        const trailing = !splitBlock && last?.type === "text" ? textRows.get(last) : undefined;
         dropLiveCalls();
         const kept = result.text ? rows.filter((row) => row !== trailing) : rows.filter((row) => !isRuntimeText(row));
         message.content = message.content.filter((block) => block.type !== "text");
