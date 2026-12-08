@@ -724,7 +724,13 @@ export function FeedTranscript(props: TranscriptProps & {
         return stored && partial && stored !== partial ? stored + "\n" + partial : partial || stored;
       };
       // The settled final reply decides silence; narration before it does not.
-      const finalText = () => orderedAnswer()?.parts.findLast((part) => part.type === "text")?.text ?? text();
+      // Before detail loads (a reload), the joined text ends with the final reply on its own line.
+      const joined = () => {
+        const all = text() ?? "";
+        const cut = assistant()?.toolCallCount ? all.lastIndexOf("\n") : -1;
+        return cut >= 0 && isNoReply(all.slice(cut + 1)) ? { head: all.slice(0, cut), tail: all.slice(cut + 1) } : { head: "", tail: all };
+      };
+      const finalText = () => orderedAnswer()?.parts.findLast((part) => part.type === "text")?.text ?? joined().tail;
       const silent = () => settled() && !assistant()?.stopped && isNoReply(finalText() ?? "");
       const timestamp = Date.now();
       // The last ordered live parts of this answer, kept for the window before its detail loads.
@@ -833,8 +839,11 @@ export function FeedTranscript(props: TranscriptProps & {
           <Show when={orderedAnswer()?.parts} fallback={<>
             <FeedActivity {...props} live={flatLive()} detail={detail()} settled={settledDetail()}
               timestamp={assistant()?.timestamp ?? timestamp} waiting={!!activity() && !text() && !assistant()?.toolCallCount} />
+            <Show when={!orderedAnswer() && joined().head}>
+              <AnswerMessage text={joined().head} footer={false} />
+            </Show>
             <Show when={text() || assistant()?.deliveries?.length || plan()}>
-              <AnswerMessage text={text()} timestamp={timedAssistant()?.timestamp} footer streaming={isRunning()} />
+              <AnswerMessage text={joined().tail} timestamp={timedAssistant()?.timestamp} footer streaming={isRunning()} />
             </Show>
           </>}>{(parts) =>
             <FeedAnswerParts {...props} parts={parts()} timestamp={assistant()?.timestamp ?? timestamp} running={isRunning()}

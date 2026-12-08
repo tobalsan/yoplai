@@ -439,6 +439,23 @@ it("keeps narration visible and shows the silent notice for a NO_REPLY final par
   expect(queryByText(root, "NO_REPLY")).toBeNull();
 });
 
+it("keeps narration and the silent notice on reload while detail is still loading", async () => {
+  const calls = runCalls().slice(0, 1);
+  const pending: ((detail: FeedDetail) => void)[] = [];
+  const parts: FeedPart[] = [narrate("Checking the tray."), { type: "tool", call: calls[0] }, narrate("NO_REPLY")];
+  const text = "Checking the tray.\nNO_REPLY";
+  const { frame } = mount(() => new Promise<FeedDetail>((resolve) => pending.push(resolve)), "full");
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text, toolCallCount: 1 }]);
+  const check = () => {
+    expect(getByText(root, "Checking the tray.")).toBeTruthy();
+    expect(getByText(root, /chose not to reply anything/)).toBeTruthy();
+    expect(queryByText(root, "NO_REPLY")).toBeNull();
+  };
+  await waitFor(check);
+  pending.shift()!({ id: "m_2", timestamp: started, text, reasoning: [], toolCalls: calls, parts });
+  await waitFor(check);
+});
+
 it("shows the settled final reply, not the last live draft, while detail is still loading", async () => {
   const calls = runCalls().slice(0, 1);
   const live: FeedLive = {
