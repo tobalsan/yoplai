@@ -17,6 +17,8 @@ import type {
 
 export type SdkCapabilities = {
   queueWhileStreaming: boolean;
+  /** Supports injecting text into an active Durable turn through steer. */
+  steering?: boolean;
   interrupt: boolean;
   toolEvents: boolean;
   fullHistory: boolean;
@@ -125,5 +127,7 @@ export type AgentRuntime = {
   resolveDisplayModel(agent: AgentConfig): { provider?: string; model?: string };
   run(params: RuntimeRunParams): Promise<SdkRunResult>;
   queueMessage?(handle: unknown, message: string, context?: ContainerDeliveryContext): Promise<void>;
+  /** Use the active onSessionHandle value. Acknowledge acceptance by the end of run. Rejection keeps the input queued. */
+  steer?(handle: unknown, message: string): Promise<"accepted" | "rejected">;
   abort?(handle: unknown): void;
 };

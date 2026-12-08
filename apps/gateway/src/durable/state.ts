@@ -13,6 +13,7 @@ type WebInput = {
   text: string;
   attachments?: { filename: string; mimeType: FileAttachment["mimeType"]; fileId?: string }[];
   subagent?: StoredSubagentReport;
+  extension?: true;
 };
 type ChannelEntry = Pick<WebInput, "timestamp" | "text" | "attachments"> & {
   surface: ChannelActor["surface"];
@@ -62,7 +63,8 @@ export const MainMap = defineDoc<MainIdentityMap>({
   checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 });
 
-export const InputEntry = defineEntry<WebInput | ChannelEntry>("yoplai.web-input");
+export type StoredInput = WebInput | ChannelEntry;
+export const InputEntry = defineEntry<StoredInput>("yoplai.web-input");
 export const RoomInput = defineEntry<{ roomId: string; firstSeq: number; lastSeq: number; eventIds: string[]; publicText?: string; mentioned?: boolean; anchor?: string }>("yoplai.room-input");
 export const ChildSeedEntry = defineEntry("yoplai.child-seed");
 export const ChildInputEntry = defineEntry<{

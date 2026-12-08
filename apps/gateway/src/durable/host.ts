@@ -15,7 +15,7 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, resolveQueueMode, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
-  type ChannelActor, type ChannelAdmission, type TurnOutcome, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
+  type ChannelAdmission, type TurnOutcome, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
   type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
 import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
@@ -44,7 +44,7 @@ import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, subagentRep
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
-import { abortWithoutFallback, durableFailureKind, fallbackOriginalInputs, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
+import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv, durableReportEnv } from "./env.js";
 import { DurableSandboxPool } from "./sandbox/pool.js";
 import { durableInstructions, durablePromptContributions } from "./prompt.js";
@@ -57,6 +57,7 @@ import { createMemoryTools } from "./memory-tools.js";
 import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
+import { inputsFromRequester, isHumanInput, requesterOwner } from "./requester.js";
 import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, type FailureNoteData, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData, type StoredSubagentReport } from "./state.js";
 import { describeThread, firstLine, SURFACE_THREAD_IDLE_MS, threadMessages, threadOrder, threadRef } from "./threads.js";
 import { durableStorePath } from "./store-path.js";
@@ -101,36 +102,6 @@ function threadNote(requestId: string, note: Omit<ThreadNoteData, "timestamp">) 
 
 async function hasWork(tx: Tx, id: ConversationId) {
   return Boolean((await tx.doc(LiveDoc, id)).run) || (await tx.doc(InboxDoc, id)).items.some(({ mode }) => mode !== "write");
-}
-
-type Requester = { sender: WebSender } | { owner?: string; actor: ChannelActor };
-
-function requesterOwner(requester: Requester) {
-  return "sender" in requester ? requester.sender.id : requester.owner;
-}
-
-function sameRequester(a: Requester, b: Requester) {
-  const ownerA = requesterOwner(a);
-  const ownerB = requesterOwner(b);
-  if (ownerA !== undefined && ownerB !== undefined) return ownerA === ownerB;
-  return "actor" in a && "actor" in b && a.actor.id === b.actor.id &&
-    a.actor.surface === b.actor.surface && channelWorkspace(a.actor) === channelWorkspace(b.actor);
-}
-
-async function inputsFromRequester(tx: Tx, conversation: ConversationId, inputs: SubmissionId[], requester: Requester) {
-  let matched = false;
-  const pending = new Set(inputs);
-  for (const id of pending) {
-    const submission = await tx.submission(id);
-    if (submission?.type === "continue") {
-      for (const original of await fallbackOriginalInputs(tx, conversation, id)) pending.add(original);
-      continue;
-    }
-    const entry = submission?.entry === undefined ? undefined : await tx.entry(InputEntry, submission.entry);
-    if (!entry || !sameRequester(entry.data, requester)) return false;
-    matched = true;
-  }
-  return matched;
 }
 
 function surfaceThreadKey(ingress: ChannelIngress) {
@@ -1609,7 +1580,7 @@ export class DurableHost {
           const inputText = missed ? `${withRoot}\n\n${missed}` : withRoot;
           const content = images.length ? [{ type: "text" as const, text: inputText }, ...images.map(({ block }) => block)] : inputText;
           const mode = resolveQueueMode(getAgent(this.agent.id) ?? this.agent, { durable: true });
-          const background = source.surface === "web" && (source.extension || source.subagent);
+          const background = !isHumanInput(source);
           const interruptRunId = mode === "interrupt" && !background && live.run &&
             await inputsFromRequester(tx, id, live.run.inputs, source)
             ? await runIdFor(this.harness, conversation, live.run, tx)
@@ -1624,7 +1595,8 @@ export class DurableHost {
               kind: InputEntry.kind,
               data: source.surface === "web"
                 ? { timestamp, text, surface, sender: source.sender, route: { surface: "web", user: source.sender.id },
-                  ...(files?.length && { attachments: files }), ...(source.subagent && { subagent: source.subagent }) }
+                  ...(files?.length && { attachments: files }), ...(source.subagent && { subagent: source.subagent }),
+                  ...(source.extension && { extension: true }) }
                 : { timestamp, text, surface, ...(source.owner !== undefined && { owner: source.owner }), actor: source.actor, route: source.route, ...(files?.length && { attachments: files }) },
             },
           });
