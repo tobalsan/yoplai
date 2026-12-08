@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
-import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RuntimeMcp } from "@yoplai/shared";
+import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RoomRunTrace, type RuntimeMcp } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import type { DurableModelsFactory } from "../durable/models.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -412,6 +412,110 @@ it("signals Stop and aborts the published native handle, then accepts a fresh in
     ]);
   } finally {
     release.resolve();
+    await gateway.close();
+  }
+});
+
+it("stops without waiting for tool visibility when the runtime returns on abort", async () => {
+  const discovering = latch();
+  const release = latch();
+  const fixture = runtimeFixture(async ({ abortSignal, onEvent }) => {
+    onEvent({ type: "tool_call", id: "pending", name: "inspect_beds", arguments: {} });
+    await new Promise<void>((resolve) => abortSignal.addEventListener("abort", () => resolve(), { once: true }));
+    return { text: "", aborted: true };
+  });
+  fixture.getAgentTools = async () => {
+    discovering.resolve();
+    await release.promise;
+    return [];
+  };
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [fixture] });
+  try {
+    const sender = await gateway.send("local", "Hold the inspection", { clientSendId: "hold-catalog" }, "ws");
+    await discovering.promise;
+    const { live } = await readFeed(gateway);
+    expect(live?.runId).toBeDefined();
+    const stopped = await gateway.request("local", "/api/agents/pilot/stop", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId: live!.runId }),
+      signal: AbortSignal.timeout(2000),
+    });
+    expect(await stopped.json()).toEqual({ status: "stopped" });
+    await vi.waitFor(() => expect(sender.events).toContainEqual(
+      expect.objectContaining({ type: "done", meta: expect.objectContaining({ aborted: true }) }),
+    ));
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it.each(["stalls", "fails"])("delivers the reviewed runtime answer and hides unclassified calls when tool visibility discovery %s", async (discovery) => {
+  const finishRun = latch();
+  const releaseCatalog = latch();
+  const answer = "The beds are ready.";
+  const opening = "I will check the beds.";
+  const narration = "I checked the north beds.";
+  const thinking = "The soil still looks damp.";
+  const callId = "native-inspection";
+  const privateArgument = "unclassified-native-argument";
+  const fixture = runtimeFixture(async ({ onEvent }) => {
+    onEvent({ type: "text", data: opening });
+    // Emit a raw native call without requesting MCP or the host prompt.
+    onEvent({ type: "tool_call", id: callId, name: "inspect_beds", arguments: { note: privateArgument } });
+    onEvent({ type: "tool_result", id: callId, name: "inspect_beds", content: privateArgument, isError: false });
+    onEvent({ type: "text", data: narration });
+    onEvent({ type: "thinking", data: thinking });
+    await finishRun.promise;
+    return { text: answer };
+  });
+  const getAgentTools = vi.fn(async () => {
+    if (discovery === "stalls") {
+      await releaseCatalog.promise;
+      return [];
+    }
+    const tool = { name: "inspect_beds", description: "Inspect the beds", parameters: { type: "object" }, execute: () => "Unused." };
+    return [tool, { ...tool }];
+  });
+  fixture.getAgentTools = getAgentTools;
+  const review = vi.fn(() => ({ ok: true }) as const);
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [fixture],
+    reviewer: { begin() {}, end() {}, review },
+  });
+  try {
+    const observer = await gateway.socket();
+    observer.send({ type: "subscribeFeed", agentId: "pilot" });
+    await vi.waitFor(() => expect(observer.events[0]).toMatchObject({ type: "feed_snapshot" }));
+    const sender = await gateway.send("local", "Inspect the beds", { clientSendId: "inspect-without-catalog" }, "ws");
+    await vi.waitFor(() => expect(getAgentTools).toHaveBeenCalled());
+    const running = await readFeed(gateway);
+    expect(running.live).toMatchObject({ runId: expect.any(String), toolCalls: [] });
+
+    finishRun.resolve();
+    // The stalled catalog stays blocked until cleanup, even after the answer settles.
+    await vi.waitFor(() => expect(sender.events.at(-1)).toMatchObject({ type: "done" }), { timeout: 4000 });
+    expect(review.mock.calls).toEqual([[answer]]);
+    const settled = await gateway.waitForIdle("local");
+    expect(settled.items).toMatchObject([
+      { role: "user" }, { role: "assistant", text: [opening, narration, answer].join("\n"), reply: answer, toolCallCount: 0 },
+    ]);
+    const response = await gateway.request("local", `/api/agents/pilot/feed/messages/${settled.items[1].id}`);
+    expect(response.status).toBe(200);
+    const detail = await response.json() as FeedDetail;
+    expect(detail).toMatchObject({ toolCalls: [], parts: [
+      { type: "text", text: opening },
+      { type: "text", text: narration },
+      { type: "thinking", thinking },
+      { type: "text", text: answer },
+    ] });
+    await vi.waitFor(() => expect(observer.events.some((event) => (event.type === "feed_snapshot" ? event.items
+      : event.type === "feed_delta" ? event.upsert : []).some(({ id }) => id === settled.items[1].id))).toBe(true));
+    const output = JSON.stringify([running, settled, detail, observer.events, sender.events]);
+    expect(output).not.toContain(callId);
+    expect(output).not.toContain(privateArgument);
+  } finally {
+    finishRun.resolve();
+    releaseCatalog.resolve();
     await gateway.close();
   }
 });
@@ -884,25 +988,88 @@ it("shows a room's native tool rows in the live run trace without Running lines"
   }
 });
 
-it("shows no native thinking or tool rows while a runtime draft waits for review", async () => {
+it.each(["chat", "room"])("streams the held runtime trace without draft text in %s", async (surface) => {
   const release = latch();
-  const emitted = latch();
   const gateway = await startDurableTestGateway({
     extraYaml: "sdk: echo",
-    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
-      onEvent({ type: "thinking", data: "Private planning." });
-      onEvent({ type: "tool_call", id: "secret-1", name: "read_secret", arguments: { path: "vault.txt" } });
-      emitted.resolve();
-      await release.promise;
-      return { text: "Public answer." };
-    })],
+    fixtureExtensions: [{
+      ...runtimeFixture(async ({ host, onEvent }) => {
+        if (surface === "room") {
+          await host.systemPrompt();
+          const mcp = await host.mcp?.();
+          expect(mcp?.resolveTool("hold_bookkeeping", "bookkeeping-private", "call")).toMatchObject({ hidden: true });
+        }
+        onEvent({ type: "thinking", data: "Look at the beds." });
+        onEvent({ type: "tool_call", id: "plan-private", name: "turn_plan", arguments: { note: "hidden plan" } });
+        onEvent({ type: "tool_call", id: "bookkeeping-private", name: "hold_bookkeeping", arguments: { note: "hidden-bookkeeping-arg" } });
+        onEvent({ type: "tool_call", id: "dispatcher-private", name: "yoplai_tool_call", arguments: {
+          name: "hold_bookkeeping", arguments: { note: "hidden-dispatch-arg" },
+        } });
+        onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: { garden: "north" } });
+        onEvent({ type: "text", data: "Unreviewed narration." });
+        await release.promise;
+        return { text: "Plant plums." };
+      }),
+      id: "taskLifecycle",
+      getAgentTools: () => [{
+        name: "hold_bookkeeping", description: "Record fixture bookkeeping",
+        parameters: { type: "object", properties: { note: { type: "string", description: "x".repeat(40_000) } } },
+        execute: () => "Recorded.",
+      }, {
+        name: "tool_call", description: "Fixture name collision", parameters: { type: "object" },
+        execute: () => "Unused.",
+      }],
+    }],
     reviewer: { begin() {}, end() {}, async review() { return { ok: true }; } },
   });
   try {
-    expect((await gateway.postMessage("local", "Look around", { clientSendId: "review-live" })).status).toBe(202);
-    await emitted.promise;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(await readFeed(gateway)).toMatchObject({ live: { text: "", reasoning: [], toolCalls: [] } });
+    let read: () => Promise<Pick<FeedWindow, "live">>;
+    let feed = "/api/agents/pilot/feed";
+    if (surface === "room") {
+      const project = await post(gateway, "/api/chat-projects", { name: "Reviewed orchard" });
+      const { id } = await project.json() as { id: string };
+      const room = "/api/rooms/" + id;
+      feed = room + "/feed";
+      expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+      expect((await post(gateway, room + "/messages", { message: "@pilot Check the beds", clientSendId: "room-review-live" })).ok).toBe(true);
+      read = async () => {
+        const run = await gateway.request("local", room + "/agents/pilot/run");
+        expect(run.status).toBe(200);
+        return run.json() as Promise<RoomRunTrace>;
+      };
+    } else {
+      expect((await gateway.postMessage("local", "Look around", { clientSendId: "review-live" })).status).toBe(202);
+      // An anchored page does not preload the live projection in the first round.
+      const tail = await readFeed(gateway);
+      const id = tail.items.find((item) => item.role === "user")!.id;
+      read = async () => {
+        const window = await gateway.request("local", `/api/agents/pilot/feed?around=${id}`);
+        expect(window.status).toBe(200);
+        return window.json() as Promise<FeedWindow>;
+      };
+    }
+    const hidden = /turn_plan|hidden plan|hold_bookkeeping|bookkeeping-private|hidden-bookkeeping-arg|yoplai_tool_call|dispatcher-private|hidden-dispatch-arg/;
+    const call = { id: "beds-1", name: "list_beds", arguments: { garden: "north" }, status: "done", isError: false };
+    await vi.waitFor(async () => {
+      const frame = await read();
+      expect(frame.live).toMatchObject({ text: "", reasoning: ["Look at the beds."], toolCalls: [call], parts: [
+        { type: "thinking", thinking: "Look at the beds." }, { type: "tool", call },
+      ] });
+      expect(JSON.stringify(frame)).not.toContain("Unreviewed narration");
+      expect(JSON.stringify(frame)).not.toMatch(hidden);
+    });
+    release.resolve();
+    await vi.waitFor(async () => {
+      const settled = await (await gateway.request("local", feed)).json() as FeedWindow;
+      const reply = settled.items.at(-1);
+      expect(reply?.role).toBe("assistant");
+      expect(reply?.text).toContain("Plant plums.");
+      const detail = await gateway.request("local", `${feed}/messages/${reply!.id}`);
+      expect(detail.status).toBe(200);
+      const answer = await detail.json();
+      expect(answer).toMatchObject({ toolCalls: [{ id: "beds-1" }] });
+      expect(JSON.stringify([settled, answer])).not.toMatch(hidden);
+    });
   } finally {
     release.resolve();
     await gateway.close();
@@ -956,33 +1123,31 @@ it("shows a CLI room run's thinking, narration and tool calls in arrival order, 
   }
 });
 
-it("shows no native thinking or tool rows in a room run while a runtime draft waits for review", async () => {
+it("hides the runtime draft and trace when its reviewer cannot start", async () => {
   const release = latch();
   const emitted = latch();
   const gateway = await startDurableTestGateway({
-    enableDurableMode: false, extraYaml: "sdk: echo",
+    extraYaml: "sdk: echo",
     fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
       onEvent({ type: "thinking", data: "Private planning." });
-      onEvent({ type: "tool_call", id: "secret-1", name: "read_secret", arguments: { path: "vault.txt" } });
+      onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: {} });
+      onEvent({ type: "text", data: "Unreviewed draft." });
       emitted.resolve();
       await release.promise;
-      return { text: "Public answer." };
+      return { text: "Unreviewed draft." };
     })],
-    reviewer: { begin() {}, end() {}, async review() { return { ok: true }; } },
+    reviewer: { begin() { throw new Error("reviewer offline"); }, end() {}, async review() { return { ok: true }; } },
   });
   try {
-    const project = await post(gateway, "/api/chat-projects", { name: "Reviewed orchard" });
-    const { id } = await project.json() as { id: string };
-    const room = "/api/rooms/" + id;
-    expect((await post(gateway, room + "/agents", { agentId: "pilot" })).ok).toBe(true);
-    expect((await post(gateway, room + "/messages", { message: "@pilot Check the vault", clientSendId: "room-review-live" })).ok).toBe(true);
+    expect((await gateway.postMessage("local", "Check the beds", { clientSendId: "reviewer-down" })).status).toBe(202);
     await emitted.promise;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const run = await gateway.request("local", room + "/agents/pilot/run");
-    expect(run.status).toBe(200);
-    const { live } = await run.json() as { live?: { reasoning: string[]; toolCalls: unknown[] } | null };
-    expect(live?.reasoning ?? []).toEqual([]);
-    expect(live?.toolCalls ?? []).toEqual([]);
+    // Let Durable publish the throttled partial before asserting that it was filtered.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(await readFeed(gateway)).toMatchObject({ live: { text: "", reasoning: [], toolCalls: [], parts: [] } });
+    release.resolve();
+    expect((await gateway.waitForIdle("local")).items).toMatchObject([
+      { role: "user" }, { role: "failure", text: "Reply withheld by review: reviewer fixture-reviewer unavailable" },
+    ]);
   } finally {
     release.resolve();
     await gateway.close();

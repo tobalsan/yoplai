@@ -200,19 +200,24 @@ function publicUsage(usage: Usage) {
 function publicBlocks(
   blocks: readonly AssistantBlock[],
   showReply: boolean,
-  projectCall: (call: PublicToolCall) => PublicToolCall | undefined,
+  projectCall: (call: PublicToolCall, index: number) => PublicToolCall | undefined,
+  showTrace = showReply,
 ): PublicBlock[] {
-  return blocks.flatMap<PublicBlock>((block) => {
+  return blocks.flatMap<PublicBlock>((block, index) => {
     switch (block.type) {
       case "text": return showReply ? [{ type: "text", text: block.text }] : [];
-      case "thinking": return showReply && !block.redacted ? [{ type: "thinking", thinking: block.thinking }] : [];
+      case "thinking": return showTrace && !block.redacted ? [{ type: "thinking", thinking: block.thinking }] : [];
       case "toolCall": {
-        const call = projectCall({ type: "toolCall", id: block.id, name: block.name, arguments: block.arguments });
+        const call = projectCall({ type: "toolCall", id: block.id, name: block.name, arguments: block.arguments }, index);
         return call ? [call] : [];
       }
       default: return [];
     }
   });
+}
+
+function reviewerUnavailable(decision: ReviewDecision | undefined) {
+  return decision?.by !== undefined || decision?.unavailable === true;
 }
 
 function projectStoredAssistant(
@@ -222,7 +227,7 @@ function projectStoredAssistant(
   { includeAborted = false } = {},
 ) {
   const aborted = message.stopReason === "aborted";
-  if (message.stopReason === "error" || (aborted && !includeAborted)) return;
+  if (reviewerUnavailable(decision) || message.stopReason === "error" || (aborted && !includeAborted)) return;
   const showReply = decision?.state === "stream" ||
     (decision?.state === "approved" && decision.digest === draftDigest(message.content));
   const blocks = aborted ? message.content.filter((block) =>
@@ -314,7 +319,9 @@ export function projectRecords(
         for (const nested of result.nested) records.push({ kind: "result", message: nested.message });
       }
     }
-    for (const plan of plans) records.push({ kind: "plan", entryId: entry.id, plan });
+    if (!reviewerUnavailable(decision)) {
+      for (const plan of plans) records.push({ kind: "plan", entryId: entry.id, plan });
+    }
     if (interruptions.length) {
       records.push(...interruptions);
       anchor = undefined;
@@ -524,13 +531,6 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
   return items;
 }
 
-function projectPartial(live: LiveState, byTask: Readonly<Record<string, ReviewDecision>>) {
-  const showReply = live.run !== undefined && byTask[live.run.taskId]?.state === "stream";
-  // Runtime turns stream native calls as partial blocks; Durable never runs them. Held drafts show nothing.
-  const runtime = live.generation?.message?.api === RUNTIME_API;
-  return publicBlocks(live.generation?.message?.content ?? [], showReply, (call) => runtime && showReply ? call : undefined);
-}
-
 export function feedDetail(records: readonly PublicRecord[], id: string): FeedDetail | undefined {
   const item = feedItems(records).find((item) => item.id === id);
   if (item?.role !== "assistant") return;
@@ -635,17 +635,23 @@ export function projectLive(
   hiddenNames: ReadonlySet<string>,
   viewFor: (id: string) => unknown,
 ): FeedLive {
-  const blocks = projectPartial(live, byTask);
+  const decision = live.run && byTask[live.run.taskId];
+  const reviewAvailable = !reviewerUnavailable(decision);
+  const showReply = reviewAvailable && decision?.state === "stream";
+  const showTrace = showReply || (reviewAvailable && decision?.state === "held");
+  const message = live.generation?.message;
+  const content = message?.content ?? [];
   const toolCalls: FeedToolCall[] = [];
-  // A call is done once a later block exists; the last block's call is running. Errors show once the turn settles.
-  blocks.forEach((block, index) => {
-    if (block.type !== "toolCall" || hiddenNames.has(block.name)) return;
+  // Runtime calls are partial blocks, not Durable tool tasks. Even a hidden later block ends a call.
+  const blocks = publicBlocks(content, showReply, (call, index) => {
+    if (!showTrace || message?.api !== RUNTIME_API || hiddenNames.has(call.name) || decision?.hiddenTools?.includes(call.name)) return;
     toolCalls.push({
-      id: block.id, name: block.name, arguments: block.arguments,
-      status: index < blocks.length - 1 ? "done" : "running", isError: false,
+      id: call.id, name: call.name, arguments: call.arguments,
+      status: index < content.length - 1 ? "done" : "running", isError: false,
     });
-  });
-  if (live.tools?.length) {
+    return call;
+  }, showTrace);
+  if (showTrace && live.tools?.length) {
     const calls = new Map<string, PublicToolCall>();
     const results = new Map<string, PublicResult>();
     for (let index = records.length - 1; index >= 0; index--) {
@@ -691,7 +697,7 @@ export function projectLive(
   const placed = new Set<string>();
   for (const block of blocks) {
     if (block.type === "thinking") parts.push({ type: "thinking", thinking: block.thinking });
-    else if (block.type === "text") parts.push({ type: "text", text: block.text, timestamp: live.generation?.message?.timestamp ?? Date.now() });
+    else if (block.type === "text") parts.push({ type: "text", text: block.text, timestamp: message?.timestamp ?? Date.now() });
     else if (block.type === "toolCall" && byId.has(block.id)) {
       parts.push({ type: "tool", call: byId.get(block.id)! });
       placed.add(block.id);

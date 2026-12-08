@@ -117,7 +117,7 @@ export const AbortedRuns = defineDoc<{ byFirst: Record<string, number[]> }>({
   checkpointWhen: (_state, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 });
 
-export type ReviewDecision = { state: "stream" | "held" | "approved" | "rejected"; hint?: string; digest?: string; answeredAt?: number; hiddenTools?: string[]; by?: string };
+export type ReviewDecision = { state: "stream" | "held" | "approved" | "rejected"; hint?: string; digest?: string; answeredAt?: number; hiddenTools?: string[]; by?: string; unavailable?: true };
 
 export const ReviewDoc = defineDoc<{
   byTask: Record<string, ReviewDecision>;

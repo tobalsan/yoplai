@@ -1,7 +1,9 @@
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { AssistantEntry, defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { FeedItem } from "@yoplai/shared";
+import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
 import { ThreadNoteEntry } from "../durable/state.js";
+import { durableStorePath } from "../durable/store-path.js";
 import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -389,13 +391,14 @@ it("keeps excluded records and fields out of every feed and compatibility respon
     gateway.script(
       [{ tool: "hidden_orchard_probe", id: "hidden-root-id", args: { fixture: "hidden-args-priv" } },
         { tool: "public_orchard_probe", id: "public-probe", args: { fixture: "public-args-not-searchable" } }],
-      [{ thinking: "draft-thinking-priv" }, draft],
+      [{ thinking: "draft-thinking-priv" }, { thinking: "redacted-thinking-priv", redacted: true }, draft],
       [{ thinking: "Public orchard reasoning.", signature: "public-signature-priv" },
         { thinking: "redacted-thinking-priv", redacted: true, signature: "redacted-signature-priv" }, "Seven pears are ready."],
     );
     const sent = gateway.send("local", "Inspect the pear trees", { clientSendId: "exclusion-pears" });
     await reviewing;
     const runningTail = await (await gateway.request("local", feed)).json();
+    // Review is judging the completed draft; the live generation has already cleared.
     expect(runningTail.live).toMatchObject({ text: "", reasoning: [] });
     expect(JSON.stringify(runningTail)).not.toContain(draft);
     release();
@@ -432,14 +435,19 @@ it("keeps excluded records and fields out of every feed and compatibility respon
     });
     const history = await gateway.history("local", "?view=full");
     const outputs = JSON.stringify([runningTail, settled, tail, detail, window, live.events, snapshot.events, legacy.events, history]);
-    const excluded = [draft, "draft-thinking-priv", "hidden_orchard_probe", "hidden-root-id", "hidden-nested-id", "hidden-child-priv",
+    const excluded = [draft, "hidden_orchard_probe", "hidden-root-id", "hidden-nested-id", "hidden-child-priv",
       "hidden-result-priv", "hidden-args-priv", "public-signature-priv", "redacted-thinking-priv", "redacted-signature-priv",
       "running-output-priv", "diagnostic-priv", "nontext-priv", "raw-tool-details-priv", "unknown-model-priv", "unknown-data-priv",
       "system-model-priv", "handoff-model-priv", "compaction-model-priv", "run-failure-detail-priv"];
     for (const marker of [...excluded, '"conversationId"', '"submissionId"', '"taskId"', '"route"', '"senderId"']) {
       expect(outputs).not.toContain(marker);
     }
-    for (const marker of [...excluded, "Public orchard reasoning.", "Public probe result.", "public-args-not-searchable"]) {
+    // Non-redacted thinking may have been public in a live frame, never in the settled projection.
+    const storedFrames = live.events.flatMap((event) => event.type === "feed_snapshot" ? event.items
+      : event.type === "feed_delta" ? event.upsert : []);
+    expect(JSON.stringify([runningTail.items, settled, tail, detail, window, storedFrames, snapshot.events, history]))
+      .not.toContain("draft-thinking-priv");
+    for (const marker of [...excluded, "draft-thinking-priv", "Public orchard reasoning.", "Public probe result.", "public-args-not-searchable"]) {
       const search = await gateway.request("local", feed + "/search?q=" + encodeURIComponent(marker));
       expect(search.status).toBe(200);
       expect(await search.json()).toEqual({ hits: [] });
@@ -452,6 +460,53 @@ it("keeps excluded records and fields out of every feed and compatibility respon
     await gateway.close();
   }
 }, 15000);
+
+it("hides a committed Pi tool round when reply review cannot start", async () => {
+  const entered = latch();
+  const release = latch();
+  const gateway = await startDurableTestGateway({
+    fixture: { extension: defineExtension({ name: "reviewer-down-fixture", tools: [defineTool({
+      name: "inspect_beds", description: "Inspect the garden beds", parameters: { type: "object" },
+      async execute() {
+        entered.resolve();
+        await release.promise;
+        return { output: [{ type: "text", text: "inspection-result-private" }] };
+      },
+    })] }) },
+    reviewer: { begin() { throw new Error("reviewer offline"); }, end() {}, review: () => ({ ok: true }) },
+  });
+  try {
+    gateway.script({ tool: "inspect_beds", id: "inspection-private", args: { note: "inspection-arg-private" } }, "Private answer.");
+    expect((await gateway.postMessage("local", "Inspect the beds", { clientSendId: "pi-reviewer-down" })).status).toBe(202);
+    await entered.promise;
+    // Get the committed round's real address even though the public feed must not list it.
+    const db = new Database(durableStorePath(gateway.home, "pilot"), { readonly: true });
+    let id: string;
+    try {
+      const round = db.prepare("select id from entries where json_extract(record, '$.kind') = ?")
+        .get(AssistantEntry.kind) as { id: number };
+      id = `m_${round.id}`;
+    } finally {
+      db.close();
+    }
+    const active = await (await gateway.request("local", feed)).json();
+    expect(active).toMatchObject({
+      items: [{ role: "user", text: "Inspect the beds" }],
+      live: { text: "", reasoning: [], toolCalls: [], parts: [] },
+    });
+    expect((await gateway.request("local", `${feed}/messages/${id}`)).status).toBe(404);
+    release.resolve();
+    const settled = await gateway.waitForIdle("local");
+    expect(settled.items).toMatchObject([
+      { role: "user" }, { role: "failure", text: "Reply withheld by review: reviewer fixture-reviewer unavailable" },
+    ]);
+    expect((await gateway.request("local", `${feed}/messages/${id}`)).status).toBe(404);
+    expect(JSON.stringify(await gateway.history("local", "?view=full"))).not.toMatch(/inspection-.*-private|Private answer/);
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
 
 it("keeps a whole answer when it spans more entries than the Durable watch window", async () => {
   const gateway = await startDurableTestGateway({

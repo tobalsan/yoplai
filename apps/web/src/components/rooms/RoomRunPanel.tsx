@@ -1,5 +1,5 @@
 import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import type { FeedDetail, FeedItem, FeedPart, FeedLive, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedPart, FeedLive, FeedWindow } from "@yoplai/shared/types";
 import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
 import { fetchRoomMessage, stopRoomRun, type RoomScope } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
@@ -79,14 +79,19 @@ export function RoomRunPanel(props: {
       setStopping(false);
     }
   }
-  // A run has its own trace. Intermediate rounds are already materialized by the run endpoint.
-  const [rounds, setRounds] = createSignal<Round[]>([]);
+  // Only rounds materialized by the endpoint survive the run. A live sample may contain held thinking.
+  const [confirmedRounds, setConfirmedRounds] = createSignal<Round[]>([]);
+  const [liveRound, setLiveRound] = createSignal<Round>();
   const [answer, setAnswer] = createSignal("");
+  const rounds = () => {
+    const live = working() ? liveRound() : undefined;
+    return live ? [...confirmedRounds(), live] : confirmedRounds();
+  };
   function show(items: Pick<FeedDetail, "reasoning" | "toolCalls" | "parts">[], live: FeedLive | null) {
     batch(() => {
       setError("");
-      setRounds([...items.map(({ reasoning, toolCalls, parts }) => ({ reasoning, toolCalls, live: false, parts })),
-        ...(live ? [{ reasoning: live.reasoning, toolCalls: live.toolCalls, live: true, parts: live.parts }] : [])]);
+      setConfirmedRounds(items.map(({ reasoning, toolCalls, parts }) => ({ reasoning, toolCalls, live: false, parts })));
+      setLiveRound(live ? { reasoning: live.reasoning, toolCalls: live.toolCalls, live: true, parts: live.parts } : undefined);
     });
   }
 
@@ -128,26 +133,21 @@ export function RoomRunPanel(props: {
         else if (tries > 1 && (mention?.state === "working" || mention?.state === "received")) {
           settleRetry = setTimeout(() => void readSettledRequest(tries - 1), 300);
         }
-      } catch { /* The saved partial trace remains visible. */ }
+      } catch { /* The confirmed rounds remain visible. */ }
     }
 
-    let last: RoomRunTrace | undefined;
     watchRoomRun(props.room, selection.agentId, selection.runId, {
-      onTrace(trace) {
-        last = trace;
-        show(trace.items, trace.live);
-      },
+      onTrace(trace) { show(trace.items, trace.live); },
       onEnd() {
-        setEnded(true);
-        const rounds = last?.items ?? [];
-        const partial = last?.live;
-        if (partial && (partial.text || partial.reasoning.length || partial.toolCalls.length)) {
-          show([...rounds, partial], null);
-        } else show(rounds, null);
+        batch(() => {
+          setEnded(true);
+          setLiveRound(undefined);
+          setError("");
+        });
         // A selected request can outlive the room feed's tail.
         void readSettledRequest(3);
       },
-      onError() { if (!rounds().length) failed(); },
+      onError() { if (!confirmedRounds().length && !liveRound()) failed(); },
     });
   });
 

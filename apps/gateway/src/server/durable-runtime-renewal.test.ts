@@ -55,14 +55,19 @@ it("renews the CLI session with a seed and one notice after a turn reports 160K 
 
 const BIG = 160_000;
 
-it("renews on estimated size when tool results exceed 600K characters, and not on a smaller turn", async () => {
+it.each(["ready", "unavailable"])("renews on estimated size for a large tool result when trace visibility is %s", async (visibility) => {
   const { seen, run } = recorder(({ onEvent }, turn) => {
     const size = turn === 1 ? 100_000 : 700_000;
     onEvent({ type: "tool_call", id: "scan-" + turn, name: "scan", arguments: { turn } });
     onEvent({ type: "tool_result", id: "scan-" + turn, name: "scan", content: "x".repeat(size), isError: false });
     return "Scanned " + turn + ".";
   });
-  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(run)] });
+  const fixture = runtimeFixture(run);
+  if (visibility === "unavailable") {
+    const tool = { name: "scan", description: "Scan the field", parameters: { type: "object" }, execute: () => "Unused." };
+    fixture.getAgentTools = () => [tool, { ...tool }];
+  }
+  const gateway = await startDurableTestGateway({ extraYaml: "sdk: echo", fixtureExtensions: [fixture] });
   try {
     await say(gateway, "Scan the small field");
     await say(gateway, "Scan the large field");
