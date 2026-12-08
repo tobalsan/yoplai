@@ -1,4 +1,5 @@
-import { API_BASE, apiFetch } from "./core";
+import { apiFetch } from "./core";
+import { gatewayApiPath, type GatewayName } from "./gateway";
 
 export type RuntimeStatus = {
   id: string;
@@ -13,11 +14,11 @@ export type RuntimeStatus = {
   state: "signed-in" | "signed-out" | "installed" | "not-installed" | "unknown";
 };
 
-export async function fetchRuntimeStatuses(refresh = false): Promise<RuntimeStatus[]> {
+export async function fetchRuntimeStatuses(refresh = false, gateway?: GatewayName): Promise<RuntimeStatus[]> {
   const query = refresh ? "?refresh=1" : "";
-  const response = await apiFetch(`${API_BASE}/runtimes/status${query}`, {
+  const response = await apiFetch(`${gatewayApiPath(gateway, "/api/runtimes/status")}${query}`, {
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error("Could not check local CLIs");
+  if (!response.ok) throw new Error("Could not check CLIs");
   return response.json();
 }

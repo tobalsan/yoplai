@@ -265,7 +265,7 @@ describe("QuotaRings", () => {
       await flush();
       expect(ring.getAttribute("aria-expanded")).toBe("true");
       const link = within(getByRole(document.body, "dialog")).getByRole("link", { name: /Quota page/ });
-      expect(link.getAttribute("href")).toBe("/admin/quota");
+      expect(link.getAttribute("href")).toBe("/settings/quota");
       expect(document.activeElement).toBe(link);
       fireEvent.keyDown(document, { key: "Escape" });
       expect(queryByRole(document.body, "dialog")).toBeNull();

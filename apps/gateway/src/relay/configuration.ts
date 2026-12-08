@@ -119,6 +119,8 @@ const rules: Rule[] = [
   { methods: ["PUT"], path: /^\/api\/admin\/agent-management$/, json: true },
   { methods: ["GET"], path: /^\/api\/admin\/cli-runtimes$/ },
   { methods: ["PUT"], path: /^\/api\/admin\/cli-runtimes$/, json: true },
+  // Server CLIs: the remote enforces superadmin and the setting. A single-user remote answers without sign-in.
+  { methods: ["GET"], path: /^\/api\/runtimes\/status$/ },
   { methods: ["PUT"], path: /^\/api\/admin\/forks\/[^/]+\/teams$/ },
   { methods: ["PATCH"], path: /^\/api\/admin\/forks\/[^/]+\/visibility$/ },
   { methods: ["DELETE"], path: /^\/api\/admin\/teams\/[^/]+\/agents\/[^/]+$/ },

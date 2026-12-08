@@ -25,12 +25,14 @@ describe("sectionForPath", () => {
     ["/skills/pdf", "skills", "Skills"],
     ["/dashboards", "dashboards", "Dashboards"],
     ["/remote-dashboards/east/d1", "dashboards", "Dashboards"],
-    ["/admin/users", "admin", "Admin"],
-    ["/admin/extensions", "admin", "Admin"],
-    ["/account/settings", "account", "Account settings"],
-    ["/account/connections", "account", "Account settings"],
-    ["/account/gateway-links", "account", "Account settings"],
-    ["/remote-gateways", "account", "Account settings"],
+    ["/settings", "settings", "Settings"],
+    ["/settings/general", "settings", "Settings"],
+    ["/settings/local-clis", "settings", "Settings"],
+    ["/settings/admin/users", "settings", "Settings"],
+    // Old URLs redirect, and must not flash the Chats sidebar first.
+    ["/admin/users", "settings", "Settings"],
+    ["/account/connections", "settings", "Settings"],
+    ["/remote-gateways", "settings", "Settings"],
   ])("%s belongs to %s", (path, id, title) => {
     expect(sectionForPath(path)).toEqual({ id, title });
   });

@@ -56,9 +56,9 @@ it("opens local settings from the rail and changes theme without closing the men
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const popup = getByRole(document.body, "menu");
     const menu = within(popup);
-    const admin = menu.getByRole("menuitem", { name: "Admin" });
-    expect(document.activeElement).toBe(admin);
-    expect(admin.getAttribute("href")).toBe("/admin");
+    const settings = menu.getByRole("menuitem", { name: "Settings" });
+    expect(document.activeElement).toBe(settings);
+    expect(settings.getAttribute("href")).toBe("/settings");
     expect(popup.lastElementChild?.textContent).toBe("LocalSingle-user mode");
 
     const theme = within(menu.getByRole("radiogroup", { name: "Theme" }));
@@ -259,14 +259,14 @@ describe("gear", () => {
     }
   });
 
-  it("lists Admin, Account settings, Archive, Theme and who you are, and nothing about pairings or linked gateways", async () => {
+  it("lists Settings, Archive, Theme and who you are, and nothing about pairings or linked gateways", async () => {
     setCapabilitiesForTests({ relayLink: { available: true } });
     const dispose = mountShell((path) => path.endsWith("/gateways") ? { gateways: [{ name: "east" }] } : { items: [] });
     try {
       gear().click();
       const menu = getByRole(document.body, "menu");
-      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual(["Admin", "Account settings", "Archive"]);
-      expect(within(menu).getByRole("menuitem", { name: "Account settings" }).getAttribute("href")).toBe("/account/settings");
+      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual(["Settings", "Archive"]);
+      expect(within(menu).getByRole("menuitem", { name: "Settings" }).getAttribute("href")).toBe("/settings");
       expect(within(menu).getByRole("menuitem", { name: "Archive" }).getAttribute("href")).toBe("/archive");
       expect(within(menu).getByRole("radiogroup", { name: "Theme" })).toBeTruthy();
       expect(menu.lastElementChild?.textContent).toBe("LocalSingle-user mode");
@@ -336,8 +336,7 @@ describe("collapsed rail hover peek", () => {
   afterEach(() => {
     delete sectionSidebars.skills;
     delete sectionSidebars.dashboards;
-    delete sectionSidebars.admin;
-    delete sectionSidebars.account;
+    delete sectionSidebars.settings;
   });
 
 
@@ -771,24 +770,19 @@ describe("collapsed rail hover peek", () => {
     }
   });
 
-  it("cannot peek Admin or Account settings even if they register sidebars", () => {
+  it("cannot peek Settings even if it registers a sidebar", () => {
     vi.useFakeTimers();
-    sectionSidebars.admin = () => <nav aria-label="Admin sidebar" />;
-    sectionSidebars.account = () => <nav aria-label="Account sidebar" />;
+    sectionSidebars.settings = () => <nav aria-label="Settings sidebar" />;
     const { dispose } = mountCollapsed();
     try {
       const settings = rail().getByRole("button", { name: "Settings" });
       pointerOver(settings);
       vi.advanceTimersByTime(500);
-      expect(queryByRole(document.body, "navigation", { name: "Admin sidebar" })).toBeNull();
-      expect(queryByRole(document.body, "navigation", { name: "Account sidebar" })).toBeNull();
+      expect(queryByRole(document.body, "navigation", { name: "Settings sidebar" })).toBeNull();
       settings.click();
-      for (const name of ["Admin", "Account settings"]) {
-        pointerOver(getByRole(document.body, "menuitem", { name }));
-        vi.advanceTimersByTime(500);
-        expect(queryByRole(document.body, "navigation", { name: "Admin sidebar" })).toBeNull();
-        expect(queryByRole(document.body, "navigation", { name: "Account sidebar" })).toBeNull();
-      }
+      pointerOver(getByRole(document.body, "menuitem", { name: "Settings" }));
+      vi.advanceTimersByTime(500);
+      expect(queryByRole(document.body, "navigation", { name: "Settings sidebar" })).toBeNull();
     } finally {
       dispose();
     }

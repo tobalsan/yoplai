@@ -29,8 +29,10 @@ describe("document titles", () => {
     ["/agents/poms/extensions/mcp", "Extension"],
     ["/agents/poms/extensions/mcp/config", "Extension Config"],
     ["/teams", "Teams"],
-    ["/admin/teams", "Teams"],
-    ["/admin/users", "Users"],
+    ["/settings/admin/teams", "Teams"],
+    ["/settings/admin/users", "Users"],
+    ["/settings/skills", "Skills"],
+    ["/settings/general", "Account settings"],
     ["/login", "Sign in"],
   ])("labels static route %s", (pathname, section) => {
     expect(sectionForPath(pathname)).toBe(section);

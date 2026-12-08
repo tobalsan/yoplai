@@ -25,9 +25,9 @@ export function retryGatewayDiscovery() {
   setDiscoveryAttempt((attempt) => attempt + 1);
 }
 
-export function useGatewayDirectory(enabled: Accessor<boolean> = () => true) {
+export function useGatewayDirectory(enabled: Accessor<boolean> = () => true, revision: Accessor<number> = () => 0) {
   const [list] = createResource<GatewayList | { state: "failed" }, number>(
-    () => enabled() ? discoveryAttempt() : false,
+    () => enabled() ? discoveryAttempt() * 1_000_000 + revision() : false,
     async () => {
       try { return await fetchGatewayList(AbortSignal.timeout(10_000)); }
       catch { return { state: "failed" }; }

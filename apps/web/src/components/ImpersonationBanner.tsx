@@ -31,7 +31,7 @@ export function ImpersonationBanner() {
   async function handleExit() {
     await endImpersonation();
     await refetchImpersonationStatus();
-    location.assign("/admin/users");
+    location.assign("/settings/admin/users");
   }
 
   return (

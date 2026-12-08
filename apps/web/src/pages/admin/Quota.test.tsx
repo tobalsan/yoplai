@@ -121,7 +121,7 @@ describe("Quota", () => {
     const container = mount(); expect(container.querySelector('[role="status"]')?.textContent).toBe("Loading quota…");
     resolve({ generatedAt: 1800000000, pollingEnabled: false, logins: [] }); await flush();
     expect(container.textContent).toContain("No quota readings yet."); expect(container.textContent).toContain("Usage limits are off.");
-    expect(getByRole(container, "link", { name: "General settings" }).getAttribute("href")).toBe("/account/settings");
+    expect(getByRole(container, "link", { name: "General settings" }).getAttribute("href")).toBe("/settings/general");
     dispose(); container.remove(); m.fetchModelQuota.mockResolvedValue({ generatedAt: 1800000000, pollingEnabled: true, logins: [] });
     const enabled = mount(); await flush(); expect(enabled.textContent).toContain("No quota readings yet."); expect(enabled.textContent).not.toContain("Usage limits are off.");
   });

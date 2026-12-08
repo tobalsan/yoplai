@@ -96,7 +96,7 @@ describe("GatewayLink consent page", () => {
     api.fetchGatewayLinkConsent.mockResolvedValue(view());
     const screen = mount();
     const link = await screen.findByRole("link", { name: "Manage linked devices" });
-    expect(link.getAttribute("href")).toBe("/account/gateway-links");
+    expect(link.getAttribute("href")).toBe("/settings/linked-devices");
   });
 
   it("says when a request replaces a link of the account", async () => {
@@ -112,7 +112,7 @@ describe("GatewayLink consent page", () => {
     );
     const screen = mount();
     expect((await screen.findByRole("note")).textContent).toContain("revoke that link in Linked devices first");
-    expect(screen.getByRole("link", { name: "Manage linked devices" }).getAttribute("href")).toBe("/account/gateway-links");
+    expect(screen.getByRole("link", { name: "Manage linked devices" }).getAttribute("href")).toBe("/settings/linked-devices");
     expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
   });
 

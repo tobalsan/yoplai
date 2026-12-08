@@ -1,0 +1,108 @@
+.gateway-picker {
+  position: relative;
+  margin: 2px 0 6px;
+}
+
+.gateway-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gateway-picker-trigger:hover {
+  border-color: color-mix(in srgb, var(--text-secondary) 50%, var(--border-default));
+}
+
+.gateway-picker-trigger:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+
+.gateway-picker-icon,
+.gateway-picker-chevron {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.gateway-picker-icon { width: 14px; text-align: center; }
+.gateway-picker-chevron { font-size: 10px; }
+
+.gateway-picker-value,
+.gateway-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gateway-picker-value { font-size: 13px; font-weight: 500; }
+
+.gateway-picker-role {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.gateway-picker-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  padding: 4px;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  box-shadow: 0 12px 32px var(--shadow-md);
+}
+
+.gateway-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.gateway-picker-option:hover,
+.gateway-picker-option:focus-visible {
+  background: var(--bg-raised);
+  outline: none;
+}
+
+.gateway-picker-check {
+  width: 12px;
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+.gateway-picker-note {
+  margin: 4px 6px 2px;
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--border-default);
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 768px) {
+  .gateway-picker-trigger { height: 44px; }
+  .gateway-picker-value { font-size: 16px; }
+  .gateway-picker-option { min-height: 44px; font-size: 16px; }
+  .gateway-picker-role { font-size: 13px; }
+}

@@ -110,7 +110,18 @@
   cursor: pointer;
 }
 
+.sidebar-group-aside {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-weight: 500;
+}
+
 .sidebar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 16px 10px 4px;
   font-size: 12px;
   font-weight: 600;

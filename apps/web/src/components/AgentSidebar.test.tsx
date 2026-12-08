@@ -964,12 +964,9 @@ describe("AgentSidebar", () => {
       const toggle = getByRole(container, "button", { name: "Settings" });
       fireEvent.keyDown(toggle, { key: "ArrowDown" });
       const menu = within(getByRole(container, "menu"));
-      const admin = menu.getByRole("menuitem", { name: "Admin" });
+      const settings = menu.getByRole("menuitem", { name: "Settings" });
       const archive = menu.getByRole("menuitem", { name: "Archive" });
-      const settings = menu.getByRole("menuitem", { name: "Account settings" });
       const themes = within(menu.getByRole("radiogroup", { name: "Theme" }));
-      expect(document.activeElement).toBe(admin);
-      fireEvent.keyDown(admin, { key: "ArrowDown" });
       expect(document.activeElement).toBe(settings);
       fireEvent.keyDown(settings, { key: "ArrowDown" });
       expect(document.activeElement).toBe(archive);
@@ -994,9 +991,9 @@ describe("AgentSidebar", () => {
       expect(document.activeElement).toBe(light);
       light.click();
       fireEvent.keyDown(light, { key: "Home" });
-      expect(document.activeElement).toBe(admin);
+      expect(document.activeElement).toBe(settings);
       const system = themes.getByRole("radio", { name: "System", checked: false });
-      fireEvent.keyDown(admin, { key: "End" });
+      fireEvent.keyDown(settings, { key: "End" });
       expect(document.activeElement).toBe(light);
       fireEvent.keyDown(light, { key: "ArrowLeft" });
       expect(document.activeElement).toBe(system);
@@ -1041,7 +1038,7 @@ describe("AgentSidebar", () => {
       const menu = within(getByRole(container, "menu"));
       expect(menu.getByText("Local")).toBeTruthy();
       expect(menu.getByText("Single-user mode")).toBeTruthy();
-      expect(menu.getByRole("menuitem", { name: "Account settings" })).toBeTruthy();
+      expect(menu.getByRole("menuitem", { name: "Settings" })).toBeTruthy();
       expect(menu.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
     } finally {
       dispose();
@@ -1066,8 +1063,9 @@ describe("AgentSidebar", () => {
       fireEvent.keyDown(toggle, { key: "ArrowUp" });
       const popup = sidebar.getByRole("menu");
       const menu = within(popup);
-      expect(menu.getAllByRole("menuitem")[0]).toBe(menu.getByRole("menuitem", { name: "Admin" }));
-      expect(menu.getByRole("menuitem", { name: "Admin" }).getAttribute("href")).toBe("/admin");
+      expect(menu.getAllByRole("menuitem")[0]).toBe(menu.getByRole("menuitem", { name: "Settings" }));
+      expect(menu.getByRole("menuitem", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+      expect(menu.queryByRole("menuitem", { name: "Admin" })).toBeNull();
       expect(popup.lastElementChild?.textContent).toBe("Sign out");
       expect(menu.getByText("Test User").closest(".account-menu-identity")?.textContent).toContain("TU");
       expect(document.activeElement).toBe(menu.getByRole("menuitem", { name: "Sign out" }));
@@ -2034,7 +2032,7 @@ describe("AgentSidebar", () => {
     getByRole(container, "button", { name: "Settings" }).click();
     const menu = getByRole(container, "menu");
     expect(getByRole(menu, "menuitem", { name: "Archive" }).getAttribute("href")).toBe("/archive");
-    expect(getByRole(menu, "menuitem", { name: "Account settings" }).getAttribute("href")).toBe("/account/settings");
+    expect(getByRole(menu, "menuitem", { name: "Settings" }).getAttribute("href")).toBe("/settings");
     expect(queryByRole(menu, "menuitem", { name: "Sign out" })).toBeNull();
     dispose();
     setSidebarCollapsedPersistent(false);

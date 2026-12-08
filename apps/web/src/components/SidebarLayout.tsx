@@ -74,10 +74,11 @@ export function SidebarGatewayPicker(props: {
 }
 
 /** A list of items, with an optional group heading above it. */
-export function SidebarGroup(props: { label?: string; children: JSX.Element }) {
+export function SidebarGroup(props: { label?: string; aside?: JSX.Element; intro?: JSX.Element; children: JSX.Element }) {
   return (
     <>
-      <Show when={props.label}><h3 class="sidebar-group">{props.label}</h3></Show>
+      <Show when={props.label}><h3 class="sidebar-group">{props.label}<Show when={props.aside}><span class="sidebar-group-aside">{props.aside}</span></Show></h3></Show>
+      {props.intro}
       <ul class="sidebar-list">{props.children}</ul>
     </>
   );

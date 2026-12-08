@@ -1,8 +1,6 @@
 import { A, useLocation } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
-import { capabilities } from "../lib/capabilities";
-import { hasStaffRole } from "../lib/roles";
 import { stripBase } from "../lib/path";
 import { sectionForPath } from "../lib/sections";
 import "./SidebarAccountMenu.css";
@@ -31,7 +29,7 @@ function ThemeIcon(props: { choice: ThemeChoice }) {
   );
 }
 
-/** The gear and its menu: Admin, Account settings, Archive, Theme, who you are, and Sign out when given. */
+/** The gear and its menu: Settings, Archive, Theme, who you are, and Sign out when given. */
 export function SidebarAccountMenu(props: {
   avatar: JSX.Element;
   name: string;
@@ -42,7 +40,7 @@ export function SidebarAccountMenu(props: {
 }) {
   const location = useLocation();
   const [open, setOpen] = createSignal(false);
-  const inSettings = () => ["admin", "account"].includes(sectionForPath(stripBase(location.pathname)).id);
+  const inSettings = () => sectionForPath(stripBase(location.pathname)).id === "settings";
   const radios: HTMLButtonElement[] = [];
   let menu: HTMLDivElement | undefined;
   let trigger: HTMLButtonElement | undefined;
@@ -122,15 +120,9 @@ export function SidebarAccountMenu(props: {
         <div ref={menu} class="account-menu" role="menu" onKeyDown={moveFocus} onClick={(event) => {
           if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) setOpen(false);
         }}>
-          <Show when={!capabilities.multiUser || hasStaffRole(capabilities.user?.role)}>
-            <A href="/admin" class="account-menu-item" role="menuitem">
-              <i class="fa-solid fa-shield-halved" aria-hidden="true" />
-              Admin
-            </A>
-          </Show>
-          <A href="/account/settings" class="account-menu-item" role="menuitem">
+          <A href="/settings" class="account-menu-item" role="menuitem">
             <i class="fa-solid fa-gear" aria-hidden="true" />
-            Account settings
+            Settings
           </A>
           <Show when={!props.hideArchive}>
             <A href="/archive" class="account-menu-item" role="menuitem">

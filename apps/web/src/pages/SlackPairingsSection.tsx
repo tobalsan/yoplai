@@ -12,6 +12,7 @@ export function SlackPairingsSection(props: {
   gateway?: GatewayName;
   ownerId: Accessor<string | undefined>;
   onAvailable: (available: boolean) => void;
+  onRows?: (count: number | undefined) => void;
 }) {
   const gateway = props.gateway;
   const { rows: pairings, loading, error, pending, unavailable, unknown, retry, remove } = createOwnerRows<SlackPairing>({
@@ -21,24 +22,22 @@ export function SlackPairingsSection(props: {
     remove: (pairing) => unpairSlackAccount(pairing, gateway),
     isUnavailable: isSlackPairingUnavailable,
     onAvailable: props.onAvailable,
+    onRows: props.onRows,
     loadFailure: "Failed to load Slack pairings",
     removeFailure: "Failed to remove Slack pairing",
   });
 
   return (
     <Show when={!unavailable()}>
-      <section class="pairing-section" aria-labelledby="pairing-section-slack">
-        <h2 id="pairing-section-slack">Slack</h2>
+      <section class="pairing-section" aria-label="Slack pairings">
         <Show when={loading()}><p role="status">Loading…</p></Show>
         <Show when={error()}>{(message) => <p role="alert" class="account-connections-error">{message()}</p>}</Show>
         <Show when={unknown() && !loading()}><p role="alert" class="account-connections-error">The list could not be read after the error. <button type="button" onClick={() => void retry()}>Retry</button></p></Show>
-        <Show when={!loading() && !error() && !unknown() && pairings().length === 0 && props.ownerId()}>
-          <p>No pairings yet.</p>
-        </Show>
         <ul class="account-pairing-list">
           <For each={pairings()}>{(pairing) => {
             const key = `${pairing.workspaceId}:${pairing.slackUserId}`;
             return <li class="account-pairing">
+              <span class="account-pairing-channel" aria-hidden="true"><i class="fa-brands fa-slack" /></span>
               <div>
                 <strong>Slack user {pairing.slackUserId}</strong>
                 <span>Workspace {pairing.workspaceId} · Paired {new Date(pairing.pairedAt).toLocaleDateString()}</span>

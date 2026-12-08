@@ -1,7 +1,9 @@
 import { A } from "@solidjs/router";
-import { For, Match, Show, Switch, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup } from "solid-js";
+import type { GatewayName } from "../api/gateway";
 import { fetchRuntimeStatuses, type RuntimeStatus } from "../api/runtime-status";
 import { Button } from "../components/ui/Button";
+import { adminHref } from "../lib/settings-nav";
 import "./AccountPage.css";
 import "./LocalClis.css";
 
@@ -13,7 +15,7 @@ const states = {
   unknown: { label: "Status unavailable", icon: "fa-circle-question" },
 };
 
-function LoginCommand(props: { command: string }) {
+function LoginCommand(props: { command: string; where: string }) {
   const [copied, setCopied] = createSignal(false);
   let reset: ReturnType<typeof setTimeout>;
   onCleanup(() => clearTimeout(reset));
@@ -31,7 +33,7 @@ function LoginCommand(props: { command: string }) {
 
   return (
     <div class="local-clis-command">
-      <span>Run in Terminal, then Refresh:</span>
+      <span>Run in Terminal{props.where === "this computer" ? "" : ` on ${props.where}`}, then Refresh:</span>
       <code>{props.command}</code>
       <Button icon={copied() ? "fa-solid fa-check" : "fa-regular fa-copy"} onClick={() => void copy()}>
         {copied() ? "Copied" : "Copy"}
@@ -40,7 +42,7 @@ function LoginCommand(props: { command: string }) {
   );
 }
 
-function RuntimeRow(props: { runtime: RuntimeStatus }) {
+function RuntimeRow(props: { runtime: RuntimeStatus; where: string }) {
   const runtime = () => props.runtime;
   const state = () => runtime().state;
   const presentation = () => states[state()];
@@ -68,13 +70,13 @@ function RuntimeRow(props: { runtime: RuntimeStatus }) {
         {presentation().label}
       </span>
       <Show when={state() === "signed-out" && runtime().loginCommand}>
-        {(command) => <LoginCommand command={command()} />}
+        {(command) => <LoginCommand command={command()} where={props.where} />}
       </Show>
       <Show when={state() === "installed"}>
         <p class="local-clis-note">Signs in per model provider, so Yoplai can't check it.</p>
       </Show>
       <Show when={state() === "not-installed"}>
-        <p class="local-clis-note">Not found on this computer. Install {runtime().displayName}, then Refresh.</p>
+        <p class="local-clis-note">Not found on {props.where}. Install {runtime().displayName}, then Refresh.</p>
       </Show>
       <Show when={state() === "unknown"}>
         <p class="local-clis-note">Yoplai could not check {runtime().displayName}. Refresh to try again.</p>
@@ -83,14 +85,22 @@ function RuntimeRow(props: { runtime: RuntimeStatus }) {
   );
 }
 
-export function LocalClis() {
+/**
+ * The CLI runtimes of one machine. Under Configuration it is this computer ("Local CLIs"). Under Administration
+ * it is the server of the gateway that `?gateway` names, or this server on a direct multi-user gateway ("Server CLIs").
+ */
+export function LocalClis(props: { scope?: "config" | "admin"; gateway?: GatewayName }) {
+  const admin = () => props.scope === "admin";
+  const gateway = () => props.gateway;
+  const title = () => admin() ? "Server CLIs" : "Local CLIs";
+  const where = () => admin() ? "the gateway's server" : "this computer";
   const [rows, setRows] = createSignal<RuntimeStatus[] | null>();
   const [loading, setLoading] = createSignal(true);
 
   async function load(refresh = false) {
     setLoading(true);
     try {
-      setRows(await fetchRuntimeStatuses(refresh));
+      setRows(await fetchRuntimeStatuses(refresh, gateway()));
     } catch {
       setRows(null);
     } finally {
@@ -98,14 +108,14 @@ export function LocalClis() {
     }
   }
 
-  onMount(() => void load());
+  createEffect(on(gateway, () => void load()));
 
   return (
     <main class="account-page local-clis" aria-labelledby="local-clis-heading">
       <header class="account-page-header local-clis-header">
         <div>
-          <h1 id="local-clis-heading">Local CLIs</h1>
-          <p>Coding tools on this computer that your agents can run on. Yoplai checks them but never signs in for you.</p>
+          <h1 id="local-clis-heading">{title()}</h1>
+          <p>Coding tools on {where()} that your agents can run on. Yoplai checks them but never signs in for you.</p>
         </div>
         <Show when={loading() || rows()?.length}>
           <Button
@@ -119,20 +129,20 @@ export function LocalClis() {
       </header>
       <Switch>
         <Match when={loading() && !rows()}>
-          <p class="local-clis-message" role="status">Checking local CLIs…</p>
+          <p class="local-clis-message" role="status">Checking {title()}…</p>
         </Match>
         <Match when={rows() === null}>
           <div class="local-clis-message local-clis-error" role="alert">
-            Could not check local CLIs. <Button onClick={() => void load()}>Retry</Button>
+            Could not check {title()}. <Button onClick={() => void load()}>Retry</Button>
           </div>
         </Match>
         <Match when={rows()?.length === 0}>
-          <p class="local-clis-message">No local CLI runtimes. Install one from the <A href="/admin/extensions">extension catalog</A>.</p>
+          <p class="local-clis-message">No CLI runtimes. Install one from the <A href={admin() ? adminHref("extensions", gateway()) : "/settings/extensions"}>extension catalog</A>.</p>
         </Match>
         <Match when={rows()}>
           {(statuses) => (
             <ul class="local-clis-list" role="list" aria-busy={loading()}>
-              <For each={statuses()}>{(runtime) => <RuntimeRow runtime={runtime} />}</For>
+              <For each={statuses()}>{(runtime) => <RuntimeRow runtime={runtime} where={where()} />}</For>
             </ul>
           )}
         </Match>

@@ -66,7 +66,7 @@ sees neither, and its turns on those agents are refused on the server. In rooms,
 message mentions the agent is checked. A channel or DM author with no Yoplai account gets no CLI
 turn. With the setting Off, agents stay listed and new input is refused with the single-user-only
 message. Nothing in `agent.yaml` changes. Team jobs and webhooks are not gated by level.
-`GET /api/runtimes/status` and the Local CLIs page are for superadmins only, and only while the
+`GET /api/runtimes/status` and the Server CLIs page (`/settings/admin/server-clis`, also for a linked gateway through the relay) are for superadmins only, and only while the
 setting is on.
 
 A headless gateway behind a loopback reverse proxy should set
@@ -197,7 +197,7 @@ for workspace mounts, proxy settings and the legacy-only `maxRunTime` and `timeo
 
 ### Durable mode
 
-Open **Account settings** from the sidebar in web or desktop and turn on
+Open **Settings → General** from the sidebar in web or desktop and turn on
 **Durable mode** to use Durable Main and private threads with active host agents
 and sandboxed Pi agents opted in through `sandbox.durable`. The setting starts off. Each account has its own setting on a
 multi-user gateway. On a single-user gateway the setting applies gateway-wide.
