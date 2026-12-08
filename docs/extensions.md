@@ -274,6 +274,8 @@ To unset credentials, the extension form shows **Remove my credentials** (Just m
 
 An extension can also save its own per-agent config. It calls `ctx.updateAgentExtensionConfig(agentId, extensionId, patch)`. The patch has the same shape as the REST write: `enabled`, `config`, `secrets`, and `removeSecrets`. The host writes `agent.yaml` and the agent `.env`, then reloads the config. An extension can write only its own `extensionId`. Threadit uses this in `threadit.register`.
 
+An extension can also set and remove variables in the agent `.env` with `ctx.updateAgentEnv?(agentId, { set, remove })`, for a secret that a config file refers to as `${NAME}`. Names must start with the extension id in upper case plus `_` (`MCP_` for `mcp`). The host writes the `.env` (mode 0600) under the agent lock and signals the env change, so the agent's Durable sandbox containers restart. The hook is absent on older gateways.
+
 ## Multi-user mode
 
 Enable under `extensions.multiUser`:

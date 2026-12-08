@@ -745,3 +745,43 @@ describe("updateAgentExtensionConfig host API", () => {
     expect(writer).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("updateAgentEnv host API", () => {
+  afterEach(() => {
+    vi.resetModules();
+    vi.doUnmock("./agent-config-writer.js");
+    vi.doUnmock("../config/index.js");
+  });
+
+  async function load() {
+    const writer = vi.fn(async () => undefined);
+    vi.resetModules();
+    vi.doMock("./agent-config-writer.js", () => ({ updateAgentEnv: writer }));
+    vi.doMock("../config/index.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("../config/index.js")>()),
+      getAgent: (id: string) =>
+        id === "bot" ? { id: "bot", workspace: "/ws/bot" } : undefined,
+      resolveWorkspaceDir: (dir: string) => `/resolved${dir}`,
+    }));
+    const mod = await import("./context.js");
+    return { mod, writer };
+  }
+
+  it("writes the resolved agent workspace .env", async () => {
+    const { mod, writer } = await load();
+    const ctx = mod.createExtensionContext({} as GatewayConfig);
+    await ctx.updateAgentEnv!("bot", { set: { A: "1" } });
+    expect(writer).toHaveBeenCalledWith("/resolved/ws/bot", { set: { A: "1" } });
+    await expect(ctx.updateAgentEnv!("ghost", {})).rejects.toThrow(/Unknown agent/);
+  });
+
+  it("lets a bound extension touch only names under its own prefix", async () => {
+    const { mod, writer } = await load();
+    const ctx = mod.bindExtensionContext(mod.createExtensionContext({} as GatewayConfig), { id: "mcp" });
+    await expect(ctx.updateAgentEnv!("bot", { set: { OPENAI_API_KEY: "x" } })).rejects.toThrow(/MCP_/);
+    await expect(ctx.updateAgentEnv!("bot", { remove: ["PATH"] })).rejects.toThrow(/MCP_/);
+    expect(writer).not.toHaveBeenCalled();
+    await ctx.updateAgentEnv!("bot", { set: { MCP_SLACK_CLIENT_SECRET: "x" }, remove: ["MCP_OLD_CLIENT_SECRET"] });
+    expect(writer).toHaveBeenCalledTimes(1);
+  });
+});

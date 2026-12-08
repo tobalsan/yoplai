@@ -78,7 +78,7 @@ import { CredentialStore } from "../credentials/store.js";
 import { resolveCredential } from "../credentials/resolver.js";
 import { credentialConnectHost } from "../credentials/connect.js";
 import { recordSettingsChange } from "../audit/store.js";
-import { updateAgentExtensionConfig } from "./agent-config-writer.js";
+import { updateAgentEnv, updateAgentExtensionConfig } from "./agent-config-writer.js";
 import { assertOutsideExtensionMutation } from "./registry.js";
 import { reloadAfterExtensionWrite } from "./reload.js";
 import { getLoadedExtensions } from "./registry.js";
@@ -101,6 +101,8 @@ export function bindExtensionContext(context: ExtensionContext, extension: Pick<
   const extensionId = extension.id;
   const credentialConnect = context.credentialConnect;
   const writeConfig = context.updateAgentExtensionConfig;
+  const writeEnv = context.updateAgentEnv;
+  const envPrefix = `${extensionId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_`;
   return {
     ...context,
     pageRoutePrefix: extension.registerPageRoutes
@@ -108,6 +110,14 @@ export function bindExtensionContext(context: ExtensionContext, extension: Pick<
     updateAgentExtensionConfig: writeConfig && (async (agentId, targetId, patch) => {
       if (targetId !== extensionId) throw new Error("An extension can only write its own config.");
       return writeConfig(agentId, targetId, patch);
+    }),
+    updateAgentEnv: writeEnv && (async (agentId, patch) => {
+      for (const name of [...Object.keys(patch.set ?? {}), ...(patch.remove ?? [])]) {
+        if (!name.startsWith(envPrefix)) {
+          throw new Error(`An extension can only touch env names starting with ${envPrefix}.`);
+        }
+      }
+      return writeEnv(agentId, patch);
     }),
     credentialConnect: credentialConnect && {
       ...credentialConnect,
@@ -322,6 +332,11 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
         patch
       );
       await reloadAfterExtensionWrite();
+    },
+    updateAgentEnv: async (agentId, patch) => {
+      const agent = getAgent(agentId);
+      if (!agent) throw new Error(`Unknown agent: ${agentId}`);
+      await updateAgentEnv(resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), patch);
     },
     audit: { record: recordSettingsChange },
     credentialConnect: credentialConnectHost,

@@ -31,6 +31,7 @@ const {
   navigateMock,
   useLocationMock,
   fetchTopExtensionsMock,
+  fetchMcpOAuthStatusMock,
 } = vi.hoisted(() => ({
   fetchAgentsMock: vi.fn(),
   fetchAgentDashboardsMock: vi.fn(),
@@ -50,6 +51,12 @@ const {
   useLocationMock: vi.fn((): { state?: { backTo?: string }; search?: string } => ({ state: undefined })),
   navigateMock: vi.fn(),
   fetchTopExtensionsMock: vi.fn(),
+  fetchMcpOAuthStatusMock: vi.fn(),
+}));
+
+vi.mock("../api/mcp-oauth-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/mcp-oauth-client")>()),
+  fetchMcpOAuthStatus: fetchMcpOAuthStatusMock,
 }));
 
 vi.mock("../api/top-extensions", () => ({
@@ -137,6 +144,7 @@ function fork(partial: Partial<AgentFork> & { sourcePoolId: string }): AgentFork
 }
 
 import { EditAgent } from "./EditAgent";
+import { OAuthClientRequiredError } from "../api/mcp-oauth-client";
 import { defaultAvatarUrl } from "../lib/default-avatar";
 import { defaultAvatarSources } from "../lib/default-avatar.fixture";
 import {
@@ -196,6 +204,7 @@ beforeEach(() => {
   fetchAgentExtensionsMock.mockReset().mockResolvedValue([]);
   fetchMcpServersMock.mockReset().mockResolvedValue({ servers: [], canConfigureTeam: true });
   addMcpServerMock.mockReset();
+  fetchMcpOAuthStatusMock.mockReset();
   removeMcpServerMock.mockReset();
   disconnectMcpServerMock.mockReset();
   patchAgentExtensionMock.mockReset();
@@ -1188,6 +1197,121 @@ describe("EditAgent", () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container.querySelector('[aria-label="Set up docs"]')).not.toBeNull();
+  });
+
+  describe("non-DCR server: OAuth app step", () => {
+    const SLACK = "https://slack.test/mcp";
+    const REDIRECT = "https://gw.test/api/mcp/oauth/callback";
+    const clientRequired = () => new OAuthClientRequiredError("no DCR", "slack", REDIRECT, "Slack");
+    const tick = async (ms = 0) => { await vi.advanceTimersByTimeAsync(ms); };
+    const field = (label: string) => Array.from(container.querySelectorAll<HTMLLabelElement>(".mcp-ext-dialog label")).find((l) => l.textContent?.startsWith(label))!.querySelector("input")!;
+    const type = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const buttonNamed = (text: string) => Array.from(container.querySelectorAll<HTMLButtonElement>(".mcp-ext-dialog button")).find((b) => b.textContent?.trim() === text)!;
+    const submit = () => container.querySelector<HTMLFormElement>(".mcp-ext-dialog form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const status = (state: string, failed: unknown[] = []) => ({ servers: [{ name: "slack", url: SLACK, auth: "oauth", state }], failedAttempts: failed });
+
+    async function openOAuthStep() {
+      setCapabilitiesForTests({ multiUser: false, extensions: { mcp: true } });
+      setSession("user");
+      fetchAgentsMock.mockResolvedValue([agent({ id: "scribe" })]);
+      fetchMcpServersMock.mockResolvedValue({ canConfigureTeam: true, servers: [] });
+      await mountEdit("scribe");
+      vi.useFakeTimers();
+      Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Add custom extension")!.click();
+      type(container.querySelector<HTMLInputElement>('.mcp-ext-dialog input[type="url"]')!, SLACK);
+      addMcpServerMock.mockRejectedValueOnce(clientRequired());
+      submit();
+      await tick();
+    }
+
+    it("widens the dialog with the redirect URL instead of the red error", async () => {
+      await openOAuthStep();
+      expect(container.querySelector(".mcp-ext-dialog-wide")).not.toBeNull();
+      expect(container.textContent).toContain("Slack needs its own OAuth app.");
+      expect(container.textContent).toContain(REDIRECT);
+      expect(container.querySelector(".mcp-ext-error")).toBeNull();
+      expect(buttonNamed("Save and connect").disabled).toBe(true);
+      type(field("Client ID"), "cid-1");
+      expect(buttonNamed("Save and connect").disabled).toBe(false);
+    });
+
+    it("keeps the narrow dialog and the red text for any other failure", async () => {
+      setCapabilitiesForTests({ multiUser: false, extensions: { mcp: true } });
+      setSession("user");
+      fetchAgentsMock.mockResolvedValue([agent({ id: "scribe" })]);
+      await mountEdit("scribe");
+      Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Add custom extension")!.click();
+      type(container.querySelector<HTMLInputElement>('.mcp-ext-dialog input[type="url"]')!, SLACK);
+      addMcpServerMock.mockRejectedValueOnce(new Error("Server unreachable"));
+      submit();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(container.querySelector(".mcp-ext-dialog-wide")).toBeNull();
+      expect(container.querySelector(".mcp-ext-error")?.textContent).toBe("Server unreachable");
+    });
+
+    it("signs in through the popup with the typed app and closes on a connected server of the same URL", async () => {
+      await openOAuthStep();
+      const popup = { closed: false, location: { href: "" }, close: vi.fn() };
+      vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+      type(field("Client ID"), "cid-1");
+      type(field("Client secret"), "shh-1");
+      fetchMcpOAuthStatusMock.mockResolvedValue(status("disconnected"));
+      addMcpServerMock.mockResolvedValueOnce({ server: { name: "slack" }, authorizationUrl: "https://provider.test/authorize" });
+      submit();
+      await tick();
+      expect(addMcpServerMock).toHaveBeenLastCalledWith("scribe", SLACK, "personal", undefined, undefined, { clientId: "cid-1", clientSecret: "shh-1" });
+      expect(popup.location.href).toBe("https://provider.test/authorize");
+      expect(buttonNamed("Waiting for sign-in…").disabled).toBe(true);
+      expect(field("Client ID").disabled).toBe(true);
+      expect(container.textContent).toContain("Finish the sign-in in the new window.");
+      // A different server that took the name does not count.
+      fetchMcpOAuthStatusMock.mockResolvedValue({ servers: [{ name: "slack", url: "https://other.test/mcp", auth: "oauth", state: "connected" }], failedAttempts: [] });
+      await tick(2_000);
+      expect(container.querySelector(".mcp-ext-dialog")).not.toBeNull();
+      fetchMcpOAuthStatusMock.mockResolvedValue(status("connected"));
+      await tick(2_000);
+      expect(container.querySelector(".mcp-ext-dialog")).toBeNull();
+      expect(container.textContent).toContain("Added Slack.");
+    });
+
+    it.each([
+      ["client", "doesn't recognise this client ID or secret"],
+      ["redirect", "refused this redirect URL"],
+    ])("shows a %s failure at its field, keeps the typed values and moves focus", async (kind, text) => {
+      await openOAuthStep();
+      vi.spyOn(window, "open").mockReturnValue({ closed: false, location: { href: "" }, close: vi.fn() } as unknown as Window);
+      type(field("Client ID"), "cid-1");
+      type(field("Client secret"), "shh-1");
+      fetchMcpOAuthStatusMock.mockResolvedValue(status("disconnected", [{ url: SLACK, kind, at: 1 }]));
+      addMcpServerMock.mockResolvedValueOnce({ server: { name: "slack" }, authorizationUrl: "https://provider.test/authorize" });
+      submit();
+      await tick();
+      // The failure before the attempt does not count; a new one does, even next to a connected status.
+      await tick(2_000);
+      expect(container.querySelector(".mcp-ext-dialog")).not.toBeNull();
+      fetchMcpOAuthStatusMock.mockResolvedValue(status("connected", [{ url: SLACK, kind, at: 2 }]));
+      await tick(2_000);
+      expect(container.querySelector(".mcp-ext-dialog")).not.toBeNull();
+      expect(container.querySelector(".mcp-ext-dialog [role=alert]")?.textContent).toContain(text);
+      expect(container.textContent).not.toContain("Added Slack.");
+      expect(field("Client ID").value).toBe("cid-1");
+      expect(field("Client secret").value).toBe("shh-1");
+      await tick();
+      expect(document.activeElement).toBe(kind === "client" ? field("Client ID") : buttonNamed("Copy"));
+    });
+
+    it("goes back to the URL step on Change and clears the typed app for a different URL", async () => {
+      await openOAuthStep();
+      type(field("Client ID"), "cid-1");
+      buttonNamed("Change").click();
+      expect(container.querySelector('.mcp-ext-dialog input[type="url"]')).not.toBeNull();
+      expect(container.querySelector(".mcp-ext-dialog-wide")).toBeNull();
+      addMcpServerMock.mockRejectedValueOnce(new OAuthClientRequiredError("no DCR", "hub", REDIRECT, "Hub"));
+      type(container.querySelector<HTMLInputElement>('.mcp-ext-dialog input[type="url"]')!, "https://hub.test/mcp");
+      submit();
+      await tick();
+      expect(field("Client ID").value).toBe("");
+    });
   });
 
   describe("without the mcp extension", () => {

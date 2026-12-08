@@ -18,6 +18,7 @@ import {
 } from "../api/mcp-servers";
 import { CredentialScopeTabs, preferredScope, STATUS_CONNECTED, STATUS_NOT_SET_UP, STATUS_RECONNECT, type ScopeStatus } from "../components/CredentialScopeTabs";
 import { McpIcon } from "../components/McpExtensionCard";
+import { McpOAuthAppSection, MCP_OAUTH_SECTION_STYLES } from "../components/McpOAuthAppSection";
 import { OAUTH_CONNECT_CARD_STYLES } from "../components/OAuthConnectCard";
 import { EXTENSION_DETAILS_STYLES } from "./ExtensionDetails";
 import { onOAuthReturn, openOAuthPopup } from "../lib/oauth-popup";
@@ -444,6 +445,9 @@ export function McpServerDetails() {
             </Show>
           </CredentialScopeTabs>
         </Show>
+        <Show when={status()?.canConfigureTeam === true && server()?.type === "http" && !server()?.shared && identity()} keyed>
+          {(_id) => <McpOAuthAppSection agentId={params.agentId} gateway={gateway()} name={params.serverName} displayName={mcpDisplayName(params.serverName, server()?.title)} onSaved={() => void refetchFast()} />}
+        </Show>
         <Show when={server() && canEditLabels() && !server()?.shared}>
           <details class="mcp-edit-details">
             <summary>Edit MCP details</summary>
@@ -451,7 +455,7 @@ export function McpServerDetails() {
           </details>
         </Show>
       </div>
-      <style>{OAUTH_CONNECT_CARD_STYLES + EXTENSION_DETAILS_STYLES + `
+      <style>{OAUTH_CONNECT_CARD_STYLES + EXTENSION_DETAILS_STYLES + MCP_OAUTH_SECTION_STYLES + `
         .mcp-details { max-width: 640px; }
         .mcp-details-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
         .mcp-details-head .edit-agent-ext-icon { width: 56px; height: 56px; flex: none; box-sizing: border-box; border-radius: 10px; background: #fff; padding: 8px; border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06)); color: var(--text-tertiary); display: flex; align-items: center; justify-content: center; overflow: hidden; }

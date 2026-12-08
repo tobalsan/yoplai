@@ -41,6 +41,8 @@ import { ToastNotification, type ToastVariant } from "../components/ui/Toast";
 import { SchedulesPanel } from "./SchedulesPanel";
 import { AgentConnectionsPanel } from "../components/AgentConnectionsPanel";
 import { McpExtensionCard, MCP_EXTENSION_STYLES } from "../components/McpExtensionCard";
+import { OAuthClientRequiredError, fetchMcpOAuthStatus, type McpOAuthStatus } from "../api/mcp-oauth-client";
+import { McpOAuthStep, MCP_OAUTH_APP_STYLES } from "../components/McpOAuthApp";
 import { addMcpServer, mcpDisplayName, fetchMcpServer, fetchMcpServersFast, type McpScope, type McpServer } from "../api/mcp-servers";
 import { onOAuthReturn } from "../lib/oauth-popup";
 import { readOAuthResult } from "../lib/oauth-return";
@@ -396,9 +398,45 @@ export function EditAgent() {
   const addFlowBusy = () => addFlow.state().phase === "preparing" || addFlow.state().phase === "waiting";
   const addFlowFailure = () => {
     const current = addFlow.state();
-    // A failed add already shows its own error in the dialog.
-    return current.phase === "failed" && current.reason !== "start_failed" ? current.message : undefined;
+    // A failed add already shows its own error in the dialog, and so does the OAuth app step.
+    return current.phase === "failed" && current.reason !== "start_failed" && !oauthStep() ? current.message : undefined;
   };
+
+  // A server without dynamic client registration: the dialog asks for the OAuth app of the user.
+  type OAuthStepState = { displayName: string; iconUrl?: string; url: string; redirectUri: string };
+  const [oauthStep, setOauthStep] = createSignal<OAuthStepState>();
+  const [oauthClientId, setOauthClientId] = createSignal("");
+  const [oauthSecret, setOauthSecret] = createSignal("");
+  let oauthAppUrl: string | undefined;
+  let clientInput: HTMLInputElement | undefined;
+  let copyButton: HTMLButtonElement | undefined;
+  // The typed app lives only while the dialog is open.
+  createComputed(() => {
+    if (addOpen()) return;
+    setOauthStep(undefined);
+    setOauthClientId("");
+    setOauthSecret("");
+    oauthAppUrl = undefined;
+  });
+  const oauthFailure = () => {
+    const current = addFlow.state();
+    return current.phase === "failed" ? current : undefined;
+  };
+  const oauthFieldError = (kind: "client" | "redirect") => {
+    const failure = oauthFailure();
+    return failure?.reason === "attempt_failed" && failure.detail === kind;
+  };
+  const oauthMessage = () => {
+    const failure = oauthFailure();
+    if (!failure) return undefined;
+    if (failure.reason !== "attempt_failed") return failure.message;
+    return failure.detail === "client" || failure.detail === "redirect" ? undefined : "Sign-in failed. Check the client ID, secret and redirect URL, then try again.";
+  };
+  createEffect(() => {
+    const failure = oauthFailure();
+    if (failure?.reason !== "attempt_failed") return;
+    queueMicrotask(() => (failure.detail === "client" ? clientInput : failure.detail === "redirect" ? copyButton : undefined)?.focus());
+  });
 
   // One add attempt has its own record. It ends on Cancel, on replacement by a newer attempt, on a new target,
   // and when the page closes. Every effect of the attempt checks the record first. A cancelled fetch or popup
@@ -487,6 +525,62 @@ export function EditAgent() {
     }).then(run.done);
   };
 
+  /** Sign in with the OAuth app the user typed. Nothing is saved before the sign-in succeeds. */
+  const connectOAuthApp = (event: SubmitEvent) => {
+    event.preventDefault();
+    const step = oauthStep();
+    const targetId = dashboardAgentId();
+    const key = addIdentity();
+    const clientId = oauthClientId().trim();
+    if (!step || addFlowBusy() || mcpListUnknown() || !targetId || !key || clientId === "") return;
+    if (activeAttempt) { activeAttempt = undefined; addFlow.cancel(); }
+    const attempt: AddAttempt = { gen: addGeneration, key, submitted: false, state: "pending" };
+    activeAttempt = attempt;
+    setMcpBusy(true);
+    setMcpError(undefined);
+    const scope = mcpScope();
+    const host = gateway();
+    const secret = oauthSecret();
+    const wanted = normalizeMcpServerUrl(step.url);
+    const sameServer = (url: string) => normalizeMcpServerUrl(url) === wanted;
+    const failureAt = (status: McpOAuthStatus) => status.failedAttempts.find((item) => sameServer(item.url));
+    let addedName: string | undefined;
+    void addFlow.begin<McpOAuthStatus>({
+      read: (signal) => fetchMcpOAuthStatus(targetId, scope, host, signal),
+      start: async () => {
+        attempt.submitted = true;
+        try {
+          const result = await addMcpServer(targetId, step.url, scope, undefined, host, { clientId, ...(secret === "" ? {} : { clientSecret: secret }) });
+          if (!attemptLive(attempt)) { lateAnswer(attempt); return undefined; }
+          addedName = result.server.name;
+          return result.authorizationUrl;
+        } catch (cause) {
+          if (!attemptLive(attempt)) lateAnswer(attempt);
+          throw cause;
+        }
+      },
+      startTimeoutMs: 50_000,
+      // A newer failure of this URL wins over a connected status: an older grant can survive a failed attempt.
+      verdict: (before, now): OAuthVerdict => {
+        const failed = failureAt(now);
+        if (failed && failed.at !== failureAt(before)?.at) return { failed: failed.kind };
+        return now.servers.some((server) => server.name === addedName && server.url !== undefined && sameServer(server.url) && server.state === "connected") ? "connected" : "pending";
+      },
+      canProve: () => true,
+      onConnected: async () => {
+        if (!attemptLive(attempt)) return;
+        attempt.state = "added";
+        setAddOpen(false);
+        setMcpAddedToast({ message: `Added ${step.displayName}.`, variant: "success" });
+        release(attempt);
+        await refetchMcpServers();
+      },
+    }).then(async () => {
+      if (!attemptLive(attempt)) return;
+      if (attempt.state !== "added") release(attempt);
+    });
+  };
+
   const addCustomExtension = async (event: SubmitEvent) => {
     event.preventDefault();
     const targetId = dashboardAgentId();
@@ -525,6 +619,13 @@ export function EditAgent() {
       },
       onFailed: (cause: unknown) => {
         if (!attemptLive(attempt)) return;
+        if (cause instanceof OAuthClientRequiredError) {
+          // Nothing was added: the same dialog asks for the OAuth app.
+          if (oauthAppUrl !== undefined && !sameUrl(oauthAppUrl)) { setOauthClientId(""); setOauthSecret(""); }
+          oauthAppUrl = url.href;
+          setOauthStep({ displayName: cause.displayName ?? mcpDisplayName(cause.name), iconUrl: cause.iconUrl, url: url.href, redirectUri: cause.redirectUri });
+          return;
+        }
         attempt.state = "failed";
         const message = cause instanceof Error ? cause.message : "Failed to add MCP server.";
         if (message === DUPLICATE_MCP_MESSAGE) setMcpAddedToast({ message, variant: "warning" });
@@ -788,7 +889,7 @@ export function EditAgent() {
             <Show when={mcpServers.error}>
               <p role="alert" class="mcp-ext-error">Failed to load MCP servers. <button type="button" onClick={() => void refetchMcpServers()}>Retry</button></p>
             </Show>
-            <Show when={addFlowBusy()}>
+            <Show when={addFlowBusy() && !oauthStep()}>
               <p role="status" class="mcp-ext-status">Finish the sign-in in the new window. This page confirms the connection. <button type="button" class="mcp-ext-add-button" onClick={cancelAdd}>Cancel</button></p>
             </Show>
             <Show when={addFlowFailure()}>{(message) => <p role="alert" class="mcp-ext-error">{message()}</p>}</Show>
@@ -796,10 +897,11 @@ export function EditAgent() {
               {(toast) => <ToastNotification message={toast().message} variant={toast().variant} onClose={() => setMcpAddedToast(undefined)} />}
             </Show>
             <Show when={addOpen() && mcpAvailable() && canConfigureMcpTeam()}>
-              <div class="mcp-ext-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !mcpBusy()) setAddOpen(false); }}>
-                <div role="dialog" aria-modal="true" aria-labelledby="mcp-add-title" class="mcp-ext-dialog">
-                  <form onSubmit={(event) => void addCustomExtension(event)}>
+              <div class="mcp-ext-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !mcpBusy() && !addFlowBusy()) setAddOpen(false); }}>
+                <div role="dialog" aria-modal="true" aria-labelledby="mcp-add-title" class="mcp-ext-dialog" classList={{ "mcp-ext-dialog-wide": !!oauthStep() }}>
+                  <form onSubmit={(event) => { if (oauthStep()) connectOAuthApp(event); else void addCustomExtension(event); }}>
                     <h2 id="mcp-add-title">Add custom extension</h2>
+                    <Show when={oauthStep()} fallback={<>
                     <label>MCP server URL<input type="url" required placeholder="https://example.com/mcp" value={mcpUrl()} onInput={(event) => setMcpUrl(event.currentTarget.value)} /></label>
                     <Show when={!singleUser()}>
                       <fieldset>
@@ -816,6 +918,18 @@ export function EditAgent() {
                       <button type="button" disabled={mcpBusy()} onClick={() => setAddOpen(false)}>Cancel</button>
                       <button type="submit" disabled={mcpBusy() || mcpListUnknown()}>{mcpBusy() ? "Adding…" : "Add and connect"}</button>
                     </div>
+                    </>}>
+                      {(step) => (
+                        <McpOAuthStep
+                          displayName={step().displayName} iconUrl={step().iconUrl} url={step().url} redirectUri={step().redirectUri}
+                          clientId={oauthClientId()} onClientId={setOauthClientId} secret={oauthSecret()} onSecret={setOauthSecret}
+                          waiting={addFlowBusy()} clientError={oauthFieldError("client")} redirectError={oauthFieldError("redirect")}
+                          message={oauthMessage() ?? mcpError()}
+                          onChange={() => { addFlow.cancel(); setOauthStep(undefined); }} onCancel={() => setAddOpen(false)}
+                          clientRef={(element) => { clientInput = element; }} copyRef={(element) => { copyButton = element; }}
+                        />
+                      )}
+                    </Show>
                   </form>
                 </div>
               </div>
@@ -926,7 +1040,7 @@ export function EditAgent() {
         </Show>
       </div>
 
-      <style>{MCP_EXTENSION_STYLES + `
+      <style>{MCP_EXTENSION_STYLES + MCP_OAUTH_APP_STYLES + `
         .edit-agent {
           padding: 24px;
         }

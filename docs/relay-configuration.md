@@ -331,7 +331,7 @@ The pages in `apps/web` use the routes above. They add no new transport route.
 
 ### OAuth popups
 
-Local agents keep the redirect flow. A remote agent uses `lib/oauth-popup-flow.ts`:
+Local agents keep the redirect flow, except the OAuth app step of **Add custom extension** (a server without dynamic client registration), which uses the same popup flow on local gateways so the dialog keeps what the user typed. A remote agent uses `lib/oauth-popup-flow.ts`:
 
 1. The click opens a blank popup (`window.open("", "yoplai-oauth-<n>")`) before any asynchronous work. A blocked popup shows a message and starts no grant.
 2. The flow reads the status through the relay (the baseline), then starts the grant with `POST /api/relay/oauth/start` (`api/oauth.ts` `startRemoteOAuth`). The request holds the gateway, the qualified agent, the kind, the provider or server, the explicit scope, and the provider scopes. It holds no return path.

@@ -134,7 +134,8 @@ async function upsertEnvVars(
   let existing = "";
   try {
     existing = await fs.readFile(envPath, "utf8");
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     existing = "";
   }
 
@@ -167,7 +168,8 @@ async function removeEnvVars(envPath: string, keys: string[]): Promise<boolean> 
   let existing: string;
   try {
     existing = await fs.readFile(envPath, "utf8");
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return false;
   }
   const lines = existing.split("\n");
@@ -175,6 +177,40 @@ async function removeEnvVars(envPath: string, keys: string[]): Promise<boolean> 
   if (next.length === lines.length) return false;
   await writeAtomic(envPath, next.join("\n"), 0o600);
   return true;
+}
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Set and remove variables in an agent's `.env` under the workspace lock, and
+ * signal the env change (sandbox restart) once a file changed.
+ */
+export async function updateAgentEnv(
+  workspaceDir: string,
+  patch: { set?: Record<string, string>; remove?: string[] }
+): Promise<void> {
+  const set = patch.set ?? {};
+  const remove = patch.remove ?? [];
+  for (const name of [...Object.keys(set), ...remove]) {
+    if (!ENV_NAME.test(name)) throw new Error(`Invalid env name: ${name}`);
+  }
+  for (const value of Object.values(set)) {
+    if (/[\r\n]/.test(value)) throw new Error("Env values must fit on one line.");
+  }
+  const { default: lockfile } = await import("proper-lockfile");
+  const release = await lockfile.lock(workspaceDir, {
+    retries: { retries: 5, minTimeout: 20, maxTimeout: 100 },
+    realpath: false,
+  });
+  const envPath = path.join(workspaceDir, ".env");
+  let changed = false;
+  try {
+    if (Object.keys(set).length > 0) changed = await upsertEnvVars(envPath, set);
+    if (remove.length > 0 && await removeEnvVars(envPath, remove)) changed = true;
+  } finally {
+    if (changed) emitAgentEnvChanged(workspaceDir);
+    await release();
+  }
 }
 
 /**

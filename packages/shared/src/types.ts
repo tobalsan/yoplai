@@ -1821,6 +1821,15 @@ export interface ExtensionContext {
     extensionId: string,
     patch: ExtensionConfigPatch
   ): Promise<void>;
+  /**
+   * Set/remove variables in an agent's `.env` and signal the env change so
+   * the agent's sandbox containers restart. A bound extension can only touch
+   * names starting with its upper-cased id plus `_` (`MCP_` for `mcp`).
+   */
+  updateAgentEnv?(
+    agentId: string,
+    patch: { set?: Record<string, string>; remove?: string[] }
+  ): Promise<void>;
   audit?: { record(entry: SettingsAuditEntry): void };
   credentialConnect?: import("./credential-connect.js").CredentialConnectHost;
   // Host-owned encrypted credentials, available to external extensions.

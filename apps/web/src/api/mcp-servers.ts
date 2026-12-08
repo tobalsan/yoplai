@@ -1,6 +1,7 @@
 import { apiFetch as fetch } from "./core";
 import { gatewayApiPath, gatewayKey, type GatewayName } from "./gateway";
 import { refusalMessage } from "./oauth";
+import { readOAuthClientRequired, type McpOAuthApp } from "./mcp-oauth-client";
 
 export type McpScope = "personal" | "team";
 export type McpServer = {
@@ -103,14 +104,14 @@ export async function refreshMcpServerIcon(agentId: string, name: string, gatewa
 }
 
 /** A remote add sends no return path: the remote callback must not load a local page. */
-export async function addMcpServer(agentId: string, url: string, credentialScope: McpScope, returnTo?: string, gateway?: GatewayName): Promise<{ server: McpServer; authorizationUrl?: string }> {
+export async function addMcpServer(agentId: string, url: string, credentialScope: McpScope, returnTo?: string, gateway?: GatewayName, oauth?: McpOAuthApp): Promise<{ server: McpServer; authorizationUrl?: string }> {
   const response = await fetch(endpoint(agentId, gateway), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(gateway === undefined ? { url, credentialScope, returnTo } : { url, credentialScope }),
+    body: JSON.stringify(gateway === undefined ? { url, credentialScope, returnTo, oauth } : { url, credentialScope, oauth }),
     signal: AbortSignal.timeout(45_000),
   });
-  if (!response.ok) throw new Error((await response.text()) || "Failed to add MCP server.");
+  if (!response.ok) throw (await readOAuthClientRequired(response)) ?? new Error((await response.text()) || "Failed to add MCP server.");
   return response.json();
 }
 
@@ -132,6 +133,8 @@ export type McpServerConfigView = {
   editable: boolean;
   /** Server entry from mcp.json with header, env and OAuth client secret values masked. */
   config: Record<string, unknown>;
+  /** Callback URL to register in the provider's OAuth app. Absent on older extensions. */
+  oauthRedirectUri?: string;
 };
 
 const configEndpoint = (agentId: string, name: string, gateway?: GatewayName) => agentPath(gateway, "/api/mcp/servers/config", agentId, name);

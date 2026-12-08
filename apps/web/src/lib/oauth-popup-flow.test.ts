@@ -111,6 +111,17 @@ describe("OAuth popup flow", () => {
     expect(popup.closed).toBe(true);
   });
 
+  it("ends with the failure the page read, keeping its detail and closing the popup", async () => {
+    const { popup, request, flow, onConnected, setStatus } = setup({ verdict: (_before, now) => (now.at === 9 ? { failed: "redirect" } : "pending") });
+    const done = flow.begin(request);
+    await vi.advanceTimersByTimeAsync(0);
+    setStatus({ connected: false, at: 9 });
+    await vi.advanceTimersByTimeAsync(OAUTH_POLL_INTERVAL_MS);
+    expect(await done).toMatchObject({ phase: "failed", reason: "attempt_failed", detail: "redirect" });
+    expect(popup.closed).toBe(true);
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
   it("shows a denied grant when the new connection lacks the required access", async () => {
     const { popup, request, flow, setStatus } = setup({ verdict: (_before, now) => (now.connected ? "denied" : "pending") });
     const done = flow.begin(request);
