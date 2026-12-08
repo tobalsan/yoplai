@@ -1433,3 +1433,38 @@ it("opens a legacy send_file view under the Claude tool-use ID after the runtime
     await gateway.close();
   }
 });
+
+it("delivers only the final reply to a channel when the turn streamed narration around tool calls", async () => {
+  let channels!: ExtensionContext;
+  const deliver = vi.fn<DeliverySink>().mockResolvedValue({ receipt: "202.000001" });
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo",
+    fixtureExtensions: [runtimeFixture(async ({ onEvent }) => {
+      onEvent({ type: "text", data: "Reading the trays." });
+      onEvent({ type: "tool_call", id: "read-1", name: "read", arguments: {} });
+      onEvent({ type: "tool_result", id: "read-1", name: "read", content: "ok", isError: false });
+      onEvent({ type: "text", data: "Now watering." });
+      return { text: "The trays are watered." };
+    })],
+    startChannels(ctx) {
+      channels = ctx;
+      ctx.registerChannelPlaceVerifier?.("slack", () => true);
+      ctx.registerChannelOwnerResolver?.("slack", () => "local");
+      ctx.registerDeliverySink("slack", deliver);
+    },
+  });
+  try {
+    expect(await channels.submitChannelInput?.({
+      owner: "local", agentId: "pilot", surface: "slack", requestId: "narrated-orchard",
+      actor: { surface: "slack", team: "T-garden", id: "U-iris", name: "Iris" },
+      route: { sink: "slack", destination: { channel: "D-orchard" }, ingress: {
+        surface: "slack", team: "T-garden", botKey: "garden-bot", channel: "D-orchard",
+      } },
+      text: "Water the trays",
+    })).toMatchObject({ status: "admitted", duplicate: false });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalled());
+    expect(deliver.mock.calls.map(([post]) => post.text)).toEqual(["The trays are watered."]);
+  } finally {
+    await gateway.close();
+  }
+});

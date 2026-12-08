@@ -271,6 +271,19 @@ function liveAnswerParts(parts: FeedPart[]): AnswerPart[] {
   return parts.map((part) => part.type === "text" ? { type: "text", text: part.text } : part);
 }
 
+/** Swaps the last live draft for the settled final reply: the stored text is the narration joined with it. */
+function settledFinal(parts: AnswerPart[], stored: string): AnswerPart[] {
+  const last = parts.findLastIndex((part) => part.type === "text");
+  if (last < 0) return parts;
+  let rest = stored;
+  for (const part of parts.slice(0, last)) {
+    if (part.type !== "text") continue;
+    if (!rest.startsWith(part.text)) return parts;
+    rest = rest.slice(part.text.length).replace(/^\n/, "");
+  }
+  return parts.map((part, index) => index === last ? { ...part, text: rest } : part);
+}
+
 function FeedAnswerParts(props: TranscriptProps & {
   parts: AnswerPart[];
   timestamp: number;
@@ -730,7 +743,7 @@ export function FeedTranscript(props: TranscriptProps & {
         const held = lastLive();
         if (message && !frame && held && message.toolCallCount > 0 &&
           held.filter((part) => part.type === "tool").length === message.toolCallCount) {
-          return { id: message.id, parts: liveAnswerParts(held) };
+          return { id: message.id, parts: settledFinal(liveAnswerParts(held), message.text) };
         }
       });
       const flatLive = () => {

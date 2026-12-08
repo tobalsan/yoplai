@@ -438,3 +438,32 @@ it("keeps narration visible and shows the silent notice for a NO_REPLY final par
   expect(getByText(root, /chose not to reply anything/)).toBeTruthy();
   expect(queryByText(root, "NO_REPLY")).toBeNull();
 });
+
+it("shows the settled final reply, not the last live draft, while detail is still loading", async () => {
+  const calls = runCalls().slice(0, 1);
+  const live: FeedLive = {
+    runId: "orchard", toolCalls: calls, reasoning: [], text: "Checking the tray.\nDraft",
+    parts: [narrate("Checking the tray."), { type: "tool", call: calls[0] }, narrate("Draft")],
+  };
+  const { frame } = mount(() => new Promise<FeedDetail>(() => {}), "full");
+  frame([], live);
+  await waitFor(() => getByText(root, "Draft"));
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Checking the tray.\nNO_REPLY", toolCallCount: 1 }], null);
+  await waitFor(() => getByText(root, /chose not to reply anything/));
+  expect(getByText(root, "Checking the tray.")).toBeTruthy();
+  expect(queryByText(root, "Draft")).toBeNull();
+});
+
+it("shows a changed settled final reply in place of the live draft while detail is loading", async () => {
+  const calls = runCalls().slice(0, 1);
+  const live: FeedLive = {
+    runId: "orchard", toolCalls: calls, reasoning: [], text: "Checking the tray.\nDraft",
+    parts: [narrate("Checking the tray."), { type: "tool", call: calls[0] }, narrate("Draft")],
+  };
+  const { frame } = mount(() => new Promise<FeedDetail>(() => {}), "full");
+  frame([], live);
+  await waitFor(() => getByText(root, "Draft"));
+  frame([{ id: "m_2", role: "assistant", timestamp: started, text: "Checking the tray.\nTray is fine.", toolCallCount: 1 }], null);
+  await waitFor(() => getByText(root, "Tray is fine."));
+  expect(queryByText(root, "Draft")).toBeNull();
+});
