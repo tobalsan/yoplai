@@ -14,15 +14,19 @@ it("words the hover card status line", () => {
   expect(mentionStatusLine("ended")).toBe("Ended");
 });
 
-it("lifts an isolated room row to the mention card's layer while the card is open", () => {
+it("lifts a room row with an open mention card above later rows but under the composer picker", () => {
   const zIndex = (css: string, selector: string) => {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return css.match(new RegExp(escaped + "\\s*\\{[^}]*z-index:\\s*(\\d+)"))?.[1];
+    const value = css.match(new RegExp(escaped + "\\s*\\{[^}]*z-index:\\s*(\\d+)"))?.[1];
+    return value === undefined ? undefined : Number(value);
   };
-  const card = zIndex(readFileSync(join(__dirname, "MentionPill.css"), "utf8"), ".room-mention-card");
   const room = readFileSync(join(__dirname, "../../pages/Room.css"), "utf8");
+  const composer = readFileSync(join(__dirname, "RoomComposer.css"), "utf8");
   // Each message row is its own stacking context (hover tint), which would trap the card under later rows.
   expect(room).toMatch(/\.feed-row:has\(> \.message\.user, > \.room-assistant-attribution\) \{[^}]*isolation: isolate/);
-  expect(card).toBeDefined();
-  expect(zIndex(room, ".room-view .feed-row:has(.room-mention-card)")).toBe(card);
+  const row = zIndex(room, ".room-view .feed-row:has(.room-mention-card)");
+  const picker = zIndex(composer, ".room-comp-menu");
+  expect(row).toBeGreaterThan(0);
+  expect(picker).toBeDefined();
+  expect(row).toBeLessThan(picker!);
 });
