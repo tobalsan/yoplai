@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import { defineDoc, InboxDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
-import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeSteerImage, type StreamEvent } from "@yoplai/shared";
+import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeImage, type RuntimeSteerImage, type StreamEvent } from "@yoplai/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { oneLine } from "../history/condense.js";
@@ -95,6 +95,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
     let userIndex = 0;
     let first: EntryId | undefined;
     const input: string[] = [];
+    const images: RuntimeImage[] = [];
     // Model-visible writes are queued while the generation is in flight.
     // Review can replace a message's text, so pair placed entries with the pinned request in user order.
     entries: for (const [index, entry] of entries.entries()) {
@@ -105,6 +106,11 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
         if (index <= previousTurn || entry.id <= boundary) continue;
         input.push(typeof message.content === "string" ? message.content :
           message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n"));
+        if (typeof message.content !== "string") {
+          for (const block of message.content) {
+            if (block.type === "image") images.push({ type: block.type, mimeType: block.mimeType, data: block.data });
+          }
+        }
         if (doc.dispatched === undefined || entry.id > doc.dispatched) doc.dispatched = entry.id;
         first ??= entry.id;
       }
@@ -138,7 +144,7 @@ async function consumeInputs(conversation: Conversation, transcript: TranscriptC
         renewedAt = first;
       }
     }
-    return { input: input.join("\n\n"), task, seedBefore, renewedAt: session?.seam ? renewedAt : undefined };
+    return { input: input.join("\n\n"), images, task, seedBefore, renewedAt: session?.seam ? renewedAt : undefined };
   }, context);
 }
 
@@ -475,6 +481,7 @@ export function streamRuntime(
       runtimeRunning = true;
       const result = await runtime.run({
         agentId: agent.id, agent, model: { ...agent.model, provider: agent.model.provider ?? model.provider }, message: input,
+        images: consumed.images.length ? consumed.images : undefined,
         sessionId: principal.sessionId, sessionOwnerId: principal.sessionOwnerId, userId: principal.userId,
         background: principal.background, thinkLevel: options?.reasoning, abortSignal: signal,
         workspaceDir: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), env,
