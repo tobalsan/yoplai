@@ -569,7 +569,8 @@ async function registerGatewayCommands(program: Command): Promise<void> {
           if (tailscaleServeEnabled && tailscaleServeResetOnExit) {
             resetTailscaleServe();
           }
-          (await import("../extensions/registry.js")).stopCurrentExtensions();
+          const { stopCurrentExtensions } = await import("../extensions/registry.js");
+          await stopCurrentExtensions();
           await closeDurableHosts().catch((error) => logError("Durable host shutdown failed", error));
           process.exit(0);
         };
