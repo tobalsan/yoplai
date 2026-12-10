@@ -375,7 +375,7 @@ export { ConcurrencyLimiter } from "./concurrency/limiter.js";
 export { ClaimsRegistry } from "./daemon/claims.js";
 export { StateStore } from "./state/store.js";
 export { RetryPolicy } from "./retry/policy.js";
-export { OrchestratorDaemon } from "./daemon/daemon.js";
+export { OrchestratorDaemon, readProcessStartTime } from "./daemon/daemon.js";
 export { WorkflowWorkerRunner, FakeWorkerRunner, CliWorkerRunner } from "./worker-runner/runner.js";
 export { CodexAppServerRunner } from "./worker-runner/codex-app-server.js";
 export { PiRpcRunner } from "./worker-runner/pi-rpc.js";

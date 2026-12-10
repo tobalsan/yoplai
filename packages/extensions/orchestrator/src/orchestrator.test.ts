@@ -15,6 +15,7 @@ import {
   createTrackerClient,
   LinearClient,
   OrchestratorDaemon,
+  readProcessStartTime,
   PiRpcRunner,
   RetryPolicy,
   WorkflowLoader,
@@ -4575,12 +4576,12 @@ Do {{issue.identifier}}
       getConfig: () => ({ projects: [root] }),
       createTrackerClient: () => ({ pollIssues: vi.fn(async () => []) }) as any,
     });
-    // The stale run's pid is 1. Startup signals it, which must not reach the real
-    // pid 1: in a container that process can belong to the user running the tests.
+    // The stale run's pid is 1 with no recorded start time. Startup must not
+    // signal it: in a container pid 1 can belong to the user running the tests.
     const kill = vi.spyOn(process, "kill").mockReturnValue(true);
     try {
       await daemon.start();
-      expect(kill).toHaveBeenCalledWith(1, "SIGTERM");
+      expect(kill).not.toHaveBeenCalled();
     } finally {
       kill.mockRestore();
     }
@@ -4589,6 +4590,81 @@ Do {{issue.identifier}}
     });
     await daemon.stop();
     store.close();
+  });
+
+  it("only signals stale workers whose recorded start time still matches", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "aih-orch-pidverify-"));
+    await writeWorkflow(root);
+    const store = new StateStore(path.join(root, "state.db"));
+    store.bootstrap();
+    const LIVE_PID = 424242;
+    const REUSED_PID = 424243;
+    const MISMATCH_PID = 424244;
+    const LEGACY_PID = 424245;
+    // Fake reader: every PID under test except REUSED_PID currently exists
+    // with start time "LIVE-START". REUSED_PID was recycled by the OS.
+    const readProcessStartTime = (pid: number): string | undefined =>
+      pid === REUSED_PID ? undefined : "LIVE-START";
+    const seed = (
+      runId: string,
+      pid: number | null,
+      pidStartedAt?: string
+    ) =>
+      store.insertRun({
+        runId,
+        projectId: path.basename(root),
+        issueId: `lin_${runId}`,
+        identifier: runId,
+        workspace: path.join(root, "workspaces", runId),
+        profileJson: "{}",
+        workflowPath: path.join(root, "WORKFLOW.md"),
+        workflowSha: "abc",
+        pid,
+        ...(pidStartedAt === undefined ? {} : { pidStartedAt }),
+        startedAt: new Date().toISOString(),
+      });
+    seed("r_match", LIVE_PID, "LIVE-START");
+    seed("r_reused", REUSED_PID, "OLD-START");
+    seed("r_mismatch", MISMATCH_PID, "OLD-START");
+    seed("r_legacy", LEGACY_PID);
+    seed("r_pid1", 1, "LIVE-START");
+    seed("r_self", process.pid, "LIVE-START");
+    seed("r_parent", process.ppid, "LIVE-START");
+    const ctx = {
+      getDataDir: () => path.dirname(root),
+      getConfig: () => ({
+        extensions: {
+          subagents: { profiles },
+          orchestrator: { projects: [root] },
+        },
+      }),
+      emit: vi.fn(),
+    } as any;
+    const daemon = new OrchestratorDaemon({
+      ctx,
+      store,
+      claims: new ClaimsRegistry(),
+      getConfig: () => ({ projects: [root] }),
+      createTrackerClient: () => ({ pollIssues: vi.fn(async () => []) }) as any,
+      readProcessStartTime,
+    });
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    try {
+      await daemon.start();
+      // Only the verified live worker is signaled; PID reuse (missing or
+      // mismatched start time), pid 1, own processes, and legacy rows are not.
+      expect(kill).toHaveBeenCalledTimes(1);
+      expect(kill).toHaveBeenCalledWith(LIVE_PID, "SIGTERM");
+    } finally {
+      kill.mockRestore();
+    }
+    await daemon.stop();
+    store.close();
+  });
+
+  it("readProcessStartTime reports the current process and rejects dead PIDs", () => {
+    expect(readProcessStartTime(process.pid)).toMatch(/\S/);
+    expect(readProcessStartTime(2147483647)).toBeUndefined();
   });
 
   it("coalesces queued ticks and batches HITL notifications", async () => {

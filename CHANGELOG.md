@@ -30,6 +30,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- On gateway restart, the orchestrator no longer signals a stale worker PID it cannot verify. It records each worker's process start time when the run starts and only sends SIGTERM when the recorded and current start times match, so a recycled PID (or PID 1) is never killed. Rows without a recorded start time are marked interrupted without signaling.
 - A dashboard edit on a Linux server no longer fails now and then with "Database path changed while it was being opened". The check that keeps an edit inside the dashboard's own database took a file that another part of the gateway had open for a moment as a file the database opened.
 - Extensions, connections, scheduled jobs, Skills, and Dashboards hide team controls on single-user gateways. Single-user OAuth links connect directly, and scheduler guidance follows the gateway mode.
 - An agent's **Webhooks** page opens before the agent has a webhook. It said "This extension is not available on this gateway", because the gateway loaded webhooks only once some agent already had one. The empty page now says to add a `webhooks:` entry to the agent's `agent.yaml`, which the gateway picks up within a few seconds, without a restart. Reload the page to see the new webhook's URL.

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { ExtensionContext, SubagentRuntimeProfile } from "@yoplai/shared";
 import { notify } from "@yoplai/shared";
 import type { StateStore } from "../state/store.js";
@@ -23,6 +24,20 @@ import {
   type WorkerRunner,
   type WorkerRunnerHandle,
 } from "../worker-runner/runner.js";
+
+/** Wall-clock start time of a process (`ps -o lstart=`), used to detect PID reuse.
+ * Returns undefined when the process does not exist or `ps` fails. */
+export function readProcessStartTime(pid: number): string | undefined {
+  try {
+    const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export type OrchestratorConfig = {
   projects?: string[];
@@ -124,6 +139,8 @@ export class OrchestratorDaemon {
       workerRunner?: WorkerRunner;
       notify?: OrchestratorNotifier;
       workflowLoader?: WorkflowLoader;
+      /** Override for testing; defaults to readProcessStartTime. */
+      readProcessStartTime?: (pid: number) => string | undefined;
     }
   ) {
     this.workflowLoader =
@@ -217,15 +234,27 @@ export class OrchestratorDaemon {
     }
   }
 
+  private readStartTime(pid: number): string | undefined {
+    return (this.deps.readProcessStartTime ?? readProcessStartTime)(pid);
+  }
+
   private async stopStaleOwnedWorkers(): Promise<void> {
     for (const row of this.deps.store.listOpenRuns()) {
       const pid = typeof row.pid === "number" ? row.pid : undefined;
-      if (pid && pid > 0 && pid !== process.pid) {
-        try {
-          process.kill(pid, "SIGTERM");
-        } catch {
-          // Process may have already exited between the pid check and kill; ignore.
-        }
+      // Never signal init, invalid PIDs, or our own process tree.
+      if (!pid || pid <= 1 || pid === process.pid || pid === process.ppid)
+        continue;
+      // Require a recorded start time: legacy rows or synthetic PIDs cannot
+      // be verified, so a reused PID must never be signaled.
+      const startedAt =
+        typeof row.pid_started_at === "string" && row.pid_started_at
+          ? row.pid_started_at
+          : undefined;
+      if (!startedAt) continue;
+      if (this.readStartTime(pid) !== startedAt) continue;      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // Process may have already exited between the check and kill; ignore.
       }
     }
   }
@@ -566,7 +595,11 @@ export class OrchestratorDaemon {
       });
       this.reportActiveWork();
       this.deps.store.setWorkerId(runId, worker.id);
-      this.deps.store.setRunPid(runId, worker.pid);
+      this.deps.store.setRunPid(
+        runId,
+        worker.pid,
+        worker.pid ? this.readStartTime(worker.pid) : undefined
+      );
       this.deps.store.appendEvent(
         runId,
         "worker.started",
