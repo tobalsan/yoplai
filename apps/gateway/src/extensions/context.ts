@@ -80,6 +80,7 @@ import { credentialConnectHost } from "../credentials/connect.js";
 import { recordSettingsChange } from "../audit/store.js";
 import { updateAgentEnv, updateAgentExtensionConfig } from "./agent-config-writer.js";
 import { assertOutsideExtensionMutation } from "./registry.js";
+import { runWebhookAdmin } from "../webhooks/admin.js";
 import { reloadAfterExtensionWrite } from "./reload.js";
 import { getLoadedExtensions } from "./registry.js";
 import { getTask } from "../tasks/store.js";
@@ -102,6 +103,7 @@ export function bindExtensionContext(context: ExtensionContext, extension: Pick<
   const credentialConnect = context.credentialConnect;
   const writeConfig = context.updateAgentExtensionConfig;
   const writeEnv = context.updateAgentEnv;
+  const manageWebhooks = context.manageAgentWebhooks;
   const envPrefix = `${extensionId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_`;
   return {
     ...context,
@@ -111,6 +113,7 @@ export function bindExtensionContext(context: ExtensionContext, extension: Pick<
       if (targetId !== extensionId) throw new Error("An extension can only write its own config.");
       return writeConfig(agentId, targetId, patch);
     }),
+    manageAgentWebhooks: extensionId === "webhooks" ? manageWebhooks : undefined,
     updateAgentEnv: writeEnv && (async (agentId, patch) => {
       for (const name of [...Object.keys(patch.set ?? {}), ...(patch.remove ?? [])]) {
         if (!name.startsWith(envPrefix)) {
@@ -332,6 +335,12 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
         patch
       );
       await reloadAfterExtensionWrite();
+    },
+    manageAgentWebhooks: async (agentId, actor, request) => {
+      assertOutsideExtensionMutation();
+      const agent = getAgent(agentId);
+      if (!agent) throw new Error(`Unknown agent: ${agentId}`);
+      return runWebhookAdmin(agent, { kind: "tool", userId: actor.userId }, request);
     },
     updateAgentEnv: async (agentId, patch) => {
       const agent = getAgent(agentId);

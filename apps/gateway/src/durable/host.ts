@@ -44,7 +44,7 @@ import { closeKey, feedDetail, feedItems, feedSearch, isFeedMessage, subagentRep
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { continueStoppedRun, DurableFeed, emptyFeedWindow, entryId, observeFeed, runIdFor, type FeedSelector } from "./feed.js";
 import { createReplyReview, draftDigest, WITHHELD_REPLY } from "./review.js";
-import { abortWithoutFallback, durableFailureKind, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
+import { abortWithoutFallback, durableFailureKind, fallbackOriginalInputs, getModelPolicy, originalFallbackInput, readFallbackStatus, reserveFallback, setModelPolicy, settleFallback } from "./fallback.js";
 import { durableExecutionEnv, durableReportEnv } from "./env.js";
 import { DurableSandboxPool } from "./sandbox/pool.js";
 import { durableInstructions, durablePromptContributions } from "./prompt.js";
@@ -372,7 +372,7 @@ export class DurableHost {
       () => metrics.increment("interrupted_tool_calls", agent.id), async (id, args) => {
         if (!host) throw new Error("Durable host is not open.");
         return host.sessionHistory(id, args);
-      }, rooms, (id) => host?.teamMayRun(id) ?? host?.sharedMayRun(id));
+      }, rooms, (id) => host?.teamMayRun(id) ?? host?.sharedMayRun(id), async (id) => host?.runHasNonHumanInput(id) ?? false);
     const review = createReplyReview(agent, runtime, tools.authority, tools.invisibleNames, () => {
       if (!harness) throw new Error("Durable host is not open.");
       return harness;
@@ -2660,6 +2660,25 @@ export class DurableHost {
     if (!conversation) return { items: [] };
     const { records } = await this.feed.read(conversation);
     return { items: feedItems(records.map(subagentReportAsUser), undefined, digests), detail: (id: string) => feedDetail(records, id) };
+  }
+
+  /** True when the running turn of this conversation includes an extension input or a subagent report. */
+  private async runHasNonHumanInput(id: ConversationId): Promise<boolean> {
+    const conversation = await this.harness.conversation(id, context);
+    if (!conversation) return false;
+    return conversation.commit(async (tx) => {
+      const pending = new Set((await tx.doc(LiveDoc, id)).run?.inputs ?? []);
+      for (const submissionId of pending) {
+        const submission = await tx.submission(submissionId);
+        if (submission?.type === "continue") {
+          for (const original of await fallbackOriginalInputs(tx, id, submissionId)) pending.add(original);
+          continue;
+        }
+        const entry = submission?.entry === undefined ? undefined : await tx.entry(InputEntry, submission.entry);
+        if (entry && !isHumanInput(entry.data)) return true;
+      }
+      return false;
+    }, context);
   }
 
   private async sessionHistory(caller: ConversationId, args: unknown) {

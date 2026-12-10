@@ -298,8 +298,36 @@ export const WebhookConfigSchema = z.object({
     })
     .optional(),
   maxPayloadSize: z.number().int().positive().default(1048576),
+  /** Set when an agent created the webhook; cleared when a person turns it on or off. */
+  pendingApproval: z.boolean().optional(),
 });
 export type WebhookConfig = z.infer<typeof WebhookConfigSchema>;
+
+/** A webhook as the settings API and the webhooks.* tools return it. Never carries a signing secret value. */
+export type WebhookSettings = {
+  name: string;
+  credentialMode: "owner" | "team";
+  enabled: boolean;
+  pendingApproval: boolean;
+  url: string;
+  ownerUserId?: string;
+  ownerDisplayName?: string;
+  /** Editable fields: only for a requester who may change the webhook. */
+  prompt?: string;
+  langfuseTracing?: boolean;
+  maxPayloadSize?: number;
+  verification?: { location: "header" | "payload"; fieldName: string } | null;
+  hasSigningSecret?: boolean;
+};
+
+export type WebhookAdminActor = { kind: "user" | "tool"; userId?: string };
+
+export type WebhookAdminRequest =
+  | { action: "list" }
+  | { action: "create"; input: unknown }
+  | { action: "update"; name: string; patch: unknown }
+  | { action: "delete"; name: string }
+  | { action: "rotate"; name: string };
 
 export const SystemFileEntrySchema = z.union([
   z.string(),
@@ -1840,6 +1868,16 @@ export interface ExtensionContext {
     agentId: string,
     patch: { set?: Record<string, string>; remove?: string[] }
   ): Promise<void>;
+  /**
+   * Manage an agent's webhooks with the same rules as the Webhooks settings
+   * API, acting as an agent tool for `actor.userId`: a created webhook is off
+   * and waits for a person to approve it. Bound to the `webhooks` extension only.
+   */
+  manageAgentWebhooks?(
+    agentId: string,
+    actor: { userId?: string },
+    request: WebhookAdminRequest
+  ): Promise<unknown>;
   audit?: { record(entry: SettingsAuditEntry): void };
   credentialConnect?: import("./credential-connect.js").CredentialConnectHost;
   // Host-owned encrypted credentials, available to external extensions.
@@ -2054,6 +2092,8 @@ export type OAuthTokenResolver = (
 /** Who started the run. Absent when the host does not know (such hooks must act as for a non-human run). */
 export type ExtensionRunInfo = {
   source?: string;
+  /** Set by the Durable host when the current run includes an input that no person typed (an extension input or a subagent report). */
+  nonHumanInput?: boolean;
   sender?: { kind: string };
   background?: boolean;
   /** A scheduled job that needs the device tools of the user sets this. */

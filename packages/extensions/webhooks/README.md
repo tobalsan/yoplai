@@ -28,6 +28,14 @@ webhooks:
 | `credentialMode`  | `team`    | `team` uses team connections; `owner` tries the owner's personal connections, then team. |
 | `enabled`         | `true`    | `false` makes the URL return `404` before secret checks; no run starts. |
 | `ownerUserId`     | —         | Non-empty owner id for `owner` mode; set from the authenticated session in the UI/API. |
+| `pendingApproval` | —         | `true` on a webhook an agent created; removed when a person turns it on or off. |
+
+Webhooks are usually created on the agent's **Webhooks** page or with the
+agent tools `webhooks.list`, `webhooks.create`, `webhooks.update`,
+`webhooks.delete` and `webhooks.rotate_secret`. The tools call the host's
+`ExtensionContext.manageAgentWebhooks`, which applies the settings API rules;
+a tool-created webhook stays off until a person approves it. See
+[docs/webhooks.md](../../../docs/webhooks.md#agent-tools).
 
 Choose **Mine** or **Team** on the agent's **Webhooks** configuration page.
 Mine requires multi-user mode and uses the signed-in user as owner; only that

@@ -38,6 +38,8 @@ export function createDurableTools(
   sessionHistory: (id: ConversationId, args: unknown) => Promise<unknown>,
   rooms?: RoomStore,
   teamMembership?: (id: ConversationId) => boolean | undefined,
+  /** Whether the running turn includes an input no person typed (extension input, subagent report). */
+  runHasNonHumanInput?: (id: ConversationId) => Promise<boolean>,
 ) {
   async function authority(id: ConversationId) {
     const owner = ownerOf(id);
@@ -143,7 +145,8 @@ export function createDurableTools(
     const { found, result } = await executeExtensionAgentTool(
       agent, canonicalName, args, config, runtime, principal.sessionId, principal.userId,
       emitProgress, signal,
-      { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: callId, deviceTurnToken: deviceTurnToken(id) },
+      { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: callId, deviceTurnToken: deviceTurnToken(id),
+        ...(await runHasNonHumanInput?.(id) ? { nonHumanInput: true } : {}) },
     );
     return found ? result : { isError: true, error: "Tool is no longer available." };
   }

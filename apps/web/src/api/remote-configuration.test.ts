@@ -5,7 +5,7 @@ import { fetchAgentExtensions, patchAgentExtension, removeTeamExtensionCredentia
 import { disconnectAgentConnection, disconnectMcpConnection, fetchAgentConnections, fetchAgentMcpConnections } from "./connections";
 import { addMcpServer, cachedMcpServers, disconnectMcpServer, fetchMcpServer, fetchMcpServerConfig, fetchMcpServers, fetchMcpServersFast, refreshMcpServerIcon, removeMcpServer, saveMcpServerConfig, saveMcpServerLabel, setSharedMcpServer } from "./mcp-servers";
 import { deleteSchedule, fetchScheduleAlerts, fetchScheduleRuns, fetchScheduleRunTrace, fetchSchedules, updateSchedule } from "./schedules";
-import { fetchWebhooks, updateWebhook } from "./webhooks";
+import { createWebhook, deleteWebhook, fetchWebhooks, rotateWebhook, updateWebhook } from "./webhooks";
 import { claimDashboard, deleteDashboard, fetchDashboardRecipients, fetchDashboards, saveDashboardShares, setDashboardPinned } from "./dashboards";
 import { fetchAgentDashboards } from "./agents";
 import { fetchForks, fetchTeams, setForkTeams, setForkVisibility } from "./teams";
@@ -38,6 +38,9 @@ describe("remote configuration calls", () => {
     await disconnectAgentConnection(agent, "oauth", "google", "east");
     await fetchWebhooks(agent, "east");
     await updateWebhook(agent, "hook", { enabled: false }, "east");
+    await createWebhook(agent, { name: "hook2", prompt: "Do it" }, "east");
+    await rotateWebhook(agent, "hook", "east");
+    await deleteWebhook(agent, "hook", "east");
     await fetchAgentDashboards(agent, "east");
     await fetchSchedules(agent, "east");
     await updateSchedule(agent, "job", { enabled: true }, "east");
@@ -54,6 +57,9 @@ describe("remote configuration calls", () => {
       `DELETE ${east}/api/agents/${q}/connections/oauth/google`,
       `GET ${east}/api/agents/${q}/webhooks`,
       `PATCH ${east}/api/agents/${q}/webhooks/hook`,
+      `POST ${east}/api/agents/${q}/webhooks`,
+      `POST ${east}/api/agents/${q}/webhooks/hook/rotate`,
+      `DELETE ${east}/api/agents/${q}/webhooks/hook`,
       `GET ${east}/api/agents/${q}/dashboards`,
       `GET ${east}/api/schedules?agent=${q}`,
       `PATCH ${east}/api/schedules/${q}/job`,

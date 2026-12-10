@@ -26,6 +26,9 @@ const rules: Rule[] = [
 
   { methods: ["GET"], path: /^\/api\/agents\/[^/]+(?:\/(?:extensions|connections|webhooks|dashboards|avatar))?$/, agent: "path" },
   { methods: ["PATCH"], path: /^\/api\/agents\/[^/]+\/(?:extensions|webhooks)\/[^/]+$/, agent: "path" },
+  { methods: ["POST"], path: /^\/api\/agents\/[^/]+\/webhooks$/, agent: "path" },
+  { methods: ["DELETE"], path: /^\/api\/agents\/[^/]+\/webhooks\/[^/]+$/, agent: "path", bodyless: true },
+  { methods: ["POST"], path: /^\/api\/agents\/[^/]+\/webhooks\/[^/]+\/rotate$/, agent: "path", bodyless: true },
   { methods: ["DELETE"], path: /^\/api\/agents\/[^/]+\/(?:extensions\/[^/]+\/credentials|connections\/[^/]+\/[^/]+)$/, agent: "path" },
   { methods: ["GET"], path: /^\/api\/oauth\/[^/]+\/status$/, agent: "query" },
   { methods: ["POST"], path: /^\/api\/oauth\/[^/]+\/disconnect$/, agent: "query" },

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Extension, ExtensionAgentTool } from "@yoplai/shared";
+import type { Extension, ExtensionAgentTool, ExtensionContext, ExtensionInput } from "@yoplai/shared";
 import { beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -724,6 +724,37 @@ it("preserves Code Mode's explicit text while omitting its automatic failure dia
     }]);
     const history = await gateway.history("local", "?view=full");
     expect(JSON.stringify([detail, history])).not.toMatch(/raw-orchard-script-failure|Tool calls made before the failure|internal_orchard_accounting/);
+  } finally {
+    await gateway.close();
+  }
+});
+
+it.each(["extension", "subagent"] as const)("tells extension tools that a %s input, not a person, started the Main turn", async (kind) => {
+  const seen: (boolean | undefined)[] = [];
+  let channels!: ExtensionContext;
+  const gateway = await startDurableTestGateway({
+    extraYaml: "toolDeferral: { enabled: false }",
+    startChannels(ctx) { channels = ctx; },
+    fixtureExtensions: [fixtureExtension("greenhouse", {
+      name: "who_started", description: "Report who started the turn.",
+      parameters: { type: "object", properties: {} },
+      async execute(_args, context) {
+        seen.push(context.run?.nonHumanInput);
+        return { source: context.run?.source, sender: context.run?.sender?.kind };
+      },
+    })],
+  });
+  try {
+    gateway.script({ tool: "who_started" }, "A person asked.", { tool: "who_started" }, "A report arrived.");
+    expect((await gateway.send("local", "Who started this?", { clientSendId: "person" })).status).toBe(202);
+    await gateway.waitForIdle("local");
+    const input: ExtensionInput = { agentId: "pilot", owner: "local", target: "main", requestId: "survey", label: "Survey", text: "The survey is ready." };
+    expect(kind === "extension"
+      ? await channels.submitExtensionInput!(input)
+      : await channels.submitSubagentReport!({ ...input, runId: "sar_survey", status: "done", output: "Four trees." })).toMatchObject({ status: "admitted" });
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    await gateway.waitForIdle("local");
+    expect(seen).toEqual([undefined, true]);
   } finally {
     await gateway.close();
   }

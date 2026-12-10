@@ -33,6 +33,9 @@ Existing chat and media routes keep their contracts.
 | GET | `/agents` | Gateway prefix |
 | GET | `/agents/:id` and `/agents/:id/{extensions,connections,webhooks,dashboards,avatar}` | Path `id` |
 | PATCH | `/agents/:id/{extensions,webhooks}/:name` | Path `id` |
+| POST | `/agents/:id/webhooks` | Path `id` |
+| DELETE | `/agents/:id/webhooks/:name` (no body) | Path `id` |
+| POST | `/agents/:id/webhooks/:name/rotate` (no body) | Path `id` |
 | DELETE | `/agents/:id/extensions/:name/credentials` | Path `id` |
 | DELETE | `/agents/:id/connections/:kind/:integration` | Path `id` |
 | GET | `/oauth/:provider/status` | Query `agent` |

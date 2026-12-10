@@ -213,6 +213,67 @@ describe("webhook page route", () => {
     expect(gateways.localConfigurationRequests()).toEqual([]);
   });
 
+  it("creates, edits, regenerates and deletes a remote agent's webhook from the page through the relay only", async () => {
+    const base = `${east}/api/agents/assistant%40east/webhooks`;
+    const item = { ...hooks[0], prompt: "Sort $WEBHOOK_PAYLOAD", langfuseTracing: false, maxPayloadSize: 1048576, verification: null, hasSigningSecret: false };
+    const created = { ...item, name: "deploys", url: "https://east.example.test/hooks/assistant/deploys/first" };
+    gateways.on("GET", base, { json: [item] });
+    gateways.on("POST", base, { status: 201, json: created });
+    gateways.on("PATCH", `${base}/triage`, { json: { ...item, prompt: "Label $WEBHOOK_PAYLOAD" } });
+    gateways.on("POST", `${base}/triage/rotate`, { json: { ...item, url: "https://east.example.test/hooks/assistant/triage/second" } });
+    gateways.on("DELETE", `${base}/triage`, { json: { ok: true } });
+    mount("/agents/assistant%40east/extensions/webhooks");
+    await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>("input[readonly]")?.value).toBe(hooks[0].url));
+    const page = () => document.body;
+    const pick = (selector: string, label: string) => Array.from(page().querySelectorAll<HTMLElement>(selector)).find((el) => el.textContent?.trim() === label);
+    const type = (selector: string, value: string) => {
+      const el = page().querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const submit = () => Array.from(page().querySelectorAll<HTMLElement>(".wh-dialog-actions button")).pop()!.click();
+    const sent = (method: string, url: string) => gateways.requests.find((request) => request.method === method && request.url === url);
+
+    pick("button", "Add webhook")!.click();
+    await vi.waitFor(() => expect(page().querySelector("#wh-name")).not.toBeNull());
+    type("#wh-name", "deploys");
+    type("#wh-prompt", "Post $WEBHOOK_PAYLOAD");
+    submit();
+    await vi.waitFor(() => expect(page().querySelector<HTMLInputElement>(".wh-big-url input")?.value).toBe(created.url));
+    expect(sent("POST", base)?.body).toEqual({ name: "deploys", prompt: "Post $WEBHOOK_PAYLOAD", credentialMode: "team" });
+    pick("button", "Done")!.click();
+
+    await vi.waitFor(() => expect(pick("button.wh-name", "triage")).toBeDefined());
+    pick("button.wh-name", "triage")!.click();
+    await vi.waitFor(() => expect(page().querySelector<HTMLTextAreaElement>("#wh-prompt")?.value).toBe("Sort $WEBHOOK_PAYLOAD"));
+    type("#wh-prompt", "Label $WEBHOOK_PAYLOAD");
+    pick("button", "Save")!.click();
+    await vi.waitFor(() => expect(sent("PATCH", `${base}/triage`)?.body).toMatchObject({ prompt: "Label $WEBHOOK_PAYLOAD" }));
+
+    await vi.waitFor(() => expect(page().querySelector('[role="dialog"]')).toBeNull());
+    page().querySelector<HTMLElement>('[aria-label="More actions for triage"]')!.click();
+    await vi.waitFor(() => expect(pick('[role="menuitem"]', "Regenerate URL…")).toBeDefined());
+    pick('[role="menuitem"]', "Regenerate URL…")!.click();
+    await vi.waitFor(() => expect(pick("button", "Regenerate URL")).toBeDefined());
+    pick("button", "Regenerate URL")!.click();
+    await vi.waitFor(() => expect(page().querySelector<HTMLInputElement>(".wh-big-url input")?.value).toBe("https://east.example.test/hooks/assistant/triage/second"));
+    expect(gateways.log()).toContain(`POST ${base}/triage/rotate`);
+    pick("button", "Done")!.click();
+
+    await vi.waitFor(() => expect(page().querySelector('[role="dialog"]')).toBeNull());
+    page().querySelector<HTMLElement>('[aria-label="More actions for triage"]')!.click();
+    await vi.waitFor(() => expect(pick('[role="menuitem"]', "Delete…")).toBeDefined());
+    pick('[role="menuitem"]', "Delete…")!.click();
+    await vi.waitFor(() => expect(pick("button", "Delete webhook")).toBeDefined());
+    pick("button", "Delete webhook")!.click();
+    await vi.waitFor(() => expect(gateways.log()).toContain(`DELETE ${base}/triage`));
+    await vi.waitFor(() => expect(page().querySelector('input[aria-label="Webhook URL for triage"]')).toBeNull());
+    expect(page().querySelector('input[aria-label="Webhook URL for deploys"]')).not.toBeNull();
+
+    expect(gateways.localConfigurationRequests()).toEqual([]);
+    expect(gateways.unexpected).toEqual([]);
+  });
+
   it("does not use the local extension list for a remote agent", async () => {
     setCapabilitiesForTests({ extensions: { webhooks: true }, multiUser: false });
     gateways.on("GET", `${west}/api/agents/assistant%40west/extensions`, { json: { extensions: [entry({ id: "webhooks", displayName: "Webhooks on west", tier: "toggle-only" })] } });

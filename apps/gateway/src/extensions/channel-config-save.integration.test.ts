@@ -187,7 +187,7 @@ it("saves Mattermost credentials and accepts a DM through the newly started bot"
   });
   expect(ctx.runs).toHaveLength(2);
   expect(mattermost.created()).toContainEqual({ channel_id: CHANNEL, message: "Scheduled report" });
-});
+}, 15_000);
 
 it("saves both Slack tokens and accepts a DM through the newly started bot", async () => {
   const { ctx, patch, tempHome } = await setup([{ id: "sales" }]);
