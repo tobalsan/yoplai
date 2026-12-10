@@ -951,6 +951,8 @@ Primary commands include:
 
 Use `--help` and owning package README for flags. HTTP-oriented CLI commands resolve URL as `YOPLAI_API_URL` then `YOPLAI_URL` then config `apiUrl`; token resolves `YOPLAI_TOKEN` then config token.
 
+`apps/gateway/src/cli/index.ts` registers only the invoked command (`process.argv[2]`) and imports that command's modules on demand, so `subagents`, `durable restore`, `auth status` and `model-routing report` do not boot the gateway server, agent runtime and extensions when spawned from agent shells or tests. `--help`, `--version`, no command and an unknown command register everything, so their output is unchanged. A new top-level command goes into the `registrars` record, in `--help` order. `cli/subagent.ts` loads the config loader only when `YOPLAI_API_URL` is unset and `cli/user-token.ts` (cached token) only when `YOPLAI_TOKEN` is unset; `subagents profiles` loads `cli/subagent-profiles.js`.
+
 ## Development and validation
 
 Requires Node `>=22.19.0` and pnpm 11.

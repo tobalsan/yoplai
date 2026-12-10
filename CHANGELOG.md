@@ -17,6 +17,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- The `yoplai` CLI starts thin commands faster: a named command now loads only its own modules, so `yoplai subagents`, `yoplai durable restore`, `yoplai auth status` and `yoplai model-routing report` no longer boot the gateway server, the agent runtime and every extension on startup. `--help`, `--version` and unknown commands are unchanged.
 - Durable turns pass newly attached images inline to CLI runtime extensions, with file paths available for runtimes that use them.
 - Extensions and MCP servers in Settings have a separate Visibility tab for multi-user superadmins. Single-user owners see the Catalog or shared servers, and existing Featured flags still apply. Add shared MCP servers from the Add server dialog.
 - Durable chats honor agent YAML `queueMode`. Steer between Pi tool rounds, queue behind the active turn, or interrupt the requester's own turn. A CLI runtime that supports steering can accept follow-ups from the same requester during the turn, including documents and images. Runtimes that cannot forward images leave those follow-ups queued. Other follow-ups wait in the queue.

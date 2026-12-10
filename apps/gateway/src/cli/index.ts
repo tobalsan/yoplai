@@ -11,32 +11,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import {
-  loadConfig,
-  getAgents,
-  getAgent,
-  CONFIG_DIR,
-  setLoadedConfig,
-} from "../config/index.js";
-import { runAgent } from "../agents/index.js";
-import { registerSubagentCommands } from "./subagent.js";
-import { registerWebhookCommands } from "./webhooks.js";
-import { registerUserTokenCommands } from "./user-token.js";
-import { registerNotifyCommand } from "./notify.js";
-import { registerConnectCommands } from "./connect.js";
-import { registerModelCommands } from "./models.js";
-import { registerModelRoutingCommands } from "./model-routing.js";
-import { registerAgentsMigrateCommands } from "./agents-migrate.js";
-import { registerGatewayServiceCommands } from "./service.js";
-import { registerSchedulerCommands } from "@yoplai/extension-scheduler";
-import { registerOrchestratorCommands } from "@yoplai/extension-orchestrator";
-import { registerEvalCommands } from "../evals/cli.js";
-import { readEnv, resolveBindHost, type Extension, type UiConfig } from "@yoplai/shared";
-import {
-  prepareStartupConfig,
-  resolveStartupConfig,
-} from "../config/validate.js";
-import { startGatewayCommand } from "./gateway.js";
-import { getExtensionRuntime, loadExtensions, stopCurrentExtensions } from "../extensions/registry.js";
+  readEnv,
+  resolveBindHost,
+  resolveHomeDir,
+  type Extension,
+  type UiConfig,
+} from "@yoplai/shared";
 import { logError } from "../logging.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -410,10 +390,11 @@ export function stopWebUIProcess(child: ChildProcess): void {
   child.kill("SIGTERM");
 }
 
-function getApiBaseUrl(): string {
+async function getApiBaseUrl(): Promise<string> {
   const envUrl = readEnv("API_URL");
   if (envUrl) return envUrl;
 
+  const { loadConfig } = await import("../config/index.js");
   const config = loadConfig();
   const host = config.gateway?.host ?? resolveBindHost(config.gateway?.bind);
   const port = config.gateway?.port ?? 4000;
@@ -540,394 +521,500 @@ process.on("unhandledRejection", (reason) => {
   logError("[gateway] unhandledRejection", reason);
 });
 
-const gatewayCmd = program
-  .command("gateway")
-  .description("Start the gateway server (multi-agent mode)")
-  .option("-p, --port <port>", "Server port (default: 4000 or config)")
-  .option(
-    "-h, --host <host>",
-    "Server host (default: from config gateway.bind)"
-  )
-  .option("--agent-id <id>", "Single-agent mode: only load this agent")
-  .option("--dev", "Dev mode: auto-find ports, print dev banner")
-  .action(async (opts) => {
-    try {
-      const { actualPort, config, extensions, uiEnabled, uiPort, closeDurableHosts } =
-        await startGatewayCommand(opts);
+// Every command registers itself through a registrar that imports only what
+// that command needs. Thin commands such as `subagents`, `durable restore` and
+// `auth status` run as fresh processes from agent shells and tests, so they
+// must not pay for the gateway server, the agent runtime and all extensions.
 
-      // Start web UI if enabled (default: true) and not in dev mode
-      // In dev mode, web UI is started by scripts/dev.ts with proper port coordination
-      if (uiEnabled && !opts.dev) {
-        webProcess = await startWebUI(config.ui ?? {}, actualPort);
-      }
+async function registerGatewayCommands(program: Command): Promise<void> {
+  const { startGatewayCommand } = await import("./gateway.js");
+  const { registerGatewayServiceCommands } = await import("./service.js");
 
-      if (opts.dev) {
-        printDevBanner(actualPort, uiEnabled ? uiPort : null, extensions);
-      }
-
-      // Handle shutdown
-      let shuttingDown = false;
-      const shutdown = async () => {
-        if (shuttingDown) return;
-        shuttingDown = true;
-        console.log("\nShutting down...");
-        const { stopDreamTimers } = await import("../dream/service.js");
-        stopDreamTimers();
-        (await import("../model-quota/runtime.js")).stopModelQuotaPollers();
-        if (webProcess) stopWebUIProcess(webProcess);
-        stopTailscaleServeRefresh();
-        if (tailscaleServeEnabled && tailscaleServeResetOnExit) {
-          resetTailscaleServe();
-        }
-        await stopCurrentExtensions();
-        await closeDurableHosts().catch((error) => logError("Durable host shutdown failed", error));
-        process.exit(0);
-      };
-
-      process.on("SIGTERM", shutdown);
-      process.on("SIGINT", shutdown);
-    } catch (err) {
-      logError("Failed to start gateway", err);
-      process.exit(1);
-    }
-  });
-
-registerGatewayServiceCommands(gatewayCmd);
-
-program.command("durable").description("Manage Durable storage")
-  .command("restore <backup>").description("Restore an entire gateway backup while the gateway is stopped")
-  .action(async (backup: string) => {
-    try {
-      const { restoreHome } = await import("../durable-mode/restore.js");
-      console.log(JSON.stringify(await restoreHome(CONFIG_DIR, backup), null, 2));
-    } catch (error) {
-      logError("Durable restore failed", error);
-      process.exitCode = 1;
-    }
-  });
-
-program
-  .command("agent")
-  .description("Manage agents")
-  .command("list")
-  .description("List all configured agents")
-  .action(() => {
-    try {
-      const agents = getAgents();
-      console.log("Configured agents:");
-      for (const agent of agents) {
-        console.log(
-          `  - ${agent.id}: ${agent.name} (${agent.model.provider}/${agent.model.model})`
-        );
-      }
-    } catch (err) {
-      logError("Error", err);
-      process.exit(1);
-    }
-  });
-
-program
-  .command("send")
-  .description("Send a message to an agent")
-  .requiredOption("-a, --agent <id>", "Agent ID")
-  .requiredOption("-m, --message <text>", "Message to send")
-  .option("-s, --session <id>", "Session ID", "default")
-  .action(async (opts) => {
-    try {
-      const rawConfig = loadConfig();
-      const resolvedStartupConfig = await resolveStartupConfig(rawConfig);
-      const extensions = await loadExtensions(resolvedStartupConfig);
-      const extensionRuntime = getExtensionRuntime();
-      const { resolvedConfig: config } = await prepareStartupConfig(
-        rawConfig,
-        extensions,
-        { resolvedConfig: resolvedStartupConfig, extensionRuntime }
-      );
-      setLoadedConfig(config);
-
-      const agent = getAgent(opts.agent);
-      if (!agent) {
-        logError("Agent not found", opts.agent);
-        process.exit(1);
-      }
-
-      console.log(`Sending to ${agent.name}...`);
-      const result = await runAgent({
-        agentId: agent.id,
-        message: opts.message,
-        sessionId: opts.session,
-        source: "cli",
-        extensionRuntime,
-        onEvent: (event) => {
-          if (event.type === "text") {
-            process.stdout.write(event.data);
-          }
-        },
-      });
-
-      console.log("\n");
-      console.log(`Duration: ${result.meta.durationMs}ms`);
-    } catch (err) {
-      logError("Error", err);
-      process.exit(1);
-    }
-  });
-
-program
-  .command("heartbeat <agentId>")
-  .description("Trigger a heartbeat for an agent")
-  .action(async (agentId: string) => {
-    try {
-      loadConfig();
-      const agent = getAgent(agentId);
-      if (!agent) {
-        logError("Agent not found", agentId);
-        process.exit(1);
-      }
-
-      console.log(`Running heartbeat for ${agent.name}...`);
-      const baseUrl = getApiBaseUrl();
-      const url = new URL(
-        `/api/agents/${agentId}/heartbeat`,
-        baseUrl
-      ).toString();
-      let res;
+  const gatewayCmd = program
+    .command("gateway")
+    .description("Start the gateway server (multi-agent mode)")
+    .option("-p, --port <port>", "Server port (default: 4000 or config)")
+    .option(
+      "-h, --host <host>",
+      "Server host (default: from config gateway.bind)"
+    )
+    .option("--agent-id <id>", "Single-agent mode: only load this agent")
+    .option("--dev", "Dev mode: auto-find ports, print dev banner")
+    .action(async (opts) => {
       try {
-        res = await fetch(url, { method: "POST" });
-      } catch {
-        logError("Failed to reach gateway", baseUrl);
+        const { actualPort, config, extensions, uiEnabled, uiPort, closeDurableHosts } =
+          await startGatewayCommand(opts);
+
+        // Start web UI if enabled (default: true) and not in dev mode
+        // In dev mode, web UI is started by scripts/dev.ts with proper port coordination
+        if (uiEnabled && !opts.dev) {
+          webProcess = await startWebUI(config.ui ?? {}, actualPort);
+        }
+
+        if (opts.dev) {
+          printDevBanner(actualPort, uiEnabled ? uiPort : null, extensions);
+        }
+
+        // Handle shutdown
+        let shuttingDown = false;
+        const shutdown = async () => {
+          if (shuttingDown) return;
+          shuttingDown = true;
+          console.log("\nShutting down...");
+          const { stopDreamTimers } = await import("../dream/service.js");
+          stopDreamTimers();
+          (await import("../model-quota/runtime.js")).stopModelQuotaPollers();
+          if (webProcess) stopWebUIProcess(webProcess);
+          stopTailscaleServeRefresh();
+          if (tailscaleServeEnabled && tailscaleServeResetOnExit) {
+            resetTailscaleServe();
+          }
+          (await import("../extensions/registry.js")).stopCurrentExtensions();
+          await closeDurableHosts().catch((error) => logError("Durable host shutdown failed", error));
+          process.exit(0);
+        };
+
+        process.on("SIGTERM", shutdown);
+        process.on("SIGINT", shutdown);
+      } catch (err) {
+        logError("Failed to start gateway", err);
         process.exit(1);
       }
-      if (!res.ok) {
-        const data = await res
-          .json()
-          .catch(() => ({ error: "Failed to run heartbeat" }));
-        logError("Failed to run heartbeat", data.error ?? "Failed to run heartbeat");
+    });
+
+  registerGatewayServiceCommands(gatewayCmd);
+}
+
+function registerDurableCommands(program: Command): void {
+  program.command("durable").description("Manage Durable storage")
+    .command("restore <backup>").description("Restore an entire gateway backup while the gateway is stopped")
+    .action(async (backup: string) => {
+      try {
+        const { restoreHome } = await import("../durable-mode/restore.js");
+        console.log(JSON.stringify(await restoreHome(resolveHomeDir(), backup), null, 2));
+      } catch (error) {
+        logError("Durable restore failed", error);
+        process.exitCode = 1;
+      }
+    });
+}
+
+async function registerAgentCommands(program: Command): Promise<void> {
+  const {
+    loadConfig,
+    getAgents,
+    getAgent,
+    setLoadedConfig,
+  } = await import("../config/index.js");
+  const { runAgent } = await import("../agents/index.js");
+  const { loadExtensions, getExtensionRuntime } = await import(
+    "../extensions/registry.js"
+  );
+  const { prepareStartupConfig, resolveStartupConfig } = await import(
+    "../config/validate.js"
+  );
+
+  program
+    .command("agent")
+    .description("Manage agents")
+    .command("list")
+    .description("List all configured agents")
+    .action(() => {
+      try {
+        const agents = getAgents();
+        console.log("Configured agents:");
+        for (const agent of agents) {
+          console.log(
+            `  - ${agent.id}: ${agent.name} (${agent.model.provider}/${agent.model.model})`
+          );
+        }
+      } catch (err) {
+        logError("Error", err);
         process.exit(1);
       }
-      const result = (await res.json()) as {
-        status?: string;
-        durationMs?: number;
-        reason?: string;
-        alertText?: string;
-      };
+    });
 
-      console.log(`Status: ${result.status}`);
-      if (result.durationMs !== undefined) {
-        console.log(`Duration: ${result.durationMs}ms`);
-      }
-      if (result.reason) {
-        console.log(`Reason: ${result.reason}`);
-      }
-      if (result.alertText) {
-        console.log(`\n${result.alertText}`);
-      }
-    } catch (err) {
-      logError("Error", err);
-      process.exit(1);
-    }
-  });
-
-registerAgentsMigrateCommands(program);
-registerSubagentCommands(program);
-registerWebhookCommands(program);
-registerUserTokenCommands(program);
-registerNotifyCommand(program);
-registerConnectCommands(program);
-registerModelCommands(program);
-registerModelRoutingCommands(program);
-await registerOptionalProjectsCli(program);
-registerSchedulerCommands(
   program
-    .command("scheduler")
-    .description("Manage Yoplai schedules")
-    .version("0.1.0")
-);
-registerOrchestratorCommands(
+    .command("send")
+    .description("Send a message to an agent")
+    .requiredOption("-a, --agent <id>", "Agent ID")
+    .requiredOption("-m, --message <text>", "Message to send")
+    .option("-s, --session <id>", "Session ID", "default")
+    .action(async (opts) => {
+      try {
+        const rawConfig = loadConfig();
+        const resolvedStartupConfig = await resolveStartupConfig(rawConfig);
+        const extensions = await loadExtensions(resolvedStartupConfig);
+        const extensionRuntime = getExtensionRuntime();
+        const { resolvedConfig: config } = await prepareStartupConfig(
+          rawConfig,
+          extensions,
+          { resolvedConfig: resolvedStartupConfig, extensionRuntime }
+        );
+        setLoadedConfig(config);
+
+        const agent = getAgent(opts.agent);
+        if (!agent) {
+          logError("Agent not found", opts.agent);
+          process.exit(1);
+        }
+
+        console.log(`Sending to ${agent.name}...`);
+        const result = await runAgent({
+          agentId: agent.id,
+          message: opts.message,
+          sessionId: opts.session,
+          source: "cli",
+          extensionRuntime,
+          onEvent: (event) => {
+            if (event.type === "text") {
+              process.stdout.write(event.data);
+            }
+          },
+        });
+
+        console.log("\n");
+        console.log(`Duration: ${result.meta.durationMs}ms`);
+      } catch (err) {
+        logError("Error", err);
+        process.exit(1);
+      }
+    });
+
   program
-    .command("orchestrator")
-    .description("Manage Yoplai orchestrator")
-    .version("0.1.0")
-);
-registerEvalCommands(program);
+    .command("heartbeat <agentId>")
+    .description("Trigger a heartbeat for an agent")
+    .action(async (agentId: string) => {
+      try {
+        loadConfig();
+        const agent = getAgent(agentId);
+        if (!agent) {
+          logError("Agent not found", agentId);
+          process.exit(1);
+        }
 
-program
-  .command("dream <agent-id>")
-  .description("Run an agent's nightly self-consolidation")
-  .option("--dry-run", "Show sessions that would be consolidated")
-  .action(async (agentId, options) => {
-    const config = loadConfig();
-    setLoadedConfig(config);
-    await loadExtensions(config);
-    const result = await (await import("../dream/service.js")).runDream(agentId, { dryRun: options.dryRun });
-    console.log(JSON.stringify(result, null, 2));
-  });
+        console.log(`Running heartbeat for ${agent.name}...`);
+        const baseUrl = await getApiBaseUrl();
+        const url = new URL(
+          `/api/agents/${agentId}/heartbeat`,
+          baseUrl
+        ).toString();
+        let res;
+        try {
+          res = await fetch(url, { method: "POST" });
+        } catch {
+          logError("Failed to reach gateway", baseUrl);
+          process.exit(1);
+        }
+        if (!res.ok) {
+          const data = await res
+            .json()
+            .catch(() => ({ error: "Failed to run heartbeat" }));
+          logError("Failed to run heartbeat", data.error ?? "Failed to run heartbeat");
+          process.exit(1);
+        }
+        const result = (await res.json()) as {
+          status?: string;
+          durationMs?: number;
+          reason?: string;
+          alertText?: string;
+        };
 
-// Auth commands
-const authCmd = program
-  .command("auth")
-  .description("Manage OAuth authentication");
+        console.log(`Status: ${result.status}`);
+        if (result.durationMs !== undefined) {
+          console.log(`Duration: ${result.durationMs}ms`);
+        }
+        if (result.reason) {
+          console.log(`Reason: ${result.reason}`);
+        }
+        if (result.alertText) {
+          console.log(`\n${result.alertText}`);
+        }
+      } catch (err) {
+        logError("Error", err);
+        process.exit(1);
+      }
+    });
+}
 
-authCmd
-  .command("login [provider]")
-  .description(
-    "Login to an OAuth provider (run without args to see available providers)"
-  )
-  .action(async (provider?: string) => {
-    try {
-      const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
-      const runtime = await ModelRuntime.create({
-        authPath: path.join(CONFIG_DIR, "auth.json"),
-      });
-      const providers = runtime
-        .getProviders()
-        .filter((p) => p.auth.oauth)
-        .map((p) => ({ id: p.id, name: p.auth.oauth?.name ?? p.name }));
+async function loadAgentsMigrateCli(program: Command): Promise<void> {
+  (await import("./agents-migrate.js")).registerAgentsMigrateCommands(program);
+}
 
-      // If no provider specified, show menu
-      let selectedProvider = provider;
-      if (!selectedProvider) {
-        console.log("Select a provider:\n");
-        providers.forEach((p, i) => console.log(`  ${i + 1}. ${p.name}`));
-        console.log();
+async function loadSubagentCli(program: Command): Promise<void> {
+  (await import("./subagent.js")).registerSubagentCommands(program);
+}
+
+async function loadWebhooksCli(program: Command): Promise<void> {
+  (await import("./webhooks.js")).registerWebhookCommands(program);
+}
+
+async function loadUserTokenCli(program: Command): Promise<void> {
+  (await import("./user-token.js")).registerUserTokenCommands(program);
+}
+
+async function loadNotifyCli(program: Command): Promise<void> {
+  (await import("./notify.js")).registerNotifyCommand(program);
+}
+
+async function loadConnectCli(program: Command): Promise<void> {
+  (await import("./connect.js")).registerConnectCommands(program);
+}
+
+async function loadModelsCli(program: Command): Promise<void> {
+  (await import("./models.js")).registerModelCommands(program);
+}
+
+async function loadModelRoutingCli(program: Command): Promise<void> {
+  (await import("./model-routing.js")).registerModelRoutingCommands(program);
+}
+
+async function loadSchedulerCli(program: Command): Promise<void> {
+  const { registerSchedulerCommands } = await import("@yoplai/extension-scheduler");
+  registerSchedulerCommands(
+    program
+      .command("scheduler")
+      .description("Manage Yoplai schedules")
+      .version("0.1.0")
+  );
+}
+
+async function loadOrchestratorCli(program: Command): Promise<void> {
+  const { registerOrchestratorCommands } = await import(
+    "@yoplai/extension-orchestrator"
+  );
+  registerOrchestratorCommands(
+    program
+      .command("orchestrator")
+      .description("Manage Yoplai orchestrator")
+      .version("0.1.0")
+  );
+}
+
+async function loadEvalCli(program: Command): Promise<void> {
+  (await import("../evals/cli.js")).registerEvalCommands(program);
+}
+
+async function registerDreamCommand(program: Command): Promise<void> {
+  const { loadConfig, setLoadedConfig } = await import("../config/index.js");
+  const { loadExtensions } = await import("../extensions/registry.js");
+
+  program
+    .command("dream <agent-id>")
+    .description("Run an agent's nightly self-consolidation")
+    .option("--dry-run", "Show sessions that would be consolidated")
+    .action(async (agentId, options) => {
+      const config = loadConfig();
+      setLoadedConfig(config);
+      await loadExtensions(config);
+      const result = await (await import("../dream/service.js")).runDream(agentId, { dryRun: options.dryRun });
+      console.log(JSON.stringify(result, null, 2));
+    });
+}
+
+function registerAuthCommands(program: Command): void {
+  // Auth commands
+  const authCmd = program
+    .command("auth")
+    .description("Manage OAuth authentication");
+
+  authCmd
+    .command("login [provider]")
+    .description(
+      "Login to an OAuth provider (run without args to see available providers)"
+    )
+    .action(async (provider?: string) => {
+      try {
+        const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+        const runtime = await ModelRuntime.create({
+          authPath: path.join(resolveHomeDir(), "auth.json"),
+        });
+        const providers = runtime
+          .getProviders()
+          .filter((p) => p.auth.oauth)
+          .map((p) => ({ id: p.id, name: p.auth.oauth?.name ?? p.name }));
+
+        // If no provider specified, show menu
+        let selectedProvider = provider;
+        if (!selectedProvider) {
+          console.log("Select a provider:\n");
+          providers.forEach((p, i) => console.log(`  ${i + 1}. ${p.name}`));
+          console.log();
+
+          const rl = createInterface({
+            input: process.stdin,
+            output: process.stdout,
+          });
+          const choice = await new Promise<string>((resolve) =>
+            rl.question("Enter number: ", resolve)
+          );
+          rl.close();
+
+          const index = parseInt(choice, 10) - 1;
+          if (index < 0 || index >= providers.length) {
+            logError("Invalid selection", "Invalid selection");
+            process.exit(1);
+          }
+          selectedProvider = providers[index].id;
+        }
+
+        // Validate provider
+        const providerInfo = providers.find((p) => p.id === selectedProvider);
+        if (!providerInfo) {
+          logError("Unknown provider", selectedProvider);
+          logError("Available providers", providers.map((p) => p.id).join(", "));
+          process.exit(1);
+        }
+
+        console.log(`Logging in to ${providerInfo.name}...`);
 
         const rl = createInterface({
           input: process.stdin,
           output: process.stdout,
         });
-        const choice = await new Promise<string>((resolve) =>
-          rl.question("Enter number: ", resolve)
-        );
+        const ask = (question: string) =>
+          new Promise<string>((resolve) => rl.question(question, resolve));
+        await runtime.login(selectedProvider, "oauth", {
+          notify: (event) => {
+            if (event.type === "auth_url") {
+              console.log(`\nOpen this URL in your browser:\n${event.url}`);
+              if (event.instructions) console.log(event.instructions);
+              console.log();
+            } else if (event.type === "device_code") {
+              console.log(`\nOpen this URL in your browser:\n${event.verificationUri}`);
+              console.log(`Enter code: ${event.userCode}`);
+              if (event.expiresInSeconds) {
+                console.log(`Code expires in ${event.expiresInSeconds} seconds.`);
+              }
+              console.log();
+            } else {
+              console.log(event.message);
+            }
+          },
+          prompt: async (prompt) => {
+            if (prompt.type === "select") {
+              console.log(`\n${prompt.message}`);
+              prompt.options.forEach((option, i) => {
+                console.log(`  ${i + 1}. ${option.label}`);
+              });
+              const index = parseInt(await ask("Enter number: "), 10) - 1;
+              return prompt.options[index]?.id ?? "";
+            }
+            return ask(
+              `${prompt.message}${prompt.placeholder ? ` (${prompt.placeholder})` : ""}: `
+            );
+          },
+        });
         rl.close();
 
-        const index = parseInt(choice, 10) - 1;
-        if (index < 0 || index >= providers.length) {
-          logError("Invalid selection", "Invalid selection");
-          process.exit(1);
-        }
-        selectedProvider = providers[index].id;
-      }
-
-      // Validate provider
-      const providerInfo = providers.find((p) => p.id === selectedProvider);
-      if (!providerInfo) {
-        logError("Unknown provider", selectedProvider);
-        logError("Available providers", providers.map((p) => p.id).join(", "));
+        console.log(`\nLogged in to ${providerInfo.name}`);
+      } catch (err) {
+        logError("Login failed", err);
         process.exit(1);
       }
+    });
 
-      console.log(`Logging in to ${providerInfo.name}...`);
-
-      const rl = createInterface({
-        input: process.stdin,
-        output: process.stdout,
-      });
-      const ask = (question: string) =>
-        new Promise<string>((resolve) => rl.question(question, resolve));
-      await runtime.login(selectedProvider, "oauth", {
-        notify: (event) => {
-          if (event.type === "auth_url") {
-            console.log(`\nOpen this URL in your browser:\n${event.url}`);
-            if (event.instructions) console.log(event.instructions);
-            console.log();
-          } else if (event.type === "device_code") {
-            console.log(`\nOpen this URL in your browser:\n${event.verificationUri}`);
-            console.log(`Enter code: ${event.userCode}`);
-            if (event.expiresInSeconds) {
-              console.log(`Code expires in ${event.expiresInSeconds} seconds.`);
-            }
-            console.log();
-          } else {
-            console.log(event.message);
-          }
-        },
-        prompt: async (prompt) => {
-          if (prompt.type === "select") {
-            console.log(`\n${prompt.message}`);
-            prompt.options.forEach((option, i) => {
-              console.log(`  ${i + 1}. ${option.label}`);
-            });
-            const index = parseInt(await ask("Enter number: "), 10) - 1;
-            return prompt.options[index]?.id ?? "";
-          }
-          return ask(
-            `${prompt.message}${prompt.placeholder ? ` (${prompt.placeholder})` : ""}: `
-          );
-        },
-      });
-      rl.close();
-
-      console.log(`\nLogged in to ${providerInfo.name}`);
-    } catch (err) {
-      logError("Login failed", err);
-      process.exit(1);
-    }
-  });
-
-authCmd
-  .command("status")
-  .description("Show authentication status")
-  .action(async () => {
-    try {
-      const { ModelRuntime, readStoredCredential } = await import(
-        "@earendil-works/pi-coding-agent"
-      );
-      const authPath = path.join(CONFIG_DIR, "auth.json");
-      const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(CONFIG_DIR, "models.json"), refreshOnCreate: false });
-      const providers = (await runtime.listCredentials()).map(
-        (info) => info.providerId
-      );
-
-      if (providers.length === 0) {
-        console.log(
-          "No providers authenticated. Run 'yoplai auth login' to authenticate."
+  authCmd
+    .command("status")
+    .description("Show authentication status")
+    .action(async () => {
+      try {
+        const { ModelRuntime, readStoredCredential } = await import(
+          "@earendil-works/pi-coding-agent"
         );
-      } else {
-        console.log("Authenticated providers:");
-      }
+        const authPath = path.join(resolveHomeDir(), "auth.json");
+        const runtime = await ModelRuntime.create({ authPath, modelsPath: path.join(resolveHomeDir(), "models.json"), refreshOnCreate: false });
+        const providers = (await runtime.listCredentials()).map(
+          (info) => info.providerId
+        );
 
-      for (const provider of providers) {
-        const cred = readStoredCredential(provider, authPath);
-        if (!cred) continue;
-        if (cred.type === "oauth") {
-          const expires = new Date((cred as { expires: number }).expires);
-          const isExpired = expires.getTime() < Date.now();
+        if (providers.length === 0) {
           console.log(
-            `  - ${provider} (oauth) expires: ${expires.toLocaleString()}${isExpired ? " [EXPIRED]" : ""}`
+            "No providers authenticated. Run 'yoplai auth login' to authenticate."
           );
         } else {
-          console.log(`  - ${provider} (${cred.type})`);
+          console.log("Authenticated providers:");
         }
+
+        for (const provider of providers) {
+          const cred = readStoredCredential(provider, authPath);
+          if (!cred) continue;
+          if (cred.type === "oauth") {
+            const expires = new Date((cred as { expires: number }).expires);
+            const isExpired = expires.getTime() < Date.now();
+            console.log(
+              `  - ${provider} (oauth) expires: ${expires.toLocaleString()}${isExpired ? " [EXPIRED]" : ""}`
+            );
+          } else {
+            console.log(`  - ${provider} (${cred.type})`);
+          }
+        }
+      } catch (err) {
+        logError("Error", err);
+        process.exit(1);
       }
-    } catch (err) {
-      logError("Error", err);
-      process.exit(1);
-    }
-  });
+    });
 
-authCmd
-  .command("logout <provider>")
-  .description("Logout from a provider")
-  .action(async (provider: string) => {
-    try {
-      const { ModelRuntime, readStoredCredential } = await import(
-        "@earendil-works/pi-coding-agent"
-      );
-      const authPath = path.join(CONFIG_DIR, "auth.json");
+  authCmd
+    .command("logout <provider>")
+    .description("Logout from a provider")
+    .action(async (provider: string) => {
+      try {
+        const { ModelRuntime, readStoredCredential } = await import(
+          "@earendil-works/pi-coding-agent"
+        );
+        const authPath = path.join(resolveHomeDir(), "auth.json");
 
-      if (!readStoredCredential(provider, authPath)) {
-        console.log(`Not logged in to ${provider}`);
-        return;
+        if (!readStoredCredential(provider, authPath)) {
+          console.log(`Not logged in to ${provider}`);
+          return;
+        }
+
+        const runtime = await ModelRuntime.create({ authPath });
+        await runtime.logout(provider);
+        console.log(`Logged out from ${provider}`);
+      } catch (err) {
+        logError("Error", err);
+        process.exit(1);
       }
+    });
+}
 
-      const runtime = await ModelRuntime.create({ authPath });
-      await runtime.logout(provider);
-      console.log(`Logged out from ${provider}`);
-    } catch (err) {
-      logError("Error", err);
-      process.exit(1);
-    }
-  });
+// One entry per top-level command, in `--help` order. Only the invoked
+// command's registrar runs; `--help`, `--version`, a missing or an unknown
+// command run all of them, so that output stays identical.
+const registrars: Record<string, (program: Command) => void | Promise<void>> = {
+  gateway: registerGatewayCommands,
+  durable: registerDurableCommands,
+  agent: registerAgentCommands,
+  send: registerAgentCommands,
+  heartbeat: registerAgentCommands,
+  agents: loadAgentsMigrateCli,
+  subagents: loadSubagentCli,
+  subagent: loadSubagentCli,
+  webhooks: loadWebhooksCli,
+  user: loadUserTokenCli,
+  notify: loadNotifyCli,
+  connect: loadConnectCli,
+  disconnect: loadConnectCli,
+  remotes: loadConnectCli,
+  models: loadModelsCli,
+  "model-routing": loadModelRoutingCli,
+  projects: registerOptionalProjectsCli,
+  slices: registerOptionalProjectsCli,
+  scheduler: loadSchedulerCli,
+  orchestrator: loadOrchestratorCli,
+  eval: loadEvalCli,
+  dream: registerDreamCommand,
+  auth: registerAuthCommands,
+};
+
+const invoked = process.argv[2];
+const selected =
+  invoked && Object.hasOwn(registrars, invoked)
+    ? [registrars[invoked]]
+    : [...new Set(Object.values(registrars))];
+for (const register of selected) await register(program);
 
 // Electron as Node (the packaged app) makes commander skip the script path unless the source is named.
 program.parse(process.argv, { from: "node" });
