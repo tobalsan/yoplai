@@ -32,6 +32,7 @@ export function readProcessStartTime(pid: number): string | undefined {
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, LC_ALL: "C" },
     }).trim();
     return out || undefined;
   } catch {
@@ -251,7 +252,8 @@ export class OrchestratorDaemon {
           ? row.pid_started_at
           : undefined;
       if (!startedAt) continue;
-      if (this.readStartTime(pid) !== startedAt) continue;      try {
+      if (this.readStartTime(pid) !== startedAt) continue;
+      try {
         process.kill(pid, "SIGTERM");
       } catch {
         // Process may have already exited between the check and kill; ignore.

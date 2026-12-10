@@ -17,22 +17,34 @@ const table = JSON.parse(fs.readFileSync(new URL("./vitest.durations.json", impo
  * Only `--shard` triggers it; a plain `vitest run` just gets the slow files first.
  */
 export class BalancedSequencer extends BaseSequencer {
+  private relativePath(spec: TestSpecification): string {
+    return path.relative(this.ctx.config.root, spec.moduleId).replaceAll("\\", "/");
+  }
+
   private duration(spec: TestSpecification): number {
-    return table.files[path.relative(this.ctx.config.root, spec.moduleId)] ?? table.medianMs;
+    return table.files[this.relativePath(spec)] ?? table.medianMs;
   }
 
   private failed(spec: TestSpecification): number {
-    return this.ctx.cache.getFileTestResults(`${spec.project.name}:${path.relative(this.ctx.config.root, spec.moduleId)}`)?.failed ? 1 : 0;
+    return this.ctx.cache.getFileTestResults(`${spec.project.name}:${this.relativePath(spec)}`)?.failed ? 1 : 0;
+  }
+
+  private byDuration(a: TestSpecification, b: TestSpecification): number {
+    const diff = this.duration(b) - this.duration(a);
+    if (diff !== 0) return diff;
+    const pa = this.relativePath(a);
+    const pb = this.relativePath(b);
+    return pa < pb ? -1 : pa > pb ? 1 : 0;
   }
 
   private byWeight(a: TestSpecification, b: TestSpecification): number {
-    return this.failed(b) - this.failed(a) || this.duration(b) - this.duration(a) || a.moduleId.localeCompare(b.moduleId);
+    return this.failed(b) - this.failed(a) || this.byDuration(a, b);
   }
 
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { index, count } = this.ctx.config.shard!;
     const shards = Array.from({ length: count }, () => ({ total: 0, files: [] as TestSpecification[] }));
-    for (const spec of [...files].sort((a, b) => this.byWeight(a, b))) {
+    for (const spec of [...files].sort((a, b) => this.byDuration(a, b))) {
       const lightest = shards.reduce((lightest, shard) => (shard.total < lightest.total ? shard : lightest));
       lightest.total += this.duration(spec);
       lightest.files.push(spec);

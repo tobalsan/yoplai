@@ -1073,73 +1073,73 @@ async function finishRun(
   attemptStartedAt?: string
 ): Promise<void> {
   return withFinalization(runId, async () => {
-  const paths = runPaths(options.dataDir, runId);
-  // Teardown (or deleteSubagentRun) may have removed the run while a straggler
-  // finalizer was queued; never resurrect a deleted run (mkdir during a
-  // concurrent recursive removal surfaces as ENOTEMPTY).
-  if (!(await isDirectory(paths.dir))) return;
-  const current = await readJson<StoredState>(paths.state);
-  // A straggler from a superseded attempt (child exited after a resume started
-  // a new attempt) must not overwrite the new attempt's state.
-  if (current?.startedAt && attemptStartedAt && current.startedAt !== attemptStartedAt) return;
-  // Exactly one finalizer wins per attempt: a terminal state is never
-  // overwritten, so interrupt-after-exit and exit-after-interrupt agree.
-  if (current && current.status !== "running" && current.status !== "starting") return;
-  const report = options.report;
-  let result: SubagentReportInput | undefined;
-  if (attempt && report) {
-    const { instruction, ...target } = attempt.destination;
-    const output = await reportOutputTail(options, runId, attempt.logsOffset);
-    const details = [
-      `Subagent ${attempt.label} (${runId}) finished with status ${patch.status}.`,
-      patch.lastError && `Error: ${patch.lastError}`,
-      instruction && `Instruction: ${instruction}`,
-    ].filter(Boolean).join("\n");
-    result = {
-      ...target,
-      label: attempt.label,
-      requestId: `subagent:${attempt.key}`,
-      runId,
-      status: patch.status,
-      ...(patch.lastError && { error: patch.lastError }),
-      ...(instruction && { instruction }),
-      output,
-      text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
-    };
-  }
-  const finishedAt = new Date().toISOString();
-  const currentLive = liveRunsById.get(runId);
-  if (currentLive) {
-    liveRunsById.set(runId, {
-      ...currentLive,
-      status: patch.status,
-      updatedAt: finishedAt,
-    });
-    // Report before the writes below, so a failed write cannot leave the run listed.
-    reportActiveWork(options);
-  }
-  try {
-    await writeJson(paths.state, {
-      ...(current ?? { startedAt: finishedAt }),
-      ...patch,
-      finishedAt,
-    } satisfies StoredState);
-    await appendJsonl(paths.history, {
-      ts: finishedAt,
-      type: "subagent.finished",
-      data: patch,
-    });
-    await notifyChanged(options, runId, patch.status);
-  } finally {
-    liveRunsById.delete(runId);
-    reportActiveWork(options);
-  }
-  if (result && report) {
-    const message = result;
-    void trackWork(Promise.resolve().then(() => report(message)).catch((error: unknown) => {
-      (options.logger ?? console).warn(`[subagents] failed to deliver report for ${runId}:`, error);
-    }));
-  }
+    const paths = runPaths(options.dataDir, runId);
+    // Teardown (or deleteSubagentRun) may have removed the run while a straggler
+    // finalizer was queued; never resurrect a deleted run (mkdir during a
+    // concurrent recursive removal surfaces as ENOTEMPTY).
+    if (!(await isDirectory(paths.dir))) return;
+    const current = await readJson<StoredState>(paths.state);
+    // A straggler from a superseded attempt (child exited after a resume started
+    // a new attempt) must not overwrite the new attempt's state.
+    if (current?.startedAt && attemptStartedAt && current.startedAt !== attemptStartedAt) return;
+    // Exactly one finalizer wins per attempt: a terminal state is never
+    // overwritten, so interrupt-after-exit and exit-after-interrupt agree.
+    if (current && current.status !== "running" && current.status !== "starting") return;
+    const report = options.report;
+    let result: SubagentReportInput | undefined;
+    if (attempt && report) {
+      const { instruction, ...target } = attempt.destination;
+      const output = await reportOutputTail(options, runId, attempt.logsOffset);
+      const details = [
+        `Subagent ${attempt.label} (${runId}) finished with status ${patch.status}.`,
+        patch.lastError && `Error: ${patch.lastError}`,
+        instruction && `Instruction: ${instruction}`,
+      ].filter(Boolean).join("\n");
+      result = {
+        ...target,
+        label: attempt.label,
+        requestId: `subagent:${attempt.key}`,
+        runId,
+        status: patch.status,
+        ...(patch.lastError && { error: patch.lastError }),
+        ...(instruction && { instruction }),
+        output,
+        text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
+      };
+    }
+    const finishedAt = new Date().toISOString();
+    const currentLive = liveRunsById.get(runId);
+    if (currentLive) {
+      liveRunsById.set(runId, {
+        ...currentLive,
+        status: patch.status,
+        updatedAt: finishedAt,
+      });
+      // Report before the writes below, so a failed write cannot leave the run listed.
+      reportActiveWork(options);
+    }
+    try {
+      await writeJson(paths.state, {
+        ...(current ?? { startedAt: finishedAt }),
+        ...patch,
+        finishedAt,
+      } satisfies StoredState);
+      await appendJsonl(paths.history, {
+        ts: finishedAt,
+        type: "subagent.finished",
+        data: patch,
+      });
+      await notifyChanged(options, runId, patch.status);
+    } finally {
+      liveRunsById.delete(runId);
+      reportActiveWork(options);
+    }
+    if (result && report) {
+      const message = result;
+      void trackWork(Promise.resolve().then(() => report(message)).catch((error: unknown) => {
+        (options.logger ?? console).warn(`[subagents] failed to deliver report for ${runId}:`, error);
+      }));
+    }
   });
 }
 

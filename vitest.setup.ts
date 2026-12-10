@@ -47,6 +47,11 @@ if (dom) {
     }
   }
   Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: InertWebSocket });
+
+  // Lazy Solid routes compile on demand in Vitest; under parallel shard load a
+  // first dynamic import can exceed Testing Library's 1000 ms default.
+  const { configure } = await import("@testing-library/dom");
+  configure({ asyncUtilTimeout: 5_000 });
 }
 
 const hasUsableLocalStorage =
