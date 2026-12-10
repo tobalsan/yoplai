@@ -1,34 +1,10 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ChannelMessageInput, DmChannelInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { ChannelMessageInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
-
-const backupRoute = "/api/admin/durable/backup";
-const cli = fileURLToPath(new URL("../cli/index.ts", import.meta.url));
-
-function restore(home: string, backup: string) {
-  return promisify(execFile)(process.execPath, ["--import", "tsx", "--conditions=development", cli, "durable", "restore", backup], {
-    env: { ...process.env, YOPLAI_HOME: home }, timeout: 15_000,
-  });
-}
-
-function latch() {
-  let release!: () => void;
-  const promise = new Promise<void>((resolve) => { release = resolve; });
-  return { promise, release };
-}
-
-function post(body: unknown): RequestInit {
-  return { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-}
-
-type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
-const mainFeed = "/api/agents/pilot/feed";
+import { channelInput, feed, latch, mainFeed, post, restore, takeBackup, backupRoute, createRoom } from "../test-utils/durable-backup.js";
 
 it("refuses a second opener in process and releases the home on shutdown", async () => {
   const gateway = await startDurableTestGateway();
@@ -48,44 +24,6 @@ it("refuses a second opener in process and releases the home on shutdown", async
   }
 }, 15_000);
 
-async function takeBackup(gateway: Gateway, user: Parameters<Gateway["request"]>[0] = "local") {
-  const response = await gateway.request(user, backupRoute, { method: "POST" });
-  expect(response.status, await response.clone().text()).toBe(200);
-  const { folder, manifest } = await response.json();
-  return { root: path.join(gateway.home, "backups", folder), manifest };
-}
-
-async function feed(gateway: Gateway, route = mainFeed, user: Parameters<Gateway["request"]>[0] = "local") {
-  const response = await gateway.request(user, route);
-  expect(response.status).toBe(200);
-  return (await response.json() as FeedWindow).items;
-}
-
-const channelInput: DmChannelInput = {
-  agentId: "pilot", owner: "local", surface: "slack", requestId: "basil-delivery",
-  actor: { surface: "slack", team: "garden", id: "gardener", name: "Morgan" },
-  route: { sink: "slack", destination: { channel: "seed-count" }, ingress: {
-    surface: "slack", team: "garden", botKey: "pilot", channel: "seed-count",
-  } },
-  text: "Check the seedlings.",
-};
-
-async function deliveryGateway(options: Parameters<typeof startDurableTestGateway>[0], receipt?: string) {
-  let ctx!: ExtensionContext;
-  const posts: string[] = [];
-  const gateway = await startDurableTestGateway({
-    ...options,
-    startChannels(context) {
-      ctx = context;
-      ctx.registerChannelOwnerResolver?.("slack", () => "local");
-      ctx.registerDeliverySink("slack", async ({ text }) => {
-        posts.push(text);
-        if (receipt) return { receipt };
-      });
-    },
-  });
-  return { ...gateway, posts, submit: () => ctx.submitChannelInput!(channelInput) };
-}
 
 it("backs up active and closed agent stores, the room store and conversation file bytes", async () => {
   const gateway = await startDurableTestGateway({ additionalAgents: [{ id: "spare", model: { provider: "faux", model: "fixture" } }] });
@@ -169,90 +107,6 @@ it("restores the saved feed and attachment bytes, and keeps newer files and stor
   }
 }, 35_000);
 
-it.each([["sent", "seed-count-receipt"], ["uncertain", undefined]] as const)(
-  "restores a pending answer as %s without repeating the Slack post", async (state, receipt) => {
-    const queued = latch();
-    const allowSend = latch();
-    const gateway = await deliveryGateway({
-      deliveryFixture: {
-        async beforeSend() {
-          queued.release();
-          await allowSend.promise;
-        },
-      },
-    }, receipt);
-    try {
-      expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
-      await queued.promise;
-      const { metrics: queuedMetrics } = await (await gateway.request("local", "/api/ops/metrics")).json();
-      expect(queuedMetrics.find(({ id }: { id: string }) => id === "queue_age_seconds").value).toBeGreaterThan(0);
-      const { root } = await takeBackup(gateway);
-      expect(gateway.posts).toEqual([]);
-      allowSend.release();
-      const settled = async () => expect((await feed(gateway)).at(-1)).toMatchObject({
-        text: "The seedlings are ready.", deliveries: [{ surface: "slack", state }],
-      });
-      await vi.waitFor(settled);
-      await gateway.restart(undefined, async () => { await restore(gateway.home, root); });
-      await vi.waitFor(settled, { timeout: 5000 });
-      expect(gateway.posts).toEqual(["The seedlings are ready."]);
-      const { metrics } = await (await gateway.request("local", "/api/ops/metrics")).json();
-      expect(metrics).toContainEqual({ id: "uncertain_deliveries", agentId: "*", value: state === "uncertain" ? 1 : 0 });
-    } finally {
-      allowSend.release();
-      await gateway.close();
-    }
-  }, 20_000,
-);
-
-it("sends a different answer when restoring causes the answer id to be reused", async () => {
-  const gateway = await deliveryGateway({}, "seed-count-receipt");
-  try {
-    gateway.script("Basil is ready.", "Four trays of basil.", "Five trays of basil.");
-    expect((await gateway.send("local", "Prepare the trays.", { clientSendId: "prepare" })).status).toBe(202);
-    const { root } = await takeBackup(gateway);
-    const deliver = async (text: string) => {
-      expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
-      await vi.waitFor(async () => expect((await feed(gateway)).at(-1)).toMatchObject({
-        text, deliveries: [{ surface: "slack", state: "sent" }],
-      }));
-      return (await feed(gateway)).at(-1)!.id;
-    };
-    const before = await deliver("Four trays of basil.");
-    await gateway.restart(undefined, async () => { await restore(gateway.home, root); });
-    expect(await deliver("Five trays of basil.")).toBe(before);
-    expect(gateway.posts).toEqual(["Four trays of basil.", "Five trays of basil."]);
-  } finally {
-    await gateway.close();
-  }
-}, 25_000);
-
-it("recognizes the same answer when a restored in-flight input settles with a different answer id", async () => {
-  const model = latch();
-  const gateway = await deliveryGateway({}, "seed-count-receipt");
-  try {
-    gateway.script(async () => { await model.promise; return "Basil is ready."; }, "Basil is ready.");
-    expect(await gateway.submit()).toMatchObject({ status: "admitted", duplicate: false });
-    await vi.waitFor(() => expect(gateway.callCount()).toBe(1));
-    const { root } = await takeBackup(gateway);
-    // The other conversation consumes identifiers absent from the backup.
-    expect((await gateway.request("local", "/api/agents/pilot/threads", post({}))).status).toBe(201);
-    model.release();
-    const delivered = async () => {
-      const answer = (await feed(gateway)).at(-1);
-      expect(answer).toMatchObject({ text: "Basil is ready.", deliveries: [{ surface: "slack", state: "sent" }] });
-      return answer!.id;
-    };
-    const original = await vi.waitFor(delivered);
-    await gateway.restart(undefined, async () => { await restore(gateway.home, root); });
-    expect(await vi.waitFor(delivered, { timeout: 5000 })).not.toBe(original);
-    expect(gateway.posts).toEqual(["Basil is ready."]);
-  } finally {
-    model.release();
-    await gateway.close();
-  }
-}, 25_000);
-
 it("refuses incomplete and incompatible backups and reports the failed restore after startup", async () => {
   const gateway = await startDurableTestGateway();
   try {
@@ -306,14 +160,6 @@ it("restricts backup to a superadmin and restores each account's private feed an
   }
 }, 25_000);
 
-async function createRoom(gateway: Gateway) {
-  const project = await gateway.request("local", "/api/chat-projects", post({ name: "Orchard" }));
-  expect(project.status).toBe(201);
-  const { id } = await project.json();
-  const route = "/api/rooms/" + id;
-  expect((await gateway.request("local", route + "/agents", post({ agentId: "pilot" }))).ok).toBe(true);
-  return { id, route };
-}
 
 it("replays the saved room backlog once in order and removes post-backup channel activity", async () => {
   let context!: ExtensionContext;
@@ -472,86 +318,3 @@ it("replays a saved thread mention even when the agent had no store or root room
     await gateway.close();
   }
 }, 20_000);
-
-it("holds an answer that settles between snapshots until backup resumes, then restores one answer", async () => {
-  const model = latch();
-  const backedUpAgent = latch();
-  const allowRoomSnapshot = latch();
-  const gateway = await startDurableTestGateway({
-    async afterBackupAgentSnapshots() {
-      backedUpAgent.release();
-      await allowRoomSnapshot.promise;
-    },
-  });
-  let backup: ReturnType<typeof takeBackup> | undefined;
-  try {
-    const { id, route } = await createRoom(gateway);
-    const roomFeed = route + "/feed";
-    const ask = "@pilot Count the pear trees.";
-    gateway.script(async () => { await model.promise; return "Three pear trees."; }, "Three pear trees.");
-    expect((await gateway.request("local", route + "/messages", post({ message: ask, clientSendId: "pears" }))).ok).toBe(true);
-    async function runs() {
-      const { roomRuns } = await (await gateway.request("local", roomFeed)).json() as FeedWindow;
-      return roomRuns;
-    }
-    await vi.waitFor(async () => expect(await runs()).toHaveLength(1));
-    backup = takeBackup(gateway);
-    await backedUpAgent.promise;
-    model.release();
-    await vi.waitFor(async () => expect(await runs()).toEqual([]));
-    expect((await feed(gateway, roomFeed)).map(({ text }) => text)).toEqual([ask]);
-    allowRoomSnapshot.release();
-    const { root, manifest } = await backup;
-    expect(manifest.roomSequences).toContainEqual({ roomId: id, lastSeq: 1 });
-    const oneAnswer = async () => expect((await feed(gateway, roomFeed)).map(({ text }) => text)).toEqual([ask, "Three pear trees."]);
-    await vi.waitFor(oneAnswer);
-    await gateway.restart(undefined, async () => { await restore(gateway.home, root); });
-    await vi.waitFor(oneAnswer, { timeout: 5000 });
-  } finally {
-    model.release();
-    allowRoomSnapshot.release();
-    await backup?.catch(() => undefined);
-    await gateway.close();
-  }
-}, 20_000);
-
-it.each(["complete", "throw", "timeout"] as const)(
-  "resumes held web submissions once when database snapshots %s", async (outcome) => {
-    const snapshot = latch();
-    const end = latch();
-    const gateway = await startDurableTestGateway({
-      backupPauseMs: outcome === "timeout" ? 350 : undefined,
-      async afterBackupAgentSnapshots() {
-        snapshot.release();
-        await end.promise;
-        if (outcome === "throw") throw new Error("Injected snapshot failure");
-      },
-    });
-    try {
-      const { route } = await createRoom(gateway);
-      const roomFeed = route + "/feed";
-      const backup = gateway.request("local", backupRoute, { method: "POST" });
-      await snapshot.promise;
-      const sending = gateway.postMessage("local", "Water the basil.", { clientSendId: "water" });
-      const roomMessage = gateway.request("local", route + "/messages", post({ message: "Mint is watered.", clientSendId: "mint" }));
-      expect(await Promise.race([sending.then(() => "admitted"), delay(50, "held")])).toBe("held");
-      expect(await Promise.race([roomMessage.then(() => "admitted"), delay(50, "held")])).toBe("held");
-      expect(await feed(gateway, roomFeed)).toEqual([]);
-      if (outcome !== "timeout") end.release();
-      expect((await backup).status).toBe(outcome === "complete" ? 200 : 503);
-      expect((await sending).status).toBe(202);
-      expect((await roomMessage).status).toBe(200);
-      await vi.waitFor(async () => expect((await feed(gateway)).map(({ text }) => text)).toEqual([
-        "Water the basil.", "The seedlings are ready.",
-      ]));
-      expect((await feed(gateway, roomFeed)).map(({ text }) => text)).toEqual(["Mint is watered."]);
-      if (outcome !== "complete") {
-        const [folder] = await fs.readdir(path.join(gateway.home, "backups"));
-        await expect(fs.stat(path.join(gateway.home, "backups", folder, "manifest.json"))).rejects.toMatchObject({ code: "ENOENT" });
-      }
-    } finally {
-      end.release();
-      await gateway.close();
-    }
-  }, 15_000,
-);

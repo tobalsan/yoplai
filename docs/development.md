@@ -112,7 +112,8 @@ agent request. The unsafe tool fixture records its side effect and waits past
 Durable's progress commit window before signaling readiness.
 
 Run the mid-stream and mid-tool scenarios in
-`apps/gateway/src/server/durable-crash.test.ts`. They verify the resumed model
+`apps/gateway/src/server/durable-crash.test.ts` and its `-tools` and `-runtime`
+siblings (split so a CI shard does not wait on all of them). They verify the resumed model
 input, feed and history, live watch snapshot, and metrics route through the
 gateway's production auth in single-user and email/password multi-user mode.
 
