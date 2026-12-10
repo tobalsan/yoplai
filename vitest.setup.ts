@@ -4,8 +4,10 @@ import { googleProvider, zendeskProvider } from "./packages/shared/src/oauth/__t
 // Tests isolate config via HOME (vitest.global-setup.ts gives the run an empty one).
 // Yoplai variables inherited from the shell, as when the suite runs inside a Yoplai
 // agent, would point tests at the real user config, gateway ports and desktop mode.
+// The deprecated AIHUB_ names outrank the home directory too (packages/shared/src/config-path.ts),
+// so a test writing settings.json would overwrite a real legacy installation.
 for (const name of Object.keys(process.env)) {
-  if (name.startsWith("YOPLAI_")) delete process.env[name];
+  if (name.startsWith("YOPLAI_") || name.startsWith("AIHUB_")) delete process.env[name];
 }
 
 // Providers now ship with extensions; tests exercising the OAuth flow use fixtures.
