@@ -109,8 +109,11 @@ function openFiles(): Map<string, string> {
     try {
       const stat = fs.fstatSync(Number(name));
       if (stat.isFile()) files.set(name, identity(stat));
-    } catch {
-      // The descriptor used to list /dev/fd is already closed.
+    } catch (error) {
+      // The descriptor used to list /dev/fd is already closed (EBADF). Any
+      // other inspection error must fail closed: it must never masquerade as
+      // a closed descriptor during the grace loop.
+      if ((error as NodeJS.ErrnoException)?.code !== "EBADF") throw error;
     }
   }
   return files;

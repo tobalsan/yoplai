@@ -21,7 +21,7 @@ type HotReloadOptions = {
 function fileIdentity(filePath: string): string {
   try {
     const st = fs.statSync(filePath);
-    // Size rides along so a rewrite that lands inside the filesystem's mtime
+    // Size rides along so a size-changing rewrite that lands inside the filesystem's mtime
     // granularity still changes the signature.
     return `${st.mtimeMs}:${st.size}`;
   } catch {

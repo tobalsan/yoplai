@@ -510,3 +510,44 @@ it("a database directory swapped back and forth to an outside directory during e
     await fs.rm(outsideDir, { recursive: true, force: true });
   }
 }, 60_000);
+
+it("a failed descriptor inspection fails the edit closed instead of looking like closure", async () => {
+  // EBADF (the expected closed-descriptor error) is ignored by the worker's
+  // descriptor scan — every successful edit above already proves that under
+  // plain Node. Any other fstatSync error must fail the edit instead of
+  // masquerading as a closed descriptor.
+  const foreign = await fs.mkdtemp(path.join(os.tmpdir(), "canvas-fstat-"));
+  const preload = path.join(foreign, "preload.cjs");
+  await fs.writeFile(preload, `
+    const fs = require("node:fs");
+    const orig = fs.fstatSync;
+    let calls = 0;
+    fs.fstatSync = function (fd, ...rest) {
+      if (calls++ === 0) {
+        const error = new Error("injected inspection failure");
+        error.code = "EIO";
+        throw error;
+      }
+      return orig.call(this, fd, ...rest);
+    };`);
+  const nodeOptions = process.env.NODE_OPTIONS;
+  const id = await page();
+  try {
+    const { token } = await open(id, alice);
+    process.env.NODE_OPTIONS = `${nodeOptions ?? ""} --require ${preload}`.trim();
+    const response = await post(id, "edit", { token, edit: "actions", key: 1, field: "pct", value: 50 });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ ok: false });
+    expect(rows("SELECT pct FROM actions WHERE id = 1")).toEqual([{ pct: 10 }]);
+  } finally {
+    if (nodeOptions === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = nodeOptions;
+    await fs.rm(foreign, { recursive: true, force: true });
+  }
+  // Without the preload the same edit succeeds, proving plain-Node worker
+  // execution (and its EBADF path) is intact.
+  const { token } = await open(id, alice);
+  const response = await post(id, "edit", { token, edit: "actions", key: 1, field: "pct", value: 50 });
+  expect(response.status).toBe(200);
+  expect(rows("SELECT pct FROM actions WHERE id = 1")).toEqual([{ pct: 50 }]);
+});
