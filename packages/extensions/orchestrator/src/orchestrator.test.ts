@@ -4575,7 +4575,15 @@ Do {{issue.identifier}}
       getConfig: () => ({ projects: [root] }),
       createTrackerClient: () => ({ pollIssues: vi.fn(async () => []) }) as any,
     });
-    await daemon.start();
+    // The stale run's pid is 1. Startup signals it, which must not reach the real
+    // pid 1: in a container that process can belong to the user running the tests.
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    try {
+      await daemon.start();
+      expect(kill).toHaveBeenCalledWith(1, "SIGTERM");
+    } finally {
+      kill.mockRestore();
+    }
     expect(store.listRecent(1)[0]).toMatchObject({
       outcome: "interrupted_gateway_restart",
     });

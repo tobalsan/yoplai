@@ -9,6 +9,7 @@ const sharedSrcDir = fileURLToPath(
   new URL("./packages/shared/src/", import.meta.url)
 );
 const setupFile = fileURLToPath(new URL("./vitest.setup.ts", import.meta.url));
+const globalSetupFile = fileURLToPath(new URL("./vitest.global-setup.ts", import.meta.url));
 
 // Extension source directories (for vitest to use src/ instead of dist/)
 const extSrc = (name: string, file = "index.ts") =>
@@ -54,6 +55,7 @@ export default defineConfig({
     include: ["**/*.test.ts", "**/*.test.tsx"],
     // The desktop package script writes a gateway copy and the app bundle here.
     exclude: [...configDefaults.exclude, "apps/desktop/build/**", "apps/desktop/release/**"],
+    globalSetup: [globalSetupFile],
     setupFiles: [setupFile],
     fileParallelism: true,
     maxWorkers: 4,
