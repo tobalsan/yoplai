@@ -1,6 +1,7 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 import solid from "vite-plugin-solid";
+import { BalancedSequencer } from "./vitest.sequencer.js";
 
 const sharedSrc = fileURLToPath(
   new URL("./packages/shared/src/index.ts", import.meta.url)
@@ -61,6 +62,8 @@ export default defineConfig({
     maxWorkers: 4,
     minWorkers: 1,
     environmentMatchGlobs: [["apps/web/src/**/*.test.tsx", "jsdom"]],
+    // `--shard` splits files by measured duration (vitest.durations.json) instead of by path hash.
+    sequence: { sequencer: BalancedSequencer },
     deps: {
       inline: ["solid-js", "solid-js/web", "@solidjs/router"],
     },
