@@ -18,22 +18,25 @@ type HotReloadOptions = {
   onError?: (error: unknown) => void;
 };
 
-function mtimeMs(filePath: string): number | undefined {
+function fileIdentity(filePath: string): string {
   try {
-    return fs.statSync(filePath).mtimeMs;
+    const st = fs.statSync(filePath);
+    // Size rides along so a rewrite that lands inside the filesystem's mtime
+    // granularity still changes the signature.
+    return `${st.mtimeMs}:${st.size}`;
   } catch {
-    return undefined;
+    return "missing";
   }
 }
 
 function signature(config: GatewayConfig): string {
-  const parts = [String(mtimeMs(getConfigPath()) ?? "missing")];
+  const parts = [fileIdentity(getConfigPath())];
   parts.push(...config.agents.map((agent) => {
     const workspace = agent.workspaceDir ?? agent.workspace;
     return [
       agent.id,
-      mtimeMs(path.join(workspace, "agent.yaml")) ?? "missing",
-      mtimeMs(getAgentJobsPath(workspace)) ?? "missing",
+      fileIdentity(path.join(workspace, "agent.yaml")),
+      fileIdentity(getAgentJobsPath(workspace)),
     ].join(":");
   }));
   return parts.join("|");

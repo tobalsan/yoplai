@@ -132,7 +132,48 @@ const liveRunsById = new Map<string, LiveSubagentRunSummary>();
 const reservations = new Map<string, Promise<void>>();
 const activeReportAttempts = new Map<string, ReportAttempt>();
 const reportedAttempts = new Set<string>();
+// Serializes finalization per run so the interrupt path and the child-exit
+// path cannot interleave their read-then-write of state.json/history.jsonl.
+const finalizingByRun = new Map<string, Promise<void>>();
+// Tracks floating background chains (output persistence, finalization, report
+// delivery) so tests can drain them deterministically before removing temp dirs.
+const backgroundWork = new Set<Promise<unknown>>();
 let lastReportTimestamp = 0;
+
+function trackWork<T>(promise: Promise<T>): Promise<T> {
+  backgroundWork.add(promise);
+  const cleanup = () => {
+    backgroundWork.delete(promise);
+  };
+  promise.then(cleanup, cleanup);
+  return promise;
+}
+
+/** Resolves once all floating subagent background chains have settled. */
+export async function waitForSubagentBackgroundWork(): Promise<void> {
+  while (backgroundWork.size > 0) {
+    await Promise.allSettled([...backgroundWork]);
+  }
+}
+
+async function withFinalization<T>(runId: string, operation: () => Promise<T>): Promise<T> {
+  const previous = finalizingByRun.get(runId) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const queued = previous.then(() => current);
+  finalizingByRun.set(runId, queued);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (finalizingByRun.get(runId) === queued) {
+      finalizingByRun.delete(runId);
+    }
+  }
+}
 
 function claimReport(attempt?: ReportAttempt): ReportAttempt | undefined {
   if (!attempt || reportedAttempts.has(attempt.key)) return undefined;
@@ -879,6 +920,8 @@ async function spawnRunProcess(
   });
 
   let outputNotifyAt = 0;
+  // The child repeats its session id on every line; persist it once per attempt.
+  let lastSessionId: string | undefined = sessionId;
   const updateProgress = async (text: string): Promise<void> => {
     const latestOutput = text
       .split(/\r?\n/)
@@ -908,7 +951,7 @@ async function spawnRunProcess(
   });
 
   child.stdout.on("data", (chunk: Buffer) => {
-    persistence = persistence.then(async () => {
+    persistence = trackWork(persistence.then(async () => {
       const text = chunk.toString("utf8");
       await fs
         .appendFile(paths.logs, text, "utf8")
@@ -935,7 +978,8 @@ async function spawnRunProcess(
                 : config.cli === "pi" && ev.type === "session"
                   ? ev.id
                   : undefined;
-          if (nextSessionId) {
+          if (nextSessionId && nextSessionId !== lastSessionId) {
+            lastSessionId = nextSessionId;
             await readJson<StoredState>(paths.state)
               .then((current) =>
                 writeJson(paths.state, {
@@ -954,7 +998,7 @@ async function spawnRunProcess(
           // ignore non-json output
         }
       }
-    });
+    }));
   });
 
   child.stderr.on("data", (chunk: Buffer) => {
@@ -965,7 +1009,7 @@ async function spawnRunProcess(
       .map((line) => JSON.stringify({ type: "stderr", text: line }))
       .join("\n");
     if (!lines) return;
-    persistence = persistence.then(() => fs
+    persistence = trackWork(persistence.then(() => fs
       .appendFile(paths.logs, `${lines}\n`, "utf8")
       .then(() => updateProgress(text))
       .catch((error: unknown) => {
@@ -973,15 +1017,15 @@ async function spawnRunProcess(
           `[subagents] failed to record stderr progress for ${runId}:`,
           error
         );
-      }));
+      })));
   });
 
-  void completion.then(({ patch, report }) => {
+  void trackWork(completion.then(({ patch, report }) => {
     activeChildren.delete(runId);
     if (activeReportAttempts.get(runId) === reportAttempt) activeReportAttempts.delete(runId);
     // Serialize final state with output writes, including data delivered after exit.
-    persistence = persistence.then(() => finishRun(options, runId, patch, report));
-  });
+    persistence = trackWork(persistence.then(() => finishRun(options, runId, patch, report, state.startedAt)));
+  }));
 
   // Node drains untouched pipes after exit, so install all handlers before yielding.
   try {
@@ -1025,11 +1069,22 @@ async function finishRun(
   options: RuntimeOptions,
   runId: string,
   patch: FinishedRun,
-  attempt?: ReportAttempt
+  attempt?: ReportAttempt,
+  attemptStartedAt?: string
 ): Promise<void> {
+  return withFinalization(runId, async () => {
   const paths = runPaths(options.dataDir, runId);
+  // Teardown (or deleteSubagentRun) may have removed the run while a straggler
+  // finalizer was queued; never resurrect a deleted run (mkdir during a
+  // concurrent recursive removal surfaces as ENOTEMPTY).
+  if (!(await isDirectory(paths.dir))) return;
   const current = await readJson<StoredState>(paths.state);
-  if (current?.status === "interrupted" && patch.status === "error") return;
+  // A straggler from a superseded attempt (child exited after a resume started
+  // a new attempt) must not overwrite the new attempt's state.
+  if (current?.startedAt && attemptStartedAt && current.startedAt !== attemptStartedAt) return;
+  // Exactly one finalizer wins per attempt: a terminal state is never
+  // overwritten, so interrupt-after-exit and exit-after-interrupt agree.
+  if (current && current.status !== "running" && current.status !== "starting") return;
   const report = options.report;
   let result: SubagentReportInput | undefined;
   if (attempt && report) {
@@ -1081,10 +1136,11 @@ async function finishRun(
   }
   if (result && report) {
     const message = result;
-    void Promise.resolve().then(() => report(message)).catch((error: unknown) => {
+    void trackWork(Promise.resolve().then(() => report(message)).catch((error: unknown) => {
       (options.logger ?? console).warn(`[subagents] failed to deliver report for ${runId}:`, error);
-    });
+    }));
   }
+  });
 }
 
 export async function interruptSubagentRun(
@@ -1093,6 +1149,8 @@ export async function interruptSubagentRun(
 ): Promise<SubagentRun> {
   const run = await toRun(options.dataDir, runId);
   if (!run) throw new Error(`Subagent not found: ${runId}`);
+  // Idempotent: the first interrupt owns the report and the terminal state.
+  if (run.status !== "running" && run.status !== "starting") return run;
   const child = activeChildren.get(runId);
   const attempt = activeReportAttempts.get(runId);
   if (child && !child.killed) child.kill("SIGTERM");
@@ -1109,7 +1167,7 @@ export async function interruptSubagentRun(
     exitCode: null,
     signal: "SIGTERM",
     lastError: undefined,
-  }, report);
+  }, report, run.startedAt);
   const interrupted = await toRun(options.dataDir, runId);
   if (!interrupted) throw new Error(`Subagent not found: ${runId}`);
   return interrupted;

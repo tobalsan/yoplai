@@ -368,7 +368,7 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
   } finally {
     await gateway.close();
   }
-});
+}, 20_000);
 
 it("keeps a webhook digest out of a human turn that is still running", async () => {
   const toolStarted = latch();

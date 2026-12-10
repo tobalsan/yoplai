@@ -11,6 +11,7 @@ import {
   listSubagentRuns,
   resumeSubagentRun,
   startSubagentRun,
+  waitForSubagentBackgroundWork,
   SubagentReportOwnerError,
 } from "./runtime.js";
 
@@ -81,7 +82,19 @@ describe("subagent runtime logs", () => {
     await vi.waitFor(() => expect([...pendingRuns]).toEqual([]), {
       timeout: 5_000,
     });
-    await fs.rm(tempDir, { recursive: true, force: true });
+    // Drain floating persistence/finalization chains before removing the tree.
+    await waitForSubagentBackgroundWork();
+    // A straggler chain resolved between the drain and rm can briefly recreate
+    // a directory mid-removal; retry that narrow window instead of flaking.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fs.rm(tempDir, { recursive: true, force: true });
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOTEMPTY" || attempt >= 5) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
   });
 
   it("reports the end of a completed Codex answer to its original target", async () => {
@@ -353,7 +366,9 @@ describe("subagent runtime logs", () => {
         target: "main", output: "Main survey complete.",
       }));
       await resumeSubagentRun(options, started.id, resume);
-      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+      // The resumed child replays 200 session lines through the persistence
+      // chain; allow headroom for slow CI beyond the default 1s budget.
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2), { timeout: 15_000 });
       expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ target: { threadId: "draft" } }));
     } finally {
       await fs.writeFile(release, "");

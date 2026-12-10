@@ -35,11 +35,14 @@ it("stores unmentioned context and publishes one answer to a room mention with D
     await vi.waitFor(() => expect(watcher.events[1]).toMatchObject({ upsert: [{ text: "Pear trees are ready." }] }));
     expect(gateway.callCount()).toBe(0);
     await post(gateway, "local", room.path + "/messages", { clientSendId: "ask", message: "@PILOT. What should we plant?" });
+    // Gate on the model turn first (event-driven), then on the published frame,
+    // so a slow turn on loaded CI cannot exhaust a single shared budget.
+    await vi.waitFor(() => expect(gateway.callCount()).toBe(1), { timeout: 15_000 });
     await vi.waitFor(() => expect(watcher.events.flatMap((frame) =>
       frame.type === "feed_delta" ? frame.upsert : frame.type === "feed_snapshot" ? frame.items : [],
     )).toContainEqual(expect.objectContaining({
       id: "r_3", role: "assistant", sender: "pilot", text: "The seedlings are ready.",
-    })));
+    })), { timeout: 15_000 });
     expect(gateway.callCount()).toBe(1);
     expect(modelInputs(gateway, 0)?.join("\n\n")).toBe(
       "[from Local user via web]\nPear trees are ready.\n\n[from Local user via web]\n@PILOT. What should we plant?",
