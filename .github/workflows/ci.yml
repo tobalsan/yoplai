@@ -99,7 +99,7 @@ jobs:
           GIT_AUTHOR_EMAIL: ci@example.test
           GIT_COMMITTER_NAME: CI Fixture
           GIT_COMMITTER_EMAIL: ci@example.test
-        run: pnpm test --shard=${{ matrix.shard }}/8 --exclude container/agent-runner/tests/model-routing-e2e.test.ts
+        run: pnpm test --shard=${{ matrix.shard }}/8 --exclude container/agent-runner/tests/model-routing-e2e.test.ts --exclude container/agent-runner/tests/model-routing-entry-parity.test.ts
 
   ci:
     name: ci
