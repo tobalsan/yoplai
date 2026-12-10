@@ -32,7 +32,10 @@ export function readProcessStartTime(pid: number): string | undefined {
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
-      env: { ...process.env, LC_ALL: "C" },
+      // Pin both locale and time zone: the same live PID reports different
+      // `lstart` strings under different time zones, which would break worker
+      // identity matching across a restart after a TZ change.
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
     }).trim();
     return out || undefined;
   } catch {

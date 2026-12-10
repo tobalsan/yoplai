@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -4665,6 +4666,71 @@ Do {{issue.identifier}}
   it("readProcessStartTime reports the current process and rejects dead PIDs", () => {
     expect(readProcessStartTime(process.pid)).toMatch(/\S/);
     expect(readProcessStartTime(2147483647)).toBeUndefined();
+  });
+
+  it("stops the verified worker when the time zone changes between recording and restart", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "aih-orch-tzrestart-"));
+    await writeWorkflow(root);
+    const store = new StateStore(path.join(root, "state.db"));
+    store.bootstrap();
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
+      stdio: "ignore",
+    });
+    const beforeTZ = process.env.TZ;
+    try {
+      process.env.TZ = "Pacific/Auckland";
+      const startedAt = readProcessStartTime(child.pid!);
+      expect(startedAt).toMatch(/\S/);
+      store.insertRun({
+        runId: "r_tz",
+        projectId: path.basename(root),
+        issueId: "lin_tz",
+        identifier: "r_tz",
+        workspace: path.join(root, "workspaces", "r_tz"),
+        profileJson: "{}",
+        workflowPath: path.join(root, "WORKFLOW.md"),
+        workflowSha: "abc",
+        pid: child.pid,
+        pidStartedAt: startedAt,
+        startedAt: new Date().toISOString(),
+      });
+      // The pinned UTC read is unaffected by the zone change.
+      process.env.TZ = "America/New_York";
+      expect(readProcessStartTime(child.pid!)).toBe(startedAt);
+      const ctx = {
+        getDataDir: () => path.dirname(root),
+        getConfig: () => ({
+          extensions: {
+            subagents: { profiles },
+            orchestrator: { projects: [root] },
+          },
+        }),
+        emit: vi.fn(),
+      } as unknown as ConstructorParameters<typeof OrchestratorDaemon>[0]["ctx"];
+      const daemon = new OrchestratorDaemon({
+        ctx,
+        store,
+        claims: new ClaimsRegistry(),
+        getConfig: () => ({ projects: [root] }),
+        createTrackerClient: () =>
+          ({ pollIssues: vi.fn(async () => []) }) as unknown as ReturnType<
+            NonNullable<ConstructorParameters<typeof OrchestratorDaemon>[0]["createTrackerClient"]>
+          >,
+      });
+      const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+      try {
+        await daemon.start();
+        expect(kill).toHaveBeenCalledWith(child.pid, "SIGTERM");
+      } finally {
+        kill.mockRestore();
+      }
+      await daemon.stop();
+    } finally {
+      if (beforeTZ === undefined) delete process.env.TZ;
+      else process.env.TZ = beforeTZ;
+      child.kill("SIGKILL");
+      store.close();
+    }
   });
 
   it("coalesces queued ticks and batches HITL notifications", async () => {
