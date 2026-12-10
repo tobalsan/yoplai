@@ -13,6 +13,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Admins, superadmins and single users can set up an MCP server without dynamic client registration (Slack, HubSpot, Google) in the UI. **Add custom extension** asks for the OAuth client ID and optional secret, shows the redirect URL to register, and signs in through a popup. The server page has a **Configure OAuth app** section to change the client ID and replace, add or remove the secret. The secret is stored in the agent `.env` (`mcp.json` keeps a `${NAME}` reference) and is never sent back to the browser. Extensions get an optional `updateAgentEnv` host hook for this; saving it restarts the agent's Durable sandbox containers.
 - Server CLIs for a linked gateway: Settings → Administration → Server CLIs shows the CLIs installed on that gateway's server (superadmin, while CLI runtimes are on). The relay forwards `GET /api/runtimes/status`.
+- Operators and tests can shorten four gateway waits through the environment, with the defaults unchanged: the device link check interval and reconnect backoff (`YOPLAI_DEVICE_LINK_CHECK_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS`), the linked list read deadline (`YOPLAI_RELAY_LIST_TIMEOUT_MS`) and the extension install check (`YOPLAI_EXTENSION_CHECK_TIMEOUT_MS`).
 
 ### Changed
 

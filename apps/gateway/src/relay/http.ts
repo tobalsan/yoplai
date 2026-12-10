@@ -14,7 +14,7 @@ import {
   fetchRemoteWithRedirects,
   FIRST_RESPONSE_TIMEOUT_MS,
   isSafeRemotePath,
-  LIST_TIMEOUT_MS,
+  listTimeoutMs,
   RemoteFirstResponseTimeout,
   UnsafeRemoteRedirectError,
   suffixAgentIds,
@@ -382,7 +382,7 @@ export function relayHttp(): MiddlewareHandler {
         if (isView || isOpen) {
           const appPath = remoteSegments.slice(0, -1).join("/");
           const dataPath = `${appPath}/data${url.search}`;
-          const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(LIST_TIMEOUT_MS)]);
+          const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(listTimeoutMs())]);
           const readData = (): Promise<unknown> => fetchRemote(gateway, dataPath, { method: "POST", signal })
             .then(async (response) => {
               if (response.ok) return response.json();

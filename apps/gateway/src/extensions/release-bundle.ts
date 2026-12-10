@@ -6,10 +6,11 @@ import { gunzip } from "node:zlib";
 import { Worker } from "node:worker_threads";
 import type { ReleaseCatalogEntry } from "@yoplai/shared";
 import { fetchCatalogAsset, readCatalogBytes } from "./release-catalog-fetch.js";
+import { envLimit } from "../config/limits.js";
 
 const unzip = promisify(gunzip);
 const block = 512;
-const extensionCheckTimeoutMs = 30_000;
+const EXTENSION_CHECK_TIMEOUT_MS = 30_000;
 const allowedFiles = new Set(["index.js", "manifest.json", "icon.svg", "icon.png", "pdf.worker.mjs", "LICENSE"]);
 
 function numberField(field: Buffer): number {
@@ -54,7 +55,8 @@ async function readStagedExtensionId(indexPath: string, key: string): Promise<st
   let timer: NodeJS.Timeout | undefined;
   try {
     return await new Promise<string>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("The extension check timed out.")), extensionCheckTimeoutMs);
+      timer = setTimeout(() => reject(new Error("The extension check timed out.")),
+        envLimit("YOPLAI_EXTENSION_CHECK_TIMEOUT_MS", EXTENSION_CHECK_TIMEOUT_MS));
       worker.once("message", resolve);
       worker.once("error", reject);
       worker.once("exit", () => reject(new Error("The extension check stopped without a result.")));

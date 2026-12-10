@@ -181,6 +181,11 @@ const toggleDurable = (base: string, enabled: boolean, sessionCookie?: string) =
 });
 
 beforeAll(async () => {
+  // Real gateways reconnect and re-read their links sooner, so an outage costs milliseconds rather than seconds.
+  vi.stubEnv("YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS", "100");
+  vi.stubEnv("YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS", "500");
+  vi.stubEnv("YOPLAI_DEVICE_LINK_CHECK_MS", "250");
+  vi.stubEnv("YOPLAI_RELAY_LIST_TIMEOUT_MS", "1000");
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-link-http-"));
   catalog = await startCatalog();
   const gateways = [
