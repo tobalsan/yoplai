@@ -10,8 +10,10 @@ import type {
 const BUSY_TIMEOUT_MS = 3_000;
 
 class Refusal extends Error {
-  constructor(readonly status: 400 | 403 | 404, message: string) {
+  readonly status: 400 | 403 | 404;
+  constructor(status: 400 | 403 | 404, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -117,8 +119,8 @@ function openFiles(): Map<string, string> {
 /**
  * How long an unknown open file gets to close before it counts as SQLite's.
  * SQLite keeps its files open for the whole transaction. A file that another
- * thread of this process opened (Node reading /proc for a worker thread, the
- * TypeScript loader writing its cache when run from source) closes on its own.
+ * thread of this process opened (Node reading /proc for a worker thread)
+ * closes on its own.
  */
 const FOREIGN_FILE_GRACE_MS = 250;
 const FOREIGN_FILE_POLL_MS = 5;
