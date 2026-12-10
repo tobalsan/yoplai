@@ -1,7 +1,9 @@
 import { lazyStream } from "@earendil-works/pi-ai-durable";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { AgentRuntime, ChannelMessageInput, DeliverySink, ExtensionContext, ExtensionInput } from "@yoplai/shared";
+import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
+import { durableStorePath } from "../durable/store-path.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";
 
@@ -32,10 +34,10 @@ it.each([
 });
 
 it.each([
-  { mode: "queue", answerOrder: ["Check the beds", "Beds are ready.", "Check the trees", "Trees are ready."] },
-  { mode: "steer", answerOrder: ["Check the beds", "Check the trees", "Beds are ready."] },
-  { mode: undefined, answerOrder: ["Check the beds", "Check the trees", "Beds are ready."] },
-])("handles a follow-up during a Pi tool call with queueMode=$mode", async ({ mode, answerOrder }) => {
+  { mode: "queue", inTurn: "queue", answerOrder: ["Check the beds", "Beds are ready.", "Check the trees", "Trees are ready."] },
+  { mode: "steer", inTurn: "steer", answerOrder: ["Check the beds", "Check the trees", "Beds are ready."] },
+  { mode: undefined, inTurn: "steer", answerOrder: ["Check the beds", "Check the trees", "Beds are ready."] },
+])("handles a follow-up during a Pi tool call with queueMode=$mode", async ({ mode, inTurn, answerOrder }) => {
   const started = latch();
   const release = latch();
   const gateway = await startDurableTestGateway({
@@ -54,12 +56,19 @@ it.each([
   });
   try {
     gateway.script({ tool: "check_beds" }, "Beds are ready.", "Trees are ready.");
-    expect((await gateway.postMessage("local", "Check the beds", { clientSendId: "beds" })).status).toBe(202);
+    const first = await gateway.postMessage("local", "Check the beds", { clientSendId: "beds" });
+    expect(first.status).toBe(202);
+    expect(await first.json()).not.toHaveProperty("inTurn");
     await started.promise;
-    expect((await gateway.postMessage("local", "Check the trees", { clientSendId: "trees" })).status).toBe(202);
+    const followUp = await gateway.postMessage("local", "Check the trees", { clientSendId: "trees" });
+    expect(followUp.status).toBe(202);
+    expect(await followUp.json()).toMatchObject({ inTurn });
     release.resolve();
     const feed = await gateway.waitForIdle("local");
     expect(feed.items.map(({ text }) => text).filter(Boolean)).toEqual(answerOrder);
+    const stored = feed.items.find(({ text }) => text === "Check the trees");
+    if (inTurn === "steer") expect(stored).toMatchObject({ inTurn: "steer" });
+    else expect(stored).not.toHaveProperty("inTurn");
     const messages = gateway.requests[1]?.messages.filter(({ role }) => role === "user").map(({ content }) => content);
     expect(messages).toEqual(mode === "queue"
       ? ["[from Local user via web]\nCheck the beds"]
@@ -109,9 +118,14 @@ it.each(["Pi", "CLI"])("interrupts successive live %s turns and answers the fina
     gateway.script((_model, signal) => initial.run(signal), (_model, signal) => replacement.run(signal), "Final reply.");
     const original = await gateway.send("local", "Hold the operation", { clientSendId: "original" }, "ws");
     await initial.started.promise;
-    expect((await gateway.postMessage("local", "Hold the operation", { clientSendId: "original" })).status).toBe(202);
+    await vi.waitFor(() => expect(original.events).toContainEqual({ type: "admitted" }));
+    const duplicate = await gateway.postMessage("local", "Hold the operation", { clientSendId: "original" });
+    expect(duplicate.status).toBe(202);
+    expect(await duplicate.json()).not.toHaveProperty("inTurn");
     expect(aborted).not.toHaveBeenCalled();
-    expect((await gateway.postMessage("local", "Change course", { clientSendId: "change-course" })).status).toBe(202);
+    const change = await gateway.postMessage("local", "Change course", { clientSendId: "change-course" });
+    expect(change.status).toBe(202);
+    expect(await change.json()).toMatchObject({ inTurn: "interrupt" });
     await vi.waitFor(() => expect(aborted.mock.calls).toEqual([["initial"]]));
     await vi.waitFor(() => expect(original.events).toContainEqual(
       expect.objectContaining({ type: "done", meta: expect.objectContaining({ aborted: true }) }),
@@ -122,6 +136,7 @@ it.each(["Pi", "CLI"])("interrupts successive live %s turns and answers the fina
     const feed = await gateway.waitForIdle("local");
     expect(feed.items.map(({ text }) => text).filter(Boolean))
       .toEqual(["Hold the operation", "Change course", "Final instruction", "Final reply."]);
+    expect(feed.items).toContainEqual(expect.objectContaining({ text: "Change course", inTurn: "interrupt" }));
   } finally {
     initial.release.resolve();
     replacement.release.resolve();
@@ -412,6 +427,48 @@ it("can interrupt a Pi fallback for the same requester", async () => {
     const feed = await gateway.waitForIdle("local");
     expect(feed.items.map(({ text }) => text)).not.toContain("Fallback reply.");
     expect(feed.items.at(-1)).toMatchObject({ role: "assistant", text: "Replacement answered by fixture." });
+  } finally {
+    release.resolve();
+    await gateway.close();
+  }
+});
+
+it("reports queue when the active run belongs to a different requester", async () => {
+  const started = latch();
+  const release = latch();
+  const aborted = vi.fn(release.resolve);
+  const gateway = await startDurableTestGateway({ extraYaml: "queueMode: interrupt" });
+  try {
+    gateway.script(async (_model, signal) => {
+      signal?.addEventListener("abort", aborted, { once: true });
+      started.resolve();
+      await release.promise;
+      return "Original requester answered.";
+    }, "Follow-up answered.");
+    expect((await gateway.postMessage("local", "Original request", { clientSendId: "original" })).status).toBe(202);
+    await started.promise;
+
+    // Seed a different requester in the running conversation. Private chats have one owner.
+    const store = new Database(durableStorePath(gateway.home, "pilot"));
+    try {
+      const updated = store.prepare(`
+        UPDATE entries SET record = json_set(record, '$.data.sender.id', 'other-requester', '$.data.route.user', 'other-requester')
+        WHERE json_extract(record, '$.data.text') = 'Original request'
+      `).run();
+      expect(updated.changes).toBe(1);
+    } finally {
+      store.close();
+    }
+
+    const response = await gateway.postMessage("local", "Follow-up request", { clientSendId: "follow-up" });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ inTurn: "queue" });
+    expect(aborted).not.toHaveBeenCalled();
+    release.resolve();
+    const feed = await gateway.waitForIdle("local");
+    expect(feed.items.map(({ text }) => text).filter(Boolean))
+      .toEqual(["Original request", "Original requester answered.", "Follow-up request", "Follow-up answered."]);
+    expect(feed.items.find(({ text }) => text === "Follow-up request")).not.toHaveProperty("inTurn");
   } finally {
     release.resolve();
     await gateway.close();

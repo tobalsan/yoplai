@@ -1,4 +1,4 @@
-import type { AgentMemory, FileAttachment } from "@yoplai/shared/types";
+import type { AgentMemory, FileAttachment, InTurnMode } from "@yoplai/shared/types";
 import { API_BASE, apiFetch } from "./core";
 
 export type DurableThread = {
@@ -52,7 +52,7 @@ export async function deleteThread(agentId: string, id: string) {
 }
 export const sendThreadMessage = (
   agentId: string, threadId: string, message: string, clientSendId: string, attachments?: FileAttachment[],
-) => request<unknown>(agentId, "/messages", {
+) => request<{ status: "accepted"; submissionId: number; inTurn?: InTurnMode }>(agentId, "/messages", {
   sessionId: "thread:" + threadId, clientSendId, message, ...(attachments?.length ? { attachments } : {}),
 }, 5 * 60_000);
 export const fetchMemory = (agentId: string) => request<AgentMemory>(agentId, "/memory");

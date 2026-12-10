@@ -16,7 +16,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, resolveQueueMode, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
   type ChannelAdmission, type TurnOutcome, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
-  type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
+  type InTurnMode, type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
 } from "@yoplai/shared";
 import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
@@ -560,10 +560,10 @@ export class DurableHost {
     input: DurableWebInput & { threadId?: string },
     onEvent?: (event: StreamEvent) => void,
     deviceTurnToken?: string,
-    onAdmitted?: () => void,
+    onAdmitted?: (inTurn?: InTurnMode) => void,
   ): Promise<RunAgentResult> {
-    const { conversation, submission, duplicate } = await this.admitWebInput(sender, input, deviceTurnToken);
-    onAdmitted?.();
+    const { conversation, submission, duplicate, inTurn } = await this.admitWebInput(sender, input, deviceTurnToken);
+    onAdmitted?.(inTurn);
     try {
       const wait = await this.attachSubmission(conversation, submission, sender.id, !duplicate, onEvent);
       return await wait();
@@ -573,8 +573,8 @@ export class DurableHost {
   }
 
   async admitWeb(sender: WebSender, input: DurableWebInput & { threadId?: string }, deviceTurnToken?: string) {
-    const { submission } = await this.acceptWebInput(sender, input, deviceTurnToken);
-    return { status: "accepted" as const, submissionId: submission.id };
+    const { submission, inTurn } = await this.acceptWebInput(sender, input, deviceTurnToken);
+    return { status: "accepted" as const, submissionId: submission.id, ...(inTurn && { inTurn }) };
   }
 
   submitSubagentReport(input: SubagentReportInput): Promise<SubagentReportResult> {
@@ -609,14 +609,14 @@ export class DurableHost {
   }
 
   private async acceptWebInput(sender: WebSender, input: WebSubmission, deviceTurnToken?: string) {
-    const { conversation, submission, duplicate } = await this.admitWebInput(sender, input, deviceTurnToken);
+    const { conversation, submission, duplicate, inTurn } = await this.admitWebInput(sender, input, deviceTurnToken);
     void this.attachSubmission(conversation, submission, sender.id, !duplicate)
       .then((wait) => wait())
       .finally(() => this.clearDeviceTurnToken(conversation.id, duplicate, deviceTurnToken))
       .catch((error: unknown) => {
         logError("Could not complete Durable web submission", error, { agentId: this.agent.id, submissionId: submission.id });
       });
-    return { submission, duplicate };
+    return { submission, duplicate, inTurn };
   }
 
   private clearDeviceTurnToken(id: ConversationId, duplicate: boolean, token?: string) {
@@ -1463,7 +1463,7 @@ export class DurableHost {
       if (eligible && !await eligible()) throw CHANNEL_NO_LONGER_ELIGIBLE;
       const submission = await this.harness.submission(existing.id, context);
       if (!submission) throw new Error("Could not find the admitted Durable input.");
-      return { submission, duplicate: true, interruptRunId: undefined };
+      return { submission, duplicate: true, interruptRunId: undefined, inTurn: undefined };
     };
     const existing = await findDuplicate();
     if (existing) return existing;
@@ -1546,7 +1546,7 @@ export class DurableHost {
         let releaseCommit: (() => void) | undefined;
         return conversation.commit(async (tx) => {
           const existing = await tx.submissionByRequest(conversation.id, requestId);
-          if (existing) return { submissionId: existing.id, duplicate: true, interruptRunId: undefined };
+          if (existing) return { submissionId: existing.id, duplicate: true, interruptRunId: undefined, inTurn: undefined };
           // Checked inside the commit: a window can open after the wait in the loop below.
           if (this.review.reviewWindowOpen(id)) return REVIEW_WINDOW_OPEN;
           const live = await tx.doc(LiveDoc, id);
@@ -1579,12 +1579,25 @@ export class DurableHost {
           const withRoot = root ? `Thread started from: ${root}\n\n${modelText}` : modelText;
           const inputText = missed ? `${withRoot}\n\n${missed}` : withRoot;
           const content = images.length ? [{ type: "text" as const, text: inputText }, ...images.map(({ block }) => block)] : inputText;
-          const mode = resolveQueueMode(getAgent(this.agent.id) ?? this.agent, { durable: true });
+          const agent = getAgent(this.agent.id) ?? this.agent;
+          const mode = resolveQueueMode(agent, { durable: true });
           const background = !isHumanInput(source);
           const interruptRunId = mode === "interrupt" && !background && live.run &&
             await inputsFromRequester(tx, id, live.run.inputs, source)
             ? await runIdFor(this.harness, conversation, live.run, tx)
             : undefined;
+          let inTurn: InTurnMode | undefined;
+          if (source.surface === "web" && !background && live.run) {
+            inTurn = interruptRunId !== undefined ? "interrupt" : "queue";
+            if (mode === "steer") {
+              const runtime = agent.sdk && this.runtime.getAgentRuntimes().get(agent.sdk)?.runtime;
+              if (isPiSdk(agent.sdk) || (runtime && runtime.capabilities.steering === true && runtime.steer &&
+                (await tx.doc(InboxDoc, id)).items.length === 0 &&
+                await inputsFromRequester(tx, id, live.run.inputs, source))) {
+                inTurn = "steer";
+              }
+            }
+          }
           const submissionId = await conversation.submit(tx, {
             type: "input",
             requestId,
@@ -1596,7 +1609,8 @@ export class DurableHost {
               data: source.surface === "web"
                 ? { timestamp, text, surface, sender: source.sender, route: { surface: "web", user: source.sender.id },
                   ...(files?.length && { attachments: files }), ...(source.subagent && { subagent: source.subagent }),
-                  ...(source.extension && { extension: true }) }
+                  ...(source.extension && { extension: true }),
+                  ...((inTurn === "steer" || inTurn === "interrupt") && { inTurn }) }
                 : { timestamp, text, surface, ...(source.owner !== undefined && { owner: source.owner }), actor: source.actor, route: source.route, ...(files?.length && { attachments: files }) },
             },
           });
@@ -1616,7 +1630,7 @@ export class DurableHost {
           } else if (source.surface !== "web" && source.owner !== undefined) {
             await this.deliveries.enqueue(tx, id, submissionId, source, timestamp);
           }
-          return { submissionId, duplicate: false, interruptRunId };
+          return { submissionId, duplicate: false, interruptRunId, inTurn };
         }, context).finally(() => releaseCommit?.());
       });
       let admission;
@@ -1645,13 +1659,13 @@ export class DurableHost {
         if (admitted === REVIEW_WINDOW_OPEN) await this.review.waitForReviewWindow(conversation, context);
         else admission = admitted;
       }
-      const { submissionId, duplicate, interruptRunId } = admission;
+      const { submissionId, duplicate, interruptRunId, inTurn } = admission;
       const submission = await this.harness.submission(submissionId, context);
       if (!submission) throw new Error("Could not find the admitted Durable input.");
       if (!duplicate && source.surface === "web" && source.deviceTurnToken && (this.mainIds.has(id) || this.threadIds.has(id))) {
         this.deviceTurnTokens.set(id, source.deviceTurnToken);
       }
-      return { submission, duplicate, interruptRunId };
+      return { submission, duplicate, interruptRunId, inTurn };
     });
     const tail = admission.then(() => undefined, () => { /* The sender receives the admission error. */ });
     this.admissions.set(id, tail);

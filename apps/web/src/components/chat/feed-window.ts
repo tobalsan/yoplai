@@ -1,12 +1,12 @@
 import { batch, createSignal } from "solid-js";
-import type { FeedItem, FeedWindow, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
+import type { FeedItem, FeedWindow, InTurnMode, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
 
 import type { FeedSelector } from "../../api/feed";
 export const FEED_PAGE_SIZE = 50;
 const WINDOW_LIMIT = 200;
 
 const empty: FeedWindow = { items: [], hasBefore: false, hasAfter: false, live: null };
-type PendingSend = { text: string; timestamp: number };
+type PendingSend = { text: string; timestamp: number; inTurn?: InTurnMode };
 
 function mergeSnapshot(window: FeedWindow, tail: FeedWindow): FeedWindow {
   const existing = new Map(window.items.map((item, index) => [item.id, index]));
@@ -49,11 +49,12 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
   let baseline: Set<string> | undefined;
   const arrivals = new Set<string>();
 
-  const addPendingSend = (text: string) => {
-    const send = { text, timestamp: Date.now() };
+  const addPendingSend = (text: string, queueMode: InTurnMode = "steer") => {
+    const [inTurn, setInTurn] = createSignal<InTurnMode | undefined>(live() ? queueMode : undefined);
+    const send: PendingSend = { text, timestamp: Date.now(), get inTurn() { return inTurn(); } };
     beforeChange?.();
     setPendingSends((pending) => [...pending, send]);
-    return (rejected = false) => {
+    const clear = (rejected = false) => {
       const pending = pendingSends();
       let remove: PendingSend | undefined = send;
       if (!pending.includes(send)) {
@@ -67,6 +68,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
       beforeChange?.();
       setPendingSends(pending.filter((item) => item !== remove));
     };
+    return Object.assign(clear, { setInTurn: (mode?: InTurnMode) => { setInTurn(mode); } });
   };
 
   const setTail = (window: FeedWindow) => {

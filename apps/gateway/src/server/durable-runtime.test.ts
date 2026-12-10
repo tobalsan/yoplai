@@ -926,7 +926,7 @@ it("does not treat a Pi provider's invented runtime reference as a user-facing m
   try {
     gateway.script({ errorMessage: "The runtime request failed (reference 00000000-0000-4000-8000-000000000000)." });
     const sender = await gateway.send("local", "Check tool health", { clientSendId: "invented-reference" }, "ws");
-    await vi.waitFor(() => expect(sender.events).toEqual([{ type: "error", message: "Something went wrong, please try again." }]));
+    await vi.waitFor(() => expect(sender.events).toEqual([{ type: "admitted" }, { type: "error", message: "Something went wrong, please try again." }]));
     expect((await gateway.waitForIdle("local")).items.at(-1)).toMatchObject({
       role: "failure", text: "Something went wrong, please try again.",
     });

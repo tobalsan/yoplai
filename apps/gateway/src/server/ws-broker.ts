@@ -519,7 +519,10 @@ export class WsBroker {
           await host.submitWeb(durableWebSender(authContext), parsed.input, (event) => {
             if (event.type === "error" || event.type === "done") terminalEventSent = true;
             this.send(ws, event);
-          }, deviceTurnToken, release);
+          }, deviceTurnToken, (inTurn) => {
+            release();
+            this.send(ws, { type: "admitted", ...(inTurn && { inTurn }) });
+          });
         } finally {
           pending.delete(key);
         }

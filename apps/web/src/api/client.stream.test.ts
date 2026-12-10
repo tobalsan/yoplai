@@ -81,23 +81,27 @@ describe("streamMessage", () => {
     expect(JSON.parse(ws.sent[0]!)).toMatchObject({ projectId: "project-1", sessionKey: "fresh" });
   });
 
-  it("reuses a Durable send ID after a dropped socket and gives a new send its own ID", () => {
+  it("reuses a Durable send ID after a dropped socket and keeps its first admission decision", () => {
+    const onAdmitted = vi.fn();
     const onText = vi.fn();
     const onDone = vi.fn();
     const onError = vi.fn();
-    const cleanup = streamMessage("pilot", "Check the greenhouse", "web-seed", onText, onDone, onError, undefined, { retryOnDisconnect: true });
+    const cleanup = streamMessage("pilot", "Check the greenhouse", "web-seed", onText, onDone, onError, { onAdmitted }, { retryOnDisconnect: true });
     const first = MockWebSocket.instances[0];
     first.open();
     const sent = JSON.parse(first.sent[0]);
     expect(sent.clientSendId).toMatch(/^[0-9a-f-]{36}$/);
+    first.receive({ type: "admitted", inTurn: "queue" });
     first.receive({ type: "text", data: "Seedlings " });
     first.close();
 
     const retry = MockWebSocket.instances[1];
     retry.open();
     expect(JSON.parse(retry.sent[0])).toEqual(sent);
+    retry.receive({ type: "admitted" });
     retry.receive({ type: "text", data: "Seedlings are ready." });
     retry.receive({ type: "done", meta: { sessionId: "durable-main", durationMs: 10 } });
+    expect(onAdmitted.mock.calls).toEqual([["queue"]]);
     expect(onText.mock.calls.flat().join("")).toBe("Seedlings are ready.");
     expect(onDone).toHaveBeenCalledOnce();
     expect(onError).not.toHaveBeenCalled();
@@ -111,6 +115,7 @@ describe("streamMessage", () => {
   });
 
   it("routes streaming events to callbacks", () => {
+    const onAdmitted = vi.fn();
     const onText = vi.fn();
     const onDone = vi.fn();
     const onError = vi.fn();
@@ -129,6 +134,7 @@ describe("streamMessage", () => {
       onDone,
       onError,
       {
+        onAdmitted,
         onThinking,
         onToolCall,
         onToolStart,
@@ -152,6 +158,7 @@ describe("streamMessage", () => {
     });
 
     ws.receive({ type: "text", data: "hi" });
+    ws.receive({ type: "admitted" });
     ws.receive({ type: "thinking", data: "plan" });
     ws.receive({ type: "tool_call", id: "1", name: "bash", arguments: { cmd: "ls" } });
     ws.receive({ type: "tool_start", toolName: "bash" });
@@ -162,6 +169,7 @@ describe("streamMessage", () => {
     ws.receive({ type: "error", message: "nope" });
 
     expect(onText).toHaveBeenCalledWith("hi");
+    expect(onAdmitted.mock.calls).toEqual([[undefined]]);
     expect(onThinking).toHaveBeenCalledWith("plan");
     expect(onToolCall).toHaveBeenCalledWith("1", "bash", { cmd: "ls" });
     expect(onToolStart).toHaveBeenCalledWith("bash");

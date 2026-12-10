@@ -460,8 +460,11 @@ paths. Uploads have a 25 MB limit.
 
 Both the agent list and agent detail include `durable: true` when Durable mode applies
 to that agent for the caller. Otherwise it omits the field.
-Durable HTTP sends return `202` with `{ "status": "accepted", "submissionId": 123 }`
+Durable HTTP sends return `202` with `{ status: "accepted", submissionId, inTurn? }`
 after admission. A retry with the same `clientSendId` returns the same ID.
+Each successful WebSocket send receives `{ type: "admitted", inTurn? }`.
+The optional `inTurn` is the busy-turn admission decision (`steer`, `queue`, or
+`interrupt`). Idle and duplicate admissions omit it.
 Admission errors return an error status with `{ error }`. Read replies and
 model failure notices in the feed. A linked agent route whose gateway sends no
 response headers within 30 seconds returns `504 remote_timeout` with
@@ -632,6 +635,8 @@ Each subscription starts at sequence 1 with a `feed_snapshot`. A snapshot
 replaces the client window. For a `feed_delta`, update or append the listed
 items by ID and then discard all items before `dropBefore` when present.
 Both frames carry the latest `hasBefore` and `live` values and may include seams.
+User items admitted as a steer or interrupt include that `inTurn` value in live
+feed updates and history. Queued and idle sends omit it.
 A frame can include `revokedCloseKeys`, the close keys of deleted threads.
 Remove Reopen from matching cached rows without adding any rows to the tail.
 Reconnects, changes coalesced during a pending send, and feed reorderings

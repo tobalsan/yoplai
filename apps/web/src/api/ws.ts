@@ -1,4 +1,4 @@
-import type { McpAppView, McpAppViewReference, WsTurnExistsEvent } from "@yoplai/shared/types";
+import type { McpAppView, McpAppViewReference, StreamEvent, WsTurnExistsEvent } from "@yoplai/shared/types";
 import type { ActiveTurn } from "./agents";
 import type { DoneMeta, StreamCallbacks } from "./chat";
 
@@ -23,6 +23,7 @@ type DispatchCallbacks = Partial<
 
 export type WsStreamEvent =
   | WsTurnExistsEvent
+  | Extract<StreamEvent, { type: "admitted" }>
   | {
       type: "text";
       data: string;
@@ -110,6 +111,9 @@ export function dispatchWsEvent(
   callbacks: DispatchCallbacks
 ): void {
   switch (event.type) {
+    case "admitted":
+      callbacks.onAdmitted?.(event.inTurn);
+      break;
     case "text":
       callbacks.onText?.(event.data);
       break;
