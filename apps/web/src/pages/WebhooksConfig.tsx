@@ -1181,6 +1181,7 @@ const STYLES = `
   .wh-more-wrap { margin-left: 0; }
   .schedule-dialog-backdrop { padding: 10px; }
   .wh-input, .wh-textarea, .wh-select { font-size: 16px; }
+  .wh-input, .wh-select, .wh-check { min-height: 44px; }
 }
 .schedule-dialog .wh-hint, .schedule-dialog .wh-err { margin: 0; }
 .wh-dialog .wh-label-row label, .wh-dialog .wh-label-row .wh-label, .wh-dialog .wh-field > label { font-size: 13px; font-weight: 600; color: var(--text-primary); }
@@ -1195,6 +1196,9 @@ const STYLES = `
   .webhook-url button { min-width: 64px; }
   .wh-big-url { flex-wrap: wrap; }
   .wh-secret-set .wh-btn { min-height: 44px; }
+  .webhooks-config .schedule-dialog-actions button, .webhooks-config .schedule-mode-switch button { min-height: 44px; }
+  .webhooks-config .wh-name, .webhooks-config .wh-pending-note button { position: relative; z-index: 1; }
+  .webhooks-config .wh-name::after, .webhooks-config .wh-pending-note button::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
 }
 
 `;
