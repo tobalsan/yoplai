@@ -12,11 +12,12 @@ import { DEVICE_MAX_MESSAGE_BYTES } from "./device-registry.js";
 import type { DeviceExecutor } from "./device-exec.js";
 import { remoteDeviceUrl, remoteWsHeaders } from "./remote.js";
 import type { RemoteGateway } from "./store.js";
-import { envLimit } from "../config/limits.js";
+import { envLimit, orderedRange } from "../config/limits.js";
 import { roomCapabilities, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
 // Starting values. Tests and operators can shorten them with YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS,
-// YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS and YOPLAI_DEVICE_LINK_CHECK_MS; explicit options still win.
+// YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS and YOPLAI_DEVICE_LINK_CHECK_MS: whole milliseconds, with a maximum
+// below the minimum raised to it; explicit options still win.
 export const RECONNECT_MIN_MS = 1000;
 export const RECONNECT_MAX_MS = 30_000;
 export const GATEWAY_CHECK_MS = 5000;
@@ -62,8 +63,12 @@ class DeviceLinkClient {
     readonly gateway: RemoteGateway,
     private readonly options: DeviceLinkManagerOptions
   ) {
-    this.reconnectMinMs = options.reconnectMinMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS", RECONNECT_MIN_MS);
-    this.reconnectMaxMs = options.reconnectMaxMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS", RECONNECT_MAX_MS);
+    const bounds = orderedRange(
+      options.reconnectMinMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS", RECONNECT_MIN_MS),
+      options.reconnectMaxMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS", RECONNECT_MAX_MS)
+    );
+    this.reconnectMinMs = bounds.minMs;
+    this.reconnectMaxMs = bounds.maxMs;
     this.delayMs = this.reconnectMinMs;
   }
 
