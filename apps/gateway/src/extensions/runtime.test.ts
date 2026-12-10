@@ -146,6 +146,21 @@ describe("ExtensionRuntime", () => {
     await expect(tools[0]!.execute({}, { agent, config })).resolves.toBe("transcript");
   });
 
+  it("points a single-user requester to the agent page in both the tool refusal and the prompt", async () => {
+    const runtime = new ExtensionRuntime();
+    runtime.load([extension({
+      id: "sample", displayName: "Sample", requiredSecrets: ["token"],
+      getAgentTools: () => [{ name: "sample_send", description: "Send", parameters: {}, execute: () => "sent" }],
+    })]);
+    const requester = { ...agent, extensions: { sample: { enabled: true } } };
+    const result = await runtime.executeTool(requester, "sample_send", {}, config, "session");
+    const prompt = await runtime.getPromptContributions(requester, config);
+    const message = "Add a token on the agent's page: [Configure Sample](";
+    expect(result.result).toMatchObject({ error: "extension_credentials_required", message: expect.stringContaining(message) });
+    expect(prompt.join("\n")).toContain(message);
+    expect(prompt.join("\n")).not.toMatch(/Just me|Whole team|admin/);
+  });
+
   it("refuses a missing token with the trusted Slack flow link without executing the extension", async () => {
     const execute = vi.fn();
     const provider = vi.fn(async () => "<slack-pair-link>");

@@ -4,7 +4,7 @@ import { checkSkillDefault, deleteSkill, fetchAdminSkills, fetchSkillRecipients,
 import type { GatewayName } from "../../api/gateway";
 import { missingGatewayText, useGatewayChoice } from "../../lib/gateway-choice";
 import { PageVisit } from "../../lib/page-visit";
-import type { Requester } from "../../lib/requester";
+import { isSingleUser, useRequester, type Requester } from "../../lib/requester";
 import { capabilities } from "../../lib/capabilities";
 import { isSuperadmin } from "../../lib/roles";
 import { Button } from "../../components/ui/Button";
@@ -23,9 +23,13 @@ const formatDate = (value: string | number | null) => value ? new Date(value).to
 export default function AdminSkills() {
   const choice = useGatewayChoice();
   const missing = () => { const selection = choice.selection(); return selection.state === "missing" ? selection : undefined; };
-  return <AdminLayout title="Skills" description="Review the skills on this platform. Disable or delete a skill that is shared with everyone.">
+  const requester = useRequester(choice.gateway);
+  const description = () => choice.ready() && isSingleUser(requester())
+    ? `Review the skills on ${choice.gateway() === undefined ? "this computer" : "this gateway"}. Manage the skills available to every agent.`
+    : "Review the skills on this platform. Disable or delete a skill that is shared with everyone.";
+  return <AdminLayout title="Skills" description={description()}>
     <Show when={missing()}>{(selection) => <p class="admin-skills-notice admin-skills-error" role="alert">{missingGatewayText(selection())} <button type="button" onClick={choice.retry}>Retry</button></p>}</Show>
-    <PageVisit gateway={choice.gateway} identity={() => []} resolved={choice.ready} pending="Loading skills…" failure={`Could not read your permissions on ${choice.gateway() ?? "this gateway"}.`}>
+    <PageVisit requester={requester} gateway={choice.gateway} identity={() => []} resolved={choice.ready} pending="Loading skills…" failure={`Could not read your permissions on ${choice.gateway() ?? "this gateway"}.`}>
       {(visit) => <AdminSkillsView gateway={visit.gateway} requester={visit.requester} />}
     </PageVisit>
   </AdminLayout>;
@@ -35,6 +39,7 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
   // One view is one visit: the gateway is fixed for its life. The requester of that gateway is known here, and it decides what the page offers.
   const gateway = props.gateway;
   const requester = props.requester;
+  const singleUser = () => isSingleUser(requester());
   const multiUser = () => (gateway === undefined ? capabilities.multiUser : requester().multiUser);
   // Local keeps its old rule. A gateway needs a known requester, and a multi-user gateway allows only its superadmin.
   const permitted = () => gateway === undefined
@@ -83,25 +88,30 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
       <Show when={skills.loading && !data()}><p class="admin-skills-notice" role="status">Loading skills…</p></Show>
       <Show when={data()}>{(result) => <>
         <section class="admin-skills-section" aria-labelledby="admin-skills-user">
-          {header("admin-skills-user", "User skills", result().skills.length, "Skills that people upload, create or import. Each user turns them on for all the agents they can use.")}
+          {header("admin-skills-user", singleUser() ? "Your skills" : "User skills", result().skills.length,
+            singleUser()
+              ? "Skills you upload, create or import. Turn one on for an agent in that agent's chat settings."
+              : "Skills that people upload, create or import. Each user turns them on for all the agents they can use.")}
           <div class="admin-skills-panel">
-            <Show when={result().skills.length} fallback={<p class="admin-skills-empty">No user skills yet. They show here after someone uploads, creates or imports a skill.</p>}>
-              <table class="admin-skills-table">
-                <thead><tr><th scope="col">Skill</th><th scope="col">Owner</th><th scope="col">Access</th><th scope="col" class="admin-skills-num">Enabled by</th><th scope="col">Updated</th><th scope="col"><span class="admin-skills-sr">Actions</span></th></tr></thead>
+            <Show when={result().skills.length} fallback={<p class="admin-skills-empty">{singleUser() ? "No skills yet. They show here after you upload, create or import a skill." : "No user skills yet. They show here after someone uploads, creates or imports a skill."}</p>}>
+              <table class="admin-skills-table" classList={{ "admin-skills-table-single": singleUser() }}>
+                <thead><tr><th scope="col">Skill</th><Show when={!singleUser()}><th scope="col">Owner</th><th scope="col">Access</th><th scope="col" class="admin-skills-num">Enabled by</th></Show><th scope="col">Updated</th><th scope="col"><span class="admin-skills-sr">Actions</span></th></tr></thead>
                 <tbody><For each={result().skills}>{(row) => <tr>
                   <td class="admin-skills-skill">
                     <A href={skillPath(row.id, gateway)}>{row.name}</A>
                     <p title={row.description}>{row.description}</p>
                     <Show when={row.disabledByAdmin || row.collisions.length}><div class="admin-skills-flags">
-                      <Show when={row.disabledByAdmin}><span class="admin-skills-pill admin-skills-pill--warn">Disabled by admin</span></Show>
+                      <Show when={row.disabledByAdmin}><span class="admin-skills-pill admin-skills-pill--warn">{singleUser() ? "Disabled" : "Disabled by admin"}</span></Show>
                       <Show when={row.collisions.length}><span class="admin-skills-pill admin-skills-pill--warn" title="A system skill with the same name takes precedence.">Same name as {row.collisions.join(", ")}</span></Show>
                     </div></Show>
                   </td>
-                  <td>{row.ownerName}<Show when={multiUser() && !row.ownerActive}> <span class="admin-skills-pill admin-skills-pill--warn">Owner inactive</span></Show></td>
-                  <td><Show when={row.shares.length} fallback={<span class="admin-skills-muted">Private</span>}><ul class="admin-skills-access">
-                    <For each={row.shares}>{(share) => <li>{share.kind === "all" ? <span class="admin-skills-pill">Everyone · view</span> : <>{userName(share.id)} <span class="admin-skills-muted">· {share.mode === "write" ? "edit" : "view"}</span></>}</li>}</For>
-                  </ul></Show></td>
-                  <td class="admin-skills-num">{row.enabledCount} {row.enabledCount === 1 ? "user" : "users"}</td>
+                  <Show when={!singleUser()}>
+                    <td>{row.ownerName}<Show when={multiUser() && !row.ownerActive}> <span class="admin-skills-pill admin-skills-pill--warn">Owner inactive</span></Show></td>
+                    <td><Show when={row.shares.length} fallback={<span class="admin-skills-muted">Private</span>}><ul class="admin-skills-access">
+                      <For each={row.shares}>{(share) => <li>{share.kind === "all" ? <span class="admin-skills-pill">Everyone · view</span> : <>{userName(share.id)} <span class="admin-skills-muted">· {share.mode === "write" ? "edit" : "view"}</span></>}</li>}</For>
+                    </ul></Show></td>
+                    <td class="admin-skills-num">{row.enabledCount} {row.enabledCount === 1 ? "user" : "users"}</td>
+                  </Show>
                   <td class="admin-skills-muted admin-skills-nowrap">{formatDate(row.updatedAt)}</td>
                   <td class="admin-skills-actions"><div class="admin-skills-row-actions">
                     <Show when={multiUser()}><Button disabled={busy()} title="Transfer" aria-label={`Transfer ${row.name}`} onClick={() => { setError(""); setNewOwner(""); setTransferring(row); }}>{action("fa-right-left", "Transfer")}</Button></Show>
@@ -158,7 +168,7 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
           <Show when={(defaultCheck()?.outsidePaths.length ?? 0) > 8}><p>And {(defaultCheck()?.outsidePaths.length ?? 0) - 8} more.</p></Show>
         </div></Show>
       </ConfirmDialog>}</Show>
-      <Show when={deleting()}>{(row) => <ConfirmDialog title="Delete platform-wide skill" description={`Delete ${row().name} for its owner and everyone it is shared with? This cannot be undone.`} confirmLabel="Delete" danger error={error()} onCancel={() => setDeleting(undefined)} onConfirm={() => run(async () => { await deleteSkill(row().id, gateway); setDeleting(undefined); })} />}</Show>
+      <Show when={deleting()}>{(row) => <ConfirmDialog title={singleUser() ? "Delete this skill?" : "Delete platform-wide skill"} description={singleUser() ? undefined : `Delete ${row().name} for its owner and everyone it is shared with? This cannot be undone.`} confirmLabel="Delete" danger error={error()} onCancel={() => setDeleting(undefined)} onConfirm={() => run(async () => { await deleteSkill(row().id, gateway); setDeleting(undefined); })} />}</Show>
     </Show>
     <style>{`
       .admin-skills-section { max-width: 1120px; }
@@ -169,6 +179,7 @@ function AdminSkillsView(props: { gateway?: GatewayName; requester: Accessor<Req
       .admin-skills-count { padding: 1px 8px; border-radius: 999px; background: var(--bg-raised); color: var(--text-secondary); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
       .admin-skills-panel { container-type: inline-size; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); overflow-x: auto; }
       .admin-skills-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; color: var(--text-primary); }
+      .admin-skills-table-single { min-width: 0; }
       .admin-skills-table th { padding: 10px 16px; text-align: left; font-size: 12px; font-weight: 500; color: var(--text-tertiary); border-bottom: 1px solid var(--border-default); white-space: nowrap; }
       .admin-skills-table td { padding: 14px 16px; vertical-align: top; border-bottom: 1px solid var(--border-subtle); }
       .admin-skills-table tbody tr:last-child td { border-bottom: 0; }

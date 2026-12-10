@@ -3,7 +3,8 @@ import { createContext, createMemo, createResource, createSignal, mapArray, useC
 import { fetchGatewayCapabilities, fetchGatewayList, type GatewayName } from "../api/gateway";
 import { gatewayLinksRevision } from "../api/relay-link";
 import { fetchMyTeams } from "../api/teams";
-import { capabilities } from "./capabilities";
+import { capabilities, capabilitiesFailed, capabilitiesReady } from "./capabilities";
+import { isSingleUser } from "./requester";
 import { stripBase } from "./path";
 
 export const accountTeamsPath = "/settings/teams";
@@ -44,6 +45,8 @@ function createTeamGateway(name: GatewayName, active: Accessor<boolean>) {
     label: name ?? "This computer",
     user: () => info()?.user,
     loading: () => remote.loading || result.loading,
+    multiUser: () => info()?.multiUser === true,
+    singleUser: () => isSingleUser({ ready: !!classification(), unknown: capabilityFailed(), multiUser: info()?.multiUser === true }),
     visible: () => Boolean(info()?.multiUser) || capabilityFailed(),
     eligible: () => Boolean(info()?.multiUser) && (name === undefined || !failed()),
     failed,
@@ -73,6 +76,8 @@ function createAccountTeams() {
   return {
     observe: () => observe(true),
     linkedNames,
+    anyMultiUser: () => capabilities.multiUser || linked().some((gateway) => gateway.multiUser()),
+    linkedSingleUser: (name: string) => linked().some((gateway) => gateway.name === name && gateway.singleUser()),
     linkListFailed: () => Boolean(links.error),
     retryLinks: () => void refetch(),
     loadingGateways: () => links.loading || linked().some((gateway) => gateway.loading()),
@@ -99,4 +104,16 @@ export function useAccountTeams() {
   const state = useContext(AccountTeamsContext);
   if (!state) throw new Error("AccountTeamsProvider is missing");
   return state;
+}
+
+/** Reuses the account gateway reads for surfaces that depend on the linked gateways' modes. */
+export function useGatewayModes() {
+  const state = useContext(AccountTeamsContext);
+  state?.observe();
+  return {
+    anyMultiUser: () => state?.anyMultiUser() ?? capabilities.multiUser,
+    singleUser: (gateway?: GatewayName) => gateway === undefined
+      ? isSingleUser({ ready: capabilitiesReady(), unknown: capabilitiesFailed(), multiUser: capabilities.multiUser })
+      : state?.linkedSingleUser(gateway) ?? false,
+  };
 }

@@ -67,7 +67,15 @@ beforeEach(() => {
 afterEach(() => { dispose?.(); container.remove(); resetCapabilitiesForTests(); });
 
 describe("Configure OAuth app section", () => {
+  it("describes the OAuth app as the agent's sign-in on single-user gateways", async () => {
+    await mount();
+    toggle().click();
+    expect(container.textContent).toContain("This agent signs in to Slack through this app.");
+    expect(container.textContent).not.toContain("Changes apply to everyone");
+  });
+
   it("is a collapsed disclosure button below the connection card", async () => {
+    setCapabilitiesForTests({ multiUser: true });
     await mount();
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     const panel = container.querySelector<HTMLElement>(`#${toggle().getAttribute("aria-controls")}`)!;
@@ -98,6 +106,7 @@ describe("Configure OAuth app section", () => {
   });
 
   it("enables Save and Discard only on a change, and warns about a new client ID", async () => {
+    setCapabilitiesForTests({ multiUser: true });
     await mount();
     toggle().click();
     expect(button("Save").disabled).toBe(true);

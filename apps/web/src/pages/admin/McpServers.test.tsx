@@ -105,6 +105,8 @@ describe("AdminMcpServersPage", () => {
       return getByRole(container, "dialog", { name: "Add MCP server" });
     };
     const dialog = open();
+    expect(container.textContent).toContain("MCP servers every agent on this computer can enable. Connect each one from the agent's page.");
+    expect(dialog.textContent).toContain("Every agent on this computer can turn it on. Connect it from the agent's page.");
     await flush();
     expect(document.activeElement).toBe(getByRole(dialog, "textbox", { name: "Server URL" }));
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });

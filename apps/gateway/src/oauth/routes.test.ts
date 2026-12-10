@@ -221,15 +221,34 @@ describe("oauth routes", () => {
     expect(await callback.text()).toContain("You can close this window and return to Yoplai.");
   });
 
+  it("starts a team connection directly from an unscoped single-user browser link", async () => {
+    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, undefined, undefined, () => false);
+    const response = await app.request("/oauth/google/authorize?agent=a1&returnTo=%2Fconnections", {
+      headers: { accept: "text/html" },
+    });
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.hostname).toBe("accounts.google.com");
+    const state = location.searchParams.get("state");
+    const callback = await app.request(`/oauth/google/callback?error=access_denied&state=${state}`);
+    expect(callback.headers.get("location")).toContain("oauth_scope=team");
+
+    const json = await app.request("/oauth/google/authorize?agent=a1", {
+      headers: { accept: "application/json" },
+    });
+    expect(json.status).toBe(400);
+    expect(await json.json()).toEqual({ error: "missing_scope" });
+  });
+
   it("offers Just me and Whole team when a connect link has no scope", async () => {
-    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, async () => "alice");
+    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, async () => "alice", undefined, () => true);
     const response = await app.request("/oauth/google/authorize?agent=a1");
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("Just me");
   });
 
   it("keeps the return page through either scope choice", async () => {
-    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, async () => "alice");
+    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, async () => "alice", undefined, () => true);
     const response = await app.request("/oauth/google/authorize?agent=a1&returnTo=%2Fconnections%3Fagent%3Da1%23google");
     const document = new JSDOM(await response.text()).window.document;
     for (const label of ["Just me", "Whole team"]) {
@@ -247,7 +266,7 @@ describe("oauth routes", () => {
   });
 
   it("restricts team connections to callers allowed to configure the team", async () => {
-    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, async () => "alice", async () => false);
+    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, async () => "alice", async () => false, () => true);
     const page = await (await app.request("/oauth/google/authorize?agent=a1")).text();
     expect(page).toContain("Just me");
     expect(page).not.toContain("Whole team");
@@ -261,7 +280,8 @@ describe("oauth routes", () => {
       new OAuthService({ store, loadConfig: makeConfig }),
       undefined,
       async () => "admin",
-      async (_c, agentId) => agentId === "owned"
+      async (_c, agentId) => agentId === "owned",
+      () => true
     );
     for (const [agent, canManage, authorizeStatus, disconnectStatus] of [["foreign", false, 403, 403], ["owned", true, 302, 200]] as const) {
       expect(await (await app.request(`/oauth/google/status?agent=${agent}&scope=personal`)).json()).toMatchObject({ canConfigureTeam: canManage });

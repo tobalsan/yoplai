@@ -33,6 +33,7 @@ export function CopyRedirectButton(props: { text: string; onCopied?: () => void;
 }
 
 export type McpOAuthStepProps = {
+  singleUser: boolean;
   displayName: string;
   iconUrl?: string;
   url: string;
@@ -104,7 +105,7 @@ export function McpOAuthStep(props: McpOAuthStepProps): JSX.Element {
           <p class="mcp-oauth-hint">Leave it empty if {props.displayName} didn't give you one.</p>
         </div>
       </div>
-      <p class="mcp-oauth-note"><Lock /><span>Saved on this agent. The secret can't be read back. Everyone who connects {props.displayName} on this agent signs in through this app. You can change it later on the extension's page.</span></p>
+      <p class="mcp-oauth-note"><Lock /><span>Saved on this agent. The secret can't be read back. {props.singleUser ? `This agent signs in to ${props.displayName} through this app.` : `Everyone who connects ${props.displayName} on this agent signs in through this app.`} You can change it later on the extension's page.</span></p>
       <Show when={props.message}>{(message) => <p role="alert" class="mcp-ext-error">{message()}</p>}</Show>
       <div class="mcp-ext-dialog-actions">
         <button type="button" disabled={props.waiting} onClick={props.onCancel}>Cancel</button>

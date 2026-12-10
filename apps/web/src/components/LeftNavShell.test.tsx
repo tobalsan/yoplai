@@ -248,7 +248,7 @@ describe("mobile drawer", () => {
 
   it("shows Skills in the drawer and closes it after selecting a category", async () => {
     mobile();
-    setCapabilitiesForTests({});
+    setCapabilitiesForTests({ multiUser: true });
     const { dispose, history } = mountShell("/skills");
     try {
       toggle().click();

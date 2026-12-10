@@ -9,7 +9,7 @@ import { ScopeIcon } from "../components/CredentialScopeTabs";
 import { MODES, SCHEDULES_STYLES } from "./SchedulesPanel";
 import { decodeRouteParam } from "../lib/path";
 import { useAgentTarget } from "../lib/agent-target";
-import { useRequester } from "../lib/requester";
+import { isSingleUser, useRequester } from "../lib/requester";
 import { gatewayKey } from "../api/gateway";
 
 function WebhookUrl(props: { name: string; url: string }) {
@@ -52,6 +52,7 @@ export default function WebhooksConfigPage() {
   const { target, retry } = useAgentTarget(() => params.agentId);
   const gateway = () => { const current = target(); return current.state === "ready" ? current.gateway : undefined; };
   const requester = useRequester(gateway);
+  const singleUser = () => target().state === "ready" && isSingleUser(requester());
   // The page names the gateway and the agent of each request. A late answer of another one changes nothing.
   // Each visit has its own number. Returning to the same gateway and agent is a new visit, so an answer
   // that started in an older visit changes nothing. The page closing ends the visit too.
@@ -182,10 +183,12 @@ export default function WebhooksConfigPage() {
           Back to agent
         </A>
         <h1>Webhooks</h1>
-        <p class="webhooks-description">
-          Choose whose connections each webhook uses. Mine uses your personal
-          connections, with team connections as a fallback.
-        </p>
+        <Show when={!singleUser()}>
+          <p class="webhooks-description">
+            Choose whose connections each webhook uses. Mine uses your personal
+            connections, with team connections as a fallback.
+          </p>
+        </Show>
         <Show when={error()}>
           {(message) => (
             <p class="webhooks-error" role="alert">
@@ -193,7 +196,7 @@ export default function WebhooksConfigPage() {
             </p>
           )}
         </Show>
-        <Show when={!requester().user}>
+        <Show when={!singleUser() && !requester().user}>
           <p class="webhooks-note">
             Mine requires an authenticated user in multi-user mode.
           </p>
@@ -260,7 +263,7 @@ export default function WebhooksConfigPage() {
                         </Show>
                       </div>
                       <WebhookUrl name={webhook.name} url={webhook.url} />
-                      <Show when={webhook.credentialMode === "owner"}>
+                      <Show when={!singleUser() && webhook.credentialMode === "owner"}>
                         <p class="schedule-prompt">
                           {webhook.ownerUserId
                             ? `Owned by ${webhook.ownerUserId === requester().user?.id ? "you" : webhook.ownerDisplayName || "another user"}`
@@ -268,44 +271,46 @@ export default function WebhooksConfigPage() {
                         </p>
                       </Show>
                     </div>
-                    <div class="schedule-mode">
-                      <span class="schedule-mode-label">Runs with</span>
-                      <div
-                        class="schedule-mode-switch"
-                        role="radiogroup"
-                        aria-label={`Credentials for ${webhook.name}`}
-                      >
-                        <For each={MODES}>
-                          {(option) => (
-                            <button
-                              type="button"
-                              role="radio"
-                              aria-checked={
-                                webhook.credentialMode === option.mode
-                              }
-                              title={readOnly() ? ownerOnlyTitle : option.title}
-                              disabled={
-                                busy().includes(webhook.name) ||
-                                readOnly() ||
-                                (option.mode === "owner" &&
-                                  !requester().user)
-                              }
-                              onClick={() =>
-                                void changeMode(webhook, option.mode)
-                              }
-                            >
-                              <ScopeIcon
-                                scope={
-                                  option.mode === "owner" ? "personal" : "team"
+                    <Show when={!singleUser()}>
+                      <div class="schedule-mode">
+                        <span class="schedule-mode-label">Runs with</span>
+                        <div
+                          class="schedule-mode-switch"
+                          role="radiogroup"
+                          aria-label={`Credentials for ${webhook.name}`}
+                        >
+                          <For each={MODES}>
+                            {(option) => (
+                              <button
+                                type="button"
+                                role="radio"
+                                aria-checked={
+                                  webhook.credentialMode === option.mode
                                 }
-                                class="schedule-mode-icon"
-                              />
-                              {option.label}
-                            </button>
-                          )}
-                        </For>
+                                title={readOnly() ? ownerOnlyTitle : option.title}
+                                disabled={
+                                  busy().includes(webhook.name) ||
+                                  readOnly() ||
+                                  (option.mode === "owner" &&
+                                    !requester().user)
+                                }
+                                onClick={() =>
+                                  void changeMode(webhook, option.mode)
+                                }
+                              >
+                                <ScopeIcon
+                                  scope={
+                                    option.mode === "owner" ? "personal" : "team"
+                                  }
+                                  class="schedule-mode-icon"
+                                />
+                                {option.label}
+                              </button>
+                            )}
+                          </For>
+                        </div>
                       </div>
-                    </div>
+                    </Show>
                     <div class="schedule-toggle">
                       <span class="schedule-mode-label" aria-hidden="true">
                         {enabled() ? "On" : "Off"}
@@ -318,7 +323,7 @@ export default function WebhooksConfigPage() {
                         aria-label={`Enable ${webhook.name} webhook`}
                         title={
                           readOnly()
-                            ? ownerOnlyTitle
+                            ? singleUser() ? undefined : ownerOnlyTitle
                             : enabled()
                               ? "Disable this webhook"
                               : "Enable this webhook"
@@ -328,7 +333,7 @@ export default function WebhooksConfigPage() {
                         onClick={() => void toggleEnabled(webhook, !enabled())}
                       >
                         <span class="schedule-switch-thumb" aria-hidden="true">
-                          <Show when={readOnly()}>
+                          <Show when={readOnly() && !singleUser()}>
                             <svg viewBox="0 0 12 12">
                               <rect
                                 x="3"

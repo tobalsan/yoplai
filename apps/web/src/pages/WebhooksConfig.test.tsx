@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { createSignal, type JSX } from "solid-js";
 
@@ -42,6 +43,7 @@ vi.mock("../api/webhooks", () => ({
   updateWebhook: updateWebhookMock,
 }));
 
+import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
 import WebhooksConfigPage from "./WebhooksConfig";
 
 let container: HTMLElement;
@@ -60,6 +62,7 @@ const toggle = () =>
 beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
+  setCapabilitiesForTests({ multiUser: true });
   session.user = { id: "alice", role: "user" };
   route.agentId = undefined;
   fetchWebhooksMock.mockReset().mockResolvedValue([
@@ -79,6 +82,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  resetCapabilitiesForTests();
   dispose?.();
   dispose = undefined;
   container.remove();
@@ -87,6 +91,19 @@ afterEach(() => {
 });
 
 describe("WebhooksConfigPage", () => {
+  it("hides ownership choices and toggles a single-user webhook without changing its stored mode", async () => {
+    setCapabilitiesForTests({ multiUser: false });
+    session.user = null;
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+
+    expect(queryByRole(container, "radiogroup")).toBeNull();
+    expect(container.textContent).not.toContain("Choose whose connections");
+    expect(container.textContent).not.toContain("Mine requires");
+    getByRole(container, "switch", { name: "Enable triage webhook" }).click();
+    expect(updateWebhookMock).toHaveBeenCalledWith("scribe", "triage", { enabled: false }, undefined);
+  });
+
   it("lets a signed-in user run a Team webhook as Mine", async () => {
     dispose = render(() => <WebhooksConfigPage />, container);
     await settle();

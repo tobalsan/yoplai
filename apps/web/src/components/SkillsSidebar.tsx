@@ -1,5 +1,6 @@
+import { useGatewayModes } from "../lib/account-teams";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { For, createMemo } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
 import { skillsCategory, skillsCategoryPath, type SkillsCategory } from "../api/skills";
 import { namedGateway } from "../lib/gateway-choice";
 import { decodeRouteParam, stripBase } from "../lib/path";
@@ -14,6 +15,7 @@ export function SkillsSidebar(props: SectionSidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const state = useSkillsSidebarState();
+  const { anyMultiUser } = useGatewayModes();
   const gateways = useSectionGateways();
   const activeLocation = () => props.pendingLocation?.() ?? location;
   const query = createMemo(() => new URLSearchParams(activeLocation().search));
@@ -68,7 +70,9 @@ export function SkillsSidebar(props: SectionSidebarProps) {
     </SidebarPickerSlot>
     <SidebarGroup>
       <SidebarItem href={skillsCategoryPath({ view: "yours" }, gateway())} current={current()?.view === "yours"} count={list()?.mine.length}>Your skills</SidebarItem>
-      <SidebarItem href={skillsCategoryPath({ view: "shared" }, gateway())} current={current()?.view === "shared"} count={list()?.sharedWithMe.length}>Shared with me</SidebarItem>
+      <Show when={anyMultiUser()}>
+        <SidebarItem href={skillsCategoryPath({ view: "shared" }, gateway())} current={current()?.view === "shared"} count={list()?.sharedWithMe.length}>Shared with me</SidebarItem>
+      </Show>
       <SidebarItem href={skillsCategoryPath({ view: "agents" }, gateway())} current={current()?.view === "agents" && !activeAgent()} count={list()?.agent.length}>Agent skills</SidebarItem>
       <For each={Array.from(agents().keys())}>{(id) => <SidebarChild
         href={skillsCategoryPath({ view: "agents", agent: id }, gateway())}

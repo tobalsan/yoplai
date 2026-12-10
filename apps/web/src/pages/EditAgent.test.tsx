@@ -250,6 +250,18 @@ describe("EditAgent", () => {
     expect(defaultAvatarSources(container)).toEqual([defaultAvatarUrl("pom@ams")]);
   });
 
+  it("labels Connections and omits the private items toggle on a single-user gateway", async () => {
+    setCapabilitiesForTests({ multiUser: false, extensions: { scheduler: true } });
+    setSession(null);
+    fetchAgentsMock.mockResolvedValue([agent({ id: "scribe" })]);
+    await mountEdit("scribe");
+    expect(Array.from(container.querySelectorAll('[role="tab"]'), (tab) => tab.textContent)).toContain("Connections");
+    openTab("Scheduled jobs");
+    expect(container.querySelector('[aria-label="Show other users’ private items"]')).toBeNull();
+    openTab("Dashboards");
+    expect(container.querySelector('[aria-label="Show other users’ private items"]')).toBeNull();
+  });
+
   it("opens Scheduled jobs from the credential banner's Schedules link", async () => {
     setCapabilitiesForTests({ multiUser: false, extensions: { mcp: true, scheduler: true } });
     setSession("superadmin");

@@ -128,7 +128,7 @@ describe("SchedulesPanel", () => {
   it.each(["superadmin", "admin", "user"])("labels foreign Mine jobs and locks management independently of viewer role: %s", async (role) => {
     localStorage.setItem("yoplai:show-private-items", "true");
     sessionUser.role = role;
-    setCapabilitiesForTests({ enableCronMonitoring: true });
+    setCapabilitiesForTests({ multiUser: true, enableCronMonitoring: true });
     const job = { agentId: "scribe", schedule: { cron: "0 8 * * *" }, payload: {} };
     fetchSchedulesMock.mockResolvedValue([
       { ...job, id: "foreign", name: "Bob's digest", credentialMode: "owner", ownerUserId: "bob", ownerDisplayName: "Bob" },

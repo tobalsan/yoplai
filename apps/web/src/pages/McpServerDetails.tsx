@@ -16,7 +16,7 @@ import {
   type McpScope,
   type McpServer,
 } from "../api/mcp-servers";
-import { CredentialScopeTabs, preferredScope, STATUS_CONNECTED, STATUS_NOT_SET_UP, STATUS_RECONNECT, type ScopeStatus } from "../components/CredentialScopeTabs";
+import { CredentialScopeTabs, StatusPill, preferredScope, STATUS_CONNECTED, STATUS_NOT_SET_UP, STATUS_RECONNECT, type ScopeStatus } from "../components/CredentialScopeTabs";
 import { McpIcon } from "../components/McpExtensionCard";
 import { McpOAuthAppSection, MCP_OAUTH_SECTION_STYLES } from "../components/McpOAuthAppSection";
 import { OAUTH_CONNECT_CARD_STYLES } from "../components/OAuthConnectCard";
@@ -27,7 +27,7 @@ import { readOAuthResult } from "../lib/oauth-return";
 import { showToast } from "../lib/toast";
 import { decodeRouteParam } from "../lib/path";
 import { useAgentTarget } from "../lib/agent-target";
-import { useRequester } from "../lib/requester";
+import { isSingleUser, useRequester } from "../lib/requester";
 import { createOAuthPopupFlow, type OAuthVerdict } from "../lib/oauth-popup-flow";
 import { fetchMcpStatus, type McpServerStatus } from "../api/connections";
 import { startRemoteOAuth } from "../api/oauth";
@@ -138,7 +138,7 @@ export function McpServerDetails() {
   window.addEventListener("pageshow", onPageShow);
   onCleanup(() => window.removeEventListener("pageshow", onPageShow));
   const [pickedScope, setScope] = createSignal<McpScope>(oauthResult?.scope ?? "personal");
-  const singleUser = () => requester().ready && !requester().unknown && !requester().multiUser;
+  const singleUser = () => isSingleUser(requester());
   const scope = () => singleUser() ? "team" : pickedScope();
   let scopePicked = !!oauthResult;
   let scopeKey = JSON.stringify([params.agentId, params.serverName, gateway()]);
@@ -354,7 +354,9 @@ export function McpServerDetails() {
                   <Show when={confirmRemove()} fallback={
                     <button type="button" class="oauth-btn oauth-btn-danger" disabled={busy()} onClick={() => setConfirmRemove(true)}>Remove server</button>
                   }>
-                    <p role="alert">Remove {mcpDisplayName(params.serverName, server()?.title)} entirely? This deletes the extension from this agent for all users, not just your connection. To keep it, use Disconnect instead.</p>
+                    <p role="alert">Remove {mcpDisplayName(params.serverName, server()?.title)} entirely? {singleUser()
+                      ? "This deletes the extension from this agent. To keep it, use Disconnect instead."
+                      : "This deletes the extension from this agent for all users, not just your connection. To keep it, use Disconnect instead."}</p>
                     <div class="mcp-details-remove-actions">
                       <button type="button" class="oauth-btn" disabled={busy()} onClick={() => setConfirmRemove(false)}>Cancel</button>
                       <button type="button" class="oauth-btn oauth-btn-danger" disabled={busy()} onClick={() => void remove()}>{busy() ? "Removing…" : "Confirm remove"}</button>
@@ -375,13 +377,13 @@ export function McpServerDetails() {
               </Show>
               <Show when={error()}>{(message) => <div class="oauth-error" role="alert">{message()}</div>}</Show>
               <Show when={current().shared && !current().enabled}>
-                <p class="oauth-shared-note">Shared by your admins.{canConfigureTeam() ? " Enable it to use its tools in this agent." : ""}</p>
+                <p class="oauth-shared-note">{singleUser() ? "From Settings › MCP servers." : "Shared by your admins."}{canConfigureTeam() ? " Enable it to use its tools in this agent." : ""}</p>
               </Show>
               <Show when={!current().shared || current().enabled}>
               <Show when={current().auth !== "oauth"}>
                 {current().shared
-                  ? <p class="oauth-shared-note">This shared server has no sign-in or configuration here; a superadmin manages it.</p>
-                  : <Show when={identity()} keyed>{(_id) => <McpConfigEditor agentId={params.agentId} gateway={gateway()} name={params.serverName} onSaved={() => void refetchFast()} />}</Show>}
+                  ? <p class="oauth-shared-note">{singleUser() ? "This server is managed in Settings › MCP servers." : "This shared server has no sign-in or configuration here; a superadmin manages it."}</p>
+                  : <Show when={identity()} keyed>{(_id) => <McpConfigEditor singleUser={singleUser()} agentId={params.agentId} gateway={gateway()} name={params.serverName} onSaved={() => void refetchFast()} />}</Show>}
               </Show>
               </Show>
 
@@ -426,14 +428,14 @@ export function McpServerDetails() {
               </Show>
             </div>
             </Show>
-            <Show when={teamReadOnly()}>
+            <Show when={teamReadOnly() && !singleUser()}>
               <p class="oauth-shared-note">{TEAM_MANAGED_NOTE}</p>
             </Show>
-            <Show when={scopedState() === "needs_reconnect" && !teamReadOnly()}>
-              <ReconnectWarning />
+            <Show when={scopedState() === "needs_reconnect" && (singleUser() || !teamReadOnly())}>
+              <ReconnectWarning singleUser={singleUser()} />
             </Show>
             <Show when={scopedState() === "connected"}>
-              <Show when={scope() === "personal" ? server()?.personalAccount : server()?.teamAccount}>
+              <Show when={scope() === "personal" ? server()?.personalAccount : server()?.teamAccount} fallback={<Show when={singleUser()}><StatusPill status={STATUS_CONNECTED} /></Show>}>
                 {(account) => (
                   <div class="oauth-account">
                     <span class="oauth-account-label">Connected as</span>
@@ -441,12 +443,12 @@ export function McpServerDetails() {
                   </div>
                 )}
               </Show>
-              <ScopeUsageNote scope={scope()} />
+              <Show when={!singleUser()}><ScopeUsageNote scope={scope()} /></Show>
             </Show>
           </CredentialScopeTabs>
         </Show>
         <Show when={status()?.canConfigureTeam === true && server()?.type === "http" && !server()?.shared && identity()} keyed>
-          {(_id) => <McpOAuthAppSection agentId={params.agentId} gateway={gateway()} name={params.serverName} displayName={mcpDisplayName(params.serverName, server()?.title)} onSaved={() => void refetchFast()} />}
+          {(_id) => <McpOAuthAppSection singleUser={singleUser()} agentId={params.agentId} gateway={gateway()} name={params.serverName} displayName={mcpDisplayName(params.serverName, server()?.title)} onSaved={() => void refetchFast()} />}
         </Show>
         <Show when={server() && canEditLabels() && !server()?.shared}>
           <details class="mcp-edit-details">
@@ -524,7 +526,7 @@ function McpLabelForm(props: { agentId: string; gateway?: string; name: string; 
   );
 }
 
-function McpConfigEditor(props: { agentId: string; gateway?: string; name: string; onSaved: () => void }) {
+function McpConfigEditor(props: { singleUser: boolean; agentId: string; gateway?: string; name: string; onSaved: () => void }) {
   // The parent mounts a new editor for each gateway, agent, and server. This editor reads that identity once.
   const bound = { agent: props.agentId, name: props.name, gateway: props.gateway };
   let disposed = false;
@@ -568,7 +570,7 @@ function McpConfigEditor(props: { agentId: string; gateway?: string; name: strin
             <p>
               {current().type === "stdio"
                 ? "Local (stdio) servers are read-only here. Edit mcp.json directly to change them."
-                : "Applies to the whole team. Header values are masked; leave a masked value unchanged to keep it."}
+                : `${props.singleUser ? "" : "Applies to the whole team. "}Header values are masked; leave a masked value unchanged to keep it.`}
             </p>
             <textarea aria-label={`${bound.name} config JSON`} spellcheck={false} readOnly={!current().editable} value={text()} onInput={(event) => { setText(event.currentTarget.value); setSaved(false); }} />
             <Show when={error()}>{(message) => <div class="oauth-error" role="alert">{message()}</div>}</Show>

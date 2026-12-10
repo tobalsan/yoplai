@@ -21,13 +21,14 @@ export function RequesterFailure(props: { requester: Accessor<Requester>; class?
  */
 export function PageVisit(props: {
   gateway: Accessor<GatewayName>;
+  requester?: Accessor<Requester>;
   identity: Accessor<string[]>;
   resolved?: Accessor<boolean>;
   pending: string;
   failure: string;
   children: (visit: { gateway: GatewayName; requester: Accessor<Requester> }) => JSX.Element;
 }) {
-  const requester = useRequester(props.gateway);
+  const requester = props.requester ?? useRequester(props.gateway);
   const key = () => (props.resolved?.() === false ? undefined : gatewayKey(props.gateway(), ...props.identity()));
   const known = () => requester().gateway === undefined || requester().ready;
   return (

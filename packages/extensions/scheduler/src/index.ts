@@ -144,26 +144,32 @@ async function canAccessJob(agentId: string, id: string, userId?: string): Promi
   return !!job && (!job.ownerUserId || job.ownerUserId === userId);
 }
 
-const credentialModeGuidance =
+const multiUserCredentialGuidance =
   'Mine (owner) is private to its owner and uses personal credentials with team fallback; Team (team) is visible and editable by everyone with agent access and uses team credentials only. ' +
   'Choose team for channel delivery, "for the team"/"everyone", or shared routines; choose owner for DM delivery, personal data ("my inbox", "my Drive"), or reminders. ' +
   'When unclear, ask: "Private to you, or shared with the team?" After creation say "Created as a private job" or "Shared with the team". Defaults to owner when signed in; never share by accident.';
 
-export function buildDeliveryGuidance(offers: DeliveryOffer[]): string | undefined {
-  const owner = offers.flatMap((offer) => offer.dm
+export function buildDeliveryGuidance(offers: DeliveryOffer[], multiUser = true): string | undefined {
+  const owner = !multiUser ? [] : offers.flatMap((offer) => offer.dm
     ? [`- DM to you on ${offer.label}: \`${JSON.stringify({ target: offer.target, user: offer.dm.user })}\``]
     : []);
   const team = offers.filter((offer) => offer.channel).map((offer) =>
-    `- Team channel on ${offer.label}: target \`${offer.target}\`; ask the user which channel, never guess an id.`);
+    `- ${multiUser ? "Team channel" : "Channel"} on ${offer.label}: target \`${offer.target}\`; ask the user which channel, never guess an id.`);
   if (!owner.length && !team.length) return undefined;
   return [
     'Before creating a job with no deliver, ask once "Do you want the results posted somewhere?" unless the user already named a destination or already declined. Do not ask again in this conversation after a decline; create without deliver.',
-    "For update_job, apply the same single ask only when the job has no deliver and the change affects payload, schedule or credentialMode; not for name or enabled changes alone.",
-    "Only ask when an option fits the job's credentialMode: owner (private) jobs may use DM options only; team jobs may use channel options only. Never change the credentialMode to make a destination fit.",
-    owner.length ? `Owner (private) options:\n${owner.join("\n")}` : "Owner (private) options: none; do not ask, create without deliver.",
-    team.length ? `Team options:\n${team.join("\n")}` : "Team options: none; do not ask, create without deliver.",
+    multiUser
+      ? "For update_job, apply the same single ask only when the job has no deliver and the change affects payload, schedule or credentialMode; not for name or enabled changes alone."
+      : "For update_job, apply the same single ask only when the job has no deliver and the change affects payload or schedule; not for name or enabled changes alone.",
+    ...(multiUser ? [
+      "Only ask when an option fits the job's credentialMode: owner (private) jobs may use DM options only; team jobs may use channel options only. Never change the credentialMode to make a destination fit.",
+      owner.length ? `Owner (private) options:\n${owner.join("\n")}` : "Owner (private) options: none; do not ask, create without deliver.",
+      team.length ? `Team options:\n${team.join("\n")}` : "Team options: none; do not ask, create without deliver.",
+    ] : team),
     "A delivery target receives every run's result, not only errors (a silent tick or empty script stdout delivers nothing; errors always deliver).",
-    "Offer nothing outside this list. If no option fits the job's credentialMode, do not ask; proceed without deliver.",
+    multiUser
+      ? "Offer nothing outside this list. If no option fits the job's credentialMode, do not ask; proceed without deliver."
+      : "Offer nothing outside this list.",
   ].join("\n");
 }
 
@@ -206,7 +212,8 @@ async function canReadJob(agentId: string, id: string, userId?: string): Promise
   return await isSuperadmin(userId) && (await getScheduler().list(agentId)).some((job) => job.id === id);
 }
 
-function schedulerAgentTools(): ExtensionAgentTool[] {
+function schedulerAgentTools(multiUser: boolean): ExtensionAgentTool[] {
+  const credentialModeGuidance = multiUser ? multiUserCredentialGuidance : "Leave this unset on this gateway.";
   return [
     {
       name: "scheduler.list_jobs",
@@ -245,7 +252,7 @@ function schedulerAgentTools(): ExtensionAgentTool[] {
         "Optional deliver pushes each run's result to comm-channel targets: this happens at the RUNTIME " +
         "level after the run resolves, not as an LLM action — do NOT call a *.send_message tool yourself " +
         "to report cron results, that would duplicate delivery and the agent is not trusted to self-report " +
-        "success/failure. Optional timeoutMs overrides the per-run timeout (default 30 minutes). " + credentialModeGuidance,
+        "success/failure. Optional timeoutMs overrides the per-run timeout (default 30 minutes). " + (multiUser ? credentialModeGuidance : ""),
       parameters: {
         type: "object",
         properties: {
@@ -371,7 +378,7 @@ function schedulerAgentTools(): ExtensionAgentTool[] {
         SCRIPT_TOOL_GUIDANCE + " deliver replaces the job's " +
         "whole delivery list when provided (pass [] to clear it, omit to leave it unchanged); results are " +
         "pushed by the RUNTIME after each run, so do NOT call a *.send_message tool yourself to report " +
-        "cron results. Set timeoutMs to override the per-run timeout in milliseconds (default 30 minutes). " + credentialModeGuidance,
+        "cron results. Set timeoutMs to override the per-run timeout in milliseconds (default 30 minutes). " + (multiUser ? credentialModeGuidance : ""),
       parameters: {
         type: "object",
         properties: {
@@ -648,14 +655,15 @@ const schedulerExtension: Extension = {
   },
   getAgentTools(_agent, context) {
     if (context?.config.extensions?.scheduler?.enabled === false) return [];
-    return schedulerAgentTools();
+    return schedulerAgentTools(!context || context.config.extensions?.multiUser?.enabled === true);
   },
   async getSystemPromptContributions(agent, context) {
     if (context?.config.extensions?.scheduler?.enabled === false) return undefined;
-    const prompt = "Scheduled jobs: " + credentialModeGuidance;
+    const multiUser = !context || context.config.extensions?.multiUser?.enabled === true;
+    const prompt = "Scheduled jobs: " + (multiUser ? multiUserCredentialGuidance : "Jobs use this agent's connections.");
     if (!context || !hasSchedulerContext()) return prompt;
     const offers = await getSchedulerContext().getDeliveryOffers?.(agent, { userId: context.userId }) ?? [];
-    const guidance = buildDeliveryGuidance(offers);
+    const guidance = buildDeliveryGuidance(offers, multiUser);
     return guidance ? `${prompt}\n\n${guidance}` : prompt;
   },
   registerRoutes(app: Hono) {

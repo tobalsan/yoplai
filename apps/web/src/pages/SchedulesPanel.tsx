@@ -4,7 +4,7 @@ import { createComputed, createEffect, createMemo, createResource, createSignal,
 import { createStore, reconcile } from "solid-js/store";
 import { OWNER_REQUIRES_USER_MESSAGE, deleteSchedule, fetchSchedules, updateSchedule, type ScheduleJob } from "../api/schedules";
 import { ScopeIcon } from "../components/CredentialScopeTabs";
-import { useRequester } from "../lib/requester";
+import { isSingleUser, useRequester } from "../lib/requester";
 import { isForeignMine, usePrivateItemsVisibility, visibleJobs } from "../lib/private-items";
 import { refreshScheduleAlerts } from "../lib/schedule-alerts";
 import { gatewayKey } from "../api/gateway";
@@ -55,6 +55,7 @@ function elapsedTime(ms: number): string {
 
 export function SchedulesPanel(props: { agentId: string; agentName: string; gateway?: string }) {
   const requester = useRequester(() => props.gateway);
+  const singleUser = () => isSingleUser(requester());
   const { showPrivateItems } = usePrivateItemsVisibility();
   // The identity of the list: the gateway and the agent. Jobs, actions, and dialogs belong to one identity.
   const identity = createMemo(() => gatewayKey(props.gateway, props.agentId));
@@ -112,7 +113,7 @@ export function SchedulesPanel(props: { agentId: string; agentName: string; gate
   // A remote page needs a loaded single-user context for that. An unknown context grants nothing.
   const isAdmin = () => {
     const user = requester().user as { role?: string | string[] | null } | undefined;
-    if (!user) return requester().gateway === undefined || (requester().ready && !requester().unknown && !requester().multiUser);
+    if (!user) return requester().gateway === undefined || singleUser();
     const roles = Array.isArray(user.role) ? user.role : (user.role ?? "").split(",");
     return roles.some((role) => STAFF_ROLES.includes(role.trim()));
   };
@@ -211,10 +212,10 @@ export function SchedulesPanel(props: { agentId: string; agentName: string; gate
         <ul class="schedule-list">
           <For each={visible()}>{(job) => {
             const mode = () => job.credentialMode ?? "team";
-            const foreignMine = () => isForeignMine(job, requester().user?.id);
+            const foreignMine = () => !singleUser() && isForeignMine(job, requester().user?.id);
             const ownerOnlyTitle = "Only the owner can change this job";
             const enabled = () => pending()[job.id] ?? job.enabled !== false;
-            const canToggle = () => !foreignMine() && (mode() === "owner" || isAdmin());
+            const canToggle = () => singleUser() || (!foreignMine() && (mode() === "owner" || isAdmin()));
             const deleteTitle = () => foreignMine() ? ownerOnlyTitle : canToggle() ? `Delete ${job.name}` : "Only admins can delete Team jobs";
             const toggleTitle = () => foreignMine() ? ownerOnlyTitle : canToggle()
               ? (enabled() ? "Pause this job" : "Resume this job")
@@ -241,31 +242,33 @@ export function SchedulesPanel(props: { agentId: string; agentName: string; gate
                   <Show when={jobSummary(job)}>
                     {(summary) => <p class="schedule-prompt" title={summary()}>{summary()}</p>}
                   </Show>
-                  <Show when={mode() === "team" && job.createdByUserId && (job.createdByUserId === requester().user?.id || job.createdByDisplayName)}>
+                  <Show when={!singleUser() && mode() === "team" && job.createdByUserId && (job.createdByUserId === requester().user?.id || job.createdByDisplayName)}>
                     <p class="schedule-prompt">Created by {job.createdByUserId === requester().user?.id ? "you" : job.createdByDisplayName}</p>
                   </Show>
                   <Show when={foreignMine()}>
                     <p class="schedule-prompt">Owned by {job.ownerDisplayName || "another user"}</p>
                   </Show>
                 </div>
-                <div class="schedule-mode">
-                  <span class="schedule-mode-label">Runs with</span>
-                  <div class="schedule-mode-switch" role="radiogroup" aria-label={`Credentials for ${job.name}`}>
-                    <For each={MODES}>{(option) => (
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={mode() === option.mode}
-                        title={foreignMine() ? ownerOnlyTitle : option.mode === "owner" && !canOwn() && !job.ownerUserId ? "This gateway did not confirm who you are, so a job cannot run with your credentials." : option.title}
-                        disabled={foreignMine() || busy() !== undefined || (option.mode === "owner" && !job.ownerUserId && !canOwn())}
-                        onClick={() => void changeMode(job, option.mode)}
-                      >
-                        <ScopeIcon scope={option.mode === "owner" ? "personal" : "team"} class="schedule-mode-icon" />
-                        {option.label}
-                      </button>
-                    )}</For>
+                <Show when={!singleUser()}>
+                  <div class="schedule-mode">
+                    <span class="schedule-mode-label">Runs with</span>
+                    <div class="schedule-mode-switch" role="radiogroup" aria-label={`Credentials for ${job.name}`}>
+                      <For each={MODES}>{(option) => (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={mode() === option.mode}
+                          title={foreignMine() ? ownerOnlyTitle : option.mode === "owner" && !canOwn() && !job.ownerUserId ? "This gateway did not confirm who you are, so a job cannot run with your credentials." : option.title}
+                          disabled={foreignMine() || busy() !== undefined || (option.mode === "owner" && !job.ownerUserId && !canOwn())}
+                          onClick={() => void changeMode(job, option.mode)}
+                        >
+                          <ScopeIcon scope={option.mode === "owner" ? "personal" : "team"} class="schedule-mode-icon" />
+                          {option.label}
+                        </button>
+                      )}</For>
+                    </div>
                   </div>
-                </div>
+                </Show>
                 <div class="schedule-toggle">
                   <span class="schedule-mode-label" aria-hidden="true">{enabled() ? "On" : "Off"}</span>
                   <button
@@ -307,7 +310,7 @@ export function SchedulesPanel(props: { agentId: string; agentName: string; gate
             <h3 id="schedule-delete-title">Delete “{job().name}”?</h3>
             <p id="schedule-delete-desc">
               {props.agentName} will stop running it {describeSchedule(job().schedule).replace(/^./, (c) => c.toLowerCase())}.
-              {(job().credentialMode ?? "team") === "team" ? " It's a Team job, so this removes it for everyone." : ""}
+              {!singleUser() && (job().credentialMode ?? "team") === "team" ? " It's a Team job, so this removes it for everyone." : ""}
               {" "}This can't be undone. To stop it temporarily, switch it off instead.
             </p>
             <Show when={deleteError()}>{(text) => <p class="schedules-error" role="alert">{text()}</p>}</Show>

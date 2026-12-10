@@ -2,7 +2,7 @@ import { A, Navigate } from "@solidjs/router";
 import { Show, type JSX } from "solid-js";
 import { missingGatewayText, useGatewayChoice } from "../../lib/gateway-choice";
 import { RequesterFailure } from "../../lib/page-visit";
-import { useRequester } from "../../lib/requester";
+import { isSingleUser, useRequester } from "../../lib/requester";
 import { useExtensionSettingsTab } from "../SettingsRoutes";
 import AdminLayout from "./AdminLayout";
 import { Visibility, type VisibilityKind } from "./Visibility";
@@ -14,11 +14,12 @@ export function useExtensionSettings() {
   const gateway = choice.gateway;
   const requester = useRequester(gateway);
   const known = () => choice.ready() && requester().ready && !requester().unknown;
+  const singleUser = () => choice.ready() && isSingleUser(requester());
   const showTabs = () => known() && requester().multiUser && requester().isSuperadmin;
   const canWrite = () => choice.ready() && (gateway() === undefined && !requester().multiUser ||
     known() && (!requester().multiUser || requester().isSuperadmin));
   const where = () => gateway() ?? (requester().multiUser ? "this gateway" : "this computer");
-  return { choice, gateway, requester, known, showTabs, canWrite, where, ...useExtensionSettingsTab(known, showTabs) };
+  return { choice, gateway, requester, known, showTabs, canWrite, where, singleUser, ...useExtensionSettingsTab(known, showTabs) };
 }
 
 export function ExtensionSettings(props: {
@@ -36,6 +37,7 @@ export function ExtensionSettings(props: {
     ? s.showTabs() ? `Install extensions on ${s.where()}, and choose how they show on agent pages.`
       : `Install extensions on ${s.where()}. Agents turn them on from their Extensions page.`
     : s.showTabs() ? `Shared MCP servers on ${s.where()}, and how every MCP server shows on agent pages.`
+      : s.singleUser() ? `MCP servers every agent on ${s.where()} can enable. Connect each one from the agent's page.`
       : `Remote MCP servers every agent on ${s.where()} can turn on. People connect their own account.`;
 
   return (

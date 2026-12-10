@@ -7,12 +7,13 @@ import { LeftNavShell } from "../components/LeftNavShell";
 import { Dashboards } from "./Dashboards";
 import { PageNavigationContext } from "../api/core";
 import type { DashboardRow } from "../api/dashboards";
+import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
 import { defaultAvatarSources } from "../lib/default-avatar.fixture";
 
 let root: HTMLDivElement;
 let dispose: () => void;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
-afterEach(() => { dispose?.(); root.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { dispose?.(); root.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); resetCapabilitiesForTests(); });
 
 const row = (id: string, isOwner: boolean): DashboardRow => ({
   id, title: id, agentId: "agent", agentName: "Agent", slug: `${id}.html`, link: `/d/${id}`,
@@ -38,6 +39,23 @@ function showPage(path = "/dashboards") {
   </MemoryRouter>, root);
   return history;
 }
+
+it("shows only the user's dashboards and hides sharing controls on an unlinked single-user gateway", async () => {
+  setCapabilitiesForTests({ multiUser: false });
+  vi.stubGlobal("fetch", async (input: string) => {
+    if (input === "/api/relay/gateways") return Response.json({ gateways: [] });
+    if (input === "/api/dashboards") return Response.json({ owned: [row("Local budget", true)], shared: [] });
+    return Response.json([]);
+  });
+  showPage();
+  await vi.waitFor(() => expect(dashboard("Local budget")).toBeDefined());
+
+  expect(queryByRole(sidebar(), "link", { name: "Shared with me" })).toBeNull();
+  expect(dashboard("Local budget").textContent).not.toContain("Private");
+  more("Local budget").click();
+  expect(queryByRole(root, "menuitem", { name: "Manage access" })).toBeNull();
+  expect(item("Delete")).toBeDefined();
+});
 
 it.each(["failure", "timeout"])("rolls back a pin on %s and lets another gateway’s same-ID row pin independently", async (failure) => {
   vi.useFakeTimers();
@@ -242,6 +260,7 @@ it("keeps category and gateway in history and loads only local dashboards for _l
   vi.stubGlobal("scrollTo", () => {});
   const request = vi.fn(async (input: string) => {
     if (input === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac-Studio" }] });
+    if (input === "/api/relay/gateways/Mac-Studio/api/capabilities") return Response.json({ version: 2, multiUser: true, extensions: {}, agents: [] });
     if (input === "/api/agents") return Response.json([]);
     if (input === "/api/dashboards") return Response.json({ owned: [row("Local budget", true)], shared: [] });
     if (input === "/api/relay/gateways/Mac-Studio/api/dashboards") {
@@ -264,6 +283,7 @@ it("keeps category and gateway in history and loads only local dashboards for _l
   expect([...picker().options].map(({ text }) => text)).toEqual(["All gateways", "This computer", "Mac-Studio"]);
   expect(dashboard("Local budget").textContent).not.toContain("This computer");
   expect(request.mock.calls.some(([url]) => url.includes("/Mac-Studio/api/dashboards"))).toBe(false);
+  await vi.waitFor(() => expect(category("Shared with me")).toBeDefined());
   category("Shared with me").click();
   await vi.waitFor(() => expect(history.get()).toBe("/dashboards?view=shared&gateway=_local"));
   expect(category("Shared with me").getAttribute("aria-current")).toBe("page");
@@ -291,6 +311,7 @@ it.each(["500 response", "timeout"])("retries only the failed gateway after a %s
   let finishRetry!: (response: Response) => void;
   const request = vi.fn(async (input: string, init?: RequestInit) => {
     if (input === "/api/relay/gateways") return Response.json({ gateways: [{ name: "Mac-Studio" }] });
+    if (input === "/api/relay/gateways/Mac-Studio/api/capabilities") return Response.json({ version: 2, multiUser: true, extensions: {}, agents: [] });
     if (input === "/api/agents") return Response.json([]);
     if (input === "/api/dashboards") return Response.json({ owned: [row("Local budget", true)], shared: [] });
     if (input === "/api/relay/gateways/Mac-Studio/api/dashboards") {
@@ -492,9 +513,10 @@ it("re-reads names on a new visit while the previous visit’s names request is 
   vi.useFakeTimers();
   let attempts = 0;
   let finishOld!: (value: Response) => void;
+  const initialNames = new Promise<Response>((resolve) => { finishOld = resolve; });
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     if (input === "/api/relay/gateways") {
-      if (++attempts === 1) return new Promise<Response>((resolve) => { finishOld = resolve; });
+      if (++attempts <= 2) return initialNames.then((response) => response.clone());
       return Response.json({ gateways: [{ name: "Mac-Studio" }] });
     }
     if (input === "/api/agents") return Response.json([]);

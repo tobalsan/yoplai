@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { getOAuthProvider, type CredentialScope, type OAuthAuthorizationStart } from "@yoplai/shared";
 import { getOAuthService, OAuthCallbackError, type OAuthService } from "./service.js";
+import { loadConfig } from "../config/index.js";
 import { getAuditActor, recordSettingsChange } from "../audit/store.js";
 
 /**
@@ -20,7 +21,8 @@ export function createOAuthRoutes(
     agentId: string
   ) => Promise<boolean> = async () => true,
   getRequesterUserId: (c: Context) => Promise<string | undefined> = async () => undefined,
-  canConfigureTeam: (c: Context, agentId: string) => Promise<boolean> = async () => true
+  canConfigureTeam: (c: Context, agentId: string) => Promise<boolean> = async () => true,
+  multiUser = () => loadConfig().extensions?.multiUser?.enabled === true
 ): Hono {
   const router = new Hono();
 
@@ -75,10 +77,10 @@ export function createOAuthRoutes(
     const scope = c.req.query("scope");
     const jsonStart = c.req.header("accept") === "application/json";
     if (scope === undefined && jsonStart) return c.json({ error: "missing_scope" }, 400);
-    if (scope === undefined) {
+    if (scope === undefined && multiUser()) {
       return c.html(renderScopePage(provider, agentId, c.req.query("scopes"), !!(await getRequesterUserId(c)), await canConfigureTeam(c, agentId), c.req.query("returnTo")));
     }
-    const resolved = await resolveRequestedScope(c, scope, agentId, {
+    const resolved = await resolveRequestedScope(c, scope ?? "team", agentId, {
       teamRequiresAdmin: true,
     });
     if (resolved instanceof Response) return resolved;

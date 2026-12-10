@@ -159,6 +159,21 @@ describe("ExtensionDetails", () => {
     expect(container.querySelector(".ext-config-panel .ext-config-save")).not.toBeNull();
   });
 
+  it("describes removing a saved API key without team wording on a single-user gateway", async () => {
+    setSession(null);
+    fetchAgentExtensionsMock.mockResolvedValue([entry({
+      tier: "auto-form",
+      configJsonSchema: { type: "object", properties: { apiKey: { type: "string" } } },
+      requiredSecrets: ["apiKey"],
+      configValues: { apiKey: "********" },
+    })]);
+    await mount("scribe", "exa");
+
+    getByRole(container, "button", { name: "Remove API key" }).click();
+    expect(getByRole(container, "alertdialog").textContent).toContain("Remove the API key saved on this agent?");
+    expect(container.textContent).not.toContain("Shared with the whole team.");
+  });
+
   it("renders a Configure link to the bespoke route when present", async () => {
     setSession("admin");
     setCapabilitiesForTests({ extensions: { exa: true } });
@@ -394,14 +409,13 @@ describe("ExtensionDetails", () => {
       expect(patchAgentExtensionMock).toHaveBeenCalledWith("scribe", "drive", expect.objectContaining({ credentialScope: "team", config: { allowWrite: true } }), undefined);
     });
 
-    it("writes team settings and hides Just me on a single-user gateway", async () => {
+    it("writes team settings without showing credential tabs on a single-user gateway", async () => {
       setSession(null);
       fetchAgentExtensionsMock.mockResolvedValue([driveEntry({ canConfigureTeam: true })]);
       patchAgentExtensionMock.mockResolvedValue([writeEntry("team", true)]);
       await mount("scribe", "drive");
       await flush();
-      expect(queryByRole(container, "tab", { name: /Just me/ })).toBeNull();
-      expect(getByRole(container, "tab", { name: /Whole team/ }).getAttribute("aria-selected")).toBe("true");
+      expect(queryByRole(container, "tablist", { name: "Credentials for" })).toBeNull();
       getByRole(container, "checkbox", { name: /writing files/i }).click();
       await flush();
       expect(patchAgentExtensionMock).toHaveBeenCalledWith("scribe", "drive", expect.objectContaining({ credentialScope: "team" }), undefined);

@@ -3,6 +3,7 @@ import { fetchGatewayCapabilities, fetchGatewayList } from "../api/gateway";
 import { createRoom, roomAgentLabel, type RoomRef } from "../api/rooms";
 import type { Agent } from "../api/types";
 import { createBorrowableRoomAgents, gatewayAgents } from "../lib/room-agents";
+import { isSingleUser, useRequester } from "../lib/requester";
 import { createScrollReveal } from "../lib/scroll-reveal";
 import { RoomAgentAvatar, RoomFaces } from "./rooms/RoomAgentAvatar";
 import { Button } from "./ui/Button";
@@ -34,13 +35,19 @@ export function NewRoomDialog(props: {
         } catch { return undefined; }
       }));
       const preferred = names.find((_, index) => modes[index] === true);
-      return { names, preferred: preferred ?? (modes.includes(undefined) ? undefined : "") };
+      return { names, modes: new Map(names.map((name, index) => [name, modes[index]])), preferred: preferred ?? (modes.includes(undefined) ? undefined : "") };
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load linked gateways.");
       return undefined;
     }
   });
   const gateway = () => selectedGateway() ?? gateways()?.preferred;
+  const localRequester = useRequester(() => undefined);
+  const localSingleUser = () => isSingleUser(localRequester());
+  const singleUser = () => {
+    const destination = gateway();
+    return destination === "" ? localSingleUser() : destination !== undefined && gateways()?.modes.get(destination) === false;
+  };
   const borrowed = createBorrowableRoomAgents(() => gateway() ?? false);
   const availableAgents = createMemo(() => [...gatewayAgents(gateway() || undefined, props.agents), ...borrowed()]);
   const shownAgents = () => {
@@ -54,7 +61,7 @@ export function NewRoomDialog(props: {
   };
   const places = () => [
     { value: "", icon: "fa-laptop", title: "This Mac", note: "Only you" },
-    ...(gateways()?.names ?? []).map((value) => ({ value, icon: "fa-server", title: value, note: "You can share it" })),
+    ...(gateways()?.names ?? []).map((value) => ({ value, icon: "fa-server", title: value, note: gateways()?.modes.get(value) === true ? "You can share it" : undefined })),
   ];
   function choose(value: string) {
     setSelectedGateway(value);
@@ -87,7 +94,7 @@ export function NewRoomDialog(props: {
     }
   }
   return <Modal title="New room" class="new-room-modal" closeButton onClose={props.onClose} dismissible={!saving()} error={error()} footer={<>
-    <span class="nr-later">Share and write instructions next.</span>
+    <span class="nr-later">{singleUser() ? "Write instructions next." : "Share and write instructions next."}</span>
     <Button disabled={saving()} onClick={props.onClose}>Cancel</Button>
     <Button type="submit" form={formId} variant="primary" loading={saving()} disabled={saving() || gateway() === undefined || !name().trim()}>Create room</Button>
   </>}>
@@ -110,7 +117,7 @@ export function NewRoomDialog(props: {
               aria-checked={gateway() === place.value} tabIndex={gateway() === place.value || (gateway() === undefined && place.value === "") ? 0 : -1}
               onClick={() => choose(place.value)}>
               <i class={`fa-solid ${place.icon}`} aria-hidden="true" />
-              <span><b>{place.title}</b><span>{place.note}</span></span>
+              <span><b>{place.title}</b><Show when={place.note}><span>{place.note}</span></Show></span>
             </button>}</For>
           </div>
           <p class="nr-help">{gateway() === undefined ? "Choose a gateway. " : ""}This gateway stores the room. You can add agents from linked gateways.</p>

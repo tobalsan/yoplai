@@ -49,6 +49,7 @@ beforeEach(() => {
     if (path === "/api/capabilities") return Response.json({ multiUser: false, extensions: [], agents: [], apps: { available: false }, version: "test" });
     if (path === "/api/relay/gateways") return Response.json({ gateways: [{ name: "east" }] });
     if (path === "/api/dashboards") return Response.json({ owned: [localReport], shared: [] });
+    if (path === "/api/relay/gateways/east/api/capabilities") return Response.json({ version: 2, multiUser: true, extensions: {}, agents: [] });
     if (path === "/api/relay/gateways/east/api/dashboards") return Response.json({ owned: [], shared: [linkedReport] });
     if (path === "/api/relay/dashboard-views") {
       const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
@@ -158,7 +159,7 @@ it("marks only the open linked dashboard current on a cold visit with a same-ID 
   const sidebar = within(getByRole(root, "navigation", { name: "Dashboards" }));
   await waitFor(() => expect((sidebar.getByRole("combobox", { name: "Gateway" }) as HTMLSelectElement).value).toBe(""));
   expect(sidebar.getByRole("link", { name: "Your dashboards" }).getAttribute("href")).toBe("/dashboards");
-  expect(sidebar.getByRole("link", { name: "Shared with me" }).getAttribute("href")).toBe("/dashboards?view=shared");
+  expect((await sidebar.findByRole("link", { name: /^Shared with me/ })).getAttribute("href")).toBe("/dashboards?view=shared");
   await waitFor(() => expect(sidebar.getByRole("link", { name: "Linked report", current: "page" }).getAttribute("href"))
     .toBe(`/remote-dashboards/east/${ID}`));
   const local = sidebar.getByRole("link", { name: "Local report" });

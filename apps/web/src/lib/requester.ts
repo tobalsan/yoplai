@@ -29,6 +29,11 @@ export type Requester = {
   isSuperadmin: boolean;
 };
 
+/** Only a successful capability read can establish single-user mode. */
+export function isSingleUser(requester: Pick<Requester, "ready" | "unknown" | "multiUser">): boolean {
+  return requester.ready && !requester.unknown && !requester.multiUser;
+}
+
 // Retrying a gateway also refreshes other visible requesters, such as the sidebar.
 const [remoteAttempts, setRemoteAttempts] = createStore<Record<string, number | undefined>>({});
 

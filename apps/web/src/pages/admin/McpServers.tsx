@@ -222,7 +222,7 @@ export default function AdminMcpServersPage() {
           )}
         </Show>
         <Show when={dialogOpen()}>
-          <AddMcpServerDialog where={settings.where()} busy={busy()} disabled={writeOff()} error={error()}
+          <AddMcpServerDialog singleUser={settings.singleUser()} where={settings.where()} busy={busy()} disabled={writeOff()} error={error()}
             listUnknown={listUnknown()} recovery={() => void retryRead()} onClose={closeAdd} onAdd={add} />
         </Show>
         <style>{MCP_EXTENSION_STYLES}</style>
