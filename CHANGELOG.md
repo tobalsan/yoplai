@@ -17,9 +17,11 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Admins, superadmins and single users can set up an MCP server without dynamic client registration (Slack, HubSpot, Google) in the UI. **Add custom extension** asks for the OAuth client ID and optional secret, shows the redirect URL to register, and signs in through a popup. The server page has a **Configure OAuth app** section to change the client ID and replace, add or remove the secret. The secret is stored in the agent `.env` (`mcp.json` keeps a `${NAME}` reference) and is never sent back to the browser. Extensions get an optional `updateAgentEnv` host hook for this; saving it restarts the agent's Durable sandbox containers.
 - Server CLIs for a linked gateway: Settings → Administration → Server CLIs shows the CLIs installed on that gateway's server (superadmin, while CLI runtimes are on). The relay forwards `GET /api/runtimes/status`.
+- Operators and tests can shorten four gateway waits through the environment, with the defaults unchanged: the device link check interval and reconnect backoff (`YOPLAI_DEVICE_LINK_CHECK_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS`), the linked list read deadline (`YOPLAI_RELAY_LIST_TIMEOUT_MS`) and the extension install check (`YOPLAI_EXTENSION_CHECK_TIMEOUT_MS`).
 
 ### Changed
 
+- The `yoplai` CLI starts thin commands faster: a named command now loads only its own modules, so `yoplai subagents`, `yoplai durable restore`, `yoplai auth status` and `yoplai model-routing report` no longer boot the gateway server, the agent runtime and every extension on startup. `--help`, `--version` and unknown commands are unchanged.
 - Durable turns pass newly attached images inline to CLI runtime extensions, with file paths available for runtimes that use them.
 - Extensions and MCP servers in Settings have a separate Visibility tab for multi-user superadmins. Single-user owners see the Catalog or shared servers, and existing Featured flags still apply. Add shared MCP servers from the Add server dialog.
 - Durable chats honor agent YAML `queueMode`. Steer between Pi tool rounds, queue behind the active turn, or interrupt the requester's own turn. A CLI runtime that supports steering can accept follow-ups from the same requester during the turn, including documents and images. Runtimes that cannot forward images leave those follow-ups queued. Other follow-ups wait in the queue.
@@ -34,6 +36,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- On gateway restart, the orchestrator only signals a previously started worker when its recorded `ps` start time (1-second precision, read in UTC) still matches the live process, so a recycled PID (or PID 1) is never killed. Rows without a recorded start time, and systems without a compatible `ps`, stay unverified and fail closed: the run is marked interrupted without signaling.
+- A dashboard edit on a Linux server no longer fails now and then with "Database path changed while it was being opened". The check that keeps an edit inside the dashboard's own database took a file that another part of the gateway had open for a moment as a file the database opened.
 - Extensions, connections, scheduled jobs, Skills, and Dashboards hide team controls on single-user gateways. Single-user OAuth links connect directly, and scheduler guidance follows the gateway mode.
 - An agent's **Webhooks** page opens before the agent has a webhook. It said "This extension is not available on this gateway", because the gateway loaded webhooks only once some agent already had one. The empty page now says to add a `webhooks:` entry to the agent's `agent.yaml`, which the gateway picks up within a few seconds, without a restart. Reload the page to see the new webhook's URL.
 - On a single-user gateway, **Settings > Skills** loads again. It showed "Unable to load skills" because its skill list was only served when multi-user was turned on.

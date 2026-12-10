@@ -470,7 +470,9 @@ it.each([
   try {
     const legacySettings = settings.replaceAll("\n    ", "\n  ");
     await fs.writeFile(salesYaml, `${initial}\n${channel}:\n  ${legacySettings}\n  dm: { enabled: true }\n`);
-    await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
+    // The appended block grows the file, so the reload signature changes even
+    // on coarse-mtime filesystems; the budget below is only a slow-CI backstop.
+    await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce(), { timeout: 15_000 });
     expect(channel === "mattermost" ? sockets.sockets : slackApps).toHaveLength(before + 1);
     if (channel === "mattermost") {
       const dm = mattermost.addPost({ channel_id: DM_CHANNEL, user_id: ALICE.id, message: "Reloaded Mattermost" });
@@ -480,7 +482,7 @@ it.each([
       const [onMessage] = app.message.mock.calls[0];
       await onMessage({ client: app.client, message: { channel: "D123", channel_type: "im", user: "U123", ts: "2.1", text: "Reloaded Slack" } });
     }
-    await vi.waitFor(() => expect(ctx.runs).toMatchObject([{ agentId: "sales" }]));
+    await vi.waitFor(() => expect(ctx.runs).toMatchObject([{ agentId: "sales" }]), { timeout: 15_000 });
     expect(ctx.sinks.has(channel)).toBe(true);
   } finally {
     clearInterval(timer);

@@ -129,10 +129,110 @@ type RunPaths = {
 
 const activeChildren = new Map<string, ChildProcess>();
 const liveRunsById = new Map<string, LiveSubagentRunSummary>();
-const reservations = new Map<string, Promise<void>>();
+// One cohesive keyed serializer for every mutation. Reservation keys
+// (`start:…`, config paths) and per-run mutation keys (`run:…`) share this
+// single queue implementation so session-ID writes, interrupt, and exit
+// finalization for a run can never interleave their read-then-write of
+// state.json/history.jsonl.
+const serializedByKey = new Map<string, Promise<void>>();
 const activeReportAttempts = new Map<string, ReportAttempt>();
 const reportedAttempts = new Set<string>();
+// Tracks floating background chains (output persistence, finalization, report
+// delivery) so tests can drain them deterministically before removing temp dirs.
+const backgroundWork = new Set<Promise<unknown>>();
 let lastReportTimestamp = 0;
+
+/** Deterministic seams for tests. Production code never sets these. */
+export const __subagentTestHooks: {
+  /** When set, session-ID persistence awaits this gate before read-then-write. */
+  sessionWriteGate?: () => Promise<void>;
+  /** When true, the next session-ID write throws an injected error instead. */
+  failNextSessionWrite?: boolean;
+  /** When true, the next terminal state write throws an injected error instead. */
+  failNextTerminalWrite?: boolean;
+} = {};
+
+type AttemptSettlement = {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+};
+// Completion tracking per attempt (`${runId}:${startedAt}`), so callers and
+// tests can await one attempt's settlement instead of an unrelated global drain.
+const attemptSettlements = new Map<string, AttemptSettlement>();
+
+function trackAttempt(attemptKey: string): Promise<void> {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  // Mark handled internally so an un-awaited rejection never crashes the
+  // process; awaiting the original promise still observes the rejection.
+  promise.catch(() => {});
+  attemptSettlements.set(attemptKey, { promise, resolve, reject });
+  return promise;
+}
+
+function settleAttempt(attemptKey: string, error?: unknown): void {
+  const settlement = attemptSettlements.get(attemptKey);
+  if (!settlement) return;
+  if (error !== undefined) settlement.reject(error);
+  else settlement.resolve();
+}
+
+/** Awaits settlement of one attempt, or every attempt of a run. */
+export function waitForSubagentAttempt(runId: string, startedAt?: string): Promise<void> {
+  if (startedAt) {
+    return attemptSettlements.get(`${runId}:${startedAt}`)?.promise ?? Promise.resolve();
+  }
+  const matches = [...attemptSettlements.entries()]
+    .filter(([key]) => key.startsWith(`${runId}:`))
+    .map(([, settlement]) => settlement.promise);
+  return matches.length ? Promise.all(matches).then(() => undefined) : Promise.resolve();
+}
+
+function trackWork<T>(promise: Promise<T>): Promise<T> {
+  backgroundWork.add(promise);
+  const cleanup = () => {
+    backgroundWork.delete(promise);
+  };
+  promise.then(cleanup, cleanup);
+  return promise;
+}
+
+/** Resolves once all floating subagent background chains have settled. */
+export async function waitForSubagentBackgroundWork(): Promise<void> {
+  while (backgroundWork.size > 0) {
+    await Promise.allSettled([...backgroundWork]);
+  }
+}
+
+async function withSerializedKey<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = serializedByKey.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const queued = previous.then(() => current);
+  serializedByKey.set(key, queued);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (serializedByKey.get(key) === queued) {
+      serializedByKey.delete(key);
+    }
+  }
+}
+
+const runMutationKey = (runId: string): string => `run:${runId}`;
+
+async function withFinalization<T>(runId: string, operation: () => Promise<T>): Promise<T> {
+  return withSerializedKey(runMutationKey(runId), operation);
+}
 
 function claimReport(attempt?: ReportAttempt): ReportAttempt | undefined {
   if (!attempt || reportedAttempts.has(attempt.key)) return undefined;
@@ -697,23 +797,7 @@ export async function startSubagentRun(
 }
 
 async function withReservation<T>(key: string, operation: () => Promise<T>): Promise<T> {
-  const previous = reservations.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const queued = previous.then(() => current);
-  reservations.set(key, queued);
-
-  await previous;
-  try {
-    return await operation();
-  } finally {
-    release();
-    if (reservations.get(key) === queued) {
-      reservations.delete(key);
-    }
-  }
+  return withSerializedKey(key, operation);
 }
 
 async function startSubagentRunReserved(
@@ -852,33 +936,36 @@ async function spawnRunProcess(
     logsOffset: await fs.stat(paths.logs).then(({ size }) => size).catch(() => undefined),
   };
   if (reportAttempt) activeReportAttempts.set(runId, reportAttempt);
-  const claimChildReport = () =>
-    activeReportAttempts.get(runId) === reportAttempt ? claimReport(reportAttempt) : undefined;
+  // The attempt stays registered until the serialized terminal mutation
+  // commits or stands down: an interrupt racing the draining persistence
+  // chain must still find the same attempt, and the winner elects the
+  // report together with the committed state.
+  // One attempt identity even without report-back, so callers can await it.
+  const attemptKey = `${runId}:${startedAt}`;
+  trackAttempt(attemptKey);
 
   const child = spawn(resolved.command, resolved.args, {
     cwd: config.cwd,
     stdio: ["ignore", "pipe", "pipe"],
   });
   // Capture completion before initialization yields; descendants may keep stdio open.
-  const completion = new Promise<
-    { patch: FinishedRun; report?: ReportAttempt }
-  >((resolve) => {
+  // Only the terminal outcome travels here; the serialized terminal mutation
+  // looks the attempt up and elects its report after persisting the state.
+  const completion = new Promise<FinishedRun>((resolve) => {
     child.once("error", (error) => resolve({
-      patch: { status: "error", exitCode: null, signal: null, lastError: error.message },
-      report: claimChildReport(),
+      status: "error", exitCode: null, signal: null, lastError: error.message,
     }));
     child.once("exit", (exitCode, signal) => resolve({
-      patch: {
-        status: exitCode === 0 ? "done" : "error",
-        exitCode,
-        signal,
-        lastError: exitCode === 0 ? undefined : `process exited (code ${exitCode ?? "null"})`,
-      },
-      report: claimChildReport(),
+      status: exitCode === 0 ? "done" : "error",
+      exitCode,
+      signal,
+      lastError: exitCode === 0 ? undefined : `process exited (code ${exitCode ?? "null"})`,
     }));
   });
 
   let outputNotifyAt = 0;
+  // The child repeats its session id on every line; persist it once per attempt.
+  let lastSessionId: string | undefined = sessionId;
   const updateProgress = async (text: string): Promise<void> => {
     const latestOutput = text
       .split(/\r?\n/)
@@ -907,8 +994,37 @@ async function spawnRunProcess(
     releasePersistence = resolve;
   });
 
+  // Serializes one attempt's session-ID writes against its terminal
+  // mutation: a write queued before interrupt finalizes first (and then the
+  // terminal guard skips the restore); a write holding the queue delays the
+  // interrupt behind it. The memo updates only after the write succeeds, so
+  // a failed write never suppresses retrying the same session ID.
+  const recordSessionId = (nextSessionId: string): Promise<void> =>
+    withSerializedKey(runMutationKey(runId), async () => {
+      await __subagentTestHooks.sessionWriteGate?.();
+      if (__subagentTestHooks.failNextSessionWrite) {
+        __subagentTestHooks.failNextSessionWrite = false;
+        throw new Error("injected session write failure");
+      }
+      const current = await readJson<StoredState>(paths.state);
+      // Never restore `running` over a committed terminal state, and never
+      // let a straggler from a superseded attempt touch the new attempt.
+      if (current && current.status !== "running" && current.status !== "starting") return;
+      if (current?.startedAt && current.startedAt !== state.startedAt) return;
+      await writeJson(paths.state, {
+        ...(current ?? state),
+        cliSessionId: nextSessionId,
+      } satisfies StoredState);
+      lastSessionId = nextSessionId;
+    }).catch((error: unknown) => {
+      (options.logger ?? console).warn(
+        `[subagents] failed to record session id for ${runId}:`,
+        error
+      );
+    });
+
   child.stdout.on("data", (chunk: Buffer) => {
-    persistence = persistence.then(async () => {
+    persistence = trackWork(persistence.then(async () => {
       const text = chunk.toString("utf8");
       await fs
         .appendFile(paths.logs, text, "utf8")
@@ -935,26 +1051,14 @@ async function spawnRunProcess(
                 : config.cli === "pi" && ev.type === "session"
                   ? ev.id
                   : undefined;
-          if (nextSessionId) {
-            await readJson<StoredState>(paths.state)
-              .then((current) =>
-                writeJson(paths.state, {
-                  ...(current ?? state),
-                  cliSessionId: nextSessionId,
-                } satisfies StoredState)
-              )
-              .catch((error: unknown) => {
-                console.warn(
-                  `[subagents] failed to record session id for ${runId}:`,
-                  error
-                );
-              });
+          if (nextSessionId && nextSessionId !== lastSessionId) {
+            await recordSessionId(nextSessionId);
           }
         } catch {
           // ignore non-json output
         }
       }
-    });
+    }));
   });
 
   child.stderr.on("data", (chunk: Buffer) => {
@@ -965,7 +1069,7 @@ async function spawnRunProcess(
       .map((line) => JSON.stringify({ type: "stderr", text: line }))
       .join("\n");
     if (!lines) return;
-    persistence = persistence.then(() => fs
+    persistence = trackWork(persistence.then(() => fs
       .appendFile(paths.logs, `${lines}\n`, "utf8")
       .then(() => updateProgress(text))
       .catch((error: unknown) => {
@@ -973,15 +1077,19 @@ async function spawnRunProcess(
           `[subagents] failed to record stderr progress for ${runId}:`,
           error
         );
-      }));
+      })));
   });
 
-  void completion.then(({ patch, report }) => {
+  void trackWork(completion.then((patch) => {
     activeChildren.delete(runId);
-    if (activeReportAttempts.get(runId) === reportAttempt) activeReportAttempts.delete(runId);
+    // Do NOT drop the report attempt here: interruptSubagentRun racing this
+    // drain must still find it, and the loser stands down without consuming it.
     // Serialize final state with output writes, including data delivered after exit.
-    persistence = persistence.then(() => finishRun(options, runId, patch, report));
-  });
+    // The terminal mutation itself runs inside the per-run queue, after every
+    // queued session-ID write, looks the attempt up, and elects its report
+    // only after the terminal state is durably committed.
+    persistence = trackWork(persistence.then(() => finishRun(options, runId, patch, state.startedAt)));
+  }));
 
   // Node drains untouched pipes after exit, so install all handlers before yielding.
   try {
@@ -1025,66 +1133,135 @@ async function finishRun(
   options: RuntimeOptions,
   runId: string,
   patch: FinishedRun,
-  attempt?: ReportAttempt
+  attemptStartedAt?: string
 ): Promise<void> {
-  const paths = runPaths(options.dataDir, runId);
-  const current = await readJson<StoredState>(paths.state);
-  if (current?.status === "interrupted" && patch.status === "error") return;
-  const report = options.report;
-  let result: SubagentReportInput | undefined;
-  if (attempt && report) {
-    const { instruction, ...target } = attempt.destination;
-    const output = await reportOutputTail(options, runId, attempt.logsOffset);
-    const details = [
-      `Subagent ${attempt.label} (${runId}) finished with status ${patch.status}.`,
-      patch.lastError && `Error: ${patch.lastError}`,
-      instruction && `Instruction: ${instruction}`,
-    ].filter(Boolean).join("\n");
-    result = {
-      ...target,
-      label: attempt.label,
-      requestId: `subagent:${attempt.key}`,
-      runId,
-      status: patch.status,
-      ...(patch.lastError && { error: patch.lastError }),
-      ...(instruction && { instruction }),
-      output,
-      text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
+  return withFinalization(runId, () =>
+    finishRunLocked(options, runId, patch, attemptStartedAt)
+  );
+}
+
+// Runs inside the per-run queue. Elects the terminal outcome and its report
+// together, persists them, and only then delivers the report — so an
+// exit-vs-interrupt race can never commit a state without its report, and a
+// queued session-ID write can never restore `running` afterwards.
+// The attempt is looked up here (never passed in): it stays registered from
+// spawn until the winner commits, so an interrupt racing a drained exit
+// path finds the same attempt, and a failed write leaves it unclaimed for
+// the retry.
+async function finishRunLocked(
+  options: RuntimeOptions,
+  runId: string,
+  patch: FinishedRun,
+  attemptStartedAt?: string
+): Promise<void> {
+    const paths = runPaths(options.dataDir, runId);
+    const attemptKey = attemptStartedAt ? `${runId}:${attemptStartedAt}` : undefined;
+    const fail = (error: unknown): never => {
+      if (attemptKey) settleAttempt(attemptKey, error);
+      throw error;
     };
-  }
-  const finishedAt = new Date().toISOString();
-  const currentLive = liveRunsById.get(runId);
-  if (currentLive) {
-    liveRunsById.set(runId, {
-      ...currentLive,
-      status: patch.status,
-      updatedAt: finishedAt,
-    });
-    // Report before the writes below, so a failed write cannot leave the run listed.
-    reportActiveWork(options);
-  }
-  try {
-    await writeJson(paths.state, {
-      ...(current ?? { startedAt: finishedAt }),
-      ...patch,
-      finishedAt,
-    } satisfies StoredState);
-    await appendJsonl(paths.history, {
-      ts: finishedAt,
-      type: "subagent.finished",
-      data: patch,
-    });
+    // Teardown (or deleteSubagentRun) may have removed the run while a straggler
+    // finalizer was queued; never resurrect a deleted run (mkdir during a
+    // concurrent recursive removal surfaces as ENOTEMPTY).
+    if (!(await isDirectory(paths.dir))) {
+      if (attemptKey) settleAttempt(attemptKey);
+      return;
+    }
+    const current = await readJson<StoredState>(paths.state);
+    // A straggler from a superseded attempt (child exited after a resume started
+    // a new attempt) must not overwrite the new attempt's state.
+    if (current?.startedAt && attemptStartedAt && current.startedAt !== attemptStartedAt) {
+      if (attemptKey) settleAttempt(attemptKey);
+      return;
+    }
+    // Exactly one terminal mutation wins per attempt: a terminal state is never
+    // overwritten, so interrupt-after-exit and exit-after-interrupt agree.
+    if (current && current.status !== "running" && current.status !== "starting") {
+      if (attemptKey) settleAttempt(attemptKey);
+      return;
+    }
+    // Look the attempt up now, but claim it only after the terminal state
+    // below is durably committed: a failed write must leave the attempt
+    // registered and unclaimed so a retrying interrupt still reports.
+    const finishedAt = new Date().toISOString();
+    if (__subagentTestHooks.failNextTerminalWrite) {
+      __subagentTestHooks.failNextTerminalWrite = false;
+      const error = new Error("injected terminal write failure");
+      (options.logger ?? console).warn(
+        `[subagents] failed to persist terminal state for ${runId}:`,
+        error
+      );
+      fail(error);
+    }
+    try {
+      await writeJson(paths.state, {
+        ...(current ?? { startedAt: finishedAt }),
+        ...patch,
+        finishedAt,
+      } satisfies StoredState);
+      await appendJsonl(paths.history, {
+        ts: finishedAt,
+        type: "subagent.finished",
+        data: patch,
+      });
+    } catch (error) {
+      // Never swallow a terminal persistence failure: the disk still says
+      // `running`, so keep the live entry and reject the attempt instead of
+      // resolving the drain as if the run had settled.
+      (options.logger ?? console).warn(
+        `[subagents] failed to persist terminal state for ${runId}:`,
+        error
+      );
+      fail(error);
+    }
+    // Persistence succeeded: elect the report now, build its payload, and
+    // consume the registration — all still inside the serialized section.
+    const active = attemptKey ? activeReportAttempts.get(runId) : undefined;
+    const matched = active && active.key === attemptKey ? active : undefined;
+    const claimed = claimReport(matched);
+    if (matched && activeReportAttempts.get(runId) === matched) activeReportAttempts.delete(runId);
+    const report = options.report;
+    let result: SubagentReportInput | undefined;
+    if (claimed && report) {
+      const { instruction, ...target } = claimed.destination;
+      const output = await reportOutputTail(options, runId, claimed.logsOffset);
+      const details = [
+        `Subagent ${claimed.label} (${runId}) finished with status ${patch.status}.`,
+        patch.lastError && `Error: ${patch.lastError}`,
+        instruction && `Instruction: ${instruction}`,
+      ].filter(Boolean).join("\n");
+      result = {
+        ...target,
+        label: claimed.label,
+        requestId: `subagent:${claimed.key}`,
+        runId,
+        status: patch.status,
+        ...(patch.lastError && { error: patch.lastError }),
+        ...(instruction && { instruction }),
+        output,
+        text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
+      };
+    }
+    // Publish liveness, notify, and settle first.
+    const currentLive = liveRunsById.get(runId);
+    if (currentLive) {
+      liveRunsById.set(runId, {
+        ...currentLive,
+        status: patch.status,
+        updatedAt: finishedAt,
+      });
+      reportActiveWork(options);
+    }
     await notifyChanged(options, runId, patch.status);
-  } finally {
     liveRunsById.delete(runId);
     reportActiveWork(options);
-  }
-  if (result && report) {
-    const message = result;
-    void Promise.resolve().then(() => report(message)).catch((error: unknown) => {
-      (options.logger ?? console).warn(`[subagents] failed to deliver report for ${runId}:`, error);
-    });
-  }
+    if (attemptKey) settleAttempt(attemptKey);
+    if (result && report) {
+      const message = result;
+      void trackWork(Promise.resolve().then(() => report(message)).catch((error: unknown) => {
+        (options.logger ?? console).warn(`[subagents] failed to deliver report for ${runId}:`, error);
+      }));
+    }
 }
 
 export async function interruptSubagentRun(
@@ -1093,8 +1270,16 @@ export async function interruptSubagentRun(
 ): Promise<SubagentRun> {
   const run = await toRun(options.dataDir, runId);
   if (!run) throw new Error(`Subagent not found: ${runId}`);
+  // Idempotent: a stored terminal state is never re-finalized. Go by the
+  // stored status rather than the liveness-derived one, so an explicit
+  // interrupt can still settle a run whose terminal persistence failed (disk
+  // still says `running` while its pid is already gone).
+  const stored = await readJson<StoredState>(runPaths(options.dataDir, runId).state);
+  const active = stored
+    ? stored.status === "running" || stored.status === "starting"
+    : run.status === "running" || run.status === "starting";
+  if (!active) return run;
   const child = activeChildren.get(runId);
-  const attempt = activeReportAttempts.get(runId);
   if (child && !child.killed) child.kill("SIGTERM");
   else if (run.pid) {
     try {
@@ -1103,13 +1288,14 @@ export async function interruptSubagentRun(
       // Already stopped.
     }
   }
-  const report = attempt?.key === `${runId}:${run.startedAt}` ? claimReport(attempt) : undefined;
+  // The attempt stays registered; the serialized terminal mutation looks it
+  // up and elects the report together with the winning outcome.
   await finishRun(options, runId, {
     status: "interrupted",
     exitCode: null,
     signal: "SIGTERM",
     lastError: undefined,
-  }, report);
+  }, run.startedAt);
   const interrupted = await toRun(options.dataDir, runId);
   if (!interrupted) throw new Error(`Subagent not found: ${runId}`);
   return interrupted;
@@ -1147,6 +1333,9 @@ export async function deleteSubagentRun(
     activeReportAttempts.delete(runId);
     for (const key of reportedAttempts) {
       if (key.startsWith(`${runId}:`)) reportedAttempts.delete(key);
+    }
+    for (const key of [...attemptSettlements.keys()]) {
+      if (key.startsWith(`${runId}:`)) attemptSettlements.delete(key);
     }
     options.emit({
       type: "subagent_changed",

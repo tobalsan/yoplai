@@ -37,7 +37,9 @@ Review generated config before running because it may include development fixtur
 
 ## Tests
 
-Run `pnpm build` before tests, including after source edits; subprocess tests execute compiled commands.
+The suite needs no build: subprocess fixtures run the source through tsx. `pnpm test:e2e:routing` runs the built CLI when `apps/gateway/dist` exists and the source otherwise. Build again after source edits if you want the built path.
+
+CI splits the suite into 8 shards of equal measured duration (`vitest.sequencer.ts`, `vitest.durations.json`). The table holds CI-runner timings; after adding or growing heavy tests, refresh it from Vitest JSON reports, from a CI runner when possible: `pnpm exec vitest run --shard=i/8 --reporter=json --outputFile=shard-i.json`, then `node scripts/update-test-durations.mjs shard-*.json`.
 
 Run scoped suites serially:
 
@@ -112,7 +114,8 @@ agent request. The unsafe tool fixture records its side effect and waits past
 Durable's progress commit window before signaling readiness.
 
 Run the mid-stream and mid-tool scenarios in
-`apps/gateway/src/server/durable-crash.test.ts`. They verify the resumed model
+`apps/gateway/src/server/durable-crash.test.ts` and its `-tools` and `-runtime`
+siblings (split so a CI shard does not wait on all of them). They verify the resumed model
 input, feed and history, live watch snapshot, and metrics route through the
 gateway's production auth in single-user and email/password multi-user mode.
 

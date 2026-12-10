@@ -1,8 +1,11 @@
 import type { RemoteGateway } from "./store.js";
 import { isCarriedPathSegment } from "@yoplai/shared/agent-id-wire";
 import { addGatewaySuffix } from "./agent-id.js";
+import { envLimit } from "../config/limits.js";
 
 export const LIST_TIMEOUT_MS = 3000;
+/** The list deadline in use; `YOPLAI_RELAY_LIST_TIMEOUT_MS` overrides the starting value for tests and operators. */
+export const listTimeoutMs = () => envLimit("YOPLAI_RELAY_LIST_TIMEOUT_MS", LIST_TIMEOUT_MS);
 
 function withBearer(gateway: RemoteGateway, headers?: HeadersInit): Headers {
   const result = new Headers(headers);
@@ -159,7 +162,7 @@ export async function fetchRemoteJson<T>(
 ): Promise<T | null> {
   try {
     const response = await fetchRemoteWithRedirects(gateway, pathAndQuery, "agent-list", {
-      signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(listTimeoutMs()),
     });
     if (!response.ok) return null;
     return (await response.json()) as T;

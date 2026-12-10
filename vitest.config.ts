@@ -1,6 +1,7 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 import solid from "vite-plugin-solid";
+import { BalancedSequencer } from "./vitest.sequencer.js";
 
 const sharedSrc = fileURLToPath(
   new URL("./packages/shared/src/index.ts", import.meta.url)
@@ -9,6 +10,7 @@ const sharedSrcDir = fileURLToPath(
   new URL("./packages/shared/src/", import.meta.url)
 );
 const setupFile = fileURLToPath(new URL("./vitest.setup.ts", import.meta.url));
+const globalSetupFile = fileURLToPath(new URL("./vitest.global-setup.ts", import.meta.url));
 
 // Extension source directories (for vitest to use src/ instead of dist/)
 const extSrc = (name: string, file = "index.ts") =>
@@ -54,11 +56,16 @@ export default defineConfig({
     include: ["**/*.test.ts", "**/*.test.tsx"],
     // The desktop package script writes a gateway copy and the app bundle here.
     exclude: [...configDefaults.exclude, "apps/desktop/build/**", "apps/desktop/release/**"],
+    globalSetup: [globalSetupFile],
     setupFiles: [setupFile],
     fileParallelism: true,
-    maxWorkers: 4,
+    // 2-vCPU CI runners thrash when 4 workers run heavy gateway-boot files together.
+    maxWorkers: process.env.CI ? 2 : 4,
     minWorkers: 1,
+    testTimeout: 15_000,
     environmentMatchGlobs: [["apps/web/src/**/*.test.tsx", "jsdom"]],
+    // `--shard` splits files by measured duration (vitest.durations.json) instead of by path hash.
+    sequence: { sequencer: BalancedSequencer },
     deps: {
       inline: ["solid-js", "solid-js/web", "@solidjs/router"],
     },

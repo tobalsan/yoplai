@@ -45,18 +45,18 @@ export class StateStore {
     this.db = new Database(file);
   }
   bootstrap(): void {
-    this.db.exec(`CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, project_id TEXT, issue_id TEXT, identifier TEXT, workspace TEXT, profile_json TEXT, workflow_path TEXT, workflow_sha TEXT, pid INTEGER, started_at TEXT, finished_at TEXT, outcome TEXT, exit_code INTEGER, process_alive INTEGER DEFAULT 1, worker_id TEXT);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, project_id TEXT, issue_id TEXT, identifier TEXT, workspace TEXT, profile_json TEXT, workflow_path TEXT, workflow_sha TEXT, pid INTEGER, pid_started_at TEXT, started_at TEXT, finished_at TEXT, outcome TEXT, exit_code INTEGER, process_alive INTEGER DEFAULT 1, worker_id TEXT);
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, run_id TEXT, type TEXT, payload TEXT, created_at TEXT, log_path TEXT, log_offset INTEGER, log_line INTEGER, payload_preview TEXT);
 CREATE TABLE IF NOT EXISTS claims (project_id TEXT, issue_id TEXT, run_id TEXT, claimed_at TEXT, released_at TEXT);
 CREATE TABLE IF NOT EXISTS heartbeats (daemon_id TEXT PRIMARY KEY, pid INTEGER, last_tick TEXT, version TEXT);`);
-    for (const [table, column, type] of [["runs", "project_id", "TEXT"], ["runs", "worker_id", "TEXT"], ["events", "project_id", "TEXT"], ["claims", "project_id", "TEXT"], ["events", "log_path", "TEXT"], ["events", "log_offset", "INTEGER"], ["events", "log_line", "INTEGER"], ["events", "payload_preview", "TEXT"]] as const) {
+    for (const [table, column, type] of [["runs", "project_id", "TEXT"], ["runs", "worker_id", "TEXT"], ["runs", "pid_started_at", "TEXT"], ["events", "project_id", "TEXT"], ["claims", "project_id", "TEXT"], ["events", "log_path", "TEXT"], ["events", "log_offset", "INTEGER"], ["events", "log_line", "INTEGER"], ["events", "payload_preview", "TEXT"]] as const) {
       if (!hasColumn(this.db, table, column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     }
     this.db.exec(`CREATE INDEX IF NOT EXISTS events_run_id_id_idx ON events(run_id, id);`);
   }
-  insertRun(run: Record<string, unknown>): void { this.db.prepare(`INSERT OR REPLACE INTO runs (run_id, project_id, issue_id, identifier, workspace, profile_json, workflow_path, workflow_sha, pid, started_at, process_alive) VALUES (@runId,@projectId,@issueId,@identifier,@workspace,@profileJson,@workflowPath,@workflowSha,@pid,@startedAt,1)`).run({ projectId: "default", ...run }); }
+  insertRun(run: Record<string, unknown>): void { this.db.prepare(`INSERT OR REPLACE INTO runs (run_id, project_id, issue_id, identifier, workspace, profile_json, workflow_path, workflow_sha, pid, pid_started_at, started_at, process_alive) VALUES (@runId,@projectId,@issueId,@identifier,@workspace,@profileJson,@workflowPath,@workflowSha,@pid,@pidStartedAt,@startedAt,1)`).run({ projectId: "default", pidStartedAt: null, ...run }); }
   setWorkerId(runId: string, workerId: string | undefined): void { if (workerId) this.db.prepare(`UPDATE runs SET worker_id=? WHERE run_id=?`).run(workerId, runId); }
-  setRunPid(runId: string, pid: number | undefined): void { if (pid && pid > 0) this.db.prepare(`UPDATE runs SET pid=? WHERE run_id=?`).run(pid, runId); }
+  setRunPid(runId: string, pid: number | undefined, pidStartedAt?: string): void { if (pid && pid > 0) this.db.prepare(`UPDATE runs SET pid=?, pid_started_at=? WHERE run_id=?`).run(pid, pidStartedAt ?? null, runId); }
   finishRun(runId: string, outcome: string, exitCode?: number): void { this.db.prepare(`UPDATE runs SET finished_at=?, outcome=?, exit_code=?, process_alive=0 WHERE run_id=?`).run(new Date().toISOString(), outcome, exitCode ?? null, runId); }
   appendEvent(runId: string, type: string, payload: unknown, projectId?: string): void {
     const createdAt = new Date().toISOString();

@@ -683,7 +683,9 @@ describe("buildExtensionCatalog", () => {
     // module runner: vite-node's synthetic `import.meta` only carries
     // `url`/`env`/`filename`/`dirname` and has no `resolve`, so calling
     // `resolveBuiltInExtensionDir` in-process would always see
-    // `import.meta.resolve` as undefined regardless of the implementation.
+    // `import.meta.resolve` as undefined regardless of the implementation. The development condition resolves
+    // `@yoplai/shared` to its source, so this needs no build; the resolver walks up to the package root from `src/`
+    // exactly as it does from `dist/` in a packaged app.
     const catalogUrl = new URL("./catalog.ts", import.meta.url).href;
     const script = [
       `import { resolveBuiltInExtensionDir, resolveIconDataUri } from ${JSON.stringify(catalogUrl)};`,
@@ -692,7 +694,7 @@ describe("buildExtensionCatalog", () => {
     ].join("\n");
     const output = execFileSync(
       process.execPath,
-      ["--import", "tsx", "--input-type=module", "-e", script],
+      ["--conditions=development", "--import", "tsx", "--input-type=module", "-e", script],
       { encoding: "utf8" }
     );
     const { dir, iconDataUri } = JSON.parse(output) as {

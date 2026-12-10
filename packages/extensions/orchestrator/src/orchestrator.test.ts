@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -15,6 +16,7 @@ import {
   createTrackerClient,
   LinearClient,
   OrchestratorDaemon,
+  readProcessStartTime,
   PiRpcRunner,
   RetryPolicy,
   WorkflowLoader,
@@ -4575,12 +4577,160 @@ Do {{issue.identifier}}
       getConfig: () => ({ projects: [root] }),
       createTrackerClient: () => ({ pollIssues: vi.fn(async () => []) }) as any,
     });
-    await daemon.start();
+    // The stale run's pid is 1 with no recorded start time. Startup must not
+    // signal it: in a container pid 1 can belong to the user running the tests.
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    try {
+      await daemon.start();
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
     expect(store.listRecent(1)[0]).toMatchObject({
       outcome: "interrupted_gateway_restart",
     });
     await daemon.stop();
     store.close();
+  });
+
+  it("only signals stale workers whose recorded start time still matches", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "aih-orch-pidverify-"));
+    await writeWorkflow(root);
+    const store = new StateStore(path.join(root, "state.db"));
+    store.bootstrap();
+    const LIVE_PID = 424242;
+    const REUSED_PID = 424243;
+    const MISMATCH_PID = 424244;
+    const LEGACY_PID = 424245;
+    // Fake reader: every PID under test except REUSED_PID currently exists
+    // with start time "LIVE-START". REUSED_PID was recycled by the OS.
+    const readProcessStartTime = (pid: number): string | undefined =>
+      pid === REUSED_PID ? undefined : "LIVE-START";
+    const seed = (
+      runId: string,
+      pid: number | null,
+      pidStartedAt?: string
+    ) =>
+      store.insertRun({
+        runId,
+        projectId: path.basename(root),
+        issueId: `lin_${runId}`,
+        identifier: runId,
+        workspace: path.join(root, "workspaces", runId),
+        profileJson: "{}",
+        workflowPath: path.join(root, "WORKFLOW.md"),
+        workflowSha: "abc",
+        pid,
+        ...(pidStartedAt === undefined ? {} : { pidStartedAt }),
+        startedAt: new Date().toISOString(),
+      });
+    seed("r_match", LIVE_PID, "LIVE-START");
+    seed("r_reused", REUSED_PID, "OLD-START");
+    seed("r_mismatch", MISMATCH_PID, "OLD-START");
+    seed("r_legacy", LEGACY_PID);
+    seed("r_pid1", 1, "LIVE-START");
+    seed("r_self", process.pid, "LIVE-START");
+    seed("r_parent", process.ppid, "LIVE-START");
+    const ctx = {
+      getDataDir: () => path.dirname(root),
+      getConfig: () => ({
+        extensions: {
+          subagents: { profiles },
+          orchestrator: { projects: [root] },
+        },
+      }),
+      emit: vi.fn(),
+    } as any;
+    const daemon = new OrchestratorDaemon({
+      ctx,
+      store,
+      claims: new ClaimsRegistry(),
+      getConfig: () => ({ projects: [root] }),
+      createTrackerClient: () => ({ pollIssues: vi.fn(async () => []) }) as any,
+      readProcessStartTime,
+    });
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    try {
+      await daemon.start();
+      // Only the verified live worker is signaled; PID reuse (missing or
+      // mismatched start time), pid 1, own processes, and legacy rows are not.
+      expect(kill).toHaveBeenCalledTimes(1);
+      expect(kill).toHaveBeenCalledWith(LIVE_PID, "SIGTERM");
+    } finally {
+      kill.mockRestore();
+    }
+    await daemon.stop();
+    store.close();
+  });
+
+  it("readProcessStartTime reports the current process and rejects dead PIDs", () => {
+    expect(readProcessStartTime(process.pid)).toMatch(/\S/);
+    expect(readProcessStartTime(2147483647)).toBeUndefined();
+  });
+
+  it("stops the verified worker when the time zone changes between recording and restart", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "aih-orch-tzrestart-"));
+    await writeWorkflow(root);
+    const store = new StateStore(path.join(root, "state.db"));
+    store.bootstrap();
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
+      stdio: "ignore",
+    });
+    const beforeTZ = process.env.TZ;
+    try {
+      process.env.TZ = "Pacific/Auckland";
+      const startedAt = readProcessStartTime(child.pid!);
+      expect(startedAt).toMatch(/\S/);
+      store.insertRun({
+        runId: "r_tz",
+        projectId: path.basename(root),
+        issueId: "lin_tz",
+        identifier: "r_tz",
+        workspace: path.join(root, "workspaces", "r_tz"),
+        profileJson: "{}",
+        workflowPath: path.join(root, "WORKFLOW.md"),
+        workflowSha: "abc",
+        pid: child.pid,
+        pidStartedAt: startedAt,
+        startedAt: new Date().toISOString(),
+      });
+      // The pinned UTC read is unaffected by the zone change.
+      process.env.TZ = "America/New_York";
+      expect(readProcessStartTime(child.pid!)).toBe(startedAt);
+      const ctx = {
+        getDataDir: () => path.dirname(root),
+        getConfig: () => ({
+          extensions: {
+            subagents: { profiles },
+            orchestrator: { projects: [root] },
+          },
+        }),
+        emit: vi.fn(),
+      } as unknown as ConstructorParameters<typeof OrchestratorDaemon>[0]["ctx"];
+      const daemon = new OrchestratorDaemon({
+        ctx,
+        store,
+        claims: new ClaimsRegistry(),
+        getConfig: () => ({ projects: [root] }),
+        createTrackerClient: () =>
+          ({ pollIssues: vi.fn(async () => []) }) as unknown as ReturnType<
+            NonNullable<ConstructorParameters<typeof OrchestratorDaemon>[0]["createTrackerClient"]>
+          >,
+      });
+      const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+      try {
+        await daemon.start();
+        expect(kill).toHaveBeenCalledWith(child.pid, "SIGTERM");
+      } finally {
+        kill.mockRestore();
+      }
+      await daemon.stop();
+    } finally {
+      if (beforeTZ === undefined) delete process.env.TZ;
+      else process.env.TZ = beforeTZ;
+      child.kill("SIGKILL");
+      store.close();
+    }
   });
 
   it("coalesces queued ticks and batches HITL notifications", async () => {

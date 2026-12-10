@@ -123,6 +123,8 @@ describe("desktop relay: chat relay", () => {
     const localHome = path.join(tmpDir, "local");
     process.env.YOPLAI_HOME = path.join(localHome, ".yoplai");
     process.env.HOME = localHome;
+    // A stalled remote is cut off after 1 s instead of 3 s; the tests assert the cut-off, not the default.
+    process.env.YOPLAI_RELAY_LIST_TIMEOUT_MS = "1000";
     const probe = net.createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     localAppsPort = (probe.address() as AddressInfo).port;

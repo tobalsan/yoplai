@@ -5,9 +5,9 @@ import { clearConfigCacheForTests, setLoadedConfig } from "../config/index.js";
 import {
   createRuntimeSubagentHandlers,
   createSubagentHandlers,
-  printSubagentProfiles,
   registerSubagentCommands,
 } from "./subagent.js";
+import { printSubagentProfiles } from "./subagent-profiles.js";
 
 vi.mock("./user-token.js", () => ({
   loadCachedToken: vi.fn(() => null),

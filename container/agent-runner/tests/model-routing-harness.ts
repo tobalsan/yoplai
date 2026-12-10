@@ -422,12 +422,15 @@ export async function createRoutingHarness(runtime: RoutingRuntime) {
     },
     async report() {
       await waitIdle();
-      // Build before running routing tests so this real CLI uses current source.
-      // Cold-starting the built CLI takes ~0.7 s on a laptop but can pass 4 s on a
-      // loaded 2-vCPU CI runner, so give the spawn real headroom.
+      // The real CLI: the built entry once `pnpm build` ran, otherwise the source entry through tsx, so the
+      // sharded test jobs need no build. A cold start takes ~1 s on a laptop but can pass 4 s on a loaded
+      // 2-vCPU CI runner, so give the spawn real headroom.
+      const built = path.resolve("apps/gateway/dist/cli/index.js");
+      const entry = await fs.stat(built).then(() => [built], () => [
+        "--conditions=development", "--import", "tsx", path.resolve("apps/gateway/src/cli/index.ts"),
+      ]);
       const { stdout } = await promisify(execFile)(process.execPath, [
-        path.resolve("apps/gateway/dist/cli/index.js"),
-        "model-routing", "report", "--since", "2026-11-01", "--agent", id, "--json",
+        ...entry, "model-routing", "report", "--since", "2026-11-01", "--agent", id, "--json",
       ], { env: { ...process.env, NODE_OPTIONS: "" }, timeout: 15_000 });
       return JSON.parse(stdout) as ReturnType<typeof buildRoutingReport>;
     },

@@ -75,3 +75,13 @@ export function enableDurable(gateway: Gateway, cookie = "") {
 export function send(gateway: Gateway, message: string, clientSendId: string, cookie = "") {
   return gateway.request("/api/agents/pilot/messages", post("POST", { message, clientSendId }, cookie));
 }
+
+export async function signUp(gateway: Gateway, name: string) {
+  const response = await gateway.request("/api/auth/sign-up/email", post("POST", {
+    email: name + "@example.test", name, password: "fixture-password-123",
+  }));
+  expect(response.ok).toBe(true);
+  const cookie = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+  expect(cookie).not.toBe("");
+  return cookie;
+}

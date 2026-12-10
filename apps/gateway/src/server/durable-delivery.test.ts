@@ -584,8 +584,12 @@ it("deduplicates real Slack events across restarts and sends through the ingress
     const table = "| Long cultivar name | Seed packet count |\n| --- | --- |\n" + "| fern | 2 |\n".repeat(120);
     expect(table.length).toBeLessThan(4000);
     gateway.script("Slack HTTP failure.", "Slack rate limit.", table);
-    for (const [ts, uncertain] of [["3.0", 1], ["4.0", 2]] as const) {
+    for (const [ts, uncertain, sent] of [["3.0", 1, 3], ["4.0", 2, 4]] as const) {
       await deliver(ts);
+      // The fixture records every send attempt up front; wait for the attempt
+      // itself (event-driven) before polling the downstream metric, so a slow
+      // model turn on loaded CI cannot exhaust the metric budget.
+      await vi.waitFor(() => expect(posts).toHaveLength(sent), { timeout: 15_000 });
       await vi.waitFor(async () => expect(await (await gateway.request("local", metrics)).json()).toMatchObject({ uncertain }));
     }
     await deliver("5.0");

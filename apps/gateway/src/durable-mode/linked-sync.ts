@@ -1,4 +1,4 @@
-import { fetchRemote, LIST_TIMEOUT_MS } from "../relay/remote.js";
+import { fetchRemote, listTimeoutMs } from "../relay/remote.js";
 import { getLinkedGateways } from "../relay/state.js";
 import type { RemoteGateway } from "../relay/store.js";
 
@@ -44,7 +44,7 @@ export function createLinkedSync() {
     const id = ++state.attemptsStarted;
     let unsynced = false;
     try {
-      const deadline = AbortSignal.timeout(LIST_TIMEOUT_MS);
+      const deadline = AbortSignal.timeout(listTimeoutMs());
       await run(superseded ? AbortSignal.any([deadline, superseded]) : deadline);
     } catch {
       unsynced = true;

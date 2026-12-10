@@ -12,8 +12,12 @@ import { DEVICE_MAX_MESSAGE_BYTES } from "./device-registry.js";
 import type { DeviceExecutor } from "./device-exec.js";
 import { remoteDeviceUrl, remoteWsHeaders } from "./remote.js";
 import type { RemoteGateway } from "./store.js";
+import { envLimit, orderedRange } from "../config/limits.js";
 import { roomCapabilities, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
+// Starting values. Tests and operators can shorten them with YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS,
+// YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS and YOPLAI_DEVICE_LINK_CHECK_MS: whole milliseconds, with a maximum
+// below the minimum raised to it; explicit options still win.
 export const RECONNECT_MIN_MS = 1000;
 export const RECONNECT_MAX_MS = 30_000;
 export const GATEWAY_CHECK_MS = 5000;
@@ -52,12 +56,20 @@ class DeviceLinkClient {
   private status: DeviceLinkStatus = "connecting";
   /** True after a log line for a failure, until the next good connection. */
   private failureLogged = false;
+  private readonly reconnectMinMs: number;
+  private readonly reconnectMaxMs: number;
 
   constructor(
     readonly gateway: RemoteGateway,
     private readonly options: DeviceLinkManagerOptions
   ) {
-    this.delayMs = options.reconnectMinMs ?? RECONNECT_MIN_MS;
+    const bounds = orderedRange(
+      options.reconnectMinMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS", RECONNECT_MIN_MS),
+      options.reconnectMaxMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS", RECONNECT_MAX_MS)
+    );
+    this.reconnectMinMs = bounds.minMs;
+    this.reconnectMaxMs = bounds.maxMs;
+    this.delayMs = this.reconnectMinMs;
   }
 
   get isConnected(): boolean {
@@ -137,7 +149,7 @@ class DeviceLinkClient {
         this.connected = true;
         this.status = "connected";
         this.failureLogged = false;
-        this.delayMs = this.options.reconnectMinMs ?? RECONNECT_MIN_MS;
+        this.delayMs = this.reconnectMinMs;
         if (firstHello && !this.stopped && this.options.isRelayEnabled?.() !== false) {
           if (rooms && advertisedRooms && message.rooms) roomConnection = rooms.hub.connect({
             ...message.rooms,
@@ -216,7 +228,7 @@ class DeviceLinkClient {
   private scheduleReconnect(): void {
     if (this.stopped) return;
     this.timer = setTimeout(() => this.connect(), this.delayMs);
-    this.delayMs = Math.min(this.delayMs * 2, this.options.reconnectMaxMs ?? RECONNECT_MAX_MS);
+    this.delayMs = Math.min(this.delayMs * 2, this.reconnectMaxMs);
   }
 }
 
@@ -236,7 +248,7 @@ export class DeviceLinkManager {
 
   start(): void {
     this.reconcile();
-    this.timer = setInterval(() => this.reconcile(), this.options.checkIntervalMs ?? GATEWAY_CHECK_MS);
+    this.timer = setInterval(() => this.reconcile(), this.options.checkIntervalMs ?? envLimit("YOPLAI_DEVICE_LINK_CHECK_MS", GATEWAY_CHECK_MS));
     this.timer.unref();
   }
 

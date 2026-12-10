@@ -51,6 +51,12 @@ it("lists the six CLI runtimes with what the device has and what is installed", 
   await fs.writeFile(path.join(bin, "grok"), '#!/bin/sh\nprintf "grok 0.9.1\\n"\n', { mode: 0o700 });
   await fs.writeFile(path.join(bin, "agy"), "#!/bin/sh\nexit 2\n", { mode: 0o700 });
   await fs.writeFile(path.join(bin, "codex"), "#!/bin/sh\ntrap '' TERM\n/bin/sleep 5\n", { mode: 0o700 });
+  // macOS checks a new executable on its first run. Under a full test run that
+  // takes longer than the probe limit, so run the quick scripts once beforehand.
+  const { execFile } = await import("node:child_process");
+  for (const name of ["pi", "grok", "agy"]) {
+    await new Promise((resolve) => execFile(path.join(bin, name), ["--version"], resolve));
+  }
   const { getExtensionRuntime } = await import("../extensions/registry.js");
   const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
   const { createModelAccess } = await import("./model-access.js");

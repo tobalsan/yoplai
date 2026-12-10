@@ -350,8 +350,13 @@ function forkDashboardWorker(
     const workerPath = existsSync(sourceWorker)
       ? sourceWorker
       : fileURLToPath(new URL(`./${name}.js`, import.meta.url));
+    // edit-worker.ts is erasable TypeScript (no runtime .ts imports), so it
+    // forks directly with plain Node and skips the ~177ms tsx loader on CI.
+    // sql-worker.ts imports ../util/paths.js, which plain Node cannot resolve
+    // from source, so it keeps --import tsx. Compiled dist .js needs no loader.
+    const useTsx = existsSync(sourceWorker) && name !== "edit-worker";
     const child = fork(workerPath, [], {
-      execArgv: existsSync(sourceWorker) ? ["--import", "tsx"] : [],
+      execArgv: useTsx ? ["--import", "tsx"] : [],
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
     let finishing = false;

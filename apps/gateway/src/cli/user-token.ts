@@ -1,9 +1,7 @@
 import { Command } from "commander";
 import fs from "node:fs";
 import path from "node:path";
-import { readEnv, resolveBindHost } from "@yoplai/shared";
-import { loadConfig, CONFIG_DIR } from "../config/index.js";
-import { resolveConfigSecrets } from "../config/secrets.js";
+import { readEnv, resolveBindHost, resolveHomeDir } from "@yoplai/shared";
 import { logError } from "../logging.js";
 
 type CachedToken = {
@@ -33,7 +31,7 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 const TOKEN_CACHE_FILENAME = "user-token.json";
 
 function getTokenCachePath(): string {
-  return path.join(CONFIG_DIR, TOKEN_CACHE_FILENAME);
+  return path.join(resolveHomeDir(), TOKEN_CACHE_FILENAME);
 }
 
 export function loadCachedToken(): CachedToken | null {
@@ -58,10 +56,11 @@ export function saveCachedToken(token: CachedToken): void {
   }
 }
 
-function getApiBaseUrl(): string {
+async function getApiBaseUrl(): Promise<string> {
   const envUrl = readEnv("API_URL");
   if (envUrl) return envUrl;
 
+  const { loadConfig } = await import("../config/index.js");
   const config = loadConfig();
   const host = config.gateway?.host ?? resolveBindHost(config.gateway?.bind);
   const port = config.gateway?.port ?? 4000;
@@ -93,6 +92,7 @@ export async function createTokenInProcess(opts: {
   // prepareStartupConfig(). Resolve only the multi-user subtree here: better-auth
   // needs sessionSecret / OAuth refs as real strings, while resolving the full
   // config would fail on unrelated extensions' $env refs (e.g. DISCORD_TOKEN).
+  const { loadConfig } = await import("../config/index.js");
   const config = loadConfig();
   const muRaw = config.extensions?.multiUser;
   if (!muRaw?.enabled) {
@@ -100,9 +100,10 @@ export async function createTokenInProcess(opts: {
       "multi-user extension is not enabled in this Yoplai config"
     );
   }
+  const { resolveConfigSecrets } = await import("../config/secrets.js");
   const mu = await resolveConfigSecrets(muRaw);
 
-  const dataDir = opts.dataDir ?? CONFIG_DIR;
+  const dataDir = opts.dataDir ?? resolveHomeDir();
   const { initializeMultiUserDatabase, createMultiUserAuth } = await import(
     "@yoplai/extension-multi-user"
   );
@@ -198,7 +199,7 @@ export function registerUserTokenCommands(
         const cached = loadCachedToken();
         if (cached) {
           // HTTP path: use cached bearer to ask the gateway to create the token.
-          const baseUrl = options?.baseUrl ?? getApiBaseUrl();
+          const baseUrl = options?.baseUrl ?? (await getApiBaseUrl());
           const res = await bearerRequest(
             "/api/auth/api-key/create",
             {
@@ -255,7 +256,7 @@ export function registerUserTokenCommands(
           process.exit(1);
         }
 
-        const baseUrl = options?.baseUrl ?? getApiBaseUrl();
+        const baseUrl = options?.baseUrl ?? (await getApiBaseUrl());
         const params = opts.user
           ? `?userId=${encodeURIComponent(opts.user)}`
           : "";
@@ -287,7 +288,7 @@ export function registerUserTokenCommands(
           process.exit(1);
         }
 
-        const baseUrl = options?.baseUrl ?? getApiBaseUrl();
+        const baseUrl = options?.baseUrl ?? (await getApiBaseUrl());
         const res = await bearerRequest(
           `/api/user/token/${encodeURIComponent(tokenId)}`,
           { method: "DELETE" },
