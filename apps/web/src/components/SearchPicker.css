@@ -32,7 +32,8 @@
   .search-picker-panel[data-open="true"][data-side="above"] { transform: translateY(4px); }
 }
 .search-picker-search { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--border-default); color: var(--text-secondary); }
-.search-picker-search input[type="text"] { border: 0; padding: 8px 4px; border-radius: 4px; background: transparent; font-size: 14px; }
+.search-picker-search input[type="text"] { border: 0; padding: 8px 4px; border-radius: 4px; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
+.search-picker-search input[type="text"]::placeholder { color: var(--text-secondary); }
 .search-picker-search input[type="text"]:focus-visible { outline-offset: -2px; }
 .search-picker-list { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-block: 4px; }
 .search-picker-group { padding: 8px 10px 4px; font-size: 12px; font-weight: 600; }
