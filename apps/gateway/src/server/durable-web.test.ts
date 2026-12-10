@@ -22,7 +22,7 @@ describe("Durable web Main", () => {
       };
       if (transport === "ws") {
         const sender = await gateway.send("local", "Identify this leaf.", options, "ws");
-        await vi.waitFor(() => expect(sender.events.some((event) => event.type === "done" || event.type === "error")).toBe(true));
+        await vi.waitFor(() => expect(sender.events.some((event) => event.type === "done" || event.type === "error")).toBe(true), { timeout: 10_000 });
         expect(sender.events).toContainEqual(expect.objectContaining({ type: "done" }));
       } else {
         const response = await gateway.send("local", "Identify this leaf.", options);
@@ -36,7 +36,7 @@ describe("Durable web Main", () => {
 
       await fs.unlink(image);
       const retry = await gateway.send("local", "Identify this leaf.", options, "ws");
-      await vi.waitFor(() => expect(retry.events.some((event) => event.type === "done" || event.type === "error")).toBe(true));
+      await vi.waitFor(() => expect(retry.events.some((event) => event.type === "done" || event.type === "error")).toBe(true), { timeout: 10_000 });
       expect(retry.events).toContainEqual(expect.objectContaining({ type: "done" }));
       expect(gateway.callCount()).toBe(1);
       const feed = await gateway.request("local", "/api/agents/pilot/feed");

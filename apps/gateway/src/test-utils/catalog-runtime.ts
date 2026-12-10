@@ -11,7 +11,7 @@ const fixture = fileURLToPath(new URL("../extensions/release-catalog-runtime.fix
  * Runs the catalog fixture in a fresh gateway process with its own home. Each mode boots the whole gateway through
  * tsx, so one mode costs several seconds on a CI runner: keep new modes in the file whose modes share their theme.
  */
-export async function runCatalogRuntimeFixture(mode: string | string[], timeout = 15_000, env: NodeJS.ProcessEnv = {}) {
+export async function runCatalogRuntimeFixture(mode: string | string[], timeout = 25_000, env: NodeJS.ProcessEnv = {}) {
   const home = await fs.mkdtemp(path.join(process.cwd(), "node_modules/catalog-runtime-"));
   try {
     for (const step of [mode].flat()) {

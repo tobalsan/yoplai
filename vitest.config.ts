@@ -59,8 +59,10 @@ export default defineConfig({
     globalSetup: [globalSetupFile],
     setupFiles: [setupFile],
     fileParallelism: true,
-    maxWorkers: 4,
+    // 2-vCPU CI runners thrash when 4 workers run heavy gateway-boot files together.
+    maxWorkers: process.env.CI ? 2 : 4,
     minWorkers: 1,
+    testTimeout: 15_000,
     environmentMatchGlobs: [["apps/web/src/**/*.test.tsx", "jsdom"]],
     // `--shard` splits files by measured duration (vitest.durations.json) instead of by path hash.
     sequence: { sequencer: BalancedSequencer },
