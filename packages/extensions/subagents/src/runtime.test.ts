@@ -517,6 +517,59 @@ describe("subagent runtime logs", () => {
     }
   });
 
+  it("reports the interrupt when the child exits while persistence is still draining", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    // The child exits at once; the session-ID write below holds the queue so
+    // the exit finalizer cannot commit before an interrupt racing the drain.
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      'echo \'{"type":"thread.started","thread_id":"drain-session"}\'',
+      'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Survey done."}}\'',
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    let gateHit = false;
+    __subagentTestHooks.sessionWriteGate = () => {
+      gateHit = true;
+      return gate;
+    };
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Survey the sample.", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main", instruction: "Wrap it up." },
+      });
+      await vi.waitFor(() => expect(gateHit).toBe(true));
+      // The child has already exited while its finalizer is still queued
+      // behind the gated write; the interrupt below must own the report.
+      await vi.waitFor(() => expect(() => process.kill(run.pid!, 0)).toThrow());
+      const pending = interruptSubagentRun(options, run.id);
+      releaseGate();
+      const interrupted = await pending;
+      expect(interrupted.status).toBe("interrupted");
+      await waitForSubagentAttempt(run.id, run.startedAt);
+      await waitForSubagentBackgroundWork();
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        runId: run.id, status: "interrupted", output: "Survey done.",
+      }));
+      const state = JSON.parse(await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "state.json"), "utf8"));
+      expect(state.status).toBe("interrupted");
+      const history = (await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "history.jsonl"), "utf8"))
+        .split("\n").filter(Boolean);
+      expect(history.filter((line) => JSON.parse(line).type === "subagent.finished")).toHaveLength(1);
+    } finally {
+      releaseGate();
+      __subagentTestHooks.sessionWriteGate = undefined;
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("retries the same session ID after a failed first session-ID write", async () => {
     const binDir = path.join(tempDir, "bin");
     await fs.mkdir(binDir);
@@ -580,9 +633,15 @@ describe("subagent runtime logs", () => {
       expect(state.status).toBe("running");
       expect(state.finishedAt).toBeUndefined();
       expect(report).not.toHaveBeenCalled();
-      // A retrying interrupt can still settle the run afterwards.
+      // A retrying interrupt can still settle the run afterwards — and the
+      // failed first write must not have burned the report: the retry
+      // delivers exactly one report matching the persisted state.
       const interrupted = await interruptSubagentRun(options, run.id);
       expect(interrupted.status).toBe("interrupted");
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        runId: run.id, status: "interrupted", output: "Done.",
+      }));
       await waitForSubagentBackgroundWork();
     } finally {
       __subagentTestHooks.failNextTerminalWrite = false;

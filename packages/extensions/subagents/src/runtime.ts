@@ -936,10 +936,10 @@ async function spawnRunProcess(
     logsOffset: await fs.stat(paths.logs).then(({ size }) => size).catch(() => undefined),
   };
   if (reportAttempt) activeReportAttempts.set(runId, reportAttempt);
-  // The winning terminal mutation claims the report inside the serialized
-  // section, so the committed state and its report always belong together.
-  const pendingChildReport = (): ReportAttempt | undefined =>
-    activeReportAttempts.get(runId) === reportAttempt ? reportAttempt : undefined;
+  // The attempt stays registered until the serialized terminal mutation
+  // commits or stands down: an interrupt racing the draining persistence
+  // chain must still find the same attempt, and the winner elects the
+  // report together with the committed state.
   // One attempt identity even without report-back, so callers can await it.
   const attemptKey = `${runId}:${startedAt}`;
   trackAttempt(attemptKey);
@@ -949,22 +949,17 @@ async function spawnRunProcess(
     stdio: ["ignore", "pipe", "pipe"],
   });
   // Capture completion before initialization yields; descendants may keep stdio open.
-  // The report travels unclaimed; the serialized terminal mutation elects it.
-  const completion = new Promise<
-    { patch: FinishedRun; report?: ReportAttempt }
-  >((resolve) => {
+  // Only the terminal outcome travels here; the serialized terminal mutation
+  // looks the attempt up and elects its report after persisting the state.
+  const completion = new Promise<FinishedRun>((resolve) => {
     child.once("error", (error) => resolve({
-      patch: { status: "error", exitCode: null, signal: null, lastError: error.message },
-      report: pendingChildReport(),
+      status: "error", exitCode: null, signal: null, lastError: error.message,
     }));
     child.once("exit", (exitCode, signal) => resolve({
-      patch: {
-        status: exitCode === 0 ? "done" : "error",
-        exitCode,
-        signal,
-        lastError: exitCode === 0 ? undefined : `process exited (code ${exitCode ?? "null"})`,
-      },
-      report: pendingChildReport(),
+      status: exitCode === 0 ? "done" : "error",
+      exitCode,
+      signal,
+      lastError: exitCode === 0 ? undefined : `process exited (code ${exitCode ?? "null"})`,
     }));
   });
 
@@ -1085,13 +1080,15 @@ async function spawnRunProcess(
       })));
   });
 
-  void trackWork(completion.then(({ patch, report }) => {
+  void trackWork(completion.then((patch) => {
     activeChildren.delete(runId);
-    if (activeReportAttempts.get(runId) === reportAttempt) activeReportAttempts.delete(runId);
+    // Do NOT drop the report attempt here: interruptSubagentRun racing this
+    // drain must still find it, and the loser stands down without consuming it.
     // Serialize final state with output writes, including data delivered after exit.
     // The terminal mutation itself runs inside the per-run queue, after every
-    // queued session-ID write, and elects its report there.
-    persistence = trackWork(persistence.then(() => finishRun(options, runId, patch, report, state.startedAt)));
+    // queued session-ID write, looks the attempt up, and elects its report
+    // only after the terminal state is durably committed.
+    persistence = trackWork(persistence.then(() => finishRun(options, runId, patch, state.startedAt)));
   }));
 
   // Node drains untouched pipes after exit, so install all handlers before yielding.
@@ -1136,11 +1133,10 @@ async function finishRun(
   options: RuntimeOptions,
   runId: string,
   patch: FinishedRun,
-  attempt?: ReportAttempt,
   attemptStartedAt?: string
 ): Promise<void> {
   return withFinalization(runId, () =>
-    finishRunLocked(options, runId, patch, attempt, attemptStartedAt)
+    finishRunLocked(options, runId, patch, attemptStartedAt)
   );
 }
 
@@ -1148,11 +1144,14 @@ async function finishRun(
 // together, persists them, and only then delivers the report — so an
 // exit-vs-interrupt race can never commit a state without its report, and a
 // queued session-ID write can never restore `running` afterwards.
+// The attempt is looked up here (never passed in): it stays registered from
+// spawn until the winner commits, so an interrupt racing a drained exit
+// path finds the same attempt, and a failed write leaves it unclaimed for
+// the retry.
 async function finishRunLocked(
   options: RuntimeOptions,
   runId: string,
   patch: FinishedRun,
-  attempt?: ReportAttempt,
   attemptStartedAt?: string
 ): Promise<void> {
     const paths = runPaths(options.dataDir, runId);
@@ -1177,35 +1176,13 @@ async function finishRunLocked(
     }
     // Exactly one terminal mutation wins per attempt: a terminal state is never
     // overwritten, so interrupt-after-exit and exit-after-interrupt agree.
-    // The winner is whoever holds this queue section first, and it claims the
-    // report here — never before — so state and report always match.
     if (current && current.status !== "running" && current.status !== "starting") {
       if (attemptKey) settleAttempt(attemptKey);
       return;
     }
-    const claimed = claimReport(attempt);
-    const report = options.report;
-    let result: SubagentReportInput | undefined;
-    if (claimed && report) {
-      const { instruction, ...target } = claimed.destination;
-      const output = await reportOutputTail(options, runId, claimed.logsOffset);
-      const details = [
-        `Subagent ${claimed.label} (${runId}) finished with status ${patch.status}.`,
-        patch.lastError && `Error: ${patch.lastError}`,
-        instruction && `Instruction: ${instruction}`,
-      ].filter(Boolean).join("\n");
-      result = {
-        ...target,
-        label: claimed.label,
-        requestId: `subagent:${claimed.key}`,
-        runId,
-        status: patch.status,
-        ...(patch.lastError && { error: patch.lastError }),
-        ...(instruction && { instruction }),
-        output,
-        text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
-      };
-    }
+    // Look the attempt up now, but claim it only after the terminal state
+    // below is durably committed: a failed write must leave the attempt
+    // registered and unclaimed so a retrying interrupt still reports.
     const finishedAt = new Date().toISOString();
     if (__subagentTestHooks.failNextTerminalWrite) {
       __subagentTestHooks.failNextTerminalWrite = false;
@@ -1237,7 +1214,35 @@ async function finishRunLocked(
       );
       fail(error);
     }
-    // Persistence succeeded: publish liveness, notify, and settle first.
+    // Persistence succeeded: elect the report now, build its payload, and
+    // consume the registration — all still inside the serialized section.
+    const active = attemptKey ? activeReportAttempts.get(runId) : undefined;
+    const matched = active && active.key === attemptKey ? active : undefined;
+    const claimed = claimReport(matched);
+    if (matched && activeReportAttempts.get(runId) === matched) activeReportAttempts.delete(runId);
+    const report = options.report;
+    let result: SubagentReportInput | undefined;
+    if (claimed && report) {
+      const { instruction, ...target } = claimed.destination;
+      const output = await reportOutputTail(options, runId, claimed.logsOffset);
+      const details = [
+        `Subagent ${claimed.label} (${runId}) finished with status ${patch.status}.`,
+        patch.lastError && `Error: ${patch.lastError}`,
+        instruction && `Instruction: ${instruction}`,
+      ].filter(Boolean).join("\n");
+      result = {
+        ...target,
+        label: claimed.label,
+        requestId: `subagent:${claimed.key}`,
+        runId,
+        status: patch.status,
+        ...(patch.lastError && { error: patch.lastError }),
+        ...(instruction && { instruction }),
+        output,
+        text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
+      };
+    }
+    // Publish liveness, notify, and settle first.
     const currentLive = liveRunsById.get(runId);
     if (currentLive) {
       liveRunsById.set(runId, {
@@ -1275,7 +1280,6 @@ export async function interruptSubagentRun(
     : run.status === "running" || run.status === "starting";
   if (!active) return run;
   const child = activeChildren.get(runId);
-  const attempt = activeReportAttempts.get(runId);
   if (child && !child.killed) child.kill("SIGTERM");
   else if (run.pid) {
     try {
@@ -1284,15 +1288,14 @@ export async function interruptSubagentRun(
       // Already stopped.
     }
   }
-  // Pass the attempt unclaimed: the serialized terminal mutation elects the
-  // report together with the winning outcome, in either exit/interrupt order.
-  const report = attempt?.key === `${runId}:${run.startedAt}` ? attempt : undefined;
+  // The attempt stays registered; the serialized terminal mutation looks it
+  // up and elects the report together with the winning outcome.
   await finishRun(options, runId, {
     status: "interrupted",
     exitCode: null,
     signal: "SIGTERM",
     lastError: undefined,
-  }, report, run.startedAt);
+  }, run.startedAt);
   const interrupted = await toRun(options.dataDir, runId);
   if (!interrupted) throw new Error(`Subagent not found: ${runId}`);
   return interrupted;
