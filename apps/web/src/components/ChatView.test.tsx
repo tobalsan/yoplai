@@ -3286,6 +3286,24 @@ describe("ChatView abort handling", () => {
     expect(queryByRole(container, "button", { name: "Stop agent" })).toBeNull();
   });
 
+  it.each([
+    { admission: {}, label: undefined },
+    { admission: { inTurn: "queue" }, label: "Queued" },
+  ])("corrects a private thread prediction from its 202 response ($label)", async ({ admission, label }) => {
+    const live = { runId: "firing", text: "Checking the kiln.", reasoning: [], toolCalls: [] };
+    const { container, post, composer } = await renderAttachmentThread(() => Response.json({ ...feedWindow([]), live }));
+    await waitFor(() => expect(queryByText(container, live.text)).not.toBeNull());
+    post.mockReturnValueOnce(Response.json({ status: "accepted", submissionId: 1, ...admission }, { status: 202 }));
+
+    fireEvent.input(composer, { target: { value: "Try a second coat." } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    expect(queryByText(container, "Steering")).not.toBeNull();
+    await waitFor(() => expect(queryByText(container, "Steering")).toBeNull());
+    expect(queryByText(container, "Try a second coat.")).not.toBeNull();
+    if (label) expect(queryByText(container, label)).not.toBeNull();
+    else expect(queryByText(container, "Queued")).toBeNull();
+  });
+
   async function renderAttachmentThread(
     readFeed: () => Response | Promise<Response> = () => Response.json(feedWindow([])),
     threadListError?: () => boolean,

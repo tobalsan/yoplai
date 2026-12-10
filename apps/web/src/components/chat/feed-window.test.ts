@@ -161,3 +161,22 @@ it("updates a revised checklist on the existing answer ID", async () => {
   feed.onFrame({ type: "feed_delta", agentId: "pear-agent", seq: 2, upsert: [revised], hasBefore: false, live: null });
   expect(feed.items()).toEqual([user("m_8"), revised]);
 });
+
+it("predicts a pending label only during a live turn and applies admission corrections", async () => {
+  const feed = createFeedWindow(vi.fn().mockResolvedValue(windowOf([])));
+  await feed.openTail();
+  const idle = feed.addPendingSend("Idle question", "interrupt");
+  expect(feed.pendingSends()[0]?.inTurn).toBeUndefined();
+  idle();
+
+  const live = { runId: "run", text: "", reasoning: [], toolCalls: [] };
+  feed.onFrame({ ...snapshot([]), live });
+  const pending = feed.addPendingSend("Count the pears", "interrupt");
+  expect(feed.pendingSends()[0]?.inTurn).toBe("interrupt");
+  pending.setInTurn("queue");
+  expect(feed.pendingSends()[0]?.inTurn).toBe("queue");
+  pending.setInTurn(undefined);
+  expect(feed.pendingSends()[0]?.inTurn).toBeUndefined();
+  pending();
+  expect(feed.pendingSends()).toEqual([]);
+});

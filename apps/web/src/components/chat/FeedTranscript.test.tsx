@@ -58,6 +58,7 @@ function mount(load: (id: string, signal: AbortSignal) => Promise<FeedDetail>, m
       feed.onFrame({ type: "feed_snapshot", seq: ++seq, agentId: "orchard", hasBefore: false, items, live });
     },
     openMap: () => appViews.open(viewKey(view)),
+    addPendingSend: feed.addPendingSend,
   };
 }
 
@@ -529,4 +530,59 @@ it("shows only activity for an empty settled reply, while detail is pending and 
   pending.shift()!({ id: "m_2", timestamp: started, text: "", reasoning: ["Hmm"], toolCalls: calls, parts: [{ type: "tool", call: calls[0] }, { type: "thinking", thinking: "Hmm" }] });
   await waitFor(() => expect(root.querySelector(".feed-row")).toBeTruthy());
   expect(queryByText(root, "Checking")).toBeNull();
+});
+
+it("shows Steering across the pending echo and Steered when the turn ends", () => {
+  const { frame, addPendingSend } = mount(async () => { throw new Error("no detail"); }, "simple", false, { agentName: "Iris" });
+  const first: FeedItem = { id: "m_1", role: "user", sender: "Local user", timestamp: started, text: "Check the orchard" };
+  const followUp: FeedItem = { ...first, id: "m_2", timestamp: later, text: "Start with the pears", inTurn: "steer" };
+  const live = { text: "", reasoning: [], toolCalls: [] };
+
+  frame([first], live);
+  addPendingSend("Start with the pears");
+  const pending = getByText(root, "Steering");
+  expect(pending.parentElement?.textContent).not.toContain("Local user");
+  expect(pending.getAttribute("title")).toBe("Sent into Iris's current turn. Iris reads it before the next step.");
+  expect(pending.querySelector(".fa-solid.fa-arrow-turn-down")).toBeTruthy();
+
+  frame([first, followUp, { id: "m_3", role: "seam", timestamp: later, text: "Context compacted", reason: "threshold", carried: { firstKept: "m_2", indexed: 0 } }], live);
+  const placed = getByText(root, "Steering");
+  expect(placed.parentElement?.textContent).toMatch(/^Local user · .+ · Steering$/);
+  expect(placed.previousElementSibling?.tagName).toBe("TIME");
+  frame([first, followUp]);
+  expect(queryByText(root, "Steering")).toBeNull();
+  expect(getByText(root, "Steered").getAttribute("title")).toBe(pending.getAttribute("title"));
+});
+
+it("shows a queue downgrade in the pending footer and removes it when placed", () => {
+  const { frame, addPendingSend } = mount(async () => { throw new Error("no detail"); }, "simple", false, { agentName: "Iris" });
+  frame([], { text: "", reasoning: [], toolCalls: [] });
+  const pending = addPendingSend("Start over", "interrupt");
+  const interrupting = getByText(root, "Interrupting");
+  expect(interrupting.getAttribute("title")).toBe("Stopped Iris's current turn. It starts again from this message.");
+  expect(interrupting.querySelector(".fa-solid.fa-hand")).toBeTruthy();
+
+  pending.setInTurn("queue");
+  expect(queryByText(root, "Interrupting")).toBeNull();
+  const queued = getByText(root, "Queued");
+  expect(queued.querySelector(".fa-regular.fa-clock")).toBeTruthy();
+  expect(queued.getAttribute("title")).toBe("Iris answers this after finishing the current turn.");
+
+  frame([{ id: "m_1", role: "user", sender: "Local user", timestamp: later, text: "Start over" }]);
+  expect(queryByText(root, "Queued")).toBeNull();
+  expect(getByText(root, "Start over")).toBeTruthy();
+});
+
+it.each([false, true])("only shows the stored interrupt label outside rooms (room: %s)", (room) => {
+  const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", room,
+    room ? { userAvatar: () => <span>Avatar</span> } : {});
+  frame([{ id: "m_1", role: "user", sender: "Local user", timestamp: later, text: "Start over", inTurn: "interrupt" }]);
+  if (room) {
+    expect(getByText(root, "Avatar")).toBeTruthy();
+    expect(queryByText(root, "Interrupted the agent")).toBeNull();
+  } else {
+    const label = getByText(root, "Interrupted the agent");
+    expect(label.querySelector(".fa-solid.fa-hand")).toBeTruthy();
+    expect(label.getAttribute("title")).toBe("Stopped the agent's current turn. It starts again from this message.");
+  }
 });

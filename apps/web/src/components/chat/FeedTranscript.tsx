@@ -2,7 +2,7 @@ import { UserImageThumbnails, createUserImages } from "./UserImageThumbnails";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { isNoReply } from "@yoplai/shared/no-reply";
-import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall, TurnPlan } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall, InTurnMode, TurnPlan } from "@yoplai/shared/types";
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
@@ -348,6 +348,32 @@ function FeedTime(props: { timestamp: number }) {
   </time>;
 }
 
+const submissionLabels = {
+  steer: { icon: "fa-solid fa-arrow-turn-down", live: "Steering", history: "Steered" },
+  queue: { icon: "fa-regular fa-clock", live: "Queued", history: "" },
+  interrupt: { icon: "fa-solid fa-hand", live: "Interrupting", history: "Interrupted" },
+};
+
+function SubmissionLabel(props: { mode?: InTurnMode; live: boolean; agentName?: string }) {
+  const agent = () => props.agentName || "the agent";
+  const subject = () => props.agentName || "The agent";
+  const tooltip = (mode: InTurnMode) => {
+    switch (mode) {
+      case "steer": return `Sent into ${agent()}'s current turn. ${subject()} reads it before the next step.`;
+      case "queue": return `${subject()} answers this after finishing the current turn.`;
+      case "interrupt": return `Stopped ${agent()}'s current turn. It starts again from this message.`;
+    }
+  };
+
+  return <Show when={props.mode}>{(mode) => <>
+    {" · "}<span class="feed-submission-mode" classList={{ "is-live": props.live }} title={tooltip(mode())}>
+      <i class={submissionLabels[mode()].icon} aria-hidden="true" />
+      {props.live ? submissionLabels[mode()].live
+        : mode() === "interrupt" ? `Interrupted ${agent()}` : submissionLabels[mode()].history}
+    </span>
+  </>}</Show>;
+}
+
 function startOfDay(timestamp: number) {
   const date = new Date(timestamp);
   date.setHours(0, 0, 0, 0);
@@ -574,6 +600,7 @@ export function FeedTranscript(props: TranscriptProps & {
 }) {
   const live = createMemo(() => props.feed.detached() ? null : props.feed.live());
   const running = createMemo(() => !!live());
+  const lastUserId = createMemo(() => props.feed.items().findLast((item) => item.role === "user")?.id);
   const livePlan = createMemo(() => live()?.plan);
   const today = createToday();
   type Turn = { key: string; plan?: TurnPlan; previousSegment?: string };
@@ -812,6 +839,8 @@ export function FeedTranscript(props: TranscriptProps & {
               <div class="message-time">
                 <Show when={props.userAvatar} fallback={<>
                   {message().sender}{message().surface && message().surface !== "web" ? ` · ${message().surface}` : ""} · <FeedTime timestamp={message().timestamp} />
+                  <SubmissionLabel mode={message().inTurn} agentName={props.agentName}
+                    live={message().inTurn === "steer" && running() && message().id === lastUserId()} />
                 </>}>{(avatar) => <>
                   {avatar()(message())}
                   <strong class="feed-sender">{message().sender}</strong>
@@ -871,7 +900,10 @@ export function FeedTranscript(props: TranscriptProps & {
         <Show when={transcript().days.get(`pending:${index()}`)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <div class="message user no-anim">
           <div class="content">{send.text}</div>
-          <div class="message-time"><FeedTime timestamp={send.timestamp} /></div>
+          <div class="message-time">
+            <FeedTime timestamp={send.timestamp} />
+            <Show when={!props.userAvatar}><SubmissionLabel mode={send.inTurn} agentName={props.agentName} live /></Show>
+          </div>
         </div>
       </>}</For>
       <Show when={showWorking()}><WorkingIndicator /></Show>

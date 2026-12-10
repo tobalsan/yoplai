@@ -49,6 +49,7 @@ it("settles a follow-up steered into the running CLI turn with its answer", asyn
     expect((await gateway.postMessage("local", "Water the orchard", { clientSendId: "orchard" })).status).toBe(202);
     await started.promise;
     const followUp = await gateway.send("local", "Start with the pear trees", { clientSendId: "pear-first" }, "ws");
+    await vi.waitFor(() => expect(followUp.events).toContainEqual({ type: "admitted", inTurn: "steer" }));
     await vi.waitFor(() => expect(steer).toHaveBeenCalledWith(handle, "[from Local user via web]\nStart with the pear trees", undefined));
     await vi.waitFor(async () => {
       expect((await readFeed(gateway)).items.map(({ text }) => text)).toEqual([
@@ -128,6 +129,27 @@ function heldRuntime() {
   return { started, release, run };
 }
 
+it("reports queue for CLI runtimes without steering capability", async () => {
+  const held = heldRuntime();
+  const gateway = await startDurableTestGateway({
+    extraYaml: "sdk: echo", fixtureExtensions: [runtimeFixture(held.run)],
+  });
+  try {
+    await send(gateway, "Inspect the orchard", "orchard");
+    await held.started.promise;
+    const queued = await gateway.postMessage("local", "Inspect the pears", { clientSendId: "pears" });
+    expect(queued.status).toBe(202);
+    expect(await queued.json()).toMatchObject({ inTurn: "queue" });
+    held.release.resolve();
+    expect((await gateway.waitForIdle("local")).items.map(({ text }) => text)).toEqual([
+      "Inspect the orchard", "Orchard inspected.", "Inspect the pears", "Follow-up completed.",
+    ]);
+  } finally {
+    held.release.resolve();
+    await gateway.close();
+  }
+});
+
 async function send(gateway: Gateway, message: string, clientSendId: string) {
   expect((await gateway.postMessage("local", message, { clientSendId })).status).toBe(202);
 }
@@ -153,7 +175,9 @@ it.each(["rejected", "throws"] as const)("runs the queued inputs next when the s
       "orchard-turn", "[from Local user via web]\nInspect the pears", undefined,
     ));
     await attempted.promise;
-    await send(gateway, "Inspect the apples", "apples");
+    const blocked = await gateway.postMessage("local", "Inspect the apples", { clientSendId: "apples" });
+    expect(blocked.status).toBe(202);
+    expect(await blocked.json()).toMatchObject({ inTurn: "queue" });
     ended.resolve();
     await delay(250);
     expect(steer).toHaveBeenCalledTimes(1);

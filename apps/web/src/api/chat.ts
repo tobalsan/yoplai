@@ -1,4 +1,4 @@
-import type { McpAppView, McpAppViewReference } from "@yoplai/shared/types";
+import type { InTurnMode, McpAppView, McpAppViewReference } from "@yoplai/shared/types";
 import type {
   FileAttachment,
   SessionSummary,
@@ -21,6 +21,7 @@ export type DoneMeta = {
 };
 
 export type StreamCallbacks = {
+  onAdmitted?: (inTurn?: InTurnMode) => void;
   onText: (text: string) => void;
   onThinking?: (text: string) => void;
   onToolCall?: (id: string, name: string, args: unknown, parentToolCallId?: string, view?: McpAppView) => void;
@@ -269,6 +270,7 @@ export function streamMessage(
   let ws: WebSocket;
   let terminated = false;
   let approvalsClosed = false;
+  let receivedAdmission = false;
   let canRetry = options?.retryOnDisconnect === true;
   let receivedText = "";
   let replayPrefix = "";
@@ -308,6 +310,11 @@ export function streamMessage(
     socket.onmessage = (e) => {
       if (socket !== ws || terminated) return;
       const event = JSON.parse(e.data) as WsStreamEvent;
+      if (event.type === "admitted") {
+        // A replay of this send ID is acknowledged without an in-turn decision.
+        if (receivedAdmission) return;
+        receivedAdmission = true;
+      }
       if (event.type === "done" || event.type === "error" || event.type === "turn_exists") {
         terminated = true;
         closeApprovals();

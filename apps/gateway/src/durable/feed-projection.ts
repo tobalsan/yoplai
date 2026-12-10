@@ -42,7 +42,7 @@ export type PublicRecord =
   | { kind: "result"; message: PublicResult }
   | { kind: "plan"; entryId: EntryId; plan: TurnPlan };
 type FailureRecord = Extract<PublicRecord, { kind: "failure" }>;
-type UserRecord = { kind: "user"; id: string; sender: string; run?: string; attachments?: { filename: string; mimeType: string; fileId?: string }[]; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> };
+type UserRecord = { kind: "user"; id: string; sender: string; inTurn?: Extract<FeedItem, { role: "user" }>["inTurn"]; run?: string; attachments?: { filename: string; mimeType: string; fileId?: string }[]; surface: NonNullable<Extract<FeedItem, { role: "user" }>["surface"]>; message: Extract<FullHistoryMessage, { role: "user" }> };
 // Some events also have a user-shaped record for model-facing consumers.
 type EventRecord = { kind: "event"; item: Extract<FeedItem, { role: "event" }>; digest?: UserRecord; threadKey?: string; legacyThread?: string };
 
@@ -353,7 +353,8 @@ export function projectRecords(
         : "";
       const attachments = "attachments" in data && data.attachments?.length ? data.attachments : undefined;
       const text = [data.text, files].filter(Boolean).join("\n\n");
-      const user: UserRecord = { kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web", ...(attachments && { attachments }), message: {
+      const inTurn = "inTurn" in data ? data.inTurn : undefined;
+      const user: UserRecord = { kind: "user", id: "m_" + entry.id, sender, surface: data.surface ?? "web", ...(inTurn && { inTurn }), ...(attachments && { attachments }), message: {
         role: "user", timestamp: data.timestamp, content: [{ type: "text", text }],
       } };
       records.push(subagentEvent(entry, user) ?? user);
@@ -525,6 +526,7 @@ export function feedItems(records: readonly PublicRecord[], deliveries?: Readonl
     const base = { id, timestamp: message.timestamp, text: publicText(message.content) };
     items.push(record.kind === "user" ? { ...base, role: "user", sender: record.sender, surface: record.surface,
       ...(record.attachments && { attachments: record.attachments }),
+      ...(record.inTurn && { inTurn: record.inTurn }),
       ...(includeRuns && record.run !== undefined && { run: record.run }) }
       : { ...base, role: "failure", kind: record.message.meta.failure.kind });
   }

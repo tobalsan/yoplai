@@ -87,6 +87,7 @@ type SendRequest = {
   turnId?: string;
   onTaggedError?: () => void;
   onDurableFailure?: (code?: string) => void;
+  onAdmitted?: StreamCallbacks["onAdmitted"];
   // The composer captures this before restore/compaction; later selections belong to the next send.
   pendingFiles: readonly PendingFile[];
 };
@@ -1339,7 +1340,7 @@ export function createChatSession(input: ChatSessionInput) {
   const restoreArchived = () => restoreSession("Failed to restore session.");
 
   const performSend = async (
-    { text, pendingFiles, turnId, onTaggedError, onDurableFailure }: SendRequest,
+    { text, pendingFiles, turnId, onTaggedError, onDurableFailure, onAdmitted }: SendRequest,
     resolve: (result: SendResult) => void,
     beforeSubmit?: () => void,
   ): Promise<void> => {
@@ -1675,6 +1676,7 @@ export function createChatSession(input: ChatSessionInput) {
             queuedBlocks.push(fileBlock);
           },
           ...messageApprovalCallbacks(input.agentId()),
+          onAdmitted,
           onSessionReset: (sessionId) => {
             if (!isCurrentQueuedStream() || isDurableSend) return;
             queuedResetFrom = queuedSession;
@@ -1929,6 +1931,7 @@ export function createChatSession(input: ChatSessionInput) {
           appendStreamingFileBlock(fileBlock);
         },
         ...messageApprovalCallbacks(input.agentId()),
+        onAdmitted,
         onSessionReset: (sessionId) => {
           if (!isCurrentDirectStream() || isDurableSend) return;
           resetFromSession = streamSession;

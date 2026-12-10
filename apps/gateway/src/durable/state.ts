@@ -1,6 +1,6 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineDoc, defineEntry, type ConversationId, type EntryId, type SubmissionId } from "@earendil-works/pi-durable";
-import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, McpAppViewReference, RunFailureKind, SubagentReportInput } from "@yoplai/shared";
+import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, McpAppViewReference, RunFailureKind, StoredInTurnMode, SubagentReportInput } from "@yoplai/shared";
 import type { WebSender } from "./contract.js";
 
 export type StoredSubagentReport = Pick<SubagentReportInput, "label" | "runId" | "status" | "error" | "instruction" | "output">;
@@ -12,6 +12,7 @@ type WebInput = {
   route: { surface: "web"; user: string };
   text: string;
   attachments?: { filename: string; mimeType: FileAttachment["mimeType"]; fileId?: string }[];
+  inTurn?: StoredInTurnMode;
   subagent?: StoredSubagentReport;
   extension?: true;
 };

@@ -1093,10 +1093,11 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       setDurableSendError("");
       jumpToLatest();
     }
-    const clearPending = selected ? feed()?.addPendingSend(text) : undefined;
+    const clearPending = selected ? feed()?.addPendingSend(text, agent()?.queueMode) : undefined;
     const clearPosting = () => setThreadPosting((pending) => new Set([...pending].filter((item) => item !== scope)));
     try {
-      await sendThreadMessage(agentId, thread, text, request.id, files?.attachments);
+      const { inTurn } = await sendThreadMessage(agentId, thread, text, request.id, files?.attachments);
+      clearPending?.setInTurn(inTurn);
       // The original submission may have reached the feed before its HTTP response was lost.
       if (retrying) clearPending?.();
       threadSendRetries.delete(scope);
@@ -1236,7 +1237,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       jumpToLatest();
     }
     const draftScope = main ? currentSession() : undefined;
-    const clearPending = main ? feed()?.addPendingSend(message.text || "Attached file(s).") : undefined;
+    const clearPending = main ? feed()?.addPendingSend(message.text || "Attached file(s).", agent()?.queueMode) : undefined;
     let rejected = false;
     const restoreDraft = () => {
       if (draftScope !== currentSession()) return;
@@ -1252,6 +1253,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       const result = await session.send({
         text: message.text,
         pendingFiles: currentPendingFiles,
+        onAdmitted: clearPending?.setInTurn,
         onDurableFailure: main ? (code) => {
           const rejected = code === "send_rejected";
           clearPending?.(rejected);

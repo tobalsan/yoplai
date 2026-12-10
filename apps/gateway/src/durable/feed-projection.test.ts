@@ -528,3 +528,18 @@ it("shows how many older requests a renewed CLI session indexed", () => {
   const renewed = entry(12, SessionRenewedEntry.kind, { data: { firstKept: 9, timestamp: 120, indexed: 7 } });
   expect(feedItems(projectRecords([renewed], {}, new Set(), "en"))).toMatchObject([{ role: "seam", carried: { firstKept: "m_9", indexed: 7 } }]);
 });
+
+it("keeps steer and interrupt decisions on user feed items", () => {
+  const input = (id: number, text: string, inTurn?: "steer" | "interrupt") => entry(id, InputEntry.kind, { data: {
+    timestamp: id, text, surface: "web", sender: { id: "local", name: "Local user" }, route: { surface: "web", user: "local" },
+    ...(inTurn && { inTurn }),
+  } });
+  const items = feedItems(projectRecords([
+    input(10, "Start"), input(11, "Change direction", "steer"), input(12, "Start over", "interrupt"),
+  ], {}, new Set(), "en"));
+  expect(items[0]).not.toHaveProperty("inTurn");
+  expect(items.slice(1)).toMatchObject([
+    { role: "user", text: "Change direction", inTurn: "steer" },
+    { role: "user", text: "Start over", inTurn: "interrupt" },
+  ]);
+});

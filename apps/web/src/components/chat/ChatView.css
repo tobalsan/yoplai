@@ -906,6 +906,22 @@
           color: color-mix(in srgb, var(--accent) 48%, var(--text-muted));
         }
 
+        .feed-submission-mode {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 5px;
+          white-space: nowrap;
+        }
+
+        .feed-submission-mode i {
+          font-size: .82em;
+          opacity: .85;
+        }
+
+        .feed-submission-mode.is-live {
+          font-weight: 600;
+        }
+
         .message.assistant .message-time {
           text-align: left;
         }
