@@ -280,7 +280,7 @@ describe("Usage limits setting", () => {
   it("stays hidden when the gateway refuses the quota setting", async () => {
     serve((url) => url === "/api/admin/model-quota" ? new Response(null, { status: 403 }) : undefined);
     const page = mount();
-    await page.findByText("Durable mode");
+    await page.findByText("Natural conversations");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(page.queryByRole("switch", { name: "Usage limits" })).toBeNull();
   });

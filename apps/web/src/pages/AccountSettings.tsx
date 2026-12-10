@@ -135,7 +135,7 @@ export function AccountSettings() {
       mutate(await saveDurableMode(enabled));
     } catch {
       mutate(previous);
-      showToast("Could not save Durable mode. Try again.", "error");
+      showToast("Could not save Natural conversations. Try again.", "error");
     } finally {
       setSaving(false);
     }
@@ -158,8 +158,8 @@ export function AccountSettings() {
             {(setting) => (
               <div class="account-settings-row">
                 <div>
-                  <strong id="durable-mode-label">Durable mode</strong>
-                  <p id="durable-mode-description">Use Durable Main for non-sandboxed agents on this gateway and linked gateways.</p>
+                  <strong id="durable-mode-label">Natural conversations</strong>
+                  <p id="durable-mode-description">Use one ongoing conversation per agent on this gateway and linked gateways. Context and memory are managed automatically by the platform.</p>
                   <Show when={setting().unsynced?.length}>
                     <p id="durable-mode-sync-status" role="status">Not updated on {setting().unsynced?.join(", ")}. Syncs on reconnect.</p>
                   </Show>

@@ -48,7 +48,7 @@ export function RoomRoute() {
   });
   const room = createMemo<RoomRef>(() => ({ id: decodeRouteParam(params.roomId), gateway: params.gateway ? decodeRouteParam(params.gateway) : undefined }));
   return <Show when={mode()} fallback={<p role="status">Loading room…</p>}>
-    <Show when={mode() === "ready"} fallback={<div role="alert">Could not check Durable mode. <Button onClick={() => void refetch()}>Retry</Button></div>}>
+    <Show when={mode() === "ready"} fallback={<div role="alert">Could not check Natural conversations. <Button onClick={() => void refetch()}>Retry</Button></div>}>
       <Show when={durable()} fallback={<Navigate href="/" />}>
         <Show when={room()} keyed>{(ref) => <RoomView room={ref} />}</Show>
       </Show>

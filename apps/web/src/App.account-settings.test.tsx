@@ -234,7 +234,7 @@ it("shows gateways that missed a Durable mode change and clears the note after a
     return Response.json({ enabled, unsynced: ["studio", "office"] });
   };
   mount("/settings/general");
-  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
+  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Natural conversations" });
   expect(await findByText(root, "Not updated on lab. Syncs on reconnect.")).toBeTruthy();
   control.click();
   expect(await findByText(root, "Not updated on studio, office. Syncs on reconnect.")).toBeTruthy();
@@ -249,7 +249,7 @@ it("shows gateways that missed a Durable mode change and clears the note after a
 
 it("loads the setting, saves changes and reverts a failed save with an error toast", async () => {
   mount("/settings/general");
-  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
+  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Natural conversations" });
   await waitFor(() => expect(control.disabled).toBe(false));
   expect(control.getAttribute("aria-checked")).toBe("false");
   control.click();
@@ -260,7 +260,7 @@ it("loads the setting, saves changes and reverts a failed save with an error toa
   save = async () => new Response(null, { status: 500 });
   control.click();
   expect(control.getAttribute("aria-checked")).toBe("false");
-  expect(await findByText(root, "Could not save Durable mode. Try again.")).toBeTruthy();
+  expect(await findByText(root, "Could not save Natural conversations. Try again.")).toBeTruthy();
   expect(control.getAttribute("aria-checked")).toBe("true");
   expect(control.disabled).toBe(false);
   getByRole(root, "button", { name: "×" }).click();
@@ -271,7 +271,7 @@ it("reverts a stalled save when it times out and accepts another change", async 
   const deadline = new AbortController();
   vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
   mount("/settings/general");
-  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
+  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Natural conversations" });
   await waitFor(() => expect(control.disabled).toBe(false));
   expect(control.getAttribute("aria-checked")).toBe("true");
 
@@ -282,7 +282,7 @@ it("reverts a stalled save when it times out and accepts another change", async 
   control.click();
   expect(control.disabled).toBe(true);
   deadline.abort(new DOMException("Timed out", "TimeoutError"));
-  expect(await findByText(root, "Could not save Durable mode. Try again.")).toBeTruthy();
+  expect(await findByText(root, "Could not save Natural conversations. Try again.")).toBeTruthy();
   await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("true"));
 
   save = recover;
@@ -309,7 +309,7 @@ it.each([false, true])("opens account settings through the sidebar with multi-us
 
 it("loads the updated chat detail when opened while the setting is saving", async () => {
   mount("/settings/general");
-  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Durable mode" });
+  const control = await findByRole<HTMLButtonElement>(root, "switch", { name: "Natural conversations" });
   const apply = save;
   let settle!: () => void;
   save = (setting) => new Promise((resolve) => { settle = () => resolve(apply(setting)); });
