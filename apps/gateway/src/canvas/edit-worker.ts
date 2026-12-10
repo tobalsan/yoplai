@@ -115,17 +115,37 @@ function openFiles(): Map<string, string> {
 }
 
 /**
+ * How long an unknown open file gets to close before it counts as SQLite's.
+ * SQLite keeps its files open for the whole transaction. A file that another
+ * thread of this process opened (Node reading /proc for a worker thread, the
+ * TypeScript loader writing its cache when run from source) closes on its own.
+ */
+const FOREIGN_FILE_GRACE_MS = 250;
+const FOREIGN_FILE_POLL_MS = 5;
+const sleepCell = new Int32Array(new SharedArrayBuffer(4));
+
+/**
  * Every file SQLite opened (database, journal, WAL, shared memory) must be
  * the confined database or one of its sidecars, by device and inode.
  */
 function assertSqliteFilesConfined(name: string, before: Map<string, string>): void {
   const { database, allowed } = confinedFiles(name);
+  const deadline = Date.now() + FOREIGN_FILE_GRACE_MS;
   let sawDatabase = false;
-  for (const [descriptor, opened] of openFiles()) {
-    if (before.get(descriptor) === opened) continue;
-    if (!allowed.has(opened))
+  // Descriptors holding a file outside the allowed set, seen in every listing so far.
+  let unknown: Set<string> | undefined;
+  for (;;) {
+    const listed = new Set<string>();
+    for (const [descriptor, opened] of openFiles()) {
+      if (before.get(descriptor) === opened) continue;
+      if (opened === database) sawDatabase = true;
+      if (!allowed.has(opened)) listed.add(`${descriptor}=${opened}`);
+    }
+    unknown = unknown ? new Set([...unknown].filter((file) => listed.has(file))) : listed;
+    if (!unknown.size) break;
+    if (Date.now() >= deadline)
       throw new Error("Database path changed while it was being opened");
-    if (opened === database) sawDatabase = true;
+    Atomics.wait(sleepCell, 0, 0, FOREIGN_FILE_POLL_MS);
   }
   if (!sawDatabase)
     throw new Error("Database path changed while it was being opened");

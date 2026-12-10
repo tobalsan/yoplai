@@ -432,6 +432,44 @@ it("edits a WAL-mode database while the agent holds its own connection open", as
   }
 });
 
+it("an edit succeeds while another thread of the worker opens and closes its own files", async () => {
+  // Node and the TypeScript loader open files briefly from other threads. The
+  // worker must not take one of those for a file SQLite opened.
+  const foreign = await fs.mkdtemp(path.join(os.tmpdir(), "canvas-foreign-"));
+  const preload = path.join(foreign, "preload.cjs");
+  await fs.writeFile(preload, `
+    const { Worker, isMainThread } = require("node:worker_threads");
+    if (isMainThread) {
+      const started = new Int32Array(new SharedArrayBuffer(4));
+      new Worker(\`
+        const fs = require("node:fs");
+        const { workerData } = require("node:worker_threads");
+        const pause = new Int32Array(new SharedArrayBuffer(4));
+        for (let i = 0; ; i++) {
+          const fd = fs.openSync(workerData.dir + "/file-" + i, "w");
+          if (i === 0) { Atomics.store(workerData.started, 0, 1); Atomics.notify(workerData.started, 0); }
+          Atomics.wait(pause, 0, 0, 2);
+          fs.closeSync(fd);
+        }\`, { eval: true, workerData: { dir: ${JSON.stringify(foreign)}, started } }).unref();
+      Atomics.wait(started, 0, 0, 10_000);
+    }`);
+  const nodeOptions = process.env.NODE_OPTIONS;
+  try {
+    const id = await page();
+    const { token } = await open(id, alice);
+    process.env.NODE_OPTIONS = `${nodeOptions ?? ""} --require ${preload}`.trim();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const response = await post(id, "edit", { token, edit: "actions", key: 1, field: "pct", value: attempt });
+      expect(await response.json()).toMatchObject({ ok: true });
+    }
+    expect(rows("SELECT pct FROM actions WHERE id = 1")).toEqual([{ pct: 4 }]);
+  } finally {
+    if (nodeOptions === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = nodeOptions;
+    await fs.rm(foreign, { recursive: true, force: true });
+  }
+}, 60_000);
+
 it("a database directory swapped back and forth to an outside directory during edits never lets an edit write outside", async () => {
   const { spawn } = await import("node:child_process");
   const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "canvas-outside-"));
