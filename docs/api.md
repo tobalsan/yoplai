@@ -34,9 +34,20 @@ Gateway exposes Hono HTTP API and `/ws` realtime broker. Enabled extensions add 
 | GET | `/api/me/agent-focus` | Resolve the last focused agent and its tab (no `agentId`) |
 | PUT | `/api/me/agent-focus` | Save the caller's last focused tab |
 | GET | `/api/agents/:id/memory` | Read the caller's Durable topics, plan, and gauge |
+| GET/POST | `/api/agents/:id/webhooks` | List webhooks, or create one (201 with its URL) |
+| PATCH/DELETE | `/api/agents/:id/webhooks/:name` | Change a webhook's settings, or delete it |
+| POST | `/api/agents/:id/webhooks/:name/rotate` | Replace the webhook's URL secret and return the new URL |
 | WS     | `/ws`                      | Send/subscribe streaming protocol      |
 
 Exact request/response schemas in `packages/shared` and route source are authoritative.
+
+### Webhooks
+
+The webhook routes need permission to configure the agent's extensions. Only
+the owner may change, enable, rotate or delete a Mine (`credentialMode: owner`)
+webhook. A webhook created here is on at once; one created by an agent tool waits
+for approval (`pendingApproval: true`) until a user turns it on. The signing
+secret is write-only. Fields and rules: [webhooks.md](webhooks.md#settings-api).
 
 ### Local CLI status
 
