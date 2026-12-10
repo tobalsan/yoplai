@@ -11,7 +11,9 @@ import {
   listSubagentRuns,
   resumeSubagentRun,
   startSubagentRun,
+  waitForSubagentAttempt,
   waitForSubagentBackgroundWork,
+  __subagentTestHooks,
   SubagentReportOwnerError,
 } from "./runtime.js";
 
@@ -78,6 +80,9 @@ describe("subagent runtime logs", () => {
   });
 
   afterEach(async () => {
+    __subagentTestHooks.sessionWriteGate = undefined;
+    __subagentTestHooks.failNextSessionWrite = false;
+    __subagentTestHooks.failNextTerminalWrite = false;
     // Active-work clearing precedes persistence; the terminal event settles it.
     await vi.waitFor(() => expect([...pendingRuns]).toEqual([]), {
       timeout: 5_000,
@@ -338,15 +343,19 @@ describe("subagent runtime logs", () => {
     await fs.mkdir(binDir);
     await fs.writeFile(path.join(binDir, "codex"), [
       "#!/bin/sh",
-      "while [ ! -f release ]; do sleep 0.02; done",
-      // Queue output persistence behind session events so the child exits first.
-      "for i in $(seq 1 200); do",
-      '  echo \'{"type":"thread.started","thread_id":"survey-session"}\'',
-      "done",
+      // One session line is enough: the persistence barrier below holds the
+      // session-ID write so the already-exited child's finalizer stays queued.
+      'echo \'{"type":"thread.started","thread_id":"survey-session"}\'',
       'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Main survey complete."}}\'',
     ].join("\n"), { mode: 0o755 });
     vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
-    const release = path.join(tempDir, "release");
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    let gateHit = false;
+    __subagentTestHooks.sessionWriteGate = () => {
+      gateHit = true;
+      return gate;
+    };
     try {
       const report = vi.fn();
       const options = { ...runtimeOptions(), report };
@@ -354,24 +363,229 @@ describe("subagent runtime logs", () => {
         cli: "codex", cwd: tempDir, prompt: "Start survey.", label: "Survey",
         reportBack: { agentId: "scout", owner: "local", target: "main" },
       });
-      await fs.writeFile(release, "");
-      await vi.waitFor(() => expect(() => process.kill(started.pid!, 0)).toThrow(), { interval: 1 });
+      // The child has exited, but its report cannot finalize until the gated
+      // session-ID write completes — deterministically, without message spam.
+      await vi.waitFor(() => expect(gateHit).toBe(true));
       const resume = {
         prompt: "Review the private draft.",
         reportBack: { agentId: "scout", owner: "local", target: { threadId: "draft" } },
       };
       await expect(resumeSubagentRun(options, started.id, resume)).rejects.toThrow("Subagent run is active");
+      expect(report).not.toHaveBeenCalled();
+      releaseGate();
       await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
       expect(report).toHaveBeenLastCalledWith(expect.objectContaining({
         target: "main", output: "Main survey complete.",
       }));
       await resumeSubagentRun(options, started.id, resume);
-      // The resumed child replays 200 session lines through the persistence
-      // chain; allow headroom for slow CI beyond the default 1s budget.
-      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2), { timeout: 15_000 });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
       expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ target: { threadId: "draft" } }));
     } finally {
-      await fs.writeFile(release, "");
+      releaseGate();
+      __subagentTestHooks.sessionWriteGate = undefined;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("commits one interrupted state, history entry, and report when interrupt beats the exit", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Partial survey."}}\'',
+      "exec sleep 30",
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Survey the sample.", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main", instruction: "Review the partial survey." },
+      });
+      await vi.waitFor(async () => {
+        expect((await getSubagentLogs(options, run.id, 0)).events).toContainEqual(
+          expect.objectContaining({ text: "Partial survey." })
+        );
+      });
+      const interrupted = await interruptSubagentRun(options, run.id);
+      expect(interrupted.status).toBe("interrupted");
+      // Let the signaled child's straggler exit handler run to completion.
+      await vi.waitFor(() => expect(() => process.kill(run.pid!, 0)).toThrow());
+      await waitForSubagentAttempt(run.id, run.startedAt);
+      await waitForSubagentBackgroundWork();
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        runId: run.id, status: "interrupted", output: "Partial survey.",
+      }));
+      const state = JSON.parse(await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "state.json"), "utf8"));
+      expect(state.status).toBe("interrupted");
+      const history = (await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "history.jsonl"), "utf8"))
+        .split("\n").filter(Boolean);
+      expect(history).toHaveLength(2);
+      expect(history.filter((line) => JSON.parse(line).type === "subagent.finished")).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps the exited state, history entry, and report when interrupt arrives late", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Final answer."}}\'',
+      "exit 0",
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Survey the sample.", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        runId: run.id, status: "done", output: "Final answer.",
+      }));
+      const done = await interruptSubagentRun(options, run.id);
+      expect(done.status).toBe("done");
+      await waitForSubagentBackgroundWork();
+      expect(report).toHaveBeenCalledTimes(1);
+      const state = JSON.parse(await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "state.json"), "utf8"));
+      expect(state.status).toBe("done");
+      const history = (await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "history.jsonl"), "utf8"))
+        .split("\n").filter(Boolean);
+      expect(history.filter((line) => JSON.parse(line).type === "subagent.finished")).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("never restores running from a session-ID write queued against interrupt", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      'echo \'{"type":"thread.started","thread_id":"late-session"}\'',
+      "sleep 30",
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    let gateHit = false;
+    __subagentTestHooks.sessionWriteGate = () => {
+      gateHit = true;
+      return gate;
+    };
+    try {
+      const report = vi.fn();
+      const options = { ...runtimeOptions(), report };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Survey the sample.", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      // The session-ID write holds the per-run queue; the interrupt below
+      // queues deterministically behind it.
+      await vi.waitFor(() => expect(gateHit).toBe(true));
+      const pending = interruptSubagentRun(options, run.id);
+      releaseGate();
+      const interrupted = await pending;
+      expect(interrupted.status).toBe("interrupted");
+      await waitForSubagentAttempt(run.id, run.startedAt);
+      await waitForSubagentBackgroundWork();
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        runId: run.id, status: "interrupted",
+      }));
+      const state = JSON.parse(await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "state.json"), "utf8"));
+      expect(state.status).toBe("interrupted");
+      const history = (await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "history.jsonl"), "utf8"))
+        .split("\n").filter(Boolean);
+      expect(history.filter((line) => JSON.parse(line).type === "subagent.finished")).toHaveLength(1);
+    } finally {
+      releaseGate();
+      __subagentTestHooks.sessionWriteGate = undefined;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("retries the same session ID after a failed first session-ID write", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    // The child repeats its session id; the first write fails, the repeat retries.
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      'echo \'{"type":"thread.started","thread_id":"retry-session"}\'',
+      'echo \'{"type":"thread.started","thread_id":"retry-session"}\'',
+      'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\'',
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    __subagentTestHooks.failNextSessionWrite = true;
+    const warn = vi.fn();
+    try {
+      const options = { ...runtimeOptions(), logger: { warn } };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Survey.", label: "Survey",
+      });
+      await vi.waitFor(async () => {
+        expect(await getSubagentRun(options, run.id)).toMatchObject({
+          status: "done", cliSessionId: "retry-session",
+        });
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`failed to record session id for ${run.id}`),
+        expect.anything()
+      );
+    } finally {
+      __subagentTestHooks.failNextSessionWrite = false;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("surfaces failed terminal persistence with the run ID instead of swallowing it", async () => {
+    const binDir = path.join(tempDir, "bin");
+    await fs.mkdir(binDir);
+    await fs.writeFile(path.join(binDir, "codex"), [
+      "#!/bin/sh",
+      'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\'',
+    ].join("\n"), { mode: 0o755 });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
+    __subagentTestHooks.failNextTerminalWrite = true;
+    const warn = vi.fn();
+    const report = vi.fn();
+    try {
+      const options = { ...runtimeOptions(), report, logger: { warn } };
+      const run = await startSubagentRun(options, {
+        cli: "codex", cwd: tempDir, prompt: "Survey.", label: "Survey",
+        reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      await expect(waitForSubagentAttempt(run.id, run.startedAt)).rejects.toThrow(
+        "injected terminal write failure"
+      );
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`failed to persist terminal state for ${run.id}`),
+        expect.any(Error)
+      );
+      // Disk still says running, no terminal history entry, no report.
+      const state = JSON.parse(await fs.readFile(
+        path.join(tempDir, "sessions", "subagents", "runs", run.id, "state.json"), "utf8"));
+      expect(state.status).toBe("running");
+      expect(state.finishedAt).toBeUndefined();
+      expect(report).not.toHaveBeenCalled();
+      // A retrying interrupt can still settle the run afterwards.
+      const interrupted = await interruptSubagentRun(options, run.id);
+      expect(interrupted.status).toBe("interrupted");
+      await waitForSubagentBackgroundWork();
+    } finally {
+      __subagentTestHooks.failNextTerminalWrite = false;
       vi.unstubAllEnvs();
     }
   });
