@@ -15,6 +15,7 @@ import {
   WEBHOOK_SCRIPT_OWNER,
 } from "./routes.js";
 import { ensureWebhookSecrets, webhookSecretKey } from "./secrets.js";
+import { webhookAgentTools } from "./tools.js";
 
 const WebhooksExtensionConfigSchema = z
   .object({
@@ -84,6 +85,10 @@ const webhooksExtension: Extension = {
   },
   registerRoutes(app: Hono) {
     registerWebhookRoutes(app);
+  },
+  getAgentTools(_agent, context) {
+    if ((context?.config.extensions?.webhooks as { enabled?: boolean } | undefined)?.enabled === false) return [];
+    return webhookAgentTools(() => hostContext, !context || context.config.extensions?.multiUser?.enabled === true);
   },
   async start(ctx: ExtensionContext) {
     hostContext = ctx;

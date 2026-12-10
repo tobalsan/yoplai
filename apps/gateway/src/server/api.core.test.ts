@@ -1318,13 +1318,13 @@ describe("api core session resolution", () => {
       reloadConfig.mockImplementation(() => loadConfigValue);
     });
     const URL_ALPHA = "https://hooks.example.com/hooks/alpha/incoming/abc123";
-    it("lists settings and the URL, omitting signing secrets and prompts", async () => {
+    const EDITABLE = { prompt: "private prompt", langfuseTracing: true, maxPayloadSize: 1048576, verification: null, hasSigningSecret: true };
+    it("lists settings, the URL and the editable fields, never a signing secret", async () => {
       const { api } = await import("./api.core.js");
       const response = await api.request("/agents/alpha/webhooks");
       expect(response.status).toBe(200);
       const text = await response.text();
-      expect(JSON.parse(text)).toEqual([{ name: "incoming", credentialMode: "team", enabled: true, url: URL_ALPHA }]);
-      expect(text).not.toContain("private prompt");
+      expect(JSON.parse(text)).toEqual([{ name: "incoming", credentialMode: "team", enabled: true, pendingApproval: false, url: URL_ALPHA, ...EDITABLE }]);
       expect(text).not.toContain("INCOMING_SECRET");
     });
     it("falls back to the gateway host and port when no baseUrl is set", async () => {
@@ -1342,7 +1342,7 @@ describe("api core session resolution", () => {
       const patch = (body: unknown) => api.request("/agents/alpha/webhooks/incoming", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const off = await patch({ enabled: false });
       expect(off.status).toBe(200);
-      expect(await off.json()).toEqual({ name: "incoming", credentialMode: "team", enabled: false, url: URL_ALPHA });
+      expect(await off.json()).toEqual({ name: "incoming", credentialMode: "team", enabled: false, pendingApproval: false, url: URL_ALPHA, ...EDITABLE });
       expect(parse(await fs.readFile(path.join(workspace, "agent.yaml"), "utf8")).webhooks.incoming.enabled).toBe(false);
       expect(await (await api.request("/agents/alpha/webhooks")).json()).toMatchObject([{ enabled: false }]);
       const on = await patch({ enabled: true });
@@ -1353,7 +1353,7 @@ describe("api core session resolution", () => {
     });
     it("rejects invalid or empty webhook patches", async () => {
       const { api } = await import("./api.core.js");
-      for (const body of [{}, { enabled: "no" }, { credentialMode: "x" }, { enabled: true, prompt: "x" }]) {
+      for (const body of [{}, { enabled: "no" }, { credentialMode: "x" }, { enabled: true, nickname: "x" }, { prompt: "" }, { maxPayloadSize: 0 }, { maxPayloadSize: 1.5 }, { verification: { location: "body", fieldName: "x" } }, { langfuseTracing: "yes" }]) {
         const response = await api.request("/agents/alpha/webhooks/incoming", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         expect(response.status).toBe(400);
       }
@@ -1376,8 +1376,9 @@ describe("api core session resolution", () => {
         method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ credentialMode: "owner" }),
       });
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ name: "incoming", credentialMode: "owner", enabled: true, url: URL_ALPHA, ownerUserId: "alice", ownerDisplayName: "Alice" });
-      expect(await (await api.request("/agents/alpha/webhooks")).json()).toEqual([{ name: "incoming", credentialMode: "owner", enabled: true, url: URL_ALPHA, ownerUserId: "alice", ownerDisplayName: "Alice" }]);
+      const owned = { name: "incoming", credentialMode: "owner", enabled: true, pendingApproval: false, url: URL_ALPHA, ownerUserId: "alice", ownerDisplayName: "Alice", ...EDITABLE };
+      expect(await response.json()).toEqual(owned);
+      expect(await (await api.request("/agents/alpha/webhooks")).json()).toEqual([owned]);
       expect(parse(await fs.readFile(path.join(workspace, "agent.yaml"), "utf8")).webhooks.incoming).toMatchObject({ credentialMode: "owner", ownerUserId: "alice" });
       expect(reconcileExternal).toHaveBeenCalledOnce();
     });
@@ -1427,7 +1428,7 @@ describe("api core session resolution", () => {
         method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ credentialMode: "team" }),
       });
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ name: "incoming", credentialMode: "team", enabled: true, url: URL_ALPHA });
+      expect(await response.json()).toEqual({ name: "incoming", credentialMode: "team", enabled: true, pendingApproval: false, url: URL_ALPHA, ...EDITABLE });
       expect(parse(await fs.readFile(path.join(workspace, "agent.yaml"), "utf8")).webhooks.incoming).toEqual({ prompt: "private prompt", signingSecret: "$env:INCOMING_SECRET", credentialMode: "team" });
     });
     it("requires agent configuration access on both endpoints", async () => {
@@ -1439,6 +1440,213 @@ describe("api core session resolution", () => {
       })).status).toBe(403);
       expect(reloadConfig).not.toHaveBeenCalled();
     });
+    describe("create, edit, delete and rotate", () => {
+      const yamlPath = () => path.join(workspace, "agent.yaml");
+      const readHooks = async () => parse(await fs.readFile(yamlPath(), "utf8")).webhooks as Record<string, Record<string, unknown>>;
+      const readEnv = async () => fs.readFile(path.join(workspace, ".env"), "utf8").catch(() => "");
+      const readSecrets = async () => JSON.parse(await fs.readFile(path.join(configDir, "webhook-secrets.json"), "utf8")) as Record<string, string>;
+      const send = async (method: string, url: string, body?: unknown) => {
+        const { api } = await import("./api.core.js");
+        return api.request(url, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      };
+      beforeEach(() => {
+        reloadConfig.mockImplementation(() => {
+          loadConfigValue = { ...loadConfigValue, agents: [{ ...parse(readFileSync(yamlPath(), "utf8")), workspaceDir: workspace }] };
+          return loadConfigValue;
+        });
+      });
+
+      it("creates an enabled webhook with its URL and answers 409 for a taken name", async () => {
+        const response = await send("POST", "/agents/alpha/webhooks", { name: "github-push", prompt: "Summarise $WEBHOOK_PAYLOAD" });
+        expect(response.status).toBe(201);
+        const item = await response.json() as Record<string, unknown>;
+        expect(item).toMatchObject({ name: "github-push", enabled: true, pendingApproval: false, credentialMode: "team", prompt: "Summarise $WEBHOOK_PAYLOAD", hasSigningSecret: false });
+        expect(item.url).toMatch(/^https:\/\/hooks\.example\.com\/hooks\/alpha\/github-push\/[0-9a-f]{64}$/);
+        expect((await readSecrets())["alpha:github-push"]).toBe(String(item.url).split("/").pop());
+        expect((await readHooks())["github-push"]).toEqual({ prompt: "Summarise $WEBHOOK_PAYLOAD" });
+        expect(reconcileExternal).toHaveBeenCalled();
+        const duplicate = await send("POST", "/agents/alpha/webhooks", { name: "github-push", prompt: "again" });
+        expect(duplicate.status).toBe(409);
+      });
+
+      it("refuses bad names and a missing prompt without writing", async () => {
+        const original = await fs.readFile(yamlPath(), "utf8");
+        for (const body of [{ name: "a:b", prompt: "x" }, { name: "a/b", prompt: "x" }, { name: "-lead", prompt: "x" }, { name: "x".repeat(65), prompt: "x" }, { name: "ok" }, { name: "ok", prompt: "  " }, { name: "ok", prompt: "x", ownerUserId: "bob" }]) {
+          const response = await send("POST", "/agents/alpha/webhooks", body);
+          expect(response.status).toBe(400);
+        }
+        expect(await (await send("POST", "/agents/alpha/webhooks", { name: "a:b", prompt: "x" })).json()).toMatchObject({ field: "name" });
+        expect(await fs.readFile(yamlPath(), "utf8")).toBe(original);
+      });
+
+      it("edits every editable field through one PATCH", async () => {
+        const response = await send("PATCH", "/agents/alpha/webhooks/incoming", {
+          prompt: "prompts/incoming.md", langfuseTracing: false, maxPayloadSize: 2048, verification: { location: "header", fieldName: "x-setup-token" },
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ prompt: "prompts/incoming.md", langfuseTracing: false, maxPayloadSize: 2048, verification: { location: "header", fieldName: "x-setup-token" } });
+        expect((await readHooks()).incoming).toEqual({ prompt: "prompts/incoming.md", signingSecret: "$env:INCOMING_SECRET", langfuseTracing: false, maxPayloadSize: 2048, verification: { location: "header", fieldName: "x-setup-token" } });
+        await send("PATCH", "/agents/alpha/webhooks/incoming", { verification: null });
+        expect((await readHooks()).incoming).not.toHaveProperty("verification");
+      });
+
+      it("returns a hand-written $env: prompt as its reference, round-trips it, and refuses other references", async () => {
+        await fs.writeFile(yamlPath(), "id: alpha\nname: Alpha\nmodel:\n  provider: openai\n  model: test\nwebhooks:\n  incoming:\n    prompt: $env:HOOK_PROMPT\n");
+        await fs.writeFile(path.join(workspace, ".env"), "HOOK_PROMPT=resolved prompt text\n");
+        const listed = await (await send("GET", "/agents/alpha/webhooks")).text();
+        expect(JSON.parse(listed)).toMatchObject([{ prompt: "$env:HOOK_PROMPT" }]);
+        expect(listed).not.toContain("resolved prompt text");
+        expect((await send("PATCH", "/agents/alpha/webhooks/incoming", { prompt: "$env:HOOK_PROMPT", maxPayloadSize: 4096 })).status).toBe(200);
+        const original = await fs.readFile(yamlPath(), "utf8");
+        for (const body of [{ prompt: "$env:GATEWAY_TOKEN" }, { prompt: "$secret:openai" }, { verification: { location: "payload", fieldName: "$env:GATEWAY_TOKEN" } }, { verification: { location: "payload", fieldName: "$secret:x" } }]) {
+          const response = await send("PATCH", "/agents/alpha/webhooks/incoming", body);
+          expect(response.status).toBe(400);
+        }
+        expect((await send("POST", "/agents/alpha/webhooks", { name: "other", prompt: "$env:HOOK_PROMPT" })).status).toBe(400);
+        expect(await fs.readFile(yamlPath(), "utf8")).toBe(original);
+      });
+
+      it("stores a signing secret in .env behind a reference and never returns it", async () => {
+        const response = await send("PATCH", "/agents/alpha/webhooks/incoming", { signingSecret: "whsec-test-value" });
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        expect(text).not.toContain("whsec-test-value");
+        expect(JSON.parse(text)).toMatchObject({ hasSigningSecret: true });
+        expect((await readHooks()).incoming.signingSecret).toBe("$env:WEBHOOK_INCOMING_SIGNING_SECRET");
+        expect(await readEnv()).toBe("WEBHOOK_INCOMING_SIGNING_SECRET=whsec-test-value\n");
+        expect(await (await send("GET", "/agents/alpha/webhooks")).text()).not.toContain("whsec-test-value");
+        const cleared = await send("PATCH", "/agents/alpha/webhooks/incoming", { signingSecret: "" });
+        expect(await cleared.json()).toMatchObject({ hasSigningSecret: false });
+        expect((await readHooks()).incoming).not.toHaveProperty("signingSecret");
+        expect(await readEnv()).not.toContain("WEBHOOK_INCOMING_SIGNING_SECRET");
+      });
+
+      it("refuses reference, multi-line and clashing signing secrets without writing", async () => {
+        await fs.appendFile(yamlPath(), "  a-b:\n    prompt: first\n    signingSecret: $env:WEBHOOK_A_B_SIGNING_SECRET\n");
+        const original = await fs.readFile(yamlPath(), "utf8");
+        for (const signingSecret of ["$env:OPENAI_API_KEY", "line one\nline two", "carriage\rreturn"]) {
+          const response = await send("PATCH", "/agents/alpha/webhooks/incoming", { signingSecret });
+          expect(response.status).toBe(400);
+        }
+        const clash = await send("POST", "/agents/alpha/webhooks", { name: "a_b", prompt: "second", signingSecret: "whsec-other" });
+        expect(clash.status).toBe(400);
+        expect(await clash.json()).toMatchObject({ field: "signingSecret" });
+        expect(await fs.readFile(yamlPath(), "utf8")).toBe(original);
+        expect(await readEnv()).toBe("");
+      });
+
+      it("deletes the entry, its derived env var and its URL secret; the same name later gets a new secret", async () => {
+        await send("PATCH", "/agents/alpha/webhooks/incoming", { signingSecret: "whsec-test-value" });
+        await fs.appendFile(path.join(workspace, ".env"), "KEEP_ME=1\n");
+        const response = await send("DELETE", "/agents/alpha/webhooks/incoming");
+        expect(response.status).toBe(200);
+        expect(await readHooks()).toEqual({});
+        expect(await readEnv()).toBe("KEEP_ME=1\n");
+        expect(await readSecrets()).not.toHaveProperty("alpha:incoming");
+        const again = await (await send("POST", "/agents/alpha/webhooks", { name: "incoming", prompt: "new" })).json() as { url: string };
+        expect(again.url).not.toBe(URL_ALPHA);
+        expect((await send("DELETE", "/agents/alpha/webhooks/missing")).status).toBe(404);
+      });
+
+      it("keeps a signing secret another webhook still uses when deleting an unsigned twin", async () => {
+        await fs.writeFile(path.join(workspace, ".env"), "WEBHOOK_A_B_SIGNING_SECRET=whsec-shared\n");
+        await fs.appendFile(yamlPath(), "  a-b:\n    prompt: first\n    signingSecret: $env:WEBHOOK_A_B_SIGNING_SECRET\n  a_b:\n    prompt: second\n");
+        expect((await send("DELETE", "/agents/alpha/webhooks/a_b")).status).toBe(200);
+        expect(await readEnv()).toBe("WEBHOOK_A_B_SIGNING_SECRET=whsec-shared\n");
+        expect(Object.keys(await readHooks())).toEqual(["incoming", "a-b"]);
+      });
+
+      it("keeps the URL secret of a webhook recreated while its delete is still finishing", async () => {
+        const [deleted, created] = await Promise.all([
+          send("DELETE", "/agents/alpha/webhooks/incoming"),
+          send("POST", "/agents/alpha/webhooks", { name: "incoming", prompt: "recreated" }),
+        ]);
+        expect(deleted.status).toBe(200);
+        expect(created.status).toBe(201);
+        const { url } = await created.json() as { url: string };
+        expect(url).not.toBe(URL_ALPHA);
+        expect(url.split("/").pop()).toBe((await readSecrets())["alpha:incoming"]);
+      });
+
+      it("treats inherited object keys such as constructor as ordinary names", async () => {
+        expect((await send("POST", "/agents/alpha/webhooks/constructor/rotate")).status).toBe(404);
+        expect(await readSecrets()).toEqual({ "alpha:incoming": "abc123" });
+        expect((await send("POST", "/agents/alpha/webhooks", { name: "constructor", prompt: "x" })).status).toBe(201);
+      });
+
+      it("regenerates the URL secret at once", async () => {
+        const response = await send("POST", "/agents/alpha/webhooks/incoming/rotate");
+        expect(response.status).toBe(200);
+        const { url } = await response.json() as { url: string };
+        expect(url).not.toBe(URL_ALPHA);
+        expect(url).toBe(`https://hooks.example.com/hooks/alpha/incoming/${(await readSecrets())["alpha:incoming"]}`);
+        expect((await readSecrets())["alpha:incoming"]).not.toBe("abc123");
+      });
+
+      it("lets only the owner edit, enable, rotate or delete a Mine webhook, and hides its prompt from others", async () => {
+        await fs.appendFile(yamlPath(), "    credentialMode: owner\n    ownerUserId: alice\n");
+        const original = await fs.readFile(yamlPath(), "utf8");
+        for (const role of ["user", "superadmin"]) {
+          signIn("bob", role);
+          const listed = await (await send("GET", "/agents/alpha/webhooks")).json() as Record<string, unknown>[];
+          expect(listed[0]).not.toHaveProperty("prompt");
+          expect(listed[0]).toMatchObject({ ownerUserId: "alice", url: URL_ALPHA });
+          for (const [method, url, body] of [["PATCH", "/agents/alpha/webhooks/incoming", { prompt: "taken over" }], ["PATCH", "/agents/alpha/webhooks/incoming", { enabled: false }], ["DELETE", "/agents/alpha/webhooks/incoming", undefined], ["POST", "/agents/alpha/webhooks/incoming/rotate", undefined]] as const) {
+            const response = await send(method, url, body);
+            expect(response.status).toBe(403);
+          }
+        }
+        expect(await fs.readFile(yamlPath(), "utf8")).toBe(original);
+        expect(await readSecrets()).toEqual({ "alpha:incoming": "abc123" });
+      });
+
+      it("saves a tool-created webhook off and pending, and never lets a tool turn one on", async () => {
+        const { runWebhookAdmin } = await import("../webhooks/admin.js");
+        const actor = { kind: "tool" as const, userId: "alice" };
+        const created = await runWebhookAdmin((loadConfigValue.agents as never[])[0], actor, { action: "create", input: { name: "notion-pages", prompt: "File it", signingSecret: "whsec-tool" } }) as Record<string, unknown>;
+        expect(created).toMatchObject({ name: "notion-pages", enabled: false, pendingApproval: true, hasSigningSecret: true });
+        expect(created.url).toMatch(/\/hooks\/alpha\/notion-pages\/[0-9a-f]{64}$/);
+        expect(JSON.stringify(created)).not.toContain("whsec-tool");
+        expect((await readHooks())["notion-pages"]).toMatchObject({ enabled: false, pendingApproval: true });
+        await expect(runWebhookAdmin((loadConfigValue.agents as never[])[0], actor, { action: "create", input: { name: "on-hook", prompt: "x", enabled: true } })).rejects.toMatchObject({ status: 400 });
+        await expect(runWebhookAdmin((loadConfigValue.agents as never[])[0], actor, { action: "update", name: "notion-pages", patch: { enabled: true } })).rejects.toMatchObject({ status: 400 });
+        await expect(runWebhookAdmin((loadConfigValue.agents as never[])[0], actor, { action: "update", name: "notion-pages", patch: { enabled: false } })).rejects.toMatchObject({ status: 400 });
+        const edited = await runWebhookAdmin((loadConfigValue.agents as never[])[0], actor, { action: "update", name: "notion-pages", patch: { prompt: "File it twice" } });
+        expect(edited).toMatchObject({ enabled: false, pendingApproval: true, prompt: "File it twice" });
+        expect((await readHooks())["notion-pages"]).toMatchObject({ enabled: false, pendingApproval: true });
+        expect((await readHooks())).not.toHaveProperty("on-hook");
+      });
+
+      it("hides another user's Mine webhook from tools entirely", async () => {
+        await fs.appendFile(yamlPath(), "    credentialMode: owner\n    ownerUserId: alice\n");
+        const { runWebhookAdmin } = await import("../webhooks/admin.js");
+        const agent = (loadConfigValue.agents as never[])[0];
+        expect(await runWebhookAdmin(agent, { kind: "tool", userId: "bob" }, { action: "list" })).toEqual([]);
+        expect(await runWebhookAdmin(agent, { kind: "tool", userId: "alice" }, { action: "list" })).toMatchObject([{ name: "incoming", prompt: "private prompt" }]);
+        for (const request of [{ action: "update", name: "incoming", patch: { prompt: "x" } }, { action: "delete", name: "incoming" }, { action: "rotate", name: "incoming" }] as const) {
+          await expect(runWebhookAdmin(agent, { kind: "tool", userId: "bob" }, request)).rejects.toMatchObject({ status: 404 });
+        }
+      });
+
+      it("creates the first webhook of an agent that has none", async () => {
+        await fs.writeFile(yamlPath(), "id: alpha\nname: Alpha\nmodel:\n  provider: openai\n  model: test\n");
+        expect(await (await send("GET", "/agents/alpha/webhooks")).json()).toEqual([]);
+        expect((await send("POST", "/agents/alpha/webhooks", { name: "first", prompt: "Hello" })).status).toBe(201);
+        expect(await readHooks()).toEqual({ first: { prompt: "Hello" } });
+      });
+
+      it("clears pending approval when a person turns the webhook on or off", async () => {
+        await fs.appendFile(yamlPath(), "    enabled: false\n    pendingApproval: true\n");
+        expect(await (await send("GET", "/agents/alpha/webhooks")).json()).toMatchObject([{ enabled: false, pendingApproval: true }]);
+        expect((await send("PATCH", "/agents/alpha/webhooks/incoming", { prompt: "edited" })).status).toBe(200);
+        expect((await readHooks()).incoming.pendingApproval).toBe(true);
+        const response = await send("PATCH", "/agents/alpha/webhooks/incoming", { enabled: true });
+        expect(await response.json()).toMatchObject({ enabled: true, pendingApproval: false });
+        expect((await readHooks()).incoming).not.toHaveProperty("pendingApproval");
+        expect((await readHooks()).incoming).not.toHaveProperty("enabled");
+      });
+    });
+
     it("returns 404 for unknown agents and webhooks", async () => {
       const { api } = await import("./api.core.js");
       expect((await api.request("/agents/unknown/webhooks")).status).toBe(404);

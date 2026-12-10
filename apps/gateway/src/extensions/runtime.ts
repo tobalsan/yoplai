@@ -477,7 +477,7 @@ export class ExtensionRuntime {
         sessionOwnerId: identity?.sessionOwnerId,
         requesterId: identity?.requesterId,
         origin: identity?.origin,
-        run: identity && { source: identity.source, sender: identity.sender, background: identity.background, requiresDevice: identity.requiresDevice, deviceTurnToken: identity.deviceTurnToken },
+        run: identity && { source: identity.source, sender: identity.sender, background: identity.background, requiresDevice: identity.requiresDevice, deviceTurnToken: identity.deviceTurnToken, ...(identity.nonHumanInput ? { nonHumanInput: true } : {}) },
         emitProgress,
         signal,
         sandboxFiles: identity?.sandboxFiles,

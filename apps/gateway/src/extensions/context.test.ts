@@ -77,6 +77,21 @@ describe("createExtensionContext media helpers", () => {
     } finally { first.revoke(); second.revoke(); }
   });
 
+  it("gives the webhook admin method to the webhooks extension only, acting as a tool", async () => {
+    const { writeTestV3Config } = await import("../test-utils/v3-config.js");
+    await writeTestV3Config(tmpDir, { agents: [{ id: "alpha" }] });
+    const { createExtensionContext, bindExtensionContext } = await import("./context.js");
+    const { loadConfig, getAgent, resolveWorkspaceDir } = await import("../config/index.js");
+    const context = createExtensionContext(loadConfig());
+    expect(bindExtensionContext(context, { id: "scheduler" }).manageAgentWebhooks).toBeUndefined();
+    const created = await bindExtensionContext(context, { id: "webhooks" }).manageAgentWebhooks!("alpha", { userId: undefined }, { action: "create", input: { name: "github-push", prompt: "Triage it" } });
+    expect(created).toMatchObject({ name: "github-push", enabled: false, pendingApproval: true });
+    const agent = getAgent("alpha")!;
+    const yaml = await fs.readFile(path.join(resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), "agent.yaml"), "utf8");
+    expect(yaml).toContain("pendingApproval: true");
+    expect(getAgent("alpha")!.webhooks?.["github-push"]).toMatchObject({ enabled: false, pendingApproval: true });
+  });
+
   it("tells an extension whether the device relay of a user is online", async () => {
     const { writeTestV3Config } = await import("../test-utils/v3-config.js");
     await writeTestV3Config(tmpDir, { agents: [{ id: "alpha" }] });

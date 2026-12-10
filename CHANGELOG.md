@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Create, edit, regenerate the URL of, and delete webhooks on the agent's Webhooks page, locally and on a linked gateway, without editing `agent.yaml`. The URL is shown with a copy button as soon as a webhook is saved. Agents get `webhooks.list`, `webhooks.create`, `webhooks.update`, `webhooks.delete` and `webhooks.rotate_secret` tools; a webhook an agent creates stays off as **Waiting for approval** until a person turns it on. New routes: `POST /api/agents/:id/webhooks`, `DELETE /api/agents/:id/webhooks/:name`, `POST /api/agents/:id/webhooks/:name/rotate`; `PATCH` accepts every editable field and the list returns the prompt and settings to those who may change them (never a signing secret).
+
 - Admins, superadmins and single users can set up an MCP server without dynamic client registration (Slack, HubSpot, Google) in the UI. **Add custom extension** asks for the OAuth client ID and optional secret, shows the redirect URL to register, and signs in through a popup. The server page has a **Configure OAuth app** section to change the client ID and replace, add or remove the secret. The secret is stored in the agent `.env` (`mcp.json` keeps a `${NAME}` reference) and is never sent back to the browser. Extensions get an optional `updateAgentEnv` host hook for this; saving it restarts the agent's Durable sandbox containers.
 - Server CLIs for a linked gateway: Settings → Administration → Server CLIs shows the CLIs installed on that gateway's server (superadmin, while CLI runtimes are on). The relay forwards `GET /api/runtimes/status`.
 

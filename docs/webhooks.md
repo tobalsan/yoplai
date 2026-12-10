@@ -4,7 +4,13 @@ Agent webhooks expose secret URLs that start agent runs from external HTTP event
 
 ## Configure
 
-Add webhooks to agent `agent.yaml`:
+Create a webhook on the agent's **Webhooks** page (**Add webhook**). The page
+shows its full URL with a copy button as soon as it is saved, and a webhook
+created there is on at once. Each row's **⋯** menu edits, regenerates the URL
+of, or deletes a webhook. An agent can also manage its own webhooks with the
+`webhooks.*` tools (see [Agent tools](#agent-tools)).
+
+You can also add webhooks to agent `agent.yaml` by hand:
 
 ```yaml
 id: sales
@@ -21,7 +27,7 @@ webhooks:
     maxPayloadSize: 1048576
 ```
 
-The gateway picks up a webhook added to a running gateway's `agent.yaml` within a few seconds, without a restart. Until an agent has a webhook, its **Webhooks** page says how to add one. Reload the page to see a new webhook's URL.
+The gateway picks up a webhook added to a running gateway's `agent.yaml` within a few seconds, without a restart. A webhook created on the page answers a signed POST right away; one created with a tool does once a person approves it.
 
 On startup, and when the gateway picks up a new webhook, Yoplai stores its URL secret in `$YOPLAI_HOME/webhook-secrets.json` with restrictive permissions and logs the URL:
 
@@ -76,18 +82,70 @@ webhooks:
     enabled: false
 ```
 
+## Approval
+
+A webhook an agent creates with `webhooks.create` is saved with
+`enabled: false` and `pendingApproval: true`, so its URL answers 404. The
+Webhooks page shows it as **Waiting for approval**; review it, then turn it on
+with its switch. A person turning a webhook on or off removes
+`pendingApproval`. No tool can turn a webhook on or off. Anyone who can
+configure the agent approves a Team webhook; only its owner approves a Mine
+webhook.
+
 ## Settings API
 
-`GET /api/agents/:id/webhooks` returns, per webhook, `name`, `credentialMode`,
-`enabled`, `url`, and optional owner id/display name. `url` is the full secret
-URL (`<base>/hooks/<agentId>/<name>/<secret>`), so treat the response as
+Every route requires permission to configure the agent's extensions, and
+returns errors as `{ error, field? }`.
+
+| Method | Path | Notes |
+| ------ | ---- | ----- |
+| GET | `/api/agents/:id/webhooks` | List of settings items |
+| POST | `/api/agents/:id/webhooks` | Create from `name` and settings; 201 with the item, 409 when the name is taken |
+| PATCH | `/api/agents/:id/webhooks/:name` | Change any editable field; returns the item |
+| DELETE | `/api/agents/:id/webhooks/:name` | Remove the entry, its derived signing-secret variable and its URL secret |
+| POST | `/api/agents/:id/webhooks/:name/rotate` | New URL secret; the old URL stops working at once |
+
+A settings item has `name`, `credentialMode`, `enabled`, `pendingApproval`,
+`url`, and an optional owner id/display name. `url` is the full secret URL
+(`<base>/hooks/<agentId>/<name>/<secret>`), so treat the response as
 sensitive. `<base>` is `server.baseUrl` when set (trailing slash removed); else
-the gateway's local address. Prompts and signing secrets are never returned.
-`PATCH /api/agents/:id/webhooks/:name` accepts `credentialMode` (`team` or
-`owner`) and/or `enabled` (boolean) in one request and returns the updated
-item; client-supplied owner ids are rejected. Both endpoints require permission
-to configure the agent's extensions; changing an owner-mode webhook (including
-`enabled`) also requires its owner.
+the gateway's local address. For a requester who may change the webhook, the
+item also has `prompt`, `langfuseTracing`, `maxPayloadSize`, `verification`
+and `hasSigningSecret`, read from the raw `agent.yaml` (a `$env:` reference
+comes back as the reference, never its value). A signing secret's value is
+never returned.
+
+Editable fields: `prompt` (non-empty), `credentialMode`, `enabled`,
+`langfuseTracing`, `maxPayloadSize` (positive integer, bytes), `verification`
+(`null` clears) and `signingSecret`. A name has letters, digits, `-` and `_`
+(up to 64, starting with a letter or digit) and cannot be changed. Unknown
+fields, wrong types and client-supplied owner ids are rejected with 400. A
+string starting with `$env:` is only accepted when it equals the stored value
+(the round trip of a hand-written reference); `$secret:` is always rejected.
+Nothing is written when a request is rejected. Changing, enabling, rotating or
+deleting an owner-mode webhook requires its owner, with no superadmin override.
+
+## Signing secret
+
+Send the plain value as `signingSecret` (one line). The gateway writes it to the
+agent's `.env` as `WEBHOOK_<NAME>_SIGNING_SECRET` and stores
+`signingSecret: $env:WEBHOOK_<NAME>_SIGNING_SECRET` in `agent.yaml`. An empty
+string removes it; the variable leaves `.env` once no other webhook refers to
+it. Names such as `a-b` and `a_b` derive the same variable, so the second one is
+refused while the first still uses it.
+
+## Agent tools
+
+Every agent gets `webhooks.list`, `webhooks.create`, `webhooks.update`,
+`webhooks.delete` and `webhooks.rotate_secret` unless
+`extensions.webhooks.enabled` is `false`. They act on the agent's own webhooks
+with the API's rules, and only in a chat turn a person started (not a webhook,
+job, heartbeat, agent, background, compaction, extension input or subagent
+report turn). In multi-user mode they need a signed-in user and see Team
+webhooks and the user's own Mine webhooks only. Results carry the full URL; no
+result carries a signing secret. A signing secret passed to `create` or
+`update` is recorded in the conversation, so users may prefer setting it on the
+Webhooks page. A created webhook waits for approval (see [Approval](#approval)).
 
 ## Durable mode
 
@@ -244,6 +302,9 @@ two such lines as Markdown horizontal rules is now interpreted as frontmatter.
 Known GitHub, Notion, and Zendesk integrations verify HMAC-SHA256 when `signingSecret` is set. `$env:` references are supported. Payload limit defaults to 1 MB and can be changed per webhook.
 
 ## Rotate URL secret
+
+Use **Regenerate URL…** in the webhook's **⋯** menu, the `webhooks.rotate_secret`
+tool, or the CLI:
 
 ```bash
 pnpm yoplai webhooks rotate sales notion
