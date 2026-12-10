@@ -1015,7 +1015,13 @@ const selected =
   invoked && Object.hasOwn(registrars, invoked)
     ? [registrars[invoked]]
     : [...new Set(Object.values(registrars))];
-for (const register of selected) await register(program);
-
-// Electron as Node (the packaged app) makes commander skip the script path unless the source is named.
-program.parse(process.argv, { from: "node" });
+try {
+  for (const register of selected) await register(program);
+  // Electron as Node (the packaged app) makes commander skip the script path unless the source is named.
+  // parseAsync also reports a rejected action here, where the process handlers above would only log it.
+  await program.parseAsync(process.argv, { from: "node" });
+} catch (error) {
+  // Agent shells and tests read this status: a command that could not load or that failed must not exit 0.
+  logError("[cli] Command failed", error);
+  process.exit(1);
+}

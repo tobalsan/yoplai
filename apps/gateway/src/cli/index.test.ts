@@ -44,6 +44,7 @@ vi.mock("../logging.js", () => ({
   logError: vi.fn(),
   logInfo: vi.fn(),
 }));
+vi.mock("../dream/service.js", () => ({ runDream: vi.fn(), stopDreamTimers: vi.fn() }));
 vi.mock("../config/validate.js", () => ({
   prepareStartupConfig: vi.fn(),
   resolveStartupConfig: vi.fn(),
@@ -63,7 +64,7 @@ vi.mock("@yoplai/extension-projects", () => ({
   registerSlicesCommands: vi.fn(),
 }));
 
-// index.ts calls program.parse() at module load and registers a top-level
+// index.ts calls program.parseAsync() at module load and registers a top-level
 // uncaughtException/unhandledRejection handler, so keep argv empty (no
 // subcommand matches -> no action runs) and neutralize process.exit in case
 // any registration path calls it, since this test runs in-process.
@@ -132,6 +133,32 @@ describe("gateway web UI process management", () => {
 
     await vi.waitFor(() => expect(runAgent).toHaveBeenCalledOnce());
     expect(vi.mocked(runAgent).mock.calls[0][0]).toMatchObject({ agentId: "alpha", message: "hi", source: "cli" });
+  });
+
+  // Agent shells and tests read the exit status, so a command that fails must not exit 0 as a logged rejection would.
+  it("exits with a failure status when the invoked command's registrar fails", async () => {
+    const { registerSubagentCommands } = await import("./subagent.js");
+    vi.mocked(registerSubagentCommands).mockImplementation(() => {
+      throw new Error("subagent CLI failed to load");
+    });
+    process.argv = ["node", "yoplai", "subagents", "list"];
+    await import("./index.js");
+    const { logError } = await import("../logging.js");
+
+    expect(process.exit).toHaveBeenCalledWith(1);
+    expect(logError).toHaveBeenCalledWith("[cli] Command failed", expect.objectContaining({ message: "subagent CLI failed to load" }));
+  });
+
+  it("exits with a failure status when the invoked command's action rejects", async () => {
+    const { runDream } = await import("../dream/service.js");
+    vi.mocked(runDream).mockRejectedValue(new Error("dream failed"));
+    process.argv = ["node", "yoplai", "dream", "alpha"];
+    await import("./index.js");
+    const { logError } = await import("../logging.js");
+
+    expect(runDream).toHaveBeenCalledWith("alpha", { dryRun: undefined });
+    expect(process.exit).toHaveBeenCalledWith(1);
+    expect(logError).toHaveBeenCalledWith("[cli] Command failed", expect.objectContaining({ message: "dream failed" }));
   });
 
   it("binds the UI to loopback when Tailscale serve fronts a LAN-bound UI", async () => {
