@@ -146,6 +146,8 @@ let lastReportTimestamp = 0;
 export const __subagentTestHooks: {
   /** When set, session-ID persistence awaits this gate before read-then-write. */
   sessionWriteGate?: () => Promise<void>;
+  /** When set, invoked right after a terminal finalization queues on the per-run lock. */
+  onFinishQueued?: (runId: string, status: FinishedRun["status"]) => void;
   /** When true, the next session-ID write throws an injected error instead. */
   failNextSessionWrite?: boolean;
   /** When true, the next terminal state write throws an injected error instead. */
@@ -1135,9 +1137,11 @@ async function finishRun(
   patch: FinishedRun,
   attemptStartedAt?: string
 ): Promise<void> {
-  return withFinalization(runId, () =>
+  const queued = withFinalization(runId, () =>
     finishRunLocked(options, runId, patch, attemptStartedAt)
   );
+  __subagentTestHooks.onFinishQueued?.(runId, patch.status);
+  return queued;
 }
 
 // Runs inside the per-run queue. Elects the terminal outcome and its report
