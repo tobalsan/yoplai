@@ -81,6 +81,7 @@ describe("subagent runtime logs", () => {
 
   afterEach(async () => {
     __subagentTestHooks.sessionWriteGate = undefined;
+    __subagentTestHooks.onFinishQueued = undefined;
     __subagentTestHooks.failNextSessionWrite = false;
     __subagentTestHooks.failNextTerminalWrite = false;
     // Active-work clearing precedes persistence; the terminal event settles it.
@@ -490,10 +491,18 @@ describe("subagent runtime logs", () => {
         cli: "codex", cwd: tempDir, prompt: "Survey the sample.", label: "Survey",
         reportBack: { agentId: "scout", owner: "local", target: "main" },
       });
-      // The session-ID write holds the per-run queue; the interrupt below
-      // queues deterministically behind it.
+      // The session-ID write holds the per-run queue; wait until the interrupt
+      // has actually queued behind it before releasing the gate.
       await vi.waitFor(() => expect(gateHit).toBe(true));
+      let resolveInterruptQueued!: () => void;
+      const interruptQueued = new Promise<void>((resolve) => {
+        resolveInterruptQueued = resolve;
+      });
+      __subagentTestHooks.onFinishQueued = (id, status) => {
+        if (id === run.id && status === "interrupted") resolveInterruptQueued();
+      };
       const pending = interruptSubagentRun(options, run.id);
+      await interruptQueued;
       releaseGate();
       const interrupted = await pending;
       expect(interrupted.status).toBe("interrupted");
@@ -513,6 +522,7 @@ describe("subagent runtime logs", () => {
     } finally {
       releaseGate();
       __subagentTestHooks.sessionWriteGate = undefined;
+      __subagentTestHooks.onFinishQueued = undefined;
       vi.unstubAllEnvs();
     }
   });
@@ -543,10 +553,19 @@ describe("subagent runtime logs", () => {
         reportBack: { agentId: "scout", owner: "local", target: "main", instruction: "Wrap it up." },
       });
       await vi.waitFor(() => expect(gateHit).toBe(true));
-      // The child has already exited while its finalizer is still queued
-      // behind the gated write; the interrupt below must own the report.
+      // The child has already exited while its finalizer is still waiting on
+      // the gated session-ID write; wait until the interrupt has queued on the
+      // per-run lock before releasing the gate so it deterministically wins.
       await vi.waitFor(() => expect(() => process.kill(run.pid!, 0)).toThrow());
+      let resolveInterruptQueued!: () => void;
+      const interruptQueued = new Promise<void>((resolve) => {
+        resolveInterruptQueued = resolve;
+      });
+      __subagentTestHooks.onFinishQueued = (id, status) => {
+        if (id === run.id && status === "interrupted") resolveInterruptQueued();
+      };
       const pending = interruptSubagentRun(options, run.id);
+      await interruptQueued;
       releaseGate();
       const interrupted = await pending;
       expect(interrupted.status).toBe("interrupted");
@@ -566,6 +585,7 @@ describe("subagent runtime logs", () => {
     } finally {
       releaseGate();
       __subagentTestHooks.sessionWriteGate = undefined;
+      __subagentTestHooks.onFinishQueued = undefined;
       vi.unstubAllEnvs();
     }
   });
