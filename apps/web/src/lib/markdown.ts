@@ -24,13 +24,21 @@ function normalizeHref(raw: unknown): string | null {
   return String(raw);
 }
 
-function escapeHtml(text: string): string {
+function escapeHtml(text: string, preserveReferences = false): string {
   return text
-    .replace(/&/g, "&amp;")
+    .replace(preserveReferences ? /&(?!(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]*);)/gi : /&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function titleAttribute(title: string | null | undefined): string {
+  return title ? ` title="${escapeHtml(title, true)}"` : "";
+}
+
+function linkHtml(escapedHref: string, title: string | null | undefined, escapedLabel: string): string {
+  return `<a href="${escapedHref}"${titleAttribute(title)} target="_blank" rel="noopener noreferrer">${escapedLabel}</a>`;
 }
 
 function getFilenameFromHref(raw: string): string {
@@ -49,6 +57,13 @@ function isMediaDownload(href: string): boolean {
   } catch {
     return false;
   }
+}
+
+function markdownHref(href: string): string {
+  if (!href.includes("&")) return href;
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = escapeHtml(href, true);
+  return decoder.value;
 }
 
 function stripMarkdownMeta(
@@ -91,29 +106,38 @@ export function renderMarkdown(
 
   renderer.link = ({ href, title, text }: Tokens.Link) => {
     const rawHref = normalizeHref(href) ?? "";
-    if (options?.filesAsText && isMediaDownload(rawHref)) return escapeHtml(text || getFilenameFromHref(rawHref));
-    const resolvedHref = options?.rewriteHref?.(rawHref) ?? rawHref;
-    const safeTitle =
-      typeof title === "string" && title ? ` title="${title}"` : "";
-    const safeText =
-      typeof text === "string" && text.trim().length > 0
-        ? text
-        : getFilenameFromHref(rawHref || resolvedHref || "");
-    return `<a href="${resolvedHref ?? ""}"${safeTitle} target="_blank" rel="noopener noreferrer">${safeText}</a>`;
+    const destination = markdownHref(rawHref);
+    if (options?.filesAsText && isMediaDownload(destination)) return escapeHtml(text || getFilenameFromHref(destination));
+    const rewrittenHref = options?.rewriteHref?.(rawHref) ?? rawHref;
+    const escapedLabel = text.trim()
+      ? escapeHtml(text, true)
+      : escapeHtml(getFilenameFromHref(destination || rewrittenHref || ""));
+    return linkHtml(escapeHtml(rewrittenHref === rawHref ? destination : rewrittenHref), title, escapedLabel);
   };
 
-  if (options?.filesAsText) {
-    renderer.image = ({ href, text }: Tokens.Image) => escapeHtml(text || getFilenameFromHref(normalizeHref(href) ?? ""));
-  } else if (options?.rewriteHref) {
-    renderer.image = ({ href, title }: Tokens.Image) => {
-      const rawHref = normalizeHref(href) ?? "";
-      const resolvedHref = options.rewriteHref?.(rawHref) ?? rawHref;
-      const safeTitle =
-        typeof title === "string" && title ? ` title="${title}"` : "";
-      const label = getFilenameFromHref(rawHref || resolvedHref || "");
-      return `<a href="${resolvedHref ?? ""}"${safeTitle} target="_blank" rel="noopener noreferrer">${label}</a>`;
-    };
-  }
+  renderer.image = function ({ href, text, title, tokens }: Tokens.Image) {
+    const rawHref = normalizeHref(href) ?? "";
+    const destination = markdownHref(rawHref);
+    if (options?.filesAsText) return escapeHtml(text || getFilenameFromHref(destination));
+    if (options?.rewriteHref) {
+      const rewrittenHref = options.rewriteHref(rawHref) ?? rawHref;
+      return linkHtml(
+        escapeHtml(rewrittenHref === rawHref ? destination : rewrittenHref),
+        title,
+        escapeHtml(getFilenameFromHref(destination || rewrittenHref)),
+      );
+    }
+
+    const alt = escapeHtml(tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : text, true);
+    let src: string;
+    try {
+      // Match Marked's URL encoding without double-encoding existing percent escapes.
+      src = encodeURI(destination).replace(/%25/g, "%");
+    } catch {
+      return alt;
+    }
+    return `<img src="${escapeHtml(src)}" alt="${alt}"${titleAttribute(title)}>`;
+  };
 
   const html = marked.parse(
     stripMarkdownMeta(content, {

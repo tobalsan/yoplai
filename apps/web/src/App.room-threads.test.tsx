@@ -219,10 +219,17 @@ it("runs a mention in a thread through the thread's feed, run, stop and cancel r
   const page = within(root);
   await waitFor(() => expect(watch("th_1")).toBeTruthy());
   expect(watch()).toBeUndefined();
-  const asked = { id: "t_2", role: "user", sender: "Morgan", senderId: "local", timestamp: now, text: "@pilot weigh the crates" };
+  const asked = { id: "t_2", role: "user", sender: "Morgan", senderId: "local", timestamp: now,
+    text: "> Weigh the crates\n\n`@pilot` or [@pilot](https://example.invalid)" };
   watch("th_1")!.frame({ ...feed, type: "feed_snapshot", roomId: "orchard", threadId: "th_1", seq: 1,
     items: [{ ...asked, mentions: [{ agentId: "pilot", state: "received" }] }], roomQueued: [{ agentId: "pilot", messageId: "t_2" }] });
-  (await page.findByRole("button", { name: "@pilot, Received" })).focus();
+  const pill = await page.findByRole("button", { name: "@pilot, Received" });
+  const link = page.getByRole("link", { name: "@pilot" });
+  expect(pill.closest("p")?.previousElementSibling).toBe(link.closest("p"));
+  const row = pill.closest(".message.user");
+  expect(row?.querySelector("blockquote p")?.textContent).toBe("Weigh the crates");
+  expect(row?.querySelector("code")?.textContent).toBe("@pilot");
+  pill.focus();
   fireEvent.click(await page.findByRole("button", { name: "Cancel request" }));
   await waitFor(() => expect(calls).toContain("DELETE " + th + "/messages/t_2/mentions/pilot"));
 
@@ -234,6 +241,13 @@ it("runs a mention in a thread through the thread's feed, run, stop and cancel r
   expect(fetch).toHaveBeenCalledWith(th + "/agents/pilot/run", expect.anything());
   fireEvent.click(page.getAllByRole("button", { name: "Stop" })[0]!);
   await waitFor(() => expect(calls).toContain("POST " + th + "/agents/pilot/stop " + JSON.stringify({ runId: "run-1" })));
+  watch("th_1")!.frame({ ...feed, type: "feed_delta", roomId: "orchard", threadId: "th_1", seq: 3,
+    upsert: [{ ...asked, id: "t_3", text: "See [@pilot](/api/media/download/crates.pdf) for details.",
+      mentions: [{ agentId: "pilot", state: "ended" }] }] });
+  const inlinePill = await waitFor(() => within(root.querySelector<HTMLElement>('[data-feed-message="t_3"]')!)
+    .getByRole("button", { name: "@pilot, Ended" }));
+  expect(inlinePill.closest("p")?.textContent).toBe("See @Pilot for details.");
+  expect(inlinePill.closest(".message.user")?.querySelector("a")).toBeNull();
   expect(calls.filter((call) => call.includes("/read"))).toEqual([]);
 });
 

@@ -5111,7 +5111,7 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(container.textContent).toContain("Earlier question"));
     appendText!(" and after prepend");
     expect(container.textContent).toContain("Live answer during fetch and after prepend");
-    expect(Array.from(container.querySelectorAll(".message.user .content"), (node) => node.textContent)).toEqual([
+    expect(Array.from(container.querySelectorAll(".message.user .content"), (node) => node.textContent?.trim())).toEqual([
       "Earlier question", "Recent question", "Current question",
     ]);
     expect(queryByRole(container, "button", { name: "Stop agent" })).not.toBeNull();

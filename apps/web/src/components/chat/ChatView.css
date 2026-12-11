@@ -1359,6 +1359,50 @@
           background: color-mix(in srgb, var(--text-primary) 3%, transparent);
         }
 
+        .message.user .markdown-content {
+          line-height: inherit;
+        }
+
+        .message.user .markdown-content .chat-code-block pre {
+          padding-top: 40px;
+        }
+
+        .chat-view:not(.room-view) .message.user .markdown-content {
+          & :not(pre) > code {
+            background: var(--tool-bg);
+            color: var(--text-primary);
+          }
+
+          & pre {
+            color: var(--text-primary);
+          }
+
+          & blockquote {
+            border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+          }
+
+          & :is(th, td) {
+            border-color: var(--tool-border);
+          }
+
+          & th,
+          & .chat-code-block > .copy-button {
+            background: var(--tool-bg);
+          }
+
+          & a {
+            color: var(--accent-text);
+          }
+
+          & .chat-code-block > .copy-button {
+            border: 1px solid var(--tool-border);
+          }
+
+          & .chat-code-block > .copy-button:is(:hover, :focus-visible) {
+            background: var(--bg-surface);
+          }
+        }
+
         .model-meta {
           display: flex;
           gap: 12px;

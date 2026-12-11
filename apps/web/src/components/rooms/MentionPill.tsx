@@ -1,9 +1,11 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show, untrack } from "solid-js";
+import { insert } from "solid-js/web";
 import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
 import type { FeedItem, FeedWindow, RoomMention, RoomRunStatus, RoomRunTrace } from "@yoplai/shared/types";
 import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomScope } from "../../api/rooms";
 import { registerNova } from "../../lib/nova";
 import type { RoomAgentProfile } from "../../lib/room-agents";
+import { renderUserMarkdown } from "../chat/ChatBlocks";
 import { RoomAgentAvatar } from "./RoomAgentAvatar";
 import { argumentSummary } from "./RoomRunTrace";
 import "./MentionPill.css";
@@ -341,35 +343,60 @@ export function RoomMessageContent(props: {
     void reconcile(3);
   });
   const agentOf = (id: string) => props.agents.find((agent) => agent.id === id);
-  const text = () => props.item.text;
-  const tokens = createMemo(() => {
-    const keys = new Set(mentions().keys());
-    let last = 0;
-    const segments = roomMentionTokens(text(), [...keys]).flatMap(({ agentId, index }) => {
-      if (!keys.delete(agentId)) return [];
-      const literal = text().slice(index, index + roomMentionId(agentId).length + 1);
-      const prefix = text().slice(last, index);
-      last = index + literal.length;
-      return [{ agentId, literal, prefix, index }];
-    });
-    return { segments, tail: text().slice(last) };
+  const text = createMemo(() => props.item.text);
+  const agentIds = createMemo(() => [...mentions().keys()], undefined, {
+    equals: (previous, next) => previous.length === next.length && previous.every((id, index) => id === next[index]),
   });
-  return <>
-    <For each={tokens().segments.map(({ index }) => index)}>{(index) => {
-      const token = () => tokens().segments.find((segment) => segment.index === index)!;
-      const run = () => runFor(token().agentId);
+  const body = createMemo(on([text, agentIds], ([source, ids]) => {
+    const markdown = document.createElement("div");
+    markdown.className = "markdown-content";
+    markdown.innerHTML = renderUserMarkdown(source);
+    const remaining = new Set(ids);
+    const pill = (agentId: string, literal: string) => {
+      const run = () => runFor(agentId);
       const mention = () => {
-        const current = mentions().get(token().agentId)!;
-        return current.state === "working" && runIds().get(current.agentId) && !run()
+        const current = mentions().get(agentId)!;
+        return current.state === "working" && runIds().get(agentId) && !run()
           ? { ...current, state: "ended" as const } : current;
       };
-      return <>{token().prefix}<MentionPill room={props.room} token={token().literal}
-        agent={agentOf(token().agentId)} name={agentOf(token().agentId)?.name ?? roomMentionId(token().agentId)}
+      const mount = document.createElement("span");
+      insert(mount, <MentionPill room={props.room} token={literal}
+        agent={agentOf(agentId)} name={agentOf(agentId)?.name ?? roomMentionId(agentId)}
         requestedAt={props.item.timestamp} mention={mention()} messageId={props.item.id} run={run()}
         canStop={props.owner || (!!props.viewerId && props.viewerId === run()?.startedBy.id)}
         canCancel={props.owner || (!!props.viewerId && props.viewerId === props.item.senderId)}
-        onOpenRun={props.onOpenRun} /></>;
-    }}</For>
-    {tokens().tail}
-  </>;
+        onOpenRun={props.onOpenRun} />);
+      return mount;
+    };
+    if (!remaining.size) return markdown;
+
+    // Collect the original text nodes before inserting any live pill content.
+    const walker = document.createTreeWalker(markdown, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => node.parentElement?.closest("code, pre, a")
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+    const textNodes: Text[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) textNodes.push(node as Text);
+    for (const node of textNodes) {
+      if (!remaining.size) break;
+      const replacement = document.createDocumentFragment();
+      let end = 0;
+      for (const { agentId, index } of roomMentionTokens(node.data, ids)) {
+        if (!remaining.delete(agentId)) continue;
+        const literal = node.data.slice(index, index + roomMentionId(agentId).length + 1);
+        replacement.append(node.data.slice(end, index), pill(agentId, literal));
+        end = index + literal.length;
+      }
+      if (!end) continue;
+      replacement.append(node.data.slice(end));
+      node.replaceWith(replacement);
+    }
+    for (const agentId of remaining) {
+      const line = document.createElement("p");
+      line.append(pill(agentId, "@" + roomMentionId(agentId)));
+      markdown.append(line);
+    }
+    return markdown;
+  }));
+  return <>{body()}</>;
 }

@@ -11,6 +11,7 @@ See the [desktop guide](apps/desktop/README.md) to run Yoplai in a desktop windo
 ## What you get
 
 - Web chat with streaming, tool calls, files, and session history. Compaction preserves the transcript and adds collapsed summaries in Simple and Full views; use **Load earlier messages** to reach older messages.
+- Write Markdown in chat and Room messages, including quotes, lists, and code blocks with a copy button.
 - Open **Memory** in Durable chat. On phones, the progress ring opens Memory. Use the circle beside an open loop to mark it done.
 - Multiple configurable agents and external CLI subagents
 - Desktop setup and **Agents → New agent** show full-screen progress while Yoplai creates an agent.

@@ -110,10 +110,11 @@
 
 .room-view .message.user .content {
   margin: 0;
+  max-width: 100%;
   font-size: 16px;
   line-height: 1.6;
   letter-spacing: -.01em;
-  white-space: pre-wrap;
+  white-space: normal;
 }
 
 /* Agent answers: the head, trace disclosure, body and actions sit in the text column. */
