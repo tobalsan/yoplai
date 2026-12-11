@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { findByText, findByTitle, fireEvent, getByRole, queryByRole } from "@testing-library/dom";
+import { findByText, findByTitle, fireEvent, getAllByRole, getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import { openPdf } from "../viewer/pdf";
@@ -26,6 +28,7 @@ function open(target: ChatProjectFile, body: BlobPart = "bytes", init: ResponseI
   dispose = render(() => <RoomFilePreview room={room} file={target} onClose={onClose} />, host);
 }
 const dialog = () => getByRole(document.body, "dialog");
+const fixture = (name: string) => new Uint8Array(readFileSync(new NodeURL(`./fixtures/${name}`, import.meta.url)));
 const viewerImage = () => vi.waitFor(() => { const image = document.querySelector<HTMLImageElement>(".viewer-image"); expect(image).toBeTruthy(); return image!; });
 
 beforeEach(() => {
@@ -156,10 +159,10 @@ it("releases the preview blob when closed", async () => {
   expect(revoked).toEqual(["blob:preview-1"]);
 });
 
-it("describes a file it cannot preview, without fetching it", () => {
-  open(file("report.docx", { size: 2048 }));
-  expect(getByRole(dialog(), "heading", { name: "report.docx" })).toBeTruthy();
-  expect(dialog().textContent).toContain("Document");
+it.each([["report.doc", "Document"], ["sheet.xls", "Spreadsheet"]])("describes %s without fetching it", (name, label) => {
+  open(file(name, { size: 2048 }));
+  expect(getByRole(dialog(), "heading", { name })).toBeTruthy();
+  expect(dialog().textContent).toContain(label);
   expect(dialog().textContent).toContain("2.0 KB");
   expect(dialog().textContent).toMatch(/Added\s*\S.*Jan 15, 2020/);
   expect(getByRole(dialog(), "link", { name: "Download" }).getAttribute("href")).toBe(href);
@@ -168,8 +171,82 @@ it("describes a file it cannot preview, without fetching it", () => {
   expect(fetched).not.toHaveBeenCalled();
 });
 
+it("renders a Word document at the size cap in a sandbox with embedded images and inert links", async () => {
+  open(file("quarterly-plan.docx", { size: 5 * 1024 * 1024 }), fixture("quarterly-plan.docx"));
+  const frame = await findByTitle(dialog(), "Preview of quarterly-plan.docx") as HTMLIFrameElement;
+  expect(frame.tagName).toBe("IFRAME");
+  expect(frame.getAttribute("sandbox")).toBe("");
+  expect(frame.hasAttribute("src")).toBe(false);
+  const doc = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+  expect(doc.querySelector("h1")?.textContent).toBe("Quarterly plan");
+  expect(doc.querySelector("strong")?.textContent).toBe("Bold plan");
+  expect(doc.querySelector("em")?.textContent).toBe("Italic note");
+  expect(doc.querySelector("ul li")?.textContent).toBe("Review samples");
+  expect(doc.querySelector("ol li")?.textContent).toBe("Send draft");
+  expect(doc.querySelector("td")?.textContent).toBe("Widget A");
+  expect(doc.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+  expect(doc.querySelector("a")?.textContent).toBe("Draft link");
+  expect(doc.querySelector("[href], script")).toBeNull();
+  expect(doc.body.textContent).toContain("<script>example</script>");
+  expect(doc.querySelector("meta[http-equiv='Content-Security-Policy']")?.getAttribute("content")).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+  expect(fetched).toHaveBeenCalledOnce();
+});
+
+it("previews a workbook at the size cap with selectable sheets and plain cell text", async () => {
+  open(file("stock.xlsx", { size: 5 * 1024 * 1024 }), fixture("stock.xlsx"));
+  const markup = "<b>x</b><script>example</script>";
+  const cell = await findByText(dialog(), markup);
+  expect(cell.tagName).toBe("TD");
+  expect(cell.childElementCount).toBe(0);
+  const stock = getByRole(dialog(), "tab", { name: "Stock", selected: true });
+  const orders = getByRole(dialog(), "tab", { name: "Orders", selected: false });
+  const empty = getByRole(dialog(), "tab", { name: "Empty", selected: false });
+  expect(getByRole(dialog(), "row", { name: "1 Widget A 17.25 TRUE 2026-02-03 2026-02-04 08:15 " + markup })).toBeTruthy();
+
+  fireEvent.click(orders);
+  expect(getByRole(dialog(), "tab", { name: "Orders", selected: true })).toBe(orders);
+  expect(getByRole(dialog(), "cell", { name: "Widget B" })).toBeTruthy();
+  expect(getByRole(dialog(), "cell", { name: "FALSE" })).toBeTruthy();
+  expect(queryByRole(dialog(), "cell", { name: "Widget A" })).toBeNull();
+  fireEvent.click(empty);
+  expect(await findByText(dialog(), "This sheet is empty.")).toBeTruthy();
+  expect(getByRole(dialog(), "tab", { name: "Stock", selected: false })).toBe(stock);
+  expect(fetched).toHaveBeenCalledOnce();
+});
+
+it("cycles through the sheet tabs and toolbar controls in both directions", async () => {
+  open(file("stock.xlsx"), fixture("stock.xlsx"));
+  await findByText(dialog(), "Widget A");
+  const close = getByRole(dialog(), "button", { name: "Close" });
+  const download = getByRole(dialog(), "link", { name: "Download" });
+  const [stock, orders, empty] = getAllByRole(dialog(), "tab");
+  for (const next of [stock, orders, empty, download, close]) {
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+    expect(document.activeElement).toBe(next);
+  }
+  fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(download);
+  fireEvent.keyDown(download, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(empty);
+});
+
+it("caps a single-sheet workbook at row 500 and column AX", async () => {
+  open(file("inventory.xlsx"), fixture("inventory.xlsx"));
+  const last = await findByText(dialog(), "Last visible");
+  const table = getByRole(dialog(), "table", { name: "Inventory" }) as HTMLTableElement;
+  expect(queryByRole(dialog(), "tablist")).toBeNull();
+  expect(dialog().textContent).toContain("Showing first 500 rows and 50 columns — download for full file");
+  expect(table.tBodies[0]?.rows).toHaveLength(500);
+  expect(table.tHead?.rows[0]?.cells).toHaveLength(51); // The corner precedes 50 spreadsheet columns.
+  expect(table.tHead?.rows[0]?.cells[50]?.textContent).toBe("AX");
+  expect(last.parentElement?.firstElementChild?.textContent).toBe("500");
+  expect(table.textContent).not.toContain("Hidden row");
+  expect(table.textContent).not.toContain("Hidden column");
+});
+
 it.each([
   ["photo.png", 10 * 1024 * 1024], ["paper.pdf", 10 * 1024 * 1024], ["notes.md", 1024 * 1024], ["log.txt", 1024 * 1024],
+  ["plan.docx", 5 * 1024 * 1024], ["stock.xlsx", 5 * 1024 * 1024],
 ])("says %s is too large to preview above %i bytes, without fetching it", (name, cap) => {
   open(file(name, { size: cap + 1 }));
   expect(dialog().textContent).toContain("Too large to preview");
@@ -204,9 +281,19 @@ it("shows the same error when the request fails outright", async () => {
   expect(await findByText(dialog(), "Could not load the preview.")).toBeTruthy();
 });
 
-it("takes focus back from the Markdown frame, so Escape still reaches the dialog after a click into it", async () => {
-  open(file("notes.md"), "# Plan");
-  const frame = await findByTitle(dialog(), "Preview of notes.md") as HTMLIFrameElement;
+it.each([
+  ["plan.docx", "corrupt bytes"], ["stock.xlsx", "corrupt bytes"],
+  ["plan.docx", fixture("stock.xlsx")], ["stock.xlsx", fixture("quarterly-plan.docx")],
+] as const)("offers Download when %s contains invalid bytes", async (name, bytes) => {
+  open(file(name), bytes);
+  expect(await findByText(dialog(), "Could not load the preview.")).toBeTruthy();
+  expect(getByRole(dialog(), "link", { name: "Download" }).getAttribute("href")).toBe(href);
+});
+
+it.each([["notes.md", "# Plan"], ["quarterly-plan.docx", fixture("quarterly-plan.docx")]] as const)(
+  "takes focus back from the %s frame so Escape still reaches the dialog", async (name, bytes) => {
+  open(file(name), bytes);
+  const frame = await findByTitle(dialog(), "Preview of " + name) as HTMLIFrameElement;
   frame.focus();
   expect(document.activeElement).toBe(frame);
   window.dispatchEvent(new Event("blur"));
@@ -215,15 +302,18 @@ it("takes focus back from the Markdown frame, so Escape still reaches the dialog
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-it("cancels a preview that is still loading when the dialog closes", async () => {
+it.each([
+  ["photo.png", "bytes"], ["quarterly-plan.docx", fixture("quarterly-plan.docx")], ["stock.xlsx", fixture("stock.xlsx")],
+] as const)("cancels %s when its preview closes while loading", async (name, bytes) => {
   let release!: (response: Response) => void;
   fetched.mockReturnValue(new Promise<Response>((resolve) => { release = resolve; }));
-  dispose = render(() => <RoomFilePreview room={room} file={file("photo.png")} onClose={onClose} />, host);
+  dispose = render(() => <RoomFilePreview room={room} file={file(name)} onClose={onClose} />, host);
   const signal = fetched.mock.calls[0]![1].signal as AbortSignal;
   dispose();
   dispose = undefined;
   expect(signal.aborted).toBe(true);
-  release(new Response("bytes"));
+  release(new Response(bytes));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(created).toHaveLength(0);
+  expect(queryByRole(document.body, "dialog")).toBeNull();
 });

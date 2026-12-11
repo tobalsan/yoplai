@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Preview Word documents and Excel sheets directly from a room's file list, with sheet tabs and a 5 MB limit for Office previews.
+
 - User messages render Markdown in web chats, private threads, Rooms, room threads, and shared transcripts. Room mentions retain their status and controls.
 
 - Durable Main and private chats show whether an in-turn message steered, queued, or interrupted. Steered and interrupted messages retain their labels in history.
