@@ -119,7 +119,8 @@ it("names the sender of a silent room reply and shows its time once", async () =
 });
 
 it("tracks a mention through receipt, work, and reply and reads message sequence numbers", async () => {
-  const request = { id: "r_7", role: "user", sender: "Morgan", senderId: "local", timestamp: Date.now(), text: "@pilot check this, @pilot" };
+  const request = { id: "r_7", role: "user", sender: "Morgan", senderId: "local", timestamp: Date.now(),
+    text: "@pilot\n\n> Check the ledger\n\n```text\n@pilot\n```\n\n- Review with @pilot" };
   const writes: unknown[] = [];
   routes((url, init) => {
     if (url === path + "/read" && init?.method === "PUT") {
@@ -143,6 +144,12 @@ it("tracks a mention through receipt, work, and reply and reads message sequence
     items: [{ ...request, mentions: [{ agentId: "pilot", state: "received" }] }] });
   const pill = await page.findByRole("button", { name: "@pilot, Received" });
   expect(page.getAllByRole("button", { name: /@pilot/ })).toHaveLength(1);
+  const row = pill.closest(".message.user");
+  const quote = row?.querySelector("blockquote");
+  expect(pill.closest("p")?.nextElementSibling).toBe(quote);
+  expect(quote?.textContent?.trim()).toBe("Check the ledger");
+  expect(row?.querySelector("pre code")?.textContent).toBe("@pilot\n");
+  expect(row?.querySelector("li")?.textContent).toBe("Review with @pilot");
   pill.focus();
   expect(await page.findByText("Received · waiting to start")).toBeTruthy();
   expect(page.getByRole("button", { name: "Cancel request" })).toBeTruthy();

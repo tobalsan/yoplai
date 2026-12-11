@@ -320,6 +320,74 @@ const sent = (text: string, attachments: { filename: string; mimeType: string; f
   ({ id: "m_1", role: "user", sender: "Local user", timestamp: started, text, attachments });
 const noLoad = async () => { throw new Error("no detail"); };
 
+it("formats settled and pending user messages, keeping typed HTML and media as text", async () => {
+  const markdown = [
+    "> Check the orchard",
+    "",
+    "Use `pear`, *ripe*, and **fresh**.\nNext line.",
+    "",
+    "```text\ncollect pears\n```",
+    "",
+    "- Basket",
+    "",
+    "| Fruit | Count |\n| --- | --- |\n| Pear | 3 |",
+    "",
+    '<script>"orchard"</script>',
+    "",
+    '[<img>](https://example.invalid "A \\"small\\" orchard")',
+    "![Tile](https://example.invalid/tile.png) [Map](/api/media/download/map.pdf)",
+  ].join("\n");
+  const { frame, addPendingSend } = mount(noLoad, "simple");
+  frame([sent(markdown, []), { ...sent("ok", []), id: "m_2", timestamp: later }]);
+  addPendingSend(markdown);
+
+  const bubbles = await waitFor(() => {
+    const rows = [...root.querySelectorAll<HTMLElement>(".message.user")];
+    expect(rows).toHaveLength(3);
+    return rows;
+  });
+  expect([...bubbles[1].querySelectorAll(".content > *")].map((element) => [element.tagName, element.textContent]))
+    .toEqual([["P", "ok"]]);
+  for (const bubble of [bubbles[0], bubbles[2]]) {
+    expect(bubble.querySelector("blockquote p")?.textContent).toBe("Check the orchard");
+    expect(bubble.querySelector("p code")?.textContent).toBe("pear");
+    expect(bubble.querySelector("em")?.textContent).toBe("ripe");
+    expect(bubble.querySelector("strong")?.textContent).toBe("fresh");
+    expect(bubble.querySelector("p code")?.parentElement?.querySelector("br")).toBeTruthy();
+    expect(bubble.querySelector("pre code")?.textContent).toBe("collect pears\n");
+    expect(getByRole(bubble, "button", { name: "Copy code" })).toBeTruthy();
+    expect(bubble.querySelector("ul li")?.textContent).toBe("Basket");
+    expect(bubble.querySelector("tbody td")?.textContent).toBe("Pear");
+    const link = getByRole(bubble, "link", { name: "<img>" });
+    expect(link.getAttribute("title")).toBe('A "small" orchard');
+    expect(bubble.querySelectorAll("a")).toHaveLength(1);
+    expect(bubble.querySelector("script, img")).toBeNull();
+    expect(bubble.textContent).toContain('<script>"orchard"</script>');
+    expect(bubble.textContent).toContain("Tile Map");
+  }
+});
+
+it("copies a formatted user message with the existing rich and plain clipboard formats", async () => {
+  const write = vi.fn<(items: ClipboardItem[]) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal("ClipboardItem", class {
+    constructor(public data: Record<string, Blob>) {}
+  });
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { write } });
+  mount(noLoad, "simple", false, { showUserActions: true })
+    .frame([sent("> **Orchard**\n\n[Map](/api/media/download/map.pdf)", [])]);
+  fireEvent.click(await waitFor(() => getByRole(root, "button", { name: "Copy message" })));
+  await waitFor(() => expect(write).toHaveBeenCalledOnce());
+  const item = write.mock.calls[0][0][0] as unknown as { data: Record<string, Blob> };
+  const read = (type: string) => new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(item.data[type]);
+  });
+  expect(await read("text/plain")).toBe("Orchard\n\nMap (/api/media/download/map.pdf)");
+  expect(await read("text/html")).toContain("<p><a href=\"/api/media/download/map.pdf\">Map</a></p>");
+  expect(await read("text/html")).toContain("<p><strong>Orchard</strong></p>");
+});
+
 it.each([
   ["a send with an empty message", "Attachments: tile.png"],
   ["the composer placeholder", "Attached file(s).\n\nAttachments: tile.png"],
@@ -342,7 +410,8 @@ it("keeps typed text and lists non-image files under the thumbnails", async () =
   await waitFor(() => getByRole(root, "button", { name: "Open a.png" }));
   expect(queryAllByRole(root, "button", { name: /^Open / })).toHaveLength(2);
   expect(root.querySelector(".message.user")?.classList.contains("image-only")).toBe(false);
-  expect(root.querySelector(".message.user .content")?.textContent).toBe("Look at these\n\nAttachments: plan.pdf");
+  expect([...root.querySelectorAll(".message.user .content p")].map((p) => p.textContent))
+    .toEqual(["Look at these", "Attachments: plan.pdf"]);
 });
 
 it("drops only a thumbnail that fails to load and names that file in the text", async () => {
@@ -351,12 +420,13 @@ it("drops only a thumbnail that fails to load and names that file in the text", 
   fireEvent.error(first.querySelector("img")!);
   await waitFor(() => expect(queryByRole(root, "button", { name: "Open a.png" })).toBeNull());
   expect(getByRole(root, "button", { name: "Open b.png" })).toBeTruthy();
-  expect(root.querySelector(".message.user .content")?.textContent).toBe("Attachments: a.png");
+  expect(root.querySelector(".message.user .content p")?.textContent).toBe("Attachments: a.png");
 });
 
 it("renders today's text when no attachment can be a thumbnail", async () => {
   mount(noLoad, "simple").frame([sent("Look\n\nAttachments: tile.png", [img("tile.png")])]);
-  await waitFor(() => expect(root.querySelector(".message.user .content")?.textContent).toBe("Look\n\nAttachments: tile.png"));
+  await waitFor(() => expect([...root.querySelectorAll(".message.user .content p")].map((p) => p.textContent))
+    .toEqual(["Look", "Attachments: tile.png"]));
   expect(queryAllByRole(root, "button", { name: /^Open / })).toHaveLength(0);
 });
 

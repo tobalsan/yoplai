@@ -1,7 +1,7 @@
 import type { JSX } from "solid-js";
 import { For, Show, createMemo, createSignal, useContext } from "solid-js";
 import type { FileBlock } from "@yoplai/shared";
-import { ChatReadOnlyContext, FileAttachmentList } from "./ChatBlocks";
+import { ChatReadOnlyContext, FileAttachmentList, UserText } from "./ChatBlocks";
 import { Viewer, type ViewerItem } from "../viewer/Viewer";
 import "./UserImageThumbnails.css";
 
@@ -67,7 +67,7 @@ export function LegacyUserMessage(props: { files?: FileBlock[]; content: string;
   return <>
     <UserImageThumbnails images={images.thumbs()} onError={images.fail} />
     <div class={props.class} classList={{ ...props.classList, "image-only": images.thumbs().length > 0 && !caption() && !rest().length }}>
-      <Show when={caption()}><div class="content">{caption()}</div></Show>
+      <Show when={caption()}><UserText text={caption()} /></Show>
       <FileAttachmentList files={rest()} />
       {props.time}
     </div>

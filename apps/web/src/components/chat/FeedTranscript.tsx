@@ -7,7 +7,7 @@ import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
 import { CopyButton, createCopyFeedback } from "../CopyButton";
-import { ActivityGroup, AssistantText, McpAppToolRow, type ActivityItem } from "./ChatBlocks";
+import { ActivityGroup, AssistantText, McpAppToolRow, UserText, type ActivityItem } from "./ChatBlocks";
 import type { AppViewCall, AppViews } from "./appViews";
 import type { createFeedWindow } from "./feed-window";
 import { subagentGist } from "./subagent-gist";
@@ -834,7 +834,7 @@ export function FeedTranscript(props: TranscriptProps & {
             <Show when={!props.userContent}><UserImageThumbnails images={images.thumbs()} onError={images.fail} /></Show>
             <div class="message user no-anim" classList={{ "image-only": !props.userContent && images.thumbs().length > 0 && !text() }}>
               <Show when={props.userContent || text()}>
-                <div class="content">{props.userContent ? props.userContent(message) : text()}</div>
+                {props.userContent ? <div class="content">{props.userContent(message)}</div> : <UserText text={text()} />}
               </Show>
               <div class="message-time">
                 <Show when={props.userAvatar} fallback={<>
@@ -899,7 +899,7 @@ export function FeedTranscript(props: TranscriptProps & {
       <For each={props.feed.pendingSends()}>{(send, index) => <>
         <Show when={transcript().days.get(`pending:${index()}`)}>{(day) => <div class="feed-day" role="separator" aria-label={day()}>{day()}</div>}</Show>
         <div class="message user no-anim">
-          <div class="content">{send.text}</div>
+          <UserText text={send.text} />
           <div class="message-time">
             <FeedTime timestamp={send.timestamp} />
             <Show when={!props.userAvatar}><SubmissionLabel mode={send.inTurn} agentName={props.agentName} live /></Show>

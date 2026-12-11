@@ -662,3 +662,11 @@ export function AssistantText(props: { text: string; class: string; options?: Pa
   const readOnly = useContext(ChatReadOnlyContext);
   return <div class={props.class} innerHTML={renderMarkdown(props.text, { ...props.options, filesAsText: readOnly })} />;
 }
+
+export function renderUserMarkdown(text: string) {
+  return renderMarkdown(text, { copyCode: true, filesAsText: true });
+}
+
+export function UserText(props: { text: string }) {
+  return <div class="content markdown-content" innerHTML={renderUserMarkdown(props.text)} />;
+}

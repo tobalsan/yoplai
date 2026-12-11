@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- User messages render Markdown in web chats, private threads, Rooms, room threads, and shared transcripts. Room mentions retain their status and controls.
+
 - Durable Main and private chats show whether an in-turn message steered, queued, or interrupted. Steered and interrupted messages retain their labels in history.
 
 - Create, edit, regenerate the URL of, and delete webhooks on the agent's Webhooks page, locally and on a linked gateway, without editing `agent.yaml`. The URL is shown with a copy button as soon as a webhook is saved. Agents get `webhooks.list`, `webhooks.create`, `webhooks.update`, `webhooks.delete` and `webhooks.rotate_secret` tools; a webhook an agent creates stays off as **Waiting for approval** until a person turns it on. New routes: `POST /api/agents/:id/webhooks`, `DELETE /api/agents/:id/webhooks/:name`, `POST /api/agents/:id/webhooks/:name/rotate`; `PATCH` accepts every editable field and the list returns the prompt and settings to those who may change them (never a signing secret).
