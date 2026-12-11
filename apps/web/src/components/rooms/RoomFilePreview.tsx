@@ -1,5 +1,6 @@
 import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
+import DOMPurify from "dompurify";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import { roomFileHref, type RoomRef } from "../../api/rooms";
 import { apiFetch } from "../../api/core";
@@ -10,28 +11,34 @@ import { Viewer } from "../viewer/Viewer";
 import { formatFeedDay } from "../chat/FeedTranscript";
 import "./RoomFilePreview.css";
 import { fileIcons, fileExtension, fileTypeLabel, roomFileBlobType, roomFileKind, type RoomFileKind } from "./roomFiles";
+import { readRoomSpreadsheet, RoomSpreadsheetPreview } from "./RoomSpreadsheetPreview";
 
 const MB = 1024 * 1024;
 /** Largest file fetched for a preview, per kind (uploads go up to 25 MB). */
-export const PREVIEW_LIMITS: Record<Exclude<RoomFileKind, "other">, number> = { image: 10 * MB, pdf: 10 * MB, markdown: MB, text: MB };
+export const PREVIEW_LIMITS: Record<Exclude<RoomFileKind, "other">, number> = {
+  image: 10 * MB, pdf: 10 * MB, markdown: MB, text: MB, docx: 5 * MB, xlsx: 5 * MB,
+};
 
-type Loaded = { kind: "image" | "pdf"; url: string } | { kind: "markdown"; html: string } | { kind: "text"; text: string };
+type Loaded = { kind: "image" | "pdf"; url: string } | { kind: "markdown" | "docx"; html: string } | { kind: "text"; text: string }
+  | { kind: "xlsx"; sheets: Awaited<ReturnType<typeof readRoomSpreadsheet>> };
 
 /** Reads the document colours off the page: the sandboxed frame cannot inherit custom properties. */
-function markdownDocument(body: string) {
+function previewDocument(body: string, kind: "markdown" | "docx") {
   const style = getComputedStyle(document.documentElement);
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
   const ink = token("--text-primary", "#111827");
   const muted = token("--text-muted", "#6b6b6b");
   const line = token("--border-default", "#d4d4d4");
   return `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${kind === "docx" ? "; img-src data:" : ""}">
 <style>
 html { background: ${token("--bg-surface", "#fff")}; color: ${ink}; }
 body { margin: 0; padding: 24px; font: 15px/1.6 ${style.fontFamily || "system-ui, sans-serif"}; overflow-wrap: anywhere; }
 h1, h2, h3, h4 { line-height: 1.25; margin: 1.4em 0 .5em; }
 h1:first-child, h2:first-child, h3:first-child, p:first-child { margin-top: 0; }
-a { color: ${token("--accent", "#2563eb")}; }
+a[href] { color: ${token("--accent", "#2563eb")}; }
+img { max-width: 100%; height: auto; }
+ul, ol { padding-inline-start: 1.5em; }
 blockquote { margin: 1em 0; padding-left: 14px; border-left: 3px solid ${line}; color: ${muted}; }
 code, pre { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: ${token("--bg-raised", "#ebebeb")}; border-radius: 4px; }
 code { padding: 1px 5px; } pre { padding: 12px; overflow: auto; } pre code { padding: 0; background: none; }
@@ -39,11 +46,22 @@ table { border-collapse: collapse; } th, td { border: 1px solid ${line}; padding
 </style></head><body>${body}</body></html>`;
 }
 
-async function load(room: RoomRef, file: ChatProjectFile, kind: "image" | "pdf" | "markdown" | "text", signal: AbortSignal): Promise<Loaded> {
+async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFileKind, "other">, signal: AbortSignal): Promise<Loaded> {
   const response = await apiFetch(roomFileHref(room, file.id), { signal });
   if (!response.ok) throw new Error("Room file request failed (" + response.status + ")");
   if (kind === "text") return { kind, text: await response.text() };
-  if (kind === "markdown") return { kind, html: markdownDocument(renderMarkdown(await response.text(), { filesAsText: true })) };
+  if (kind === "markdown") return { kind, html: previewDocument(renderMarkdown(await response.text(), { filesAsText: true }), kind) };
+  if (kind === "docx") {
+    const arrayBuffer = await response.arrayBuffer();
+    signal.throwIfAborted();
+    const { convertToHtml } = await import("mammoth/mammoth.browser.min.js");
+    signal.throwIfAborted();
+    const { value } = await convertToHtml({ arrayBuffer }, { includeEmbeddedStyleMap: false });
+    signal.throwIfAborted();
+    const body = DOMPurify.sanitize(value, { USE_PROFILES: { html: true }, FORBID_ATTR: ["href"] });
+    return { kind, html: previewDocument(body, kind) };
+  }
+  if (kind === "xlsx") return { kind, sheets: await readRoomSpreadsheet(response, signal) };
   const blob = new Blob([await response.blob()], { type: roomFileBlobType(file, kind) });
   signal.throwIfAborted();
   return { kind, url: URL.createObjectURL(blob) };
@@ -66,8 +84,8 @@ function Pane(props: { file: ChatProjectFile; note?: string }) {
 
 /** The modal chrome around a preview body: focus, Tab and Esc handling, and Download. */
 function PreviewDialog(props: { name: string; href: string; onClose: () => void; children: JSX.Element }) {
+  let dialog!: HTMLElement;
   let closeButton!: HTMLButtonElement;
-  let downloadLink!: HTMLAnchorElement;
   onMount(() => {
     const previousFocus = document.activeElement;
     const previousOverflow = document.body.style.overflow;
@@ -79,14 +97,16 @@ function PreviewDialog(props: { name: string; href: string; onClose: () => void;
         props.onClose();
       } else if (event.key === "Tab") {
         event.preventDefault();
-        const active = document.activeElement;
-        const target = event.shiftKey
-          ? (active === closeButton ? downloadLink : closeButton)
-          : (active === downloadLink ? closeButton : downloadLink);
-        target.focus();
+        const controls = Array.from(dialog.querySelectorAll<HTMLElement>("button:not([disabled]), a[href]"))
+          .filter((control) => control.tabIndex >= 0);
+        const index = controls.findIndex((control) => control === document.activeElement);
+        const next = event.shiftKey
+          ? (index <= 0 ? controls.length - 1 : index - 1)
+          : (index + 1) % controls.length;
+        controls[next]?.focus();
       }
     };
-    // A click into the Markdown frame would send every key, Escape included, to the frame. Take focus back
+    // A click into a preview frame would send every key, Escape included, to the frame. Take focus back
     // so Escape keeps closing the dialog; the mouse still scrolls and zooms the frame.
     const reclaimFocus = () => setTimeout(() => {
       if (document.activeElement instanceof HTMLIFrameElement) closeButton.focus();
@@ -103,10 +123,10 @@ function PreviewDialog(props: { name: string; href: string; onClose: () => void;
   });
   return <Portal>
     <div class="room-file-backdrop" onClick={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
-      <section class="room-file-dialog" role="dialog" aria-modal="true" aria-label={props.name}>
+      <section ref={dialog} class="room-file-dialog" role="dialog" aria-modal="true" aria-label={props.name}>
         <header class="room-file-toolbar">
           <span class="room-file-name" title={props.name}>{props.name}</span>
-          <a ref={downloadLink} class="file-download" href={props.href} download={props.name}>Download</a>
+          <a class="file-download" href={props.href} download={props.name}>Download</a>
           <Button ref={closeButton} onClick={props.onClose}>Close</Button>
         </header>
         {props.children}
@@ -138,7 +158,8 @@ export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; o
     switch (state.kind) {
       case "image": case "pdf": return null;
       case "text": return <pre class="room-file-text">{state.text}</pre>;
-      case "markdown": return <iframe class="room-file-frame" sandbox="" title={"Preview of " + props.file.name} srcdoc={state.html} />;
+      case "markdown": case "docx": return <iframe class="room-file-frame" sandbox="" title={"Preview of " + props.file.name} srcdoc={state.html} />;
+      case "xlsx": return <RoomSpreadsheetPreview sheets={state.sheets} />;
     }
   };
   const viewable = () => {
