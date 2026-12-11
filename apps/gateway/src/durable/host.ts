@@ -552,7 +552,7 @@ export class DurableHost {
   async writePassiveEntry(owner: string, entry: EntryDraft, requestId?: string) {
     const conversation = await this.mainFor(owner);
     if (!conversation) throw new Error("Seed a Durable Main before writing an entry.");
-    await conversation.commit((tx) => conversation.submit(tx, { type: "write", entry, requestId }), context);
+    await conversation.commit((tx) => conversation.admit(tx, { type: "write", entry, requestId }), context);
   }
 
   async submitWeb(
@@ -767,7 +767,7 @@ export class DurableHost {
       if (stored?.id !== parent.id || stored.archived || await hasWork(tx, parent.id)) return false;
       const { threads } = await tx.doc(ThreadMap);
       if (Object.values(threads).some((child) => child.parent?.id === parent.id && child.digestedGeneration !== child.generation)) return false;
-      await main.submit(tx, threadNote(`thread-note:${id}`, { threadKey: id, title: digest.title, note: digest.note, surface: parent.ingress.surface }));
+      await main.admit(tx, threadNote(`thread-note:${id}`, { threadKey: id, title: digest.title, note: digest.note, surface: parent.ingress.surface }));
       const memory = await tx.doc(MemoryDoc, "user:" + owner, null);
       memory.topics = putThreadDigest(memory.topics, digest);
       stored.archived = true;
@@ -897,7 +897,7 @@ export class DurableHost {
         await configure(tx, id, change);
         await setModelPolicy(tx, id, primary, fallback);
         signal?.throwIfAborted();
-        return conversation.submit(tx, {
+        return conversation.admit(tx, {
           type: "input", requestId: key,
           content: kind === "webhook" ? `[from ${name.replace(/[\r\n[\]]/g, " ")} via webhook]\n${text}` : text,
           entry: { kind: ChildInputEntry.kind, data: { timestamp, surface: kind, name, ...(owner !== undefined && { owner }), text, ...(deliveryId !== undefined && { deliveryId }) } },
@@ -959,7 +959,7 @@ export class DurableHost {
       // A Main write queued mid-run can enter the very next tool round.
       if (!scope && (await tx.doc(LiveDoc, parent.id)).run) return false;
       const timestamp = Date.now();
-      await parent.submit(tx, {
+      await parent.admit(tx, {
         type: "write", requestId: key,
         entry: {
           kind: ChildDigestEntry.kind,
@@ -1057,7 +1057,7 @@ export class DurableHost {
     if (seed !== undefined) {
       // Publish the owner record only once the seed is committed, so first sends always see it.
       await conversation.commit(async (tx) => {
-        await conversation.submit(tx, {
+        await conversation.admit(tx, {
           type: "write", requestId: "thread-seed:" + id,
           entry: { kind: ThreadSeedEntry.kind, model: [{ role: "user", content: seed, timestamp: Date.now() }] },
         });
@@ -1127,7 +1127,7 @@ export class DurableHost {
       const seed = thread.roomId
         ? this.rooms?.handoff(thread.roomId)
         : renderMemory(await tx.doc(MemoryDoc, this.memoryKey(conversation.id)!, null), COMPACTION_MEMORY_CHARS);
-      if (seed) await conversation.submit(tx, {
+      if (seed) await conversation.admit(tx, {
         type: "write",
         requestId: "thread-seed:" + id,
         entry: { kind: ThreadSeedEntry.kind, model: [{ role: "user", content: thread.roomId ? seed : "Agent memory\n" + seed, timestamp: Date.now() }] },
@@ -1411,7 +1411,7 @@ export class DurableHost {
   }
 
   private async writeThreadNote(target: Conversation, requestId: string, note: Omit<ThreadNoteData, "timestamp">) {
-    await target.commit((tx) => target.submit(tx, threadNote(requestId, note)), context);
+    await target.commit((tx) => target.admit(tx, threadNote(requestId, note)), context);
   }
 
   private async openMain(owner: string) {
@@ -1598,7 +1598,7 @@ export class DurableHost {
               }
             }
           }
-          const submissionId = await conversation.submit(tx, {
+          const submissionId = await conversation.admit(tx, {
             type: "input",
             requestId,
             content,
@@ -2110,7 +2110,7 @@ export class DurableHost {
   private writeFailureNote(conversation: Conversation, requestId: string, phrase: string, data: FailureNoteData) {
     return conversation.commit(async (tx) => {
       if (await tx.submissionByRequest(conversation.id, requestId)) return false;
-      await conversation.submit(tx, {
+      await conversation.admit(tx, {
         type: "write",
         requestId,
         entry: {

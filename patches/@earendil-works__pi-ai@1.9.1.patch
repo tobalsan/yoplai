@@ -1,0 +1,72 @@
+diff --git a/dist/utils/oauth-page.js b/dist/utils/oauth-page.js
+index e88fef3637b295d03261445908e10e08f5749c2a..ad73b4e555a2e6145a1c6e130cd468feed37d492 100644
+--- a/dist/utils/oauth-page.js
++++ b/dist/utils/oauth-page.js
+@@ -1,4 +1,4 @@
+-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true"><path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/></svg>`;
++const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1078 238" role="img" aria-label="Yoplai"><path fill="#fff" fill-rule="evenodd" d="M0 0H79L118 69L157 0H236L153 135V238H83V135Z M197.5 119A123 123 0 1 0 443.5 119A123 123 0 1 0 197.5 119Z M269.5 119A51 51 0 1 0 371.5 119A51 51 0 1 0 269.5 119Z M451 0H548A83.5 83.5 0 0 1 548 167H521V238H451Z M521 67H545A18.5 18.5 0 0 1 545 104H521Z M640 0H710V169H767V238H640Z M852 0H926L1005 238H934L922 198H856L844 238H773Z M889 87L907 143H871Z M1008 0H1078V238H1008Z"/></svg>`;
+ function escapeHtml(value) {
+     return value
+         .replaceAll("&", "&amp;")
+@@ -21,8 +21,8 @@ function renderPage(options) {
+   <style>
+     :root {
+       --text: #fafafa;
+-      --text-dim: #a1a1aa;
+-      --page-bg: #09090b;
++      --text-dim: #9a9a9a;
++      --page-bg: #000;
+       --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+     }
+@@ -42,23 +42,23 @@ function renderPage(options) {
+     }
+     main {
+       width: 100%;
+-      max-width: 560px;
++      max-width: 420px;
+       display: flex;
+       flex-direction: column;
+       align-items: center;
+       justify-content: center;
+     }
+     .logo {
+-      width: 72px;
+-      height: 72px;
++      width: 132px;
+       display: block;
+-      margin-bottom: 24px;
++      margin-bottom: 28px;
+     }
++    .logo svg { display: block; width: 100%; height: auto; }
+     h1 {
+       margin: 0 0 10px;
+-      font-size: 28px;
+-      line-height: 1.15;
+-      font-weight: 650;
++      font-size: 22px;
++      line-height: 1.2;
++      font-weight: 700;
+       color: var(--text);
+     }
+     p {
+@@ -89,15 +89,15 @@ function renderPage(options) {
+ }
+ export function oauthSuccessHtml(message) {
+     return renderPage({
+-        title: "Authentication successful",
+-        heading: "Authentication successful",
++        title: "Yoplai: signed in",
++        heading: "You are signed in",
+         message,
+     });
+ }
+ export function oauthErrorHtml(message, details) {
+     return renderPage({
+-        title: "Authentication failed",
+-        heading: "Authentication failed",
++        title: "Yoplai: sign-in failed",
++        heading: "Sign-in failed",
+         message,
+         details,
+     });

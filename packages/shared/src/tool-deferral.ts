@@ -22,7 +22,7 @@ type ToolMetadata = {
   namespace?: { name: string; aliases?: string[]; description?: string; instructions?: string };
 };
 
-// Pi does not list deferred tools in the codemode description. A script
+// Pi does not list deferred tools in the codemode system prompt section. A script
 // that passes wrong arguments gets the signature from hintCodemodeSignatures.
 const DEFERRED_GROUP_RULE =
   "Each line lists the tools of one group. To load a whole group, call tool_search with the group name as query and a limit of at least its tool count.";

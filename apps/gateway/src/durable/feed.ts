@@ -57,7 +57,7 @@ export async function continueStoppedRun(tx: Tx, conversation: Conversation, nex
     const stopped = await tx.doc(AbortedRuns, conversation.id);
     stopped.byFirst[failed.first] = [...(stopped.byFirst[failed.first] ?? []), failed.taskId];
   }
-  await conversation.submit(tx, { type: "continue", requestId: "stop:keep:" + next });
+  await conversation.admit(tx, { type: "continue", requestId: "stop:keep:" + next });
 }
 
 export function observeFeed(view: ConversationView) {

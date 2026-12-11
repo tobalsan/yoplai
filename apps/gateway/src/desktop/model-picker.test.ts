@@ -175,7 +175,7 @@ it("does not substitute the ambient Cloudflare key for an unresolved Yoplai key"
   vi.stubEnv("CLOUDFLARE_API_KEY", "fake-environment-key");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "fixture-account");
   const provider = "cloudflare-workers-ai";
-  const id = "@cf/deepseek-ai/deepseek-v4-flash-0731";
+  const id = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
   await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({ [provider]: { type: "api_key", key: "$FIXTURE_UNSET" } }));
   const callProvider = vi.fn(async () => new Response(null, { status: 401 }));
   vi.stubGlobal("fetch", callProvider);
@@ -284,7 +284,7 @@ it("probes and generates instructions at the current endpoint after opening setu
 });
 
 it("lists only the Copilot models that the owned account can use", async () => {
-  const allowed = "claude-fable-5";
+  const allowed = "claude-fable-5.1";
   await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({ "github-copilot": {
     type: "oauth", access: "fake-copilot-access", refresh: "fake-copilot-refresh",
     expires: Date.now() + 3_600_000, availableModelIds: [allowed],

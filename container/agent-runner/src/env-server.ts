@@ -6,7 +6,7 @@ import { encodeEnvBytes, encodeEnvFrame, type EnvRequest, type EnvResponse } fro
 
 const fileMethods: ReadonlySet<string> = new Set([
   "absolutePath", "joinPath", "readTextFile", "readTextLines", "readBinaryFile",
-  "writeFile", "appendFile", "truncateFile", "flushFile", "renameFile", "fileInfo",
+  "writeFile", "appendFile", "truncateFile", "flushFile", "flushDir", "renameFile", "fileInfo",
   "listDir", "canonicalPath", "exists", "createDir", "remove", "createTempDir", "createTempFile",
 ] satisfies (keyof ExecutionEnv)[]);
 

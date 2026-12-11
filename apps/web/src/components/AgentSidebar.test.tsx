@@ -1728,6 +1728,7 @@ describe("AgentSidebar", () => {
 
   it("keeps the session menu open and focused across an equivalent poll", async () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 0, 15, 12));
     const item = {
       agentId: "alpha", sessionId: "stable", createdAt: Date.now(), lastActivity: Date.now(),
       messageCount: 1, firstUserMessage: "Stable chat", isMain: false, pinned: null,

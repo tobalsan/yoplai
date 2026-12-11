@@ -60,7 +60,7 @@ export async function summarizeCompaction(
   context: Context,
   hiddenTools: () => Promise<ReadonlySet<string>>,
   readMemory?: () => Promise<string | undefined>,
-): Promise<{ summary: string }> {
+): Promise<{ kind: "summary"; summary: string }> {
   try {
     const live = await api.snapshot(LiveDoc, api.conversationId, context);
     const runFirst = live?.run?.first;
@@ -174,9 +174,9 @@ export async function summarizeCompaction(
         kept.add(line);
       }
     }
-    return { summary: heading + lines.filter((line) => kept.has(line)).map(({ text }) => "\n" + text).join("") };
+    return { kind: "summary", summary: heading + lines.filter((line) => kept.has(line)).map(({ text }) => "\n" + text).join("") };
   } catch {
-    return { summary: FRAME };
+    return { kind: "summary", summary: FRAME };
   }
 }
 

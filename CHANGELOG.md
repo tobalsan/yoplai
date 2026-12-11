@@ -27,6 +27,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Upgrade the Pi packages to 1.9.1 ([ALG-921](https://linear.app/algodyn/issue/ALG-921/update-pi-packages-to-191-and-patch-the-pi-ai-oauth-return-page)).
+
 - The `yoplai` CLI starts thin commands faster: a named command now loads only its own modules, so `yoplai subagents`, `yoplai durable restore`, `yoplai auth status` and `yoplai model-routing report` no longer boot the gateway server, the agent runtime and every extension on startup. `--help`, `--version` and unknown commands are unchanged.
 - Durable turns pass newly attached images inline to CLI runtime extensions, with file paths available for runtimes that use them.
 - Extensions and MCP servers in Settings have a separate Visibility tab for multi-user superadmins. Single-user owners see the Catalog or shared servers, and existing Featured flags still apply. Add shared MCP servers from the Add server dialog.
@@ -41,6 +43,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - The gateway logs one "Durable memory keeper batch" line per memory keeper batch (outcome, entry range, model, prompt sizes, topic ids added/resolved/dropped; no titles or text). Structured log lines now carry an ISO `ts`.
 
 ### Fixed
+
+- The browser shows the Yoplai page again after a Claude or ChatGPT subscription sign-in ([ALG-921](https://linear.app/algodyn/issue/ALG-921/update-pi-packages-to-191-and-patch-the-pi-ai-oauth-return-page)).
 
 - Align Room message actions and show instant, accessible action tooltips and copy feedback across Rooms, chats, and threads.
 

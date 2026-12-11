@@ -511,7 +511,7 @@ it("adopts the handle of a conversation stored before session records existed, w
     // Rewrite the stored runtime document as the previous release left it: a handle, no session record.
     await gateway.restart(undefined, async () => {
       const db = new Database(durableStorePath(gateway.home, "pilot"));
-      const { id } = db.prepare("select id from documents where kind = ?").get('"yoplai.runtime"') as { id: number };
+      const { id } = db.prepare("select id from documents where kind = ?").get('yoplai.runtime') as { id: number };
       db.prepare("delete from document_revisions where document_id = ? and kind = 'delta' and content like ?").run(id, '%"session"%');
       const base = db.prepare("select seq, content from document_revisions where document_id = ? and kind = 'base'").get(id) as { seq: number; content: string };
       const legacy = JSON.parse(base.content) as { session?: unknown };

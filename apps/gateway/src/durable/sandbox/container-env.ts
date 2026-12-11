@@ -61,6 +61,7 @@ export class ContainerExecutionEnv implements ExecutionEnv {
   }
   truncateFile(path: string, size: number, context: Context) { return this.file<void>("truncateFile", context, path, size); }
   flushFile(path: string, context: Context) { return this.file<void>("flushFile", context, path); }
+  flushDir(path: string, context: Context) { return this.file<void>("flushDir", context, path); }
   renameFile(source: string, destination: string, context: Context) {
     return this.file<void>("renameFile", context, source, destination);
   }
