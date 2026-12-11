@@ -306,6 +306,15 @@ it("opens the run that produced each agent reply from its View run button", asyn
   const page = within(root);
   const buttons = await page.findAllByRole("button", { name: "View run" });
   expect(buttons).toHaveLength(2);
+  expect(buttons[0]!.getAttribute("data-tip")).toBe("View run");
+  expect(buttons[0]!.hasAttribute("title")).toBe(false);
+  const reply = await page.findByRole("button", { name: "Reply to Pilot" });
+  expect(reply.getAttribute("data-tip")).toBe("Reply to Pilot");
+  expect(page.queryByRole("button", { name: "Reply to Morgan" })).toBeNull();
+  fireEvent.click(reply);
+  const draft = page.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
+  expect(draft.value).toBe("@pilot ");
+  expect(document.activeElement).toBe(draft);
   fireEvent.click(buttons[1]!);
   const panel = within(await page.findByRole("complementary", { name: "Run" }));
   expect(await panel.findByText("Counted the plum baskets.")).toBeTruthy();
@@ -341,6 +350,26 @@ it("shows View run on replies loaded earlier, and only on replies linked to a re
   for (const id of ["r_1", "r_5"]) {
     expect(within(root.querySelector<HTMLElement>(`[data-feed-message="${id}"]`)!).queryByRole("button", { name: "View run" })).toBeNull();
   }
+});
+
+it("offers Reply by sender only when no request identifies a removed agent", async () => {
+  const timestamp = Date.now();
+  routes((url) => {
+    if (url === path) return Response.json({ ...room, agents: [{ id: "pilot", name: "Pilot" }] });
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [
+      { id: "r_1", role: "user", sender: "Morgan", timestamp, text: "@retired check the receipts",
+        mentions: [{ agentId: "retired", state: "replied", replyId: "r_2" }] },
+      { id: "r_2", role: "assistant", sender: "Pilot", timestamp, text: "The old receipts are ready.", toolCallCount: 0 },
+      { id: "r_3", role: "assistant", sender: "Pilot", timestamp, text: "The new receipts are ready.", toolCallCount: 0 },
+    ] });
+  });
+  dispose = render(() => <App />, root);
+  const page = within(root);
+  expect(await page.findAllByRole("button", { name: "Copy reply" })).toHaveLength(2);
+  const reply = await page.findByRole("button", { name: "Reply to Pilot" });
+  expect(reply.closest("[data-feed-message]")?.textContent).toContain("The new receipts are ready.");
+  fireEvent.click(reply);
+  expect(page.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" }).value).toBe("@pilot ");
 });
 
 it("reopens a linked room feed after a downgrade and returns to the sidebar when access is lost", async () => {
@@ -883,6 +912,9 @@ function archivedRoomRoutes(role: "owner" | "read") {
   routes((url, init) => {
     if (url === path + "/archive" && init?.method === "DELETE") { archived = false; return Response.json({ ok: true, archived }); }
     if (url === path) { detailReads.count += 1; return Response.json({ ...room, role, archived }); }
+    if (url.startsWith(path + "/feed?")) return Response.json({ ...feed, items: [
+      { id: "r_1", role: "assistant", sender: "Pilot", timestamp: Date.now(), text: "The orchard is ready.", toolCallCount: 0 },
+    ] });
     // An archived room is absent from the sidebar list until it is restored.
     if (url === "/api/rooms") return Response.json({ items: archived ? [] : [{ ...room, role, archived, pinned: false, unread: false, working: false }] });
   });
@@ -895,12 +927,15 @@ it("replaces the composer of an archived room with a banner and lets the owner r
   const page = within(root);
   expect(await page.findByText("This room is archived.")).toBeTruthy();
   expect(page.queryByRole("combobox", { name: "Message" })).toBeNull();
+  expect(await page.findByRole("button", { name: "Copy reply" })).toBeTruthy();
+  expect(page.queryByRole("button", { name: "Reply to Pilot" })).toBeNull();
   expect(page.queryByRole("alert")).toBeNull();
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(reads.count).toBe(1);
 
   fireEvent.click(page.getByRole("button", { name: "Restore" }));
   expect(await page.findByRole("combobox", { name: "Message" })).toBeTruthy();
+  expect(await page.findByRole("button", { name: "Reply to Pilot" })).toBeTruthy();
   expect(page.queryByText("This room is archived.")).toBeNull();
   expect(await within(root).findByRole("link", { name: /Orchard/ })).toBeTruthy();
 });

@@ -595,6 +595,8 @@ export function FeedTranscript(props: TranscriptProps & {
   isViewer?: (item: Extract<FeedItem, { role: "user" }>) => boolean;
   showAssistantSender?: boolean;
   assistantAvatar?: (item: Extract<FeedItem, { role: "assistant" }>) => JSX.Element;
+  /** Room reply action, immediately after Copy. */
+  assistantReplyAction?: (item: Extract<FeedItem, { role: "assistant" }>) => JSX.Element;
   /** Extra buttons in a reply's action row, after Copy and the thread button. */
   assistantActions?: (item: Extract<FeedItem, { role: "assistant" }>) => JSX.Element;
 }) {
@@ -671,11 +673,11 @@ export function FeedTranscript(props: TranscriptProps & {
     setActionsOpen((open) => open === key ? undefined : key);
   };
 
+  const threadLabel = () => props.threadLabel ?? "Start a thread from here";
   const StartThreadButton = (button: { id: string }) => (
     <Show when={props.onStartThread && (props.canStartThread?.(button.id) ?? true)}>
-      <button type="button" class="copy-button feed-branch-button" disabled={props.threadActionBusy}
-        title={props.threadLabel ? undefined : "Start a thread from here"} data-tip={props.threadLabel}
-        aria-label={props.threadLabel ?? "Start a thread from here"}
+      <button type="button" class="copy-button feed-branch-button icon-tip" disabled={props.threadActionBusy}
+        data-tip={threadLabel()} aria-label={threadLabel()}
         onClick={() => props.onStartThread?.(button.id)}>
         <i class={props.threadIcon ?? "fa-solid fa-code-branch"} aria-hidden="true" />
       </button>
@@ -818,6 +820,7 @@ export function FeedTranscript(props: TranscriptProps & {
                 <Show when={!quiet(bubble) && message().text}>
                   <span class="feed-reply-actions">
                     <CopyButton label="Copy reply" copy={() => writeReplyClipboard(formatReplyClipboard([message().text]))} />
+                    {props.assistantReplyAction?.(message())}
                     <StartThreadButton id={message().id} />
                     {props.assistantActions?.(message())}
                   </span>

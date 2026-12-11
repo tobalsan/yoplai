@@ -104,7 +104,9 @@ it("keeps a reply's time and delivery labels visible while its buttons sit in th
   const copy = await waitFor(() => getByRole(root, "button", { name: "Copy reply" }));
   const row = copy.closest<HTMLElement>(".feed-reply-actions")!;
   expect(row).not.toBeNull();
-  expect(within(row).getByRole("button", { name: "Start a thread from here" })).toBeTruthy();
+  const thread = within(row).getByRole("button", { name: "Start a thread from here" });
+  expect(thread.getAttribute("data-tip")).toBe("Start a thread from here");
+  expect(thread.hasAttribute("title")).toBe(false);
   for (const label of [root.querySelector("time")!, getByText(root, "slack · sent")]) {
     expect(label.closest(".feed-reply-actions")).toBeNull();
   }
@@ -122,14 +124,20 @@ it("labels only the stopped reply", () => {
   expectOrder(getByText(root, "NO_REPLY"), getByText(root, "Stopped"));
 });
 
-it("puts the assistantActions buttons after Copy in the same hover row, only for replies with text", async () => {
+it("puts Reply between Copy and the thread action, with View run last", async () => {
   const { frame } = mount(async () => { throw new Error("no detail"); }, "simple", true, {
+    onStartThread: () => {}, threadLabel: "Reply in thread",
+    assistantReplyAction: () => <button type="button">Reply to Pilot</button>,
     assistantActions: (item) => <button type="button" aria-label="View run">{item.id}</button>,
   });
   frame([{ id: "m_2", role: "assistant", sender: "Pilot", timestamp: started, text: "Forty pears.", toolCallCount: 0 }]);
   const run = await waitFor(() => getByRole(root, "button", { name: "View run" }));
   expect(run.closest(".feed-reply-actions")).toBe(getByRole(root, "button", { name: "Copy reply" }).closest(".feed-reply-actions"));
-  expectOrder(getByRole(root, "button", { name: "Copy reply" }), run);
+  const reply = getByRole(root, "button", { name: "Reply to Pilot" });
+  const thread = getByRole(root, "button", { name: "Reply in thread" });
+  expect(thread.getAttribute("data-tip")).toBe("Reply in thread");
+  expect(thread.hasAttribute("title")).toBe(false);
+  expectOrder(getByRole(root, "button", { name: "Copy reply" }), reply, thread, run);
 });
 
 it("opens one message's actions at a time on tap, closes them on a second tap, and ignores taps on buttons", async () => {

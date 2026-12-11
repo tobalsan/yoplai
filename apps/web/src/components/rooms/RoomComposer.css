@@ -7,11 +7,41 @@
   border-color: color-mix(in srgb, var(--text-primary) 40%, var(--border-default));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
+.room-comp-field { position: relative; flex: 1; min-width: 0; }
+.room-comp textarea, .room-comp-mirror {
+  padding: 12px 0; color: var(--text-primary); font: inherit; font-size: 16px; line-height: 24px;
+  white-space: pre-wrap; overflow-wrap: break-word;
+}
 .room-comp textarea {
-  flex: 1; min-width: 0; padding: 12px 0; border: 0; outline: 0; box-shadow: none; background: transparent;
-  color: var(--text-primary); font: inherit; font-size: 16px; line-height: 24px; field-sizing: content; max-height: 160px; resize: none;
+  position: relative; display: block; width: 100%; border: 0; outline: 0; box-shadow: none;
+  background: transparent; field-sizing: content; max-height: 160px; resize: none;
 }
 .room-comp textarea::placeholder { color: var(--text-muted); }
+.room-comp-mirror {
+  /* Leave room for the fresh mention's shadow without changing where text wraps. */
+  position: absolute; inset: 0 calc(var(--scrollbar-width, 0px) - 4px) 0 -4px; padding-inline: 4px;
+  overflow: hidden; pointer-events: none; visibility: hidden;
+}
+/* Preserve the final empty line in the mirror without changing its text content. */
+.room-comp-mirror::after { content: "\200b"; }
+.room-comp-painted .room-comp-mirror { visibility: visible; }
+.room-comp-painted textarea { color: transparent; caret-color: var(--text-primary); }
+.room-comp-painted textarea::selection { color: transparent; background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.room-comp-mention {
+  color: var(--accent-text); background: var(--mention-bg); border-radius: 5px;
+  box-shadow: 0 0 0 2px var(--mention-bg); font-weight: inherit;
+}
+.room-comp-mention-at { opacity: .6; }
+.room-comp-mention-fresh { animation: room-comp-mention-arrival 600ms ease-out; }
+@keyframes room-comp-mention-arrival {
+  from {
+    background: color-mix(in srgb, var(--accent) 34%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 34%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-comp-mention-fresh { animation: none; }
+}
 .room-comp-measure { position: absolute; visibility: hidden; white-space: pre; font-size: 16px; pointer-events: none; }
 .room-comp-icon {
   flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%;

@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Reply directly to an agent from a Room message and see which mentions will reach an agent while drafting.
+
 - Preview Word documents and Excel sheets directly from a room's file list, with sheet tabs and a 5 MB limit for Office previews.
 
 - User messages render Markdown in web chats, private threads, Rooms, room threads, and shared transcripts. Room mentions retain their status and controls.
@@ -39,6 +41,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - The gateway logs one "Durable memory keeper batch" line per memory keeper batch (outcome, entry range, model, prompt sizes, topic ids added/resolved/dropped; no titles or text). Structured log lines now carry an ISO `ts`.
 
 ### Fixed
+
+- Align Room message actions and show instant, accessible action tooltips and copy feedback across Rooms, chats, and threads.
 
 - On gateway restart, the orchestrator only signals a previously started worker when its recorded `ps` start time (1-second precision, read in UTC) still matches the live process, so a recycled PID (or PID 1) is never killed. Rows without a recorded start time, and systems without a compatible `ps`, stay unverified and fail closed: the run is marked interrupted without signaling.
 - A dashboard edit on a Linux server no longer fails now and then with "Database path changed while it was being opened". The check that keeps an edit inside the dashboard's own database took a file that another part of the gateway had open for a moment as a file the database opened.
