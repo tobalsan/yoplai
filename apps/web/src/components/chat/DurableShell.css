@@ -855,10 +855,9 @@
   opacity: .5;
 }
 
-/* The room's Reply in thread names itself in a tooltip below the icon, never over the text. */
-.feed-branch-button[data-tip] { position: relative; }
-.feed-branch-button[data-tip]::after {
-  content: attr(data-tip);
+.icon-tip[data-tip] { position: relative; }
+.icon-tip[data-tip]::after {
+  content: attr(data-tip) / "";
   position: absolute;
   left: 0;
   top: calc(100% + 4px);
@@ -869,12 +868,23 @@
   color: var(--bg-surface);
   font-size: 12px;
   font-weight: 500;
+  line-height: normal;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
 }
+.icon-tip[data-tip]:is(:focus-visible, [data-tip-active])::after { opacity: 1; }
 @media (hover: hover) {
-  .feed-branch-button[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; }
+  .icon-tip[data-tip]:hover::after { opacity: 1; }
+}
+
+.copy-button-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Without hover the rows take no space until a message is tapped (FeedTranscript toggles the class). */

@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, Show } from "solid-js";
+import { roomMentionId, roomMentions, roomMentionTokens } from "@yoplai/shared/room-mentions";
 import { roomAgentMention } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { Button } from "../ui/Button";
@@ -26,6 +27,7 @@ export function RoomComposer(props: {
   agents: RoomAgentProfile[];
   hasAgents?: boolean;
   registerInsert: (insert: (agent: RoomAgentProfile) => void) => void;
+  registerReply?: (reply: (agent: RoomAgentProfile) => void) => void;
   onSend: (text: string, clientSendId: string) => Promise<void>;
   /** Without it the composer offers no attach button (threads take no attachments). */
   onAttach?: () => void;
@@ -38,18 +40,34 @@ export function RoomComposer(props: {
   onAddAgent?: () => void;
 }) {
   let textarea!: HTMLTextAreaElement;
+  let field!: HTMLDivElement;
+  let mirror: HTMLDivElement | undefined;
   let pill!: HTMLDivElement;
   let list: HTMLDivElement | undefined;
   let measure!: HTMLSpanElement;
   const listId = createUniqueId();
   const [message, setMessage] = createSignal(props.initialText ?? "");
   createEffect(() => props.onTextChange?.(message()));
+  const [composing, setComposing] = createSignal(false);
+  const [freshMention, setFreshMention] = createSignal("");
   const [cursor, setCursor] = createSignal(0);
   const [picking, setPicking] = createSignal(false);
   const [highlighted, setHighlighted] = createSignal(0);
   const [sending, setSending] = createSignal(false);
   const [error, setError] = createSignal("");
   const canSend = () => props.agents.length > 0 || props.hasAgents === true;
+  const agentIds = createMemo(() => props.agents.map((agent) => agent.id));
+  const draft = createMemo(() => {
+    const text = message();
+    let end = 0;
+    const mentions = roomMentionTokens(text, agentIds()).map(({ agentId, index }) => {
+      const before = text.slice(end, index);
+      end = index + 1 + roomMentionId(agentId).length;
+      return { before, text: text.slice(index, end) };
+    });
+    return { mentions, tail: text.slice(end) };
+  });
+  const paintingMentions = () => draft().mentions.length > 0 && !composing();
   let attempt: { text: string; id: string } | undefined;
   const token = () => message().slice(0, cursor()).match(/(?<!\w)@([A-Za-z0-9_-]*)$/);
   const query = () => token()?.[1] ?? "";
@@ -71,17 +89,18 @@ export function RoomComposer(props: {
     const match = token();
     if (!match || window.innerWidth <= 720) return 0;
     measure.textContent = message().slice(0, match.index).split("\n").pop() ?? "";
-    const left = textarea.offsetLeft + measure.offsetWidth - textarea.scrollLeft;
+    const left = field.offsetLeft + measure.offsetWidth - textarea.scrollLeft;
     return Math.max(0, Math.min(left, pill.clientWidth - menuWidth));
   }
 
-  function place(start: number, end: number, text: string) {
+  function place(start: number, end: number, text: string, caret = start + text.length) {
     setMessage(message().slice(0, start) + text + message().slice(end));
-    setCursor(start + text.length);
+    setCursor(caret);
     setPicking(false);
     textarea.value = message();
     textarea.focus();
-    textarea.setSelectionRange(start + text.length, start + text.length);
+    textarea.setSelectionRange(caret, caret);
+    syncMirror();
   }
   function accept(agent: RoomAgentProfile) {
     const match = token();
@@ -94,6 +113,29 @@ export function RoomComposer(props: {
     place(start, textarea.selectionEnd, (prefix && !/\s$/.test(prefix) ? " " : "") + `@${roomAgentMention(agent)} `);
   }
   props.registerInsert(insert);
+  props.registerReply?.((agent) => {
+    if (roomMentions(message(), agentIds()).includes(agent.id)) {
+      textarea.focus();
+      return;
+    }
+    const prefix = `@${roomAgentMention(agent)} `;
+    place(0, 0, prefix, prefix.length + message().length);
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setFreshMention(prefix.trimEnd());
+  });
+
+  function syncMirror() {
+    if (!mirror) return;
+    mirror.style.setProperty("--scrollbar-width", `${textarea.offsetWidth - textarea.clientWidth}px`);
+    mirror.scrollTop = textarea.scrollTop;
+    mirror.scrollLeft = textarea.scrollLeft;
+  }
+  createEffect(() => { draft(); syncMirror(); });
+  createEffect(() => {
+    if (!canSend() || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncMirror);
+    observer.observe(textarea);
+    onCleanup(() => observer.disconnect());
+  });
 
   function sync(el: HTMLTextAreaElement) {
     setCursor(el.selectionStart);
@@ -172,14 +214,35 @@ export function RoomComposer(props: {
             <i class="fa-solid fa-paperclip" aria-hidden="true" />
           </button>
         </Show>
-        <textarea ref={textarea} aria-label="Message" placeholder={props.placeholder ?? `Message ${props.roomName}`} rows={1} value={message()}
-          role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open()} aria-controls={open() ? listId : undefined}
-          aria-activedescendant={open() && active() ? optionId(active()!) : undefined}
-          onInput={(event) => { setMessage(event.currentTarget.value); sync(event.currentTarget); }}
-          onClick={(event) => sync(event.currentTarget)}
-          onKeyUp={(event) => { if (!passiveKeys.has(event.key)) sync(event.currentTarget); }}
-          onBlur={() => setPicking(false)}
-          onKeyDown={keydown} />
+        <div class="room-comp-field" ref={field} classList={{ "room-comp-painted": paintingMentions() }}>
+          <Show when={draft().mentions.length > 0}>
+            <div class="room-comp-mirror" ref={mirror} aria-hidden="true">
+              <Index each={draft().mentions}>{(mention, index) => <>
+                {mention().before}<span class="room-comp-mention"
+                  classList={{ "room-comp-mention-fresh": index === 0 && !mention().before && mention().text === freshMention() }}
+                  onAnimationEnd={() => setFreshMention("")}>
+                  <span class="room-comp-mention-at">@</span>{mention().text.slice(1)}
+                </span>
+              </>}</Index>{draft().tail}
+            </div>
+          </Show>
+          <textarea ref={textarea} aria-label="Message" placeholder={props.placeholder ?? `Message ${props.roomName}`} rows={1} value={message()}
+            role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open()} aria-controls={open() ? listId : undefined}
+            aria-activedescendant={open() && active() ? optionId(active()!) : undefined}
+            onInput={(event) => {
+              const text = event.currentTarget.value;
+              if (!text.startsWith(freshMention() + " ")) setFreshMention("");
+              setMessage(text);
+              sync(event.currentTarget);
+            }}
+            onScroll={syncMirror}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            onClick={(event) => sync(event.currentTarget)}
+            onKeyUp={(event) => { if (!passiveKeys.has(event.key)) sync(event.currentTarget); }}
+            onBlur={() => setPicking(false)}
+            onKeyDown={keydown} />
+        </div>
         <button type="submit" class="room-comp-icon" aria-label="Send" disabled={!message().trim() || sending()}>
           <i class={sending() ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-arrow-right"} aria-hidden="true" />
         </button>

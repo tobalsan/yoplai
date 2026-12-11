@@ -119,3 +119,46 @@ it("opens at input start and after a newline, not after a word char", () => {
   type("a@");
   expect(menu()).toBeNull();
 });
+
+it("prepends the borrowed agent's mention, preserves the draft and focuses the end", () => {
+  const iris = { id: "iris@remote", name: "Iris", wireId: "iris@remote", borrowed: true };
+  let reply: ((agent: RoomAgentProfile) => void) | undefined;
+  const onTextChange = vi.fn();
+  dispose?.();
+  dispose = render(() => <RoomComposer agents={[iris]} registerInsert={() => {}}
+    registerReply={(action) => { reply = action; }} onTextChange={onTextChange}
+    onSend={onSend} uploading={false} roomName="Tax" />, root);
+
+  reply?.(iris);
+  expect(box().value).toBe("@iris ");
+  expect(document.activeElement).toBe(box());
+  expect(box().selectionStart).toBe(6);
+
+  type("please check @");
+  reply?.(iris);
+  expect(box().value).toBe("@iris please check @");
+  expect(box().selectionStart).toBe(20);
+  expect(menu()).toBeNull();
+  expect(onTextChange).toHaveBeenLastCalledWith("@iris please check @");
+
+  type("please ask @IRIS", 3);
+  box().blur();
+  reply?.(iris);
+  expect(box().value).toBe("please ask @IRIS");
+  expect(box().selectionStart).toBe(3);
+  expect(document.activeElement).toBe(box());
+});
+
+it("paints only the mentions that can be delivered, preserving literal draft text", () => {
+  dispose?.();
+  dispose = render(() => <RoomComposer agents={[
+    { id: "Ray", name: "Ray", wireId: "Ray" },
+    { id: "ray", name: "ray", wireId: "ray" },
+    { id: "iris@remote", name: "Iris", wireId: "iris@remote", borrowed: true },
+  ]} registerInsert={() => {}} onSend={onSend} uploading={false} roomName="Tax" />, root);
+
+  type("@Ray @ray @RAY @bob a@ray @IRIS <hello>\n");
+  const highlights = Array.from(root.querySelectorAll(".room-comp-mention"));
+  expect(highlights.map((span) => span.textContent)).toEqual(["@Ray", "@ray", "@IRIS"]);
+  expect(highlights[0].parentElement?.textContent).toBe("@Ray @ray @RAY @bob a@ray @IRIS <hello>\n");
+});

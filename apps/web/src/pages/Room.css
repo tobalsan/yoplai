@@ -55,7 +55,7 @@
 
 .room-view .messages {
   gap: 18px;
-  padding-block: 28px 24px;
+  padding-block: 28px 30px;
 }
 
 /* Human and agent messages share one head: 32px avatar, name, tag, time, then the body in a 44px gutter. */
@@ -122,13 +122,14 @@
 .room-view .feed-row:has(> .room-assistant-attribution) > .activity-group { margin: 0 0 6px; }
 .room-view .message.assistant .content { font-size: 16px; line-height: 1.6; letter-spacing: -.01em; }
 /* The action row fades in on hover but keeps its space; pulling the next message up keeps hidden rows from spreading the feed. */
-.room-view .message.assistant .message-time { gap: 4px; margin-top: 2px; margin-bottom: -12px; margin-left: -14px; }
+.room-view .message.assistant .message-time { gap: 4px; margin-top: 2px; margin-bottom: -12px; margin-left: -15px; }
 .room-view .message.assistant .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
 /* A quiet tint marks the message the pointer is on, or the one opened by a tap. */
 .room-view .feed-row:has(> .message.user, > .room-assistant-attribution) { position: relative; isolation: isolate; }
 /* Isolation traps the mention card's z-index inside its row, so later rows would paint over it and take its clicks.
    Lift the row above its siblings while its card is open, but keep it under the composer's @ picker (z-index 5). */
 .room-view .feed-row:has(.room-mention-card) { z-index: 1; }
+.room-view .feed-row:is(:hover, :focus-within, .feed-row-actions-open) { z-index: 1; }
 .room-view .feed-row:has(> .message.user, > .room-assistant-attribution)::before {
   content: "";
   position: absolute;
@@ -241,7 +242,7 @@
 @media (max-width: 720px) {
   .room-toolbar-sub, .room-pill-label, .room-share-pill { display: none; }
   .room-pill { padding: 0 6px; }
-  .room-view .messages { padding: 20px 16px 16px; }
+  .room-view .messages { padding: 20px 16px 30px; }
 }
 
 .room-sheet-backdrop { display: none; }
@@ -287,7 +288,7 @@
 }
 
 /* Reply in thread sits under a room message, left-aligned with its text like the agent replies' actions. */
-.room-view .feed-user-actions { justify-content: flex-start; margin: 0 0 0 38px; }
+.room-view .feed-user-actions { justify-content: flex-start; margin: 0 0 0 30px; font-size: 11px; }
 .room-view .feed-user-actions .copy-button { width: 28px; height: 28px; padding: 0; justify-content: center; }
 .room-view .feed-row:has(> .feed-user-actions) { gap: 0; }
 

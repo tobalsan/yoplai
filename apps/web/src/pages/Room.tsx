@@ -351,6 +351,13 @@ function RoomView(props: { room: RoomRef }) {
               return profiles().find((agent) => agent.id === agentId) ?? profiles().find((agent) => agent.name === item.sender)
                 ?? directory.profile({ id: agentId ?? item.sender ?? "", name: item.sender ?? "" });
             };
+            const replyAgent = (item: Extract<FeedItem, { role: "assistant" }>) => {
+              const agentId = repliers().get(item.id);
+              if (agentId !== undefined) return profiles().find((agent) => agent.id === agentId);
+              const matches = profiles().filter((agent) => agent.name === item.sender);
+              return matches.length === 1 ? matches[0] : undefined;
+            };
+            let replyToAgent: ((agent: RoomAgentProfile) => void) | undefined;
             let acknowledged = 0;
             let pending = 0;
             createEffect(() => {
@@ -427,8 +434,15 @@ function RoomView(props: { room: RoomRef }) {
                       image={context().people.find((person) => person.id === item.senderId)?.image} />}
                     isViewer={(item) => !!item.senderId && item.senderId === viewerId()}
                     assistantAvatar={(item) => <RoomAgentAvatar agent={answerAgent(item)} size={32} class="room-feed-avatar" />}
+                    assistantReplyAction={(item) => <Show when={!context().archived && replyAgent(item)}>{(agent) => {
+                      const label = () => `Reply to ${agent().name}`;
+                      return <button type="button" class="copy-button icon-tip" aria-label={label()} data-tip={label()}
+                        onClick={() => replyToAgent?.(agent())}>
+                        <i class="fa-solid fa-reply" aria-hidden="true" />
+                      </button>;
+                    }}</Show>}
                     assistantActions={(item) => <Show when={requests().get(item.id)}>{(request) =>
-                      <button type="button" class="copy-button" title="View run" aria-label="View run"
+                      <button type="button" class="copy-button icon-tip" data-tip="View run" aria-label="View run"
                         onClick={() => setPanel({ agentId: request().agentId, messageId: request().messageId, replyId: item.id,
                           name: profiles().find((agent) => agent.id === request().agentId)?.name ?? request().agentId })}>
                         <i class="fa-solid fa-list-ul" aria-hidden="true" />
@@ -477,6 +491,7 @@ function RoomView(props: { room: RoomRef }) {
               </div>
               <Show when={!context().archived} fallback={archivedNotice(context())}>
               <RoomComposer agents={profiles()} hasAgents={context().hasAgents} roomName={context().name} uploading={uploading()} registerInsert={(insert) => { insertMention = insert; }}
+                registerReply={(reply) => { replyToAgent = reply; }}
                 placeholder={threadId ? "Reply in thread" : undefined} initialText={unsent.get(paneName)} onTextChange={(text) => unsent.set(paneName, text)}
                 onAttach={threadId ? undefined : () => input.click()} onAddAgent={context().role === "owner" ? () => setPanel("room") : undefined}
                 onSend={async (message, id) => {
