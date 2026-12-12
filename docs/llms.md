@@ -153,6 +153,7 @@ Agent config Dashboard/Scheduled jobs tabs hide foreign private items for signed
 - Durable Main renders `FeedTranscript.tsx` from the caller-scoped HTTP feed and `/ws` feed subscription. Private threads refresh the same transcript over HTTP. `feed-window.ts` owns paging, the 200-item cap, stale-request guards, the latest socket state, arrivals while detached, and optimistic bubbles until the matching user rows arrive. `feed-scroll.ts` anchors the first visible row by public message ID through window updates. While pinned to the bottom, a `ResizeObserver` on the feed children re-pins after late growth (iframes, images); scroll events that land while a bottom scroll is queued do not unpin. The transcript keeps one activity trace per running answer, merges live tools with cached details by call ID, and renders MCP App views below the trace. Assistant details load near the viewport and remain visible during refresh. The session controller still owns Main sends, queued messages and Stop.
 - `src/components/chat/chat-history.ts`: private pure history projections and local types; retains canonical message/block references.
 - `src/components/chat/ChatTranscript.tsx`: ordering, simple/full history and live lists, activity/waiting/interrupt indicators, compaction/copy placement and Load earlier. Keep `Index`, non-keyed boolean branches and inner accessor reads: grouping creates new objects each chunk.
+- `lib/markdown.ts` renders external images as alt text or filenames; normal inline images must be same-origin. The bundled sandboxed Markdown file viewer keeps embedded data images and displays other image references as text. Vite preview and the packaged desktop UI shell share `@yoplai/shared/web-ui-headers`.
 - User text in Durable feeds and legacy transcripts uses `UserText` in `ChatBlocks.tsx` for sanitized Markdown with copyable code and media syntax rendered as text. `RoomMessageContent` inserts live mention pills into eligible text nodes and appends a pill below the rendered body when the mention appears only in code or a link. `RoomComposer` paints draft mentions with the shared delivery matcher and registers a Reply action for its Room or thread pane.
 - `src/components/chat/ChatBlocks.tsx`: concrete text/thinking/activity/tool/file/attachment/metadata displays. All assistant markdown paths share `AssistantText`, preserving each caller's wrapper, options and reactive reads; add future app/file displays here.
 - `FileCard` previews only outbound PNG/JPEG/GIF/WebP using the authenticated media download URL; clicking it opens the shared `Viewer` (`components/viewer/`). Missing `send_file` MIME types are inferred from the sanitized filename by the container file-output adapter using the shared canonical extension table. Old stored generic types stay cards.
@@ -868,10 +869,14 @@ The bundled viewer renders reports, Markdown, PDF pages, images, text and data.
 Inline HTML grows with the report between 300 and 800 px. In the side panel,
 HTML, Markdown and PDF frames fill the viewer.
 HTML, sanitized Markdown and PDFs share a nested opaque script-only sandbox with
-no connections and the existing allowlist of CDN/font hosts. PDF.js 5.4.624 and
-Pele 1.9.0 load only in that frame from jsDelivr; plain Markdown loads no CDN script.
-Mermaid fences become accessible SVG diagrams; broken blocks stay code. PDFs
-(also generic MIME plus `.pdf`) draw accessible full-width pages at screen pixel
+no connections. HTML and PDF retain their CDN policies; Markdown allows only inline
+styles and data fonts. PDF.js 5.4.624 and Pele 1.9.0 load only in that frame from
+jsDelivr; plain Markdown loads no CDN script. The Markdown sanitizer strips author
+style elements and attributes but preserves inline MathML and self-contained SVG,
+including local gradient fills. Non-embedded Markdown images become alt text or
+filenames, and external SVG resource targets in `href` and `xlink:href` are removed. Mermaid fences become accessible SVG
+diagrams; broken blocks stay code. PDFs (also generic MIME plus `.pdf`) draw
+accessible full-width pages at screen pixel
 density, including after resizing; only the first 50 pages render with a total
 and Download note. Invalid/protected PDFs, missing bytes and library failures
 (including a 10-second import timeout) show the card with the existing Download.

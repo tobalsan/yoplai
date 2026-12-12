@@ -72,22 +72,22 @@ describe("top-extensions store", () => {
     fs.mkdirSync(path.join(dir, "mcp"));
     fs.writeFileSync(
       path.join(dir, "mcp", "icons.json"),
-      JSON.stringify({ "mcp.linear.app": "https://linear.app/icon.png", "claap.io": "https://claap.io/icon.png", bad: 1 })
+      JSON.stringify({ "mcp.alpha.test": "https://icons.test/alpha.png", "beta.test": "data:image/png;base64,iVBORw0KGgo=", bad: 1 })
     );
     const icons = readMcpIconCache();
-    expect(icons).toEqual({ "mcp.linear.app": "https://linear.app/icon.png", "claap.io": "https://claap.io/icon.png" });
+    expect(icons).toEqual({ "mcp.alpha.test": "https://icons.test/alpha.png", "beta.test": "data:image/png;base64,iVBORw0KGgo=" });
     expect(
       aggregateMcpCandidates(
         [
-          { agentId: "a", name: "linear", config: { url: "https://mcp.linear.app/mcp" } },
-          { agentId: "a", name: "claap", config: { url: "https://api.claap.io/mcp" } },
+          { agentId: "a", name: "alpha", config: { url: "https://mcp.alpha.test/mcp" } },
+          { agentId: "a", name: "beta", config: { url: "https://api.beta.test/mcp" } },
           { agentId: "a", name: "other", config: { url: "https://o.test/mcp" } },
         ],
         icons
       ).map((candidate) => [candidate.displayName, candidate.iconUrl])
     ).toEqual([
-      ["claap", "https://claap.io/icon.png"],
-      ["linear", "https://linear.app/icon.png"],
+      ["alpha", undefined],
+      ["beta", "data:image/png;base64,iVBORw0KGgo="],
       ["other", undefined],
     ]);
   });

@@ -51,6 +51,16 @@ function getFilenameFromHref(raw: string): string {
   }
 }
 
+function isSameOriginImage(src: string): boolean {
+  if (!src.trim()) return false;
+  try {
+    const url = new URL(src, document.baseURI);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 function isMediaDownload(href: string): boolean {
   try {
     return /\/api\/media\/download(?:\/|$)/.test(decodeURIComponent(new URL(href, "https://shared.invalid").pathname));
@@ -118,24 +128,22 @@ export function renderMarkdown(
   renderer.image = function ({ href, text, title, tokens }: Tokens.Image) {
     const rawHref = normalizeHref(href) ?? "";
     const destination = markdownHref(rawHref);
-    if (options?.filesAsText) return escapeHtml(text || getFilenameFromHref(destination));
-    if (options?.rewriteHref) {
-      const rewrittenHref = options.rewriteHref(rawHref) ?? rawHref;
-      return linkHtml(
-        escapeHtml(rewrittenHref === rawHref ? destination : rewrittenHref),
-        title,
-        escapeHtml(getFilenameFromHref(destination || rewrittenHref)),
-      );
-    }
-
     const alt = escapeHtml(tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : text, true);
+    const filename = escapeHtml(getFilenameFromHref(destination));
+    const label = alt.trim() ? alt : filename;
+    if (options?.filesAsText) return label;
+    const rewrittenHref = options?.rewriteHref?.(rawHref) ?? rawHref;
+    const resolvedHref = rewrittenHref === rawHref ? destination : rewrittenHref;
+    if (options?.rewriteHref) return linkHtml(escapeHtml(resolvedHref), title, filename);
+
     let src: string;
     try {
       // Match Marked's URL encoding without double-encoding existing percent escapes.
-      src = encodeURI(destination).replace(/%25/g, "%");
+      src = encodeURI(resolvedHref).replace(/%25/g, "%");
     } catch {
-      return alt;
+      return label;
     }
+    if (!isSameOriginImage(resolvedHref) || !isSameOriginImage(src)) return label;
     return `<img src="${escapeHtml(src)}" alt="${alt}"${titleAttribute(title)}>`;
   };
 
@@ -151,5 +159,16 @@ export function renderMarkdown(
     }
   ) as string;
 
-  return DOMPurify.sanitize(html, { ADD_ATTR: ["target", "rel"] });
+  const template = document.createElement("template");
+  template.content.append(DOMPurify.sanitize(html, {
+    ADD_ATTR: ["target", "rel"],
+    FORBID_ATTR: ["srcset"],
+    FORBID_TAGS: ["picture", "source"],
+    RETURN_DOM_FRAGMENT: true,
+  }));
+  for (const image of template.content.querySelectorAll("img")) {
+    const src = image.getAttribute("src") ?? "";
+    if (!isSameOriginImage(src)) image.replaceWith(image.alt.trim() || getFilenameFromHref(src));
+  }
+  return template.innerHTML;
 }

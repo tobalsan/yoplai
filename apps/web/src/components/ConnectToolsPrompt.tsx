@@ -52,6 +52,17 @@ function credentialSource(personal: OAuthScopeState | undefined, team: OAuthScop
 
 const isActionable = (state: ConnectRowState) => state !== "connected" && state !== "team";
 
+function ConnectToolIcon(props: { row: ConnectRow }) {
+  const [broken, setBroken] = createSignal(false);
+  return (
+    <div class="connect-prompt-icon">
+      <Show when={props.row.iconDataUri && !broken()} fallback={<span>{props.row.name.charAt(0).toUpperCase()}</span>}>
+        <img src={props.row.iconDataUri} alt="" onError={() => setBroken(true)} />
+      </Show>
+    </div>
+  );
+}
+
 /** Connectable Top items for one agent with their status. `oauthStates` is keyed by OAuth provider. */
 export function buildConnectRows(input: {
   top: TopExtensions;
@@ -331,11 +342,7 @@ export function ConnectToolsPrompt() {
                 <For each={rows()}>
                   {(row) => (
                     <li class="connect-prompt-row" data-state={row.state} data-row={row.key}>
-                      <div class="connect-prompt-icon">
-                        <Show when={row.iconDataUri} fallback={<span>{row.name.charAt(0).toUpperCase()}</span>}>
-                          <img src={row.iconDataUri} alt="" />
-                        </Show>
-                      </div>
+                      <ConnectToolIcon row={row} />
                       <div class="connect-prompt-info">
                         <span class="connect-prompt-name">{row.name}</span>
                         <Show when={row.description}>

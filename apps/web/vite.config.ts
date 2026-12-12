@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import fs from "node:fs";
 import { execSync } from "node:child_process";
+import { webPreviewHeaders } from "./src/lib/csp.js";
 import {
   readEnv,
   resolveConfigPath,
@@ -200,6 +201,7 @@ export default defineConfig({
   preview: {
     host,
     port,
+    headers: webPreviewHeaders,
     allowedHosts:
       configuredHostnames.length > 0 ? configuredHostnames : undefined,
   },

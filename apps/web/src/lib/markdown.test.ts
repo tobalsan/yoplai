@@ -19,15 +19,15 @@ describe("renderMarkdown", () => {
 
   it("preserves image attributes and treats filename fallbacks as text", () => {
     const container = document.createElement("div");
-    const source = '![**Small** "pear"](https://example.invalid/small%20pear.png "A \\"small\\" pear")';
+    const source = '![**Small** "pear"](/small%20pear.png "A \\"small\\" pear")';
     container.innerHTML = renderMarkdown(source);
     const image = container.querySelector("img");
     expect(image?.getAttribute("alt")).toBe('Small "pear"');
     expect(image?.getAttribute("title")).toBe('A "small" pear');
-    expect(image?.getAttribute("src")).toBe("https://example.invalid/small%20pear.png");
+    expect(image?.getAttribute("src")).toBe("/small%20pear.png");
 
     const filename = "%3Cb%3Epear%3C%2Fb%3E.png";
-    const emptyAlt = `![](https://example.invalid/${filename} "A \\"small\\" pear")`;
+    const emptyAlt = `![](/${filename} "A \\"small\\" pear")`;
     container.innerHTML = renderMarkdown(emptyAlt, {
       rewriteHref: () => '/assets/pear.png?size="small"&color=green',
     });
@@ -45,7 +45,7 @@ describe("renderMarkdown", () => {
     const container = document.createElement("div");
     container.innerHTML = renderMarkdown([
       '[R&amp;D](https://example.invalid/?p=1&amp;q=2 "R&amp;D")',
-      '![R&amp;D](https://example.invalid/plot.png?p=1&amp;q=2 "R&amp;D")',
+      '![R&amp;D](/plot.png?p=1&amp;q=2 "R&amp;D")',
     ].join(" "));
     const link = container.querySelector("a");
     expect(link?.textContent).toBe("R&D");
@@ -54,16 +54,65 @@ describe("renderMarkdown", () => {
     const image = container.querySelector("img");
     expect(image?.getAttribute("alt")).toBe("R&D");
     expect(image?.getAttribute("title")).toBe("R&D");
-    expect(image?.getAttribute("src")).toBe("https://example.invalid/plot.png?p=1&q=2");
+    expect(image?.getAttribute("src")).toBe("/plot.png?p=1&q=2");
 
     container.innerHTML = renderMarkdown([
       "[Plot](https://example.invalid/?p=1&amp;q=2)",
-      "![](https://example.invalid/plot.png?p=1&amp;q=2)",
+      "![](/plot.png?p=1&amp;q=2)",
     ].join(" "), { rewriteHref: (href) => href });
     expect([...container.querySelectorAll("a")].map((anchor) => anchor.getAttribute("href"))).toEqual([
       "https://example.invalid/?p=1&q=2",
-      "https://example.invalid/plot.png?p=1&q=2",
+      "/plot.png?p=1&q=2",
     ]);
+  });
+
+  it.each([undefined, { filesAsText: true }])(
+    "renders external images as text with options %o",
+    (options) => {
+      const container = document.createElement("div");
+      container.innerHTML = renderMarkdown([
+        "![**R&amp;D**](https://example.test/figures/small.png)",
+        "![](//example.test/figures/small%20pear.png?size=2)",
+        "![Reference image][figure]",
+        "",
+        "[figure]: https://example.test/figure.png",
+      ].join("\n"), options);
+      expect(container.querySelector("img, a, strong")).toBeNull();
+      expect(container.textContent).toContain("R&D");
+      expect(container.textContent).toContain("small pear.png");
+      expect(container.textContent).toContain("Reference image");
+    },
+  );
+
+  it("uses clickable filenames for attachments in rewrite mode", () => {
+    const container = document.createElement("div");
+    const markdown = "![Attachment](/api/media/download/chart.png) ![](https://example.test/photo.png)";
+    container.innerHTML = renderMarkdown(markdown, { filesAsText: true });
+    expect(container.querySelector("img, a")).toBeNull();
+    expect(container.textContent?.trim()).toBe("Attachment photo.png");
+
+    container.innerHTML = renderMarkdown(markdown, { rewriteHref: (href) => href });
+    expect(container.querySelector("img")).toBeNull();
+    expect(Array.from(container.querySelectorAll("a"), (link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["chart.png", "/api/media/download/chart.png"],
+      ["photo.png", "https://example.test/photo.png"],
+    ]);
+  });
+
+  it("keeps relative and absolute same-origin images inline", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderMarkdown(`![Relative](plot.png) ![Absolute](${location.origin}/plot.png)`);
+    expect([...container.querySelectorAll("img")].map((image) => image.src)).toEqual([
+      `${location.origin}/plot.png`, `${location.origin}/plot.png`,
+    ]);
+  });
+
+  it("displays raw image markup literally", () => {
+    const container = document.createElement("div");
+    const text = '<picture><source srcset="https://example.test/large.png"><img src="/small.png"></picture>';
+    container.innerHTML = renderMarkdown(text);
+    expect(container.querySelector("picture, source, img")).toBeNull();
+    expect(container.textContent?.trim()).toBe(text);
   });
 
   it("renders a media-download destination expressed with Markdown references as text", () => {

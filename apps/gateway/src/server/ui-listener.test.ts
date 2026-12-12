@@ -135,6 +135,8 @@ describe("UI listener", () => {
     for (const target of ["/", "/chat/agent-1/session-2", "/p/project-9"]) {
       const response = await get(target);
       expect(response.status).toBe(200);
+      expect(response.headers.get("content-security-policy")).toContain("img-src 'self' data: blob:");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
       expect(await response.text()).toBe("<html>app shell</html>");
     }
   });

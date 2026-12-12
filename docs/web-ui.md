@@ -389,3 +389,9 @@ Optional route bundles register under `apps/web/src/extensions/*/routes.tsx`. Co
 ## Remote web development
 
 Vite can proxy UI on one machine to gateway on another. See [Development](development.md). For end-user remote access, use secure self-hosting path instead of dev proxy; see [Self-hosting](self-hosting.md).
+
+Vite preview and packaged desktop serve the web shell with the same Content-Security-Policy and `Referrer-Policy: no-referrer`. Preserve both headers in any reverse proxy in front of preview. Use an uploaded avatar rather than a custom external avatar URL on these surfaces; Google profile photos on `*.googleusercontent.com` still load.
+
+Web Markdown views that support inline images load same-origin images and show external image references as alt text or filenames. User messages, shared transcripts, and room Markdown file previews show image references as text. Boards and project or slice documents use clickable filenames instead of embedding images.
+
+MCP Markdown file previews keep inline equations, self-contained SVG diagrams, and embedded data images. External Markdown images appear as alt text or filenames. `DashboardKit.md` is separate: the dashboard content security policy blocks remote images, but the renderer does not substitute filename text.
