@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import mupdf from "mupdf";
 import { afterEach, describe, expect, it } from "vitest";
 import type { GatewayConfig } from "@yoplai/shared";
 import { extractPdfBuffer } from "./extract.js";
@@ -12,6 +13,29 @@ const englishFixture = fileURLToPath(new URL("./__fixtures__/scanned-english.pdf
 const frenchFixture = fileURLToPath(new URL("./__fixtures__/scanned-french.pdf", import.meta.url));
 const mixedFixture = fileURLToPath(new URL("./__fixtures__/mixed.pdf", import.meta.url));
 const tokens: string[] = [];
+
+function repeatScannedPage(scan: Buffer, pageCount: number): Buffer {
+  const source = new mupdf.PDFDocument(scan);
+  try {
+    const document = new mupdf.PDFDocument();
+    try {
+      for (let index = 0; index < pageCount; index += 1) {
+        document.graftPage(-1, source, 0);
+      }
+      const saved = document.saveToBuffer();
+      try {
+        // Copy the bytes before freeing the MuPDF buffer.
+        return Buffer.from(saved.asUint8Array());
+      } finally {
+        saved.destroy();
+      }
+    } finally {
+      document.destroy();
+    }
+  } finally {
+    source.destroy();
+  }
+}
 
 afterEach(() => {
   for (const token of tokens.splice(0)) removeContainerToken(token);
@@ -26,6 +50,15 @@ describe("PDF OCR gateway integration", () => {
     expect(mixed).toContain("MIXED PDF TEXT LAYER CONTENT THAT SHOULD NOT BE OC");
     expect(mixed.match(/HELLO OCR ENGLISH/g)).toHaveLength(1);
   }, 30_000);
+
+  it("OCRs all 30 scanned pages under the 512 MiB worker RSS limit", async () => {
+    const pageCount = 30;
+    const pdf = repeatScannedPage(await fs.readFile(englishFixture), pageCount);
+
+    const text = await extractPdfBuffer(pdf);
+
+    expect(text.match(/HELLO OCR ENGLISH/g)).toHaveLength(pageCount);
+  }, 60_000);
 
   it("OCRs with runtime network access disabled", async () => {
     process.env.YOPLAI_PDF_OCR_OFFLINE = "1";
