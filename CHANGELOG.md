@@ -48,6 +48,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Webhook URLs are shown only to owners or agent managers as appropriate, URL secrets stay out of request logs and run metadata, and signed deliveries require a recognized, valid signature.
 - Access logs hide the full target for noncanonical webhook paths. Queued webhook changes check current permissions before writing, and webhook tools respect account approval. Single-user gateways can manage existing Mine webhooks when both config and runtime are in single-user mode. Signature verification rejects missing or invalid signing keys without throwing.
 - Webhook settings reject changes that cannot be persisted through YAML merges or aliases without changing credentials or other settings. Access logs and proxy errors hide the entire target for webhook paths with ambiguous percent escapes at the namespace boundary or backslash separators within or after the namespace.
+- OCR uses less memory when reading multipage scanned PDFs. The existing page and memory limits are unchanged.
+
 - The browser shows the Yoplai page again after a Claude or ChatGPT subscription sign-in ([ALG-921](https://linear.app/algodyn/issue/ALG-921/update-pi-packages-to-191-and-patch-the-pi-ai-oauth-return-page)).
 
 - Align Room message actions and show instant, accessible action tooltips and copy feedback across Rooms, chats, and threads.

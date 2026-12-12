@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import mupdf from "mupdf";
+import mupdf, { type Document } from "mupdf";
 import { createWorker } from "tesseract.js";
 
 const require = createRequire(import.meta.url);
@@ -93,26 +93,38 @@ export function assertRenderPixels(bounds: number[]): void {
   if (pixels > MAX_RENDER_PIXELS) throw new Error("PDF page exceeds render pixel limit");
 }
 
+function renderPage(document: Document, number: number): Buffer {
+  const page = document.loadPage(number - 1);
+  try {
+    assertRenderPixels(page.getBounds());
+    const pixmap = page.toPixmap(mupdf.Matrix.scale(2, 2), mupdf.ColorSpace.DeviceRGB, false);
+    try {
+      const png = pixmap.asPNG();
+      return Buffer.from(png.buffer, png.byteOffset, png.byteLength);
+    } finally {
+      pixmap.destroy();
+    }
+  } finally {
+    page.destroy();
+  }
+}
+
 export async function ocrPdfPages(input: Input): Promise<Array<{ number: number; text: string }>> {
   const document = mupdf.Document.openDocument(input.data, "application/pdf");
-  if (document.needsPassword()) throw new Error("PDF is encrypted and cannot be extracted");
-  if (input.pages.length > input.maxPages) throw new Error(`PDF OCR requested ${input.pages.length} pages; limit is ${input.maxPages}`);
   let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
   try {
+    if (document.needsPassword()) throw new Error("PDF is encrypted and cannot be extracted");
+    if (input.pages.length > input.maxPages) throw new Error(`PDF OCR requested ${input.pages.length} pages; limit is ${input.maxPages}`);
     worker = await createWorker("eng+fra", 1, { langPath: await ensureTessdata(), gzip: eng.gzip, cacheMethod: "none" });
     const result: Array<{ number: number; text: string }> = [];
     for (const number of input.pages) {
-      const page = document.loadPage(number - 1);
-      const bounds = page.getBounds() as unknown as number[];
-      assertRenderPixels(bounds);
-      const pixmap = page.toPixmap(mupdf.Matrix.scale(2, 2), mupdf.ColorSpace.DeviceRGB, false);
-      const image = Buffer.from(pixmap.asPNG());
-      const text = (await worker.recognize(image)).data.text.trim();
+      const text = (await worker.recognize(renderPage(document, number))).data.text.trim();
       if (text) result.push({ number, text });
       if (result.reduce((total, item) => total + item.text.length, 0) > input.maxOutput) throw new Error("PDF text exceeds output limit");
     }
     return result;
   } finally {
+    document.destroy();
     await worker?.terminate();
   }
 }

@@ -112,6 +112,7 @@ Core TypeScript/Node.js process. Main ownership:
 - `src/history/`: canonical history operations
 - `src/extensions/`: extension registry, runtime, route/tool/prompt composition, lifecycle
 - `src/media/`: inbound uploads, document extraction, outbound files
+  - `media/extract.ts` runs PDF OCR in a child with the existing limits, including 30 scanned pages and 512 MiB RSS, using Node's native type stripping for the source worker and JavaScript for the built worker. `media/pdf-ocr-worker.ts` releases each MuPDF page and pixmap after rendering and the document when OCR finishes or fails. The PNG is passed to Tesseract without an extra copy; the bundled English and French language data are unchanged.
 - `src/oauth/`: host-side per-agent OAuth connection framework
 - `src/tasks/`: durable task ledger
 - `src/evals/`: headless single-turn Harbor eval runner
