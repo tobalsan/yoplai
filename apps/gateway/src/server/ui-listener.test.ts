@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as logging from "../logging.js";
 import { WebSocket, WebSocketServer } from "ws";
 import { relayLinkApi } from "../relay/link-routes.js";
 import { redactedTarget } from "@yoplai/shared/secret-paths";
@@ -219,6 +220,23 @@ describe("UI listener", () => {
     expect(await response.text()).not.toContain("app shell");
     gateway.listen(gatewayPort, "127.0.0.1");
     await listening(gateway);
+  });
+
+  it("redacts webhook URL secrets when forwarding fails", async () => {
+    const warn = vi.spyOn(logging, "logWarn").mockImplementation(() => undefined);
+    gateway.closeAllConnections();
+    await new Promise((resolve) => gateway.close(resolve));
+    try {
+      for (const prefix of ["/hooks", "/api/hooks"]) {
+        expect((await get(`${prefix}/sales/incoming/sample-ui-key?label=sample`)).status).toBe(502);
+        expect(warn).toHaveBeenLastCalledWith("UI listener forward failed", expect.objectContaining({ target: `${prefix}/[redacted]` }));
+      }
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("sample-ui-key");
+    } finally {
+      warn.mockRestore();
+      gateway.listen(gatewayPort, "127.0.0.1");
+      await listening(gateway);
+    }
   });
 
   it("blocks path traversal, encoded traversal, and a symlink out of the web directory", async () => {

@@ -80,7 +80,7 @@ import { credentialConnectHost } from "../credentials/connect.js";
 import { recordSettingsChange } from "../audit/store.js";
 import { updateAgentEnv, updateAgentExtensionConfig } from "./agent-config-writer.js";
 import { assertOutsideExtensionMutation } from "./registry.js";
-import { runWebhookAdmin } from "../webhooks/admin.js";
+import { isSingleUserWebhookMode, runWebhookAdmin, WebhookAdminError } from "../webhooks/admin.js";
 import { reloadAfterExtensionWrite } from "./reload.js";
 import { getLoadedExtensions } from "./registry.js";
 import { getTask } from "../tasks/store.js";
@@ -340,7 +340,20 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       assertOutsideExtensionMutation();
       const agent = getAgent(agentId);
       if (!agent) throw new Error(`Unknown agent: ${agentId}`);
-      return runWebhookAdmin(agent, { kind: "tool", userId: actor.userId }, request);
+      const admittedAsSingleUser = isSingleUserWebhookMode();
+      const userId = actor.userId;
+      return runWebhookAdmin(agent, async () => {
+        if (admittedAsSingleUser && isSingleUserWebhookMode()) {
+          return { kind: "tool", userId, multiUser: false, canManageTeam: true };
+        }
+        const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, canManageAgent } = await import("@yoplai/extension-multi-user");
+        const runtime = getMultiUserRuntime();
+        const account = runtime && userId && getEligibleAccount(runtime.db, userId, { approvalBypass: "superadmin" });
+        if (!account) throw new WebhookAdminError(403, "Agent access required");
+        const auth = { user: account, session: { id: "webhook-tool", userId: account.id } };
+        if (!(await hasAgentAccess(auth, agentId))) throw new WebhookAdminError(403, "Agent access required");
+        return { kind: "tool", userId: account.id, multiUser: true, canManageTeam: canManageAgent(auth, agentId) };
+      }, request);
     },
     updateAgentEnv: async (agentId, patch) => {
       const agent = getAgent(agentId);

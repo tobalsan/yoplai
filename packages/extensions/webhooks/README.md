@@ -33,15 +33,18 @@ webhooks:
 Webhooks are usually created on the agent's **Webhooks** page or with the
 agent tools `webhooks.list`, `webhooks.create`, `webhooks.update`,
 `webhooks.delete` and `webhooks.rotate_secret`. The tools call the host's
-`ExtensionContext.manageAgentWebhooks`, which applies the settings API rules;
+`ExtensionContext.manageAgentWebhooks`, which applies the rules shared by the
+settings API's list, create, update, delete and rotate routes;
 a tool-created webhook stays off until a person approves it. See
 [docs/webhooks.md](../../../docs/webhooks.md#agent-tools).
 
 Choose **Mine** or **Team** on the agent's **Webhooks** configuration page.
 Mine requires multi-user mode and uses the signed-in user as owner; only that
-owner may change the setting afterward, including switching back to Team.
-Other users, including superadmins, see **Owned by <name>** without editing
-controls. If the owner leaves, an operator must edit `agent.yaml`.
+owner may manage it afterward. Other users, including superadmins, see
+**Owned by <name>** without the URL or editing controls. Team URLs and changes
+are restricted to agent managers in multi-user mode. Changing between Mine
+and Team requires permission for both modes. Single-user gateways continue to
+use Team webhooks. If the owner leaves, an operator must edit `agent.yaml`.
 Revoked agent access fails through the normal run error logging/trace path.
 
 ```yaml
@@ -55,10 +58,11 @@ webhooks:
 ## URL
 
 On gateway start, each webhook gets a random secret stored in
-`$YOPLAI_HOME/webhook-secrets.json` (mode `0600`), and its URL is logged:
+`$YOPLAI_HOME/webhook-secrets.json` (mode `0600`). Startup, reload, access and
+proxy error logs redact the URL secret:
 
 ```text
-[webhooks] sales/github -> https://yoplai.example.com/hooks/sales/github/<secret>
+[webhooks] sales/github -> https://yoplai.example.com/hooks/sales/github/[redacted]
 ```
 
 Base URL comes from `server.baseUrl`, else `gateway.host`/`gateway.port`. Paste
@@ -93,7 +97,7 @@ Replaced in the prompt before the run:
 
 - `$WEBHOOK_PAYLOAD` — raw request body (not parsed)
 - `$WEBHOOK_HEADERS` — request headers as JSON
-- `$WEBHOOK_ORIGIN_URL` — full request URL
+- `$WEBHOOK_ORIGIN_URL` — request URL with the secret replaced by `[redacted]`; gates and Langfuse metadata use the redacted URL too. Durable prompts omit the secret segment and query altogether.
 - `$WEBHOOK_GATE_CONTEXT` — gate context as JSON, or empty when absent
 
 ```md
@@ -126,12 +130,16 @@ by signature header:
 | Notion   | `x-notion-signature`          | `<hex>`        |
 | Zendesk  | `x-zendesk-webhook-signature` | `<base64>`     |
 
-Unknown providers skip signature checks — the URL secret is the only guard.
+With a configured signing secret, deliveries with an unrecognized scheme,
+an empty or unresolved secret, or an invalid signature are rejected. Only
+when no signing secret is configured is the URL secret alone sufficient for
+signature admission.
 
 ## Verification handshake
 
 Some providers send a setup request before real events. If the request carries
-the configured field, Yoplai logs it, returns `{"ok":true,"verification":true}`,
+the configured field, Yoplai logs that field’s value (not the other headers or
+payload fields), returns `{"ok":true,"verification":true}`,
 and does not run the agent. Notion example:
 
 ```yaml

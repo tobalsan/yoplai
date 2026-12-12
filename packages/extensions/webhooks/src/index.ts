@@ -61,7 +61,7 @@ function syncWebhookSecrets(ctx: ExtensionContext): void {
       const url = `${baseUrl}/hooks/${agent.id}/${webhookName}/${secret}`;
       if (loggedUrls.has(url)) continue;
       loggedUrls.add(url);
-      ctx.logger.info(`[webhooks] ${agent.id}/${webhookName} -> ${url}`);
+      ctx.logger.info(`[webhooks] ${agent.id}/${webhookName} -> ${baseUrl}/hooks/${agent.id}/${webhookName}/[redacted]`);
     }
   }
 }

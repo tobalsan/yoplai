@@ -53,7 +53,7 @@ import {
   updateAgentExtensionConfig,
   type ExtensionConfigPatch,
 } from "../extensions/agent-config-writer.js";
-import { createWebhook, deleteWebhook, listWebhooks, rotateWebhook, updateWebhook, WebhookAdminError, type WebhookAdminActor } from "../webhooks/admin.js";
+import { createWebhook, deleteWebhook, isSingleUserWebhookMode, listWebhooks, rotateWebhook, updateWebhook, WebhookAdminError, type AuthorizeWebhookActor } from "../webhooks/admin.js";
 import {
   runAgent,
   getAllSessionsForAgent,
@@ -1324,14 +1324,27 @@ api.get("/agents/:id/extensions", async (c) => {
   return c.json({ agentId, extensions });
 });
 
-async function webhookRoute(c: Context, run: (agent: AgentConfig, actor: WebhookAdminActor) => Promise<Response>) {
+async function webhookRoute(c: Context, run: (agent: AgentConfig, authorize: AuthorizeWebhookActor) => Promise<Response>) {
   const agentId = c.req.param("id")!;
+  const admittedAsSingleUser = isSingleUserWebhookMode();
   const auth = await getRequestAuthContext(c);
   if (!(await canConfigureAgentExtensions(c, agentId))) return c.json({ error: "forbidden" }, 403);
   const agent = findWritableExtensionAgent(loadConfig(), agentId);
   if (!agent) return c.json({ error: "Agent not found" }, 404);
+  const authorize: AuthorizeWebhookActor = async () => {
+    if (admittedAsSingleUser && isSingleUserWebhookMode()) return { kind: "user", multiUser: false, canManageTeam: true };
+    const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, canManageAgent } = await import("@yoplai/extension-multi-user");
+    const runtime = getMultiUserRuntime();
+    // The forwarded context proves identity, but its role and approval are a request-time snapshot.
+    const account = runtime && auth && getEligibleAccount(runtime.db, auth.user.id);
+    if (!auth || !account) throw new WebhookAdminError(403, "forbidden");
+    const liveAuth = { ...auth, user: { ...auth.user, ...account, role: auth.impersonator ? "user" : account.role } };
+    if (!(await hasAgentAccess(liveAuth, agentId))) throw new WebhookAdminError(403, "forbidden");
+    return { kind: "user", userId: account.id, multiUser: true, canManageTeam: canManageAgent(liveAuth, agentId) };
+  };
+  c.header("Cache-Control", "no-store");
   try {
-    return await run(agent, { kind: "user", userId: auth?.user.id });
+    return await run(agent, authorize);
   } catch (error) {
     if (error instanceof WebhookAdminError) return c.json({ error: error.message, ...(error.field ? { field: error.field } : {}) }, error.status);
     throw error;
@@ -1340,14 +1353,14 @@ async function webhookRoute(c: Context, run: (agent: AgentConfig, actor: Webhook
 
 const readJson = async (c: Context): Promise<unknown> => c.req.json().catch(() => null);
 
-api.get("/agents/:id/webhooks", (c) => webhookRoute(c, async (agent, actor) => c.json(await listWebhooks(agent, actor))));
+api.get("/agents/:id/webhooks", (c) => webhookRoute(c, async (agent, authorize) => c.json(await listWebhooks(agent, await authorize()))));
 
 api.post("/agents/:id/webhooks", async (c) => {
   const body = await readJson(c);
   if (isRecordBody(body) && body.credentialMode === "owner" && !(await getRequestAuthContext(c))) {
     return c.json({ error: "Owner credentials require an authenticated user" }, 401);
   }
-  return webhookRoute(c, async (agent, actor) => c.json(await createWebhook(agent, body, actor), 201));
+  return webhookRoute(c, async (agent, authorize) => c.json(await createWebhook(agent, body, authorize), 201));
 });
 
 api.patch("/agents/:id/webhooks/:name", async (c) => {
@@ -1355,15 +1368,15 @@ api.patch("/agents/:id/webhooks/:name", async (c) => {
   if (isRecordBody(body) && body.credentialMode === "owner" && !(await getRequestAuthContext(c))) {
     return c.json({ error: "Owner credentials require an authenticated user" }, 401);
   }
-  return webhookRoute(c, async (agent, actor) => c.json(await updateWebhook(agent, c.req.param("name")!, body, actor)));
+  return webhookRoute(c, async (agent, authorize) => c.json(await updateWebhook(agent, c.req.param("name")!, body, authorize)));
 });
 
-api.delete("/agents/:id/webhooks/:name", (c) => webhookRoute(c, async (agent, actor) => {
-  await deleteWebhook(agent, c.req.param("name")!, actor);
+api.delete("/agents/:id/webhooks/:name", (c) => webhookRoute(c, async (agent, authorize) => {
+  await deleteWebhook(agent, c.req.param("name")!, authorize);
   return c.json({ ok: true });
 }));
 
-api.post("/agents/:id/webhooks/:name/rotate", (c) => webhookRoute(c, async (agent, actor) => c.json(await rotateWebhook(agent, c.req.param("name")!, actor))));
+api.post("/agents/:id/webhooks/:name/rotate", (c) => webhookRoute(c, async (agent, authorize) => c.json(await rotateWebhook(agent, c.req.param("name")!, authorize))));
 
 function isRecordBody(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

@@ -309,7 +309,7 @@ export type WebhookSettings = {
   credentialMode: "owner" | "team";
   enabled: boolean;
   pendingApproval: boolean;
-  url: string;
+  url?: string;
   ownerUserId?: string;
   ownerDisplayName?: string;
   /** Editable fields: only for a requester who may change the webhook. */
@@ -320,7 +320,7 @@ export type WebhookSettings = {
   hasSigningSecret?: boolean;
 };
 
-export type WebhookAdminActor = { kind: "user" | "tool"; userId?: string };
+export type WebhookAdminActor = { kind: "user" | "tool"; userId?: string; multiUser: boolean; canManageTeam: boolean };
 
 export type WebhookAdminRequest =
   | { action: "list" }

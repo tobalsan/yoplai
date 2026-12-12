@@ -181,6 +181,46 @@ describe("vite dev proxy", () => {
       expect(message).not.toContain(query);
     }
 
+    errors.length = 0;
+    const hookKey = "sample-hook-key";
+    for (const prefix of ["/hooks", "/api/hooks"]) {
+      const response = await fetch(`http://127.0.0.1:${uiPort}${prefix}/sales/incoming/${hookKey}?label=sample`, { method: "POST" });
+      expect(response.status).toBe(500);
+      expect(errors.at(-1)).toContain(`http proxy error: ${prefix}/[redacted]`);
+      expect(errors.at(-1)).not.toContain(hookKey);
+    }
+
+    // Pass raw paths to http.request so the client does not normalize backslashes.
+    const rawWebhookTargets = [
+      [`/hooks\\sales\\incoming\\${hookKey}?label=sample`, "/hooks"],
+      [`/api/hooks\\sales\\incoming\\${hookKey}?label=sample`, "/api/hooks"],
+      [`/api\\hooks/sales/incoming/${hookKey}?label=sample`, "/api/hooks"],
+      [`/api%5chooks/sales/incoming/${hookKey}?label=sample`, "/api/hooks"],
+    ];
+    for (const [path, namespace] of rawWebhookTargets) {
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const request = http.request({
+          host: "127.0.0.1",
+          port: uiPort,
+          method: "POST",
+          path,
+        }, (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        });
+        request.on("error", reject);
+        request.end();
+      });
+      expect(status).toBe(500);
+      const message = errors.at(-1);
+      expect(message).toContain(`http proxy error: ${namespace}/[redacted]`);
+      expect(message).toContain("ECONNREFUSED");
+      for (const hidden of ["sales", "incoming", hookKey, "label="]) {
+        expect(message).not.toContain(hidden);
+      }
+    }
+    expect(errors).toHaveLength(2 + rawWebhookTargets.length);
+
     // Other proxy errors keep their request URL.
     errors.length = 0;
     expect((await fetch(`http://127.0.0.1:${uiPort}/api/agents?agent=pom`)).status).toBe(500);

@@ -15,7 +15,8 @@ import { ScopeIcon } from "../components/CredentialScopeTabs";
 import { MODES, SCHEDULES_STYLES } from "./SchedulesPanel";
 import { decodeRouteParam } from "../lib/path";
 import { useAgentTarget } from "../lib/agent-target";
-import { useRequester } from "../lib/requester";
+import { isSingleUser, useRequester } from "../lib/requester";
+import { fetchAgentExtensions } from "../api/extensions";
 import { gatewayKey, rawAgentId } from "../api/gateway";
 
 function WebhookUrl(props: { name: string; url: string }) {
@@ -63,6 +64,7 @@ type SecretAction = "keep" | "replace" | "remove";
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DEFAULT_MAX_PAYLOAD_KB = 1024;
 const OWNER_ONLY_TITLE = "Only the owner can change this webhook";
+const TEAM_ONLY_TITLE = "Only agent managers can change team webhooks";
 
 const Icon = (props: { path: string; viewBox?: string }) => (
   <svg viewBox={props.viewBox ?? "0 0 20 20"} aria-hidden="true"><path d={props.path} /></svg>
@@ -104,6 +106,21 @@ export default function WebhooksConfigPage() {
   const gateway = () => { const current = target(); return current.state === "ready" ? current.gateway : undefined; };
   const requester = useRequester(gateway);
   const multi = () => target().state === "ready" && requester().multiUser;
+  const [teamPermission, { refetch: refetchTeamPermission }] = createResource(
+    () => {
+      const current = target();
+      const user = requester().user;
+      return current.state === "ready" && multi() && user
+        ? { agentId: current.agentId, gateway: current.gateway, userId: user.id }
+        : false;
+    },
+    async ({ agentId, gateway: host }) => {
+      const entries = await fetchAgentExtensions(agentId, host).catch(() => undefined);
+      return entries?.find((entry) => entry.id === "webhooks")?.canConfigureTeam;
+    }
+  );
+  const canManageTeam = () => isSingleUser(requester()) || (multi() && teamPermission.state === "ready" && teamPermission() === true);
+  const canCreate = () => canManageTeam() || (multi() && !!requester().user && teamPermission.state === "ready" && teamPermission() === false);
   const langfuseEnabled = () => requester().isExtensionEnabled("langfuse");
   // The page names the gateway and the agent of each request. A late answer of another one changes nothing.
   // Each visit has its own number. Returning to the same gateway and agent is a new visit, so an answer
@@ -160,9 +177,11 @@ export default function WebhooksConfigPage() {
   const agentName = () => agents()?.find((agent) => agent.id === params.agentId)?.name || rawId();
 
   const isReadOnly = (webhook: WebhookCredentials) =>
-    multi() &&
-    webhook.credentialMode === "owner" &&
-    (!webhook.ownerUserId || webhook.ownerUserId !== requester().user?.id);
+    !webhook.url || (webhook.credentialMode === "owner"
+      ? !isSingleUser(requester()) && (!webhook.ownerUserId || webhook.ownerUserId !== requester().user?.id)
+      : !canManageTeam());
+  const readOnlyTitle = (webhook: WebhookCredentials) =>
+    webhook.credentialMode === "owner" ? OWNER_ONLY_TITLE : TEAM_ONLY_TITLE;
 
   const replaceWebhook = (updated: WebhookCredentials) =>
     mutate((current) => current?.map((item) => (item.name === updated.name ? updated : item)));
@@ -173,7 +192,7 @@ export default function WebhooksConfigPage() {
   ) => {
     if (
       busy().includes(webhook.name) ||
-      (credentialMode === "owner" && !requester().user) ||
+      (credentialMode === "owner" ? !requester().user : !canManageTeam()) ||
       isReadOnly(webhook) ||
       webhook.credentialMode === credentialMode
     )
@@ -260,6 +279,7 @@ export default function WebhooksConfigPage() {
   const focusOnOpen = (element: HTMLElement) => queueMicrotask(() => element.focus());
 
   const openForm = (webhook?: WebhookCredentials) => {
+    if (webhook ? isReadOnly(webhook) : !canCreate()) return;
     setMenuFor(undefined);
     setDialogError(undefined);
     setFieldErrors({});
@@ -268,7 +288,7 @@ export default function WebhooksConfigPage() {
     setSecretAction("keep");
     setFormName(webhook?.name ?? "");
     setFormPrompt(webhook?.prompt ?? "");
-    setFormMode(webhook?.credentialMode ?? "team");
+    setFormMode(webhook?.credentialMode ?? (canManageTeam() ? "team" : "owner"));
     setFormTrace(webhook ? webhook.langfuseTracing === true : true);
     setCheckLocation(webhook?.verification?.location ?? "none");
     setCheckField(webhook?.verification?.fieldName ?? "");
@@ -277,6 +297,7 @@ export default function WebhooksConfigPage() {
     setDialog({ kind: "form", webhook });
   };
   const openConfirm = (kind: "regenerate" | "delete", webhook: WebhookCredentials) => {
+    if (isReadOnly(webhook)) return;
     setMenuFor(undefined);
     setDialogError(undefined);
     setDialog({ kind, webhook });
@@ -330,7 +351,7 @@ export default function WebhooksConfigPage() {
     if (checkLocation() !== "none") patch.verification = { location: checkLocation() as "header" | "payload", fieldName: checkField().trim() };
     else if (existing?.verification) patch.verification = null;
     if (existing) {
-      if (secretAction() === "replace" && secretText()) patch.signingSecret = secretText();
+      if ((!hasSecret() || secretAction() === "replace") && secretText()) patch.signingSecret = secretText();
       if (secretAction() === "remove") patch.signingSecret = "";
     } else if (secretText()) {
       patch.signingSecret = secretText();
@@ -429,7 +450,7 @@ export default function WebhooksConfigPage() {
   const modeHint = () =>
     formMode() === "owner"
       ? "Uses your personal connections first, then the team's. Only you can change it."
-      : `Uses the team's connections. Anyone who can configure ${agentName()} can change it.`;
+      : "Uses the team's connections. Only agent managers can change it.";
 
   // A component, not one shared element: the header and the empty box each need their own button node.
   const AddButton = () => (
@@ -457,7 +478,7 @@ export default function WebhooksConfigPage() {
               A webhook gives a service a private URL. Each call to it starts a run of {agentName()} with the prompt you set.
             </p>
           </div>
-          <Show when={ready() && !isEmpty()}><AddButton /></Show>
+          <Show when={ready() && !isEmpty() && canCreate()}><AddButton /></Show>
         </div>
         <Show when={error()}>
           {(message) => (
@@ -469,6 +490,11 @@ export default function WebhooksConfigPage() {
         <Show when={multi() && !requester().user}>
           <p class="webhooks-note">
             Mine requires an authenticated user in multi-user mode.
+          </p>
+        </Show>
+        <Show when={multi() && requester().user && teamPermission.state === "ready" && teamPermission() === undefined}>
+          <p class="webhooks-note">
+            Unable to check Team permissions. <button type="button" class="webhooks-retry" onClick={() => void refetchTeamPermission()}>Retry</button>
           </p>
         </Show>
         <Show when={target().state === "missing"}>
@@ -503,7 +529,7 @@ export default function WebhooksConfigPage() {
               Add one to let a service like GitHub, Notion or Stripe start {agentName()} when something happens.
               You can also ask {agentName()} to set one up in chat; you'll approve it here.
             </p>
-            <AddButton />
+            <Show when={canCreate()}><AddButton /></Show>
           </div>
         </Show>
         <Show when={hasRows()}>
@@ -534,15 +560,11 @@ export default function WebhooksConfigPage() {
                     </span>
                     <div class="schedule-main">
                       <div class="schedule-title">
-                        <button
-                          type="button"
-                          class="wh-name"
-                          title={readOnly() ? OWNER_ONLY_TITLE : `Edit ${webhook.name}`}
-                          disabled={readOnly()}
-                          onClick={() => openForm(webhook)}
-                        >
-                          <strong>{webhook.name}</strong>
-                        </button>
+                        <Show when={!readOnly()} fallback={<strong>{webhook.name}</strong>}>
+                          <button type="button" class="wh-name" title={`Edit ${webhook.name}`} onClick={() => openForm(webhook)}>
+                            <strong>{webhook.name}</strong>
+                          </button>
+                        </Show>
                         <Show
                           when={awaiting()}
                           fallback={
@@ -554,7 +576,9 @@ export default function WebhooksConfigPage() {
                           <span class="wh-pending">Waiting for approval</span>
                         </Show>
                       </div>
-                      <WebhookUrl name={webhook.name} url={webhook.url} />
+                      <Show when={!readOnly() && webhook.url}>
+                        {(url) => <WebhookUrl name={webhook.name} url={url()} />}
+                      </Show>
                       <Show
                         when={awaiting() && !readOnly()}
                         fallback={
@@ -585,12 +609,11 @@ export default function WebhooksConfigPage() {
                                 aria-checked={
                                   webhook.credentialMode === option.mode
                                 }
-                                title={readOnly() ? OWNER_ONLY_TITLE : option.title}
+                                title={readOnly() ? readOnlyTitle(webhook) : option.title}
                                 disabled={
                                   busy().includes(webhook.name) ||
                                   readOnly() ||
-                                  (option.mode === "owner" &&
-                                    !requester().user)
+                                  (option.mode === "owner" ? !requester().user : !canManageTeam())
                                 }
                                 onClick={() =>
                                   void changeMode(webhook, option.mode)
@@ -621,7 +644,7 @@ export default function WebhooksConfigPage() {
                         aria-label={`Enable ${webhook.name} webhook`}
                         title={
                           readOnly()
-                            ? OWNER_ONLY_TITLE
+                            ? readOnlyTitle(webhook)
                             : enabled()
                               ? "Disable this webhook"
                               : "Enable this webhook"
@@ -635,6 +658,7 @@ export default function WebhooksConfigPage() {
                         </span>
                       </button>
                     </div>
+                    <Show when={!readOnly()}>
                     <div class="wh-more-wrap">
                       <button
                         type="button"
@@ -642,8 +666,6 @@ export default function WebhooksConfigPage() {
                         aria-label={`More actions for ${webhook.name}`}
                         aria-haspopup="menu"
                         aria-expanded={menuFor() === webhook.name}
-                        title={readOnly() ? OWNER_ONLY_TITLE : undefined}
-                        disabled={readOnly()}
                         onClick={() => setMenuFor((current) => (current === webhook.name ? undefined : webhook.name))}
                       >
                         <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -674,6 +696,7 @@ export default function WebhooksConfigPage() {
                         </ul>
                       </Show>
                     </div>
+                    </Show>
                   </li>
                 );
               }}
@@ -771,7 +794,7 @@ export default function WebhooksConfigPage() {
                               type="button"
                               role="radio"
                               aria-checked={formMode() === option.mode}
-                              disabled={option.mode === "owner" && !requester().user}
+                              disabled={option.mode === "owner" ? !requester().user : !canManageTeam()}
                               onClick={() => setFormMode(option.mode)}
                             >
                               <ScopeIcon scope={option.mode === "owner" ? "personal" : "team"} class="schedule-mode-icon" />
@@ -868,7 +891,7 @@ export default function WebhooksConfigPage() {
                               <p class="wh-hint">
                                 {hasSecret()
                                   ? "The secret can't be shown again. Replace it to change it."
-                                  : "Checked on GitHub, Notion and Zendesk webhooks only. Stored on the gateway; it can't be shown again."}
+                                  : "Requires a valid GitHub, Notion or Zendesk signature. Stored on the gateway; it can't be shown again."}
                               </p>
                             }
                           >
@@ -960,7 +983,9 @@ export default function WebhooksConfigPage() {
                         ? "The old URL no longer works. Paste this one into the sending service."
                         : "Paste this URL into the sending service. It's private: anyone with it can start a run."}
                     </p>
-                    <BigUrl name={done().webhook.name} url={done().webhook.url} />
+                    <Show when={!isReadOnly(done().webhook) && done().webhook.url}>
+                      {(url) => <BigUrl name={done().webhook.name} url={url()} />}
+                    </Show>
                     <Show when={!done().regenerated}>
                       <p class="wh-hint">You can copy it again from the list at any time.</p>
                     </Show>
@@ -1069,8 +1094,6 @@ const STYLES = `
 .wh-name strong { display: block; }
 .wh-name:hover strong { text-decoration: underline; }
 .wh-name:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; border-radius: 4px; }
-.wh-name:disabled { cursor: default; }
-.wh-name:disabled:hover strong { text-decoration: none; }
 .wh-pending {
   flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
   color: var(--wh-amber); background: color-mix(in srgb, var(--wh-amber) 13%, transparent);
@@ -1090,10 +1113,10 @@ const STYLES = `
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
   background: transparent; color: var(--text-secondary); cursor: pointer;
 }
-.wh-more:hover:not(:disabled), .wh-more[aria-expanded="true"] { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.wh-more:hover, .wh-more[aria-expanded="true"] { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
 .wh-more:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
-.wh-more:disabled { cursor: not-allowed; opacity: .35; }
 .wh-more svg { width: 18px; height: 18px; fill: currentColor; }
+.webhooks-config .schedule-list:has(.wh-menu) { overflow: visible; }
 .wh-menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 190px; padding: 4px; margin: 0; list-style: none;
   border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-surface);

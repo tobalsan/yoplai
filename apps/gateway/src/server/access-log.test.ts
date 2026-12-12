@@ -48,6 +48,64 @@ describe("accessLogger", () => {
     );
   });
 
+  it.each(["/hooks", "/api/hooks"])("redacts %s URL secrets in access logs", async (prefix) => {
+    const app = new Hono();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(Date, "now").mockReturnValue(0);
+    app.use("*", accessLogger());
+    app.post("*", (c) => c.text("ok"));
+    const url = `${prefix}/sales/incoming/sample-log-key?label=sample`;
+    await app.request(url, { method: "POST" }, { incoming: { url } });
+    expect(log.mock.calls).toEqual([[`--> POST ${prefix}/sales/incoming/[redacted]?label=sample 200 0ms`]]);
+  });
+
+  it.each([
+    ["/hooks/agent%2Fname", "/hooks"],
+    ["/api/hooks/agent%2fname", "/api/hooks"],
+    ["/hooks%2Fsales/incoming", "/hooks"],
+    ["/d-assets/..%2Fhooks/sales/incoming", "/hooks"],
+    ["/%68ooks/sales/incoming", "/hooks"],
+    ["/api/%68ooks/sales/incoming", "/api/hooks"],
+    ["/hooks%ZZ/fixture-agent/fixture-hook", "/hooks"],
+    ["/api/hooks%2/fixture-agent/fixture-hook", "/api/hooks"],
+  ])("hides noncanonical webhook targets under %s", async (prefix, namespace) => {
+    const app = new Hono();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(Date, "now").mockReturnValue(0);
+    app.use("*", accessLogger());
+    await app.request(`${prefix}/sample-log-key?label=sample`);
+    expect(log.mock.calls).toEqual([[`--> GET ${namespace}/[redacted] 404 0ms`]]);
+  });
+
+  it.each([
+    [String.raw`/hooks\fixture-agent\fixture-hook`, "/hooks"],
+    [String.raw`/api/hooks\fixture-agent\fixture-hook`, "/api/hooks"],
+    [String.raw`/hooks/fixture-agent\fixture-hook`, "/hooks"],
+    ["/api/hooks/fixture-agent%5Cfixture-hook", "/api/hooks"],
+    [String.raw`/api\hooks/fixture-agent/fixture-hook`, "/api/hooks"],
+    ["/api%5chooks/fixture-agent/fixture-hook", "/api/hooks"],
+  ])("hides webhook targets with backslash separators in %s", async (prefix, namespace) => {
+    const app = new Hono();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(Date, "now").mockReturnValue(0);
+    app.use("*", accessLogger());
+    const url = `${prefix}/sample-log-key?label=sample`;
+    await app.request(url, undefined, { incoming: { url } });
+    expect(log.mock.calls).toEqual([[`--> GET ${namespace}/[redacted] 404 0ms`]]);
+  });
+
+  it.each([
+    ["original", "/hooks/team/../../name/sample-log-key", "/name/sample-log-key", "/hooks"],
+    ["routed", "/adapter/path/sample-log-key", "/api/hooks/agent/name/sample-log-key", "/api/hooks"],
+  ])("fully redacts when only the %s path is in a webhook namespace", async (_source, original, routed, namespace) => {
+    const app = new Hono();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(Date, "now").mockReturnValue(0);
+    app.use("*", accessLogger());
+    await app.request(`${routed}?label=example`, undefined, { incoming: { url: `${original}?label=example` } });
+    expect(log.mock.calls).toEqual([[`--> GET ${namespace}/[redacted] 404 0ms`]]);
+  });
+
   it("uses the shared redacted target in a polling error record", async () => {
     const app = new Hono();
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -347,7 +405,7 @@ describe("accessLogger", () => {
 
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(
-      expect.stringMatching(/^--> POST \/hooks\/test 200 \d+ms$/)
+      expect.stringMatching(/^--> POST \/hooks\/\[redacted\] 200 \d+ms$/)
     );
     expect(log.mock.calls.flat().join("")).not.toContain(
       String.fromCharCode(27)
@@ -395,16 +453,16 @@ describe("accessLogger", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(Date, "now").mockReturnValue(0);
     app.use("*", accessLogger());
-    app.post("/hooks/test", (c) => c.text("ok"));
+    app.post("/test", (c) => c.text("ok"));
 
     await app.request(
-      "/hooks/test?Access_Token=secret-a&refresh_token=secret-b&id_token=secret-c&client_secret=secret-d&password=secret-e&api_key=secret-f&apikey=secret-g&signature=secret-h&sig=secret-i&CODE=secret-j&%63ode=secret-k&STATE=secret-l&token=secret-m",
+      "/test?Access_Token=secret-a&refresh_token=secret-b&id_token=secret-c&client_secret=secret-d&password=secret-e&api_key=secret-f&apikey=secret-g&signature=secret-h&sig=secret-i&CODE=secret-j&%63ode=secret-k&STATE=secret-l&token=secret-m",
       { method: "POST" }
     );
 
     expect(log.mock.calls).toEqual([
       [
-        "--> POST /hooks/test?Access_Token=[redacted]&refresh_token=[redacted]&id_token=[redacted]&client_secret=[redacted]&password=[redacted]&api_key=[redacted]&apikey=[redacted]&signature=[redacted]&sig=[redacted]&CODE=[redacted]&%63ode=[redacted]&STATE=[redacted]&token=[redacted] 200 0ms",
+        "--> POST /test?Access_Token=[redacted]&refresh_token=[redacted]&id_token=[redacted]&client_secret=[redacted]&password=[redacted]&api_key=[redacted]&apikey=[redacted]&signature=[redacted]&sig=[redacted]&CODE=[redacted]&%63ode=[redacted]&STATE=[redacted]&token=[redacted] 200 0ms",
       ],
     ]);
   });
@@ -414,14 +472,14 @@ describe("accessLogger", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(Date, "now").mockReturnValue(0);
     app.use("*", accessLogger());
-    app.get("/hooks/test", (c) => c.text("ok"));
+    app.get("/test", (c) => c.text("ok"));
 
     const response = await app.request(
-      "/hooks/test?%E0%A4%A=1&code=malformed-secret"
+      "/test?%E0%A4%A=1&code=malformed-secret"
     );
 
     expect(response.status).toBe(200);
-    expect(log.mock.calls).toEqual([["--> GET /hooks/test 200 0ms"]]);
+    expect(log.mock.calls).toEqual([["--> GET /test 200 0ms"]]);
   });
 
   it("preserves non-secret pairs byte-for-byte and redacts every repeated secret value", async () => {
@@ -429,27 +487,27 @@ describe("accessLogger", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(Date, "now").mockReturnValue(0);
     app.use("*", accessLogger());
-    app.get("/hooks/test", (c) => c.text("ok"));
+    app.get("/test", (c) => c.text("ok"));
 
     await app.request(
-      "/hooks/test?codex=public-code&statement=public-state&tag=a%20b&tag=a+b&co+de=public&&flag&code=first=part&code=second&state=&note=x=y?z"
+      "/test?codex=public-code&statement=public-state&tag=a%20b&tag=a+b&co+de=public&&flag&code=first=part&code=second&state=&note=x=y?z"
     );
 
     expect(log.mock.calls).toEqual([
       [
-        "--> GET /hooks/test?codex=public-code&statement=public-state&tag=a%20b&tag=a+b&co+de=public&&flag&code=[redacted]&code=[redacted]&state=[redacted]&note=x=y?z 200 0ms",
+        "--> GET /test?codex=public-code&statement=public-state&tag=a%20b&tag=a+b&co+de=public&&flag&code=[redacted]&code=[redacted]&state=[redacted]&note=x=y?z 200 0ms",
       ],
     ]);
   });
 
-  it.each(["/hooks/test", "/hooks/test?", "/hooks/test?code"])(
+  it.each(["/test", "/test?", "/test?code"])(
     "keeps %s unchanged without throwing",
     async (target) => {
       const app = new Hono();
       const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
       vi.spyOn(Date, "now").mockReturnValue(0);
       app.use("*", accessLogger());
-      app.get("/hooks/test", (c) => c.text("ok"));
+      app.get("/test", (c) => c.text("ok"));
 
       const response = await app.request(target);
 

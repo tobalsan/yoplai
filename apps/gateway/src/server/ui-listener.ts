@@ -3,7 +3,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { getMimeType } from "hono/utils/mime";
-import { redactedTarget } from "@yoplai/shared/secret-paths";
+import { redactedTarget, redactedWebhookTarget } from "@yoplai/shared/secret-paths";
 import { webUiHeaders } from "@yoplai/shared/web-ui-headers";
 import { logWarn } from "../logging.js";
 import { loopbackGatewayHosts } from "./loopback-request.js";
@@ -70,7 +70,7 @@ export function isForwardedPath(pathname: string): boolean {
 }
 
 function logTarget(target: string | undefined): string {
-  return redactedTarget(target) ?? pathnameOf(target);
+  return redactedWebhookTarget(target) ?? redactedTarget(target) ?? pathnameOf(target);
 }
 
 function forwardedHeaders(request: IncomingMessage, gatewayHost: string, gatewayPort: number): http.OutgoingHttpHeaders {

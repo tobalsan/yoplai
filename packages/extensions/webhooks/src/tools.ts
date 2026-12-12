@@ -32,8 +32,8 @@ const verificationSchema = {
 };
 
 const SIGNING_SECRET_HELP =
-  "Optional HMAC signing secret from the sending service. It is checked on GitHub, Notion and Zendesk webhooks only " +
-  "(recognised by the webhook name or the signature header); other senders ignore it. It is stored on the gateway and never shown again. " +
+  "Optional HMAC signing secret from the sending service. When set, deliveries require a valid GitHub, Notion or Zendesk signature " +
+  "(recognised by the webhook name or the signature header). It is stored on the gateway and never shown again. " +
   "The arguments of this call are recorded in the conversation: suggest the user sets the secret on the agent's Webhooks page instead.";
 
 function fields(multiUser: boolean, create: boolean): Record<string, unknown> {
@@ -52,7 +52,7 @@ function fields(multiUser: boolean, create: boolean): Record<string, unknown> {
       credentialMode: {
         type: "string",
         enum: ["owner", "team"],
-        description: "team (default): uses the team's connections. owner: uses the requester's personal connections and only they can change it.",
+        description: "team (default): uses the team's connections and requires agent management permission. owner: uses the requester's personal connections and only they can change it.",
       },
     } : {}),
     langfuseTracing: { type: "boolean", description: "Trace runs in Langfuse (default true)." },
@@ -89,7 +89,7 @@ export function webhookAgentTools(getHost: () => ExtensionContext | undefined, m
   return [
     {
       name: "webhooks.list",
-      description: "List this agent's webhooks with their URLs (URL secret included) and settings. Signing secrets are never returned.",
+      description: "List this agent's webhooks. Full URLs and settings are shown only for your own or Team webhooks you may manage. Signing secrets are never returned.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
       execute: (_args, context) => run(context, { action: "list" }, (webhooks) => ({ webhooks })),
     },

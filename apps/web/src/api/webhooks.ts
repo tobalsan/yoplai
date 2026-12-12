@@ -15,7 +15,7 @@ export type WebhookCredentials = {
   credentialMode: "owner" | "team";
   enabled: boolean;
   pendingApproval?: boolean;
-  url: string;
+  url?: string;
   ownerUserId?: string;
   ownerDisplayName?: string;
   // Only present when the requester may change the webhook.

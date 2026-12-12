@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { logger } from "hono/logger";
-import { EXTENSION_VIEW_NAMESPACE, ownsExtensionViewPath, redactedTarget } from "@yoplai/shared/secret-paths";
+import { EXTENSION_VIEW_NAMESPACE, ownsExtensionViewPath, redactedTarget, redactedWebhookTarget } from "@yoplai/shared/secret-paths";
 import { originalRequestPath } from "./request-target.js";
 
 const SLOW_REQUEST_MS = 500;
@@ -74,7 +74,7 @@ function isPollingOrHealthPath(path: string): boolean {
 function redactRequestTarget(message: string): string {
   return message.replace(/^(--> \S+ )([\s\S]+?)( \d{3} \S+)$/, (_, prefix: string, target: string, suffix: string) => {
     const path = target.split("?")[0];
-    return prefix + (redactedTarget(target) ?? (path === "/api/desktop-setup" ? path : target)) + suffix;
+    return prefix + (redactedWebhookTarget(target, true) ?? redactedTarget(target) ?? (path === "/api/desktop-setup" ? path : target)) + suffix;
   });
 }
 
@@ -92,10 +92,17 @@ export function accessLogger(): MiddlewareHandler {
   });
 
   return async (c, next) => {
-    if (ownsExtensionViewPath(originalRequestPath(c) ?? "") && !ownsExtensionViewPath(c.req.path)) {
+    const originalPath = originalRequestPath(c);
+    // If normalization changed the path, neither version is safe to log in parts.
+    const normalizedWebhookTarget = originalPath !== undefined && originalPath !== c.req.path
+      ? redactedWebhookTarget(originalPath) ?? redactedWebhookTarget(c.req.path)
+      : undefined;
+    const hiddenTarget = normalizedWebhookTarget ?? (ownsExtensionViewPath(originalPath ?? "") && !ownsExtensionViewPath(c.req.path)
+      ? `${EXTENSION_VIEW_NAMESPACE}/[redacted]` : undefined);
+    if (hiddenTarget) {
       const startedAt = Date.now();
       await next();
-      console.log(`--> ${c.req.method} ${EXTENSION_VIEW_NAMESPACE}/[redacted] ${c.res.status} ${Date.now() - startedAt}ms`);
+      console.log(`--> ${c.req.method} ${hiddenTarget} ${c.res.status} ${Date.now() - startedAt}ms`);
       return;
     }
     if (c.req.method !== "GET" || !isPollingOrHealthPath(c.req.path)) {
@@ -109,7 +116,7 @@ export function accessLogger(): MiddlewareHandler {
     if (c.res.status < 300 && elapsedMs <= SLOW_REQUEST_MS) return;
 
     console.log(
-      `--> ${c.req.method} ${redactedTarget(c.req.path) ?? c.req.path} ${c.res.status} ${elapsedMs}ms`
+      `--> ${c.req.method} ${redactedWebhookTarget(c.req.path, true) ?? redactedTarget(c.req.path) ?? c.req.path} ${c.res.status} ${elapsedMs}ms`
     );
   };
 }
