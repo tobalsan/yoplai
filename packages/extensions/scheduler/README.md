@@ -34,7 +34,9 @@ with a running indicator, so new runs appear without reloading.
 then newest first. Mine history is readable by its owner and eligible superadmins;
 Team history is visible to agent members. Access follows the job's current
 mode, so sharing a Mine job exposes its past runs. With the flag off the
-endpoint returns 404 and titles stay plain text.
+endpoint returns 404 and titles stay plain text. A run becomes `ok` after
+scheduler finalization, so you can trigger it again immediately unless another
+run has already started. A timed-out job can still be busy while it stops.
 
 Each run has one atomically replaced record at
 `cron/runs/<jobId>/<runId>.json`, serialized with other per-agent scheduler

@@ -292,9 +292,8 @@ webhooks:
   }
 });
 
-it("runs the real scheduler, delivers the answer, and keeps the shared cron file status-only", async () => {
-  const posts: string[] = [];
-  const gateway = await startDurableTestGateway({
+function startSchedulerGateway(posts: string[] = []) {
+  return startDurableTestGateway({
     extraConfig: { enableCronMonitoring: true },
     legacyAnswer: "Legacy scheduler answer.",
     async fixtureExtensions() {
@@ -310,6 +309,11 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
       return () => schedulerExtension.stop();
     },
   });
+}
+
+it("runs the real scheduler, delivers the answer, and keeps the shared cron file status-only", async () => {
+  const posts: string[] = [];
+  const gateway = await startSchedulerGateway(posts);
   try {
     gateway.script("Main reply.", "Private pear inventory.");
     expect((await gateway.send("local", "The orchard inventory is private.", { clientSendId: "scheduler-main" })).status).toBe(202);
@@ -369,6 +373,47 @@ it("runs the real scheduler, delivers the answer, and keeps the shared cron file
     await gateway.close();
   }
 }, 20_000);
+
+it("accepts a new scheduler run as soon as the previous success is readable", async () => {
+  const gateway = await startSchedulerGateway();
+  const published = latch();
+  const finishRename = latch();
+  const rename = fs.rename;
+  const renameSpy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    await rename(from, to);
+    if (!String(to).includes(`${path.sep}cron${path.sep}runs${path.sep}`)) return;
+    if (JSON.parse(await fs.readFile(to, "utf8")).status !== "ok") return;
+    // The row is readable, but the writer has not returned from persistence.
+    published.release();
+    await finishRename.promise;
+  });
+  try {
+    gateway.script("Counted the pears.", "Counted them again.");
+    const created = await gateway.request("local", "/api/schedules", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        agentId: "pilot", name: "Pear count", credentialMode: "team", schedule: { cron: "0 0 * * *", tz: "UTC" },
+        payload: { message: "Count the pears." },
+      }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const schedule = "/api/schedules/pilot/" + id;
+    const run = () => gateway.request("local", schedule + "/run", { method: "POST" });
+    const list = async () => (await (await gateway.request("local", schedule + "/runs")).json()).runs;
+
+    expect((await run()).status).toBe(202);
+    await published.promise;
+    expect(await list()).toMatchObject([{ status: "ok", sessionId: expect.stringMatching(/^job:/) }]);
+    expect((await run()).status).toBe(202);
+    finishRename.release();
+    await vi.waitFor(async () => expect(await list()).toMatchObject([{ status: "ok" }, { status: "ok" }]));
+  } finally {
+    finishRename.release();
+    renameSpy.mockRestore();
+    await gateway.close();
+  }
+});
 
 it("keeps a webhook digest out of a human turn that is still running", async () => {
   const toolStarted = latch();
