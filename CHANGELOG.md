@@ -9,239 +9,99 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
-### Added
+## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
-- Reply directly to an agent from a Room message and see which mentions will reach an agent while drafting.
+_Released 2026-12-12._
 
-- Preview Word documents and Excel sheets directly from a room's file list, with sheet tabs and a 5 MB limit for Office previews.
-
-- User messages render Markdown in web chats, private threads, Rooms, room threads, and shared transcripts. Room mentions retain their status and controls.
-
-- Durable Main and private chats show whether an in-turn message steered, queued, or interrupted. Steered and interrupted messages retain their labels in history.
-
-- Create, edit, regenerate the URL of, and delete webhooks on the agent's Webhooks page, locally and on a linked gateway, without editing `agent.yaml`. The URL is shown with a copy button as soon as a webhook is saved. Agents get `webhooks.list`, `webhooks.create`, `webhooks.update`, `webhooks.delete` and `webhooks.rotate_secret` tools; a webhook an agent creates stays off as **Waiting for approval** until a person turns it on. New routes: `POST /api/agents/:id/webhooks`, `DELETE /api/agents/:id/webhooks/:name`, `POST /api/agents/:id/webhooks/:name/rotate`; `PATCH` accepts every editable field and the list returns the prompt and settings to those who may change them (never a signing secret).
-
-- Admins, superadmins and single users can set up an MCP server without dynamic client registration (Slack, HubSpot, Google) in the UI. **Add custom extension** asks for the OAuth client ID and optional secret, shows the redirect URL to register, and signs in through a popup. The server page has a **Configure OAuth app** section to change the client ID and replace, add or remove the secret. The secret is stored in the agent `.env` (`mcp.json` keeps a `${NAME}` reference) and is never sent back to the browser. Extensions get an optional `updateAgentEnv` host hook for this; saving it restarts the agent's Durable sandbox containers.
-- Server CLIs for a linked gateway: Settings → Administration → Server CLIs shows the CLIs installed on that gateway's server (superadmin, while CLI runtimes are on). The relay forwards `GET /api/runtimes/status`.
-- Operators and tests can shorten four gateway waits through the environment, with the defaults unchanged: the device link check interval and reconnect backoff (`YOPLAI_DEVICE_LINK_CHECK_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS`), the linked list read deadline (`YOPLAI_RELAY_LIST_TIMEOUT_MS`) and the extension install check (`YOPLAI_EXTENSION_CHECK_TIMEOUT_MS`).
-
-### Changed
-
-- Display external Markdown images as alt text or filenames in chat and file previews. Board and project entries keep clickable filenames, and Markdown file views omit author-supplied CSS while keeping inline equations and self-contained SVG diagrams. Web preview and packaged desktop serve matching page headers.
-- Upgrade the Pi packages to 1.9.1 ([ALG-921](https://linear.app/algodyn/issue/ALG-921/update-pi-packages-to-191-and-patch-the-pi-ai-oauth-return-page)).
-
-- The `yoplai` CLI starts thin commands faster: a named command now loads only its own modules, so `yoplai subagents`, `yoplai durable restore`, `yoplai auth status` and `yoplai model-routing report` no longer boot the gateway server, the agent runtime and every extension on startup. `--help`, `--version` and unknown commands are unchanged.
-- Durable turns pass newly attached images inline to CLI runtime extensions, with file paths available for runtimes that use them.
-- Extensions and MCP servers in Settings have a separate Visibility tab for multi-user superadmins. Single-user owners see the Catalog or shared servers, and existing Featured flags still apply. Add shared MCP servers from the Add server dialog.
-- Durable chats honor agent YAML `queueMode`. Steer between Pi tool rounds, queue behind the active turn, or interrupt the requester's own turn. A CLI runtime that supports steering can accept follow-ups from the same requester during the turn, including documents and images. Runtimes that cannot forward images leave those follow-ups queued. Other follow-ups wait in the queue.
-- One **Settings** item in the gear menu replaces Admin and Account settings. One sidebar has Account, Configuration (this computer) and Administration (a gateway you administer, with a gateway picker when you administer two or more). New URLs: `/settings/<page>` and `/settings/admin/<page>`; old `/admin/*`, `/account/*` and `/remote-gateways` links redirect. On a phone `/settings` shows the whole list.
-- Pairings on a desktop are grouped by linked gateway, with no picker.
-- On an agent's edit page, **Browse the catalog** is now a button in the Extensions heading, just left of **Add custom extension**, instead of a bare link above the section. Both buttons have an icon.
-- The room run panel of a CLI runtime agent now shows thinking, narration and tool calls in the order they happened, live and after a reload; the final reply stays the answer below the trace.
-- A renewed CLI session now gets a compact `Older requests` index (one line per older request, with `session_history` ids) instead of verbose older excerpts, in the main chat, threads, rooms and room threads, and the "Memory refreshed" marker shows how many older requests were indexed.
-- CLI runtime agents (Claude Code, Codex, OpenCode, Antigravity, Grok, Pi CLI) now renew their CLI session once it grows past 150K tokens, in the main chat, in each personal thread, and in rooms, room threads and room-backed threads. A renewed room session opens with the room's earlier messages and the agent's own replies. Removing and re-adding an agent starts a clean CLI session. The new session gets the current system prompt and a handoff (Memory, older excerpts, recent messages with `session_history` ids), and the feed shows a "Memory refreshed" marker (none in shared room feeds). A switch to another runtime, or from a Pi model, carries the conversation over the same way.
-- A user's memory keeper now closes or updates its open loops from recent team job and webhook digests the user may read (admins with agent access). It reads them lazily on a tick the user's own activity already caused, capped to an eighth of the prompt budget, and never starts a keeper run or adds topics.
-- The gateway logs one "Durable memory keeper batch" line per memory keeper batch (outcome, entry range, model, prompt sizes, topic ids added/resolved/dropped; no titles or text). Structured log lines now carry an ISO `ts`.
-
-### Fixed
-
-- Webhook URLs are shown only to owners or agent managers as appropriate, URL secrets stay out of request logs and run metadata, and signed deliveries require a recognized, valid signature.
-- Access logs hide the full target for noncanonical webhook paths. Queued webhook changes check current permissions before writing, and webhook tools respect account approval. Single-user gateways can manage existing Mine webhooks when both config and runtime are in single-user mode. Signature verification rejects missing or invalid signing keys without throwing.
-- Webhook settings reject changes that cannot be persisted through YAML merges or aliases without changing credentials or other settings. Access logs and proxy errors hide the entire target for webhook paths with ambiguous percent escapes at the namespace boundary or backslash separators within or after the namespace.
-- OCR uses less memory when reading multipage scanned PDFs. The existing page and memory limits are unchanged.
-
-- The browser shows the Yoplai page again after a Claude or ChatGPT subscription sign-in ([ALG-921](https://linear.app/algodyn/issue/ALG-921/update-pi-packages-to-191-and-patch-the-pi-ai-oauth-return-page)).
-
-- Align Room message actions and show instant, accessible action tooltips and copy feedback across Rooms, chats, and threads.
-
-- On gateway restart, the orchestrator only signals a previously started worker when its recorded `ps` start time (1-second precision, read in UTC) still matches the live process, so a recycled PID (or PID 1) is never killed. Rows without a recorded start time, and systems without a compatible `ps`, stay unverified and fail closed: the run is marked interrupted without signaling.
-- A dashboard edit on a Linux server no longer fails now and then with "Database path changed while it was being opened". The check that keeps an edit inside the dashboard's own database took a file that another part of the gateway had open for a moment as a file the database opened.
-- Extensions, connections, scheduled jobs, Skills, and Dashboards hide team controls on single-user gateways. Single-user OAuth links connect directly, and scheduler guidance follows the gateway mode.
-- An agent's **Webhooks** page opens before the agent has a webhook. It said "This extension is not available on this gateway", because the gateway loaded webhooks only once some agent already had one. The empty page now says to add a `webhooks:` entry to the agent's `agent.yaml`, which the gateway picks up within a few seconds, without a restart. Reload the page to see the new webhook's URL.
-- On a single-user gateway, **Settings > Skills** loads again. It showed "Unable to load skills" because its skill list was only served when multi-user was turned on.
-- Chats and room run panels now show live thinking and visible CLI tool calls during reply review, while keeping draft text hidden until approval.
-- Completed CLI replies still go through review when tool discovery is slow or fails. Unclassified tool calls stay hidden.
-- Reply review hides internal CLI tool calls and keeps tool rounds private when the reviewer cannot start. Room run panels discard unconfirmed thinking when a run ends without a reply.
-- CLI runtime agents now show their thinking, narration and tool calls in the order they happened, live and after the turn settles, instead of piling all tool calls above one joined text block. The delivered reply is still the final answer only. In rooms, the run panel keeps its flat trace and its round text now includes the narration.
-- In rooms, the card that opens from an agent's @mention no longer slips under the next message. **Open run** can be reached and clicked again.
-- Tool calls of CLI runtime agents (Antigravity, Grok, Claude Code, OpenCode) now show as their own tool rows with name, arguments and status, in chats and rooms, instead of `Running`/`Finished` lines inside the Thought section. Room members see the arguments.
-- The gateway now provides subagent report-back targeting to compatible CLI runtime extensions in Durable Main and private threads, and tells them to clear inherited targeting in other turns.
-- CLI agents can find and call tools that would otherwise be dropped from oversized MCP tool lists. Exact-name searches return the requested deferred tool first, and Durable prompts describe the same list the CLI receives. Small tool lists are unchanged.
-- Durable memory keeps up to 12 open loops, 12 decisions, and 8 digests independently, so open loops no longer evict decisions or summaries. The keeper drops stored loops and omits new ones for work handed off elsewhere, unless the user explicitly asks to follow up in chat. Existing memory above a cap loses excess topics on the next keeper update, topic resolution, or thread digest write; marking a loop done alone does not trigger the trim.
-- Switching an agent that has code mode, tool deferral or model routing to a CLI model (Antigravity, Codex, Claude Code, OpenCode, Grok, Pi CLI) no longer fails. These settings are kept, paused on the CLI model with a note in the agent settings, and come back when you pick a Yoplai model. `sandbox` and `fallback_model` are still refused.
-
-### Changed
-
-- Quota rings are on by default. Turn them off under **Settings → General → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge. Without a Yoplai sign-in for Claude or ChatGPT, the rings fall back to the Claude Code or Codex CLI login when that runtime is installed. On macOS, Claude Code's login is read from the Keychain.
-
-### Added
-
-- One zoomable viewer for images and PDFs (ALG-796): click an agent-sent image or a PDF page (or press Expand) to open it full screen, dark in both themes, with zoom to 800 %, pan, Fit, a multi-page PDF overview and previous/next for several items. Room files open images and PDFs in it too. PDFs above 25 MB are not opened in it. It replaces the old fit-to-screen image preview.
-- Quota rings and bars can show the share of each limit left instead of the share used. Set it under **Settings → General → Usage limits → Show usage as**, which writes `modelQuota.display: "left"`. The rail rings, their cards and the Admin → Quota page all follow it. Colours still warn as a limit runs low.
-
-- Antigravity quota rings (ALG-936): with `modelQuota.enabled`, the gateway polls an optional runtime `quota()` hook (the Antigravity extension runs `agy -p /usage`) and shows one Antigravity ring. The ring draws the model group closest to its limit; its card has a section per group (Gemini, then Claude/GPT), each with 5-hour and weekly windows. Admin → Quota keeps a card per group. Missing, old or signed-out `agy` means no ring.
-- Images you send in an agent chat show as thumbnails above your message (ALG-937). Click one to open the viewer, with previous/next across that message's images. A thumbnail that fails to load falls back to the file name. Older messages keep the file name. Feed items now carry `attachments` (with a `fileId` for web uploads).
-- Grok credits quota ring (ALG-935): with `modelQuota.enabled`, a single-user gateway that has the `grok` runtime polls Grok's billing endpoint using the saved `grok login`, and shows one weekly or monthly credit window with its reset. An expired login shows "Run `grok login`" and makes no request.
-
-### Fixed
-
-- Durable channel and DM posts that start an agent turn now show the working reaction on Mattermost (👀, then ✅ or ❌), Slack (`thinking_face`) and Discord (the ack emoji), removed or swapped when the turn ends. Context-only posts and duplicates get none (ALG-933).
+Pick up private chats and threads after a restart with Durable sessions, or bring local and linked-gateway agents together in shared Rooms. The Adaptive Sidebar switches with the section you open and keeps Settings in one place. Run agents with Claude Code, Codex, OpenCode, Antigravity, Grok or Pi CLI through runtime extensions instead of importing local logins.
 
 ### Removed
 
-- **⚠ BREAKING** The gateway no longer reads Pi CLI, Codex CLI, Claude Code or OpenCode logins (files, the OpenCode database and the macOS Keychain). The `externalLogins` setting and `YOPLAI_DESKTOP_KEYCHAIN` are gone; a stale `externalLogins` in `yoplai.json` is ignored. The four Device tabs list only their runtime extension's models, and a tab without its extension is hidden. An agent still saved with one of these login sources keeps loading, but its turns fail with "login is no longer supported" and its picker shows Unavailable: pick a CLI runtime model or another source (ALG-917).
+- Removed the first-run onboarding tour and its **Restart tour** link. **Connect tools** is available from the chat sidebar.
+- Removed the agent Role field. Existing `role:` keys in `agent.yaml` are ignored.
+- **⚠ BREAKING** The gateway no longer reads Pi CLI, Codex CLI, Claude Code or OpenCode logins (files, the OpenCode database and the macOS Keychain). The `externalLogins` setting and `YOPLAI_DESKTOP_KEYCHAIN` are gone; a stale `externalLogins` in `yoplai.json` is ignored. The four Device tabs list only their runtime extension's models, and a tab without its extension is hidden. An agent still saved with one of these login sources keeps loading, but its turns fail with "login is no longer supported" and its picker shows Unavailable: pick a CLI runtime model or another source.
 
 ### Added
 
-- A superadmin can allow CLI runtimes on a multi-user gateway for superadmins, admins or anyone (Admin → Agent management, or `cliRuntimes.multiUser`). It is off by default and asks for a warning before it lets more people in (ALG-928).
+- Reply directly to an agent from a Room message and see which mentions will reach an agent while drafting.
+- Preview Word documents and Excel sheets directly from a room's file list, with sheet tabs and a 5 MB limit for Office previews.
+- User messages render Markdown in web chats, private threads, Rooms, room threads, and shared transcripts. Room mentions retain their status and controls.
+- Durable Main and private chats show whether an in-turn message steered, queued, or interrupted. Steered and interrupted messages retain their labels in history.
+- Create, edit, regenerate the URL of, and delete webhooks on the agent's Webhooks page, locally and on a linked gateway, without editing `agent.yaml`. The URL is shown with a copy button as soon as a webhook is saved. Agents get `webhooks.list`, `webhooks.create`, `webhooks.update`, `webhooks.delete` and `webhooks.rotate_secret` tools; a webhook an agent creates stays off as **Waiting for approval** until a person turns it on. New routes: `POST /api/agents/:id/webhooks`, `DELETE /api/agents/:id/webhooks/:name`, `POST /api/agents/:id/webhooks/:name/rotate`; `PATCH` accepts every editable field and the list returns the prompt and settings to those who may change them (never a signing secret).
+- Admins, superadmins and single users can set up an MCP server without dynamic client registration (Slack, HubSpot, Google) in the UI. **Add custom extension** asks for the OAuth client ID and optional secret, shows the redirect URL to register, and signs in through a popup. The server page has a **Configure OAuth app** section to change the client ID and replace, add or remove the secret. The secret is stored in the agent `.env` (`mcp.json` keeps a `${NAME}` reference) and is never sent back to the browser. Extensions get an optional `updateAgentEnv` host hook for this; saving it restarts the agent's Durable sandbox containers.
+- Server CLIs for a linked gateway: Settings → Administration → Server CLIs shows the CLIs installed on that gateway's server (superadmin, while CLI runtimes are on). The relay forwards `GET /api/runtimes/status`.
+- Operators and tests can shorten four gateway waits through the environment, with the defaults unchanged: the device link check interval and reconnect backoff (`YOPLAI_DEVICE_LINK_CHECK_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS`, `YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS`), the linked list read deadline (`YOPLAI_RELAY_LIST_TIMEOUT_MS`) and the extension install check (`YOPLAI_EXTENSION_CHECK_TIMEOUT_MS`).
+- One zoomable viewer for images and PDFs: click an agent-sent image or a PDF page (or press Expand) to open it full screen, dark in both themes, with zoom to 800 %, pan, Fit, a multi-page PDF overview and previous/next for several items. Room files open images and PDFs in it too. PDFs above 25 MB are not opened in it. It replaces the old fit-to-screen image preview.
+- Quota rings and bars can show the share of each limit left instead of the share used. Set it under **Settings → General → Usage limits → Show usage as**, which writes `modelQuota.display: "left"`. The rail rings, their cards and the Admin → Quota page all follow it. Colours still warn as a limit runs low.
+- Antigravity quota rings: with `modelQuota.enabled`, the gateway polls an optional runtime `quota()` hook (the Antigravity extension runs `agy -p /usage`) and shows one Antigravity ring. The ring draws the model group closest to its limit; its card has a section per group (Gemini, then Claude/GPT), each with 5-hour and weekly windows. Admin → Quota keeps a card per group. Missing, old or signed-out `agy` means no ring.
+- Images you send in an agent chat show as thumbnails above your message. Click one to open the viewer, with previous/next across that message's images. A thumbnail that fails to load falls back to the file name. Older messages keep the file name. Feed items now carry `attachments` (with a `fileId` for web uploads).
+- Grok credits quota ring: with `modelQuota.enabled`, a single-user gateway that has the `grok` runtime polls Grok's billing endpoint using the saved `grok login`, and shows one weekly or monthly credit window with its reset. An expired login shows "Run `grok login`" and makes no request.
+- A superadmin can allow CLI runtimes on a multi-user gateway for superadmins, admins or anyone (Admin → Agent management, or `cliRuntimes.multiUser`). It is off by default and asks for a warning before it lets more people in.
 - Quota rings at the bottom of the left icon rail show usage for each Claude and ChatGPT subscription login. A ring turns amber at 75% and red at 90%. Hover, focus or click opens a card with every window and its reset time. Only the single-user owner and multi-user superadmins see them.
-
-- A quota ring for OpenCode Go shows 5-hour, weekly and monthly usage per API key. The key comes from Yoplai, `OPENCODE_API_KEY`, or, on a single-user gateway with the OpenCode runtime, the OpenCode CLI's saved login (read in memory only, never stored). A key without a Go subscription shows no ring (ALG-934).
-
-### Changed
-
-- Onboarding shows a switch for each detected CLI (Codex CLI, Claude Code, OpenCode CLI, Pi CLI, Grok, Antigravity). Switching it on installs the runtime extension and the models appear with no restart; off hides them without uninstalling. The Keychain note and the Anthropic terms warning for Claude Code are gone (ALG-917).
-
-- The New agent Description field is a multi-line box and accepts up to 2,000 characters, up from 280.
-
-- Admin remembers the selected gateway and shows the pages available to your linked account. Manage Users, Teams, and Agent management on linked multi-user gateways (ALG-878).
-
-- Runtime extensions activate on install for all eligible agents. Admins can view the detected CLI path and set or clear a gateway-wide override in the catalog (ALG-924).
-
-- Device tabs in the model picker run the local CLI when its runtime extension is installed (ALG-916).
-
-- General, Pairings, Linked gateways, and Linked devices share the Account settings layout. Pairings uses the sidebar gateway picker, and Pairings and Linked devices share the Dashboards empty-state design (ALG-919).
-
-- Account settings has a sidebar for General, Pairings, Linked gateways and Linked devices when available. General saves the device-wide Conversation detail preference for chats and rooms (ALG-876).
-
-- Admin uses a role-aware sidebar and opens to its first item. Multi-user staff can manage local teams from Admin → Teams (ALG-875).
-
-- Local and linked dashboards open inside the app from a pinned shortcut, a list title, or Open. The view highlights the active shortcut and offers Ask and Open in new tab (ALG-874).
-
-- Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts that update across gateway selections, and Retry for each offline gateway (ALG-873).
-
-- Skills has a sidebar with category and agent counts, Add skill, and a gateway picker that remembers the last gateway for the app session (ALG-872).
-
-- Hover Chats on the collapsed desktop rail to peek at the agent list from any page (ALG-871). Click a row to open it and keep the sidebar collapsed, press Escape to dismiss, or press ⌘B to dock.
-
-- New rail and section-aware sidebar (ALG-870). The rail is Chats, Search, Board and Orchestrator (when on), Agents, Skills, Dashboards, with the gear in the footer. The "Yo" brand button and the Teams item are gone (`/teams` still opens). Only Chats shows the agent list; Agents, Board, Orchestrator, Skills, Dashboards, Admin and Account settings are full-width pages for now. One collapsed state serves every screen with a sidebar; on a screen without one the toggle is disabled and ⌘B does nothing. On a phone, a page with no toolbar of its own names its section in the top bar. The gear is highlighted on Admin and Account pages, and its menu is now Admin, Account settings, Archive (Durable off), Theme, who you are and Sign out. **Pairings, Link gateway and Linked devices left the menu**: open `/account/connections`, `/remote-gateways` and `/account/gateway-links` by URL until Account settings gets its sidebar.
-
-### Added
-
-- Single-user Account settings shows local CLI installation, version, and sign-in status. Agent cards show their extension runtime (ALG-716).
-
-- CLI runtime extensions can use Yoplai tools, share files, and receive extension and conversation-file instructions through a turn-scoped MCP bridge (ALG-713).
-
-- Account settings → Your teams shows your teams, colleagues, and agents across multi-user gateways. Local team managers can edit members, and the Account drawer keeps its rows compact on phones (ALG-877).
-
-- The Durable sandbox shipping gate checks binary transfers and ordered output streaming, then verifies container cleanup and `bash` write recovery after a gateway crash (ALG-771).
-
-- Sandboxed Pi agents can opt into Durable Main, threads and rooms with `sandbox.durable: true`. File and shell tools run in conversation-scoped Docker containers while model credentials stay on the gateway (ALG-770).
-
-- Durable backup and offline restore for agent stores, rooms and attachments, with an exclusive gateway home lock, channel receipt deduplication and restore metrics. See [Durable operations](docs/durable-operations.md#back-up-durable) (ALG-911).
-
-- Move a user to Durable or back without double answers. A flip now fences that user's new events, waits up to 30 seconds for the old backend (queued legacy messages, or Durable runs and their channel replies), then writes the setting. A Slack, Mattermost or Discord DM or a webhook delivery retried across the flip is answered as a duplicate for an hour, also after a restart. If an admission does not finish in 30 seconds the flip is abandoned and `PUT /api/me/durable-mode` returns 503. After a rollback the old web chat lists the user's Durable Main and private threads as read-only chats, and sends to them are rejected. New operator guide: [Durable operations](docs/durable-operations.md) (ALG-768).
-
-- Archive a room from its sidebar menu (owner only). An archived room leaves every member's list, keeps its history and becomes read-only, and appears under "Archived rooms" in Account settings, where the owner can open, restore or delete it. The room menu now reads "Pin to top" / "Unpin" and also offers "Delete room…" with a confirmation. New `PUT|DELETE /api/rooms/:roomId/archive` routes and `GET /api/rooms?archived=1` (ALG-900).
-- Room replies stay short for every agent. In a room, each agent gets the short-reply rules in its prompt and on the incoming message, an over-long draft is sent back once for rewrite before it posts, and `reply_mode` (long mode) is not offered. Agents without a `human-chat` block use the library defaults, and agents with one keep their own limits. 1:1 chats, channels and background runs are unchanged, and `human-chat.enabled: false` on an agent still excludes it (ALG-904).
-- Open the run behind an agent reply in a room with the new View run icon in the reply's action row, after Copy. It opens the same run panel as the mention pill and is hidden when the reply cannot be linked to its request (ALG-905).
-- Threads in web rooms: a thread bar under the room header with the Room tab, one tab per open thread, **+** and a Threads menu. Start a thread from **+** or with **Reply in thread** on any room message. A message with a thread shows a link with its faces, reply count and live status. Mentions, Stop and Cancel request work in a thread as in the room, and a thread closed by the idle sweep moves to the Threads menu. On a phone the Threads menu lists every thread (ALG-897).
-- Open threads in a room for side conversations that every member sees. Agents run in a thread when @mentioned, and an idle or closed thread leaves one digest row in the room log. The gateway adds the thread routes and `threadId` on `subscribeRoomFeed`, also through linked gateways (ALG-889).
-- Agents from linked gateways run in room threads like local agents. An @mention in a thread starts a run on the agent's own gateway, and the answer, mention states, live run, trace, stop and cancel work in the thread. The room's gateway still owns the thread, its digest, close and reopen. Upgrade both gateways together (ALG-906).
-- Room agents can view image room files: `room_file_read` returns png, jpeg, gif and webp files as images, downscaled to fit model limits (ALG-902).
-
-- Rename a Durable thread by double-clicking its tab or pressing F2. The title shows in tabs and the Threads list, survives restarts, and is never replaced by the generated title (ALG-899).
-
-- Drag files onto the room panel's Files section to upload them, and upload `.mp4`, `.mov`, `.webm` and `.m4v` videos to rooms and chats. Agents get a video as a file path, never inline. Room agents' `room_files_list` and `room_file_read` now include each file's path (ALG-901).
-
-- Click a file in a room's Files list to preview it in the app: images, Markdown, text and PDF open in a dialog, and other types or files over the size cap show their details with Download (ALG-903).
-
-- Drag pinned agents and rooms into one sidebar order, or move them with Option+Up/Down. The order persists across reloads and gateway restarts (ALG-891).
-
-- Run extension SDK agents in Durable with live replies, Stop and native session continuity across gateway restarts (ALG-881).
-
-- Add agents from your linked gateways to a room. They use the room's shared context and tools, and reply in the same feed (ALG-890).
-
-- Open rooms from the Durable sidebar on local and linked gateways, with live agent mentions, run traces, shared files, and room access controls (ALG-767).
-
-- Let extensions contribute agent runtimes selected by `sdk`. Catalog changes apply to new chat turns without a gateway restart (ALG-749).
-
-- **⚠ BREAKING** Expand the Rooms gateway API with sharing, project context, live mention and run status, and relay support. Room detail exposes `shares` and named agents, and room roles are `owner`, `read`, and `write` (ALG-882).
-
-- Opt in to Pi CLI credentials on a single-user repo gateway with `externalLogins: ["pi"]` and see the default source with `yoplai auth status` (ALG-750).
-
-- Deliver files sent by Durable agents to the same Slack or Mattermost thread as the reply (ALG-864).
-
-- Mark open loops done from the Durable Memory panel with inline confirmation and counts for Open loops, Decisions, and Summaries (ALG-863).
-
-- Route per-agent Discord bots into Durable Main, shared conversations, and rooms, with text stop commands, history on mention, and restart-safe replies (ALG-813).
-
-- Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway (ALG-859).
-
-- Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API (ALG-812).
+- A quota ring for OpenCode Go shows 5-hour, weekly and monthly usage per API key. The key comes from Yoplai, `OPENCODE_API_KEY`, or, on a single-user gateway with the OpenCode runtime, the OpenCode CLI's saved login (read in memory only, never stored). A key without a Go subscription shows no ring.
+- Single-user Account settings shows local CLI installation, version, and sign-in status. Agent cards show their extension runtime.
+- CLI runtime extensions can use Yoplai tools, share files, and receive extension and conversation-file instructions through a turn-scoped MCP bridge.
+- Account settings → Your teams shows your teams, colleagues, and agents across multi-user gateways. Local team managers can edit members, and the Account drawer keeps its rows compact on phones.
+- The Durable sandbox shipping gate checks binary transfers and ordered output streaming, then verifies container cleanup and `bash` write recovery after a gateway crash.
+- Sandboxed Pi agents can opt into Durable Main, threads and rooms with `sandbox.durable: true`. File and shell tools run in conversation-scoped Docker containers while model credentials stay on the gateway.
+- Durable backup and offline restore for agent stores, rooms and attachments, with an exclusive gateway home lock, channel receipt deduplication and restore metrics. See [Durable operations](docs/durable-operations.md#back-up-durable).
+- Move a user to Durable or back without double answers. A flip now fences that user's new events, waits up to 30 seconds for the old backend (queued legacy messages, or Durable runs and their channel replies), then writes the setting. A Slack, Mattermost or Discord DM or a webhook delivery retried across the flip is answered as a duplicate for an hour, also after a restart. If an admission does not finish in 30 seconds the flip is abandoned and `PUT /api/me/durable-mode` returns 503. After a rollback the old web chat lists the user's Durable Main and private threads as read-only chats, and sends to them are rejected. New operator guide: [Durable operations](docs/durable-operations.md).
+- Archive a room from its sidebar menu (owner only). An archived room leaves every member's list, keeps its history and becomes read-only, and appears under "Archived rooms" in Account settings, where the owner can open, restore or delete it. The room menu now reads "Pin to top" / "Unpin" and also offers "Delete room…" with a confirmation. New `PUT|DELETE /api/rooms/:roomId/archive` routes and `GET /api/rooms?archived=1`.
+- Room replies stay short for every agent. In a room, each agent gets the short-reply rules in its prompt and on the incoming message, an over-long draft is sent back once for rewrite before it posts, and `reply_mode` (long mode) is not offered. Agents without a `human-chat` block use the library defaults, and agents with one keep their own limits. 1:1 chats, channels and background runs are unchanged, and `human-chat.enabled: false` on an agent still excludes it.
+- Open the run behind an agent reply in a room with the new View run icon in the reply's action row, after Copy. It opens the same run panel as the mention pill and is hidden when the reply cannot be linked to its request.
+- Threads in web rooms: a thread bar under the room header with the Room tab, one tab per open thread, **+** and a Threads menu. Start a thread from **+** or with **Reply in thread** on any room message. A message with a thread shows a link with its faces, reply count and live status. Mentions, Stop and Cancel request work in a thread as in the room, and a thread closed by the idle sweep moves to the Threads menu. On a phone the Threads menu lists every thread.
+- Open threads in a room for side conversations that every member sees. Agents run in a thread when @mentioned, and an idle or closed thread leaves one digest row in the room log. The gateway adds the thread routes and `threadId` on `subscribeRoomFeed`, also through linked gateways.
+- Agents from linked gateways run in room threads like local agents. An @mention in a thread starts a run on the agent's own gateway, and the answer, mention states, live run, trace, stop and cancel work in the thread. The room's gateway still owns the thread, its digest, close and reopen. Upgrade both gateways together.
+- Room agents can view image room files: `room_file_read` returns png, jpeg, gif and webp files as images, downscaled to fit model limits.
+- Rename a Durable thread by double-clicking its tab or pressing F2. The title shows in tabs and the Threads list, survives restarts, and is never replaced by the generated title.
+- Drag files onto the room panel's Files section to upload them, and upload `.mp4`, `.mov`, `.webm` and `.m4v` videos to rooms and chats. Agents get a video as a file path, never inline. Room agents' `room_files_list` and `room_file_read` now include each file's path.
+- Click a file in a room's Files list to preview it in the app: images, Markdown, text and PDF open in a dialog, and other types or files over the size cap show their details with Download.
+- Drag pinned agents and rooms into one sidebar order, or move them with Option+Up/Down. The order persists across reloads and gateway restarts.
+- Run extension SDK agents in Durable with live replies, Stop and native session continuity across gateway restarts.
+- Add agents from your linked gateways to a room. They use the room's shared context and tools, and reply in the same feed.
+- Open rooms from the Durable sidebar on local and linked gateways, with live agent mentions, run traces, shared files, and room access controls.
+- Let extensions contribute agent runtimes selected by `sdk`. Catalog changes apply to new chat turns without a gateway restart.
+- **⚠ BREAKING** Expand the Rooms gateway API with sharing, project context, live mention and run status, and relay support. Room detail exposes `shares` and named agents, and room roles are `owner`, `read`, and `write`.
+- Deliver files sent by Durable agents to the same Slack or Mattermost thread as the reply.
+- Mark open loops done from the Durable Memory panel with inline confirmation and counts for Open loops, Decisions, and Summaries.
+- Route per-agent Discord bots into Durable Main, shared conversations, and rooms, with text stop commands, history on mention, and restart-safe replies.
+- Open Durable threads as drafts that become threads on first send. New and reopened tabs appear at the right, and drag or keyboard reordering is saved on the agent’s gateway.
+- Run multi-user team webhooks and jobs in restart-safe Durable conversations with deduplicated runs, parent digests, and an admin history API.
 - Durable Main feed events for the latest close of each thread, scheduled jobs, and webhooks. Main checks the current thread list before it shows Reopen.
 - A read-only view of scheduled jobs and webhook runs for their owners.
 - Closing a thread before its first message leaves nothing behind: no closed-thread row in Durable Main and no Memory digest.
 - Closed Discord threads show as Discord rows in Durable Main.
 - The Main tab shows the same unread dot as thread tabs when a Main reply lands while you are in a thread of that agent.
 - Thread and Main tab dots now light up when the reply finishes, not when the run starts.
-- The Durable Main feed shows day labels, a "Memory refreshed" divider that explains what was carried over, quiet rows for closed threads (with Reopen) and for job and webhook runs (with Open run), and a restyled task plan card. Message times show the time only; hover for the full date (ALG-672).
+- The Durable Main feed shows day labels, a "Memory refreshed" divider that explains what was carried over, quiet rows for closed threads (with Reopen) and for job and webhook runs (with Open run), and a restyled task plan card. Message times show the time only; hover for the full date.
 - The rail Chats button (formerly the bubbles icon) opens the agent list as an overlay that slides away when the pointer leaves. If the sidebar is docked, the click first switches it to this auto-collapse mode, without a reload or losing a draft. A new Agents rail item opens the Agents page and carries the paused-jobs dot.
-
-- Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies (ALG-811).
-
+- Give unpaired DMs, group DMs, and unbound channels their own Durable conversations on Slack and Mattermost, with team credentials, thread digests, and restart-safe replies.
 - Durable Memory learns from finished webhooks and jobs and from closed threads. Agents can resolve or drop topics, and the keeper keeps open loops ahead of decisions and digests.
-
 - Wake Durable Main or a private thread when a subagent started with `--report-back` finishes. Each attempt reports its status and a short output tail.
-
-- Pin agents as tiles and organize them into groups in the Durable sidebar. Pins, groups, and order sync across linked gateways (ALG-850).
-
-- Delete agents from the Durable sidebar and restore their workspaces and Durable conversations with `yoplai agents restore` (ALG-850).
-
+- Pin agents as tiles and organize them into groups in the Durable sidebar. Pins, groups, and order sync across linked gateways.
+- Delete agents from the Durable sidebar and restore their workspaces and Durable conversations with `yoplai agents restore`.
 - Delete closed Durable threads from the Threads popup with inline confirmation. Their Memory digests are retained.
-
-- Open interview forms from linked gateways inline or in the chat side panel, with draft saving, question assistance, and submission (ALG-844).
-
+- Open interview forms from linked gateways inline or in the chat side panel, with draft saving, question assistance, and submission.
 - Score model-routing detection and category accuracy with a labels file, and optionally compare an OpenAI classifier on the same sessions after confirmation.
-
 - Continuous sessions show running activity, unread replies, response times, and Main excerpts for local and linked agents. Opening an agent marks it read for your account, and the existing sound setting controls the completion chime.
-
 - Bind Slack or Mattermost channels to a shared room through the gateway API. Bot mentions use room credentials and files, reply in the source thread, and add idle thread digests to the room.
-
 - Durable threads get a short title after their first exchange. Search and reopen closed threads from the Threads popup with previews and keyboard navigation, and close open threads from inside their tabs.
-
 - Current room members can list, download, upload, and delete shared project files through the gateway API. Room agents see the files in each round and can list, read, create, and update them.
-
 - Room members can see which message started each active agent run, inspect a published answer’s tool calls and reasoning, and stop an agent while preserving queued mentions. Each agent keeps a topic map and plan for each room.
-
 - Agents in shared rooms can list, search, and read the current room's message history. Room tools use the agent's team credentials and keep members' personal credentials, Main files, and private history out of the room.
-
-- Set an optional Role when creating or editing an agent. It appears under the agent name, with Description as the fallback. Description still seeds the initial instructions.
-
 - Choose a custom folder when creating an agent on a linked gateway. The gateway updates discovery as needed and loads the agent immediately.
-
 - Mention an agent in a shared room to get a public reply. Agents follow messages in room order, and newly added agents receive a handoff of prior discussion.
-
 - Find pre-Durable chats under **Older chats** in Cmd+K, open them read-only, and continue with their context in a new private thread.
-
 - Share a chat project’s room through the gateway API. Owners manage members and registered agents, and members can post, page through history, and watch live messages.
-
 - Durable mode syncs between a device and its linked gateways. Account settings names any gateways that could not update.
-
 - Opt in to an agents-only sidebar with a saved order, Main and thread tabs, and a Memory panel. Dashboard Chat opens Main alongside the dashboard. Turn checklists show step notes and attention warnings.
-
 - Send files in eligible Slack and Mattermost DMs, continue private Durable threads with 24-hour idle digests, and stop the active DM or thread turn from chat.
-
 - List, search, and read your pre-Durable chats with `legacy_history` in Durable Main and private threads.
-
 - Durable Main shows live turn checklists that stay with finished answers and appear in eligible Slack and Mattermost DM replies.
-
 - Eligible webhooks and scheduled jobs run in private Durable child conversations seeded from the owner's Main. Main shows one digest per delivery or tick, including after retries and restarts. Webhook requests receive an immediate acknowledgement with a fresh UUID.
-
 - Create private Durable threads through the gateway API, either empty or forked from Main. Each thread has its own transcript and context budget. Closing archives it and records a digest. Reopen it or look it up with `session_history`.
 - Add an opt-in Durable Main compaction eval to compare recall, tool side effects, and cache usage against a no-cut baseline, with a free Faux projection.
 - Browse Durable Main in the web chat with Cmd+K message search, message links, two-way paging, Jump to latest, and context compaction markers.
-
 - Durable Main can search and reopen its own messages across context cuts with `session_history`. Compaction summaries point to the original request by message ID.
 - Durable Main remembers open questions, decisions, and the agent's plan across context cuts.
 - Durable Main compacts model context automatically, keeps long tool runs going through cuts, and preserves full history with seams in the feed API.
@@ -277,83 +137,125 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
-- Message action icons (Copy, start a thread) in rooms and agent chat now appear only when you hover a message or focus inside it, without moving the feed. The reply time and delivery labels stay visible. On touch, tap a message to show its actions, with 44 px targets (ALG-905).
-- A thread forked from a Main message shows "New thread" until its first exchange earns a generated title, instead of the forked message's text (ALG-899).
-- Show subagent reports as collapsible, Markdown-rendered events in Durable Main and private threads (ALG-892).
-- The Durable sidebar explains rooms and offers a "Create a room" action when the room list is empty. The Rooms and Agents heading buttons align, with more space between sections (ALG-886).
-- Rooms match the approved design: agent avatars in the header, feed, mention pills, hover card, run panel, Room panel, empty room, New room dialog and `@` menu; agent answers show a head like member messages; the run panel shows a step-by-step trace; the `@` menu completes with Tab or Enter and keeps focus in the composer. Run traces summarize tool results in one line (click to expand), and the Room panel menu can pin or unpin the room (ALG-767).
+- Display external Markdown images as alt text or filenames in chat and file previews. Board and project entries keep clickable filenames, and Markdown file views omit author-supplied CSS while keeping inline equations and self-contained SVG diagrams. Web preview and packaged desktop serve matching page headers.
+- Upgrade the Pi packages to 1.9.1 and carry forward the bundled Yoplai OAuth pages. Rebuild the sandbox image to include the patched SDK.
+- The `yoplai` CLI starts thin commands faster: a named command now loads only its own modules, so `yoplai subagents`, `yoplai durable restore`, `yoplai auth status` and `yoplai model-routing report` no longer boot the gateway server, the agent runtime and every extension on startup. `--help`, `--version` and unknown commands are unchanged.
+- Durable turns pass newly attached images inline to CLI runtime extensions, with file paths available for runtimes that use them.
+- Extensions and MCP servers in Settings have a separate Visibility tab for multi-user superadmins. Single-user owners see the Catalog or shared servers, and existing Featured flags still apply. Add shared MCP servers from the Add server dialog.
+- Durable chats honor agent YAML `queueMode`. Steer between Pi tool rounds, queue behind the active turn, or interrupt the requester's own turn. A CLI runtime that supports steering can accept follow-ups from the same requester during the turn, including documents and images. Runtimes that cannot forward images leave those follow-ups queued. Other follow-ups wait in the queue.
+- One **Settings** item in the gear menu replaces Admin and Account settings. The Settings sidebar groups pages under Account, Configuration (this computer) and Administration. The Administration gateway picker appears when you administer two or more gateways. New URLs: `/settings/<page>` and `/settings/admin/<page>`; old `/admin/*`, `/account/*` and `/remote-gateways` links redirect. On a phone `/settings` shows the whole list.
+- On an agent's edit page, **Browse the catalog** is now a button in the Extensions heading, just left of **Add custom extension**, instead of a bare link above the section. Both buttons have an icon.
+- A renewed CLI session now gets a compact `Older requests` index (one line per older request, with `session_history` ids) instead of verbose older excerpts, in the main chat, threads, rooms and room threads, and the "Memory refreshed" marker shows how many older requests were indexed.
+- CLI runtime agents (Claude Code, Codex, OpenCode, Antigravity, Grok, Pi CLI) now renew their CLI session once it grows past 150K tokens, in the main chat, in each personal thread, and in rooms, room threads and room-backed threads. A renewed room session opens with the room's earlier messages and the agent's own replies. Removing and re-adding an agent starts a clean CLI session. The new session gets the current system prompt and a handoff (Memory, older excerpts, recent messages with `session_history` ids), and the feed shows a "Memory refreshed" marker (none in shared room feeds). A switch to another runtime, or from a Pi model, carries the conversation over the same way.
+- A user's memory keeper now closes or updates its open loops from recent team job and webhook digests the user may read (admins with agent access). It reads them lazily on a tick the user's own activity already caused, capped to an eighth of the prompt budget, and never starts a keeper run or adds topics.
+- The gateway logs one "Durable memory keeper batch" line per memory keeper batch (outcome, entry range, model, prompt sizes, topic ids added/resolved/dropped; no titles or text). Structured log lines now carry an ISO `ts`.
+- Quota rings are on by default. Turn them off under **Settings → General → Usage limits**, which writes `modelQuota.enabled: false`. The change takes effect without a gateway restart. OpenCode Go, Grok and Antigravity rings now show their provider marks instead of a generic gauge. Without a Yoplai sign-in for Claude or ChatGPT, the rings fall back to the Claude Code or Codex CLI login when that runtime is installed. On macOS, Claude Code's login is read from the Keychain.
+- Onboarding shows a switch for each detected CLI (Codex CLI, Claude Code, OpenCode CLI, Pi CLI, Grok, Antigravity). Switching it on installs the runtime extension and the models appear with no restart; off hides them without uninstalling. The Keychain note and the Anthropic terms warning for Claude Code are gone.
+- The New agent Description field is a multi-line box and accepts up to 2,000 characters, up from 280.
+- Admin remembers the selected gateway and shows the pages available to your linked account. Manage Users, Teams, and Agent management on linked multi-user gateways.
+- Runtime extensions activate on install for all eligible agents. Admins can view the detected CLI path and set or clear a gateway-wide override in the catalog.
+- Device tabs in the model picker run the local CLI when its runtime extension is installed.
+- The Account section lists General, Pairings, Linked gateways and Linked devices when available. General saves the device-wide Conversation detail preference for chats and rooms. On desktop, Pairings groups entries by linked gateway without a picker. Pairings and Linked devices share the Dashboards empty-state design.
+- The Administration section shows pages based on your role and opens to the first available page. Multi-user staff can manage local teams from Settings → Administration → Teams.
+- Local and linked dashboards open inside the app from a pinned shortcut, a list title, or Open. The view highlights the active shortcut and offers Ask and Open in new tab.
+- Dashboards opens on All gateways with separate owned and shared lists, pinned shortcuts that update across gateway selections, and Retry for each offline gateway.
+- Skills has a sidebar with category and agent counts, Add skill, and a gateway picker that remembers the last gateway for the app session.
+- Hover Chats on the collapsed desktop rail to peek at the agent list from any page. Click a row to open it and keep the sidebar collapsed, press Escape to dismiss, or press ⌘B to dock.
+- New rail and section-aware sidebar. The rail is Chats, Search, Board and Orchestrator (when on), Agents, Skills, Dashboards, with the gear in the footer. The "Yo" brand button and the Teams item are gone (`/teams` still opens). Chats shows the agent and room list. Skills, Dashboards and Settings have dedicated section sidebars. Agents, Board and Orchestrator are full-width pages. One collapsed state serves every screen with a sidebar; on a screen without one the toggle is disabled and ⌘B does nothing. On a phone, a page with no toolbar of its own names its section in the top bar. The gear is highlighted on Settings pages, and its menu is Settings, Archive (Durable off), Theme, who you are and Sign out.
+- Message action icons (Copy, start a thread) in rooms and agent chat now appear only when you hover a message or focus inside it, without moving the feed. The reply time and delivery labels stay visible. On touch, tap a message to show its actions, with 44 px targets.
+- A thread forked from a Main message shows "New thread" until its first exchange earns a generated title, instead of the forked message's text.
+- Show subagent reports as collapsible, Markdown-rendered events in Durable Main and private threads.
+- The Durable sidebar explains rooms and offers a "Create a room" action when the room list is empty. The Rooms and Agents heading buttons align, with more space between sections.
+- Rooms match the approved design: agent avatars in the header, feed, mention pills, hover card, run panel, Room panel, empty room, New room dialog and `@` menu; agent answers show a head like member messages; the run panel shows a step-by-step trace; the `@` menu completes with Tab or Enter and keeps focus in the composer. Run traces summarize tool results in one line (click to expand), and the Room panel menu can pin or unpin the room.
 - Room answers report their tool call count, so the feed shows "Worked · N tool calls" for room agents.
 - Durable side panels (Memory and app views in agent chats, Room and run panels) sit on the sidebar surface, and the Memory panel close button matches the Room panel's.
-
-- Durable automatic compaction keeps deferred tools called in the retained tail and returns the others to `tool_search` (ALG-883).
-
+- Durable automatic compaction keeps deferred tools called in the retained tail and returns the others to `tool_search`.
 - The chat header shows the agent's avatar, name, linked gateway, and role on one line. The role gives way first; the gateway label appears whole or is hidden but stays in the accessible name. The working Nova sits on the avatar or beside the name when the avatar is hidden.
-
 - Sidebar rows and pinned tiles show the working Nova on the avatar. Rows keep their timestamps, and collapsed groups show Nova beside the stacked avatars. The sidebar and header fade Nova out together and use a static badge when WebGL is unavailable.
-
 - Linked agents show their full gateway label after the name in sidebar rows when it fits, with the label always available in the accessible name. Pinned tiles use gateway initials, and gateway labels on other pages have better contrast.
-
 - The reply sound toggle is now in the chat settings menu.
-
-- Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations (ALG-862).
-
+- Give Durable rooms and shared channel conversations workspace and core tools, including `send_file`, and optional Code Mode on team credentials. Device tools are unavailable in those conversations.
 - The Durable Main tab drops its pin icon and tab styling. It reads as the conversation's name, followed by a divider, and stays in place while open threads scroll past it.
-- A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden (ALG-850).
-
-- Switching to a linked agent opens its newest unread reply or restores the last focused tab on its gateway, including links through an authenticated reverse proxy. Main uses the same loading transition as threads, and populated chats skip the empty-chat avatar. An offline gateway opens Main with a connection retry (ALG-854).
-
-- Switching local agents in continuous sessions opens the newest unread reply or restores your last focused tab across devices (ALG-849).
-
-- **⚠ BREAKING**: Durable sends over `POST /api/agents/:id/messages` (a thread send, or a Main send with `clientSendId`) now return `202` with `{ "status": "accepted", "submissionId" }` as soon as the message is admitted, instead of waiting for the turn and returning `payloads` and `meta`. Read the reply and any failure from the feed. Relayed agent routes on a linked gateway now return `504 remote_timeout` (with `Retry-After: 5`) when the remote sends no response headers within 30 seconds; `502 gateway_offline` now means only a connection failure. Non-Durable sends are unchanged (ALG-847).
-
+- A persistent navigation rail keeps app destinations and account settings within reach while the agent sidebar is hidden.
+- Switching to a linked agent opens its newest unread reply or restores the last focused tab on its gateway, including links through an authenticated reverse proxy. Main uses the same loading transition as threads, and populated chats skip the empty-chat avatar. An offline gateway opens Main with a connection retry.
+- Switching local agents in continuous sessions opens the newest unread reply or restores your last focused tab across devices.
+- **⚠ BREAKING**: Durable sends over `POST /api/agents/:id/messages` (a thread send, or a Main send with `clientSendId`) now return `202` with `{ "status": "accepted", "submissionId" }` as soon as the message is admitted, instead of waiting for the turn and returning `payloads` and `meta`. Read the reply and any failure from the feed. Relayed agent routes on a linked gateway now return `504 remote_timeout` (with `Retry-After: 5`) when the remote sends no response headers within 30 seconds; `502 gateway_offline` now means only a connection failure. Non-Durable sends are unchanged.
 - Continuous-session sidebar avatars are larger, and linked agents show a cloud badge with their gateway name available on hover and to screen readers.
-
 - Continuous-session sidebar rows show the Nova working orb, thread-aware subtitles, and unread indicators in both the list and the collapsed rail.
+- Drag an entire agent row in the Durable sidebar to see the order change before you drop. Keyboard and menu moves animate into place too.
+- Choose Light, Dark, or System from the account menu at the bottom of the sidebar. Single-user mode shows a Local account row with a laptop icon.
+- Drag local and linked agents into one sidebar order in Durable mode. Hidden agents return to their saved slots, and each linked gateway shows its agents in the same relative order.
+- The desktop wait screen shows an animated loader, then the app fades in. The loader stops if you enable reduced motion.
+- Agent settings show eligible global skills and let you manage workspace and personal skills per agent. Personal skills start off for every agent after upgrade. The old per-user `enabled` list is ignored.
+- Manage team access and Public or Private visibility directly on an agent. Existing agent access records continue to apply, and startup ignores the legacy agent pool key with a warning.
+- Reduce the macOS app and disk image sizes.
+- The desktop splash and setup use the macOS appearance by default. If you select Light or Dark, they use that choice on the next start. The desktop keeps the purpose chips scrollable without a scroll bar.
+- `pnpm desktop` keeps state in `YOPLAI_HOME` or `~/.yoplai`. Use `pnpm desktop --fresh` for a temporary home; set `YOPLAI_DESKTOP_DEV_PARENT` to choose its parent folder.
+- The desktop app uses the new Yoplai icon in the Dock.
+- The desktop sidebar header omits the brand text. The browser sidebar keeps it.
+- The desktop sidebar and page start at the top edge. The missing setup items appear in a small panel.
+- The desktop wizard keeps its footer visible. Searchable pickers replace the provider and model selects. Free models show a Free badge.
+- A full-width toolbar holds the sidebar toggle on each page. The sidebar starts below it. The chat status is a dot after the agent name.
+- A context ring in the composer replaces the context usage text.
+- The theme setting offers Light, Dark, and System. System is the default and follows the OS appearance.
+- The setup wordmark shows YOPLAI with no period. The splash keeps its period.
+- Desktop homes with an empty agent list now find agents in the home. Other discovery rules stay the same.
+- The Pairings page of a linked gateway now lists and unlinks Threadit and Mattermost accounts, as it does for Slack. The remote gateway needs this version to accept the request. An older remote shows "The remote gateway refused this action."
+- After you link a gateway, the row reads "Device connecting…" until the device connects. "Device not connected" shows only when the device stays offline after the check ends.
+- The page for Slack pairings is now **Pairings**, with a Slack section. The sidebar item and the account menu item use the same name. A gateway with no Slack, or with no multi-user sign-in, shows "No pairings on this gateway." instead of a red error.
+- `better-sqlite3` is now version 13, because Electron 45 needs it.
+- `YOPLAI_UI_HOST` sets the bind host of the web UI. `YOPLAI_GATEWAY_HOST` sets the gateway address of the Vite proxy. `pnpm desktop` sets both to `127.0.0.1` and starts the gateway with `--host 127.0.0.1`.
+- Run `pnpm desktop` to open Yoplai in a desktop window (Electron). It starts a local gateway and the web UI from repo source on free ports, and stops both when you close the window. OAuth popups open in-app. Other links open in your system browser. If start fails, the window shows the last 50 log lines and a Restart link.
 
 ### Fixed
 
-- `threadUnlock` now works on Durable agents' unbound channels on Mattermost and Slack: a human reply without a mention under the agent's own post, or in a thread where it was already mentioned, gets a turn. Discord gains the same `threadUnlock` channel option (default off). Room-bound channels still need a mention (ALG-932).
-
+- Webhook hardening: URLs are shown only to owners or agent managers as appropriate, URL secrets stay out of request logs and run metadata, and signed deliveries require a recognized, valid signature; signature verification rejects missing or invalid signing keys without throwing. Access logs and proxy errors hide the full target for noncanonical webhook paths, including paths with ambiguous percent escapes at the namespace boundary or backslash separators within or after the namespace. Queued webhook changes check current permissions before writing, webhook tools respect account approval, and single-user gateways can manage existing Mine webhooks when config and runtime are both single-user. Webhook settings reject changes that cannot be persisted through YAML merges or aliases without changing credentials or other settings.
+- OCR uses less memory when reading multipage scanned PDFs. The existing page and memory limits are unchanged.
+- The browser shows the Yoplai page again after a Claude or ChatGPT subscription sign-in.
+- Align Room message actions and show instant, accessible action tooltips and copy feedback across Rooms, chats, and threads.
+- On gateway restart, the orchestrator only signals a previously started worker when its recorded `ps` start time (1-second precision, read in UTC) still matches the live process, so a recycled PID (or PID 1) is never killed. Rows without a recorded start time, and systems without a compatible `ps`, stay unverified and fail closed: the run is marked interrupted without signaling.
+- A dashboard edit on a Linux server no longer fails now and then with "Database path changed while it was being opened". The check that keeps an edit inside the dashboard's own database took a file that another part of the gateway had open for a moment as a file the database opened.
+- Extensions, connections, scheduled jobs, Skills, and Dashboards hide team controls on single-user gateways. Single-user OAuth links connect directly, and scheduler guidance follows the gateway mode.
+- An agent's **Webhooks** page opens before the agent has a webhook. The gateway also picks up `webhooks:` entries added directly to `agent.yaml` within a few seconds, without a restart.
+- On a single-user gateway, **Settings > Skills** loads again. It showed "Unable to load skills" because its skill list was only served when multi-user was turned on.
+- Chats and room run panels now show live thinking and visible CLI tool calls during reply review, while keeping draft text hidden until approval.
+- Completed CLI replies still go through review when tool discovery is slow or fails. Unclassified tool calls stay hidden.
+- Reply review hides internal CLI tool calls and keeps tool rounds private when the reviewer cannot start. Room run panels discard unconfirmed thinking when a run ends without a reply.
+- CLI runtime agents now show their thinking, narration and tool calls in the order they happened, live and after the turn settles, instead of piling all tool calls above one joined text block. The delivered reply is still the final answer only. In rooms, the run panel shows the same order live and after a reload, the flat trace keeps its round text including the narration, and the final reply stays the answer below the trace.
+- In rooms, the card that opens from an agent's @mention no longer slips under the next message. **Open run** can be reached and clicked again.
+- Tool calls of CLI runtime agents (Antigravity, Grok, Claude Code, OpenCode) now show as their own tool rows with name, arguments and status, in chats and rooms, instead of `Running`/`Finished` lines inside the Thought section. Room members see the arguments.
+- The gateway now provides subagent report-back targeting to compatible CLI runtime extensions in Durable Main and private threads, and tells them to clear inherited targeting in other turns.
+- CLI agents can find and call tools that would otherwise be dropped from oversized MCP tool lists. Exact-name searches return the requested deferred tool first, and Durable prompts describe the same list the CLI receives. Small tool lists are unchanged.
+- Durable memory keeps up to 12 open loops, 12 decisions, and 8 digests independently, so open loops no longer evict decisions or summaries. The keeper drops stored loops and omits new ones for work handed off elsewhere, unless the user explicitly asks to follow up in chat. Existing memory above a cap loses excess topics on the next keeper update, topic resolution, or thread digest write; marking a loop done alone does not trigger the trim.
+- Switching an agent that has code mode, tool deferral or model routing to a CLI model (Antigravity, Codex, Claude Code, OpenCode, Grok, Pi CLI) no longer fails. These settings are kept, paused on the CLI model with a note in the agent settings, and come back when you pick a Yoplai model. `sandbox` and `fallback_model` are still refused.
+- Durable channel and DM posts that start an agent turn now show the working reaction on Mattermost (👀, then ✅ or ❌), Slack (`thinking_face`) and Discord (the ack emoji), removed or swapped when the turn ends. Context-only posts and duplicates get none.
+- `threadUnlock` now works on Durable agents' unbound channels on Mattermost and Slack: a human reply without a mention under the agent's own post, or in a thread where it was already mentioned, gets a turn. Discord gains the same `threadUnlock` channel option (default off). Room-bound channels still need a mention.
 - Account settings → Local CLIs shows each CLI's logo from its runtime extension, not a generic terminal tile.
-
-- Durable chats keep the partial reply after Stop and mark it **Stopped**, including after reload (ALG-930).
-
-- The model picker lists models from additional installed runtimes such as Grok and Antigravity, each in its own Device tab with its name and logo (ALG-929).
-
+- Durable chats keep the partial reply after Stop and mark it **Stopped**, including after reload.
+- The model picker lists models from additional installed runtimes such as Grok and Antigravity, each in its own Device tab with its name and logo.
 - Desktop setup, New agent and agent settings no longer blank out or show a raw model id while model lists load. Installing a CLI runtime extension from the model picker, or saving its CLI path in the catalog, updates the setup screen's list, so its access banner goes away. The gateway reuses each local CLI's model list for up to a minute, until an extension or CLI path changes, so pickers open faster. Saving an agent's model still asks the CLI, so a CLI account switch is seen at once.
-
 - The packaged desktop app build installs the gateway's dependencies from the lockfile. It no longer picks newer versions than the repo tests, and it no longer fails when a newer version leaves a patch unused.
-
 - Returning to a chat from a page without the agent list, such as an agent's Extensions and schedules, no longer leaves the list showing "Agent order could not be loaded." with agents or pins missing.
-
 - In dev mode (`pnpm dev`, `pnpm desktop`), switching the Skills sidebar gateway no longer shows `[object Object]` in place of agent avatars and counts.
-
-- Durable chats show Yoplai tool activity and file cards for CLI calls without a native tool-call ID (ALG-926).
-
-- Durable chats show files and MCP App views sent by CLI runtimes and keep them available after reload (ALG-922).
-
-- Successful scheduler runs that return only `NO_REPLY` skip channel delivery. Failed runs still send alerts (ALG-923).
-
-- Durable Main shows the saved reply without a streaming error when an extension runtime returns different text from what it streamed (ALG-920).
-
-- Durable chats fit oversized images before model requests, retry fitting on the next send after a resize failure, and keep original attachments available at full size. If the provider rejects an image for its dimensions, the chat and gateway log show the safe reason (ALG-913).
-
-- Saving or removing a secret in agent settings restarts that agent's Durable sandbox containers when `.env` changes, so the next tool call starts with `.env` masked (ALG-915).
-
-- Deleting a dashboard updates pinned shortcuts and counts across cached gateway scopes (ALG-873).
-
-- Agents lent to a room on a linked gateway show their real avatar whatever its size (stored images up to 4 MiB). The lender advertises a small `avatarVersion` instead of image bytes, and the browser loads the image on demand through the borrowing gateway (`/api/rooms/borrowable-avatar`, `/api/rooms/:roomId/agent-avatar`), cached for an hour. `hello`, room detail and `borrowable-agents` stay small. When the lender is offline or the file is missing, the default avatar shows. Older lenders that send inline `data:` avatars keep working; an older borrower shows the default avatar for stored images (ALG-912).
-- Durable replies are no longer hidden when the rewrite of a rejected draft still fails the reply review: the rewrite is published. When a reply is withheld because its reviewer failed to start, the thread now shows "Reply withheld by review: …" instead of a stopped turn (ALG-869).
-- Room agent picker: the list no longer scrolls sideways and has a thin vertical scrollbar. Agents borrowed from a linked gateway now show their avatar and description in the picker, New room dialog, member list and mentions, and the title shows the gateway name without `.local`. Lending gateways advertise optional `description` and `avatar`; older gateways keep working (ALG-910).
-- Agents under reply review, including every agent in a room, take a message sent while they work at the next tool boundary again, instead of starting a new turn after the whole run. A new input waits only while a draft is being judged. One already queued at the final answer wins over the rewrite, so the draft goes out unlinted (ALG-909).
-- Channel thread replies in Mattermost, Slack and Discord now show the agent the thread's first post (author and text, including the agent's own post) on the thread's first turn, together with any missed messages. Later turns do not repeat it (ALG-907).
-- Route resumed subagent reports to the Durable conversation that resumed the run (ALG-898).
-- Show Durable chat messages, tool activity, file cards, and memory refresh dividers in turn order, with a timestamp for each message (ALG-896).
-- Route asynchronous web interview submissions into their original Durable Main or private thread, with retry deduplication (ALG-895).
+- Durable chats show Yoplai tool activity and file cards for CLI calls without a native tool-call ID.
+- Durable chats show files and MCP App views sent by CLI runtimes and keep them available after reload.
+- Successful scheduler runs that return only `NO_REPLY` skip channel delivery. Failed runs still send alerts.
+- Durable Main shows the saved reply without a streaming error when an extension runtime returns different text from what it streamed.
+- Durable chats fit oversized images before model requests, retry fitting on the next send after a resize failure, and keep original attachments available at full size. If the provider rejects an image for its dimensions, the chat and gateway log show the safe reason.
+- Saving or removing a secret in agent settings restarts that agent's Durable sandbox containers when `.env` changes, so the next tool call starts with `.env` masked.
+- Deleting a dashboard updates pinned shortcuts and counts across cached gateway scopes.
+- Agents lent to a room on a linked gateway show their real avatar whatever its size (stored images up to 4 MiB). The lender advertises a small `avatarVersion` instead of image bytes, and the browser loads the image on demand through the borrowing gateway (`/api/rooms/borrowable-avatar`, `/api/rooms/:roomId/agent-avatar`), cached for an hour. `hello`, room detail and `borrowable-agents` stay small. When the lender is offline or the file is missing, the default avatar shows. Older lenders that send inline `data:` avatars keep working; an older borrower shows the default avatar for stored images.
+- Durable replies are no longer hidden when the rewrite of a rejected draft still fails the reply review: the rewrite is published. When a reply is withheld because its reviewer failed to start, the thread now shows "Reply withheld by review: …" instead of a stopped turn.
+- Room agent picker: the list no longer scrolls sideways and has a thin vertical scrollbar. Agents borrowed from a linked gateway now show their avatar and description in the picker, New room dialog, member list and mentions, and the title shows the gateway name without `.local`. Lending gateways advertise optional `description` and `avatar`; older gateways keep working.
+- Agents under reply review, including every agent in a room, take a message sent while they work at the next tool boundary again, instead of starting a new turn after the whole run. A new input waits only while a draft is being judged. One already queued at the final answer wins over the rewrite, so the draft goes out unlinted.
+- Channel thread replies in Mattermost, Slack and Discord now show the agent the thread's first post (author and text, including the agent's own post) on the thread's first turn, together with any missed messages. Later turns do not repeat it.
+- Route resumed subagent reports to the Durable conversation that resumed the run.
+- Show Durable chat messages, tool activity, file cards, and memory refresh dividers in turn order, with a timestamp for each message.
+- Route asynchronous web interview submissions into their original Durable Main or private thread, with retry deduplication.
 - Center the macOS window buttons vertically in the desktop toolbar at any zoom level.
-- Show a muted, timestamped line for a deliberate silent reply in the Durable feed (ALG-887).
-- Durable Main keeps the current checklist through context compaction and reminds the agent to update it during long turns (ALG-879).
-- Closing an unused Durable thread, including a fork, removes it from the thread list (ALG-867).
+- Show a muted, timestamped line for a deliberate silent reply in the Durable feed.
+- Durable Main keeps the current checklist through context compaction and reminds the agent to update it during long turns.
+- Closing an unused Durable thread, including a fork, removes it from the thread list.
 - A Durable reply is marked read only after it appears in its own Main or thread conversation.
 - The Memory panel fits long open-loop titles and both confirmation buttons without horizontal scrolling.
 - Below 480 px, the progress ring opens Memory without a text label.
@@ -371,49 +273,28 @@ Breaking changes are marked **⚠ BREAKING**.
 - Home waits for recent focus saves so it restores the latest chat across linked and local gateways.
 - The first reply in a background Durable tab lights its unread dot.
 - Selecting the current agent closes the Chats overlay without changing the saved dock preference.
-
-- Show device-tool approval prompts in linked Durable threads and use each thread’s device settings (ALG-865).
-
-- Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox (ALG-838).
+- Show device-tool approval prompts in linked Durable threads and use each thread’s device settings.
+- Use one shared web accent in each theme so deployment colors reach chat, its toolbar, and the image lightbox.
 - The desktop app no longer stays on "Loading…" after startup when Durable mode opens the last focused chat.
-
 - The task plan card stops spinning when the turn ends. A step the agent left in progress shows as "Not finished"; it keeps spinning if the feed connection drops mid-run.
-
 - Opening or switching to a chat lands on the latest message even when file previews, images or MCP app views finish sizing after the first scroll. Switching chats no longer sometimes lands at the top or mid-history.
-
-- Desktop OAuth popups send a standard Chrome user agent to improve sign-in compatibility (ALG-852).
-
-- Collapsed Durable sidebar groups include pinned members in their faces and activity summary. Groups with only pinned members no longer show the empty-group hint (ALG-850).
-
-- Durable HTTP sends acknowledge admission immediately. Linked threads keep Stop visible during long turns, distinguish timeouts from offline gateways, and recover the current feed when the link returns (ALG-847).
-
+- Desktop OAuth popups send a standard Chrome user agent to improve sign-in compatibility.
+- Collapsed Durable sidebar groups include pinned members in their faces and activity summary. Groups with only pinned members no longer show the empty-group hint.
+- Durable HTTP sends acknowledge admission immediately. Linked threads keep Stop visible during long turns, distinguish timeouts from offline gateways, and recover the current feed when the link returns.
 - Keep model-routing sessions unlocked for task-free behaviour, preference, or memory instructions and FYIs so the next work request can choose a model.
-
 - Keep continuous-session replies out of unread counts while a turn is still running.
-
 - Attach files in continuous-session threads using the picker, drag-and-drop, or paste. Failed sends restore attachments for retry, and upload errors clear when switching conversations.
-
-- Desktop agents signed in through Pi, Codex, Claude Code, or OpenCode use that login to save memory topics, generate chat titles, and draft project instructions when no maintenance model is configured.
 - MCP app views and files sent in Durable threads open inline and in the side panel.
 - Linked-gateway agents show the Durable Main feed, thread tabs, and Memory when Durable mode is enabled on both ends. The feed catches up after reconnecting.
 - Main and private threads show messages and working feedback immediately, and keep one activity trace across tool rounds.
 - Device commands in Durable Main use the connected chat's approval settings and workspace folder.
 - Attach images and documents in Durable Main on web and desktop. Refused sends restore the draft and show the gateway's reason.
-- Durable memory keeper accepts fenced JSON replies and gives reasoning models enough time and output room. The compaction eval counts a keeper call as OK only when its memory update was committed, and uses prose padding.
+- Durable memory keeper gives reasoning models enough time and output room, and accepts a single fenced JSON payload or top-level JSON object surrounded by prose, including prose with balanced non-JSON braces. It retries competing JSON payloads, fences with bodies that do not parse as JSON, unclosed fences, and unbalanced bare containers without advancing the memory cursor. Its prompt describes the input and asks for JSON only. When the provider refuses a batch, the keeper skips that batch with a warning and continues with the next one instead of resending it forever.
 - Durable memory keeper includes earlier stored turns on the next scheduled tick after a gateway restart, even if no memory batch has yet advanced the cursor.
 - Durable memory keeper warnings report the failure kind and, for rejected replies, structural details instead of raw values or parser and schema error text. The separate maintenance completion warning reports the failure kind without the provider’s error text.
-- Durable compaction eval uses a fixed Faux API identifier so projected token totals are repeatable.
-- Durable memory keeper accepts a single fenced JSON payload or top-level JSON object surrounded by prose, including prose with balanced non-JSON braces. It retries competing JSON payloads, fences with bodies that do not parse as JSON, unclosed fences, and unbalanced bare containers without advancing the memory cursor. Its prompt describes the input and asks for JSON only. When the provider refuses a batch, the keeper skips that batch with a warning and continues with the next one instead of resending it forever.
-- Durable compaction eval confirms each ledger step before its padding and asks the model to finish all three without pausing for confirmation.
-- Durable compaction eval keeps idling until its measured gap reaches six minutes, so a wall clock that runs slower than the timer no longer invalidates a paid run by a few milliseconds.
-- Durable compaction eval stops and marks the run invalid if a turn attempts to open more than eight model requests.
-- Durable compaction eval uses measured prompt usage to place cuts, skips baselines after invalid cut runs, matches complete source identifiers, and waits for in-flight keeper usage before reporting.
-- Durable compaction eval rejects pairs with missing or late fact plants before the first cut, requires exact recall identifiers, and credits cited Memory statuses.
-- Durable compaction eval rejects a second cut that does not split the ledger step executions, reports full-size and second-cut distances, no longer credits a quoted probe question or a negated status as a recall source, and labels `--full` from the prepared variant.
-- Fix Durable compaction eval summary attribution and reject comparisons with unprobed cuts, a misplaced ledger cut, or a missing opening kiln read. Record stream cache retention in the reports.
+- Durable compaction eval is more reliable and strict: it uses a fixed Faux API identifier so projected token totals are repeatable, confirms each ledger step before its padding and asks the model to finish all three without pausing, keeps idling until its measured gap reaches six minutes (so a slow wall clock cannot invalidate a paid run by a few milliseconds), stops and marks the run invalid if a turn opens more than eight model requests, uses measured prompt usage to place cuts, skips baselines after invalid cut runs, matches complete source identifiers, and waits for in-flight keeper usage before reporting. It rejects pairs with missing or late fact plants before the first cut, requires exact recall identifiers, credits cited Memory statuses, rejects a second cut that does not split the ledger step executions, reports full-size and second-cut distances, no longer credits a quoted probe question or a negated status as a recall source, labels `--full` from the prepared variant, fixes summary attribution, rejects comparisons with unprobed cuts, a misplaced ledger cut, or a missing opening kiln read, and records stream cache retention in the reports. The eval counts a keeper call as OK only when its memory update was committed, and uses prose padding.
 - Durable Main shows nested Code Mode file and MCP views after reload, preserves streamed text across tool rounds, and keeps replies and tool steps from appearing twice when history reloads mid-turn.
 - Open files sent from linked gateways in a new window, including files sent from Code Mode.
-- Durable agents on single-user desktops can use pinned Pi, Codex, Claude Code, and OpenCode CLI logins. The desktop reads OpenCode Go keys from OpenCode v2's database as well as legacy JSON.
 - Restore inline file previews when Code Mode sends a file from a linked gateway.
 - Show failed Durable Main turns in chat and history, log one safe warning per failed send, and tell the model when its previous reply failed.
 - Omit unfinished blocks from agent and chat project drafts. Keep closed code fences even when an unfinished paragraph immediately follows them.
@@ -430,15 +311,14 @@ Breaking changes are marked **⚠ BREAKING**.
 - Agent creation works over plain HTTP on a local network, including retries after a lost response.
 - The catalog status check waits for a running install or removal, so it no longer reports an install that is then rolled back.
 - Desktop agent creation still succeeds when an unrelated extension's reload hook fails.
-- Desktop setup checks and uses the current model endpoint, sends Claude subscription users to sign-in, and can use a valid Pi login when the Codex CLI login expired.
-- Desktop setup shows expired Claude Code, Codex CLI, and Pi CLI logins as red alerts with steps to sign in again.
+- Desktop setup checks and uses the current model endpoint and sends Claude subscription users to sign-in.
 - Desktop model calls preserve retryable errors without exposing provider diagnostics, and setup request logs hide OAuth attempt handles and queries.
 - Clean sandbox runner image builds now include the workspace patches before installing dependencies.
 - Extension pages and form submissions work through the packaged desktop UI.
 - Desktop development passes the selected port to the MCP Apps listener.
 - First-run desktop setup preserves existing OAuth encryption keys and adds any new key on its own line.
 - Gateway startup and shutdown now remove only the agent containers launched from their own home (labelled `yoplai.agent.home`), so a second gateway on the same Docker daemon keeps its containers. Containers left by older gateways are no longer reaped.
-- Switching a running gateway to multi-user mode disables gateway linking and access to desktop CLI credentials without requiring a restart.
+- Switching a running gateway to multi-user mode disables gateway linking without requiring a restart.
 - Open relay connections stop carrying chat traffic and dispatching device calls when multi-user mode turns on.
 - Gateway linking rejects malformed forwarding headers and non-loopback proxy hops, matching desktop setup.
 - Installing or removing the MCP extension updates the MCP pages without a reload, even when another refresh is still pending. Cached server controls disappear if MCP is removed or permissions cannot be checked.
@@ -469,11 +349,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - The desktop dev proxy forwards tagged chat turns. The gateway reports duplicate IDs as `turn_exists` and rejects known slash commands on tagged turns without rejecting file paths.
 - The desktop gateway lists open sign-ins and returns the same attempt on retry.
 - The desktop proxy accepts model access cancellation and deletion without a body.
-- The desktop gateway tells the user when Claude Code needs a new sign-in.
-- Desktop chat accepts an enabled Codex CLI login without an owned credential.
 - Desktop agent creation avoids names that differ only in letter case and works with linked agent folders.
 - Desktop setup keeps config links during migration. Restart works after you correct a config error.
-- Desktop setup can use the Claude login from Pi. It still skips Claude logins in OpenCode files.
 - Provider rows stay in the same order when you enable a source or sign in.
 - Desktop setup lists only providers that need no input other than the API key.
 - A desktop key check uses the same model endpoint as chat. It stops if the model config has an error or adds custom headers.
@@ -482,43 +359,6 @@ Breaking changes are marked **⚠ BREAKING**.
 - In single-user mode, the agent connections list works with no sign-in and shows team connections only. Personal connection writes answer 400 `personal_scope_unavailable`.
 - The agent Extensions tab, My connections tab, and admin MCP servers page show no red error when the gateway has no MCP extension. The single-user gateway shows no "Just me" choice.
 - The linked gateways page now shows "Device connecting…" and updates the device state about every 2 seconds after a link, for up to one minute. Before, the row stayed on "Device not connected" until you did something else.
-
-### Changed
-
-- Drag an entire agent row in the Durable sidebar to see the order change before you drop. Keyboard and menu moves animate into place too.
-
-- Choose Light, Dark, or System from the account menu at the bottom of the sidebar. Single-user mode shows a Local account row with a laptop icon.
-
-- Drag local and linked agents into one sidebar order in Durable mode. Hidden agents return to their saved slots, and each linked gateway shows its agents in the same relative order.
-
-- The desktop wait screen shows an animated loader, then the app fades in. The loader stops if you enable reduced motion.
-- Upgrade Pi packages to 1.6.0 and carry forward the bundled Yoplai OAuth pages. Rebuild the sandbox image to include the patched SDK.
-- Agent settings show eligible global skills and let you manage workspace and personal skills per agent. Personal skills start off for every agent after upgrade. The old per-user `enabled` list is ignored.
-- Manage team access and Public or Private visibility directly on an agent. Existing agent access records continue to apply, and startup ignores the legacy agent pool key with a warning.
-- Reduce the macOS app and disk image sizes.
-- The desktop splash and setup use the macOS appearance by default. If you select Light or Dark, they use that choice on the next start. The desktop keeps the purpose chips scrollable without a scroll bar.
-- `pnpm desktop` keeps state in `YOPLAI_HOME` or `~/.yoplai` and can find existing Codex CLI and Claude Code logins. Use `pnpm desktop --fresh` for a temporary home; set `YOPLAI_DESKTOP_DEV_PARENT` to choose its parent folder.
-- The desktop app uses the new Yoplai icon in the Dock.
-- The desktop sidebar header omits the brand text. The browser sidebar keeps it.
-- The desktop sidebar and page start at the top edge. The missing setup items appear in a small panel.
-- The desktop wizard keeps its footer visible. Searchable pickers replace the provider and model selects. Free models show a Free badge.
-- A full-width toolbar holds the sidebar toggle on each page. The sidebar starts below it. The chat status is a dot after the agent name.
-- A context ring in the composer replaces the context usage text.
-- The theme setting offers Light, Dark, and System. System is the default and follows the OS appearance.
-- The setup wordmark shows YOPLAI with no period. The splash keeps its period.
-- Desktop homes with an empty agent list now find agents in the home. Other discovery rules stay the same.
-- The Pairings page of a linked gateway now lists and unlinks Threadit and Mattermost accounts, as it does for Slack. The remote gateway needs this version to accept the request. An older remote shows "The remote gateway refused this action."
-- After you link a gateway, the row reads "Device connecting…" until the device connects. "Device not connected" shows only when the device stays offline after the check ends.
-- The page for Slack pairings is now **Pairings**, with a Slack section. The sidebar item and the account menu item use the same name. A gateway with no Slack, or with no multi-user sign-in, shows "No pairings on this gateway." instead of a red error.
-- `better-sqlite3` is now version 13, because Electron 45 needs it.
-- `YOPLAI_UI_HOST` sets the bind host of the web UI. `YOPLAI_GATEWAY_HOST` sets the gateway address of the Vite proxy. `pnpm desktop` sets both to `127.0.0.1` and starts the gateway with `--host 127.0.0.1`.
-- Run `pnpm desktop` to open Yoplai in a desktop window (Electron). It starts a local gateway and the web UI from repo source on free ports, and stops both when you close the window. OAuth popups open in-app. Other links open in your system browser. If start fails, the window shows the last 50 log lines and a Restart link.
-
-### Removed
-
-- Removed the first-run onboarding tour and its **Restart tour** link. **Connect tools** is available from the chat sidebar.
-
-- Removed the agent Role field. Existing `role:` keys in `agent.yaml` are ignored.
 
 ## v0.29.1 — Image generation and resumable compaction
 
