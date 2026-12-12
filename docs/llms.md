@@ -347,7 +347,9 @@ Scheduled jobs titles link to `/agents/:agentId/schedules/:jobId/runs`.
 The Scheduled jobs panel polls every two seconds only with the flag on and shows
 a pulsing Running badge with elapsed time from `runningForMs` until the run ends.
 `GET /api/schedules/:agentId/:id/runs` returns `{ runs }` with running records
-first, then newest first; it returns 404 with the flag off. Authorization uses
+first, then newest first; it returns 404 with the flag off. A successful record
+is published after schedule bookkeeping and release of the overlap guard. A
+timeout can be recorded while the underlying run is still aborting. Authorization uses
 the job's current Mine/Team mode, so sharing a job also shares its past runs.
 Eligible DB-backed superadmins can also list foreign Mine jobs and read their
 runs, traces, and latest output, subject to agent access. List responses add

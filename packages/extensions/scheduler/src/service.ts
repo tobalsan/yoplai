@@ -1082,34 +1082,47 @@ export class SchedulerService {
       errorCode = DEVICE_OFFLINE_CODE;
     }
 
+    return this.completeAndRelease(key, {
+      ledgerRun,
+      payload,
+      job,
+      scheduledRunAt,
+      agent,
+      workspaceDir,
+      model: durableKey ? configuredModel : outputModel,
+      firedAt,
+      sessionId: durableKey ?? runSessionId,
+      durable: durableKey !== undefined,
+      status: runStatus,
+      statusLabel:
+        runStatus === "error"
+          ? errorStatusLabel(runError)
+          : runKind === "woke_agent"
+            ? "woke agent"
+            : "ok",
+      runKind,
+      prompt,
+      response,
+      gateOutput,
+      error: errorValue,
+      errorMessage: runError,
+      errorCode,
+      credentialRefused,
+    }, detached, runSettled);
+  }
+
+  /** Keep the overlap guard through delivery and schedule bookkeeping. */
+  private async completeAndRelease(
+    key: string,
+    input: CompleteRunInput,
+    detached?: DetachedRun,
+    runSettled?: Promise<void>
+  ): Promise<SchedulerRunResult> {
+    const { job } = input;
+    let completion: Awaited<ReturnType<SchedulerService["completeRun"]>> | undefined;
     try {
-      const result = await this.completeRun({
-        ledgerRun,
-        payload,
-        job,
-        scheduledRunAt,
-        agent,
-        workspaceDir,
-        model: durableKey ? configuredModel : outputModel,
-        firedAt,
-        sessionId: durableKey ?? runSessionId,
-        durable: durableKey !== undefined,
-        status: runStatus,
-        statusLabel:
-          runStatus === "error"
-            ? errorStatusLabel(runError)
-            : runKind === "woke_agent"
-              ? "woke agent"
-              : "ok",
-        runKind,
-        prompt,
-        response,
-        gateOutput,
-        error: errorValue,
-        errorMessage: runError,
-        errorCode,
-        credentialRefused,
-      });
+      completion = await this.completeRun(input);
+      await this.saveAgent(job.agentId);
       if (detached) {
         const skippedScheduledFire = this.skippedScheduledFireKeys.delete(key);
         if (!skippedScheduledFire && job.schedule.runAt === undefined) {
@@ -1123,27 +1136,17 @@ export class SchedulerService {
         await this.saveAgent(job.agentId);
         this.armTimer();
       }
-      return result;
+      return completion.result;
     } finally {
-      // Release only once the underlying run has settled too: a timed-out run
-      // may still be aborting, and the next fire must not overlap with it.
-      void runSettled.then(() => this.releaseExecution(key));
-    }
-  }
-
-  /**
-   * Completes a run while still holding the overlap guard. completeRun pushes
-   * the result to network sinks and only then reschedules, so releasing before
-   * it would let the next fire start a second copy of the same job.
-   */
-  private async completeAndRelease(
-    key: string,
-    input: CompleteRunInput
-  ): Promise<SchedulerRunResult> {
-    try {
-      return await this.completeRun(input);
-    } finally {
-      this.releaseExecution(key);
+      if (runSettled && input.status === "error") {
+        // A timeout may be reported while the underlying run is still aborting.
+        void runSettled.then(() => this.releaseExecution(key));
+      } else {
+        await runSettled;
+        this.releaseExecution(key);
+      }
+      // Once /runs exposes success, a new trigger must be able to acquire the guard.
+      if (completion) await this.publishRun(input, completion);
     }
   }
 
@@ -1157,9 +1160,7 @@ export class SchedulerService {
    * output file (unless `quietOutput` suppresses an uneventful run) and
    * reschedules. Runtime state is updated on every tick regardless.
    */
-  private async completeRun(
-    input: CompleteRunInput
-  ): Promise<SchedulerRunResult> {
+  private async completeRun(input: CompleteRunInput) {
     const { job, firedAt, payload } = input;
     const recurring = job.schedule.runAt === undefined;
     if (recurring) {
@@ -1272,32 +1273,6 @@ export class SchedulerService {
     }
 
     const finishedAt = new Date();
-    if (input.ledgerRun) {
-      if (uneventful) {
-        const runId = input.ledgerRun.id;
-        try {
-          await this.serializeAgentSave(job.agentId, () =>
-            this.jobStore.deleteRun(job.agentId, job.id, runId)
-          );
-        } catch (error) {
-          getSchedulerContext().logger.error(`[scheduler] Failed to delete run ${runId}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      } else {
-        await this.saveRun({
-          ...input.ledgerRun,
-          status: input.status,
-          finishedAt: finishedAt.toISOString(),
-          runKind: input.runKind ?? input.ledgerRun.runKind,
-          sessionId: input.sessionId ?? input.ledgerRun.sessionId,
-          prompt: input.prompt ?? input.ledgerRun.prompt,
-          exitCode: input.exitCode ?? input.ledgerRun.exitCode,
-          gateOutput: input.gateOutput ?? input.ledgerRun.gateOutput,
-          error: input.errorMessage,
-          errorCode: input.errorCode,
-          outputPath,
-        });
-      }
-    }
     job.state.lastRunAtMs = firedAt.getTime();
     if (input.scheduledRunAt !== undefined) {
       this.disableCompletedOneShot(job, input.scheduledRunAt);
@@ -1320,8 +1295,7 @@ export class SchedulerService {
         else current.credentialRefusals = job.credentialRefusals;
       }
     }
-    await this.saveAgent(job.agentId);
-    return {
+    const result: SchedulerRunResult = {
       job,
       status: input.status,
       firedAt: firedAt.toISOString(),
@@ -1331,6 +1305,38 @@ export class SchedulerService {
       error: input.errorMessage,
       errorCode: input.errorCode,
     };
+    return { result, uneventful };
+  }
+
+  private async publishRun(
+    input: CompleteRunInput,
+    { result, uneventful }: Awaited<ReturnType<SchedulerService["completeRun"]>>
+  ) {
+    const { job, ledgerRun } = input;
+    if (!ledgerRun) return;
+    if (uneventful) {
+      try {
+        await this.serializeAgentSave(job.agentId, () =>
+          this.jobStore.deleteRun(job.agentId, job.id, ledgerRun.id)
+        );
+      } catch (error) {
+        getSchedulerContext().logger.error(`[scheduler] Failed to delete run ${ledgerRun.id}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return;
+    }
+    await this.saveRun({
+      ...ledgerRun,
+      status: input.status,
+      finishedAt: result.finishedAt,
+      runKind: input.runKind ?? ledgerRun.runKind,
+      sessionId: input.sessionId ?? ledgerRun.sessionId,
+      prompt: input.prompt ?? ledgerRun.prompt,
+      exitCode: input.exitCode ?? ledgerRun.exitCode,
+      gateOutput: input.gateOutput ?? ledgerRun.gateOutput,
+      error: input.errorMessage,
+      errorCode: input.errorCode,
+      outputPath: result.outputPath,
+    });
   }
 }
 
