@@ -104,7 +104,8 @@ export function readMcpIconCache(): Record<string, string> {
 
 function mcpIconFor(url: string, icons: Record<string, string>): string | undefined {
   const host = new URL(url).hostname;
-  return icons[host] ?? icons[host.split(".").slice(-2).join(".")];
+  return [icons[host], icons[host.split(".").slice(-2).join(".")]]
+    .find((icon) => icon?.startsWith("data:"));
 }
 
 /** Group HTTP MCP servers across agents by normalized URL; stdio servers are ignored. */

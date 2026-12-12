@@ -105,16 +105,95 @@ describe("built-in file viewer", () => {
   it("formats Markdown headings and tables while removing executable HTML", async () => {
     const app = viewer();
     await app.ready();
-    await app.result("notes.md", "text/markdown", '# Release notes\n\n| Status | Count |\n| --- | --- |\n| Ready | 3 |\n\n<script>window.reportRan = true</script><img alt="Unsafe image" src=x onerror="window.reportRan = true">');
+    await app.result("notes.md", "text/markdown", '# Release notes\n\n| Status | Count |\n| --- | --- |\n| Ready | 3 |\n\n<script>window.reportRan = true</script><img alt="Embedded image" src="data:image/png;base64,AA==" onerror="window.reportRan = true">');
     let frame!: HTMLIFrameElement;
     await vi.waitFor(() => { frame = getByTitle(app.dom.window.document.body, "notes.md") as HTMLIFrameElement; });
     const report = new JSDOM(frame.srcdoc, { runScripts: "dangerously" });
     windows.push(report);
     expect(getByRole(report.window.document.body, "heading", { name: "Release notes" })).toBeDefined();
     expect(getByRole(report.window.document.body, "table").textContent).toContain("Ready");
-    getByRole(report.window.document.body, "img", { name: "Unsafe image" }).dispatchEvent(new report.window.Event("error"));
+    getByRole(report.window.document.body, "img", { name: "Embedded image" }).dispatchEvent(new report.window.Event("error"));
     expect(Reflect.get(report.window, "reportRan")).toBeUndefined();
     expect(Reflect.get(app.dom.window, "reportRan")).toBeUndefined();
+  });
+
+  it("displays external Markdown images as their alt text or filenames", async () => {
+    const app = viewer();
+    await app.ready();
+    await app.result("notes.md", "text/markdown", [
+      "![**Orchard**](https://cdn.jsdelivr.net/pear.png)",
+      "![](//example.test/small%20pear.png?size=1)",
+      '<picture><source srcset="https://example.test/large.png"><img src="https://example.test/pear.png" alt="Small fruit"></picture>',
+    ].join("\n\n"));
+    let frame!: HTMLIFrameElement;
+    await vi.waitFor(() => { frame = getByTitle(app.dom.window.document.body, "notes.md") as HTMLIFrameElement; });
+    const report = new JSDOM(frame.srcdoc);
+    windows.push(report);
+    const { body } = report.window.document;
+    expect(body.querySelector("picture, source, img")).toBeNull();
+    expect(body.textContent).toContain("Orchard");
+    expect(body.textContent).toContain("small pear.png");
+    expect(body.textContent).toContain("Small fruit");
+    expect(report.window.document.querySelector("meta[http-equiv]")?.getAttribute("content")).toContain("img-src data:;");
+  });
+
+  it("removes author CSS from Markdown and keeps the preview stylesheet self-contained", async () => {
+    const app = viewer();
+    await app.ready();
+    await app.result("styles.md", "text/markdown", [
+      '<style>@import "https://assets.example.test/note.css";</style>',
+      '<p style="background-image: url(https://assets.example.test/note.png)">Readable note</p>',
+      `<svg viewBox="0 0 20 20">
+        <style>circle { fill: url(https://assets.example.test/paint.svg#shade); }</style>
+        <circle cx="10" cy="10" r="8" style="stroke: url(https://assets.example.test/outline.svg#ink)"/>
+      </svg>`,
+    ].join("\n\n"));
+    const frame = await vi.waitFor(() => getByTitle(app.dom.window.document.body, "styles.md") as HTMLIFrameElement);
+    // Parse the output without running scripts or loading resources.
+    const report = new JSDOM(frame.srcdoc);
+    windows.push(report);
+    const { document } = report.window;
+    expect(document.body.querySelector("p")?.textContent).toBe("Readable note");
+    expect(document.body.querySelector("svg circle")?.getAttribute("r")).toBe("8");
+    expect(document.querySelectorAll("style")).toHaveLength(1);
+    expect(document.head.querySelector("style")?.textContent).toContain("--bg-surface");
+    expect(document.body.querySelector("[style]")).toBeNull();
+    expect(frame.srcdoc).not.toContain("assets.example.test");
+    const policy = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content");
+    expect(policy).toContain("style-src 'unsafe-inline';");
+    expect(policy).toContain("font-src data:;");
+    expect(policy).toContain("img-src data:;");
+    expect(policy).toContain("connect-src 'none';");
+  });
+
+  it("preserves inline MathML and self-contained SVG while removing external SVG resources", async () => {
+    const app = viewer();
+    await app.ready();
+    await app.result("diagram.md", "text/markdown", [
+      "<math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>",
+      `<svg viewBox="0 0 20 20" xmlns:xlink="http://www.w3.org/1999/xlink">
+        <defs>
+          <linearGradient id="shade"><stop offset="0" stop-color="green"/></linearGradient>
+          <linearGradient id="local-shade" xlink:href="#shade"/>
+          <filter id="texture"><feImage href="https://example.test/texture.png"/></filter>
+        </defs>
+        <circle cx="10" cy="10" r="8" fill="url(#local-shade)"/>
+        <image href="https://example.test/pear.png" width="10" height="10"/>
+        <image xlink:href="https://example.test/apple.png" width="10" height="10"/>
+      </svg>`,
+    ].join("\n\n"));
+    let frame!: HTMLIFrameElement;
+    await vi.waitFor(() => { frame = getByTitle(app.dom.window.document.body, "diagram.md") as HTMLIFrameElement; });
+    const report = new JSDOM(frame.srcdoc);
+    windows.push(report);
+    const { body } = report.window.document;
+    expect(body.querySelector("math mfrac")?.textContent).toBe("12");
+    expect(body.querySelector("svg circle")?.getAttribute("fill")).toBe("url(#local-shade)");
+    expect(body.querySelector("#local-shade")?.getAttribute("xlink:href")).toBe("#shade");
+    expect(body.querySelectorAll("svg image")).toHaveLength(2);
+    expect(body.querySelector("svg image[href], svg image[xlink\\:href]")).toBeNull();
+    const filterImage = body.getElementsByTagNameNS("http://www.w3.org/2000/svg", "feImage")[0];
+    expect(filterImage?.getAttribute("href")).toBeNull();
   });
 
   it("shows binary images and SVG with accessible names while SVG remains an image", async () => {

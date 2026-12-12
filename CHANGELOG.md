@@ -27,6 +27,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- Display external Markdown images as alt text or filenames in chat and file previews. Board and project entries keep clickable filenames, and Markdown file views omit author-supplied CSS while keeping inline equations and self-contained SVG diagrams. Web preview and packaged desktop serve matching page headers.
 - Upgrade the Pi packages to 1.9.1 ([ALG-921](https://linear.app/algodyn/issue/ALG-921/update-pi-packages-to-191-and-patch-the-pi-ai-oauth-return-page)).
 
 - The `yoplai` CLI starts thin commands faster: a named command now loads only its own modules, so `yoplai subagents`, `yoplai durable restore`, `yoplai auth status` and `yoplai model-routing report` no longer boot the gateway server, the agent runtime and every extension on startup. `--help`, `--version` and unknown commands are unchanged.

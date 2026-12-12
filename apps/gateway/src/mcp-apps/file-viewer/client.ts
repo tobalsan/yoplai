@@ -197,6 +197,35 @@ async function reportPdf() {
     await renderPages();
   } catch { clearTimeout(timer); fallback(); }
 }
+function markdownBody(text: string): string {
+  const template = document.createElement("template");
+  template.content.append(DOMPurify.sanitize(marked.parse(text, { async: false }), {
+    USE_PROFILES: { html: true, mathMl: true, svg: true, svgFilters: true },
+    FORBID_ATTR: ["srcset", "style"],
+    FORBID_TAGS: ["picture", "source", "style", "template"],
+    RETURN_DOM_FRAGMENT: true,
+  }));
+  for (const image of template.content.querySelectorAll("img")) {
+    const src = image.getAttribute("src") ?? "";
+    // The sandboxed file preview has no local file URL; embedded images still work.
+    if (/^data:image\//i.test(src)) continue;
+    const filename = (src.split(/[?#]/, 1)[0] ?? "").split("/").filter(Boolean).at(-1) ?? "";
+    let label = filename;
+    try { label = decodeURIComponent(filename); } catch { /* Keep the original label. */ }
+    image.replaceWith(image.alt.trim() || label);
+  }
+  // SVG resource references may point to the diagram itself or embedded images, not other files.
+  for (const element of template.content.querySelectorAll("svg, svg *")) {
+    if (element.localName === "a") continue;
+    for (const attribute of ["href", "xlink:href"]) {
+      const href = element.getAttribute(attribute)?.trim();
+      if (href !== undefined && !href.startsWith("#") && !/^data:image\//i.test(href)) {
+        element.removeAttribute(attribute);
+      }
+    }
+  }
+  return template.innerHTML;
+}
 function reportPage(kind: "html" | "markdown" | "pdf", body: string): string {
   const page = new DOMParser().parseFromString(kind === "html" ? body : '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body></body></html>', "text/html");
   if (kind !== "html") {
@@ -212,11 +241,15 @@ function reportPage(kind: "html" | "markdown" | "pdf", body: string): string {
   const policy = page.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
   const resources = "https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://fonts.googleapis.com https://fonts.gstatic.com";
-  policy.content = `default-src 'none'; script-src 'unsafe-inline' ${resources}; style-src 'unsafe-inline' ${resources}; img-src data: ${resources}; font-src ${resources}; media-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
+  const markdown = kind === "markdown";
+  const styles = markdown ? "'unsafe-inline'" : `'unsafe-inline' ${resources}`;
+  const images = markdown ? "data:" : `data: ${resources}`;
+  const fonts = markdown ? "data:" : resources;
+  policy.content = `default-src 'none'; script-src 'unsafe-inline' ${resources}; style-src ${styles}; img-src ${images}; font-src ${fonts}; media-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
   const bridge = page.createElement("script");
   bridge.textContent = `(${reportBridge.toString()})()`;
   page.head.prepend(policy, bridge);
-  if (kind === "markdown" && page.querySelector("pre > code.language-mermaid")) {
+  if (markdown && page.querySelector("pre > code.language-mermaid")) {
     const script = page.createElement("script");
     script.textContent = `(${reportMermaid.toString()})()`;
     page.body.append(script);
@@ -261,7 +294,8 @@ async function render(value: unknown) {
       let kind: "html" | "markdown" | "pdf" = "html";
       if (mime === "application/pdf") kind = "pdf";
       else if (mime === "text/markdown") kind = "markdown";
-      const body = kind === "markdown" ? DOMPurify.sanitize(marked.parse(String(item.text ?? ""), { async: false })) : String(item.text ?? "");
+      const text = String(item.text ?? "");
+      const body = kind === "markdown" ? markdownBody(text) : text;
       frame.srcdoc = reportPage(kind, body);
       content.replaceChildren(frame);
       reportFrame = frame;

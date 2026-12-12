@@ -105,6 +105,11 @@
       "import": "./dist/secret-paths.js",
       "types": "./dist/secret-paths.d.ts"
     },
+    "./web-ui-headers": {
+      "development": "./src/web-ui-headers.ts",
+      "import": "./dist/web-ui-headers.js",
+      "types": "./dist/web-ui-headers.d.ts"
+    },
     "./skill-id-wire": {
       "development": "./src/skill-id-wire.ts",
       "import": "./dist/skill-id-wire.js",

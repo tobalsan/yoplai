@@ -4,6 +4,7 @@ import net from "node:net";
 import path from "node:path";
 import { getMimeType } from "hono/utils/mime";
 import { redactedTarget } from "@yoplai/shared/secret-paths";
+import { webUiHeaders } from "@yoplai/shared/web-ui-headers";
 import { logWarn } from "../logging.js";
 import { loopbackGatewayHosts } from "./loopback-request.js";
 
@@ -203,6 +204,7 @@ async function serveStatic(request: IncomingMessage, response: ServerResponse, r
   const hashed = file.startsWith(`${root}${path.sep}assets${path.sep}`);
   const stat = await fs.promises.stat(file);
   response.writeHead(200, {
+    ...(file === path.join(root, "index.html") ? webUiHeaders : {}),
     "Content-Type": getMimeType(file) ?? "application/octet-stream",
     "Content-Length": stat.size,
     "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
