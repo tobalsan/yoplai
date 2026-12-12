@@ -54,12 +54,21 @@ export function ownsLinkPath(pathname: string): boolean {
  * double encoded, mixed case, with dot segments or repeated slashes, or with a broken sequence after it. Only a log
  * or a proxy error handler uses it. It hides the whole target, so no part of it needs a separate rule.
  */
-export function ownsRedactedPath(pathname: string, namespace: string): boolean {
+export function ownsRedactedPath(pathname: string, namespace: string, ambiguousSeparators = false): boolean {
   let value = pathname;
   for (let i = 0; i < 4; i++) {
-    for (const candidate of [value, resolveSegments(value)]) {
+    const candidates = [value, resolveSegments(value)];
+    if (ambiguousSeparators) {
+      const normalized = value.replace(/[\t\r\n]/g, "").replaceAll("\\", "/");
+      candidates.push(normalized, resolveSegments(normalized));
+      // WHATWG resolution also handles empty segments before `..` and URL authorities.
+      const url = URL.parse(value, "http://localhost");
+      if (url) candidates.push(url.pathname);
+    }
+    for (const candidate of candidates) {
       const lower = candidate.toLowerCase();
-      if (lower.startsWith(namespace) && /^[/?#]?$/.test(lower.charAt(namespace.length))) return true;
+      const boundary = lower.charAt(namespace.length);
+      if (lower.startsWith(namespace) && (/^[/?#]?$/.test(boundary) || (ambiguousSeparators && (boundary === "%" || boundary === "\\")))) return true;
     }
     const decoded = decodeLenient(value);
     if (decoded === value) break;
@@ -77,6 +86,24 @@ export function redactedTarget(target: string | undefined): string | undefined {
         (namespace === EXTENSION_VIEW_NAMESPACE && ownsExtensionViewPath(pathname))) {
       return `${namespace}/[redacted]`;
     }
+  }
+  return undefined;
+}
+
+/** Redacts webhook request paths in operational output, including proxy failures. */
+export function redactedWebhookTarget(target: string | undefined, keepQuery = false): string | undefined {
+  if (!target) return undefined;
+  const pathname = target.split(/[?#]/, 1)[0];
+  for (const namespace of ["/api/hooks", "/hooks"]) {
+    if (!ownsRedactedPath(pathname, namespace, true)) continue;
+    if (keepQuery && pathname.startsWith(`${namespace}/`)) {
+      const segments = pathname.slice(namespace.length + 1).split("/");
+      // Preserve labels only when no decoding or normalization can change segment boundaries.
+      if (segments.length === 3 && segments.every((segment) => /^[\w.~-]+$/.test(segment) && segment !== "." && segment !== "..")) {
+        return `${namespace}/${segments[0]}/${segments[1]}/[redacted]${target.slice(pathname.length)}`;
+      }
+    }
+    return `${namespace}/[redacted]`;
   }
   return undefined;
 }

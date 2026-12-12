@@ -8,7 +8,8 @@ const KNOWN_HEADER_BY_TYPE: Record<KnownWebhookType, string> = {
   zendesk: "x-zendesk-webhook-signature",
 };
 
-export function resolveSigningSecret(value: string): string | undefined {
+export function resolveSigningSecret(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
   if (!value.startsWith("$env:")) return value;
   return process.env[value.slice("$env:".length)];
 }
@@ -32,10 +33,10 @@ export function verifyWebhookSignature(params: {
   webhookName: string;
   headers: Headers;
   payload: string;
-  signingSecret: string;
+  signingSecret?: unknown;
 }): boolean {
   const type = detectKnownWebhookType(params.webhookName, params.headers);
-  if (!type) return true;
+  if (!type) return false;
 
   const secret = resolveSigningSecret(params.signingSecret);
   if (!secret) return false;

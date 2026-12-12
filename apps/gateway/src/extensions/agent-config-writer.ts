@@ -60,18 +60,7 @@ async function writeAtomic(filePath: string, content: string, mode?: number): Pr
   await fs.rename(tmpPath, filePath);
 }
 
-/** Keep ownership checks and all agent config reads/writes in one transaction. */
-export async function updateAgentConfig(
-  workspaceDir: string,
-  mutate: (
-    doc: Document,
-    parsed: Record<string, unknown>
-  ) => {
-    envVars?: Record<string, string>;
-    staleEnv?: string[];
-  } | void,
-  validate?: ExtensionConfigValidator
-): Promise<Record<string, unknown>> {
+export async function withAgentConfigLock<T>(workspaceDir: string, run: () => Promise<T>): Promise<T> {
   // Imported lazily so proper-lockfile's signal handlers do not shadow the
   // gateway's graceful-shutdown handler during server module initialization.
   const { default: lockfile } = await import("proper-lockfile");
@@ -80,12 +69,29 @@ export async function updateAgentConfig(
     realpath: false,
   });
   try {
+    return await run();
+  } finally {
+    await release();
+  }
+}
+
+type AgentConfigChanges = { envVars?: Record<string, string>; staleEnv?: string[] } | void;
+
+/** Keep ownership checks and all agent config reads/writes in one transaction. */
+export async function updateAgentConfig(
+  workspaceDir: string,
+  mutate: (doc: Document, parsed: Record<string, unknown>, source: string) => AgentConfigChanges | Promise<AgentConfigChanges>,
+  validate?: ExtensionConfigValidator
+): Promise<Record<string, unknown>> {
+  return withAgentConfigLock(workspaceDir, async () => {
     const agentPath = path.join(workspaceDir, "agent.yaml");
-    const doc = parseDocument(await fs.readFile(agentPath, "utf8"));
+    // Match gateway discovery when a field is inherited from a YAML anchor.
+    const source = await fs.readFile(agentPath, "utf8");
+    const doc = parseDocument(source, { merge: true });
     const parsed = doc.toJS() as unknown;
     if (!isRecord(parsed))
       throw new Error(`Malformed agent.yaml at ${agentPath}`);
-    const { envVars = {}, staleEnv = [] } = mutate(doc, parsed) ?? {};
+    const { envVars = {}, staleEnv = [] } = (await mutate(doc, parsed, source)) ?? {};
     const nextConfig = doc.toJS() as Record<string, unknown>;
     const validation = AgentYamlConfigSchema.safeParse(nextConfig);
     if (!validation.success) {
@@ -107,9 +113,7 @@ export async function updateAgentConfig(
       if (envChanged) emitAgentEnvChanged(workspaceDir);
     }
     return nextConfig;
-  } finally {
-    await release();
-  }
+  });
 }
 
 /** Encode a value using the same dotenv grammar the gateway reads. */

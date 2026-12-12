@@ -74,6 +74,19 @@ describe("webhook signature verification", () => {
     ).toBe(true);
   });
 
+  it("rejects a signature scheme it cannot identify", () => {
+    expect(verifyWebhookSignature({ webhookName: "incoming", headers: new Headers(), payload: "{}", signingSecret: "fixture-key" })).toBe(false);
+  });
+
+  it.each([{}, { signingSecret: undefined }, { signingSecret: null }, { signingSecret: 123 }])(
+    "rejects a missing or invalid signing secret (%j)",
+    (input) => {
+      const payload = "{}";
+      const headers = new Headers({ "x-hub-signature-256": `sha256=${sign(payload, "fixture-key")}` });
+      expect(verifyWebhookSignature({ webhookName: "github", headers, payload, ...input })).toBe(false);
+    },
+  );
+
   it("resolves $env signing secrets", () => {
     process.env.WEBHOOK_SECRET = "from-env";
 

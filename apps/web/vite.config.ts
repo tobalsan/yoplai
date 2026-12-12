@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type ProxyOptions } from "vite";
 import solid from "vite-plugin-solid";
 import fs from "node:fs";
 import { execSync } from "node:child_process";
@@ -8,7 +8,7 @@ import {
   resolveConfigPath,
 } from "../../packages/shared/src/config-path.js";
 import { resolveBindHost } from "../../packages/shared/src/network.js";
-import { redactedTarget } from "../../packages/shared/src/secret-paths.js";
+import { redactedTarget, redactedWebhookTarget } from "../../packages/shared/src/secret-paths.js";
 
 type BindMode = "loopback" | "lan" | "tailnet";
 
@@ -143,10 +143,14 @@ const gatewayPort = readEnv("GATEWAY_PORT")
   : (gatewayConfig.port ?? 4000);
 const gatewayTarget = `http://${gatewayHost}:${gatewayPort}`;
 
-// Remote dashboard and extension view paths hold secret handles. The status path of a browser link holds an
-// attempt ID, and the remote link paths hold request IDs that a stray request can pair with a verifier or a code.
-// Vite's default proxy error log prints the request URL, so the handler below replaces it first. The path tests
-// are the ones that the gateway uses for its own log.
+// Vite registers its error logger after configure and logs the request URL.
+// Redact webhook, dashboard, extension view and link targets before that listener runs.
+const redactProxyErrors: NonNullable<ProxyOptions["configure"]> = (proxy) => {
+  proxy.on("error", (_error, request) => {
+    const target = redactedWebhookTarget(request.url) ?? redactedTarget(request.url);
+    if (target) request.url = target;
+  });
+};
 
 // In dev mode, always use root path (no /yoplai prefix)
 const base = tailscaleServe ? "/yoplai" : "/";
@@ -171,13 +175,7 @@ export default defineConfig({
         target: gatewayTarget,
         changeOrigin: true,
         xfwd: true,
-        // Vite registers its own error listener after this one, and it logs `req.url`.
-        configure: (proxy) => {
-          proxy.on("error", (_error, request) => {
-            const target = redactedTarget(request.url);
-            if (target) request.url = target;
-          });
-        },
+        configure: redactProxyErrors,
       },
       "/ws": {
         target: gatewayTarget,
@@ -188,6 +186,7 @@ export default defineConfig({
       "/hooks": {
         target: gatewayTarget,
         xfwd: true,
+        configure: redactProxyErrors,
       },
       "^/d(?:/|-assets/)": {
         target: gatewayTarget,

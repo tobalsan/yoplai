@@ -1,6 +1,9 @@
-import type { ExtensionContext } from "@yoplai/shared";
-import { afterEach, describe, expect, it } from "vitest";
-import { getGatewayBaseUrl } from "./index.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { AgentConfigSchema, type ExtensionContext } from "@yoplai/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getGatewayBaseUrl, saveWebhookSecrets, webhooksExtension } from "./index.js";
 
 function context(config: unknown): ExtensionContext {
   return {
@@ -17,6 +20,30 @@ describe("webhooks extension", () => {
     else process.env.YOPLAI_DEV = originalDev;
     if (originalGatewayPort === undefined) delete process.env.YOPLAI_GATEWAY_PORT;
     else process.env.YOPLAI_GATEWAY_PORT = originalGatewayPort;
+  });
+
+  it("redacts webhook URLs at startup and after rotation", async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "webhook-start-"));
+    const info = vi.fn();
+    const agent = AgentConfigSchema.parse({
+      id: "sales", name: "Sales", workspace: dataDir, model: { model: "default" },
+      webhooks: { incoming: { prompt: "Handle sample" } },
+    });
+    try {
+      saveWebhookSecrets(dataDir, { "sales:incoming": "sample-startup-key" });
+      await webhooksExtension.start({
+        ...context({ server: { baseUrl: "https://example.test" } }),
+        getDataDir: () => dataDir, getAgents: () => [agent],
+        logger: { info, warn: vi.fn(), error: vi.fn() },
+      });
+      saveWebhookSecrets(dataDir, { "sales:incoming": "sample-rotated-key" });
+      await webhooksExtension.onConfigReload?.();
+      const line = "[webhooks] sales/incoming -> https://example.test/hooks/sales/incoming/[redacted]";
+      expect(info.mock.calls).toEqual([[line], [line]]);
+    } finally {
+      await webhooksExtension.stop?.();
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("prefers configured server baseUrl even in dev", () => {

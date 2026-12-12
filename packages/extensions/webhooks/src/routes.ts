@@ -81,34 +81,30 @@ function payloadByteLength(payload: string): number {
   return Buffer.byteLength(payload, "utf8");
 }
 
-function hasWebhookVerificationField(params: {
+function getWebhookVerificationField(params: {
   webhookConfig: WebhookConfig;
   headers: Record<string, string>;
   payload: string;
-}): boolean {
+}): { value: unknown } | undefined {
   const verification = params.webhookConfig.verification;
-  if (!verification) return false;
+  if (!verification) return undefined;
 
   if (verification.location === "header") {
     const fieldName = verification.fieldName.toLowerCase();
-    return Object.keys(params.headers).some(
-      (header) => header.toLowerCase() === fieldName
-    );
+    return Object.hasOwn(params.headers, fieldName) ? { value: params.headers[fieldName] } : undefined;
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(params.payload);
   } catch {
-    return false;
+    return undefined;
   }
 
-  return (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    !Array.isArray(parsed) &&
-    Object.prototype.hasOwnProperty.call(parsed, verification.fieldName)
-  );
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || !Object.hasOwn(parsed, verification.fieldName)) {
+    return undefined;
+  }
+  return { value: (parsed as Record<string, unknown>)[verification.fieldName] };
 }
 
 class PayloadTooLargeError extends Error {
@@ -438,18 +434,16 @@ export function registerWebhookRoutes(app: Hono): void {
     if (payloadByteLength(payload) > maxPayloadSize) {
       return c.json({ error: "Payload Too Large" }, 413);
     }
-    if (hasWebhookVerificationField({ webhookConfig, headers, payload })) {
-      current.ctx.logger.info(
-        `[webhooks] ${agentId}/${webhookName} verification request — headers: ${JSON.stringify(
-          headers
-        )} payload: ${payload}`
-      );
+    const verification = getWebhookVerificationField({ webhookConfig, headers, payload });
+    if (verification) {
+      const value = JSON.stringify(verification.value).replaceAll(expectedSecret, "[redacted]");
+      current.ctx.logger.info(`[webhooks] ${agentId}/${webhookName} verification request: ${value}`);
       return c.json({ ok: true, verification: true });
     }
 
     const requestId = crypto.randomUUID();
     if (
-      webhookConfig.signingSecret &&
+      webhookConfig.signingSecret !== undefined &&
       !verifyWebhookSignature({
         webhookName,
         headers: c.req.raw.headers,
@@ -479,7 +473,9 @@ export function registerWebhookRoutes(app: Hono): void {
     const durableScope: BackgroundInputScope = current.ctx.getConfig().extensions?.multiUser?.enabled
       ? ownerUserId ? { owner: ownerUserId } : { team: true }
       : { owner: "local" };
-    const originUrl = c.req.url;
+    const origin = new URL(c.req.url);
+    origin.pathname = origin.pathname.replace(/[^/]+$/, "[redacted]");
+    const originUrl = origin.href;
     const timestamp = new Date().toISOString();
 
     void runWebhookAgent({

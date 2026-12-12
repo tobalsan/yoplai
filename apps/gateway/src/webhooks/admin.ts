@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { parse } from "yaml";
+import { isDeepStrictEqual } from "node:util";
+import yaml from "js-yaml";
+import { isMap, type Document, type YAMLMap } from "yaml";
 import {
   ensureWebhookSecrets,
   generateWebhookSecret,
@@ -11,7 +13,7 @@ import {
 } from "@yoplai/extension-webhooks";
 import { WebhookConfigSchema, type AgentConfig, type WebhookAdminActor, type WebhookAdminRequest, type WebhookSettings } from "@yoplai/shared";
 import { CONFIG_DIR, loadConfig, resolveWorkspaceDir } from "../config/index.js";
-import { secretEnvName, updateAgentConfig } from "../extensions/agent-config-writer.js";
+import { secretEnvName, updateAgentConfig, withAgentConfigLock } from "../extensions/agent-config-writer.js";
 import { isExtensionLoaded } from "../extensions/registry.js";
 import { reloadAfterExtensionWrite } from "../extensions/reload.js";
 
@@ -22,6 +24,12 @@ import { reloadAfterExtensionWrite } from "../extensions/reload.js";
  */
 
 export type { WebhookAdminActor, WebhookAdminRequest, WebhookSettings };
+/** Resolve live eligibility and permissions after a mutation acquires the workspace lock. */
+export type AuthorizeWebhookActor = () => WebhookAdminActor | Promise<WebhookAdminActor>;
+
+export function isSingleUserWebhookMode(): boolean {
+  return !loadConfig().extensions?.multiUser?.enabled && !isExtensionLoaded("multiUser");
+}
 
 export type WebhookAdminField = "name" | "prompt" | "credentialMode" | "enabled" | "langfuseTracing" | "maxPayloadSize" | "verification" | "signingSecret";
 
@@ -33,6 +41,7 @@ export class WebhookAdminError extends Error {
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const OWNER_ONLY = "Only the webhook owner can change its credentials";
+const TEAM_ONLY = "Only agent managers can change team webhooks";
 const FIELDS: WebhookAdminField[] = ["prompt", "credentialMode", "enabled", "langfuseTracing", "maxPayloadSize", "verification", "signingSecret"];
 
 type Verification = { location: "header" | "payload"; fieldName: string };
@@ -125,12 +134,18 @@ export function webhookSigningSecretEnvName(name: string): string {
 }
 
 function mayChange(raw: Raw, actor: WebhookAdminActor) {
-  return raw.credentialMode !== "owner" || (actor.userId !== undefined && raw.ownerUserId === actor.userId);
+  return raw.credentialMode === "owner"
+    ? actor.multiUser === false || (actor.userId !== undefined && raw.ownerUserId === actor.userId)
+    : actor.canManageTeam;
+}
+
+function webhookWorkspace(agent: AgentConfig) {
+  return resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
 }
 
 function readRawWebhooks(agent: AgentConfig): Record<string, Raw> {
-  const file = path.join(resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), "agent.yaml");
-  const parsed = parse(fs.readFileSync(file, "utf8")) as unknown;
+  const file = path.join(webhookWorkspace(agent), "agent.yaml");
+  const parsed = yaml.load(fs.readFileSync(file, "utf8"));
   const webhooks = isRecord(parsed) && isRecord(parsed.webhooks) ? parsed.webhooks : {};
   return Object.fromEntries(Object.entries(webhooks).filter((entry): entry is [string, Raw] => isRecord(entry[1])));
 }
@@ -147,42 +162,85 @@ async function settings(agentId: string, name: string, raw: Raw, actor: WebhookA
   const defaults = WebhookConfigSchema.safeParse(raw);
   const webhook = defaults.success ? defaults.data : WebhookConfigSchema.parse({ prompt: "" });
   const ownerUserId = webhook.credentialMode === "owner" ? webhook.ownerUserId : undefined;
+  const editable = mayChange(raw, actor);
+  let url: string | undefined;
+  if (editable) {
+    const { secrets } = ensureWebhookSecrets(CONFIG_DIR, [{ id: agentId, webhooks: { [name]: webhook } } as unknown as AgentConfig]);
+    url = `${resolveWebhookBaseUrl(loadConfig())}/hooks/${agentId}/${name}/${secrets[webhookSecretKey(agentId, name)]}`;
+  }
   const ownerDisplayName = ownerUserId ? await ownerName(ownerUserId) : undefined;
-  // Same secret store as the webhooks extension; ensure so the URL is always present.
-  const secrets = ensureWebhookSecrets(CONFIG_DIR, [{ id: agentId, webhooks: { [name]: webhook } } as unknown as AgentConfig]).secrets;
-  const url = `${resolveWebhookBaseUrl(loadConfig())}/hooks/${agentId}/${name}/${secrets[webhookSecretKey(agentId, name)]}`;
   return {
     name,
     credentialMode: webhook.credentialMode,
     enabled: webhook.enabled,
     pendingApproval: raw.pendingApproval === true,
-    url,
+    ...(url ? { url } : {}),
     ...(ownerUserId ? { ownerUserId } : {}),
     ...(ownerDisplayName ? { ownerDisplayName } : {}),
-    ...(mayChange(raw, actor) ? {
+    ...(editable ? {
       prompt: typeof raw.prompt === "string" ? raw.prompt : "",
       langfuseTracing: webhook.langfuseTracing,
       maxPayloadSize: webhook.maxPayloadSize,
       verification: webhook.verification ?? null,
-      hasSigningSecret: typeof raw.signingSecret === "string" && raw.signingSecret !== "",
+      hasSigningSecret: typeof raw.signingSecret === "string",
     } : {}),
   };
 }
 
-/** Tools see Team webhooks and the requester's own Mine webhooks only. */
+/** Tools keep other owners' webhooks out of their lists. */
 function visible(raw: Raw, actor: WebhookAdminActor) {
-  return actor.kind !== "tool" || mayChange(raw, actor);
+  return actor.kind !== "tool" || raw.credentialMode !== "owner" || mayChange(raw, actor);
 }
 
 function references(webhooks: Record<string, Raw>, envName: string, except: string) {
   return Object.entries(webhooks).some(([name, raw]) => name !== except && raw.signingSecret === `$env:${envName}`);
 }
 
-async function write(agent: AgentConfig, mutate: Parameters<typeof updateAgentConfig>[1]) {
-  const result = await updateAgentConfig(resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace), mutate);
+function yamlMutationConflict() {
+  return new WebhookAdminError(409, "This change cannot be applied safely to the webhook YAML. Edit agent.yaml directly.");
+}
+
+function writableMap(value: unknown): YAMLMap {
+  if (!isMap(value)) throw yamlMutationConflict();
+  return value;
+}
+
+type WebhookChanges = { next: Raw | undefined; envVars?: Record<string, string>; staleEnv?: string[] };
+
+async function write(
+  agent: AgentConfig,
+  name: string,
+  authorize: AuthorizeWebhookActor,
+  mutate: (doc: Document, parsed: Raw, actor: WebhookAdminActor) => WebhookChanges,
+) {
+  let actor!: WebhookAdminActor;
+  const result = await updateAgentConfig(webhookWorkspace(agent), async (doc, _parsed, source) => {
+    actor = await authorize();
+    let parsed: unknown;
+    try {
+      parsed = yaml.load(source);
+    } catch {
+      throw yamlMutationConflict();
+    }
+    if (!isRecord(parsed)) throw yamlMutationConflict();
+    const { next, ...changes } = mutate(doc, parsed, actor);
+    const webhooks = { ...(isRecord(parsed.webhooks) ? parsed.webhooks : {}), [name]: next };
+    if (next === undefined) delete webhooks[name];
+
+    // Use discovery's parser before the writer touches YAML or .env. A merge can
+    // restore a deleted key, and editing an anchor can affect other entries.
+    let reloaded: unknown;
+    try {
+      reloaded = yaml.load(doc.toString());
+    } catch {
+      throw yamlMutationConflict();
+    }
+    if (!isDeepStrictEqual(reloaded, { ...parsed, webhooks })) throw yamlMutationConflict();
+    return changes;
+  });
   await reloadAfterExtensionWrite();
   const webhooks = isRecord(result.webhooks) ? result.webhooks : {};
-  return webhooks as Record<string, Raw>;
+  return { webhooks: webhooks as Record<string, Raw>, actor };
 }
 
 function existing(parsed: Raw, name: string): Raw {
@@ -191,15 +249,20 @@ function existing(parsed: Raw, name: string): Raw {
   return raw;
 }
 
-function requireOwner(raw: Raw, actor: WebhookAdminActor) {
-  if (!mayChange(raw, actor)) throw new WebhookAdminError(actor.kind === "tool" ? 404 : 403, actor.kind === "tool" ? "Webhook not found" : OWNER_ONLY);
+function requireManage(raw: Raw, actor: WebhookAdminActor) {
+  if (!visible(raw, actor)) throw new WebhookAdminError(404, "Webhook not found");
+  if (!mayChange(raw, actor)) throw new WebhookAdminError(403, raw.credentialMode === "owner" ? OWNER_ONLY : TEAM_ONLY);
+}
+
+function requireTeamManagement(mode: Patch["credentialMode"], actor: WebhookAdminActor) {
+  if (mode !== "owner" && !actor.canManageTeam) throw new WebhookAdminError(403, TEAM_ONLY, "credentialMode");
 }
 
 function findWebhook(agent: AgentConfig, name: string, actor: WebhookAdminActor): Raw {
   const webhooks = readRawWebhooks(agent);
   const raw = Object.hasOwn(webhooks, name) ? webhooks[name] : undefined;
-  if (!raw || !visible(raw, actor)) throw new WebhookAdminError(404, "Webhook not found");
-  requireOwner(raw, actor);
+  if (!raw) throw new WebhookAdminError(404, "Webhook not found");
+  requireManage(raw, actor);
   return raw;
 }
 
@@ -208,93 +271,104 @@ export async function listWebhooks(agent: AgentConfig, actor: WebhookAdminActor)
   return Promise.all(raws.map(([name, raw]) => settings(agent.id, name, raw, actor)));
 }
 
-/** Apply a validated patch to the raw webhook document and return the env changes. */
+/** Apply a patch to both the YAML node and the intended effective entry. */
 function applyPatch(
-  doc: Parameters<Parameters<typeof updateAgentConfig>[1]>[0],
+  doc: Document,
+  entry: YAMLMap,
   webhooks: Record<string, Raw>,
   name: string,
   current: Raw,
   patch: Patch,
   actor: WebhookAdminActor,
 ) {
-  const at = (key: string) => ["webhooks", name, key];
-  if (patch.prompt !== undefined) doc.setIn(at("prompt"), patch.prompt);
+  const next = { ...current };
+  const set = (key: string, value: string | number | boolean | Verification) => {
+    entry.set(key, typeof value === "object" ? doc.createNode(value) : value);
+    next[key] = value;
+  };
+  const clear = (key: string) => {
+    entry.delete(key);
+    delete next[key];
+  };
+  if (patch.prompt !== undefined) set("prompt", patch.prompt);
   if (patch.credentialMode) {
-    if (patch.credentialMode === "owner" && !actor.userId) throw bad("Owner credentials require an authenticated user", "credentialMode");
-    doc.setIn(at("credentialMode"), patch.credentialMode);
-    if (patch.credentialMode === "owner") doc.setIn(at("ownerUserId"), actor.userId);
-    else doc.deleteIn(at("ownerUserId"));
+    if (patch.credentialMode === "owner") {
+      if (!actor.userId) throw bad("Owner credentials require an authenticated user", "credentialMode");
+      set("ownerUserId", actor.userId);
+    } else clear("ownerUserId");
+    set("credentialMode", patch.credentialMode);
   }
   if (patch.enabled !== undefined) {
     if (actor.kind === "tool") throw bad("Only a person can turn a webhook on or off, on the agent's Webhooks page.", "enabled");
-    if (patch.enabled) doc.deleteIn(at("enabled"));
-    else doc.setIn(at("enabled"), false);
-    doc.deleteIn(at("pendingApproval"));
+    if (patch.enabled) clear("enabled");
+    else set("enabled", false);
+    clear("pendingApproval");
   }
-  if (patch.langfuseTracing !== undefined) doc.setIn(at("langfuseTracing"), patch.langfuseTracing);
-  if (patch.maxPayloadSize !== undefined) doc.setIn(at("maxPayloadSize"), patch.maxPayloadSize);
-  if (patch.verification === null) doc.deleteIn(at("verification"));
-  else if (patch.verification) doc.setIn(at("verification"), doc.createNode(patch.verification));
+  if (patch.langfuseTracing !== undefined) set("langfuseTracing", patch.langfuseTracing);
+  if (patch.maxPayloadSize !== undefined) set("maxPayloadSize", patch.maxPayloadSize);
+  if (patch.verification === null) clear("verification");
+  else if (patch.verification) set("verification", patch.verification);
   const envVars: Record<string, string> = {};
   const staleEnv: string[] = [];
   if (patch.signingSecret !== undefined) {
     const envName = webhookSigningSecretEnvName(name);
     if (patch.signingSecret === "") {
-      doc.deleteIn(at("signingSecret"));
+      clear("signingSecret");
       if (current.signingSecret === `$env:${envName}` && !references(webhooks, envName, name)) staleEnv.push(envName);
     } else {
       if (references(webhooks, envName, name)) {
         throw bad(`Another webhook already uses the signing secret variable ${envName}. Pick a different name.`, "signingSecret");
       }
       envVars[envName] = patch.signingSecret;
-      doc.setIn(at("signingSecret"), `$env:${envName}`);
+      set("signingSecret", `$env:${envName}`);
     }
   }
-  return { envVars, staleEnv };
+  return { next, envVars, staleEnv };
 }
 
-async function createWebhookNow(agent: AgentConfig, body: unknown, actor: WebhookAdminActor): Promise<WebhookSettings> {
+async function createWebhookNow(agent: AgentConfig, body: unknown, authorize: AuthorizeWebhookActor): Promise<WebhookSettings> {
   const { name, ...patch } = parsePatch(body, true);
-  if (actor.kind === "tool" && patch.enabled === true) throw bad("Only a person can turn a webhook on, on the agent's Webhooks page.", "enabled");
-  checkReferences(patch, undefined);
   const webhookName = name!;
-  const webhooks = await write(agent, (doc, parsed) => {
+  const { webhooks, actor } = await write(agent, webhookName, authorize, (doc, parsed, actor) => {
+    requireTeamManagement(patch.credentialMode, actor);
+    if (actor.kind === "tool" && patch.enabled === true) throw bad("Only a person can turn a webhook on, on the agent's Webhooks page.", "enabled");
+    checkReferences(patch, undefined);
     const current = isRecord(parsed.webhooks) ? parsed.webhooks : {};
     if (Object.hasOwn(current, webhookName)) throw new WebhookAdminError(409, "A webhook with this name already exists.", "name");
     if (!isRecord(parsed.webhooks)) doc.set("webhooks", doc.createNode({}));
-    doc.setIn(["webhooks", webhookName], doc.createNode({ prompt: patch.prompt }));
-    const changes = applyPatch(doc, current as Record<string, Raw>, webhookName, {}, { ...patch, enabled: undefined }, { ...actor, kind: "user" });
-    if (actor.kind === "tool") {
-      doc.setIn(["webhooks", webhookName, "enabled"], false);
-      doc.setIn(["webhooks", webhookName, "pendingApproval"], true);
-    } else if (patch.enabled === false) doc.setIn(["webhooks", webhookName, "enabled"], false);
-    return changes;
+    const webhooks = writableMap(doc.get("webhooks", true));
+    const initial = actor.kind === "tool" ? { enabled: false, pendingApproval: true } : {};
+    const entry = doc.createNode(initial);
+    webhooks.set(webhookName, entry);
+    return applyPatch(doc, entry, current as Record<string, Raw>, webhookName, initial,
+      { ...patch, enabled: actor.kind !== "tool" && patch.enabled === false ? false : undefined }, actor);
   });
   return settings(agent.id, webhookName, webhooks[webhookName]!, actor);
 }
 
-async function updateWebhookNow(agent: AgentConfig, name: string, body: unknown, actor: WebhookAdminActor): Promise<WebhookSettings> {
-  findWebhook(agent, name, actor);
-  const patch = parsePatch(body, false);
-  const webhooks = await write(agent, (doc, parsed) => {
+async function updateWebhookNow(agent: AgentConfig, name: string, body: unknown, authorize: AuthorizeWebhookActor): Promise<WebhookSettings> {
+  const { webhooks, actor } = await write(agent, name, authorize, (doc, parsed, actor) => {
     const current = existing(parsed, name);
-    requireOwner(current, actor);
+    requireManage(current, actor);
+    const patch = parsePatch(body, false);
+    if (patch.credentialMode === "team") requireTeamManagement(patch.credentialMode, actor);
     checkReferences(patch, current);
-    return applyPatch(doc, parsed.webhooks as Record<string, Raw>, name, current, patch, actor);
+    const webhooks = writableMap(doc.get("webhooks", true));
+    const entry = writableMap(webhooks.get(name, true));
+    return applyPatch(doc, entry, parsed.webhooks as Record<string, Raw>, name, current, patch, actor);
   });
   return settings(agent.id, name, webhooks[name]!, actor);
 }
 
-async function deleteWebhookNow(agent: AgentConfig, name: string, actor: WebhookAdminActor): Promise<void> {
-  findWebhook(agent, name, actor);
-  await write(agent, (doc, parsed) => {
+async function deleteWebhookNow(agent: AgentConfig, name: string, authorize: AuthorizeWebhookActor): Promise<void> {
+  await write(agent, name, authorize, (doc, parsed, actor) => {
     const current = existing(parsed, name);
-    requireOwner(current, actor);
+    requireManage(current, actor);
     const envName = webhookSigningSecretEnvName(name);
     const webhooks = parsed.webhooks as Record<string, Raw>;
-    doc.deleteIn(["webhooks", name]);
+    if (!writableMap(doc.get("webhooks", true)).delete(name)) throw yamlMutationConflict();
     const stale = current.signingSecret === `$env:${envName}` && !references(webhooks, envName, name);
-    return { staleEnv: stale ? [envName] : [] };
+    return { next: undefined, staleEnv: stale ? [envName] : [] };
   });
   const secrets = loadWebhookSecrets(CONFIG_DIR);
   const key = webhookSecretKey(agent.id, name);
@@ -304,12 +378,15 @@ async function deleteWebhookNow(agent: AgentConfig, name: string, actor: Webhook
   }
 }
 
-async function rotateWebhookNow(agent: AgentConfig, name: string, actor: WebhookAdminActor): Promise<WebhookSettings> {
-  const raw = findWebhook(agent, name, actor);
-  const secrets = loadWebhookSecrets(CONFIG_DIR);
-  secrets[webhookSecretKey(agent.id, name)] = generateWebhookSecret();
-  saveWebhookSecrets(CONFIG_DIR, secrets);
-  return settings(agent.id, name, raw, actor);
+async function rotateWebhookNow(agent: AgentConfig, name: string, authorize: AuthorizeWebhookActor): Promise<WebhookSettings> {
+  return withAgentConfigLock(webhookWorkspace(agent), async () => {
+    const actor = await authorize();
+    const raw = findWebhook(agent, name, actor);
+    const secrets = loadWebhookSecrets(CONFIG_DIR);
+    secrets[webhookSecretKey(agent.id, name)] = generateWebhookSecret();
+    saveWebhookSecrets(CONFIG_DIR, secrets);
+    return settings(agent.id, name, raw, actor);
+  });
 }
 
 // One admin change per agent at a time, so a delete's secret cleanup can't race a recreate or rotate.
@@ -323,29 +400,29 @@ function serialized<T>(agentId: string, run: () => Promise<T>): Promise<T> {
   return next;
 }
 
-export function createWebhook(agent: AgentConfig, body: unknown, actor: WebhookAdminActor): Promise<WebhookSettings> {
-  return serialized(agent.id, () => createWebhookNow(agent, body, actor));
+export function createWebhook(agent: AgentConfig, body: unknown, authorize: AuthorizeWebhookActor): Promise<WebhookSettings> {
+  return serialized(agent.id, () => createWebhookNow(agent, body, authorize));
 }
 
-export function updateWebhook(agent: AgentConfig, name: string, body: unknown, actor: WebhookAdminActor): Promise<WebhookSettings> {
-  return serialized(agent.id, () => updateWebhookNow(agent, name, body, actor));
+export function updateWebhook(agent: AgentConfig, name: string, body: unknown, authorize: AuthorizeWebhookActor): Promise<WebhookSettings> {
+  return serialized(agent.id, () => updateWebhookNow(agent, name, body, authorize));
 }
 
-export function deleteWebhook(agent: AgentConfig, name: string, actor: WebhookAdminActor): Promise<void> {
-  return serialized(agent.id, () => deleteWebhookNow(agent, name, actor));
+export function deleteWebhook(agent: AgentConfig, name: string, authorize: AuthorizeWebhookActor): Promise<void> {
+  return serialized(agent.id, () => deleteWebhookNow(agent, name, authorize));
 }
 
-export function rotateWebhook(agent: AgentConfig, name: string, actor: WebhookAdminActor): Promise<WebhookSettings> {
-  return serialized(agent.id, () => rotateWebhookNow(agent, name, actor));
+export function rotateWebhook(agent: AgentConfig, name: string, authorize: AuthorizeWebhookActor): Promise<WebhookSettings> {
+  return serialized(agent.id, () => rotateWebhookNow(agent, name, authorize));
 }
 
 /** Dispatch one admin request; used by the extension context method behind the webhooks.* tools. */
-export async function runWebhookAdmin(agent: AgentConfig, actor: WebhookAdminActor, request: WebhookAdminRequest): Promise<unknown> {
+export async function runWebhookAdmin(agent: AgentConfig, authorize: AuthorizeWebhookActor, request: WebhookAdminRequest): Promise<unknown> {
   switch (request.action) {
-    case "list": return listWebhooks(agent, actor);
-    case "create": return createWebhook(agent, request.input, actor);
-    case "update": return updateWebhook(agent, request.name, request.patch, actor);
-    case "delete": return deleteWebhook(agent, request.name, actor);
-    case "rotate": return rotateWebhook(agent, request.name, actor);
+    case "list": return listWebhooks(agent, await authorize());
+    case "create": return createWebhook(agent, request.input, authorize);
+    case "update": return updateWebhook(agent, request.name, request.patch, authorize);
+    case "delete": return deleteWebhook(agent, request.name, authorize);
+    case "rotate": return rotateWebhook(agent, request.name, authorize);
   }
 }

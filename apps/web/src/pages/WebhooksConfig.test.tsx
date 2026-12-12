@@ -4,7 +4,7 @@ import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { createSignal, type JSX } from "solid-js";
 
-const { fetchWebhooksMock, updateWebhookMock, createWebhookMock, deleteWebhookMock, rotateWebhookMock, fetchAgentsMock, session, route } = vi.hoisted(
+const { fetchWebhooksMock, updateWebhookMock, createWebhookMock, deleteWebhookMock, rotateWebhookMock, fetchAgentsMock, fetchAgentExtensionsMock, session, route } = vi.hoisted(
   () => ({
     fetchWebhooksMock: vi.fn(),
     updateWebhookMock: vi.fn(),
@@ -12,6 +12,7 @@ const { fetchWebhooksMock, updateWebhookMock, createWebhookMock, deleteWebhookMo
     deleteWebhookMock: vi.fn(),
     rotateWebhookMock: vi.fn(),
     fetchAgentsMock: vi.fn(),
+    fetchAgentExtensionsMock: vi.fn(),
     route: { agentId: undefined as (() => string) | undefined },
     session: {
       user: { id: "alice", role: "user" } as {
@@ -50,6 +51,7 @@ vi.mock("../api/webhooks", () => ({
   rotateWebhook: rotateWebhookMock,
 }));
 vi.mock("../api/agents", () => ({ fetchAgents: fetchAgentsMock }));
+vi.mock("../api/extensions", () => ({ fetchAgentExtensions: fetchAgentExtensionsMock }));
 
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
 import WebhooksConfigPage from "./WebhooksConfig";
@@ -81,6 +83,7 @@ beforeEach(() => {
       credentialMode: "team",
     },
   ]);
+  fetchAgentExtensionsMock.mockReset().mockResolvedValue([{ id: "webhooks", canConfigureTeam: true }]);
   createWebhookMock.mockReset();
   deleteWebhookMock.mockReset().mockResolvedValue(undefined);
   rotateWebhookMock.mockReset();
@@ -112,6 +115,21 @@ describe("WebhooksConfigPage", () => {
     expect(queryByRole(container, "radiogroup")).toBeNull();
     expect(container.textContent).not.toContain("Choose whose connections");
     expect(container.textContent).not.toContain("Mine requires");
+    getByRole(container, "switch", { name: "Enable triage webhook" }).click();
+    expect(updateWebhookMock).toHaveBeenCalledWith("scribe", "triage", { enabled: false }, undefined);
+  });
+
+  it("shows the URL and allows edits for an existing Mine webhook in single-user mode", async () => {
+    setCapabilitiesForTests({ multiUser: false });
+    session.user = null;
+    fetchWebhooksMock.mockResolvedValue([
+      { name: "triage", enabled: true, url: WEBHOOK_URL, credentialMode: "owner", ownerUserId: "previous-owner" },
+    ]);
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+
+    expect(getByRole(container, "button", { name: "Copy URL for triage" })).toBeDefined();
+    expect(queryByRole(container, "radiogroup")).toBeNull();
     getByRole(container, "switch", { name: "Enable triage webhook" }).click();
     expect(updateWebhookMock).toHaveBeenCalledWith("scribe", "triage", { enabled: false }, undefined);
   });
@@ -156,7 +174,7 @@ describe("WebhooksConfigPage", () => {
     }
   );
 
-  it("shows the URL and a disabled switch on another owner's webhook", async () => {
+  it("hides the URL and actions on another owner's webhook", async () => {
     fetchWebhooksMock.mockResolvedValue([
       {
         name: "triage",
@@ -177,7 +195,23 @@ describe("WebhooksConfigPage", () => {
       container.querySelector<HTMLInputElement>(
         'input[aria-label="Webhook URL for triage"]'
       )?.value
-    ).toBe(WEBHOOK_URL);
+    ).toBeUndefined();
+    expect(container.querySelector(".wh-more")).toBeNull();
+  });
+
+  it("lets a member create Mine but hides Team actions", async () => {
+    fetchAgentExtensionsMock.mockResolvedValue([{ id: "webhooks", canConfigureTeam: false }]);
+    fetchWebhooksMock.mockResolvedValue([{ name: "triage", enabled: true, credentialMode: "team" }]);
+    dispose = render(() => <WebhooksConfigPage />, container);
+    await settle();
+    expect(toggle().disabled).toBe(true);
+    expect(container.querySelector(".wh-more")).toBeNull();
+    expect(queryByRole(container, "textbox", { name: "Webhook URL for triage" })).toBeNull();
+    getByRole(container, "button", { name: /Add webhook/ }).click();
+    expect(getByRole(container, "dialog")).toBeTruthy();
+    const modes = Array.from(getByRole(container, "dialog").querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    expect(modes[0].getAttribute("aria-checked")).toBe("true");
+    expect(modes[1].disabled).toBe(true);
   });
 
   it("lists Mine before Team", async () => {
@@ -244,12 +278,12 @@ describe("WebhooksConfigPage", () => {
     expect(container.textContent).toContain("Copied");
   });
 
-  it("disables Mine and explains why without an authenticated user", async () => {
+  it("disables both modes and explains why without an authenticated user", async () => {
     session.user = null;
     dispose = render(() => <WebhooksConfigPage />, container);
     await settle();
     expect(radio("Mine").disabled).toBe(true);
-    expect(radio("Team").disabled).toBe(false);
+    expect(radio("Team").disabled).toBe(true);
     expect(container.textContent).toContain(
       "Mine requires an authenticated user in multi-user mode."
     );
@@ -749,6 +783,17 @@ describe("WebhooksConfigPage", () => {
       expect(body().querySelector('[role="dialog"]')).toBeNull();
     });
 
+    it("adds a signing secret when editing an unsigned webhook", async () => {
+      fetchWebhooksMock.mockResolvedValue([hook({ hasSigningSecret: false })]);
+      dispose = render(() => <WebhooksConfigPage />, container);
+      await settle();
+      await click(byText("button.wh-name", "triage"));
+      await click(body().querySelector<HTMLElement>(".wh-adv-toggle")!);
+      typeInto(field("#wh-secret"), "sample-signing-key");
+      await click(byText("button", "Save"));
+      expect(updateWebhookMock).toHaveBeenCalledWith("scribe", "triage", expect.objectContaining({ signingSecret: "sample-signing-key" }), undefined);
+    });
+
     it("shows the review banner for a webhook waiting for approval and approves it with the switch", async () => {
       fetchWebhooksMock.mockResolvedValue([hook({ enabled: false, pendingApproval: true })]);
       updateWebhookMock.mockResolvedValue(hook({ enabled: true, pendingApproval: false }));
@@ -774,8 +819,8 @@ describe("WebhooksConfigPage", () => {
       expect(container.textContent).toContain("Waiting for approval");
       expect(container.textContent).toContain("Owned by Bob");
       expect(byText("button", "Review")).toBeUndefined();
-      expect(container.querySelector<HTMLButtonElement>("button.wh-name")!.disabled).toBe(true);
-      expect(container.querySelector<HTMLButtonElement>(".wh-more")!.disabled).toBe(true);
+      expect(container.querySelector("button.wh-name")).toBeNull();
+      expect(container.querySelector(".wh-more")).toBeNull();
       expect(toggle().title).toBe("Only the owner can change this webhook");
     });
 
@@ -826,7 +871,7 @@ describe("WebhooksConfigPage", () => {
     it("shows no multi-user copy on a single-user gateway", async () => {
       setCapabilitiesForTests({ multiUser: false });
       session.user = null;
-      fetchWebhooksMock.mockResolvedValue([hook({ credentialMode: "owner", ownerUserId: "bob", ownerDisplayName: "Bob" })]);
+      fetchWebhooksMock.mockResolvedValue([hook()]);
       dispose = render(() => <WebhooksConfigPage />, container);
       await settle();
       expect(container.textContent).not.toMatch(/Runs with|Owned by|Mine/);
@@ -844,7 +889,7 @@ describe("WebhooksConfigPage", () => {
       dispose = render(() => <WebhooksConfigPage />, container);
       await settle();
       await click(container.querySelector<HTMLElement>(".wh-btn-primary")!);
-      expect(body().textContent).toContain("Uses the team's connections. Anyone who can configure Iris can change it.");
+      expect(body().textContent).toContain("Uses the team's connections. Only agent managers can change it.");
       await click(byText('.wh-dialog [role="radio"]', "Mine"));
       expect(body().textContent).toContain("Uses your personal connections first, then the team's. Only you can change it.");
       typeInto(field("#wh-name"), "deploys");

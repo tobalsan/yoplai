@@ -58,6 +58,8 @@ function mount(path: string) {
   ), container);
 }
 const go = (path: string) => history.set({ value: path });
+const remoteTeamWebhookPermission = (canConfigureTeam: boolean) =>
+  gateways.on("GET", `${east}/api/agents/assistant%40east/extensions`, { json: { extensions: [entry({ id: "webhooks", canConfigureTeam })] } });
 
 beforeEach(() => {
   localStorage.clear();
@@ -178,6 +180,7 @@ describe("refusals and late answers of a remote gateway", () => {
   });
 
   it("drops a late webhook change of the old agent after the page moved to a local agent", async () => {
+    remoteTeamWebhookPermission(true);
     setCapabilitiesForTests({ extensions: { webhooks: true }, multiUser: false });
     const hook = { name: "triage", credentialMode: "team", enabled: true, url: "https://east.example.test/hook" };
     let finish: (() => void) | undefined;
@@ -185,7 +188,7 @@ describe("refusals and late answers of a remote gateway", () => {
     gateways.on("PATCH", `${east}/api/agents/assistant%40east/webhooks/triage`, () => new Promise((resolve) => { finish = () => resolve({ json: { ...hook, enabled: false } }); }));
     gateways.on("GET", "/api/agents/assistant/webhooks", { json: [{ ...hook, url: "https://local.example.test/hook" }] });
     mount("/agents/assistant%40east/extensions/webhooks");
-    await vi.waitFor(() => expect(container.querySelector('[role="switch"]')).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(false));
     container.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
     await vi.waitFor(() => expect(finish).toBeDefined());
     go("/agents/assistant/extensions/webhooks");
@@ -202,6 +205,7 @@ describe("webhook page route", () => {
   const hooks = [{ name: "triage", credentialMode: "team", enabled: true, url: "https://east.example.test/hooks/assistant/triage/secret" }];
 
   it("opens for a remote agent when only the remote gateway loads webhooks", async () => {
+    remoteTeamWebhookPermission(true);
     gateways.on("GET", `${east}/api/agents/assistant%40east/webhooks`, { json: hooks });
     gateways.on("PATCH", `${east}/api/agents/assistant%40east/webhooks/triage`, { json: { ...hooks[0], enabled: false } });
     mount("/agents/assistant%40east/extensions/webhooks");
@@ -213,7 +217,18 @@ describe("webhook page route", () => {
     expect(gateways.localConfigurationRequests()).toEqual([]);
   });
 
+  it("keeps Team webhook actions out of the page when the remote gateway denies management", async () => {
+    remoteTeamWebhookPermission(false);
+    gateways.on("GET", `${east}/api/agents/assistant%40east/webhooks`, { json: [{ name: "triage", enabled: true, credentialMode: "team" }] });
+    mount("/agents/assistant%40east/extensions/webhooks");
+    await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true));
+    expect(container.querySelector("input[readonly]")).toBeNull();
+    expect(container.querySelector(".wh-more")).toBeNull();
+    expect(gateways.localConfigurationRequests()).toEqual([]);
+  });
+
   it("creates, edits, regenerates and deletes a remote agent's webhook from the page through the relay only", async () => {
+    remoteTeamWebhookPermission(true);
     const base = `${east}/api/agents/assistant%40east/webhooks`;
     const item = { ...hooks[0], prompt: "Sort $WEBHOOK_PAYLOAD", langfuseTracing: false, maxPayloadSize: 1048576, verification: null, hasSigningSecret: false };
     const created = { ...item, name: "deploys", url: "https://east.example.test/hooks/assistant/deploys/first" };
@@ -291,6 +306,7 @@ describe("webhook page route", () => {
   });
 
   it("keeps webhooks of equal agent IDs on two gateways apart", async () => {
+    remoteTeamWebhookPermission(true);
     setCapabilitiesForTests({ extensions: { webhooks: true }, multiUser: false });
     gateways.on("GET", `${east}/api/agents/assistant%40east/webhooks`, { json: [{ ...hooks[0], url: "https://east.example.test/hook" }] });
     gateways.on("GET", "/api/agents/assistant/webhooks", { json: [{ ...hooks[0], url: "https://local.example.test/hook" }] });

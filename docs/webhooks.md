@@ -29,19 +29,24 @@ webhooks:
 
 The gateway picks up a webhook added to a running gateway's `agent.yaml` within a few seconds, without a restart. A webhook created on the page answers a signed POST right away; one created with a tool does once a person approves it.
 
-On startup, and when the gateway picks up a new webhook, Yoplai stores its URL secret in `$YOPLAI_HOME/webhook-secrets.json` with restrictive permissions and logs the URL:
+On startup, and when the gateway picks up a new webhook, Yoplai stores its URL secret in `$YOPLAI_HOME/webhook-secrets.json` with restrictive permissions and logs a redacted URL:
 
 ```text
-[webhooks] sales/notion -> http://127.0.0.1:4000/hooks/sales/notion/<secret>
+[webhooks] sales/notion -> http://127.0.0.1:4000/hooks/sales/notion/[redacted]
 ```
 
-Keep URL secret private and serve public webhooks over TLS. The same URL is shown on the agent's **Webhooks** page.
+Keep the URL secret private and serve public webhooks over TLS. Copy the full URL from the agent's **Webhooks** page when you can manage that webhook. Gateway access logs mask the URL secret on canonical delivery URLs and hide the entire target (including its query) for other paths in either webhook namespace, including ambiguous percent escapes at the namespace boundary, literal or encoded backslash separators, and paths changed by URL normalization. Proxy error logs hide the entire target.
+
+If a YAML merge or alias prevents a settings change from taking effect safely,
+Yoplai returns `409` without changing the file or credentials. Edit `agent.yaml`
+directly for those changes. URL rotation does not edit YAML.
 
 ## Run as
 
 Open an agent's configuration, then **Webhooks**, to choose **Mine** or **Team**
-for each webhook. Team is the default for new and existing webhooks and uses
-only team connections. Mine uses the signed-in owner's personal OAuth/MCP
+for each webhook. Team is the default configuration and uses only team
+connections. The page defaults to Mine when the requester cannot manage Team
+webhooks. Mine uses the signed-in owner's personal OAuth/MCP
 connections first, with team fallback when no personal connection exists.
 Mine requires multi-user mode and an authenticated user.
 
@@ -57,7 +62,7 @@ webhooks:
 
 The UI and API derive `ownerUserId` from the authenticated session. Other
 users see **Owned by <name>** and cannot change the setting, including
-superadmins. Only the owner can switch back to Team, which clears the owner.
+superadmins. Only the owner can switch back to Team, and only if they also manage the agent. This clears the owner. Switching from Team to Mine likewise requires agent management permission.
 If an owner leaves, an operator must edit `agent.yaml` to recover the webhook.
 An owner whose agent access has been revoked cannot start a run; the existing
 run error logging and trace stream report the access failure.
@@ -65,8 +70,7 @@ run error logging and trace stream report the access failure.
 After verification handshakes and signature checks, owner mode returns HTTP
 409 with `Webhook owner is missing; assign an owner before running it` when
 the owner is absent, or `Owner credentials require multi-user mode` when
-multi-user mode is disabled. No run starts in either case. URLs, signatures,
-and provider verification handshakes are unchanged.
+multi-user mode is disabled. No run starts in either case.
 
 ## Enabled
 
@@ -88,9 +92,8 @@ A webhook an agent creates with `webhooks.create` is saved with
 `enabled: false` and `pendingApproval: true`, so its URL answers 404. The
 Webhooks page shows it as **Waiting for approval**; review it, then turn it on
 with its switch. A person turning a webhook on or off removes
-`pendingApproval`. No tool can turn a webhook on or off. Anyone who can
-configure the agent approves a Team webhook; only its owner approves a Mine
-webhook.
+`pendingApproval`. No tool can turn a webhook on or off. Only an agent manager
+can approve a Team webhook; only its owner can approve a Mine webhook.
 
 ## Settings API
 
@@ -106,14 +109,13 @@ returns errors as `{ error, field? }`.
 | POST | `/api/agents/:id/webhooks/:name/rotate` | New URL secret; the old URL stops working at once |
 
 A settings item has `name`, `credentialMode`, `enabled`, `pendingApproval`,
-`url`, and an optional owner id/display name. `url` is the full secret URL
-(`<base>/hooks/<agentId>/<name>/<secret>`), so treat the response as
-sensitive. `<base>` is `server.baseUrl` when set (trailing slash removed); else
-the gateway's local address. For a requester who may change the webhook, the
-item also has `prompt`, `langfuseTracing`, `maxPayloadSize`, `verification`
+and an optional owner id/display name. Only a requester who may manage the
+webhook receives the full secret `url` (`<base>/hooks/<agentId>/<name>/<secret>`)
+and `prompt`, `langfuseTracing`, `maxPayloadSize`, `verification`
 and `hasSigningSecret`, read from the raw `agent.yaml` (a `$env:` reference
 comes back as the reference, never its value). A signing secret's value is
-never returned.
+never returned. `<base>` is `server.baseUrl` when set (trailing slash removed),
+otherwise the gateway's local address. Settings responses are not cacheable.
 
 Editable fields: `prompt` (non-empty), `credentialMode`, `enabled`,
 `langfuseTracing`, `maxPayloadSize` (positive integer, bytes), `verification`
@@ -122,8 +124,15 @@ Editable fields: `prompt` (non-empty), `credentialMode`, `enabled`,
 fields, wrong types and client-supplied owner ids are rejected with 400. A
 string starting with `$env:` is only accepted when it equals the stored value
 (the round trip of a hand-written reference); `$secret:` is always rejected.
-Nothing is written when a request is rejected. Changing, enabling, rotating or
-deleting an owner-mode webhook requires its owner, with no superadmin override.
+Nothing is written when a request is rejected. In multi-user mode, only the
+owner can manage a Mine webhook, with no superadmin override. Creating, editing,
+approving, rotating or deleting a Team webhook requires agent management
+permission. The gateway checks current access and permissions before applying
+queued changes; denied writes return 403. On a single-user gateway, a local
+user can manage Team webhooks and existing Mine entries without matching a
+stored owner ID. This exception applies only when config and the running gateway
+both indicate single-user mode, before and after the request waits. It does not
+enable Mine deliveries in single-user mode.
 
 ## Signing secret
 
@@ -141,9 +150,9 @@ Every agent gets `webhooks.list`, `webhooks.create`, `webhooks.update`,
 `extensions.webhooks.enabled` is `false`. They act on the agent's own webhooks
 with the API's rules, and only in a chat turn a person started (not a webhook,
 job, heartbeat, agent, background, compaction, extension input or subagent
-report turn). In multi-user mode they need a signed-in user and see Team
-webhooks and the user's own Mine webhooks only. Results carry the full URL; no
-result carries a signing secret. A signing secret passed to `create` or
+report turn). In multi-user mode they need an eligible signed-in user; only
+superadmins bypass account approval. They see Team webhooks and the user's own Mine webhooks only. Team URLs and editable settings
+are returned only to agent managers. No result carries a signing secret. A signing secret passed to `create` or
 `update` is recorded in the conversation, so users may prefer setting it on the
 Webhooks page. A created webhook waits for approval (see [Approval](#approval)).
 
@@ -180,14 +189,15 @@ webhook session path. Owner-mode routes with no owner return 409.
 
 Available interpolation:
 
-- `$WEBHOOK_ORIGIN_URL`
+- `$WEBHOOK_ORIGIN_URL` — request URL with the URL secret replaced by `[redacted]`
 - `$WEBHOOK_HEADERS`
 - `$WEBHOOK_PAYLOAD`
 - `$WEBHOOK_GATE_CONTEXT` — gate context serialized as JSON, or empty when absent
 
 Legacy runs use a fresh `webhook:<agentId>:<name>:<requestId>` session unless
 the gate returns a valid `sessionScope`. Langfuse uses the `webhook` surface
-unless `langfuseTracing: false`.
+unless `langfuseTracing: false`. Gate context and Langfuse source URL metadata
+also receive the redacted URL.
 
 Durable prompts omit the URL secret and query string, as well as the
 authorization, cookie and provider signature headers. Interpolated payload,
@@ -227,8 +237,8 @@ See [script isolation](container-isolation.md#scheduler-scripts-and-webhook-gate
 `.sh` and `.bash` files run under Bash without an executable bit. Other files
 need a shebang and `chmod +x`. Stdin receives the raw POST body or the serialized
 query string for GET. The gate receives `WEBHOOK_AGENT_ID`, `WEBHOOK_NAME`,
-`WEBHOOK_REQUEST_ID`, `WEBHOOK_ORIGIN_URL`, and `WEBHOOK_HEADERS` (JSON) in its
-environment.
+`WEBHOOK_REQUEST_ID`, `WEBHOOK_ORIGIN_URL` (redacted), and
+`WEBHOOK_HEADERS` (JSON) in its environment.
 
 The last non-empty stdout line can return these JSON fields:
 
@@ -297,9 +307,15 @@ two such lines as Markdown horizontal rules is now interpreted as frontmatter.
 
 ## Verification and signatures
 
-`verification` handles provider setup requests containing known header or JSON payload field. Matching setup request returns verification response without invoking agent. Requests without field continue normal processing.
+`verification` handles provider setup requests containing a configured header or
+JSON payload field. Matching requests log only the configured field's value and
+return the verification response without starting a run. Requests without the
+field continue normal processing.
 
-Known GitHub, Notion, and Zendesk integrations verify HMAC-SHA256 when `signingSecret` is set. `$env:` references are supported. Payload limit defaults to 1 MB and can be changed per webhook.
+When `signingSecret` is configured, event deliveries require a valid GitHub,
+Notion, or Zendesk HMAC-SHA256 signature. An unrecognized scheme or an empty or
+unresolved secret fails verification. `$env:` references are supported. Payload
+limit defaults to 1 MB and can be changed per webhook.
 
 ## Rotate URL secret
 
@@ -310,6 +326,6 @@ tool, or the CLI:
 pnpm yoplai webhooks rotate sales notion
 ```
 
-Running gateways detect rotated secrets without restart. Update provider destination immediately after rotation.
+The CLI prints the new URL for the operator. Running gateways detect rotated secrets without restart. Update the provider destination immediately after rotation.
 
 Example prompt templates live under [`docs/examples/webhooks/`](examples/webhooks/).

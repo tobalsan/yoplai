@@ -92,6 +92,73 @@ describe("createExtensionContext media helpers", () => {
     expect(getAgent("alpha")!.webhooks?.["github-push"]).toMatchObject({ enabled: false, pendingApproval: true });
   });
 
+  it("denies a queued webhook tool rotation when an ordinary admin loses approval", async () => {
+    const { default: Database } = await import("better-sqlite3");
+    const { default: lockfile } = await import("proper-lockfile");
+    const { setMultiUserRuntime } = await import("@yoplai/extension-multi-user/runtime-state");
+    const { writeTestV3Config } = await import("../test-utils/v3-config.js");
+    await writeTestV3Config(tmpDir, {
+      agents: [{ id: "alpha", extraYaml: "webhooks:\n  incoming: { prompt: Sample, credentialMode: owner, ownerUserId: alice }" }],
+      extensions: { multiUser: { enabled: true, sessionSecret: "synthetic-session-secret-for-context-test", emailAndPassword: { enabled: true } } },
+    });
+    const { createExtensionContext, bindExtensionContext } = await import("./context.js");
+    const { loadConfig } = await import("../config/index.js");
+    const { getExtensionRuntime } = await import("./registry.js");
+    const extensionRuntime = getExtensionRuntime();
+    const isEnabled = extensionRuntime.isEnabled.bind(extensionRuntime);
+    vi.spyOn(extensionRuntime, "isEnabled").mockImplementation((id, config) => id === "multiUser" || isEnabled(id, config));
+    const ctx = bindExtensionContext(createExtensionContext(loadConfig()), { id: "webhooks" });
+    const workspace = path.join(tmpDir, "agents", "alpha");
+    const yamlPath = path.join(workspace, "agent.yaml");
+    const storePath = path.join(tmpDir, "webhook-secrets.json");
+    const yaml = await fs.readFile(yamlPath, "utf8");
+    const secrets = JSON.stringify({ "alpha:incoming": "sample-url-key" });
+    await fs.writeFile(storePath, secrets);
+
+    const db = new Database(":memory:");
+    try {
+      db.exec("CREATE TABLE user (id TEXT, name TEXT, email TEXT, approved INTEGER, role TEXT, banned INTEGER)");
+      db.prepare("INSERT INTO user VALUES ('alice', 'Alice', 'alice@example.test', 1, 'admin', 0)").run();
+      type Runtime = NonNullable<Parameters<typeof setMultiUserRuntime>[0]>;
+      const runtime: Pick<Runtime, "db"> & { forks: Pick<Runtime["forks"], "getForkByAgentId"> } = {
+        db, forks: { getForkByAgentId: () => null },
+      };
+      setMultiUserRuntime(runtime as Runtime);
+      const actor = { userId: "alice" };
+      expect(await ctx.manageAgentWebhooks!("alpha", actor, { action: "list" })).toMatchObject([{ url: expect.stringContaining("sample-url-key") }]);
+      const release = await lockfile.lock(workspace, { realpath: false });
+      const lock = vi.spyOn(lockfile, "lock");
+      const result = expect(ctx.manageAgentWebhooks!("alpha", actor, { action: "rotate", name: "incoming" }))
+        .rejects.toMatchObject({ status: 403 });
+      try {
+        await vi.waitFor(() => expect(lock).toHaveBeenCalledWith(workspace, expect.anything()));
+        db.prepare("UPDATE user SET approved = 0 WHERE id = 'alice'").run();
+      } finally {
+        await release();
+        lock.mockRestore();
+        await result;
+      }
+      expect(await fs.readFile(yamlPath, "utf8")).toBe(yaml);
+      expect(await fs.readFile(storePath, "utf8")).toBe(secrets);
+    } finally {
+      setMultiUserRuntime(null);
+      db.close();
+    }
+  });
+
+  it("denies the local webhook tool bypass when only the registry indicates multi-user mode", async () => {
+    const { writeTestV3Config } = await import("../test-utils/v3-config.js");
+    await writeTestV3Config(tmpDir, { agents: [{ id: "alpha" }] });
+    const { createExtensionContext, bindExtensionContext } = await import("./context.js");
+    const { loadConfig } = await import("../config/index.js");
+    const { getExtensionRuntime } = await import("./registry.js");
+    const extensionRuntime = getExtensionRuntime();
+    const isEnabled = extensionRuntime.isEnabled.bind(extensionRuntime);
+    vi.spyOn(extensionRuntime, "isEnabled").mockImplementation((id, config) => id === "multiUser" || isEnabled(id, config));
+    const ctx = bindExtensionContext(createExtensionContext(loadConfig()), { id: "webhooks" });
+    await expect(ctx.manageAgentWebhooks!("alpha", {}, { action: "list" })).rejects.toMatchObject({ status: 403 });
+  });
+
   it("tells an extension whether the device relay of a user is online", async () => {
     const { writeTestV3Config } = await import("../test-utils/v3-config.js");
     await writeTestV3Config(tmpDir, { agents: [{ id: "alpha" }] });

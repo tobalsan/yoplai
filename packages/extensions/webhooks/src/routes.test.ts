@@ -199,6 +199,20 @@ describe("webhook prompt frontmatter", () => {
     );
   });
 
+  it.each(["", "$env:WEBHOOK_UNSET_TEST_KEY"])("rejects empty or unresolved signing secrets (%s)", async (signingSecret) => {
+    const hook = fixture("Handle sample", {}, { signingSecret });
+    expect((await hook.request()).status).toBe(401);
+    expect(hook.runAgent).not.toHaveBeenCalled();
+  });
+
+  it("logs the setup field without the URL key or unrelated payload fields", async () => {
+    const hook = fixture("Handle sample", {}, { verification: { location: "payload", fieldName: "check" } });
+    const response = await hook.request(JSON.stringify({ check: "fixture-check", request: "/hooks/sales/notion/secret", note: "fixture-other-field" }));
+    expect(response.status).toBe(200);
+    expect(hook.info.mock.calls).toEqual([['[webhooks] sales/notion verification request: "fixture-check"']]);
+    expect(hook.runAgent).not.toHaveBeenCalled();
+  });
+
   it("rejects a hand-edited owner setting in single-user mode", async () => {
     const hook = fixture("Handle event", {}, {
       credentialMode: "owner", ownerUserId: "user-alice",
@@ -306,7 +320,7 @@ describe("webhook prompt frontmatter", () => {
     }));
     expect(submit.mock.calls[0]?.[0].owner).toBeUndefined();
     expect(hook.runAgent).toHaveBeenCalledWith(expect.objectContaining({
-      message: "Body=inventory URL=http://localhost/hooks/sales/notion/secret",
+      message: "Body=inventory URL=http://localhost/hooks/sales/notion/[redacted]",
     }));
   });
 
@@ -541,7 +555,7 @@ process.stdin.on("end", () => console.log(JSON.stringify({wakeAgent: true, conte
       agent: "sales",
       name: "notion",
       requestId,
-      origin: "http://localhost/hooks/sales/notion/secret",
+      origin: "http://localhost/hooks/sales/notion/[redacted]",
       headers: { "content-type": "application/json" },
       cwd: fs.realpathSync(hook.workspace),
     });
@@ -897,12 +911,12 @@ describe("webhook routes", () => {
       metadata: {
         webhookName: "notion",
         agentId: "sales",
-        sourceUrl: "http://localhost/hooks/sales/notion/secret",
+        sourceUrl: "http://localhost/hooks/sales/notion/[redacted]",
         requestPayload: '{"ticket":123}',
       },
     });
     expect(captured?.message).toContain(
-      "URL=http://localhost/hooks/sales/notion/secret"
+      "URL=http://localhost/hooks/sales/notion/[redacted]"
     );
     expect(captured?.message).toContain(
       'HEADERS={"content-type":"application/json"}'
@@ -1551,7 +1565,7 @@ describe("webhooks extension lifecycle", () => {
 
     const secret = loadWebhookSecrets(dataDir)["sales:notion"];
     expect(secret).toMatch(/\S{16,}/);
-    expect(info).toHaveBeenCalledWith(expect.stringContaining(`/hooks/sales/notion/${secret}`));
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("/hooks/sales/notion/[redacted]"));
     const response = await createApp().fetch(
       new Request(`http://localhost/hooks/sales/notion/${secret}`, { method: "POST", body: "{}" })
     );

@@ -276,7 +276,7 @@ and open finished traces at the final output; see [scheduler run monitoring](pac
 - [Session model routing](docs/model-routing.md) — quota ownership, rollout, rollback and shadow reports
 - [Self-hosting](docs/self-hosting.md) — services, remote access, upgrades, backups
 - [Extensions](docs/extensions.md) — optional feature catalog and enablement
-- [Webhooks](docs/webhooks.md) — HTTP-triggered agent runs
+- [Webhooks](docs/webhooks.md) — HTTP-triggered agent runs with owner- or manager-scoped URLs
 - [Container isolation](docs/container-isolation.md) — Docker sandboxing and OneCLI
 - [Web UI](docs/web-ui.md) — routes and product workflows
 - [CLI](docs/cli.md) and [API](docs/api.md)
