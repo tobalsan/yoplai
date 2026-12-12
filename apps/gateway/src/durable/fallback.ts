@@ -116,7 +116,7 @@ export async function reserveFallback(conversation: Conversation, id: Submission
     const input = failed.first === undefined ? undefined : await tx.entry(failed.first);
     const startedAt = Date.now();
     const fallback = { ...state.model };
-    const submissionId = await conversation.submit(tx, { type: "continue", requestId: "fallback:" + failed.taskId });
+    const submissionId = await conversation.admit(tx, { type: "continue", requestId: "fallback:" + failed.taskId });
     await configure(tx, conversation.id, { model: fallback });
     const category = getProviderErrorCategory(undefined, error);
     const next: Attempt = {

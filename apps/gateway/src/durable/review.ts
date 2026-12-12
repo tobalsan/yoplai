@@ -156,7 +156,7 @@ export function createReplyReview(
           if (prior?.digest === digest && prior.state === "approved") return;
           if (prior?.digest === digest && prior.state === "rejected") {
             continuing = prior.hint !== undefined;
-            return prior.hint ? { continue: prior.hint } : undefined;
+            return prior.hint ? { kind: "continue", continue: prior.hint } : undefined;
           }
 
           openWindow(api.conversationId);
@@ -202,7 +202,7 @@ export function createReplyReview(
             }
           }
           continuing = hint !== undefined;
-          return hint ? { continue: hint } : undefined;
+          return hint ? { kind: "continue", continue: hint } : undefined;
         } finally {
           if (!continuing) {
             closeWindow(api.conversationId);

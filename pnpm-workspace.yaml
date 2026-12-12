@@ -25,6 +25,6 @@ overrides:
   # pnpm hoist a newer minor whose internals no longer match.
   '@better-auth/core': 1.6.30
 patchedDependencies:
-  '@earendil-works/pi-coding-agent@1.6.0': patches/@earendil-works__pi-coding-agent@1.6.0.patch
+  '@earendil-works/pi-ai@1.9.1': patches/@earendil-works__pi-ai@1.9.1.patch
   '@silvia-odwyer/photon@0.3.3': patches/@silvia-odwyer__photon@0.3.3.patch
   solid-refresh@0.6.3: patches/solid-refresh@0.6.3.patch

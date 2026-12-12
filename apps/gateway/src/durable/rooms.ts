@@ -253,7 +253,7 @@ export class RoomConversations {
       inbox.items.splice(index, 1);
       if (run && authorize) {
         // A busy conversation applies this write at a boundary. Keep the cancelled batch's queue position.
-        await conversation.submit(tx, { type: "write", requestId: "room-cancel-context:" + id, entry });
+        await conversation.admit(tx, { type: "write", requestId: "room-cancel-context:" + id, entry });
         inbox.items.splice(index, 0, inbox.items.pop()!);
       } else {
         // A write submission to an idle room can place other retained inputs and start a run.
@@ -585,7 +585,7 @@ export class RoomConversations {
     const seed = thread ? this.threadHandoff(room.roomId, thread) : this.handoff(room.roomId, joinSeq);
     await conversation.commit(async (tx) => {
       const progress = await tx.doc(RoomProgress, room.id);
-      if (seed) await conversation.submit(tx, {
+      if (seed) await conversation.admit(tx, {
         type: "write", requestId: `room:${scopeKey(room.roomId, room.threadId)}:${this.agentId}:seed:${generation}${mirror ?? ""}`,
         entry: { kind: RoomSeed.kind, model: [{ role: "user", content: seed, timestamp: Date.now() }] },
       });
@@ -634,7 +634,7 @@ export class RoomConversations {
       const data = { roomId: room.roomId, firstSeq: after + 1, lastSeq, eventIds, mentioned, ...(history.size ? { publicText: content } : {}), ...(anchor ? { anchor } : {}) };
       const requestId = `room:${scopeKey(room.roomId, room.threadId)}:${this.agentId}:${lastSeq}`;
       const entry = { kind: RoomInput.kind, data };
-      const id = await conversation.submit(tx, mentioned || run
+      const id = await conversation.admit(tx, mentioned || run
         ? { type: "input", requestId, content: modelContent, whenBusy: "steer", onAbort: "keep", entry }
         : { type: "write", requestId, entry: { ...entry, model: [{ role: "user", content, timestamp: Date.now() }] } });
       if (channelInputs.length) await this.host.enqueue(tx, room.id, id, channelInputs.map(({ route }) => route));

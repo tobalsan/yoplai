@@ -70,7 +70,7 @@ async function fixture(
         destination = { actor, route, shared: { key, kind, parentId: id } };
       }
       await conversation.commit(async (tx) => {
-        const submission = await conversation.submit(tx, { type: "write", entry: { kind: "fixture.request" } });
+        const submission = await conversation.admit(tx, { type: "write", entry: { kind: "fixture.request" } });
         await queue.enqueue(tx, conversation.id, submission, destination, 100);
       }, context);
     },
