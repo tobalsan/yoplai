@@ -3,7 +3,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { ContainerFileOutputRequestSchema, type GatewayConfig } from "@yoplai/shared";
+import { ContainerFileOutputRequestSchema, type ExtensionAgentToolContext, type GatewayConfig } from "@yoplai/shared";
 import { loadConfig } from "../config/index.js";
 import {
   getContainerTokenContext,
@@ -13,9 +13,12 @@ import { extractText } from "../media/extract.js";
 import { describeImage } from "../media/describe.js";
 import { generateImage } from "../media/generate.js";
 import { executeGenerateImage } from "../media/generate-tool.js";
+import { createSubagentToolScope } from "../extensions/subagent-tool-scope.js";
+import { ContainerExecutionEnv } from "../durable/sandbox/container-env.js";
+import { dockerExecEnvPipes } from "../durable/sandbox/transport.js";
 import { executeExtensionAgentTool } from "../extensions/tools.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
-import type { ExtensionRuntime } from "../extensions/runtime.js";
+import type { ExtensionRuntime, RunIdentity } from "../extensions/runtime.js";
 import { logError, logWarn } from "../logging.js";
 import { isFileOutputRejectedError } from "../sdk/container/file-output.js";
 import { resolveOAuthToken, type OAuthTokenLookup } from "../sdk/container/oauth-tokens.js";
@@ -56,6 +59,7 @@ type InternalToolsDeps = {
   getRuntime: () => ExtensionRuntime;
   getTokenContext: (token: string) => ContainerTokenContext | undefined;
   executeExtensionTool: typeof executeExtensionAgentTool;
+  launchSubagentEnvironment: typeof dockerExecEnvPipes;
   extractText: typeof extractText;
   describeImage: typeof describeImage;
   generateImage: typeof generateImage;
@@ -70,6 +74,7 @@ const defaultDeps: InternalToolsDeps = {
   getRuntime: getExtensionRuntime,
   getTokenContext: getContainerTokenContext,
   executeExtensionTool: executeExtensionAgentTool,
+  launchSubagentEnvironment: dockerExecEnvPipes,
   extractText,
   describeImage,
   generateImage,
@@ -184,7 +189,7 @@ async function dispatchInternalTool(
   userId?: string,
   emitProgress?: ContainerTokenContext["emitProgress"],
   signal?: AbortSignal,
-  identity?: Pick<ContainerTokenContext, "sessionOwnerId" | "requesterId" | "origin" | "conversationFiles" | "actorUserId" | "actorKind" | "source" | "sender" | "background" | "requiresDevice" | "deviceTurnToken"> & { toolCallId?: string }
+  identity?: RunIdentity,
 ): Promise<unknown> {
   signal?.throwIfAborted();
   const config = deps.getConfig();
@@ -200,7 +205,7 @@ async function dispatchInternalTool(
     userId,
     emitProgress ? (event) => { if (!signal?.aborted) emitProgress(event); } : undefined,
     signal,
-    identity
+    identity,
   );
   signal?.throwIfAborted();
   if (extensionResult.found) return extensionResult.result;
@@ -316,6 +321,24 @@ export function createInternalTools(
     armTimeout();
     const runSignal = context.abortController.signal;
     const signal = AbortSignal.any([runSignal, timeoutController.signal]);
+    const legacyTools = context.legacyExtensionTools;
+    const nativeSubagent = parsed.data.tool === "subagent";
+    const environment = nativeSubagent && legacyTools
+      ? new ContainerExecutionEnv(context.containerName, () => deps.launchSubagentEnvironment([
+        "exec", "-i", "--workdir", "/workspace", context.containerName, "node", "/app/container/agent-runner/dist/env-server-main.js",
+      ]))
+      : undefined;
+    const subagent: ExtensionAgentToolContext["subagent"] = nativeSubagent ? {
+      sandboxed: Boolean(legacyTools || context.sandboxedScript),
+      environment: environment ? async () => environment : undefined,
+      parentTools: legacyTools && ((mode) => mode === "sync" ? createSubagentToolScope(
+        () => legacyTools,
+        (tool, args, call) => dispatchInternalTool(
+          deps, tool.canonicalName, args, context.agentId, context.sessionId, context.userId,
+          context.emitProgress, AbortSignal.any([signal, call.signal]), { ...context, toolCallId: call.toolCallId, expectedExtensionId: tool.extensionId },
+        ),
+      ) : undefined),
+    } : undefined;
     let onAbort: () => void = () => {};
     try {
       signal.throwIfAborted();
@@ -363,7 +386,7 @@ export function createInternalTools(
           context.userId,
           context.emitProgress,
           signal,
-          { ...context, toolCallId: parsed.data.toolCallId }
+          { ...context, toolCallId: parsed.data.toolCallId, ...(subagent && { subagent }) }
         );
       const result = await Promise.race([work, aborted]);
       signal.throwIfAborted();
@@ -429,6 +452,7 @@ export function createInternalTools(
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener("abort", onAbort);
+      await environment?.cleanup();
     }
   });
 

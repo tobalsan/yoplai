@@ -56,6 +56,7 @@ import { packTeamOutcomes } from "./team-outcomes.js";
 import { createMemoryTools } from "./memory-tools.js";
 import { editTopic, emptyMemory, MemoryDoc, putThreadDigest, recordMemorySource, renderMemory, threadDigest } from "./memory.js";
 import { durableHistoryIds, durableSessionHistory, type ReadableConversation } from "./session-history.js";
+import type { ContainerExecutionEnv } from "./sandbox/container-env.js";
 import { createDurableTools, DurableAccessDenied } from "./tools.js";
 import { inputsFromRequester, isHumanInput, requesterOwner } from "./requester.js";
 import { ChildDigestEntry, ChildInputEntry, ChildSeedEntry, type BackgroundChild, type MainIdentityMap, FailureNoteEntry, type FailureNoteData, InputEntry, isPrivateThread, MainMap, ReviewDoc, ThreadMap, ThreadNoteEntry, ThreadSeedEntry, type ThreadRecord, type SharedParent, type SharedParentRef, type GroupDigestLink, type ThreadNoteData, type StoredSubagentReport } from "./state.js";
@@ -363,6 +364,12 @@ export class DurableHost {
     const registry = createRegistry();
     const owners = new Map<ConversationId, string>();
     const memoryTools = createMemoryTools((id) => host?.memoryKey(id));
+    const conversationContainer = (id: ConversationId, { agent, config, principal, roomProject }: Awaited<ReturnType<ReturnType<typeof createDurableTools>["authority"]>>) =>
+      containerPool.environment(id, agent, config, {
+        conversationFiles: principal.conversationFiles.hostPath,
+        userId: principal.userId,
+        roomFiles: roomProject?.filesPath,
+      });
     const tools = createDurableTools(agent.id, runtime, registry, (id) => owners.get(id),
       (id) => host?.sessionRef(id) ?? DURABLE_MAIN_SESSION_ID,
       (id) => host?.childKeys.has(id) ?? false,
@@ -373,7 +380,10 @@ export class DurableHost {
         if (!host) throw new Error("Durable host is not open.");
         return host.sessionHistory(id, args);
       }, rooms, (id) => host?.teamMayRun(id) ?? host?.sharedMayRun(id), async (id) => host?.runHasNonHumanInput(id) ?? false,
-      async (id) => host?.reportConversationRef(id));
+      async (id) => host?.reportConversationRef(id), async (id): Promise<ContainerExecutionEnv | undefined> => {
+        const access = await tools.authority(id);
+        if (access.agent.sandbox?.enabled) return conversationContainer(id, access);
+      });
     const review = createReplyReview(agent, runtime, tools.authority, tools.invisibleNames, () => {
       if (!harness) throw new Error("Durable host is not open.");
       return harness;
@@ -434,14 +444,9 @@ export class DurableHost {
         models,
         registry,
         async env({ conversationId }) {
-          const { agent, config, principal, roomProject } = await tools.authority(conversationId);
-          if (agent.sandbox?.enabled) {
-            return containerPool.environment(conversationId, agent, config, {
-              conversationFiles: principal.conversationFiles.hostPath,
-              userId: principal.userId,
-              roomFiles: roomProject?.filesPath,
-            });
-          }
+          const access = await tools.authority(conversationId);
+          const { agent, config } = access;
+          if (agent.sandbox?.enabled) return conversationContainer(conversationId, access);
           const owner = owners.get(conversationId);
           const ref = await host?.reportConversationRef(conversationId);
           return durableExecutionEnv(agent, config, owner && ref ? { owner, ref } : undefined);

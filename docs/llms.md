@@ -588,7 +588,7 @@ Extensions load through `extensions.<id>` unless documented auto-load compatibil
 | `projects`     | Project/slice documents, subagent runs, Space integration, CLI/API       | [README](../packages/extensions/projects/README.md)                  |
 | `scheduler`    | Recurring cron and one-shot jobs, scripts/gates, outputs, delivery sinks | [README](../packages/extensions/scheduler/README.md)                 |
 | `slack`        | Slack Socket Mode transport, threads, files, proactive tools             | [README](../packages/extensions/slack/README.md)                     |
-| `subagents`    | Native host-agent delegation with CLI and Pi SDK profiles                 | [README](../packages/extensions/subagents/README.md)                 |
+| `subagents`    | Native delegation with host CLI profiles and sandboxed or host Pi SDK runs                 | [README](../packages/extensions/subagents/README.md)                 |
 | `telegram`     | Telegram transport and proactive delivery                                | [README](../packages/extensions/telegram/README.md)                  |
 | `webhooks`     | Signed inbound webhooks, Mine/Team credentials, prompt-file model/reasoning and fail-open gates, optional scoped sessions and aborts | [`packages/extensions/webhooks`](../packages/extensions/webhooks/)   |
 

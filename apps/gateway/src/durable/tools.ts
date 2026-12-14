@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Context } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
 import { AgentDoc, defineExtension, hook, ToolTask, type ConversationId, type HookApi, type Registry, type TaskId, type ToolNamespace } from "@earendil-works/pi-durable";
 import { renderToolSignature } from "@earendil-works/pi-codemode";
 import { createToolDeferralCatalog } from "@yoplai/shared/tool-deferral";
@@ -8,6 +8,7 @@ import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent, loadConfig } from "../config/index.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
+import { createSubagentToolScope } from "../extensions/subagent-tool-scope.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
 import { getMcpAppView, yoplaiFileView } from "../mcp-apps/capture.js";
 import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
@@ -41,6 +42,7 @@ export function createDurableTools(
   /** Whether the running turn includes an input no person typed (extension input, subagent report). */
   runHasNonHumanInput?: (id: ConversationId) => Promise<boolean>,
   reportConversationRef?: (id: ConversationId) => Promise<string | undefined>,
+  containerEnvironment?: (id: ConversationId) => Promise<ContainerExecutionEnv | undefined>,
 ) {
   async function authority(id: ConversationId) {
     const owner = ownerOf(id);
@@ -113,12 +115,13 @@ export function createDurableTools(
   const registered = new Map<string, Registered[]>();
 
   async function execute(id: ConversationId, tool: Descriptor, args: unknown, {
-    callId, signal, emitProgress, sandboxFileAccess,
+    callId, signal, emitProgress, sandboxFileAccess, inheritedBackground,
   }: {
     callId: string;
     signal?: AbortSignal;
     emitProgress?: ExtensionAgentToolContext["emitProgress"];
     sandboxFileAccess?: () => ReturnType<ContainerExecutionEnv["fileAccess"]> | undefined;
+    inheritedBackground?: boolean;
   }) {
     const { agent, config, principal, legacyHistoryEnabled, roomProject } = await authority(id);
     const { kind, canonicalName, extensionId } = tool;
@@ -143,11 +146,18 @@ export function createDurableTools(
     }
     const sandboxFiles = sandboxFileAccess?.();
     if (agent.sandbox?.enabled && !sandboxFiles) return { isError: true, error: "Sandbox container is unavailable." };
+    // The Harness may have resolved a container before the current config was read.
+    const sandboxed = sandboxFiles !== undefined || agent.sandbox?.enabled === true;
+    const environment = sandboxed && containerEnvironment ? () => containerEnvironment(id) : undefined;
     const { found, result } = await executeExtensionAgentTool(
       agent, canonicalName, args, config, runtime, principal.sessionId, principal.userId,
       emitProgress, signal,
-      { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: callId, deviceTurnToken: deviceTurnToken(id),
-        ...(extensionId === "subagents" && { reportConversationRef: await reportConversationRef?.(id) }),
+      { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: callId, expectedExtensionId: extensionId,
+        ...(inheritedBackground ? { background: true } : { deviceTurnToken: deviceTurnToken(id) }),
+        ...(extensionId === "subagents" && {
+          reportConversationRef: await reportConversationRef?.(id),
+          subagent: { sandboxed, environment, parentTools: (mode: "sync" | "async") => inheritedTools(id, mode === "async", environment, signal) },
+        }),
         ...(await runHasNonHumanInput?.(id) ? { nonHumanInput: true } : {}) },
     );
     return found ? result : { isError: true, error: "Tool is no longer available." };
@@ -162,6 +172,29 @@ export function createDurableTools(
       return { block: "Tool is no longer available." };
     }
     return { agent };
+  }
+
+  function inheritedTools(
+    id: ConversationId, background: boolean,
+    environment: (() => Promise<ContainerExecutionEnv | undefined>) | undefined,
+    parentSignal?: AbortSignal,
+  ) {
+    return createSubagentToolScope(
+      async () => (await describe(id)).filter(({ kind }) => kind === "extension"),
+      async (tool, args, call) => {
+        const signal = !background && parentSignal ? AbortSignal.any([parentSignal, call.signal]) : call.signal;
+        const { block } = await checkCall(id, tool);
+        if (block) return { isError: true, error: block };
+        signal.throwIfAborted();
+        const env = await environment?.().catch(() => undefined);
+        if (environment && !env) return { isError: true, error: "Sandbox container is unavailable." };
+        return execute(id, tool, args, {
+          callId: call.toolCallId, signal, inheritedBackground: background,
+          sandboxFileAccess: () => env?.fileAccess(withAbortSignal(signal, BACKGROUND_CONTEXT)),
+        });
+      },
+      background,
+    );
   }
 
   async function runtimeTools(id: ConversationId, emitProgress: ExtensionAgentToolContext["emitProgress"]) {

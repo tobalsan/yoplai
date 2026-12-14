@@ -359,11 +359,29 @@ export function getContainerAdapter(): SdkAdapter {
           params.agent,
           params.model
         );
+        input = await new ContainerInputBuilder(toolBridge).build(
+          {
+            ...params,
+            message: appendAttachmentContext(
+              params.message,
+              [attachmentContext, imageDescriptionContext]
+                .filter(Boolean)
+                .join("\n\n")
+            ),
+          },
+          config,
+          agentToken,
+          isFirstRun ? FIRST_RUN_BOOTSTRAP_PROMPT : undefined,
+          runId,
+          oauthTokens,
+          selectedSkills.skills.length ? "/skills" : undefined
+        );
         registerContainerToken(agentToken, {
           agentId: params.agentId,
           sessionId: params.sessionId,
           runId,
           containerName,
+          legacyExtensionTools: toolBridge.extensionTools,
           roots: {
             workspace: params.workspaceDir,
             data: hostDataDir,
@@ -388,23 +406,6 @@ export function getContainerAdapter(): SdkAdapter {
           emitProgress: (event) =>
             params.onEvent({ type: "progress", ...event }),
         });
-        input = await new ContainerInputBuilder(toolBridge).build(
-          {
-            ...params,
-            message: appendAttachmentContext(
-              params.message,
-              [attachmentContext, imageDescriptionContext]
-                .filter(Boolean)
-                .join("\n\n")
-            ),
-          },
-          config,
-          agentToken,
-          isFirstRun ? FIRST_RUN_BOOTSTRAP_PROMPT : undefined,
-          runId,
-          oauthTokens,
-          selectedSkills.skills.length ? "/skills" : undefined
-        );
         invisibleToolNames = new Set(
           input.extensionTools
             ?.filter((tool) => tool.extensionId === "taskLifecycle")

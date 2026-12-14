@@ -9,6 +9,7 @@ import { generateImageTool } from "../../media/generate-tool.js";
 import { yoplaiFileView } from "../../mcp-apps/capture.js";
 
 export class ContainerToolBridge {
+  extensionTools: NonNullable<import("./tokens.js").ContainerTokenContext["legacyExtensionTools"]> = [];
   readonly mcpViews = new Map<string, McpAppView>();
 
   async buildSystemPrompts(
@@ -41,12 +42,16 @@ export class ContainerToolBridge {
     const sendFileName = claimAgentToolName("send_file", usedToolNames);
     this.mcpViews.clear();
     this.mcpViews.set(sendFileName, yoplaiFileView);
-    for (const tool of tools) {
+    const launchTools = tools.map(({ extensionId, extensionDescription, name, description, namespace, parameters, outputSchema }) => ({
+      extensionId, extensionDescription, name, description, namespace, parameters, outputSchema, canonicalName: name,
+    }));
+    this.extensionTools = tools.map((tool, index) => {
       const name = claimAgentToolName(tool.name, usedToolNames);
       if (tool.mcp?.ui?.resourceUri) this.mcpViews.set(name, {
         server: tool.mcp.server, tool: tool.mcp.tool, resourceUri: tool.mcp.ui.resourceUri,
       });
-    }
+      return { ...launchTools[index], name };
+    });
     const gatewayTools: ContainerExtensionTool[] = [{
       extensionId: "gateway",
       name: "extract_document",
@@ -60,15 +65,6 @@ export class ContainerToolBridge {
     });
     if (config.imageGeneration?.enabled === true) gatewayTools.push(generateImageTool);
     if (params.context?.project?.id) gatewayTools.push(...projectTools);
-    return tools.map<ContainerExtensionTool>((tool) => ({
-      extensionId: tool.extensionId,
-      extensionDescription: tool.extensionDescription,
-      name: tool.name,
-      canonicalName: tool.name,
-      description: tool.description,
-      namespace: tool.namespace,
-      parameters: tool.parameters,
-      outputSchema: tool.outputSchema,
-    })).concat(gatewayTools);
+    return [...launchTools, ...gatewayTools];
   }
 }

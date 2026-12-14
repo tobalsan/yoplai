@@ -444,7 +444,7 @@ function registerSubagentRoutes(app: Hono): void {
 
 function offersSubagent(agent: AgentConfig, config?: GatewayConfig) {
   const subagents = config?.extensions?.subagents;
-  return !agent.sandbox?.enabled && agent.extensions?.subagents?.enabled !== false &&
+  return agent.extensions?.subagents?.enabled !== false &&
     subagents?.enabled !== false && (!config?.extensions?.multiUser?.enabled || Boolean(subagents));
 }
 
@@ -456,6 +456,7 @@ const startRequest = z.object({
   prompt: nonempty,
   cwd: nonempty.optional(),
   mode: modeSchema,
+  inheritTools: z.boolean().optional(),
   reportInstruction: z.string().optional(),
 });
 const resumeRequest = z.object({
@@ -463,6 +464,7 @@ const resumeRequest = z.object({
   runId: nonempty,
   prompt: nonempty,
   mode: modeSchema,
+  inheritTools: z.boolean().optional(),
 }).strict();
 const requestSchema = z.union([
   startRequest.extend({ profile: nonempty }).strict(),
@@ -507,6 +509,7 @@ const subagentTool: ExtensionAgentTool = {
       cwd: { type: "string" },
       mode: { type: "string", enum: ["sync", "async"] },
       reportInstruction: { type: "string" },
+      inheritTools: { type: "boolean", default: false },
       since: { type: ["integer", "string"] },
       status: { type: "string", enum: ["starting", "running", "done", "error", "interrupted"] },
     },
@@ -533,7 +536,7 @@ const subagentTool: ExtensionAgentTool = {
 async function executeSubagent(args: unknown, context: ExtensionAgentToolContext) {
   if (!offersSubagent(context.agent, context.config)) throw new Error("Subagent tool is unavailable.");
   const request = requestSchema.parse(args);
-  const options = { ...runtimeOptions(), signal: "mode" in request && request.mode === "sync" ? context.signal : undefined };
+  const options = { ...runtimeOptions(), workspace: context.subagent, signal: "mode" in request && request.mode === "sync" ? context.signal : undefined };
   const sessionId = context.sessionId ?? "legacy";
   const owner = context.config.extensions?.multiUser?.enabled
     ? context.userId ?? `service:${sessionId}`
@@ -558,8 +561,22 @@ async function executeSubagent(args: unknown, context: ExtensionAgentToolContext
     ? reportDestination(context, request.action === "start" ? request.reportInstruction : undefined)
     : undefined;
   const native = { agentId: context.agent.id, mode: request.mode, sessionId, toolCallId: context.toolCallId };
+  const sandboxed = context.subagent?.sandboxed === true;
+  function parentTools() {
+    if (!("inheritTools" in request) || !request.inheritTools) return;
+    const tools = context.subagent?.parentTools?.(request.mode);
+    if (!tools) throw new Error("Parent extension tools are unavailable for this call.");
+    return tools;
+  }
   if (request.action === "resume") {
-    const run = await resumeSubagentRun(options, request.runId, { owner, native, reportBack, prompt: request.prompt });
+    if (sandboxed || request.inheritTools) {
+      const existing = await getSubagentRun(options, request.runId, scope);
+      if (existing?.cli && sandboxed) {
+        throw new Error(`Run ${request.runId} runs a host CLI and cannot be resumed by sandboxed agents. Start a new run with a Pi-SDK profile or a provider/model.`);
+      }
+      if (existing?.cli) throw new Error("inheritTools works with Pi-SDK targets only.");
+    }
+    const run = await resumeSubagentRun({ ...options, parentTools: parentTools() }, request.runId, { owner, native, reportBack, prompt: request.prompt });
     return request.mode === "async" ? { runId: run.id, label: run.label, status: run.status }
       : awaitSubagentResult(options, run, context.signal);
   }
@@ -568,12 +585,17 @@ async function executeSubagent(args: unknown, context: ExtensionAgentToolContext
     ? { name: request.label, runtime: "pi-sdk", provider: request.provider, model: request.model, reasoningEffort: request.reasoningEffort }
     : profiles(context.config).find(({ name }) => name === profileName);
   if (!profile) throw new Error(`Unknown subagent profile: ${profileName}`);
+  if (sandboxed && profile.runtime !== "pi-sdk") {
+    throw new Error(`Profile ${profileName} runs a host CLI and is not available to sandboxed agents. Use a Pi-SDK profile or a provider/model.`);
+  }
+  if (sandboxed && request.cwd !== undefined) throw new Error("Sandboxed subagents work in /workspace and do not accept cwd.");
+  if (request.inheritTools && profile.runtime !== "pi-sdk") throw new Error("inheritTools works with Pi-SDK targets only.");
   const target = profile.runtime === "pi-sdk"
     ? { runtime: "pi-sdk" as const, provider: profile.provider, model: profile.model, reasoningEffort: profile.reasoningEffort ?? profile.thinking }
     : { cli: profile.cli, model: profile.model, reasoningEffort: profile.reasoningEffort ?? profile.reasoning ?? profile.thinking };
   const agent = context.agent;
-  const cwd = request.cwd ?? getContext().resolveWorkspaceDir(agent.workspaceDir ? { ...agent, workspace: agent.workspaceDir } : agent);
-  const run = await startSubagentRun(options, {
+  const cwd = request.cwd ?? getContext().resolveWorkspaceDir(!sandboxed && agent.workspaceDir ? { ...agent, workspace: agent.workspaceDir } : agent);
+  const run = await startSubagentRun({ ...options, parentTools: parentTools() }, {
     ...target,
     label: request.label,
     prompt: request.prompt,
@@ -620,8 +642,9 @@ const subagentsExtension: Extension = {
       "- Sync is the default and returns the answer. You can start several sync calls in parallel.",
       ...(!isPiSdk(agent.sdk) ? ["- CLI runtimes can time out tool calls. Keep sync work short and use async when the conversation supports report-back."] : []),
       "- Async reports back only in Durable Main and private threads.",
-      "- Pi SDK subagents have built-in workspace tools only.",
-      ...(config ? profiles(config) : []).map((profile) => {
+      "- Pi SDK subagents have workspace tools by default. Set `inheritTools: true` only when the subagent needs connectors or user accounts (Drive, Slack, Notion, MCP). Inherited tools use your current conversation's access.",
+      ...(agent.sandbox?.enabled ? ["- For sync runs longer than 5 minutes, pass `timeout` in seconds when the tool offers it."] : []),
+      ...(config ? profiles(config) : []).filter((profile) => !agent.sandbox?.enabled || profile.runtime === "pi-sdk").map((profile) => {
         const target = profile.runtime === "pi-sdk"
           ? `pi-sdk · ${profile.provider}/${profile.model}`
           : `${profile.cli} · ${profile.model ?? "CLI default"}`;

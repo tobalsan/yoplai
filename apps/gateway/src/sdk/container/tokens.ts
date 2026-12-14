@@ -1,4 +1,4 @@
-import type { ContainerFileOutputRequest, ExtensionAgentToolContext, McpAppFile } from "@yoplai/shared";
+import type { ContainerExtensionTool, ContainerFileOutputRequest, ExtensionAgentToolContext, McpAppFile } from "@yoplai/shared";
 import type { FileOutputResult } from "./file-output.js";
 
 const activeTokens = new Map<
@@ -11,6 +11,9 @@ export type ContainerTokenContext = {
   sessionId: string;
   runId: string;
   containerName: string;
+  /** Present only for a token registered by a legacy container launch. */
+  legacyExtensionTools?: readonly (ContainerExtensionTool & { canonicalName: string })[];
+  sandboxedScript?: boolean;
   roots: { workspace: string; data: string; uploads: string };
   conversationFiles?: ExtensionAgentToolContext["conversationFiles"];
   oauthProviders?: string[];

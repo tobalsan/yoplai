@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Hono, type Context } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import type { ExtensionContext, GatewayConfig, SubagentReportInput } from "@yoplai/shared";
+import { AgentSandboxConfigSchema, type AgentConfig, type ExtensionContext, type GatewayConfig, type SubagentReportInput } from "@yoplai/shared";
 import { subagentsExtension } from "./index.js";
 
 function context(
@@ -168,6 +168,37 @@ async function writeResumableProjectSubagentRun(
 }
 
 describe("subagents extension profile resolution", () => {
+  it("offers sandboxed agents only Pi profiles and explains timeout and tool inheritance", async () => {
+    const config: GatewayConfig = {
+      agents: [],
+      sessions: { idleMinutes: 360 },
+      extensions: { subagents: { profiles: [
+        { name: "Orchard", runtime: "pi-sdk", provider: "faux", model: "small" },
+        { name: "Surveyor", cli: "codex" },
+      ] } },
+    };
+    const host = { id: "scout", model: { provider: "faux", model: "small" } } as AgentConfig;
+    const sandbox = { ...host, sandbox: AgentSandboxConfigSchema.parse({ enabled: true }) };
+    await subagentsExtension.start(context(config));
+    try {
+      expect(await subagentsExtension.getAgentTools?.(sandbox)).toEqual([
+        expect.objectContaining({ name: "subagent" }),
+      ]);
+      const sandboxPrompt = await subagentsExtension.getSystemPromptContributions?.(sandbox);
+      expect(sandboxPrompt).toContain("Profile Orchard");
+      expect(sandboxPrompt).not.toContain("Surveyor");
+      expect(sandboxPrompt).toContain("pass `timeout` in seconds");
+      expect(sandboxPrompt).toContain("inheritTools: true");
+      const hostPrompt = await subagentsExtension.getSystemPromptContributions?.(host);
+      expect(hostPrompt).toContain("Profile Orchard");
+      expect(hostPrompt).toContain("Profile Surveyor");
+      expect(hostPrompt).toContain("inheritTools: true");
+      expect(hostPrompt).not.toContain("pass `timeout` in seconds");
+    } finally {
+      await subagentsExtension.stop();
+    }
+  });
+
   it("validates report destinations and lets only the authenticated report owner retarget a run", async () => {
     const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagents-"));
     const app = new Hono();

@@ -1,7 +1,7 @@
 # Subagents Extension
 
-The `subagents` extension lets host agents delegate to the gateway's Pi SDK
-models or to installed coding CLIs. The native `subagent` tool and the
+The `subagents` extension lets agents delegate to the gateway's Pi SDK models. Host
+agents can also delegate to installed coding CLIs. The native `subagent` tool and the
 `yoplai subagents` CLI use the same run store.
 
 Single-user gateways load it by default. On multi-user gateways, add
@@ -17,9 +17,8 @@ The gateway must be running for `yoplai subagents ...` commands.
 - Realtime `subagent_changed` websocket broadcasts
 - Parent-scoped run filtering for ChatView, Board, and other extensions
 
-The runtime intentionally does not own repo policy. Callers choose `cwd` and
-decide whether it must be a git repo, worktree, project Space checkout, or any
-ordinary directory. The runtime only validates that `cwd` exists.
+Host callers can choose an existing `cwd`. Sandboxed callers use the parent's
+container and always work in `/workspace`.
 
 ## Storage
 
@@ -99,7 +98,7 @@ stop, archive, and delete their runs. CLI and API callers can override
 `start` takes a conversation-unique `label`, a `prompt`, and either a `profile`
 or a gateway `provider` and `model`. Ad hoc runs accept `reasoningEffort`.
 `cwd` defaults to the calling agent's workspace. Pi SDK children have
-`read`, `bash`, `edit`, and `write`. The child's shell uses the agent's
+`read`, `bash`, `edit`, and `write`. A host child's shell uses the agent's
 environment with `YOPLAI_CONVERSATION_*` removed.
 
 `resume` takes a `runId` and a new `prompt` and continues the saved session.
@@ -109,6 +108,17 @@ Use `mode: "async"` for report-back into Durable Main or a private thread.
 `start` accepts an optional `reportInstruction` in async mode.
 CLI runtimes can impose their own MCP deadlines. Keep sync work short
 on those runtimes and use async for longer work in eligible conversations.
+
+Sandboxed agents can use Pi SDK profiles or a gateway provider/model.
+Durable sandboxes also support async report-back. Legacy containers support sync,
+including a per-call `timeout` in seconds. Custom legacy images must contain
+`/app/container/agent-runner/dist/env-server-main.js`.
+
+Set `inheritTools: true` on a Pi SDK `start` or `resume` to share the parent's
+extension tools, including MCP connectors, under the same conversation identity.
+Each attempt defaults to workspace tools. Inheritance excludes gateway core
+tools and delegation tools. Async inheritance also excludes device tools and
+uses background authorization.
 
 `status`, `logs`, and `stop` take a `runId`. Pass the previous `cursor` as
 `since` to read the next page of logs. `list` takes an optional `status`
