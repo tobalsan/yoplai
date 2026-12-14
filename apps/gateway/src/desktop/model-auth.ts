@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs/promises";
-import type { AnyModel, Api, AssistantMessage, AuthResult, Model } from "@earendil-works/pi-ai";
+import { getOpenCodeSessionHeaders, type AnyModel, type Api, type AssistantMessage, type AuthResult, type Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime, ModelRuntimeAuthOverrides } from "@earendil-works/pi-coding-agent";
 import { getProviderErrorCategory, isRetryableProviderError, type ModelSource } from "@yoplai/shared";
 import { classifyRunFailure } from "@yoplai/shared/run-failure";
@@ -304,8 +304,12 @@ export async function resolveGatewayModelCredentials(options: {
 }
 
 export async function completeModelOnce(runtime: Awaited<ReturnType<typeof createModelAuth>>["runtime"], model: Model<Api>, text: string, signal = AbortSignal.timeout(20_000), maxTokens = 256, onLength?: (text: string) => string) {
-  // OpenCode rejects requests without a session (400 MissingSessionID); Pi only adds its header when given one.
-  const result = await runtime.completeSimple(model, { messages: [{ role: "user", content: text, timestamp: Date.now() }] }, { maxTokens, signal, sessionId: randomUUID(), ...(model.provider === "openai-codex" && { transport: "sse" }) });
+  // OpenCode rejects requests without a session (400 MissingSessionID), and Pi only adds its header when given one.
+  // Other providers would treat a fresh ID as a new cache or thread session, so only OpenCode targets get one.
+  const sessionId = randomUUID();
+  const result = await runtime.completeSimple(model, { messages: [{ role: "user", content: text, timestamp: Date.now() }] }, {
+    maxTokens, signal, ...(getOpenCodeSessionHeaders(model, sessionId) && { sessionId }), ...(model.provider === "openai-codex" && { transport: "sse" }),
+  });
   if (result.stopReason === "aborted" || result.stopReason === "error") throw new Error(isSafeModelAccessError(result.errorMessage) ? result.errorMessage : "The model call failed.");
   const output = result.content.filter((part) => part.type === "text").map((part) => part.text).join("");
   return result.stopReason === "length" && onLength ? onLength(output) : output;
