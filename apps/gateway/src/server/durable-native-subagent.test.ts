@@ -881,6 +881,59 @@ function fixtureExtension(id: string, getAgentTools: NonNullable<Extension["getA
   };
 }
 
+it("inherits the local connector principal and excludes device tools in a Durable room", async () => {
+  const child = await startScriptedChild((_call, index) => index === 0
+    ? { tool: "sample_lookup", args: {} }
+    : "Room lookup complete.");
+  try {
+    const principals: (string | undefined)[] = [];
+    const gateway = await startGateway({
+      multiUser: true,
+      fixtureExtensions: [
+        fixtureExtension("sample", () => [{
+          name: "sample_lookup", description: "Look up a fixture account.", parameters: { type: "object", properties: {} },
+          execute(_args, { userId }) {
+            principals.push(userId);
+            return userId === undefined ? "shared orchard account" : "personal orchard account";
+          },
+        }]),
+        fixtureExtension("deviceTools", () => [{
+          name: "sample_device", description: "A fixture device tool.", parameters: { type: "object", properties: {} },
+          execute: () => "device tool called",
+        }]),
+      ],
+    });
+    try {
+      await child.configure(gateway.home);
+      const post = (route: string, body: object) => gateway.request("alice", route, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      const created = await post("/api/chat-projects", { name: "Orchard" });
+      expect(created.ok).toBe(true);
+      const room = "/api/rooms/" + (await created.json() as { id: string }).id;
+      expect((await post(room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+
+      gateway.script({ tool: "subagent", args: {
+        action: "start", profile: "Researcher", label: "Room lookup", prompt: "Look up the shared account.", inheritTools: true,
+      } }, "Room lookup received.");
+      expect((await post(room + "/messages", { message: "@pilot Delegate a lookup.", clientSendId: "room-lookup" })).ok).toBe(true);
+      await vi.waitFor(async () => {
+        const feed = await (await gateway.request("alice", room + "/feed")).json();
+        expect(feed.items).toContainEqual(expect.objectContaining({ role: "assistant", text: "Room lookup received." }));
+      }, { timeout: 5000 });
+
+      const parentResult = gateway.requests.at(-1)?.messages.find(({ role }) => role === "toolResult");
+      expect(parentResult).toMatchObject({
+        isError: false, content: [{ type: "text", text: expect.stringContaining('"output":"Room lookup complete."') }],
+      });
+      const tools = child.calls[0]?.tools.map(({ function: tool }) => tool.name);
+      expect(tools).toContain("sample_lookup");
+      expect(tools).not.toContain("sample_device");
+      expect(principals).toEqual([undefined]);
+      expect(child.calls[1]?.messages).toContainEqual(expect.objectContaining({ role: "tool", content: "shared orchard account" }));
+    } finally { await gateway.close(); }
+  } finally { await child.close(); }
+});
 
 it("reopens a reaped Durable sandbox for an async inherited call and applies live revocation", async () => {
   const firstShellDone = latch();
