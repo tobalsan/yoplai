@@ -1,14 +1,46 @@
 import path from "node:path";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { claimAgentToolName, type PreparePiSubagent } from "@yoplai/shared";
+import { claimAgentToolName, type ExtensionContext, type PreparePiSubagent, type SubagentModelInfo } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../../config/index.js";
-import { createModelAuth } from "../../desktop/model-auth.js";
+import { cliRuntimeById } from "../../desktop/cli-runtimes.js";
+import { createModelAuth, credentialedModels } from "../../desktop/model-auth.js";
+import { defaultModel, freeModel, strongModels } from "../../desktop/model-picker.js";
 import { gatewayToolResult } from "../../durable/tool-definition.js";
 import { durableExtensionEnv, durableShellEnv } from "../../durable/env.js";
 import { sandboxSubagentTools } from "./subagent-workspace.js";
 import { repairOrphanedToolCalls } from "./session-repair.js";
 
 const thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+
+export const listPiSubagentModels: NonNullable<ExtensionContext["listPiSubagentModels"]> = async ({ agentId }) => {
+  const agent = getAgent(agentId);
+  if (!agent) throw new Error(`Unknown agent: ${agentId}`);
+  const { runtime } = await createModelAuth();
+  const groups = await credentialedModels(runtime, { env: durableExtensionEnv(agent, loadConfig()) });
+  const catalogs = new Map<string, Map<string, Model<Api>>>();
+  for (const { provider, models } of groups) {
+    const catalog = catalogs.get(provider) ?? new Map<string, Model<Api>>();
+    for (const model of models) {
+      if (!catalog.has(model.id)) catalog.set(model.id, model);
+    }
+    catalogs.set(provider, catalog);
+  }
+
+  return Array.from(catalogs, ([provider, catalog]) => {
+    const models = [...catalog.values()];
+    const fast = defaultModel(models)?.id;
+    const strong = strongModels.get(provider);
+    return models.map((model): SubagentModelInfo => {
+      const tier = model.id === fast ? (model.id === strong ? "fast,strong" : "fast")
+        : model.id === strong ? "strong" : undefined;
+      return {
+        provider, model: model.id, name: model.name, contextWindow: model.contextWindow,
+        image: model.input.includes("image"), reasoning: model.reasoning, free: freeModel(model), tier,
+      };
+    });
+  }).flat();
+};
 
 export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, model: modelId, reasoningEffort, signal, workspace, parentTools }) => {
   const agent = getAgent(agentId);
@@ -25,7 +57,12 @@ export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, 
     mode: primary && agent.auth?.mode !== "proxy" ? agent.auth?.mode : undefined,
   });
   const model = runtime.getModel(provider, modelId);
-  if (!model) throw new Error(`Model not found: ${provider}/${modelId}`);
+  if (!model) {
+    const hint = !runtime.getProvider(provider) && cliRuntimeById(provider)
+      ? `. ${provider} is a CLI runtime, not a gateway provider.`
+      : "";
+    throw new Error(`Model not found: ${provider}/${modelId}${hint}`);
+  }
   await requireModelAuth(model, signal);
   const thinkingLevel = thinkingLevels.find((level) => level === reasoningEffort);
   if (reasoningEffort && !thinkingLevel) throw new Error(`Unknown reasoning effort: ${reasoningEffort}`);

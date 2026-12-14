@@ -108,6 +108,22 @@ Both actions default to `mode: "sync"`, return the attempt's final answer,
 and stop when the calling turn stops. Parallel sync calls can overlap.
 Use `mode: "async"` for report-back into Durable Main or a private thread.
 `start` accepts an optional `reportInstruction` in async mode.
+The prompt lists configured profiles first, then fast and strong gateway models
+with configured credentials. Pi callers also see their current model. Ad hoc
+starts from CLI runtimes use gateway models and gateway credentials. Sandboxed
+callers get the same gateway model suggestions and see Pi SDK profiles.
+
+Call `{ "action": "models", "provider": "orchard", "query": "small" }` to find
+more targets. Both filters are optional. The provider matches exactly and the
+query matches model IDs or names without regard to case. Results include
+separate `provider` and `model` values, the display name, context window, image
+input, reasoning, and whether the model is free. If results are truncated,
+narrow the filters. An unknown model or profile error suggests valid targets.
+
+Set `extensions.subagents.builtinModels: false` in `yoplai.json` to hide generated
+suggestions in prompts and errors and disable the `models` action. Explicit
+provider and model starts remain available.
+
 CLI runtimes can impose their own MCP deadlines. Keep sync work short
 on those runtimes and use async for longer work in eligible conversations.
 

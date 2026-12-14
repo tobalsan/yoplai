@@ -35,8 +35,9 @@ function latch() {
 
 type GatewayOptions = NonNullable<Parameters<typeof startDurableTestGateway>[0]>;
 
-async function startGateway({ multiUser = false, maxActiveRuns, extraYaml = "", fixtureExtensions = [], ...options }: {
+async function startGateway({ multiUser = false, maxActiveRuns, noProfiles = false, extraYaml = "", fixtureExtensions = [], ...options }: {
   maxActiveRuns?: number;
+  noProfiles?: boolean;
 } & Pick<GatewayOptions, "multiUser" | "extraYaml" | "enableDurableMode" | "customModel" | "startChannels" | "fixtureExtensions"> = {}) {
   return startDurableTestGateway({
     ...options,
@@ -47,7 +48,7 @@ async function startGateway({ multiUser = false, maxActiveRuns, extraYaml = "", 
         enabled: true, autoApprove: true, emailAndPassword: { enabled: true },
         sessionSecret: "fixture-session-secret-for-durable-tests",
       } }),
-      subagents: { maxActiveRuns, profiles: [
+      subagents: { maxActiveRuns, profiles: noProfiles ? [] : [
       { name: "Counter", cli: "codex" },
       { name: "Researcher", runtime: "pi-sdk", provider: "orchard", model: "small" },
     ] } } },
@@ -587,12 +588,19 @@ it("rejects unknown targets without creating runs and hides the tool when the ag
     gateway.script([
       { tool: "subagent", args: { action: "start", profile: "Missing", label: "First", prompt: "Count trees." } },
       { tool: "subagent", args: { action: "start", provider: "orchard", model: "missing", label: "Second", prompt: "Count trees." } },
+      { tool: "subagent", args: { action: "start", provider: "codex", model: "fixture-cli", label: "Third", prompt: "Count trees." } },
+      { tool: "subagent", args: { action: "start", provider: "opencode", model: "missing", label: "Fourth", prompt: "Count trees." } },
     ], "Checked targets.");
-    expect((await gateway.send("local", "Check the two targets.", { clientSendId: "unknown-targets" })).status).toBe(202);
+    expect((await gateway.send("local", "Check the targets.", { clientSendId: "unknown-targets" })).status).toBe(202);
     const { messages } = await gateway.history("local", "?view=full");
-    for (const error of ["Unknown subagent profile: Missing", "Model not found: orchard/missing"]) {
+    for (const error of [
+      /Unknown subagent profile: Missing\. Available profiles: .*Researcher/,
+      /Model not found: orchard\/missing\\nValid targets:.*Profile Researcher/,
+      /Model not found: codex\/fixture-cli\. codex is a CLI runtime, not a gateway provider\.\\nValid targets:.*Profile Researcher/,
+      /Model not found: opencode\/missing\\nValid targets:.*Profile Researcher/,
+    ]) {
       expect(messages).toContainEqual(expect.objectContaining({
-        role: "toolResult", toolName: "subagent", isError: true, content: [{ type: "text", text: expect.stringContaining(error) }],
+        role: "toolResult", toolName: "subagent", isError: true, content: [{ type: "text", text: expect.stringMatching(error) }],
       }));
     }
     expect(await (await gateway.request("local", "/api/subagents")).json()).toEqual({ items: [] });
@@ -1164,6 +1172,75 @@ it("keeps the sender's principal in a legacy shared channel and interrupts a tim
     removeContainerToken(token);
     await gateway.close();
     launchLegacyExec.mockReset();
+    await child.close();
+  }
+}, 15_000);
+
+it("starts a credentialed target advertised to a Codex agent through the CLI bridge", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", undefined);
+  vi.stubEnv("OPENAI_API_KEY", undefined);
+  const child = await startScriptedChild(() => "Seven seedlings.");
+  const gateway = await startGateway({
+    noProfiles: true, extraYaml: "sdk: codex",
+    customModel: { provider: "orchard", model: "small", apiKey: "fixture-model-key", baseUrl: child.baseUrl },
+  });
+  try {
+    const { getAgent, loadConfig, reloadConfig, resolveWorkspaceDir } = await import("../config/index.js");
+    const { durablePromptContributions } = await import("../durable/prompt.js");
+    const { mainPrincipal } = await import("../durable/principal.js");
+    const { getExtensionRuntime } = await import("../extensions/registry.js");
+    const { legacyRuntimeTools } = await import("../runtime-tools/legacy.js");
+    const { openRuntimeTools } = await import("../runtime-tools/server.js");
+    const { writeTestAgent } = await import("../test-utils/v3-config.js");
+    await writeTestAgent(gateway.home, { id: "pilot", model: { provider: "codex", model: "fixture-cli" }, extraYaml: "sdk: codex" });
+    reloadConfig();
+    const agent = getAgent("pilot")!;
+    expect(agent.sdk).toBe("codex");
+    const workspaceDir = resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
+    await fs.writeFile(path.join(workspaceDir, ".env"), "OPENROUTER_API_KEY=fixture-agent-key\n");
+    const config = loadConfig();
+    const extensionRuntime = getExtensionRuntime();
+    const getPrompt = async () => (await durablePromptContributions(
+      agent, config, mainPrincipal("pilot", "local", config), extensionRuntime, false,
+    )).join("\n");
+    const prompt = await getPrompt();
+    expect(prompt).not.toContain("Your current model is");
+    expect(prompt).toContain("gateway models with gateway credentials");
+    expect(prompt).toContain("- Model provider `openrouter`, model `anthropic/claude-haiku-5.5` (fast)");
+    expect(prompt).toContain("- Model provider `openrouter`, model `moonshotai/kimi-k3.1-pro` (strong)");
+    expect(prompt).not.toContain("Model provider `openai`");
+    const target = prompt.match(/^- Model provider `(orchard)`, model `([^`]+)` \(fast\)$/m);
+    expect(target?.[2]).toBe("small");
+    expect(prompt.match(/^- Model provider `orchard`.*$/gm)).toEqual(["- Model provider `orchard`, model `small` (fast)"]);
+    expect(child.calls).toHaveLength(0);
+
+    const abortSignal = new AbortController().signal;
+    const bridge = openRuntimeTools(abortSignal, () => legacyRuntimeTools({
+      agent, agentId: "pilot", sessionId: "cli-discovery", workspaceDir, message: "Count the seedlings.",
+      extensionRuntime, actorKind: "local", abortSignal, onEvent() {}, onHistoryEvent() {},
+    }));
+    try {
+      const mcp = await bridge.mcp();
+      const response = await fetch(mcp.url, {
+        method: "POST", headers: { authorization: `Bearer ${mcp.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+          name: "subagent", arguments: { action: "start", provider: target?.[1], model: target?.[2], label: "Orchard count", prompt: "Count the seedlings." },
+        } }),
+      });
+      expect(await response.json()).toMatchObject({
+        result: { content: [{ type: "text", text: expect.stringContaining("Seven seedlings.") }] },
+      });
+    } finally { bridge.close(); }
+
+    await fs.writeFile(path.join(gateway.home, "models.json"), JSON.stringify({ providers: {
+      openrouter: { modelOverrides: { "moonshotai/kimi-k3.1-pro": { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } } },
+    } }));
+    const filteredPrompt = await getPrompt();
+    expect(filteredPrompt).toContain("- Model provider `openrouter`, model `anthropic/claude-haiku-5.5` (fast)");
+    expect(filteredPrompt).not.toContain("moonshotai/kimi-k3.1-pro");
+    expect(child.calls).toHaveLength(1);
+  } finally {
+    await gateway.close();
     await child.close();
   }
 }, 15_000);

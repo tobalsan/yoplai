@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Hono, type Context } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { AgentSandboxConfigSchema, type AgentConfig, type ExtensionContext, type GatewayConfig, type SubagentReportInput } from "@yoplai/shared";
+import { AgentSandboxConfigSchema, type AgentConfig, type ExtensionContext, type GatewayConfig, type SubagentReportInput, SubagentsExtensionConfigSchema } from "@yoplai/shared";
 import { subagentsExtension } from "./index.js";
 
 import { interruptSubagentRun, setSubagentArchived, startSubagentRun, waitForSubagentBackgroundWork } from "./runtime.js";
@@ -243,6 +243,151 @@ async function writeResumableProjectSubagentRun(
 }
 
 describe("subagents extension profile resolution", () => {
+  it("only advertises the calling agent's model on Pi", async () => {
+    const pi = { id: "scout", sdk: "pi", model: { provider: "orchard", model: "small" } } as AgentConfig;
+    const cli = { ...pi, sdk: "codex", model: { provider: "codex", model: "sample-cli" } };
+    expect(await subagentsExtension.getSystemPromptContributions?.(pi)).toContain("Your current model is orchard/small.");
+    const prompt = await subagentsExtension.getSystemPromptContributions?.(cli);
+    expect(prompt).not.toContain("codex/sample-cli");
+    expect(prompt).toContain("gateway models with gateway credentials, not your CLI runtime or login");
+  });
+
+  it("lists curated profiles before fast and strong targets for sandboxed agents", async () => {
+    const config: GatewayConfig = {
+      agents: [], sessions: { idleMinutes: 360 },
+      extensions: { subagents: { profiles: [{ name: "Scout", runtime: "pi-sdk", provider: "orchard", model: "small" }] } },
+    };
+    const agent = {
+      id: "scout", model: { provider: "orchard", model: "small" },
+      sandbox: AgentSandboxConfigSchema.parse({ enabled: true }),
+    } as AgentConfig;
+    const metadata = { name: "Fixture", contextWindow: 8192, image: false, reasoning: false, free: false };
+    const listPiSubagentModels = vi.fn(async () => [
+      { ...metadata, provider: "orchard", model: "small", tier: "fast" as const },
+      { ...metadata, provider: "orchard", model: "large", tier: "strong" as const },
+      { ...metadata, provider: "grove", model: "lab/seedling", tier: "fast,strong" as const },
+      { ...metadata, provider: "grove", model: "sapling" },
+    ]);
+    await subagentsExtension.start({ ...context(config), listPiSubagentModels });
+    try {
+      const prompt = await subagentsExtension.getSystemPromptContributions?.(agent);
+      expect(String(prompt).split("\n").slice(-5)).toEqual([
+        "- Profile Scout (pi-sdk · orchard/small)",
+        "- Model provider `orchard`, model `small` (fast)",
+        "- Model provider `orchard`, model `large` (strong)",
+        "- Model provider `grove`, model `lab/seedling` (fast, strong)",
+        "- Use action `models` to see more models.",
+      ]);
+      expect(listPiSubagentModels).toHaveBeenCalledTimes(1);
+      expect(listPiSubagentModels).toHaveBeenCalledWith({ agentId: "scout" });
+    } finally {
+      await subagentsExtension.stop();
+    }
+  });
+
+  it("filters and bounds the credentialed catalog returned by the models action", async () => {
+    const config: GatewayConfig = { agents: [], sessions: { idleMinutes: 360 } };
+    const agent = { id: "scout", model: { provider: "orchard", model: "small" } } as AgentConfig;
+    const match = { provider: "orchard", model: "lab/seedling", name: "Spring Seedling", contextWindow: 8192, image: true, reasoning: false, free: true };
+    await subagentsExtension.start({
+      ...context(config),
+      listPiSubagentModels: async () => [
+        { ...match, tier: "fast" },
+        { ...match, provider: "grove" },
+        { ...match, model: "lab/early-spring", name: "Early Bud" },
+        ...Array.from({ length: 200 }, (_, index) => ({ ...match, model: `tree-${index}`, name: "Tree" })),
+      ],
+    });
+    try {
+      const [tool] = (await subagentsExtension.getAgentTools?.(agent)) ?? [];
+      expect(tool?.name).toBe("subagent");
+      const execute = (args: object) => tool!.execute(args, { agent, config });
+      expect(await execute({ action: "models", provider: "orchard", query: "SEEDLING" })).toEqual({ items: [match] });
+      expect(await execute({ action: "models", query: "EARLY" })).toMatchObject({ items: [{ model: "lab/early-spring" }] });
+      const result = await execute({ action: "models" });
+      expect(result).toMatchObject({
+        truncated: true,
+        note: expect.stringMatching(/provider.*query/),
+      });
+      const { items } = result as { items: unknown[] };
+      expect(items[0]).toEqual(match);
+      expect(items.length).toBeGreaterThan(1);
+      expect(items.length).toBeLessThan(203);
+      expect(JSON.stringify(items).length).toBeLessThanOrEqual(8000);
+    } finally {
+      await subagentsExtension.stop();
+    }
+  });
+
+  it("names usable targets in native start errors", async () => {
+    const config: GatewayConfig = { agents: [], sessions: { idleMinutes: 360 } };
+    const agent = { id: "scout", model: { provider: "orchard", model: "small" } } as AgentConfig;
+    const pick = "- Model provider `orchard`, model `small` (fast)";
+    await subagentsExtension.start({
+      ...context(config),
+      listPiSubagentModels: async () => [
+        { provider: "orchard", model: "small", name: "Small", tier: "fast", contextWindow: 8192, image: false, reasoning: false, free: false },
+      ],
+      preparePiSubagent: async () => { throw new Error("Model not found: orchard/missing"); },
+    });
+    try {
+      const [tool] = (await subagentsExtension.getAgentTools?.(agent)) ?? [];
+      expect(tool?.name).toBe("subagent");
+      const start = { action: "start", label: "Check trees", prompt: "Count the trees." };
+      expect(await tool!.execute({ ...start, profile: "Unknown" }, { agent, config })).toEqual({
+        isError: true, error: "Unknown subagent profile: Unknown. No profiles are configured.\n" + pick,
+      });
+      const curated: GatewayConfig = { ...config, extensions: { subagents: { profiles: [
+        { name: "Scout", runtime: "pi-sdk", provider: "orchard", model: "large" },
+      ] } } };
+      expect(await tool!.execute({ ...start, profile: "Unknown" }, { agent, config: curated })).toEqual({
+        isError: true, error: "Unknown subagent profile: Unknown. Available profiles: Scout",
+      });
+      expect(await tool!.execute({ ...start, provider: "orchard", model: "missing" }, { agent, config: curated })).toEqual({
+        isError: true, error: "Model not found: orchard/missing\nValid targets:\n- Profile Scout (pi-sdk · orchard/large)\n" + pick,
+      });
+    } finally {
+      await subagentsExtension.stop();
+    }
+  });
+
+  it("uses only curated profiles for discovery when builtin models are off", async () => {
+    const config: GatewayConfig = {
+      agents: [], sessions: { idleMinutes: 360 },
+      extensions: { subagents: SubagentsExtensionConfigSchema.parse({
+        builtinModels: false,
+        profiles: [{ name: "Scout", runtime: "pi-sdk", provider: "orchard", model: "small" }],
+      }) },
+    };
+    const agent = { id: "scout", model: { provider: "orchard", model: "small" } } as AgentConfig;
+    const listPiSubagentModels = vi.fn(async () => [
+      { provider: "orchard", model: "large", name: "Large", tier: "strong" as const, contextWindow: 8192, image: false, reasoning: false, free: false },
+    ]);
+    await subagentsExtension.start({
+      ...context(config), listPiSubagentModels,
+      preparePiSubagent: async () => { throw new Error("Model not found: orchard/missing"); },
+    });
+    try {
+      const prompt = await subagentsExtension.getSystemPromptContributions?.(agent);
+      expect(prompt).toContain("Profile Scout");
+      expect(prompt).not.toContain("model `large`");
+      expect(prompt).not.toContain("action `models`");
+      const [tool] = (await subagentsExtension.getAgentTools?.(agent)) ?? [];
+      expect(tool?.name).toBe("subagent");
+      expect(await tool!.execute({ action: "models" }, { agent, config })).toEqual({
+        isError: true, error: "Model listing is turned off on this gateway; use a configured profile.",
+      });
+      expect(await tool!.execute({
+        action: "start", provider: "orchard", model: "missing", label: "Check trees", prompt: "Count the trees.",
+      }, { agent, config })).toEqual({
+        isError: true, error: "Model not found: orchard/missing\nValid targets:\n- Profile Scout (pi-sdk · orchard/small)",
+      });
+      expect(listPiSubagentModels).not.toHaveBeenCalled();
+    } finally {
+      await subagentsExtension.stop();
+    }
+  });
+
   it("offers sandboxed agents only Pi profiles and explains timeout and tool inheritance", async () => {
     const config: GatewayConfig = {
       agents: [],
@@ -567,6 +712,7 @@ describe("subagents extension profile resolution", () => {
       path.join(os.tmpdir(), "yoplai-subagents-")
     );
     const projectsRoot = path.join(dataDir, "projects");
+    const projectDir = path.join(projectsRoot, "PRO-1_test");
     const binDir = path.join(dataDir, "bin");
     const app = new Hono();
     const previousPath = process.env.PATH;
@@ -574,7 +720,11 @@ describe("subagents extension profile resolution", () => {
       await fs.mkdir(binDir, { recursive: true });
       await fs.writeFile(
         path.join(binDir, "codex"),
-        ["#!/bin/sh", 'echo "$@"'].join("\n"),
+        [
+          "#!/bin/sh",
+          'echo "$@"',
+          'while [ ! -f "resume-release" ]; do sleep 0.05; done',
+        ].join("\n"),
         { mode: 0o755 }
       );
       process.env.PATH = `${binDir}:${previousPath ?? ""}`;
@@ -602,21 +752,22 @@ describe("subagents extension profile resolution", () => {
       });
 
       expect(res.status).toBe(201);
-      const logsPath = path.join(
-        projectsRoot,
-        "PRO-1_test",
-        "sessions",
-        "worker",
-        "logs.jsonl"
-      );
-      const start = Date.now();
-      while (Date.now() - start < 2000) {
-        const logs = await fs.readFile(logsPath, "utf8");
-        if (logs.includes("resume codex-session-1 follow up")) break;
-        await new Promise((resolve) => setTimeout(resolve, 50));
+      const logsPath = path.join(projectDir, "sessions", "worker", "logs.jsonl");
+      try {
+        await vi.waitFor(async () => {
+          const logs = await fs.readFile(logsPath, "utf8");
+          expect(logs).toContain("resume codex-session-1 follow up");
+        });
+      } finally {
+        // Let the harness exit after stdout arrives, then wait for final state before teardown.
+        await fs.writeFile(path.join(projectDir, "resume-release"), "");
+        await vi.waitFor(async () => {
+          const runs = await app.request("/subagents?projectId=PRO-1");
+          expect(await runs.json()).toMatchObject({
+            items: [{ id: "PRO-1:worker", status: "done", finishedAt: expect.any(String) }],
+          });
+        });
       }
-      const logs = await fs.readFile(logsPath, "utf8");
-      expect(logs).toContain("resume codex-session-1 follow up");
     } finally {
       process.env.PATH = previousPath;
       await subagentsExtension.stop();

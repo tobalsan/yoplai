@@ -9,6 +9,7 @@ import type {
   ExtensionContext,
   GatewayConfig,
   OrchestratorSource,
+  SubagentModelInfo,
   SubagentReportInput,
   SubagentRuntimeCli,
   SubagentRuntimeProfile,
@@ -75,6 +76,33 @@ function runtimeOptions() {
 function profiles(config = getContext().getConfig()): SubagentRuntimeProfile[] {
   const sdkProfiles = config.extensions?.subagents?.profiles?.filter((profile) => profile.runtime === "pi-sdk") ?? [];
   return [...sdkProfiles, ...runtimeProfiles(config)];
+}
+
+function visibleProfiles(config: GatewayConfig | undefined, sandboxed: boolean | undefined) {
+  return (config ? profiles(config) : []).filter((profile) => !sandboxed || profile.runtime === "pi-sdk");
+}
+
+function profileLines(config: GatewayConfig | undefined, sandboxed: boolean | undefined): string[] {
+  return visibleProfiles(config, sandboxed).map((profile) => {
+    const target = profile.runtime === "pi-sdk"
+      ? `pi-sdk · ${profile.provider}/${profile.model}`
+      : `${profile.cli} · ${profile.model ?? "CLI default"}`;
+    return `- Profile ${profile.name} (${target})${profile.description ? ` — ${profile.description}` : ""}`;
+  });
+}
+
+async function generatedTargets(agentId: string, config?: GatewayConfig): Promise<string[] | undefined> {
+  if (config?.extensions?.subagents?.builtinModels === false) return;
+  const ctx = extensionContext;
+  if (!ctx?.listPiSubagentModels) return;
+  try {
+    const models = await ctx.listPiSubagentModels({ agentId });
+    return models.flatMap(({ provider, model, tier }) => tier
+      ? [`- Model provider \`${provider}\`, model \`${model}\` (${tier === "fast,strong" ? "fast, strong" : tier})`]
+      : []);
+  } catch {
+    ctx.logger.warn("[subagents] Could not list gateway models");
+  }
 }
 
 function profileNames(): string[] {
@@ -500,7 +528,40 @@ const resumeRequest = z.object({
   mode: modeSchema,
   inheritTools: z.boolean().optional(),
 }).strict();
+const modelsRequest = z.object({
+  action: z.literal("models"),
+  provider: z.string().optional(),
+  query: z.string().optional(),
+}).strict();
+
+async function listModels(agentId: string, request: z.infer<typeof modelsRequest>) {
+  const ctx = extensionContext;
+  if (!ctx?.listPiSubagentModels) throw new Error("Model listing is unavailable on this gateway.");
+  let models: SubagentModelInfo[];
+  try {
+    models = await ctx.listPiSubagentModels({ agentId });
+  } catch {
+    ctx.logger.warn("[subagents] Could not list gateway models");
+    throw new Error("Model listing is unavailable on this gateway.");
+  }
+  const query = request.query?.toLowerCase();
+  const items: Omit<SubagentModelInfo, "tier">[] = [];
+  let size = 2; // JSON array brackets
+  for (const { provider, model, name, contextWindow, image, reasoning, free } of models) {
+    if (request.provider !== undefined && provider !== request.provider) continue;
+    if (query && !model.toLowerCase().includes(query) && !name.toLowerCase().includes(query)) continue;
+    const item = { provider, model, name, contextWindow, image, reasoning, free };
+    size += JSON.stringify(item).length + (items.length ? 1 : 0);
+    if (size > 8000) {
+      return { items, truncated: true, note: "Narrow the results with provider or query." };
+    }
+    items.push(item);
+  }
+  return { items };
+}
+
 const requestSchema = z.union([
+  modelsRequest,
   startRequest.extend({ profile: nonempty }).strict(),
   startRequest.extend({ provider: nonempty, model: nonempty, reasoningEffort: nonempty.optional() }).strict(),
   resumeRequest,
@@ -527,17 +588,18 @@ function reportDestination(context: ExtensionAgentToolContext, instruction?: str
 
 const subagentTool: ExtensionAgentTool = {
   name: "subagent",
-  description: "Start or resume a subagent with a prompt, or inspect and stop its runs. Start requires a label and either a profile or a provider and model. Resume, status, logs, and stop require a runId. Logs accept a since cursor from the previous result. List optionally filters by status.",
+  description: "Start or resume a subagent with a prompt, or inspect and stop its runs. Start requires a label and either a profile or a provider and model. Resume, status, logs, and stop require a runId. Logs accept a since cursor from the previous result. List optionally filters by status. Use models to find gateway targets by provider or query.",
   core: true,
   parameters: {
     type: "object",
     properties: {
-      action: { type: "string", enum: ["start", "resume", "status", "logs", "stop", "list"] },
+      action: { type: "string", enum: ["start", "resume", "status", "logs", "stop", "list", "models"] },
       runId: { type: "string" },
       label: { type: "string" },
       profile: { type: "string" },
       provider: { type: "string" },
       model: { type: "string" },
+      query: { type: "string" },
       reasoningEffort: { type: "string" },
       prompt: { type: "string" },
       cwd: { type: "string" },
@@ -555,6 +617,7 @@ const subagentTool: ExtensionAgentTool = {
       { properties: { action: { const: "resume" } }, required: ["runId", "prompt"] },
       { properties: { action: { enum: ["status", "logs", "stop"] } }, required: ["runId"] },
       { properties: { action: { const: "list" } } },
+      { properties: { action: { const: "models" } } },
     ],
   },
   async execute(args, context) {
@@ -570,13 +633,19 @@ const subagentTool: ExtensionAgentTool = {
 async function executeSubagent(args: unknown, context: ExtensionAgentToolContext) {
   if (!offersSubagent(context.agent, context.config)) throw new Error("Subagent tool is unavailable.");
   const request = requestSchema.parse(args);
+  context.signal?.throwIfAborted();
+  if (request.action === "models") {
+    if (context.config.extensions?.subagents?.builtinModels === false) {
+      throw new Error("Model listing is turned off on this gateway; use a configured profile.");
+    }
+    return listModels(context.agent.id, request);
+  }
   const options = { ...runtimeOptions(), workspace: context.subagent, signal: "mode" in request && request.mode === "sync" ? context.signal : undefined };
   const sessionId = context.sessionId ?? "legacy";
   const owner = context.config.extensions?.multiUser?.enabled
     ? context.userId ?? `service:${sessionId}`
     : "local";
   const scope = { owner, agentId: context.agent.id };
-  context.signal?.throwIfAborted();
   if (request.action === "list") {
     const runs = await listSubagentRuns(options, { scope, status: request.status });
     return { items: runs.map(({ id, label, runtime, cli, provider, model, status, startedAt, finishedAt }) =>
@@ -618,7 +687,13 @@ async function executeSubagent(args: unknown, context: ExtensionAgentToolContext
   const profile: SubagentRuntimeProfile | undefined = "provider" in request
     ? { name: request.label, runtime: "pi-sdk", provider: request.provider, model: request.model, reasoningEffort: request.reasoningEffort }
     : profiles(context.config).find(({ name }) => name === profileName);
-  if (!profile) throw new Error(`Unknown subagent profile: ${profileName}`);
+  if (!profile) {
+    const names = visibleProfiles(context.config, sandboxed).map(({ name }) => name);
+    const message = `Unknown subagent profile: ${profileName}.`;
+    if (names.length) throw new Error(`${message} Available profiles: ${names.join(", ")}`);
+    const models = await generatedTargets(context.agent.id, context.config);
+    throw new Error([`${message} No profiles are configured.`, ...(models ?? [])].join("\n"));
+  }
   if (sandboxed && profile.runtime !== "pi-sdk") {
     throw new Error(`Profile ${profileName} runs a host CLI and is not available to sandboxed agents. Use a Pi-SDK profile or a provider/model.`);
   }
@@ -638,6 +713,14 @@ async function executeSubagent(args: unknown, context: ExtensionAgentToolContext
     ...native,
     owner,
     reportBack,
+  }).catch(async (error: unknown) => {
+    if (!("provider" in request) || context.signal?.aborted || !(error instanceof Error) ||
+      !error.message.startsWith("Model not found: ")) throw error;
+    const targets = [
+      ...profileLines(context.config, sandboxed),
+      ...(await generatedTargets(agent.id, context.config) ?? []),
+    ];
+    throw new Error([error.message, "Valid targets:", ...(targets.length ? targets : ["None listed."])].join("\n"));
   });
   if (request.mode === "async") return { runId: run.id, label: run.label, status: run.status };
   return awaitSubagentResult(options, run, context.signal);
@@ -671,25 +754,25 @@ const subagentsExtension: Extension = {
   getAgentTools(agent, context) {
     return offersSubagent(agent, context?.config) ? [subagentTool] : [];
   },
-  getSystemPromptContributions(agent, context) {
+  async getSystemPromptContributions(agent, context) {
     const config = context?.config ?? extensionContext?.getConfig();
     if (!offersSubagent(agent, config)) return;
+    const models = await generatedTargets(agent.id, config);
     return [
       "Subagent tool",
       "- Call `subagent` with action `start`, a unique label and a prompt, plus a configured profile or a gateway provider and model.",
-      ...(agent.model.provider ? [`- Your current model is ${agent.model.provider}/${agent.model.model}.`] : []),
+      ...(isPiSdk(agent.sdk)
+        ? (agent.model.provider ? [`- Your current model is ${agent.model.provider}/${agent.model.model}.`] : [])
+        : ["- Ad-hoc `provider`/`model` targets run on gateway models with gateway credentials, not your CLI runtime or login. Use a profile or a listed model."]),
       "- Use `status`, `logs`, `resume` or `stop` with the run ID. Use `list` to see your runs.",
       "- Sync is the default and returns the answer. You can start several sync calls in parallel.",
       ...(!isPiSdk(agent.sdk) ? ["- CLI runtimes can time out tool calls. Keep sync work short and use async when the conversation supports report-back."] : []),
       "- Async reports back only in Durable Main and private threads.",
       "- Pi SDK subagents have workspace tools by default. Set `inheritTools: true` only when the subagent needs connectors or user accounts (Drive, Slack, Notion, MCP). Inherited tools use your current conversation's access.",
       ...(agent.sandbox?.enabled ? ["- For sync runs longer than 5 minutes, pass `timeout` in seconds when the tool offers it."] : []),
-      ...(config ? profiles(config) : []).filter((profile) => !agent.sandbox?.enabled || profile.runtime === "pi-sdk").map((profile) => {
-        const target = profile.runtime === "pi-sdk"
-          ? `pi-sdk · ${profile.provider}/${profile.model}`
-          : `${profile.cli} · ${profile.model ?? "CLI default"}`;
-        return `- Profile ${profile.name} (${target})${profile.description ? ` — ${profile.description}` : ""}`;
-      }),
+      ...profileLines(config, agent.sandbox?.enabled),
+      ...(models ?? []),
+      ...(models !== undefined ? ["- Use action `models` to see more models."] : []),
     ].join("\n");
   },
   async start(ctx) {

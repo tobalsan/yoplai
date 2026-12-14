@@ -9,7 +9,7 @@ import { classifyRunFailure } from "@yoplai/shared/run-failure";
 import { CONFIG_DIR } from "../config/index.js";
 import { badRequestReason, isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";
 import { desktopEnabled } from "./guard.js";
-import { modelReadiness } from "./model-picker.js";
+import { modelReadiness, pickerModel } from "./model-picker.js";
 import { isLiteralKey } from "./literal-key.js";
 export { isLiteralKey } from "./literal-key.js";
 
@@ -21,6 +21,38 @@ export async function environmentCredential(runtime: ModelRuntime, provider: str
   if (hasOwned) return undefined;
   const status = runtime.getProviderAuthStatus(provider);
   if (status.configured && status.source !== "stored" && status.source !== "runtime") return { native: true } as const;
+}
+
+/** Catalog models usable with each configured credential source. */
+export async function credentialedModels(runtime: ModelRuntime, { provider, env }: {
+  provider?: string;
+  env?: Record<string, string>;
+} = {}) {
+  const owned = await runtime.listCredentials();
+  const providers = runtime.getProviders().filter(({ id }) => !provider || id === provider);
+  const groups = await Promise.all(providers.map(async ({ id, auth }) => {
+    const own = owned.find(({ providerId }) => providerId === id);
+    const environment = await environmentCredential(runtime, id, Boolean(own), env);
+    const sources: {
+      provider: string;
+      source: "owned" | "environment";
+      credentialType: AuthMode;
+      models: Model<Api>[];
+      native?: true;
+    }[] = [];
+    if (own && (own.type === "oauth" ? auth.oauth : auth.apiKey)) {
+      sources.push({ provider: id, source: "owned", credentialType: own.type, models: (await runtime.getAvailable(id)).filter(pickerModel) });
+    }
+    if (environment) {
+      sources.push({
+        provider: id, source: "environment", credentialType: "api_key",
+        models: runtime.getModels(id).filter(pickerModel),
+        ...(environment.native && { native: true as const }),
+      });
+    }
+    return sources;
+  }));
+  return groups.flat();
 }
 
 /** Sources that used to read a CLI login. They only remain so old agent files still parse. */
