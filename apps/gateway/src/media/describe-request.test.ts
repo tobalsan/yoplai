@@ -1,15 +1,18 @@
 import fs from "node:fs/promises";
+import http2 from "node:http2";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { stubDesktopTestEnv } from "../test-utils/desktop-test-env.js";
 
-// Real Pi request path: the outgoing request must carry the configured key and OpenCode's session header.
+// Real Pi request path: the outgoing request must carry the configured key, OpenCode's session header, or
+// the provider's ambient auth when no key is configured.
 let root: string;
 let home: string;
 beforeEach(async () => {
   vi.resetModules();
-  root = await fs.mkdtemp(path.join(os.tmpdir(), "describe-opencode-"));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), "describe-request-"));
   home = path.join(root, "yoplai");
   await fs.mkdir(home);
   stubDesktopTestEnv(root, home);
@@ -54,4 +57,33 @@ it.each([
   await expect(describeImage(Buffer.from("image"), "image/png", config)).resolves.toBe("A red square");
   expect(requests).toEqual([{ authorization: `Bearer ${key}`, session: expect.any(String) }]);
   expect(requests[0].session).not.toBe("");
+});
+
+it("keeps Bedrock's ambient auth when no credential is configured", async () => {
+  const requests: Array<{ url?: string; authorization?: string }> = [];
+  // The AWS SDK talks HTTP/2 to Bedrock.
+  const server = http2.createServer((req, res) => {
+    requests.push({ url: req.url, authorization: req.headers.authorization });
+    req.resume();
+    req.on("end", () => res.writeHead(400, { "content-type": "application/json", "x-amzn-errortype": "ValidationException" }).end(JSON.stringify({ message: "fixture" })));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    vi.stubEnv("AWS_BEDROCK_SKIP_AUTH", "1");
+    vi.stubEnv("AWS_REGION", "us-east-1");
+    await fs.writeFile(path.join(home, "models.json"), JSON.stringify({ providers: { "amazon-bedrock": { baseUrl: `http://127.0.0.1:${port}` } } }));
+    const { describeImage } = await import("./describe.js");
+    const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+    const runtime = await ModelRuntime.create({ authPath: path.join(home, "auth.json"), modelsPath: path.join(home, "models.json") });
+    const model = runtime.getModels("amazon-bedrock").find((entry) => entry.input.includes("image"));
+    const config = { agents: [], extensions: {}, imageDescription: { enabled: true, provider: "amazon-bedrock", model: model!.id } } as never;
+    const error = await describeImage(Buffer.from("image"), "image/png", config).then(() => undefined, (failure: unknown) => String(failure));
+    expect(error).not.toContain("not configured");
+    expect(requests.length).toBeGreaterThan(0);
+    // Skip-auth signs with Pi's dummy credentials for proxies that ignore the signature.
+    expect(requests[0].authorization).toContain("Credential=dummy");
+  } finally {
+    server.close();
+  }
 });

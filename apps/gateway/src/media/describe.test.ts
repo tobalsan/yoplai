@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { describeImage } from "./describe.js";
 
 const completeSimple = vi.hoisted(() => vi.fn());
+const ambientComplete = vi.hoisted(() => vi.fn());
+const getAuth = vi.hoisted(() => vi.fn(async () => ({ auth: { apiKey: "fake-key" }, source: "stored credential" })));
 const find = vi.hoisted(() => vi.fn());
 
+vi.mock("@earendil-works/pi-ai/compat", () => ({ completeSimple: ambientComplete }));
 vi.mock("@earendil-works/pi-coding-agent", () => ({
-  ModelRuntime: { create: vi.fn(async () => ({ getModel: find, completeSimple })) },
+  ModelRuntime: { create: vi.fn(async () => ({ getModel: find, getAuth, completeSimple })) },
 }));
 
 const config = {
@@ -50,6 +53,16 @@ describe("describeImage", () => {
     const options = completeSimple.mock.lastCall?.[2] as { sessionId?: string; headers?: Record<string, string> };
     expect(Boolean(options.sessionId)).toBe(session);
     expect(options.headers?.["x-opencode-session"]).toBe(session ? options.sessionId : undefined);
+  });
+
+  it("uses the provider's ambient auth only when the runtime has no credential", async () => {
+    find.mockReturnValue({ provider: "amazon-bedrock", input: ["text", "image"] });
+    completeSimple.mockClear();
+    getAuth.mockResolvedValueOnce(undefined as never);
+    ambientComplete.mockResolvedValueOnce({ content: [{ type: "text", text: "A chart" }] });
+    await expect(describeImage(Buffer.from("image"), "image/png", config)).resolves.toBe("A chart");
+    expect(ambientComplete).toHaveBeenCalledOnce();
+    expect(completeSimple).not.toHaveBeenCalled();
   });
 
   it("rejects a configured model without image input", async () => {
