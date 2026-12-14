@@ -94,8 +94,11 @@ function legacySubagentReport(text: string): StoredSubagentReport | undefined {
   if (status !== "done" && status !== "error" && status !== "interrupted") return;
   const error = /^Error: ([\s\S]*?)(?=\r?\nInstruction: |$)/.exec(header)?.[1];
   const instruction = /(?:^|\r?\n)Instruction: ([\s\S]*)$/.exec(header)?.[1];
-  const footer = `See yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`;
-  const output = rawOutput.endsWith(footer) ? rawOutput.slice(0, -footer.length).replace(/\r?\n\r?\n$/, "") : rawOutput;
+  const footer = [
+    `Use the subagent tool with action "status" or "logs" and runId "${runId}".`,
+    `See yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
+  ].find((hint) => rawOutput.endsWith(hint));
+  const output = footer ? rawOutput.slice(0, -footer.length).replace(/\r?\n\r?\n$/, "") : rawOutput;
   return { label, runId, status, error, instruction, output };
 }
 

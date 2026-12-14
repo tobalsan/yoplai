@@ -90,11 +90,11 @@ describe("chat socket of a key", () => {
     const messages: string[] = [];
     ws.on("message", (data) => messages.push(data.toString()));
     const { agentEventBus } = await import("../agents/index.js");
-    agentEventBus.emit("subagent.changed", { type: "subagent.changed", marker: "before" });
+    agentEventBus.emit("subagent.changed", { type: "subagent_changed", owner: bearerContext.session.userId, runId: "before", status: "done" });
     await waitFor(() => messages.length === 1);
     const closed = closeCode(ws);
     keyActive = false;
-    agentEventBus.emit("subagent.changed", { type: "subagent.changed", marker: "after" });
+    agentEventBus.emit("subagent.changed", { type: "subagent_changed", owner: bearerContext.session.userId, runId: "after", status: "done" });
     expect(await closed).toBe(1008);
     expect(messages.filter((message) => message.includes("after"))).toEqual([]);
   });

@@ -4,6 +4,7 @@ import { DURABLE_MAIN_SESSION_ID } from "@yoplai/shared";
 import type {
   AgentStatusChangeEvent,
   AgentStreamEvent,
+  SubagentChangedEvent,
   WsClientMessage,
   WsServerMessage,
 } from "@yoplai/shared";
@@ -604,9 +605,10 @@ export class WsBroker {
         for (const ws of this.connectedClients) this.send(ws, event);
       })
     );
-    const onSubagentChanged = (event: unknown) => {
+    const onSubagentChanged = (event: SubagentChangedEvent) => {
       for (const ws of this.connectedClients) {
-        this.send(ws, event as WsServerMessage);
+        if (authAdapter.isMultiUserEnabled() && (!event.owner || this.authContexts.get(ws)?.session.userId !== event.owner)) continue;
+        this.send(ws, event);
       }
     };
     agentEventBus.on("subagent.changed", onSubagentChanged);

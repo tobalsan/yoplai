@@ -4,7 +4,7 @@ import {
   expandPath,
   resolveHomeDir,
   type GatewayConfig,
-  type SubagentRuntimeProfile,
+  type CliSubagentProfile,
 } from "@yoplai/shared";
 import { normalizeRunMode, resolveProfile } from "../profiles/resolver.js";
 import { ensureProjectIntegrationBranch } from "../projects/branches.js";
@@ -211,7 +211,7 @@ export class OrchestratorRunPlanner {
     private readonly promptFactory = new OrchestratorPromptFactory()
   ) {}
 
-  resolveProfile(name: string): SubagentRuntimeProfile | undefined {
+  resolveProfile(name: string): CliSubagentProfile | undefined {
     return resolveProfile(this.config, name);
   }
 
@@ -231,7 +231,7 @@ export class OrchestratorRunPlanner {
   async buildSpawnInput(
     statusKey: string,
     item: SliceDispatchItem,
-    profile: SubagentRuntimeProfile,
+    profile: CliSubagentProfile,
     slug: string,
     runs: SubagentListItem[]
   ): Promise<SpawnSubagentInput | undefined> {
@@ -263,7 +263,7 @@ export class OrchestratorRunPlanner {
     project: ProjectListItem,
     statusKey: string,
     nextStatus: string | undefined,
-    profile: SubagentRuntimeProfile,
+    profile: CliSubagentProfile,
     slug: string
   ): Promise<SpawnSubagentInput> {
     const promptTemplate = await readPromptTemplate(profile.name);
@@ -295,7 +295,7 @@ export class OrchestratorRunPlanner {
 
   async buildWorkerSpawnInput(
     item: SliceDispatchItem,
-    profile: SubagentRuntimeProfile,
+    profile: CliSubagentProfile,
     slug: string
   ): Promise<SpawnSubagentInput> {
     const { slice, project } = item;
@@ -331,7 +331,7 @@ export class OrchestratorRunPlanner {
 
   buildReviewerSpawnInput(
     item: SliceDispatchItem,
-    profile: SubagentRuntimeProfile,
+    profile: CliSubagentProfile,
     slug: string,
     workerWorkspaces: Array<{ name: string; cli?: string; path: string }>
   ): SpawnSubagentInput {
@@ -358,7 +358,7 @@ export class OrchestratorRunPlanner {
 
   async buildMergerSpawnInput(
     item: SliceDispatchItem,
-    profile: SubagentRuntimeProfile,
+    profile: CliSubagentProfile,
     slug: string,
     runs: SubagentListItem[]
   ): Promise<SpawnSubagentInput> {

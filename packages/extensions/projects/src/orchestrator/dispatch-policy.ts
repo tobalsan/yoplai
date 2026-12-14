@@ -2,7 +2,7 @@ import {
   type GatewayConfig,
   type ProjectsOrchestratorShapingStatusConfig,
   type ProjectsOrchestratorStatusConfig,
-  type SubagentRuntimeProfile,
+  type CliSubagentProfile,
 } from "@yoplai/shared";
 import { resolveProfile } from "../profiles/resolver.js";
 import type { ProjectListItem } from "../projects/store.js";
@@ -160,7 +160,7 @@ export function dispatchKindForStatus(
 function profileForRun(
   config: GatewayConfig,
   run: SubagentListItem
-): SubagentRuntimeProfile | undefined {
+): CliSubagentProfile | undefined {
   if (!run.name) return undefined;
   return resolveProfile(config, run.name);
 }

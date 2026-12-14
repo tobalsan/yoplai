@@ -1,4 +1,4 @@
-import type { SubagentRuntimeProfile } from "@yoplai/shared";
+import type { CliSubagentProfile } from "@yoplai/shared";
 import type { WorkflowConfig } from "../types.js";
 
 type AgentConfig = WorkflowConfig["agent"];
@@ -24,7 +24,7 @@ export function workflowAgentThinking(agent: AgentConfig): string | undefined {
     ?? readText(aliases.reasoning);
 }
 
-export function runnerForWorkflow(input: { workflow: WorkflowConfig; profile: SubagentRuntimeProfile }): RunnerKind {
+export function runnerForWorkflow(input: { workflow: WorkflowConfig; profile: CliSubagentProfile }): RunnerKind {
   const runner = input.workflow.agent.runner ?? input.workflow.agent.kind ?? input.profile.cli;
   if (runner === "fake" || runner === "cli" || runner === "codex" || runner === "pi" || runner === "claude") return runner;
   return "pi";
@@ -43,7 +43,7 @@ export function validateWorkflowThinkingForRunner(runner: RunnerKind | undefined
   if (allowed && !allowed.includes(thinking)) throw new Error(`Invalid agent.thinking for ${runner}: ${thinking}. Allowed: ${allowed.join(", ")}`);
 }
 
-export function reasoningEffortForRunner(input: { workflow: WorkflowConfig; profile: SubagentRuntimeProfile }): string | undefined {
+export function reasoningEffortForRunner(input: { workflow: WorkflowConfig; profile: CliSubagentProfile }): string | undefined {
   const workflowThinking = workflowAgentThinking(input.workflow.agent);
   const runner = runnerForWorkflow(input);
   validateWorkflowThinkingForRunner(runner, input.workflow.agent);
@@ -51,7 +51,7 @@ export function reasoningEffortForRunner(input: { workflow: WorkflowConfig; prof
   return input.profile.reasoningEffort ?? input.profile.reasoning;
 }
 
-export function piThinkingForRunner(input: { workflow: WorkflowConfig; profile: SubagentRuntimeProfile }): string | undefined {
+export function piThinkingForRunner(input: { workflow: WorkflowConfig; profile: CliSubagentProfile }): string | undefined {
   const workflowThinking = workflowAgentThinking(input.workflow.agent);
   const runner = runnerForWorkflow(input);
   validateWorkflowThinkingForRunner(runner, input.workflow.agent);

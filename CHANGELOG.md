@@ -9,6 +9,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
+### Added
+
+- Host agents can delegate with the native `subagent` tool using CLI profiles or gateway Pi SDK models. Sync calls return answers and async calls report into Durable Main and private threads. Single-user gateways load the extension by default. Multi-user gateways opt in and scope runtime runs and events by owner. Set `extensions.subagents.maxActiveRuns` to change the default of eight active runs per agent and owner.
+
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
 _Released 2026-12-12._

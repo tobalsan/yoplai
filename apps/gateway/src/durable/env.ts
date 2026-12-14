@@ -19,13 +19,17 @@ export function durableReportEnv(agentId: string, origin?: { owner: string; ref:
   };
 }
 
-export function durableExecutionEnv(agent: AgentConfig, config: GatewayConfig, origin?: { owner: string; ref: string }) {
+export function durableShellEnv(agent: AgentConfig, config: GatewayConfig, origin?: { owner: string; ref: string }) {
   const proxy = buildOnecliEnv(config, agent.id);
   const shellEnv: NodeJS.ProcessEnv = durableExtensionEnv(agent, config);
   for (const key of proxyKeys) shellEnv[key] = proxy?.[key];
   Object.assign(shellEnv, durableReportEnv(agent.id, origin));
+  return shellEnv;
+}
+
+export function durableExecutionEnv(agent: AgentConfig, config: GatewayConfig, origin?: { owner: string; ref: string }) {
   return new NodeExecutionEnv({
     cwd: resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace),
-    shellEnv,
+    shellEnv: durableShellEnv(agent, config, origin),
   });
 }

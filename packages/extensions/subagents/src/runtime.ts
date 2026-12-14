@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { expandPath } from "@yoplai/shared";
 import type {
   ActiveWorkItem,
+  PreparePiSubagent,
   SubagentChangedEvent,
   SubagentLogEvent,
   SubagentParent,
@@ -26,18 +27,26 @@ type ReportAttempt = {
   key: string;
   label: string;
   destination: ReportBack;
-  logsOffset?: number;
 };
 
-export type StartSubagentInput = {
-  cli: SubagentRuntimeCli;
+type RunScope = { owner: string; agentId?: string };
+type NativeAttempt = {
+  mode: "sync" | "async";
+  sessionId: string;
+  toolCallId?: string;
+};
+
+type RunTarget =
+  | { cli: SubagentRuntimeCli; runtime?: never; provider?: never; model?: string }
+  | { runtime: "pi-sdk"; cli?: never; provider: string; model: string };
+
+export type StartSubagentInput = RunTarget & Partial<RunScope> & Partial<NativeAttempt> & {
   cwd: string;
   prompt: string;
   label: string;
   parent?: SubagentParent;
   projectId?: string;
   sliceId?: string;
-  model?: string;
   reasoningEffort?: string;
   reportBack?: ReportBack;
 };
@@ -47,20 +56,20 @@ export type ResumeSubagentInput = {
   owner?: string;
   reportBack?: ReportBack;
   enableReportBack?: boolean;
+  native?: NativeAttempt & { agentId: string };
 };
 
 export class SubagentReportOwnerError extends Error {}
+export const PI_TOOL_ONLY = "Pi-SDK profiles run through the agent subagent tool";
 
-type StoredConfig = {
+type StoredConfig = RunTarget & Partial<RunScope> & Partial<NativeAttempt> & {
   id: string;
   label: string;
   parent?: SubagentParent;
   projectId?: string;
   sliceId?: string;
-  cli: SubagentRuntimeCli;
   cwd: string;
   prompt: string;
-  model?: string;
   reasoningEffort?: string;
   createdAt: string;
   archived?: boolean;
@@ -92,6 +101,9 @@ type RuntimeOptions = {
   setActiveWork?: (items: ActiveWorkItem[]) => void;
   report?: (input: SubagentReportInput) => void | Promise<void>;
   logger?: Pick<Console, "warn">;
+  maxActiveRuns?: number;
+  preparePiSubagent?: PreparePiSubagent;
+  signal?: AbortSignal;
 };
 
 function reportActiveWork(options: RuntimeOptions): void {
@@ -128,7 +140,8 @@ type RunPaths = {
 };
 
 const activeChildren = new Map<string, ChildProcess>();
-const liveRunsById = new Map<string, LiveSubagentRunSummary>();
+const activePiRuns = new Map<string, { controller: AbortController; completion: Promise<void> }>();
+const liveRunsById = new Map<string, Omit<LiveSubagentRunSummary, "cli"> & RunScope & { cli?: SubagentRuntimeCli; dataDir: string }>();
 // One cohesive keyed serializer for every mutation. Reservation keys
 // (`start:…`, config paths) and per-run mutation keys (`run:…`) share this
 // single queue implementation so session-ID writes, interrupt, and exit
@@ -155,44 +168,75 @@ export const __subagentTestHooks: {
 } = {};
 
 type AttemptSettlement = {
-  promise: Promise<void>;
-  resolve: () => void;
+  logsOffset?: number;
+  captureAnswer: boolean;
+  promise: Promise<AttemptResult | undefined>;
+  resolve: (result?: AttemptResult) => void;
   reject: (error: unknown) => void;
 };
 // Completion tracking per attempt (`${runId}:${startedAt}`), so callers and
 // tests can await one attempt's settlement instead of an unrelated global drain.
 const attemptSettlements = new Map<string, AttemptSettlement>();
+const synchronousResults = new WeakMap<SubagentRun, AttemptSettlement["promise"]>();
 
-function trackAttempt(attemptKey: string): Promise<void> {
-  let resolve!: () => void;
+type AttemptResult = { status: FinishedRun["status"]; output: string; error?: string };
+
+function trackAttempt(attemptKey: string, captureAnswer: boolean, logsOffset?: number) {
+  let resolve!: AttemptSettlement["resolve"];
   let reject!: (error: unknown) => void;
-  const promise = new Promise<void>((res, rej) => {
+  const promise = new Promise<AttemptResult | undefined>((res, rej) => {
     resolve = res;
     reject = rej;
   });
   // Mark handled internally so an un-awaited rejection never crashes the
   // process; awaiting the original promise still observes the rejection.
   promise.catch(() => {});
-  attemptSettlements.set(attemptKey, { promise, resolve, reject });
+  attemptSettlements.set(attemptKey, { promise, resolve, reject, captureAnswer, logsOffset });
   return promise;
 }
 
-function settleAttempt(attemptKey: string, error?: unknown): void {
+function settleAttempt(attemptKey: string, error?: unknown, result?: AttemptResult): void {
   const settlement = attemptSettlements.get(attemptKey);
   if (!settlement) return;
   if (error !== undefined) settlement.reject(error);
-  else settlement.resolve();
+  else {
+    settlement.resolve(result);
+    attemptSettlements.delete(attemptKey);
+  }
 }
 
 /** Awaits settlement of one attempt, or every attempt of a run. */
 export function waitForSubagentAttempt(runId: string, startedAt?: string): Promise<void> {
   if (startedAt) {
-    return attemptSettlements.get(`${runId}:${startedAt}`)?.promise ?? Promise.resolve();
+    return attemptSettlements.get(`${runId}:${startedAt}`)?.promise.then(() => undefined) ?? Promise.resolve();
   }
   const matches = [...attemptSettlements.entries()]
     .filter(([key]) => key.startsWith(`${runId}:`))
     .map(([, settlement]) => settlement.promise);
   return matches.length ? Promise.all(matches).then(() => undefined) : Promise.resolve();
+}
+
+export async function awaitSubagentResult(options: RuntimeOptions, run: SubagentRun, signal?: AbortSignal) {
+  const settled = synchronousResults.get(run);
+  let stop: Promise<SubagentRun> | undefined;
+  const abort = () => {
+    stop = interruptSubagentRun(options, run.id, run.startedAt);
+    stop.catch(() => {});
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
+  try {
+    const result = await settled;
+    await stop;
+    if (!result) throw new Error("Subagent attempt did not settle.");
+    return {
+      runId: run.id, label: run.label, status: result.status, error: result.error,
+      output: result.output,
+    };
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    synchronousResults.delete(run);
+  }
 }
 
 function trackWork<T>(promise: Promise<T>): Promise<T> {
@@ -671,15 +715,20 @@ async function latestOutputFromLogs(
 
 async function toRun(
   dataDir: string,
-  runId: string
+  runId: string,
+  scope?: RunScope
 ): Promise<SubagentRun | null> {
+  if (!runId || runId === "." || runId === ".." || path.basename(runId) !== runId) return null;
   const paths = runPaths(dataDir, runId);
   const config = await readJson<StoredConfig>(paths.config);
   if (!config) return null;
+  const owner = config.owner ?? "local";
+  if (scope && (owner !== scope.owner || (scope.agentId !== undefined && config.agentId !== scope.agentId))) return null;
   const state = await readJson<StoredState>(paths.state);
   const progress = await readJson<StoredProgress>(paths.progress);
   let status = state?.status ?? "done";
-  if (status === "running" && !isProcessAlive(state?.pid, state?.startedAt)) {
+  if ((status === "running" || (status === "starting" && config.runtime === "pi-sdk")) &&
+      !(config.runtime === "pi-sdk" ? liveRunsById.has(runId) : isProcessAlive(state?.pid, state?.startedAt))) {
     status = state?.exitCode === 0 ? "done" : "error";
   }
   return {
@@ -689,6 +738,13 @@ async function toRun(
     projectId: config.projectId,
     sliceId: config.sliceId,
     cli: config.cli,
+    runtime: config.runtime,
+    provider: config.provider,
+    owner,
+    agentId: config.agentId,
+    mode: config.mode,
+    sessionId: config.sessionId,
+    toolCallId: config.toolCallId,
     cwd: config.cwd,
     prompt: config.prompt,
     model: config.model,
@@ -718,6 +774,7 @@ async function notifyChanged(
     type: "subagent_changed",
     runId,
     parent: run?.parent,
+    owner: run?.owner,
     status,
   });
 }
@@ -743,8 +800,8 @@ export function getLiveSubagentRunsByCwd(): Map<
   LiveSubagentRunSummary
 > {
   const byCwd = new Map<string, LiveSubagentRunSummary>();
-  for (const run of liveRunsById.values()) {
-    byCwd.set(run.cwd, run);
+  for (const { runId, label, cli, cwd, status, startedAt, updatedAt } of liveRunsById.values()) {
+    if (cli) byCwd.set(cwd, { runId, label, cli, cwd, status, startedAt, updatedAt });
   }
   return byCwd;
 }
@@ -752,6 +809,7 @@ export function getLiveSubagentRunsByCwd(): Map<
 export async function listSubagentRuns(
   options: RuntimeOptions,
   filters: {
+    scope?: RunScope;
     parent?: SubagentParent;
     status?: SubagentRunStatus;
     includeArchived?: boolean;
@@ -768,7 +826,7 @@ export async function listSubagentRuns(
   const cwd = filters.cwd ? await canonicalPath(filters.cwd) : undefined;
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const run = await toRun(options.dataDir, entry.name);
+    const run = await toRun(options.dataDir, entry.name, filters.scope);
     if (!run) continue;
     if (!filters.includeArchived && run.archived) continue;
     if (filters.parent && parentKey(run.parent) !== parentKey(filters.parent)) {
@@ -785,17 +843,36 @@ export async function listSubagentRuns(
 
 export async function getSubagentRun(
   options: RuntimeOptions,
-  runId: string
+  runId: string,
+  scope?: RunScope
 ): Promise<SubagentRun | null> {
-  return toRun(options.dataDir, runId);
+  return toRun(options.dataDir, runId, scope);
 }
 
 export async function startSubagentRun(
   options: RuntimeOptions,
   input: StartSubagentInput
 ): Promise<SubagentRun> {
-  const key = `start:${path.resolve(options.dataDir)}:${parentKey(input.parent)}`;
-  return withReservation(key, () => startSubagentRunReserved(options, input));
+  const owner = input.owner ?? input.reportBack?.owner ?? "local";
+  const scope = { owner, agentId: input.agentId };
+  return withRunCapacity(options, scope, () => startSubagentRunReserved(options, { ...input, owner }));
+}
+
+function withRunCapacity<T>(options: RuntimeOptions, scope: RunScope, operation: () => Promise<T>): Promise<T> {
+  const dataDir = path.resolve(options.dataDir);
+  return withReservation(JSON.stringify(["start", dataDir, scope.owner, scope.agentId]), async () => {
+    const cap = options.maxActiveRuns ?? 8;
+    if (scope.agentId !== undefined) {
+      const active = new Set((await listSubagentRuns(options, { scope, includeArchived: true }))
+        .filter((run) => run.status === "starting" || run.status === "running").map(({ id }) => id));
+      for (const run of liveRunsById.values()) {
+        if (run.dataDir === dataDir && run.owner === scope.owner && run.agentId === scope.agentId &&
+            (run.status === "starting" || run.status === "running")) active.add(run.runId);
+      }
+      if (active.size >= cap) throw new Error(`Subagent active run limit reached (maxActiveRuns: ${cap}).`);
+    }
+    return operation();
+  });
 }
 
 async function withReservation<T>(key: string, operation: () => Promise<T>): Promise<T> {
@@ -806,7 +883,8 @@ async function startSubagentRunReserved(
   options: RuntimeOptions,
   input: StartSubagentInput
 ): Promise<SubagentRun> {
-  if (!isSupportedSubagentCli(input.cli)) {
+  options.signal?.throwIfAborted();
+  if (input.runtime !== "pi-sdk" && !isSupportedSubagentCli(input.cli)) {
     throw new Error(getUnsupportedSubagentCliError(input.cli));
   }
   const cwd = path.resolve(input.cwd);
@@ -815,43 +893,100 @@ async function startSubagentRunReserved(
   if (!input.label.trim()) throw new Error("label is required");
 
   const runs = await listSubagentRuns(options, {
+    scope: { owner: input.owner ?? "local", agentId: input.agentId },
     parent: input.parent,
     includeArchived: true,
   });
-  if (runs.some((run) => run.label === input.label)) {
-    throw new Error(`Subagent label already exists for parent: ${input.label}`);
+  const label = input.label.trim();
+  if (runs.some((run) =>
+    run.agentId === input.agentId && run.label === label && (input.mode ? run.sessionId === input.sessionId : !run.mode)
+  )) {
+    throw new Error(`Subagent label already exists for parent: ${label}`);
   }
 
+  const executePi = input.runtime === "pi-sdk" ? await preparePi(options, input) : undefined;
   const runId = createRunId();
   const paths = runPaths(options.dataDir, runId);
-  await fs.mkdir(paths.dir, { recursive: true });
-  const startedAt = new Date().toISOString();
-  const config: StoredConfig = {
-    id: runId,
-    label: input.label.trim(),
-    parent: input.parent,
-    projectId: input.projectId,
-    sliceId: input.sliceId,
-    cli: input.cli,
-    cwd,
-    prompt: input.prompt,
-    model: input.model,
-    reasoningEffort: input.reasoningEffort,
-    reportBack: input.reportBack,
-    createdAt: startedAt,
-    archived: false,
-  };
-  await writeJson(paths.config, config);
-  await appendJsonl(paths.history, {
-    ts: startedAt,
-    type: "subagent.started",
-    data: { cli: input.cli, label: config.label },
+  return withReservation(path.resolve(paths.config), async () => {
+    options.signal?.throwIfAborted();
+    const config: StoredConfig = {
+      ...input, id: runId, label, cwd, createdAt: new Date().toISOString(), archived: false,
+    };
+    await writeJson(paths.config, config);
+    await appendJsonl(paths.history, {
+      ts: config.createdAt,
+      type: "subagent.started",
+      data: { cli: input.cli, runtime: input.runtime, label },
+    });
+    const captureAnswer = input.mode === "sync";
+    const { settled } = executePi
+      ? await launchPiAttempt(options, config, input.prompt, executePi, captureAnswer)
+      : await spawnRunProcess(options, config, input.prompt, undefined, captureAnswer);
+    const run = await toRun(options.dataDir, runId);
+    if (!run) throw new Error("Failed to read created subagent run");
+    if (captureAnswer) synchronousResults.set(run, settled);
+    return run;
   });
+}
 
-  await spawnRunProcess(options, config, input.prompt, undefined);
-  const run = await toRun(options.dataDir, runId);
-  if (!run) throw new Error("Failed to read created subagent run");
-  return run;
+async function preparePi(options: RuntimeOptions, config: RunTarget & { agentId?: string; reasoningEffort?: string }) {
+  if (!options.preparePiSubagent || config.runtime !== "pi-sdk" || !config.agentId) {
+    throw new Error("Pi-SDK subagents require the agent subagent tool.");
+  }
+  return options.preparePiSubagent({
+    agentId: config.agentId, provider: config.provider, model: config.model, reasoningEffort: config.reasoningEffort,
+    signal: options.signal,
+  });
+}
+
+async function launchPiAttempt(
+  options: RuntimeOptions,
+  config: StoredConfig,
+  prompt: string,
+  executePi: Awaited<ReturnType<PreparePiSubagent>>,
+  captureAnswer: boolean
+) {
+  const runId = config.id;
+  const paths = runPaths(options.dataDir, runId);
+  const { state, settled } = await beginAttempt(options, config, prompt, undefined, captureAnswer);
+  const controller = new AbortController();
+  const initialized = (async () => {
+    await writeJson(paths.state, { ...state, status: "running" } satisfies StoredState);
+    liveRunsById.set(runId, { ...liveRunsById.get(runId)!, status: "running" });
+    reportActiveWork(options);
+    await notifyChanged(options, runId, "running");
+  })();
+  const completion = trackWork(initialized.then(async () => {
+    let writing = Promise.resolve();
+    let outcome: Awaited<ReturnType<typeof executePi>>;
+    try {
+      outcome = await executePi({
+        cwd: config.cwd, sessionFile: paths.piSession, prompt, signal: controller.signal,
+        onEvent(event) {
+          writing = writing.then(() => appendJsonl(paths.logs, event));
+          writing.catch(() => controller.abort());
+        },
+      });
+    } catch (error) {
+      outcome = { status: "error", error: error instanceof Error ? error.message : String(error) };
+    }
+    let interrupted = controller.signal.aborted;
+    try {
+      await writing;
+    } catch {
+      interrupted = false;
+      outcome = { status: "error", error: "Failed to write subagent logs." };
+    }
+    await finishRun(options, runId, {
+      status: interrupted ? "interrupted" : outcome.status,
+      lastError: interrupted ? undefined : outcome.error,
+    }, state.startedAt);
+  }).finally(() => {
+    if (activePiRuns.get(runId)?.controller === controller) activePiRuns.delete(runId);
+  }));
+  activePiRuns.set(runId, { controller, completion });
+  await initialized;
+  return { settled };
 }
 
 export async function resumeSubagentRun(
@@ -859,60 +994,72 @@ export async function resumeSubagentRun(
   runId: string,
   input: ResumeSubagentInput
 ): Promise<SubagentRun> {
+  const scope = input.owner === undefined ? undefined : { owner: input.owner, agentId: input.native?.agentId };
+  const existing = await getSubagentRun(options, runId, scope);
+  if (!existing) throw new Error(`Subagent not found: ${runId}`);
+  if (existing.runtime === "pi-sdk" && !input.native) throw new Error(PI_TOOL_ONLY);
   const paths = runPaths(options.dataDir, runId);
-  return withReservation(path.resolve(paths.config), async () => {
-    const config = await readJson<StoredConfig>(paths.config);
-    if (!config) throw new Error(`Subagent not found: ${runId}`);
-    if (input.owner !== undefined && config.reportBack && config.reportBack.owner !== input.owner) {
-      throw new SubagentReportOwnerError("Only the report owner can resume this subagent.");
-    }
-    const run = await toRun(options.dataDir, runId);
-    if (!run) throw new Error(`Subagent not found: ${runId}`);
-    // A child can exit before its output and report have been collected.
-    if (liveRunsById.has(runId) || run.status === "running" || run.status === "starting") {
-      throw new Error(
-        "Subagent run is active; interrupt or wait before resuming."
-      );
-    }
-    if (!input.prompt.trim()) throw new Error("prompt is required");
-    if (input.reportBack && (config.reportBack || input.enableReportBack === true)) {
-      config.reportBack = input.reportBack;
-      await writeJson(paths.config, config);
-    }
-    await spawnRunProcess(options, config, input.prompt, run.cliSessionId);
-    const resumed = await toRun(options.dataDir, runId);
-    if (!resumed) throw new Error(`Subagent not found: ${runId}`);
-    return resumed;
-  });
+  return withRunCapacity(options, { owner: existing.owner ?? "local", agentId: existing.agentId }, () =>
+    withReservation(path.resolve(paths.config), async () => {
+      const config = await readJson<StoredConfig>(paths.config);
+      if (!config) throw new Error(`Subagent not found: ${runId}`);
+      if (input.owner !== undefined && config.reportBack && config.reportBack.owner !== input.owner) {
+        throw new SubagentReportOwnerError("Only the report owner can resume this subagent.");
+      }
+      const run = await toRun(options.dataDir, runId, scope);
+      if (!run) throw new Error(`Subagent not found: ${runId}`);
+      // A child can exit before its output and report have been collected.
+      if (liveRunsById.has(runId) || run.status === "running" || run.status === "starting") {
+        throw new Error(
+          "Subagent run is active; interrupt or wait before resuming."
+        );
+      }
+      if (!input.prompt.trim()) throw new Error("prompt is required");
+      options.signal?.throwIfAborted();
+      const executePi = config.runtime === "pi-sdk" ? await preparePi(options, config) : undefined;
+      options.signal?.throwIfAborted();
+      if (input.native) {
+        config.mode = input.native.mode;
+        config.toolCallId = input.native.toolCallId;
+        config.reportBack = input.reportBack;
+        await writeJson(paths.config, config);
+      } else if (input.reportBack && (config.reportBack || input.enableReportBack === true)) {
+        config.reportBack = input.reportBack;
+        await writeJson(paths.config, config);
+      }
+      const captureAnswer = input.native?.mode === "sync";
+      const { settled } = executePi
+        ? await launchPiAttempt(options, config, input.prompt, executePi, captureAnswer)
+        : await spawnRunProcess(options, config, input.prompt, run.cliSessionId, captureAnswer);
+      const resumed = await toRun(options.dataDir, runId);
+      if (!resumed) throw new Error(`Subagent not found: ${runId}`);
+      if (captureAnswer) synchronousResults.set(resumed, settled);
+      return resumed;
+    }));
 }
 
-async function spawnRunProcess(
+async function beginAttempt(
   options: RuntimeOptions,
   config: StoredConfig,
   prompt: string,
-  sessionId: string | undefined
-): Promise<void> {
+  sessionId: string | undefined,
+  captureAnswer: boolean
+) {
   const runId = config.id;
   const paths = runPaths(options.dataDir, runId);
   const existingState = await readJson<StoredState>(paths.state);
   const sessionFile = existingState?.piSessionFile ?? paths.piSession;
-  const args = buildArgs(config.cli, prompt, {
-    sessionId,
-    sessionFile,
-    model: config.model,
-    reasoningEffort: config.reasoningEffort,
-  });
-  const resolved = await resolveCliCommand(config.cli, args);
   const now = Date.now();
   if (config.reportBack) {
     const previous = existingState ? Date.parse(existingState.startedAt) : 0;
     lastReportTimestamp = Math.max(now, lastReportTimestamp + 1, (previous || 0) + 1);
   }
-  const startedAt = new Date(config.reportBack ? lastReportTimestamp : now).toISOString();
+  const previous = existingState ? Date.parse(existingState.startedAt) : 0;
+  const startedAt = new Date(Math.max(config.reportBack ? lastReportTimestamp : now, previous + 1)).toISOString();
   const state: StoredState = {
     pid: undefined,
     cliSessionId: sessionId,
-    piSessionFile: config.cli === "pi" ? sessionFile : undefined,
+    piSessionFile: config.cli === "pi" || config.runtime === "pi-sdk" ? sessionFile : undefined,
     startedAt,
     status: "starting",
   };
@@ -922,6 +1069,9 @@ async function spawnRunProcess(
     runId,
     label: config.label,
     cli: config.cli,
+    owner: config.owner ?? "local",
+    agentId: config.agentId,
+    dataDir: path.resolve(options.dataDir),
     cwd: config.cwd,
     status: "starting",
     startedAt,
@@ -931,11 +1081,11 @@ async function spawnRunProcess(
     type: "event_msg",
     payload: { type: "user_message", message: prompt },
   });
+  const logsOffset = config.reportBack || captureAnswer ? (await fs.stat(paths.logs)).size : undefined;
   const reportAttempt = config.reportBack && {
     key: `${runId}:${startedAt}`,
     label: config.label,
     destination: config.reportBack,
-    logsOffset: await fs.stat(paths.logs).then(({ size }) => size).catch(() => undefined),
   };
   if (reportAttempt) activeReportAttempts.set(runId, reportAttempt);
   // The attempt stays registered until the serialized terminal mutation
@@ -944,25 +1094,54 @@ async function spawnRunProcess(
   // report together with the committed state.
   // One attempt identity even without report-back, so callers can await it.
   const attemptKey = `${runId}:${startedAt}`;
-  trackAttempt(attemptKey);
+  const settled = trackAttempt(attemptKey, captureAnswer, logsOffset);
+  return { state, settled };
+}
 
+async function spawnRunProcess(
+  options: RuntimeOptions,
+  config: StoredConfig,
+  prompt: string,
+  sessionId: string | undefined,
+  captureAnswer: boolean
+) {
+  const runId = config.id;
+  const paths = runPaths(options.dataDir, runId);
+  if (!config.cli) throw new Error("CLI subagent runtime is missing its command.");
+  const existing = await readJson<StoredState>(paths.state);
+  const args = buildArgs(config.cli, prompt, {
+    sessionId,
+    sessionFile: existing?.piSessionFile ?? paths.piSession,
+    model: config.model,
+    reasoningEffort: config.reasoningEffort,
+  });
+  const resolved = await resolveCliCommand(config.cli, args);
+  const { state, settled } = await beginAttempt(options, config, prompt, sessionId, captureAnswer);
+  const startedAt = state.startedAt;
   const child = spawn(resolved.command, resolved.args, {
     cwd: config.cwd,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  // Capture completion before initialization yields; descendants may keep stdio open.
-  // Only the terminal outcome travels here; the serialized terminal mutation
-  // looks the attempt up and elects its report after persisting the state.
+  // Give the last pipe data time to arrive after exit. A descendant can
+  // inherit the pipes, so close alone cannot determine completion.
   const completion = new Promise<FinishedRun>((resolve) => {
-    child.once("error", (error) => resolve({
-      status: "error", exitCode: null, signal: null, lastError: error.message,
-    }));
-    child.once("exit", (exitCode, signal) => resolve({
-      status: exitCode === 0 ? "done" : "error",
+    let drainTimer: NodeJS.Timeout | undefined;
+    const exited = (exitCode: number | null, signal: NodeJS.Signals | null) => ({
+      status: exitCode === 0 ? "done" as const : "error" as const,
       exitCode,
       signal,
       lastError: exitCode === 0 ? undefined : `process exited (code ${exitCode ?? "null"})`,
+    });
+    child.once("error", (error) => resolve({
+      status: "error", exitCode: null, signal: null, lastError: error.message,
     }));
+    child.once("close", (exitCode, signal) => {
+      clearTimeout(drainTimer);
+      resolve(exited(exitCode, signal));
+    });
+    child.once("exit", (exitCode, signal) => {
+      drainTimer = setTimeout(() => resolve(exited(exitCode, signal)), 100);
+    });
   });
 
   let outputNotifyAt = 0;
@@ -992,9 +1171,10 @@ async function spawnRunProcess(
   };
 
   let releasePersistence!: () => void;
-  let persistence = new Promise<void>((resolve) => {
+  const initialized = new Promise<void>((resolve) => {
     releasePersistence = resolve;
   });
+  let sessionWrites = initialized;
 
   // Serializes one attempt's session-ID writes against its terminal
   // mutation: a write queued before interrupt finalizes first (and then the
@@ -1025,18 +1205,20 @@ async function spawnRunProcess(
       );
     });
 
+  const appendAttemptOutput = (text: string, preview: string) => withFinalization(runId, async () => {
+    await initialized;
+    const live = liveRunsById.get(runId);
+    if (!live || live.startedAt !== startedAt || live.status !== "running") return;
+    await fs.appendFile(paths.logs, text, "utf8");
+    await updateProgress(preview);
+  }).catch((error: unknown) => {
+    (options.logger ?? console).warn(`[subagents] failed to write output for ${runId}:`, error);
+  });
+
   child.stdout.on("data", (chunk: Buffer) => {
-    persistence = trackWork(persistence.then(async () => {
-      const text = chunk.toString("utf8");
-      await fs
-        .appendFile(paths.logs, text, "utf8")
-        .then(() => updateProgress(text))
-        .catch((error: unknown) => {
-          console.warn(
-            `[subagents] failed to record stdout progress for ${runId}:`,
-            error
-          );
-        });
+    const text = chunk.toString("utf8");
+    const appended = appendAttemptOutput(text, text);
+    sessionWrites = trackWork(Promise.all([sessionWrites, appended]).then(async () => {
       for (const line of text.split(/\r?\n/).filter(Boolean)) {
         try {
           const ev = JSON.parse(line) as {
@@ -1071,26 +1253,19 @@ async function spawnRunProcess(
       .map((line) => JSON.stringify({ type: "stderr", text: line }))
       .join("\n");
     if (!lines) return;
-    persistence = trackWork(persistence.then(() => fs
-      .appendFile(paths.logs, `${lines}\n`, "utf8")
-      .then(() => updateProgress(text))
-      .catch((error: unknown) => {
-        console.warn(
-          `[subagents] failed to record stderr progress for ${runId}:`,
-          error
-        );
-      })));
+    void trackWork(appendAttemptOutput(`${lines}\n`, text));
   });
 
-  void trackWork(completion.then((patch) => {
-    activeChildren.delete(runId);
+  void trackWork(completion.then(async (patch) => {
+    if (activeChildren.get(runId) === child) activeChildren.delete(runId);
     // Do NOT drop the report attempt here: interruptSubagentRun racing this
     // drain must still find it, and the loser stands down without consuming it.
-    // Serialize final state with output writes, including data delivered after exit.
+    // Serialize final state with the output collected during the pipe drain.
     // The terminal mutation itself runs inside the per-run queue, after every
     // queued session-ID write, looks the attempt up, and elects its report
     // only after the terminal state is durably committed.
-    persistence = trackWork(persistence.then(() => finishRun(options, runId, patch, state.startedAt)));
+    await sessionWrites;
+    await finishRun(options, runId, patch, state.startedAt);
   }));
 
   // Node drains untouched pipes after exit, so install all handlers before yielding.
@@ -1102,10 +1277,7 @@ async function spawnRunProcess(
       status: "running",
     } satisfies StoredState);
     liveRunsById.set(runId, {
-      runId,
-      label: config.label,
-      cli: config.cli,
-      cwd: config.cwd,
+      ...liveRunsById.get(runId)!,
       status: "running",
       startedAt,
       updatedAt: new Date().toISOString(),
@@ -1115,16 +1287,22 @@ async function spawnRunProcess(
   } finally {
     releasePersistence();
   }
+  return { settled };
 }
 
-async function reportOutputTail(
+async function attemptOutput(
   options: RuntimeOptions, runId: string, offset: number | undefined
 ): Promise<string> {
   if (offset === undefined) return "(no output)";
   try {
-    const { events } = await getSubagentLogs(options, runId, offset);
-    const output = events.reverse().find((event) => event.text?.trim())?.text?.trim();
-    if (output) return Array.from(output).slice(-2000).join("");
+    const raw = await fs.readFile(runPaths(options.dataDir, runId).logs);
+    for (const line of raw.subarray(offset).toString("utf8").split(/\r?\n/).reverse()) {
+      const event = normalizeLogLine(line);
+      const text = event?.text?.trim();
+      if (!event || !text) continue;
+      if (event.type === "assistant" || event.type === "result") return text;
+      if (event.type === "item.completed" && JSON.parse(line).item?.type === "agent_message") return text;
+    }
   } catch (error) {
     (options.logger ?? console).warn(`[subagents] failed to read report output for ${runId}:`, error);
   }
@@ -1226,9 +1404,11 @@ async function finishRunLocked(
     if (matched && activeReportAttempts.get(runId) === matched) activeReportAttempts.delete(runId);
     const report = options.report;
     let result: SubagentReportInput | undefined;
+    const settlement = attemptKey ? attemptSettlements.get(attemptKey) : undefined;
+    const output = await attemptOutput(options, runId, settlement?.logsOffset);
     if (claimed && report) {
       const { instruction, ...target } = claimed.destination;
-      const output = await reportOutputTail(options, runId, claimed.logsOffset);
+      const reportOutput = Array.from(output).slice(-2000).join("");
       const details = [
         `Subagent ${claimed.label} (${runId}) finished with status ${patch.status}.`,
         patch.lastError && `Error: ${patch.lastError}`,
@@ -1242,8 +1422,8 @@ async function finishRunLocked(
         status: patch.status,
         ...(patch.lastError && { error: patch.lastError }),
         ...(instruction && { instruction }),
-        output,
-        text: `${details}\n\n${output}\n\nSee yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
+        output: reportOutput,
+        text: `${details}\n\n${reportOutput}\n\nUse the subagent tool with action "status" or "logs" and runId "${runId}".`,
       };
     }
     // Publish liveness, notify, and settle first.
@@ -1259,7 +1439,14 @@ async function finishRunLocked(
     await notifyChanged(options, runId, patch.status);
     liveRunsById.delete(runId);
     reportActiveWork(options);
-    if (attemptKey) settleAttempt(attemptKey);
+    if (attemptKey) {
+      const note = "\n[Output truncated. Use the subagent logs action for the rest.]";
+      const result = settlement?.captureAnswer ? {
+        status: patch.status, error: patch.lastError,
+        output: output.length > 20_000 ? output.slice(0, 20_000 - note.length) + note : output,
+      } : undefined;
+      settleAttempt(attemptKey, undefined, result);
+    }
     if (result && report) {
       const message = result;
       void trackWork(Promise.resolve().then(() => report(message)).catch((error: unknown) => {
@@ -1270,7 +1457,17 @@ async function finishRunLocked(
 
 export async function interruptSubagentRun(
   options: RuntimeOptions,
-  runId: string
+  runId: string,
+  expectedAttempt?: string
+): Promise<SubagentRun> {
+  const paths = runPaths(options.dataDir, runId);
+  return withReservation(path.resolve(paths.config), () => interruptSubagentRunLocked(options, runId, expectedAttempt));
+}
+
+async function interruptSubagentRunLocked(
+  options: RuntimeOptions,
+  runId: string,
+  expectedAttempt?: string
 ): Promise<SubagentRun> {
   const run = await toRun(options.dataDir, runId);
   if (!run) throw new Error(`Subagent not found: ${runId}`);
@@ -1282,7 +1479,13 @@ export async function interruptSubagentRun(
   const active = stored
     ? stored.status === "running" || stored.status === "starting"
     : run.status === "running" || run.status === "starting";
-  if (!active) return run;
+  if (!active || (expectedAttempt && expectedAttempt !== stored?.startedAt)) return run;
+  const pi = activePiRuns.get(runId);
+  if (pi) {
+    pi.controller.abort();
+    await pi.completion;
+    return (await toRun(options.dataDir, runId)) ?? run;
+  }
   const child = activeChildren.get(runId);
   if (child && !child.killed) child.kill("SIGTERM");
   else if (run.pid) {
@@ -1330,22 +1533,27 @@ export async function deleteSubagentRun(
   return withReservation(path.resolve(paths.config), async () => {
     const run = await toRun(options.dataDir, runId);
     if (!run) throw new Error(`Subagent not found: ${runId}`);
-    if (run.status === "running") {
-      await interruptSubagentRun(options, runId);
+    if (liveRunsById.has(runId) || run.status === "running" || run.status === "starting") {
+      await interruptSubagentRunLocked(options, runId);
     }
-    await fs.rm(paths.dir, { recursive: true, force: true });
-    activeReportAttempts.delete(runId);
-    for (const key of reportedAttempts) {
-      if (key.startsWith(`${runId}:`)) reportedAttempts.delete(key);
-    }
-    for (const key of [...attemptSettlements.keys()]) {
-      if (key.startsWith(`${runId}:`)) attemptSettlements.delete(key);
-    }
-    options.emit({
-      type: "subagent_changed",
-      runId,
-      parent: run.parent,
-      status: run.status,
+    await withFinalization(runId, async () => {
+      await fs.rm(paths.dir, { recursive: true, force: true });
+      activeReportAttempts.delete(runId);
+      for (const key of reportedAttempts) {
+        if (key.startsWith(`${runId}:`)) reportedAttempts.delete(key);
+      }
+      for (const key of attemptSettlements.keys()) {
+        if (!key.startsWith(`${runId}:`)) continue;
+        settleAttempt(key, new Error("Subagent was deleted."));
+        attemptSettlements.delete(key);
+      }
+      options.emit({
+        type: "subagent_changed",
+        runId,
+        parent: run.parent,
+        owner: run.owner,
+        status: run.status,
+      });
     });
   });
 }
@@ -1377,4 +1585,52 @@ export async function getSubagentLogs(
   } finally {
     await handle.close();
   }
+}
+
+/** Byte cursors match the HTTP log reader at line boundaries. A long event
+ * carries an additional text offset until all of its text has been returned. */
+export async function getSubagentToolLogs(options: RuntimeOptions, run: SubagentRun, since: number | string) {
+  const [offset, textOffset = 0] = String(since).split(":").map(Number);
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(textOffset) || textOffset < 0) {
+    throw new Error("Invalid since cursor");
+  }
+  const paths = runPaths(options.dataDir, run.id);
+  const file = await fs.readFile(paths.logs).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return Buffer.alloc(0);
+    throw error;
+  });
+  let cursor = Math.min(file.length, offset);
+  const events: SubagentLogEvent[] = [];
+  let budget = 7800;
+  let skip = textOffset;
+  while (cursor < file.length) {
+    const newline = file.indexOf(10, cursor);
+    if (newline === -1 && (run.status === "running" || run.status === "starting")) break;
+    const end = newline === -1 ? file.length : newline;
+    const next = newline === -1 ? end : end + 1;
+    const event = normalizeLogLine(file.toString("utf8", cursor, end));
+    if (event) {
+      const current = skip ? { ...event, text: event.text?.slice(skip) } : event;
+      const size = JSON.stringify(current).length + 1;
+      if (size > budget) {
+        if (events.length) break;
+        const text = current.text ?? "";
+        let length = Math.min(text.length, 7000);
+        while (length > 0 && JSON.stringify({ ...current, text: text.slice(0, length) }).length >= budget) {
+          length = Math.floor(length / 2);
+        }
+        if (length === 0) {
+          events.push({ type: event.type.slice(0, 100), text: "[Log metadata exceeded the tool output limit.]" });
+          cursor = next;
+          break;
+        }
+        return { cursor: `${cursor}:${skip + length}`, events: [{ ...current, text: text.slice(0, length) }] };
+      }
+      events.push(current);
+      budget -= size;
+    }
+    skip = 0;
+    cursor = next;
+  }
+  return { cursor, events };
 }

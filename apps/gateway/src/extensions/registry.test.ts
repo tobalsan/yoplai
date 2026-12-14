@@ -161,6 +161,7 @@ describe("extension registry", () => {
       "sessionHistory",
       "deviceTools",
       "webhooks",
+      "subagents",
       "human-chat",
       "scheduler",
       "heartbeat",
@@ -172,12 +173,13 @@ describe("extension registry", () => {
       "sessionHistory",
       "deviceTools",
       "webhooks",
+      "subagents",
       "human-chat",
       "scheduler",
       "heartbeat",
     ]);
     expect(isExtensionLoaded("scheduler")).toBe(true);
-    expect(isExtensionLoaded("subagents")).toBe(false);
+    expect(isExtensionLoaded("subagents")).toBe(true);
     expect(isExtensionLoaded("multiUser")).toBe(false);
   });
 
@@ -202,6 +204,17 @@ describe("extension registry", () => {
     });
     const result = await loadExtensions(config);
     expect(result.filter((extension) => extension.id !== "mcp").map((extension) => extension.id)).toContain("irc");
+  });
+
+  it("keeps subagents disabled on request and requires multi-user opt-in", async () => {
+    const multiUser = { enabled: true, sessionSecret: "fixture-session-secret-12345", emailAndPassword: { enabled: true } };
+    const ids = async (extensions: Record<string, unknown>) => {
+      const config = GatewayConfigSchema.parse({ version: 3, agents: [], extensions });
+      return (await loadExtensions(config)).map(({ id }) => id);
+    };
+    expect(await ids({ subagents: { enabled: false } })).not.toContain("subagents");
+    expect(await ids({ multiUser })).not.toContain("subagents");
+    expect(await ids({ multiUser, subagents: {} })).toContain("subagents");
   });
 
   it("loads per-agent IRC when shared IRC is disabled", async () => {
@@ -321,6 +334,7 @@ describe("extension registry", () => {
       "sessionHistory",
       "deviceTools",
       "webhooks",
+      "subagents",
       "human-chat",
       "heartbeat",
     ]);
@@ -443,6 +457,7 @@ describe("extension registry", () => {
       "sessionHistory",
       "deviceTools",
       "webhooks",
+      "subagents",
       "human-chat",
       "scheduler",
     ]);
@@ -475,6 +490,7 @@ describe("extension registry", () => {
       "sessionHistory",
       "deviceTools",
       "webhooks",
+      "subagents",
       "human-chat",
       "scheduler",
       "heartbeat",
@@ -506,6 +522,7 @@ describe("extension registry", () => {
       "sessionHistory",
       "deviceTools",
       "webhooks",
+      "subagents",
       "human-chat",
       "heartbeat",
     ]);

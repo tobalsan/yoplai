@@ -187,6 +187,7 @@ describe("runtime subagents CLI handlers", () => {
     try {
       await start("--report-back");
       await start("--report-to", "main", "--report-instruction", "Summarize the survey.");
+      expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).agentId)).toEqual(["scout", "scout"]);
       const requests = fetch.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body)).reportBack]);
       expect(requests).toEqual([
         ["http://localhost:4000/api/subagents", { agentId: "scout", owner: "reader", target: "thread:draft" }],

@@ -2,13 +2,18 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type {
   ActiveWorkItem,
+  AgentConfig,
   Extension,
+  ExtensionAgentTool,
+  ExtensionAgentToolContext,
   ExtensionContext,
+  GatewayConfig,
   OrchestratorSource,
   SubagentReportInput,
   SubagentRuntimeCli,
+  SubagentRuntimeProfile,
 } from "@yoplai/shared";
-import { SubagentsExtensionConfigSchema } from "@yoplai/shared";
+import { isPiSdk, SubagentsExtensionConfigSchema, SubagentRunStatusSchema } from "@yoplai/shared";
 import {
   archiveSubagent,
   getSubagentLogs as getProjectSubagentLogs,
@@ -18,13 +23,15 @@ import {
   spawnProjectSubagent,
 } from "@yoplai/extension-projects";
 import {
-  resolveProfile as resolveRuntimeProfile,
   runtimeProfiles,
 } from "@yoplai/extension-projects/profiles/resolver";
 import {
   deleteSubagentRun,
+  awaitSubagentResult,
+  PI_TOOL_ONLY,
   getLiveSubagentRunsByCwd,
   getSubagentLogs,
+  getSubagentToolLogs,
   getSubagentRun,
   isSupportedSubagentCli,
   listSubagentRuns,
@@ -48,6 +55,8 @@ function runtimeOptions() {
   const ctx = getContext();
   return {
     dataDir: ctx.getDataDir(),
+    maxActiveRuns: ctx.getConfig().extensions?.subagents?.maxActiveRuns,
+    preparePiSubagent: ctx.preparePiSubagent,
     report: ctx.submitSubagentReport && (async (input: SubagentReportInput) => {
       const result = await ctx.submitSubagentReport?.(input);
       if (result?.status === "not_durable") {
@@ -63,13 +72,9 @@ function runtimeOptions() {
   };
 }
 
-function profiles() {
-  return runtimeProfiles(getContext().getConfig());
-}
-
-function resolveProfile(name: string | undefined) {
-  if (!name) return undefined;
-  return resolveRuntimeProfile(getContext().getConfig(), name);
+function profiles(config = getContext().getConfig()): SubagentRuntimeProfile[] {
+  const sdkProfiles = config.extensions?.subagents?.profiles?.filter((profile) => profile.runtime === "pi-sdk") ?? [];
+  return [...sdkProfiles, ...runtimeProfiles(config)];
 }
 
 function profileNames(): string[] {
@@ -90,6 +95,10 @@ const reportBackSchema = z.object({
 function authenticatedOwner(c: Context): string {
   const auth = c.get("multiUserAuthContext") as { session: { userId: string } } | undefined;
   return auth?.session.userId ?? "local";
+}
+
+function httpRun(c: Context) {
+  return getSubagentRun(runtimeOptions(), c.req.param("runId") ?? "", { owner: authenticatedOwner(c) });
 }
 
 function readReportBack(value: unknown, authenticatedUser: string) {
@@ -117,9 +126,7 @@ function readParent(value: unknown): ReturnType<typeof parseSubagentParent> {
 }
 
 function statusFromQuery(value: string | undefined) {
-  const parsed = z
-    .enum(["starting", "running", "done", "error", "interrupted"])
-    .safeParse(value);
+  const parsed = SubagentRunStatusSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -164,6 +171,7 @@ function registerSubagentRoutes(app: Hono): void {
     );
     const cwd = readOptionalString(c.req.query("cwd"));
     const runtimeItems = await listSubagentRuns(runtimeOptions(), {
+      scope: { owner: authenticatedOwner(c) },
       parent,
       status,
       includeArchived,
@@ -201,7 +209,8 @@ function registerSubagentRoutes(app: Hono): void {
   app.post("/subagents", async (c) => {
     const body = (await c.req.json()) as Record<string, unknown>;
     const profileName = readOptionalString(body.profile);
-    const profile = resolveProfile(profileName);
+    const profile = profileName ? profiles().find(({ name }) => name === profileName) : undefined;
+    if (profile?.runtime === "pi-sdk") return c.json({ error: PI_TOOL_ONLY }, 400);
     if (profileName && !profile) {
       const available = profileNames();
       return c.json(
@@ -247,6 +256,8 @@ function registerSubagentRoutes(app: Hono): void {
         sliceId,
         model,
         reasoningEffort,
+        owner: authenticatedOwner(c),
+        agentId: readOptionalString(body.agentId),
         reportBack: readReportBack(body.reportBack, authenticatedOwner(c)),
       });
       return c.json(run, 201);
@@ -259,7 +270,7 @@ function registerSubagentRoutes(app: Hono): void {
   });
 
   app.get("/subagents/:runId", async (c) => {
-    const run = await getSubagentRun(runtimeOptions(), c.req.param("runId"));
+    const run = await httpRun(c);
     if (!run) return c.json({ error: "Subagent not found" }, 404);
     return c.json(run);
   });
@@ -293,6 +304,9 @@ function registerSubagentRoutes(app: Hono): void {
         if (!result.ok) return c.json({ error: result.error }, result.status);
         return c.json(result.data, result.status);
       }
+      const existing = await httpRun(c);
+      if (!existing) return c.json({ error: "Subagent not found" }, 404);
+      if (existing.runtime === "pi-sdk") return c.json({ error: PI_TOOL_ONLY }, 400);
       const owner = authenticatedOwner(c);
       const run = await resumeSubagentRun(
         runtimeOptions(),
@@ -324,6 +338,7 @@ function registerSubagentRoutes(app: Hono): void {
         if (!result.ok) return c.json({ error: result.error }, 400);
         return c.json(result.data);
       }
+      if (!await httpRun(c)) return c.json({ error: "Subagent not found" }, 404);
       const run = await interruptSubagentRun(
         runtimeOptions(),
         c.req.param("runId")
@@ -348,6 +363,7 @@ function registerSubagentRoutes(app: Hono): void {
         if (!result.ok) return c.json({ error: result.error }, 400);
         return c.json(result.data);
       }
+      if (!await httpRun(c)) return c.json({ error: "Subagent not found" }, 404);
       const run = await setSubagentArchived(
         runtimeOptions(),
         c.req.param("runId"),
@@ -363,6 +379,7 @@ function registerSubagentRoutes(app: Hono): void {
 
   app.post("/subagents/:runId/unarchive", async (c) => {
     try {
+      if (!await httpRun(c)) return c.json({ error: "Subagent not found" }, 404);
       const run = await setSubagentArchived(
         runtimeOptions(),
         c.req.param("runId"),
@@ -388,6 +405,7 @@ function registerSubagentRoutes(app: Hono): void {
         if (!result.ok) return c.json({ error: result.error }, 400);
         return c.json({ ok: true });
       }
+      if (!await httpRun(c)) return c.json({ error: "Subagent not found" }, 404);
       await deleteSubagentRun(runtimeOptions(), c.req.param("runId"));
       return c.json({ ok: true });
     } catch (error) {
@@ -413,7 +431,7 @@ function registerSubagentRoutes(app: Hono): void {
       if (!result.ok) return c.json({ error: result.error }, 404);
       return c.json(result.data);
     }
-    const run = await getSubagentRun(runtimeOptions(), c.req.param("runId"));
+    const run = await httpRun(c);
     if (!run) return c.json({ error: "Subagent not found" }, 404);
     const logs = await getSubagentLogs(
       runtimeOptions(),
@@ -424,11 +442,155 @@ function registerSubagentRoutes(app: Hono): void {
   });
 }
 
+function offersSubagent(agent: AgentConfig, config?: GatewayConfig) {
+  const subagents = config?.extensions?.subagents;
+  return !agent.sandbox?.enabled && agent.extensions?.subagents?.enabled !== false &&
+    subagents?.enabled !== false && (!config?.extensions?.multiUser?.enabled || Boolean(subagents));
+}
+
+const nonempty = z.string().trim().min(1);
+const modeSchema = z.enum(["sync", "async"]).default("sync");
+const startRequest = z.object({
+  action: z.literal("start"),
+  label: nonempty,
+  prompt: nonempty,
+  cwd: nonempty.optional(),
+  mode: modeSchema,
+  reportInstruction: z.string().optional(),
+});
+const resumeRequest = z.object({
+  action: z.literal("resume"),
+  runId: nonempty,
+  prompt: nonempty,
+  mode: modeSchema,
+}).strict();
+const requestSchema = z.union([
+  startRequest.extend({ profile: nonempty }).strict(),
+  startRequest.extend({ provider: nonempty, model: nonempty, reasoningEffort: nonempty.optional() }).strict(),
+  resumeRequest,
+  z.object({ action: z.enum(["status", "stop"]), runId: nonempty }).strict(),
+  z.object({
+    action: z.literal("logs"), runId: nonempty,
+    since: z.union([z.number().int().nonnegative(), z.string().regex(/^\d+:\d+$/)]).default(0),
+  }).strict(),
+  z.object({ action: z.literal("list"), status: SubagentRunStatusSchema.optional() }).strict(),
+]);
+
+function reportDestination(context: ExtensionAgentToolContext, instruction?: string) {
+  const ref = context.run?.reportConversationRef;
+  const main = ref === "main";
+  const threadId = ref?.match(/^thread:(\S+)$/)?.[1];
+  if ((!main && !threadId) || context.run?.background || context.actorKind === "service") {
+    throw new Error('async mode is only available in Web Durable Main and private threads; call again with mode "sync"');
+  }
+  return {
+    agentId: context.agent.id, owner: context.userId ?? "local",
+    target: threadId ? { threadId } : "main" as const, instruction,
+  };
+}
+
+const subagentTool: ExtensionAgentTool = {
+  name: "subagent",
+  description: "Start or resume a subagent with a prompt, or inspect and stop its runs. Start requires a label and either a profile or a provider and model. Resume, status, logs, and stop require a runId. Logs accept a since cursor from the previous result. List optionally filters by status.",
+  core: true,
+  parameters: {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: ["start", "resume", "status", "logs", "stop", "list"] },
+      runId: { type: "string" },
+      label: { type: "string" },
+      profile: { type: "string" },
+      provider: { type: "string" },
+      model: { type: "string" },
+      reasoningEffort: { type: "string" },
+      prompt: { type: "string" },
+      cwd: { type: "string" },
+      mode: { type: "string", enum: ["sync", "async"] },
+      reportInstruction: { type: "string" },
+      since: { type: ["integer", "string"] },
+      status: { type: "string", enum: ["starting", "running", "done", "error", "interrupted"] },
+    },
+    required: ["action"],
+    additionalProperties: false,
+    oneOf: [
+      { properties: { action: { const: "start" } }, required: ["label", "prompt", "profile"] },
+      { properties: { action: { const: "start" } }, required: ["label", "prompt", "provider", "model"] },
+      { properties: { action: { const: "resume" } }, required: ["runId", "prompt"] },
+      { properties: { action: { enum: ["status", "logs", "stop"] } }, required: ["runId"] },
+      { properties: { action: { const: "list" } } },
+    ],
+  },
+  async execute(args, context) {
+    try {
+      return await executeSubagent(args, context);
+    } catch (error) {
+      if (context.signal?.aborted) throw error;
+      return { isError: true, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+};
+
+async function executeSubagent(args: unknown, context: ExtensionAgentToolContext) {
+  if (!offersSubagent(context.agent, context.config)) throw new Error("Subagent tool is unavailable.");
+  const request = requestSchema.parse(args);
+  const options = { ...runtimeOptions(), signal: "mode" in request && request.mode === "sync" ? context.signal : undefined };
+  const sessionId = context.sessionId ?? "legacy";
+  const owner = context.config.extensions?.multiUser?.enabled
+    ? context.userId ?? `service:${sessionId}`
+    : "local";
+  const scope = { owner, agentId: context.agent.id };
+  context.signal?.throwIfAborted();
+  if (request.action === "list") {
+    const runs = await listSubagentRuns(options, { scope, status: request.status });
+    return { items: runs.map(({ id, label, runtime, cli, provider, model, status, startedAt, finishedAt }) =>
+      ({ id, label, runtime, cli, provider, model, status, startedAt, finishedAt })) };
+  }
+  if (request.action !== "start" && request.action !== "resume") {
+    const run = await getSubagentRun(options, request.runId, scope);
+    if (!run) throw new Error("Subagent not found");
+    if (request.action === "logs") return getSubagentToolLogs(options, run, request.since);
+    return request.action === "stop" ? interruptSubagentRun(options, run.id) : run;
+  }
+  if (request.action === "start" && request.reportInstruction !== undefined && request.mode !== "async") {
+    throw new Error("reportInstruction requires async mode.");
+  }
+  const reportBack = request.mode === "async"
+    ? reportDestination(context, request.action === "start" ? request.reportInstruction : undefined)
+    : undefined;
+  const native = { agentId: context.agent.id, mode: request.mode, sessionId, toolCallId: context.toolCallId };
+  if (request.action === "resume") {
+    const run = await resumeSubagentRun(options, request.runId, { owner, native, reportBack, prompt: request.prompt });
+    return request.mode === "async" ? { runId: run.id, label: run.label, status: run.status }
+      : awaitSubagentResult(options, run, context.signal);
+  }
+  const profileName = "profile" in request ? request.profile : undefined;
+  const profile: SubagentRuntimeProfile | undefined = "provider" in request
+    ? { name: request.label, runtime: "pi-sdk", provider: request.provider, model: request.model, reasoningEffort: request.reasoningEffort }
+    : profiles(context.config).find(({ name }) => name === profileName);
+  if (!profile) throw new Error(`Unknown subagent profile: ${profileName}`);
+  const target = profile.runtime === "pi-sdk"
+    ? { runtime: "pi-sdk" as const, provider: profile.provider, model: profile.model, reasoningEffort: profile.reasoningEffort ?? profile.thinking }
+    : { cli: profile.cli, model: profile.model, reasoningEffort: profile.reasoningEffort ?? profile.reasoning ?? profile.thinking };
+  const agent = context.agent;
+  const cwd = request.cwd ?? getContext().resolveWorkspaceDir(agent.workspaceDir ? { ...agent, workspace: agent.workspaceDir } : agent);
+  const run = await startSubagentRun(options, {
+    ...target,
+    label: request.label,
+    prompt: request.prompt,
+    cwd,
+    ...native,
+    owner,
+    reportBack,
+  });
+  if (request.mode === "async") return { runId: run.id, label: run.label, status: run.status };
+  return awaitSubagentResult(options, run, context.signal);
+}
+
 const subagentsExtension: Extension = {
   id: "subagents",
   displayName: "Subagents",
   factory: true,
-  description: "Project-agnostic runtime for CLI-backed subagent runs.",
+  description: "Delegate work to CLI or Pi SDK subagents.",
   dependencies: [],
   configSchema: SubagentsExtensionConfigSchema,
   routePrefixes: ["/api/subagents"],
@@ -444,15 +606,27 @@ const subagentsExtension: Extension = {
   registerRoutes(app) {
     registerSubagentRoutes(app);
   },
-  getSystemPromptContributions() {
+  getAgentTools(agent, context) {
+    return offersSubagent(agent, context?.config) ? [subagentTool] : [];
+  },
+  getSystemPromptContributions(agent, context) {
+    const config = context?.config ?? extensionContext?.getConfig();
+    if (!offersSubagent(agent, config)) return;
     return [
-      "Subagent runtime commands:",
-      "- Use `yoplai subagents start --cwd <repo> --label <name> --prompt <task>` with either `--cli codex|claude|pi` or `--profile <name>` to delegate scoped work.",
-      "- Use `--report-back` by default in Durable Main and private threads, add `--report-instruction` when the human wants the result delivered elsewhere, and skip report-back outside those conversations or when no follow-up is needed.",
-      "- Use `yoplai subagents list --status running` and `yoplai subagents status <runId>` to monitor runs.",
-      "- Use `yoplai subagents logs <runId> --since 0` to inspect run output.",
-      "- Use `yoplai subagents resume <runId> --prompt <follow-up>` for follow-up work. A report-enabled run reports to the conversation it was called from. Use `--report-to` to override the destination and `--report-instruction` to set the instruction for this attempt.",
-      "- Use `yoplai subagents interrupt|archive|unarchive|delete <runId>` to manage run lifecycle.",
+      "Subagent tool",
+      "- Call `subagent` with action `start`, a unique label and a prompt, plus a configured profile or a gateway provider and model.",
+      ...(agent.model.provider ? [`- Your current model is ${agent.model.provider}/${agent.model.model}.`] : []),
+      "- Use `status`, `logs`, `resume` or `stop` with the run ID. Use `list` to see your runs.",
+      "- Sync is the default and returns the answer. You can start several sync calls in parallel.",
+      ...(!isPiSdk(agent.sdk) ? ["- CLI runtimes can time out tool calls. Keep sync work short and use async when the conversation supports report-back."] : []),
+      "- Async reports back only in Durable Main and private threads.",
+      "- Pi SDK subagents have built-in workspace tools only.",
+      ...(config ? profiles(config) : []).map((profile) => {
+        const target = profile.runtime === "pi-sdk"
+          ? `pi-sdk · ${profile.provider}/${profile.model}`
+          : `${profile.cli} · ${profile.model ?? "CLI default"}`;
+        return `- Profile ${profile.name} (${target})${profile.description ? ` — ${profile.description}` : ""}`;
+      }),
     ].join("\n");
   },
   async start(ctx) {

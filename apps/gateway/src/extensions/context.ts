@@ -90,6 +90,7 @@ import { registerContainerToken, removeContainerToken } from "../sdk/container/t
 import { runScript, ScriptExecutionError } from "@yoplai/shared/node/script";
 import { runSandboxedScript } from "./sandbox-script.js";
 import { RoomStore } from "../rooms/store.js";
+import { preparePiSubagent } from "../sdk/pi/subagent.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object") return false;
@@ -114,6 +115,7 @@ export function bindExtensionContext(context: ExtensionContext, extension: Pick<
       return writeConfig(agentId, targetId, patch);
     }),
     manageAgentWebhooks: extensionId === "webhooks" ? manageWebhooks : undefined,
+    preparePiSubagent: extensionId === "subagents" ? context.preparePiSubagent : undefined,
     updateAgentEnv: writeEnv && (async (agentId, patch) => {
       for (const name of [...Object.keys(patch.set ?? {}), ...(patch.remove ?? [])]) {
         if (!name.startsWith(envPrefix)) {
@@ -336,6 +338,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       );
       await reloadAfterExtensionWrite();
     },
+    preparePiSubagent,
     manageAgentWebhooks: async (agentId, actor, request) => {
       assertOutsideExtensionMutation();
       const agent = getAgent(agentId);

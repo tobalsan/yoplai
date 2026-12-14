@@ -77,6 +77,7 @@ export async function createModelAuth(options: {
   primarySource?: ModelSource;
   primaryModel?: string;
   refreshOnCreate?: boolean;
+  env?: Record<string, string>;
   submitted?: { provider: string; key: string };
 } = {}) {
   const { ModelRuntime, readStoredCredential } = await import("@earendil-works/pi-coding-agent");
@@ -140,6 +141,7 @@ export async function createModelAuth(options: {
   }
 
   async function resolveModelAuth(target: string | AnyModel, overrides?: ModelRuntimeAuthOverrides): Promise<AuthResult | undefined> {
+    if (options.env) overrides = { ...overrides, env: { ...options.env, ...overrides?.env } };
     const model = typeof target === "string" ? undefined : target;
     const provider = typeof target === "string" ? target : target.provider;
     const mode = provider === options.primaryProvider ? options.mode : undefined;
@@ -180,26 +182,27 @@ export async function createModelAuth(options: {
     "kimi-coding": "KIMI_API_KEY", "vercel-ai-gateway": "AI_GATEWAY_API_KEY",
     azure: "AZURE_OPENAI_API_KEY", "cloudflare-workers-ai": "CLOUDFLARE_API_KEY", "cloudflare-ai-gateway": "CLOUDFLARE_API_KEY",
   };
-  async function requireModelAuth(model: Model<Api>) {
+  async function requireModelAuth(model: Model<Api>, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const provider = model.provider;
     const pinned = pinnedSource(provider, model);
     if (pinned) {
-      await resolvePinned(pinned, model);
+      await resolvePinned(pinned, model, { env: options.env, signal });
       checkedModels.set(provider, model);
       return;
     }
     const mode = provider === options.primaryProvider ? options.mode : undefined;
     if (!desktopEnabled() && mode === "api_key") {
       const stored = readStoredCredential(provider, authPath);
-      const key = (stored?.type === "api_key" && stored.key) || getEnvApiKey(provider);
+      const key = (stored?.type === "api_key" && stored.key) || getEnvApiKey(provider, options.env);
       if (key) {
         await runtime.setRuntimeApiKey(provider, key);
         checkedModels.set(provider, model);
         return;
       }
     } else {
-      const auth = await resolveModelAuth(model);
-      if (auth?.auth.apiKey || Object.keys(auth?.auth.headers ?? {}).length || Object.keys(auth?.env ?? {}).length) {
+      const auth = await resolveModelAuth(model, signal ? { signal } : undefined);
+      if (auth && (options.env || auth.auth.apiKey || Object.keys(auth.auth.headers ?? {}).length || Object.keys(auth.env ?? {}).length)) {
         checkedModels.set(provider, model);
         return;
       }
@@ -213,7 +216,7 @@ export async function createModelAuth(options: {
     }
     throw new Error(`No API key for provider: ${provider}`);
   }
-  if (!desktopEnabled() && !options.submitted && !options.primarySource) return { runtime, resolveModelAuth, requireModelAuth };
+  if (!desktopEnabled() && !options.submitted && !options.primarySource && !options.env) return { runtime, resolveModelAuth, requireModelAuth };
   runtime.getAuth = resolveModelAuth;
   if (!options.submitted) {
     const nativeCheck = runtime.checkAuth.bind(runtime);
@@ -222,10 +225,15 @@ export async function createModelAuth(options: {
       const pinned = pinnedSource(provider, model);
       if (pinned) {
         if (checkOptions?.signal?.aborted) return undefined;
-        const { type } = await resolvePinned(pinned, model ?? provider, { signal: checkOptions?.signal });
+        const { type } = await resolvePinned(pinned, model ?? provider, { env: options.env, signal: checkOptions?.signal });
         return { type, source: pinned };
       }
-      return nativeCheck(provider, checkOptions);
+      const checked = await nativeCheck(provider, checkOptions);
+      if (checked || !options.env || !model) return checked;
+      const auth = await resolveModelAuth(model, { signal: checkOptions?.signal });
+      if (auth) {
+        return { source: auth.source, type: auth.source === "OAuth" ? "oauth" : "api_key" };
+      }
     };
   }
   const stream = runtime.streamSimple.bind(runtime);
@@ -234,6 +242,7 @@ export async function createModelAuth(options: {
     let status: number | undefined;
     const result = request.run(scope, () => stream(model, context, {
       ...requestOptions,
+      ...(options.env && { env: { ...options.env, ...requestOptions?.env } }),
       async onResponse(response, target) {
         status = response.status;
         await requestOptions?.onResponse?.(response, target);

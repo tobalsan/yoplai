@@ -1,7 +1,7 @@
 import type {
   GatewayConfig,
   SubagentRuntimeCli,
-  SubagentRuntimeProfile,
+  CliSubagentProfile,
 } from "@yoplai/shared";
 
 export type SubagentProfileValidationResult =
@@ -47,9 +47,9 @@ const RUN_MODES: NormalizedRunMode[] = [
 ];
 
 export function mergeProfiles(
-  extension: SubagentRuntimeProfile[],
-  legacy: SubagentRuntimeProfile[]
-): SubagentRuntimeProfile[] {
+  extension: CliSubagentProfile[],
+  legacy: CliSubagentProfile[]
+): CliSubagentProfile[] {
   return [
     ...extension,
     ...legacy.filter(
@@ -61,7 +61,7 @@ export function mergeProfiles(
 
 export function legacyRuntimeProfiles(
   config: GatewayConfig
-): SubagentRuntimeProfile[] {
+): CliSubagentProfile[] {
   return (config.subagents ?? []).map((profile) => ({
     name: profile.name,
     cli: profile.cli,
@@ -75,9 +75,9 @@ export function legacyRuntimeProfiles(
 
 export function runtimeProfiles(
   config: GatewayConfig
-): SubagentRuntimeProfile[] {
+): CliSubagentProfile[] {
   return mergeProfiles(
-    config.extensions?.subagents?.profiles ?? [],
+    config.extensions?.subagents?.profiles?.filter((profile) => profile.runtime !== "pi-sdk") ?? [],
     legacyRuntimeProfiles(config)
   );
 }
@@ -85,18 +85,18 @@ export function runtimeProfiles(
 export function resolveProfile(
   config: GatewayConfig,
   name: string
-): SubagentRuntimeProfile | undefined {
+): CliSubagentProfile | undefined {
   return runtimeProfiles(config).find((profile) => profile.name === name);
 }
 
 export class SubagentProfileResolver {
   constructor(private readonly config: GatewayConfig) {}
 
-  runtimeProfiles(): SubagentRuntimeProfile[] {
+  runtimeProfiles(): CliSubagentProfile[] {
     return runtimeProfiles(this.config);
   }
 
-  resolveProfile(name: string): SubagentRuntimeProfile | undefined {
+  resolveProfile(name: string): CliSubagentProfile | undefined {
     return resolveProfile(this.config, name);
   }
 }
@@ -192,7 +192,7 @@ export function resolveCliProfileOptions(
 }
 
 export function validateProfile(
-  profile: SubagentRuntimeProfile
+  profile: CliSubagentProfile
 ): SubagentProfileValidationResult {
   const errors: string[] = [];
   if (!profile.name.trim()) errors.push("name is required");

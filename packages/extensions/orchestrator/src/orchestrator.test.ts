@@ -223,6 +223,23 @@ describe("orchestrator pure modules", () => {
     ).toHaveProperty("park");
   });
 
+  it("parks a workflow that explicitly selects a Pi SDK profile", () => {
+    const profilesConfig = [{ name: "Researcher", runtime: "pi-sdk" as const, provider: "orchard", model: "small" }];
+    expect(resolveProfile({
+      workflow: { agent: { runner: "codex", profile: "Researcher" } }, profilesConfig,
+    })).toEqual({ park: { reason: "Configured orchestrator profile not found: Researcher" } });
+    expect(resolveProfile({
+      workflow: { agent: { runner: "codex" } }, profilesConfig,
+    })).toMatchObject({ profile: { name: "codex", cli: "codex" } });
+    const sameName = { ...profilesConfig[0], name: "codex" };
+    expect(resolveProfile({
+      workflow: { agent: { runner: "codex" } }, profilesConfig: [sameName],
+    })).toMatchObject({ profile: { name: "codex", cli: "codex" } });
+    expect(resolveProfile({
+      workflow: { agent: { profile: "codex" } }, profilesConfig: [{ name: "codex", cli: "pi" }, sameName],
+    })).toEqual({ profile: { name: "codex", cli: "pi" } });
+  });
+
   it("maps workflow agent thinking to runner-specific effort fields", () => {
     const base = {
       tracker: {

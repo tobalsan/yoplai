@@ -14,7 +14,6 @@ import {
   waitForSubagentAttempt,
   waitForSubagentBackgroundWork,
   __subagentTestHooks,
-  SubagentReportOwnerError,
 } from "./runtime.js";
 
 let tempDir: string;
@@ -137,7 +136,7 @@ describe("subagent runtime logs", () => {
         status: "done",
         instruction: "Summarize the findings.",
         output: `${"z".repeat(1996)} END`,
-        text: `Subagent Survey (${run.id}) finished with status done.\nInstruction: Summarize the findings.\n\n${"z".repeat(1996)} END\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+        text: `Subagent Survey (${run.id}) finished with status done.\nInstruction: Summarize the findings.\n\n${"z".repeat(1996)} END\n\nUse the subagent tool with action "status" or "logs" and runId "${run.id}".`,
       });
     } finally {
       process.env.PATH = originalPath;
@@ -173,7 +172,7 @@ describe("subagent runtime logs", () => {
         target: "main",
         label: "Survey",
         runId: run.id, status: "interrupted", instruction: "Review the partial survey.", output: "Partial survey.",
-        text: `Subagent Survey (${run.id}) finished with status interrupted.\nInstruction: Review the partial survey.\n\nPartial survey.\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+        text: `Subagent Survey (${run.id}) finished with status interrupted.\nInstruction: Review the partial survey.\n\nPartial survey.\n\nUse the subagent tool with action "status" or "logs" and runId "${run.id}".`,
       }));
       await vi.waitFor(() => expect(() => process.kill(run.pid!, 0)).toThrow());
       await interruptSubagentRun(options, run.id);
@@ -205,13 +204,13 @@ describe("subagent runtime logs", () => {
       await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
       expect(report).toHaveBeenNthCalledWith(1, expect.objectContaining({
         requestId: `subagent:${run.id}:${run.startedAt}`,
-        text: `Subagent Index (${run.id}) finished with status done.\n\nFirst answer.\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+        text: `Subagent Index (${run.id}) finished with status done.\n\nFirst answer.\n\nUse the subagent tool with action "status" or "logs" and runId "${run.id}".`,
       }));
       expect(resumed.startedAt).not.toBe(run.startedAt);
       expect(report).toHaveBeenNthCalledWith(2, expect.objectContaining({
         requestId: `subagent:${run.id}:${resumed.startedAt}`,
         runId: run.id, status: "error", error: "process exited (code 17)", output: "(no output)",
-        text: `Subagent Index (${run.id}) finished with status error.\nError: process exited (code 17)\n\n(no output)\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+        text: `Subagent Index (${run.id}) finished with status error.\nError: process exited (code 17)\n\n(no output)\n\nUse the subagent tool with action "status" or "logs" and runId "${run.id}".`,
       }));
     } finally {
       vi.unstubAllEnvs();
@@ -271,7 +270,7 @@ describe("subagent runtime logs", () => {
     await fs.writeFile(path.join(binDir, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
     try {
-      await writeRun("sar_quiet", []);
+      await writeRun("sar_quiet", [], undefined, { owner: "reader" });
       const report = vi.fn();
       const options = { ...runtimeOptions(), report };
       const reportBack = { agentId: "scout", owner: "reader", target: { threadId: "draft" } };
@@ -289,7 +288,7 @@ describe("subagent runtime logs", () => {
         prompt: "Redirect the report.",
         owner: "visitor",
         reportBack: { agentId: "scout", owner: "visitor", target: "main" },
-      })).rejects.toBeInstanceOf(SubagentReportOwnerError);
+      })).rejects.toThrow("Subagent not found");
     } finally {
       vi.unstubAllEnvs();
     }
@@ -300,7 +299,7 @@ describe("subagent runtime logs", () => {
     ["done", " ", "prompt is required"],
   ] as const)("preserves the stored destination when a %s run rejects a resume", async (status, prompt, error) => {
     const reportBack = { agentId: "scout", owner: "reader", target: "main" };
-    await writeRun("sar_rejected", [], undefined, { reportBack }, { status });
+    await writeRun("sar_rejected", [], undefined, { owner: "reader", reportBack }, { status });
     await expect(resumeSubagentRun(runtimeOptions(), "sar_rejected", {
       prompt,
       owner: "reader",
@@ -310,13 +309,13 @@ describe("subagent runtime logs", () => {
     expect(JSON.parse(await fs.readFile(configPath, "utf8")).reportBack.target).toBe("main");
   });
 
-  it("assigns the report owner once when two users enable reporting concurrently", async () => {
+  it("lets only the run owner enable reporting during concurrent resumes", async () => {
     const binDir = path.join(tempDir, "bin");
     await fs.mkdir(binDir);
     await fs.writeFile(path.join(binDir, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     vi.stubEnv("PATH", `${binDir}${path.delimiter}${process.env.PATH ?? ""}`);
     try {
-      await writeRun("sar_quiet", []);
+      await writeRun("sar_quiet", [], undefined, { owner: "reader" });
       const report = vi.fn();
       const options = { ...runtimeOptions(), report };
       const results = await Promise.allSettled(["reader", "visitor"].map((owner) =>
@@ -328,12 +327,12 @@ describe("subagent runtime logs", () => {
         })
       ));
       await vi.waitFor(() => expect(pendingRuns.size).toBe(0));
-      expect(results).toContainEqual({ status: "rejected", reason: expect.any(SubagentReportOwnerError) });
+      expect(results).toContainEqual({ status: "rejected", reason: expect.objectContaining({ message: "Subagent not found: sar_quiet" }) });
       expect(report).toHaveBeenCalledTimes(1);
-      const permitted = results[0]?.status === "fulfilled" ? "reader" : "visitor";
-      expect(report).toHaveBeenCalledWith(expect.objectContaining({ owner: permitted, target: { threadId: permitted } }));
+      expect(results[0]?.status).toBe("fulfilled");
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({ owner: "reader", target: { threadId: "reader" } }));
       const configPath = path.join(tempDir, "sessions", "subagents", "runs", "sar_quiet", "config.json");
-      expect(JSON.parse(await fs.readFile(configPath, "utf8")).reportBack.owner).toBe(permitted);
+      expect(JSON.parse(await fs.readFile(configPath, "utf8")).reportBack.owner).toBe("reader");
     } finally {
       vi.unstubAllEnvs();
     }
