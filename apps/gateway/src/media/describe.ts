@@ -26,9 +26,11 @@ export async function describeImage(
     { type: "text", text: question ? `${SYSTEM_PROMPT}\n\nQuestion: ${question}` : SYSTEM_PROMPT },
     { type: "image", data: bytes.toString("base64"), mimeType },
   ] }] };
-  // OpenCode rejects requests without a session (400 MissingSessionID), and Pi only adds its header when given one.
+  // OpenCode rejects requests without a session (400 MissingSessionID). Compat only adds the header for the built-in
+  // OpenCode providers, so send it ourselves to cover custom providers on opencode.ai too.
   const sessionId = randomUUID();
-  const response = await completeSimple(model, context, { maxTokens: 8_000, temperature: 0, signal, ...(getOpenCodeSessionHeaders(model, sessionId) && { sessionId }) });
+  const headers = getOpenCodeSessionHeaders(model, sessionId);
+  const response = await completeSimple(model, context, { maxTokens: 8_000, temperature: 0, signal, ...(headers && { sessionId, headers }) });
   signal?.throwIfAborted();
   if (response.stopReason === "error") throw new Error(response.errorMessage ?? "Image description failed");
   const description = response.content.filter((part): part is { type: "text"; text: string } => part.type === "text").map((part) => part.text).join("\n").trim();

@@ -48,8 +48,9 @@ describe("describeImage", () => {
     find.mockReturnValue({ provider, baseUrl, input: ["text", "image"] });
     completeSimple.mockResolvedValue({ content: [{ type: "text", text: "A chart" }] });
     await describeImage(Buffer.from("image"), "image/png", config);
-    const options = completeSimple.mock.lastCall?.[2] as { sessionId?: string };
+    const options = completeSimple.mock.lastCall?.[2] as { sessionId?: string; headers?: Record<string, string> };
     expect(Boolean(options.sessionId)).toBe(session);
+    expect(options.headers?.["x-opencode-session"]).toBe(session ? options.sessionId : undefined);
   });
 
   it("rejects a configured model without image input", async () => {
