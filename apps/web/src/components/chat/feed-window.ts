@@ -321,6 +321,7 @@ export function createFeedWindow(read: (selector: FeedSelector) => Promise<FeedW
     lost,
     status,
     flash,
+    flashMessage: (id: string) => setFlash({ id }),
     newCount,
     pendingSends,
     addPendingSend,

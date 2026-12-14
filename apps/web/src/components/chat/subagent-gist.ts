@@ -19,3 +19,8 @@ export function subagentGist({ error, status, text }: Pick<Extract<FeedItem, { k
   const sentence = failure ? plain : plain.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? plain;
   return Array.from(sentence).slice(0, 200).join("").trimEnd();
 }
+
+export function subagentSummary(text: string): string {
+  const paragraph = marked.lexer(text).find((token) => token.type === "paragraph");
+  return paragraph ? plainText([paragraph]).replace(/\s+/g, " ").trim() : "";
+}

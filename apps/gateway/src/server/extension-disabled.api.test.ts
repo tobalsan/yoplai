@@ -22,7 +22,7 @@ describe("extension-disabled API responses", () => {
 
     await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
       agents: [{ id: "main", name: "Main" }],
-      extensions: { probe: { enabled: false } },
+      extensions: { probe: { enabled: false }, subagents: { enabled: false } },
     });
 
     vi.resetModules();
@@ -50,6 +50,19 @@ describe("extension-disabled API responses", () => {
       error: "extension_disabled",
       extension: "projects",
     });
+  });
+
+  it("gates every chat subagent route when the extension is disabled", async () => {
+    const { app } = await import("./index.js");
+    for (const [method, suffix] of [
+      ["GET", "?conversation=main"],
+      ["GET", "/r1/logs"],
+      ["POST", "/r1/interrupt"],
+    ]) {
+      const response = await app.request("/api/agents/main/subagents" + suffix, { method });
+      expect(response.status).toBe(404);
+      await expect(response.json()).resolves.toEqual({ error: "extension_disabled", extension: "subagents" });
+    }
   });
 
   it("serves core main-agent preferences when multi-user is disabled", async () => {

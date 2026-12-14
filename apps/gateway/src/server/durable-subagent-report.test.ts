@@ -406,7 +406,7 @@ it("routes CLI subagent reports from Main to the resuming thread and back to Mai
     expect(first.items.at(-1)).toMatchObject({ role: "assistant", text: "Counting started." });
     const listing = await gateway.request("alice", "/api/subagents?cwd=" + encodeURIComponent(gateway.home));
     expect(listing.status).toBe(200);
-    const { items: [run] } = await listing.json() as { items: { id: string; status: string }[] };
+    const { items: [run] } = await listing.json() as { items: { id: string; status: string; startedAt: string }[] };
     expect(run?.status).toBe("running");
 
     await fs.writeFile(release, "");
@@ -414,7 +414,7 @@ it("routes CLI subagent reports from Main to the resuming thread and back to Mai
       const feed = await gateway.waitForIdle("alice");
       expect(feed.items.slice(-2)).toMatchObject([
         {
-          role: "event", kind: "subagent", label: "Seedlings", run: run.id, status: "done",
+          role: "event", kind: "subagent", label: "Seedlings", run: run.id, status: "done", attempt: run.startedAt,
           text: "Six seedlings counted.", instruction: "Summarize the count.",
         },
         { role: "assistant", text: "I recorded six seedlings." },

@@ -2572,3 +2572,104 @@
             outline: 2px solid var(--accent);
           }
         }
+
+.subagent-dispatch-list:empty { display: none; }
+.subagent-dispatch-header { display: flex; align-items: center; position: relative; }
+.subagent-dispatch-header > .feed-subagent-toggle { align-items: center; }
+.subagent-dispatch-header:has(.subagent-report-link) > .feed-subagent-toggle { padding-inline-end: 88px; }
+.subagent-report-link { position: absolute; inset-inline-end: 0; }
+.subagent-dispatch-flash .feed-subagent-toggle { background: var(--tool-bg); }
+.subagent-dispatch .durable-thread-nova { width: 14px; height: 14px; }
+.subagent-elapsed { flex: none; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.subagent-dispatch-details { display: flex; flex-direction: column; gap: 12px; }
+.subagent-meta { color: var(--text-tertiary); font-size: 13px; }
+.subagent-task, .subagent-result { margin: 0; overflow-wrap: anywhere; }
+.subagent-task { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.subagent-result { color: var(--text-primary); font-size: 15px; line-height: 1.55; }
+.subagent-progress { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; }
+.subagent-progress li { display: grid; grid-column: span 2; grid-template-columns: subgrid; }
+.subagent-progress span { overflow-wrap: anywhere; }
+.subagent-progress-current { color: var(--text-primary); }
+.subagent-actions { display: flex; flex-wrap: wrap; gap: 16px; }
+.subagent-actions .subagent-stop { color: var(--error-strong); }
+
+.subagent-strip-wrap { position: relative; }
+.subagent-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 8px 8px;
+  padding: 5px 12px 5px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.subagent-strip b, .subagent-strip-run b { color: var(--text-primary); font-weight: 500; }
+.subagent-strip-label, .subagent-strip-gist, .subagent-strip-run b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-strip-wrap .durable-thread-nova { width: 12px; height: 12px; }
+.subagent-strip .subagent-elapsed { font-size: 12px; }
+.subagent-strip .feed-event-link { margin-inline-start: 4px; }
+.subagent-strip-popover {
+  position: absolute;
+  inset-inline-start: 8px;
+  inset-block-end: calc(100% + 2px);
+  z-index: 5;
+  width: min(420px, calc(100% - 16px));
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 8px 32px var(--shadow-md);
+}
+.subagent-strip-popover ul { list-style: none; margin: 0; padding: 0; }
+.subagent-strip-run {
+  display: grid;
+  grid-template-columns: 14px minmax(0, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+.subagent-strip-run:hover { background: var(--tool-bg); }
+.subagent-strip-run:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.subagent-strip-gist { color: var(--text-tertiary); }
+
+@media (max-width: 560px), (pointer: coarse) {
+  .subagent-actions { gap: 0 20px; }
+  .subagent-actions .feed-event-link, .subagent-strip-run, .subagent-report-link { min-height: 44px; }
+}
+
+.subagent-log-header {
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.subagent-log-entries {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  padding: 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.subagent-log-entries > * { flex-shrink: 0; }

@@ -9,6 +9,10 @@ import type { HistoryViewMode } from "../../api/types";
 import { createFeedDetails, FeedTranscript, feedAppViewCalls } from "./FeedTranscript";
 import { createFeedWindow } from "./feed-window";
 import { createAppViews, viewKey } from "./appViews";
+import { createChatSubagents } from "./chat-subagents";
+import { fetchChatSubagents } from "../../api/subagents";
+
+vi.mock("../../api/subagents", () => ({ fetchChatSubagents: vi.fn(async () => ({ items: [] })) }));
 
 const started = Date.UTC(2026, 9, 1, 10, 0);
 const later = Date.UTC(2026, 9, 1, 10, 3);
@@ -42,14 +46,15 @@ afterEach(() => {
 });
 
 function mount(load: (id: string, signal: AbortSignal) => Promise<FeedDetail>, mode: HistoryViewMode, room = false,
-  extra: Partial<ComponentProps<typeof FeedTranscript>> = {}) {
+  extra: Partial<ComponentProps<typeof FeedTranscript>> = {}, withSubagents = false) {
   let feed!: ReturnType<typeof createFeedWindow>;
   let appViews!: ReturnType<typeof createAppViews>;
   dispose = render(() => {
     feed = createFeedWindow(async () => ({ items: [], hasBefore: false, hasAfter: false, live: null }));
     const details = createFeedDetails(load, () => {});
     appViews = createAppViews(() => "orchard", () => feedAppViewCalls(feed, details));
-    return <FeedTranscript feed={feed} details={details} agentId="orchard" mode={mode} appViews={appViews}
+    const subagents = withSubagents ? createChatSubagents("orchard", "main", () => {}) : undefined;
+    return <FeedTranscript subagents={subagents} feed={feed} details={details} agentId="orchard" mode={mode} appViews={appViews}
       sessionId="orchard" sending={false} onUserMessage={async () => {}} showAssistantSender={room} {...extra} />;
   }, root);
   let seq = 0;
@@ -67,6 +72,66 @@ function expectOrder(...elements: Element[]) {
     expect(elements[index - 1].compareDocumentPosition(elements[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
 }
+
+it("keeps a subagent call in the activity group and shows its progress below it", async () => {
+  const call: FeedToolCall = { id: "survey", name: "subagent", status: "running", isError: false,
+    arguments: { action: "start", label: "Survey", prompt: "Check the orchard." } };
+  vi.mocked(fetchChatSubagents).mockResolvedValueOnce({ items: [] });
+  const chat = mount(async () => { throw new Error("no stored detail"); }, "simple", false, {}, true);
+  chat.frame([], {
+    runId: "turn", text: "", reasoning: [], toolCalls: [call], parts: [{ type: "tool", call }],
+  });
+  const row = getByRole(root, "button", { name: /Subagent Survey working/ });
+  expectOrder(getByRole(root, "button", { name: /1 tool call/ }), row);
+  fireEvent.click(row);
+  expect(getByText(root, "Check the orchard.")).toBeTruthy();
+  expect(getByText(root, "Started")).toBeTruthy();
+  expect(queryByRole(root, "button", { name: "Stop subagent" })).toBeNull();
+});
+
+it.each([
+  ["done", "finished in", "First harvest.", "Finished"],
+  ["error", "failed after", "The fixture failed.", "Failed"],
+  ["interrupted", "stopped after", undefined, "Stopped"],
+] as const)("shows %s outcomes on a completed sync dispatch", async (status, verb, gist, lastStep) => {
+  const call: FeedToolCall = { id: "survey", name: "subagent", status: "done", isError: status === "error",
+    arguments: { action: "start", label: "Survey", prompt: "Check the orchard." } };
+  const detail: FeedDetail = { id: "m_answer", timestamp: finished, text: "Survey closed.", reasoning: [],
+    toolCalls: [call], parts: [{ type: "tool", call }] };
+  vi.mocked(fetchChatSubagents).mockResolvedValueOnce({ items: [{
+    id: "survey-run", toolCallId: call.id, label: "Survey", cwd: "/tmp", prompt: "Initial prompt.",
+    status, mode: "sync", profile: "Researcher", cli: "codex", model: "fixture-model",
+    startedAt: "2026-10-01T10:00:00.000Z", finishedAt: "2026-10-01T10:00:42.000Z",
+    output: "**First harvest.** There were three trees.\n\nThe second paragraph.",
+    lastError: status === "error" ? "The fixture failed." : undefined,
+    updates: [
+      { at: "2026-10-01T10:00:11.000Z", text: "Reading prices.md", kind: "tool" },
+      { at: "2026-10-01T10:00:12.000Z", text: "Reading it again", kind: "text" },
+    ],
+  }] });
+  const { frame } = mount(async () => detail, "simple", false, { agentName: "Orchard" }, true);
+  frame([{ ...detail, role: "assistant", toolCallCount: 1 }]);
+  const row = await waitFor(() => getByRole(root, "button", { name: new RegExp(`Survey ${verb} 0m 42s`) }));
+  if (gist) expect(row.textContent).toContain(gist);
+  fireEvent.click(row);
+  expect(getByText(root, "Researcher · Codex · fixture-model · Orchard waits for the result")).toBeTruthy();
+  expect(within(getByRole(root, "list")).getByText(lastStep)).toBeTruthy();
+  expect(getByText(root, "Read prices.md")).toBeTruthy();
+  expect(getByText(root, "Reading it again")).toBeTruthy();
+  expect(queryByText(root, "The second paragraph.")).toBeNull();
+  expect(!!queryByText(root, "First harvest. There were three trees.")).toBe(status === "done");
+  expect(queryByRole(root, "button", { name: "Stop subagent" })).toBeNull();
+});
+
+it("keeps a plain activity group when the extension is disabled", async () => {
+  const call: FeedToolCall = { id: "survey", name: "subagent", status: "running", isError: false,
+    arguments: { action: "start", label: "Survey" } };
+  vi.mocked(fetchChatSubagents).mockResolvedValueOnce(null);
+  const { frame } = mount(async () => { throw new Error("no stored detail"); }, "simple", false, {}, true);
+  frame([], { runId: "turn", text: "", reasoning: [], toolCalls: [call], parts: [{ type: "tool", call }] });
+  await waitFor(() => expect(queryByRole(root, "button", { name: /Subagent Survey working/ })).toBeNull());
+  expect(getByRole(root, "button", { name: /1 tool call/ })).toBeTruthy();
+});
 
 it.each(["simple", "full"] as const)("shows the stored trace, messages and file in order in %s view", async (mode) => {
   const detail: FeedDetail = {

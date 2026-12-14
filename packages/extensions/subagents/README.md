@@ -9,6 +9,8 @@ Single-user gateways load it by default. On multi-user gateways, add
 with `extensions.subagents.enabled: false` at the gateway or agent.
 The gateway must be running for `yoplai subagents ...` commands.
 
+Durable Web chat shows live progress for native starts and resumes in Main and private threads. Async runs also appear above the composer. Dispatch rows open the log, stop active runs, copy the run ID, or jump to the current attempt’s async report.
+
 ## What It Owns
 
 - Pi SDK sessions and CLI process lifecycle for `codex`, `claude`, and `pi`

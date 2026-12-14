@@ -5,7 +5,7 @@ import { stripBase } from "../lib/path";
 import { createFirstChat } from "../desktop-setup/first-chat";
 import { setupRepairHref } from "../desktop-setup/repair";
 import { useOptionalSetup } from "../desktop-setup/SetupGate";
-import type { FileAttachment, McpAppViewReference } from "@yoplai/shared/types";
+import type { FileAttachment, McpAppViewReference, SubagentRun } from "@yoplai/shared/types";
 import { decodeRouteParam } from "../lib/path";
 import { createChatSession } from "./chat/createChatSession";
 import { RemoteAgentMark } from "./RemoteAgentMark";
@@ -23,7 +23,7 @@ import { fetchFeedDetail, fetchFeedWindow, subscribeToFeed } from "../api/feed";
 import { createFeedWindow, FEED_PAGE_SIZE } from "./chat/feed-window";
 import { FeedTranscript, createFeedDetails, feedAppViewCalls } from "./chat/FeedTranscript";
 import { isExtensionFrameView } from "./chat/chat-history";
-import { captureFeedScroll, centerFeedMessage, clearFeedCentering } from "./chat/feed-scroll";
+import { captureFeedScroll, centerFeedElement, centerFeedMessage, clearFeedCentering, findFeedMessage } from "./chat/feed-scroll";
 import { LegacyChatViewer } from "./chat/LegacyChatViewer";
 import { RunViewer } from "./chat/RunViewer";
 import { ChatTranscript } from "./chat/ChatTranscript";
@@ -33,6 +33,10 @@ import { createAppViews, chatAppViewCalls, appViewKey } from "./chat/appViews";
 import { load as loadPanelTabs } from "./chat/appViewStorage";
 import { ChatSidePanel, canSplitPanel } from "./chat/ChatSidePanel";
 import { ChatPanelTabs } from "./chat/ChatPanelTabs";
+import { createChatSubagents } from "./chat/chat-subagents";
+import { SubagentRunningStrip } from "./chat/SubagentRunningStrip";
+import { ChatSubagentLog } from "./chat/ChatSubagentLog";
+import { fetchAgentModels } from "../api/agent-management";
 import { createDashboardAnnotations, DashboardAnnotationsContext, noteTarget } from "./chat/dashboardAnnotations";
 import chatViewStyles from "./chat/ChatView.css?inline";
 import {
@@ -493,6 +497,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       AbortSignal.any([requests.signal, AbortSignal.timeout(15_000)]), thread);
     const feed = createFeedWindow(read, preserveFeedScroll);
     const details = createFeedDetails((id, signal) => fetchFeedDetail(agentId, id, signal, thread), preserveFeedScroll);
+    const subagents = createChatSubagents(agentId, thread ? `thread:${thread}` : "main", (run) => void jumpToSubagentReport(run));
     const scope = currentSession();
     let offlineNotice: ReturnType<typeof durableSendNotice>;
     const watch = thread ? watchThreadFeed(agentId, () => {
@@ -501,16 +506,23 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       return read();
     }, (frame) => {
       feed.onFrame(frame);
+      if (frame.type === "feed_snapshot") void subagents.refresh();
       if (offlineNotice) setDurableSendNotice((notice) => notice === offlineNotice ? undefined : notice);
     }) : undefined;
-    const stop = thread ? undefined : subscribeToFeed(agentId, FEED_PAGE_SIZE, feed.onFrame, feed.disconnected, threads.refresh);
+    const stop = thread ? undefined : subscribeToFeed(agentId, FEED_PAGE_SIZE, (frame) => {
+      feed.onFrame(frame);
+      if (frame.type === "feed_snapshot") void subagents.refresh();
+    }, feed.disconnected, () => {
+      threads.refresh();
+      void subagents.refresh();
+    }, subagents.changed);
     onCleanup(() => {
       feed.dispose();
       requests.abort();
       watch?.stop();
       stop?.();
     });
-    return { feed, details, watch };
+    return { feed, details, watch, subagents };
   }));
   const feed = () => feedChat()?.feed;
 
@@ -519,6 +531,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     draftActive: threads.draftActive,
     durableLive: () => feed()?.live(),
     durableThreadId: threadId,
+    onDurableSubagentChanged: (event) => feedChat()?.subagents.changed(event),
     onDurableEvent: (type, id) => {
       if (!shell()) return;
       if (type === "history_updated") {
@@ -529,6 +542,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         }
       }
       if (threadId() && (id === selectedSessionId() || !id)) {
+        if (!id && type === "history_updated") void feedChat()?.subagents.refresh();
         feedChat()?.watch?.refresh(type === "history_updated");
       }
     },
@@ -601,6 +615,15 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     agentId: () => params.agentId, sessionId: explicitSessionId, chat: session,
     ready: () => !!agent() && historyLoaded()?.scope === currentSession() && !loading(),
   });
+  const [subagentModels] = createResource(() => {
+    const chat = feedChat()?.subagents;
+    if (agent.loading || !chat || ![...chat.byId().values()].some((run) => run.runtime === "pi-sdk")) return false;
+    return params.agentId;
+  }, () => fetchAgentModels(chatGateway()).catch(() => []));
+  const subagentModelName = (run: SubagentRun) =>
+    [...(subagentModels.latest ?? []), ...(setup?.models() ?? [])].find((model) =>
+      model.provider === run.provider && model.model === run.model
+    )?.name;
   const missingModel = () => {
     const current = agent();
     const models = setup?.models();
@@ -886,10 +909,72 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
     setAutoScrollPinned(true);
     const jump = current.jumpToLatest();
     scrollToBottom(true);
-    void jump.then(() => {
+    return jump.then(() => {
       if (current === feed() && autoScrollPinned() && !current.detached()) scrollToBottom();
     });
   }
+  const [flashingSubagent, setFlashingSubagent] = createSignal<string>();
+  let dispatchFlashTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancelDispatchJump: (() => void) | undefined;
+  let dispatchJumpGeneration = 0;
+  createEffect(on(feed, () => {
+    setFlashingSubagent(undefined);
+    onCleanup(() => {
+      clearTimeout(dispatchFlashTimer);
+      cancelDispatchJump?.();
+      dispatchJumpGeneration += 1;
+    });
+  }));
+
+  async function jumpToSubagentDispatch(id: string) {
+    const current = feed();
+    const container = messagesContainerRef;
+    if (!current || !container) return;
+    cancelDispatchJump?.();
+    const generation = ++dispatchJumpGeneration;
+    const flash = () => {
+      const row = [...container.querySelectorAll<HTMLElement>("[data-subagent-call]")].find((item) => item.dataset.subagentCall === id);
+      if (!row || feed() !== current) return false;
+      cancelFeedScroll();
+      setAutoScrollPinned(false);
+      centerFeedElement(container, row);
+      recordProgrammaticScroll();
+      clearTimeout(dispatchFlashTimer);
+      setFlashingSubagent(id);
+      dispatchFlashTimer = setTimeout(() => setFlashingSubagent(undefined), 900);
+      return true;
+    };
+    if (flash()) return;
+    await jumpToLatest();
+    if (feed() !== current || generation !== dispatchJumpGeneration || flash()) return;
+    // A settled answer can still be loading its detail after the tail arrives.
+    const observer = new MutationObserver(() => { if (flash()) cancel(); });
+    const timer = setTimeout(() => cancel(), 2000);
+    function cancel() {
+      clearTimeout(timer);
+      observer.disconnect();
+      if (cancelDispatchJump === cancel) cancelDispatchJump = undefined;
+    }
+    cancelDispatchJump = cancel;
+    observer.observe(container, { childList: true, subtree: true });
+  }
+
+  async function jumpToSubagentReport(run: SubagentRun) {
+    const current = feed();
+    if (!current) return;
+    const find = () => current.items().find((item) =>
+      item.role === "event" && item.kind === "subagent" && item.run === run.id && item.attempt === run.startedAt);
+    let report = find();
+    if (!report || !messagesContainerRef || !findFeedMessage(messagesContainerRef, report.id)) {
+      await jumpToLatest();
+      if (current !== feed()) return;
+      report = find();
+    }
+    if (!report) return;
+    setAutoScrollPinned(false);
+    current.flashMessage(report.id);
+  }
+
   const [messageHash, setMessageHash] = createSignal(location.hash);
   createEffect(() => setMessageHash(location.hash));
   const onHashChange = () => setMessageHash(window.location.hash);
@@ -908,6 +993,8 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
   }));
   createEffect(on(() => feed()?.flash(), (anchor) => {
     if (!anchor) return;
+    clearTimeout(flashTimer);
+    setFlashing(undefined);
     cancelFeedScroll();
     const frame = requestAnimationFrame(() => {
       if (!messagesContainerRef || !centerFeedMessage(messagesContainerRef, anchor.id)) return;
@@ -1630,7 +1717,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
           }>
             {(chat) => <FeedTranscript agentId={params.agentId} agentName={agent()?.name} gateway={chatGateway()} gatewayPending={agent.loading} sessionId={threadId() ? selectedSessionId() : DURABLE_MAIN_SESSION_ID} mode={viewMode()}
               feed={chat.feed} details={chat.details} appViews={appViews} flashing={flashing()} onUserMessage={handleViewMessage}
-              sending={isStreaming()}
+              sending={isStreaming()} subagents={chat.subagents} flashingSubagent={flashingSubagent()} subagentModelName={subagentModelName}
               showUserActions={shell()} onStartThread={shell() && !threadId() && !impersonationStatus()?.active ? threads.start : undefined}
               reopenable={(id) => threads.items().some((thread) => thread.id === id && thread.closed)}
               onReopenThread={shell() && !threadId() && !impersonationStatus()?.active
@@ -1656,6 +1743,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
             </Show>
           </Button>
         </Show>
+        <Show when={feedChat()?.subagents} keyed>{(chat) =>
+          <SubagentRunningStrip chat={chat} onShow={(id) => void jumpToSubagentDispatch(id)} />
+        }</Show>
         <Show when={isFileDragActive()}>
         <div class="drop-banner">{fileDropHint()}</div>
       </Show>
@@ -1863,8 +1953,9 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
         {(warning) => <div class="context-warning">{warning()}</div>}
       </Show>
       </div>
-      <Show when={memoryShown() || appViews.tabs().length > 0}>
-        <ChatSidePanel durableShell={shell()}>
+      <Show when={feedChat()?.subagents.log() || memoryShown() || appViews.tabs().length > 0}>
+        <ChatSidePanel durableShell={shell()} label={feedChat()?.subagents.log() ? "Subagent log" : undefined}>
+          <Show when={feedChat()?.subagents.log()} keyed fallback={
           <ChatPanelTabs appViews={appViews} agentId={params.agentId} gateway={chatGateway()} gatewayPending={agent.loading}
             sessionId={session.appSessionId()} onUserMessage={handleViewMessage}
             onSelectView={() => setMemoryActive(false)}
@@ -1876,6 +1967,7 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
                 data={memory()?.data} fetchedAt={memory()?.fetchedAt} loading={memoryRead.loading} error={memory()?.error}
                 retry={() => void refreshMemory()} jump={jumpToMemoryRef} openThread={(id) => void threads.open(id)} dropTopic={dropTopic} />,
             } : undefined} />
+          }>{(run) => <ChatSubagentLog chat={feedChat()!.subagents} run={run} />}</Show>
         </ChatSidePanel>
       </Show>
 

@@ -13,7 +13,7 @@ import {
   type Accessor,
 } from "solid-js";
 import type { McpAppView, McpAppViewReference } from "@yoplai/shared/types";
-import type { DurableStopResult, WsDeviceApprovalRequest, WsDeviceApprovalResolved } from "@yoplai/shared";
+import type { DurableStopResult, WsDeviceApprovalRequest, WsDeviceApprovalResolved, WsSubagentChangedEvent } from "@yoplai/shared";
 import type { RealtimeSubscription } from "../../api/realtime-client";
 import { isNoReply } from "@yoplai/shared/no-reply";
 import { getMaxContextTokens } from "@yoplai/shared/model-context";
@@ -112,6 +112,7 @@ type ChatSessionInput = {
   durableLive?: Accessor<{ runId?: string } | null | undefined>;
   durableThreadId?: Accessor<string | undefined>;
   onDurableEvent?: (type: "active_turn" | "history_updated", sessionId?: string) => void;
+  onDurableSubagentChanged?: (event: WsSubagentChangedEvent) => void;
   onDurableError?: (error: string) => void;
   onLiveView?: (view: McpAppViewReference) => void;
 };
@@ -908,6 +909,11 @@ export function createChatSession(input: ChatSessionInput) {
       agentId,
       key,
       {
+        ...(durable?.startsWith("thread:") && input.onDurableSubagentChanged && {
+          onSubagentChanged: (event: WsSubagentChangedEvent) => {
+            if (isCurrentSubscription()) input.onDurableSubagentChanged?.(event);
+          },
+        }),
         onConnected: () => {
           if (!isCurrentSubscription()) return;
           // The gateway sends each approval that still waits after each subscribe.

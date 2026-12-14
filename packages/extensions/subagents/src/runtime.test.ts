@@ -102,6 +102,84 @@ describe("subagent runtime logs", () => {
     }
   });
 
+  it.each([
+    ["codex", '{"type":"thread.started","thread_id":"test-session"}', '{"type":"item.completed","item":{"type":"agent_message","text":"Checking the draft"}}'],
+    ["claude", '{"type":"system","session_id":"test-session"}', '{"type":"assistant","message":{"content":[{"type":"text","text":"Checking the draft"}]}}'],
+    ["pi", '{"type":"session","id":"test-session"}', '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Checking the draft"}]}}'],
+  ] as const)("reads split %s events and flushes the last line at exit", async (cli, session, update) => {
+    const bin = path.join(tempDir, "bin");
+    await fs.mkdir(bin);
+    const split = (line: string, format: string) =>
+      `printf '%s' '${line.slice(0, 15)}'\nsleep 0.15\nprintf '${format}' '${line.slice(15)}'`;
+    await fs.writeFile(
+      path.join(bin, cli),
+      `#!/bin/sh\n${split(session, "%s\\n")}\n${split(update, "%s")}\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH ?? ""}`);
+    const options = runtimeOptions();
+    try {
+      const run = await startSubagentRun(options, { cli, cwd: tempDir, label: "Draft", prompt: "Check it." });
+      await waitForSubagentAttempt(run.id, run.startedAt);
+      const done = await getSubagentRun(options, run.id);
+      expect(done).toMatchObject({
+        status: "done",
+        cliSessionId: "test-session",
+        updates: [{ kind: "text", text: "Checking the draft" }],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("publishes the latest bounded progress while the child is quiet and clears it on resume", async () => {
+    const bin = path.join(tempDir, "bin");
+    await fs.mkdir(bin);
+    const message = (text: string) => JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } });
+    const output = [
+      ...Array.from({ length: 20 }, (_, i) => message(`Checking item ${i + 1}`)),
+      message("Checking item 20"),
+      '{"type":"item.started","item":{"type":"command_execution","command":"curl --header invented-secret"}}',
+      '{"type":"item.completed","item":{"type":"command_execution","aggregated_output":"invented-secret"}}',
+    ];
+    await fs.writeFile(path.join(bin, "codex"), `#!/bin/sh
+case "$*" in *"Quiet resume"*) exec sleep 4;; esac
+echo '${message("Preparing the scan")}'
+sleep 0.2
+${output.map((line) => `echo '${line}'`).join("\n")}
+echo invented-secret >&2
+exec sleep 4
+`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH ?? ""}`);
+    const events: Array<Promise<Awaited<ReturnType<typeof getSubagentRun>>>> = [];
+    const base = runtimeOptions();
+    const options = { ...base, emit(event: SubagentChangedEvent) {
+      base.emit(event);
+      if (event.status === "running") events.push(getSubagentRun(base, event.runId));
+    } };
+    let runId: string | undefined;
+    try {
+      const run = await startSubagentRun(options, { cli: "codex", cwd: tempDir, label: "Scan", prompt: "Scan the draft." });
+      runId = run.id;
+      const snapshot = await vi.waitFor(async () => {
+        const latest = (await Promise.all(events)).at(-1);
+        expect(latest).toMatchObject({ status: "running" });
+        expect(latest?.updates?.at(-1)?.text).toBe("Running curl");
+        return latest;
+      }, { timeout: 1_800 });
+      expect(snapshot?.updates?.map(({ text }) => text)).toEqual([
+        ...Array.from({ length: 19 }, (_, i) => `Checking item ${i + 2}`),
+        "Running curl",
+      ]);
+      await interruptSubagentRun(options, run.id);
+      const resumed = await resumeSubagentRun(options, run.id, { prompt: "Quiet resume" });
+      expect(resumed.updates).toEqual([]);
+    } finally {
+      if (runId) await interruptSubagentRun(options, runId);
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("reports the end of a completed Codex answer to its original target", async () => {
     const binDir = path.join(tempDir, "bin");
     await fs.mkdir(binDir);
@@ -132,6 +210,7 @@ describe("subagent runtime logs", () => {
         target: { threadId: "draft" },
         label: "Survey",
         requestId: `subagent:${run.id}:${run.startedAt}`,
+        attempt: run.startedAt,
         runId: run.id,
         status: "done",
         instruction: "Summarize the findings.",

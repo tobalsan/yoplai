@@ -14,7 +14,7 @@ import { setDetailLevel } from "../lib/detail-level";
 import { startAgentActivity } from "../lib/agent-activity";
 import type { FullHistoryMessage } from "../api/types";
 import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from "@yoplai/shared/types";
-import type { WsDeviceApprovalRequest } from "@yoplai/shared";
+import type { WsDeviceApprovalRequest, WsSubagentChangedEvent } from "@yoplai/shared";
 import { ToastHost } from "../lib/toast";
 import { formatFeedDay } from "./chat/FeedTranscript";
 import { defaultAvatarUrl } from "../lib/default-avatar";
@@ -235,7 +235,7 @@ function installFeedSocket() {
       this.readyState = 3;
       this.onclose?.();
     }
-    frame(frame: WsFeedMessage | WsDeviceApprovalRequest) {
+    frame(frame: WsFeedMessage | WsDeviceApprovalRequest | WsSubagentChangedEvent) {
       this.onmessage?.({ data: JSON.stringify(frame) });
     }
   }
@@ -3326,6 +3326,7 @@ describe("ChatView abort handling", () => {
       if (url.endsWith("/me/durable-mode")) return Response.json({ enabled: true });
       if (url.endsWith("/threads")) return threadListError?.() ? new Response(null, { status: 502 }) : Response.json(threads);
       if (url.endsWith("/messages") && init?.method === "POST") return post(url, JSON.parse(String(init.body)));
+      if (url.includes("/subagents?")) return Response.json({ error: "extension_disabled" }, { status: 404 });
       return readFeed();
     });
     const { container } = renderView();
@@ -4376,6 +4377,137 @@ describe("ChatView abort handling", () => {
     await waitFor(() => expect(queryByText(container, "Message not found.")).not.toBeNull());
     expect(queryByText(container, "Orchard request 5")).not.toBeNull();
     expect(queryByText(container, "Orchard request 3")).toBeNull();
+  });
+
+  it.each(["main", "thread:seedlings"])("updates subagent progress from the %s subscription and while it is quiet", async (conversation) => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const thread = conversation.startsWith("thread:");
+    if (thread) routeState.thread = "seedlings";
+    const startedAt = new Date(Date.now() - 42_000).toISOString();
+    const run = { id: "survey", label: "Survey", status: "running", mode: "async", toolCallId: "survey-call",
+      profile: "Researcher", cli: "codex", model: "fixture-model", startedAt, prompt: "Check trees." };
+    let latest = "Checking the trees";
+    let stopped = false;
+    const firstLog = "Working notes from the orchard.";
+    const nextLog = "Found the final tray.";
+    let finishLog!: (response: Response) => void;
+    const pendingLog = new Promise<Response>((resolve) => { finishLog = resolve; });
+    const requestedCursors: string[] = [];
+    const call = { id: run.toolCallId, name: "subagent", status: "done", isError: false,
+      arguments: { action: "start", label: run.label, prompt: "Compare the seedlings.", mode: "async" } } as const;
+    const answer = { id: "m_answer", role: "assistant", text: "Survey dispatched.", timestamp: 2, toolCallCount: 1 } as const;
+    const socket = installFeedSocket();
+    const event = { type: "subagent_changed", agentId: "agent-1", runId: run.id, status: "running" } as const;
+    const emit = () => {
+      if (thread) {
+        const callbacks = subscribeToSessionMock.mock.calls.at(-1)?.[2] as SubscriptionCallbacks;
+        callbacks.onSubagentChanged?.(event);
+      } else socket().frame(event);
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("/subagents")) {
+        expect(url.searchParams.get("conversation")).toBe(conversation);
+        return Response.json({ items: [{ ...run, updates: [{ text: latest, at: startedAt, kind: "text" }],
+          ...(stopped && { status: "interrupted", finishedAt: new Date().toISOString() }) }] });
+      }
+      if (url.pathname.endsWith("/survey/logs")) {
+        requestedCursors.push(url.searchParams.get("since") ?? "");
+        if (requestedCursors.length === 1) return pendingLog;
+        return Response.json({ events: [{ type: "assistant", text: nextLog }], cursor: 35 });
+      }
+      if (url.pathname.endsWith("/survey/interrupt") && init?.method === "POST") {
+        stopped = true;
+        return Response.json({ ...run, status: "interrupted" });
+      }
+      if (url.pathname.endsWith("/messages/m_answer")) return Response.json({
+        ...answer, reasoning: [], toolCalls: [call], parts: [{ type: "tool", call }],
+      });
+      return Response.json(feedWindow([answer]));
+    }));
+    observeFeedRows();
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const clipboard = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { container } = await renderDurableView();
+      await waitFor(() => expect(queryByRole(container, "button", { name: /Subagent Survey working.*Checking the trees/ })).not.toBeNull());
+      latest = "Counting sample trays";
+      emit();
+      await waitFor(() => expect(queryByRole(container, "button", { name: /Subagent Survey working.*Counting sample trays/ })).not.toBeNull());
+      latest = "Comparing plots";
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitFor(() => expect(queryByRole(container, "button", { name: /Subagent Survey working.*Comparing plots/ })).not.toBeNull());
+      const show = getByRole(container, "button", { name: "Show" });
+      fireEvent.click(show);
+      expect(container.querySelector(".subagent-dispatch-flash")?.getAttribute("data-subagent-call")).toBe(run.toolCallId);
+      fireEvent.click(getByRole(container, "button", { name: /Subagent Survey working/ }));
+      expect(getByText(container, "Researcher · Codex · fixture-model · Runs in the background, reports back here")).toBeTruthy();
+      expect(getByText(container, "Compare the seedlings.")).toBeTruthy();
+      expect(getByText(container, "Comparing plots…")).toBeTruthy();
+      fireEvent.click(getByRole(container, "button", { name: "Copy run ID" }));
+      expect(clipboard).toHaveBeenCalledWith("survey");
+      fireEvent.click(getByRole(container, "button", { name: "View log" }));
+      await waitFor(() => expect(queryByText(container, "Loading log…")).not.toBeNull());
+      emit();
+      emit();
+      await tick();
+      expect(requestedCursors).toEqual(["0"]);
+      finishLog(Response.json({ events: [{ type: "assistant", text: firstLog }], cursor: 15 }));
+      await waitFor(() => expect(queryByText(container, nextLog)).not.toBeNull());
+      expect(getByText(container, firstLog)).toBeTruthy();
+      expect(requestedCursors).toEqual(["0", "15"]);
+      fireEvent.click(getByRole(container, "button", { name: "Close log" }));
+      fireEvent.click(getByRole(container, "button", { name: "Stop subagent" }));
+      await waitFor(() => expect(queryByRole(container, "button", { name: /Subagent Survey stopped after/ })).not.toBeNull());
+      expect(queryByRole(container, "button", { name: "Show" })).toBeNull();
+      expect(queryByRole(container, "button", { name: "Stop subagent" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      canvas.mockRestore();
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("jumps to latest when only an older subagent report is present, then flashes the matching attempt", async () => {
+    fetchAgentMock.mockResolvedValue({ id: "agent-1", name: "Orchard", durable: true });
+    const attempt = "2026-12-01T10:00:00.000Z";
+    const run = { id: "run-survey", label: "Survey", status: "done", mode: "async", toolCallId: "resume-survey",
+      startedAt: attempt, finishedAt: "2026-12-01T10:00:42.000Z", prompt: "Check trees." };
+    const call = { id: run.toolCallId, name: "subagent", status: "done", isError: false,
+      arguments: { action: "resume", runId: run.id, prompt: "Check the trees again." } } as const;
+    const answer = { id: "m_answer", role: "assistant", text: "Survey resumed.", timestamp: 2, toolCallCount: 1 } as const;
+    const older = { id: "m_older", role: "event", kind: "subagent", run: run.id, status: "done",
+      label: run.label, attempt: "2026-12-01T09:00:00.000Z", timestamp: 3, text: "The earlier survey is done." } as const;
+    const matching = { ...older, id: "m_matching", attempt, timestamp: 5, text: "The new survey is done." };
+    const items: FeedItem[] = [answer, older, feedMessage(4)];
+    const socket = installFeedSocket();
+    const read = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("/subagents")) return Response.json({ items: [run] });
+      if (url.pathname.endsWith("/messages/m_answer")) return Response.json({
+        ...answer, reasoning: [], toolCalls: [call], parts: [{ type: "tool", call }],
+      });
+      if (url.searchParams.has("around")) return Response.json(feedWindow([answer, older], false, true));
+      return Response.json(feedWindow(items));
+    });
+    vi.stubGlobal("fetch", read);
+    observeFeedRows();
+    moveToMessage(answer.id);
+    const { container } = await renderDurableView();
+    await waitFor(() => expect(socket()).toBeDefined());
+    socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 1, hasBefore: false, items, live: null });
+    await waitFor(() => expect(queryByRole(container, "button", { name: "See report" })).not.toBeNull());
+    getByRole(container, "button", { name: "See report" }).click();
+    await waitFor(() => expect(queryByText(container, "Orchard request 4")).not.toBeNull());
+    expect(container.querySelector('[data-feed-message="m_older"]')?.classList.contains("feed-flash")).toBe(false);
+
+    socket().frame({ type: "feed_snapshot", agentId: "agent-1", seq: 2, hasBefore: false, items: [...items, matching], live: null });
+    await waitFor(() => expect(container.querySelector('[data-feed-message="m_matching"]')).not.toBeNull());
+    getByRole(container, "button", { name: "See report" }).click();
+    await waitFor(() => expect(container.querySelector('[data-feed-message="m_matching"].feed-flash')).not.toBeNull());
+    expect(container.querySelector('[data-feed-message="m_older"].feed-flash')).toBeNull();
   });
 
   it("counts 51 observed arrivals while detached and jumps to the live tail without refetching", async () => {

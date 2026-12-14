@@ -6,6 +6,81 @@ import { describe, expect, it, vi } from "vitest";
 import { AgentSandboxConfigSchema, type AgentConfig, type ExtensionContext, type GatewayConfig, type SubagentReportInput } from "@yoplai/shared";
 import { subagentsExtension } from "./index.js";
 
+import { interruptSubagentRun, setSubagentArchived, startSubagentRun, waitForSubagentBackgroundWork } from "./runtime.js";
+
+it("scopes chat runs, logs, and interrupt by agent, owner, and conversation", async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-chat-subagents-"));
+  const app = new Hono();
+  app.use("*", async (c: Context, next) => {
+    c.set("multiUserAuthContext", { session: { userId: c.req.header("X-Test-User") ?? "alice" } });
+    await next();
+  });
+  const config: GatewayConfig = { agents: [], sessions: { idleMinutes: 360 } };
+  const runtime = { dataDir, emit: () => undefined };
+  const ids: string[] = [];
+  const start = async (agentId: string, owner: string, sessionId: string, label: string) => {
+    const run = await startSubagentRun(runtime, {
+      cli: "codex", cwd: dataDir, agentId, owner, sessionId, label, prompt: "Check sample.",
+    });
+    ids.push(run.id);
+    return run;
+  };
+  await subagentsExtension.start(context(config, dataDir));
+  subagentsExtension.registerRoutes?.(app);
+  try {
+    await fs.writeFile(path.join(dataDir, "codex"), `#!/bin/sh
+printf '%s' '{"type":"item.completed",'
+while [ ! -f "logs-release" ]; do sleep 0.05; done
+printf '%s\\n' '"item":{"type":"agent_message","text":"Three sample trees."}}'
+exec sleep 30
+`, { mode: 0o755 });
+    vi.stubEnv("PATH", dataDir + path.delimiter + (process.env.PATH ?? ""));
+    const main = await start("scout", "alice", "durable-main", "Garden");
+    await setSubagentArchived(runtime, main.id, true);
+    const thread = await start("scout", "alice", "thread:tools", "Tools");
+    const otherOwner = await start("scout", "bob", "durable-main", "Plants");
+    const otherAgent = await start("helper", "alice", "durable-main", "Paths");
+    const route = "/agents/scout/subagents";
+    expect(await (await app.request(route + "?conversation=main")).json()).toMatchObject({
+      items: [{ id: main.id, archived: true }],
+    });
+    expect(await (await app.request(route + "?conversation=thread:tools")).json()).toMatchObject({
+      items: [{ id: thread.id }],
+    });
+    for (const id of [otherOwner.id, otherAgent.id]) {
+      expect((await app.request(`${route}/${id}/logs?since=0`)).status).toBe(404);
+      expect((await app.request(`${route}/${id}/interrupt`, { method: "POST" })).status).toBe(404);
+    }
+    const logRoute = `${route}/${main.id}/logs`;
+    const headers = { "X-Test-User": "alice" };
+    await vi.waitFor(async () => {
+      const rawPreview = await app.request(`/subagents/${main.id}/logs`, { headers });
+      expect(await rawPreview.json()).toMatchObject({ events: [
+        { type: "user" }, { type: "stdout", text: '{"type":"item.completed",' },
+      ] });
+    });
+    const logs = await app.request(logRoute + "?since=0");
+    expect(logs.status).toBe(200);
+    const first = await logs.json() as { cursor: number; events: unknown[] };
+    expect(first.events).toEqual([{ type: "user", text: "Check sample." }]);
+    expect((await app.request(logRoute + "?since=0.5")).status).toBe(400);
+    await fs.writeFile(path.join(dataDir, "logs-release"), "");
+    await vi.waitFor(async () => {
+      const next = await app.request(logRoute + "?since=" + first.cursor);
+      expect(await next.json()).toMatchObject({ events: [{ type: "item.completed", text: "Three sample trees." }] });
+    });
+    const stopped = await app.request(`${route}/${main.id}/interrupt`, { method: "POST" });
+    expect(stopped.status).toBe(200);
+    expect(await stopped.json()).toMatchObject({ id: main.id, status: "interrupted" });
+  } finally {
+    for (const id of ids) await interruptSubagentRun(runtime, id);
+    await waitForSubagentBackgroundWork();
+    await subagentsExtension.stop();
+    vi.unstubAllEnvs();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 function context(
   config: GatewayConfig,
   dataDir = "/tmp/yoplai-subagents-test"
