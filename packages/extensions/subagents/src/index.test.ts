@@ -712,6 +712,7 @@ describe("subagents extension profile resolution", () => {
       path.join(os.tmpdir(), "yoplai-subagents-")
     );
     const projectsRoot = path.join(dataDir, "projects");
+    const projectDir = path.join(projectsRoot, "PRO-1_test");
     const binDir = path.join(dataDir, "bin");
     const app = new Hono();
     const previousPath = process.env.PATH;
@@ -719,7 +720,11 @@ describe("subagents extension profile resolution", () => {
       await fs.mkdir(binDir, { recursive: true });
       await fs.writeFile(
         path.join(binDir, "codex"),
-        ["#!/bin/sh", 'echo "$@"'].join("\n"),
+        [
+          "#!/bin/sh",
+          'echo "$@"',
+          'while [ ! -f "resume-release" ]; do sleep 0.05; done',
+        ].join("\n"),
         { mode: 0o755 }
       );
       process.env.PATH = `${binDir}:${previousPath ?? ""}`;
@@ -747,21 +752,22 @@ describe("subagents extension profile resolution", () => {
       });
 
       expect(res.status).toBe(201);
-      const logsPath = path.join(
-        projectsRoot,
-        "PRO-1_test",
-        "sessions",
-        "worker",
-        "logs.jsonl"
-      );
-      const start = Date.now();
-      while (Date.now() - start < 2000) {
-        const logs = await fs.readFile(logsPath, "utf8");
-        if (logs.includes("resume codex-session-1 follow up")) break;
-        await new Promise((resolve) => setTimeout(resolve, 50));
+      const logsPath = path.join(projectDir, "sessions", "worker", "logs.jsonl");
+      try {
+        await vi.waitFor(async () => {
+          const logs = await fs.readFile(logsPath, "utf8");
+          expect(logs).toContain("resume codex-session-1 follow up");
+        });
+      } finally {
+        // Let the harness exit after stdout arrives, then wait for final state before teardown.
+        await fs.writeFile(path.join(projectDir, "resume-release"), "");
+        await vi.waitFor(async () => {
+          const runs = await app.request("/subagents?projectId=PRO-1");
+          expect(await runs.json()).toMatchObject({
+            items: [{ id: "PRO-1:worker", status: "done", finishedAt: expect.any(String) }],
+          });
+        });
       }
-      const logs = await fs.readFile(logsPath, "utf8");
-      expect(logs).toContain("resume codex-session-1 follow up");
     } finally {
       process.env.PATH = previousPath;
       await subagentsExtension.stop();
