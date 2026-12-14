@@ -380,6 +380,44 @@ it.each([
   expect(calls).toEqual([{ host, keyMatches: true }]);
 });
 
+it("sends an OpenCode session with an OpenCode Go key check", async () => {
+  const sessions: Array<string | null> = [];
+  vi.stubGlobal("fetch", async (input: string | Request | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    sessions.push(headers.get("x-opencode-session"));
+    if (headers.get("authorization") !== "Bearer fake-submitted-key") return new Response(null, { status: 401 });
+    if (!headers.get("x-opencode-session")) {
+      return Response.json({ type: "error", error: { type: "MissingSessionID", message: "Request is missing x-opencode-session" } }, { status: 400 });
+    }
+    return providerStream([
+      { id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: null }] },
+      { id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+    ]);
+  });
+  const { createModelAccess } = await import("./model-access.js");
+  const response = await createModelAccess(home).routes.request("/api-key", {
+    method: "POST", body: JSON.stringify({ provider: "opencode-go", key: "fake-submitted-key", checkOnly: true }),
+  });
+  expect(await response.json()).toMatchObject({ provider: "opencode-go", ready: true, saved: false });
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0]).toBeTruthy();
+});
+
+it.each([
+  { provider: "opencode-go", baseUrl: "https://opencode.ai/inference/go/openai/v1", session: true },
+  { provider: "fixture", baseUrl: "https://opencode.ai/zen/v1", session: true },
+  { provider: "anthropic", baseUrl: "https://api.anthropic.com", session: false },
+  { provider: "fixture", baseUrl: "https://opencode.ai.example.com/v1", session: false },
+])("gives one-off calls a session only for OpenCode targets: $provider $baseUrl", async ({ provider, baseUrl, session }) => {
+  const { completeModelOnce } = await import("./model-auth.js");
+  const completeSimple = vi.fn(async () => ({ stopReason: "stop", content: [{ type: "text", text: "OK" }] }));
+  const runtime = { completeSimple } as unknown as Parameters<typeof completeModelOnce>[0];
+  const model = { provider, baseUrl, id: "fixture" } as Parameters<typeof completeModelOnce>[1];
+  expect(await completeModelOnce(runtime, model, "Reply with OK.")).toBe("OK");
+  const options = (completeSimple.mock.calls[0] as unknown[])[2] as { sessionId?: string };
+  expect(Boolean(options.sessionId)).toBe(session);
+});
+
 
 it("lists and accepts only providers that need no input other than the key", async () => {
   const call = vi.fn(async () => successfulCall());
