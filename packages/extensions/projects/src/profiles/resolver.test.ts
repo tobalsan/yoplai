@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GatewayConfigSchema } from "@yoplai/shared";
 import type { GatewayConfig, SubagentRuntimeProfile } from "@yoplai/shared";
 import {
   mergeProfiles,
@@ -56,6 +57,16 @@ describe("SubagentProfileResolver", () => {
         runMode: "none",
       },
     ]);
+  });
+
+  it("keeps Pi-SDK profiles out of Projects", () => {
+    const config = GatewayConfigSchema.parse({
+      version: 3, agents: [], extensions: { subagents: { profiles: [
+        { name: "Researcher", runtime: "pi-sdk", provider: "fixture", model: "small" },
+      ] } },
+    });
+    expect(runtimeProfiles(config)).toEqual([]);
+    expect(resolveProfile(config, "Researcher")).toBeUndefined();
   });
 
   it("maps legacy subagents to runtime profiles", () => {

@@ -421,7 +421,7 @@ it("routes CLI subagent reports from Main to the resuming thread and back to Mai
     }, { timeout: 5_000 });
     expect(gateway.requests.at(-1)?.messages).toContainEqual(expect.objectContaining({
       role: "user",
-      content: `[from Subagent Seedlings via web]\nSubagent Seedlings (${run.id}) finished with status done.\nInstruction: Summarize the count.\n\nSix seedlings counted.\n\nSee yoplai subagents status ${run.id} or yoplai subagents logs ${run.id}.`,
+      content: `[from Subagent Seedlings via web]\nSubagent Seedlings (${run.id}) finished with status done.\nInstruction: Summarize the count.\n\nSix seedlings counted.\n\nUse the subagent tool with action "status" or "logs" and runId "${run.id}".`,
     }));
     const mainBefore = (await gateway.waitForIdle("alice")).items;
     expect((await gateway.waitForIdle("alice", sessionId)).items).toEqual([]);

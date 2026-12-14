@@ -208,7 +208,7 @@ describe("subagents extension profile resolution", () => {
       expect(created.status).toBe(201);
       const { id } = await created.json() as { id: string };
       await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
-      expect((await post(`/subagents/${id}/resume`, "visitor", { prompt: "Wrong owner." })).status).toBe(403);
+      expect((await post(`/subagents/${id}/resume`, "visitor", { prompt: "Wrong owner." })).status).toBe(404);
       expect((await post(`/subagents/${id}/resume`, "reader", { prompt: "Follow up." })).status).toBe(200);
       await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
       for (const [input] of report.mock.calls) {
@@ -234,8 +234,8 @@ describe("subagents extension profile resolution", () => {
       expect(forged.status).toBe(403);
       expect(await forged.json()).toEqual({ error: "Report owner must match the authenticated user." });
       const wrongOwner = await post(resume, "visitor", { prompt, reportBack: { ...next, owner: "visitor" } });
-      expect(wrongOwner.status).toBe(403);
-      expect(await wrongOwner.json()).toEqual({ error: "Only the report owner can resume this subagent." });
+      expect(wrongOwner.status).toBe(404);
+      expect(await wrongOwner.json()).toEqual({ error: "Subagent not found" });
       expect((await post(resume, "reader", { prompt, reportBack: next })).status).toBe(200);
       await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(3));
       expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ target: { threadId: "revision" } }));
@@ -244,29 +244,6 @@ describe("subagents extension profile resolution", () => {
       await subagentsExtension.stop();
       await fs.rm(dataDir, { recursive: true, force: true });
     }
-  });
-
-  it("contributes subagent command guidance to the system prompt", async () => {
-    const contribution = subagentsExtension.getSystemPromptContributions?.({
-      id: "lead",
-      name: "Lead",
-      workspace: "/tmp/yoplai-subagents-test",
-      sdk: "pi",
-      model: { model: "test" },
-      queueMode: "queue",
-    });
-    const resolved = await Promise.resolve(contribution);
-    const text = Array.isArray(resolved)
-      ? resolved.join("\n")
-      : (resolved ?? "");
-
-    expect(text).toContain("yoplai subagents start");
-    expect(text).toContain("yoplai subagents list");
-    const resume = text.split("\n").find((line) => line.includes("yoplai subagents resume"));
-    expect(resume).toContain("reports to the conversation it was called from");
-    expect(resume).toContain("--report-to");
-    expect(resume).toContain("--report-instruction");
-    expect(text).toContain("yoplai subagents interrupt|archive");
   });
 
   it("uses top-level subagent cli templates as profiles", async () => {

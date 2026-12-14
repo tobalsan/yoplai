@@ -40,6 +40,7 @@ export function createDurableTools(
   teamMembership?: (id: ConversationId) => boolean | undefined,
   /** Whether the running turn includes an input no person typed (extension input, subagent report). */
   runHasNonHumanInput?: (id: ConversationId) => Promise<boolean>,
+  reportConversationRef?: (id: ConversationId) => Promise<string | undefined>,
 ) {
   async function authority(id: ConversationId) {
     const owner = ownerOf(id);
@@ -146,6 +147,7 @@ export function createDurableTools(
       agent, canonicalName, args, config, runtime, principal.sessionId, principal.userId,
       emitProgress, signal,
       { ...principal, sandboxFiles, env: durableExtensionEnv(agent, config), toolCallId: callId, deviceTurnToken: deviceTurnToken(id),
+        ...(extensionId === "subagents" && { reportConversationRef: await reportConversationRef?.(id) }),
         ...(await runHasNonHumanInput?.(id) ? { nonHumanInput: true } : {}) },
     );
     return found ? result : { isError: true, error: "Tool is no longer available." };

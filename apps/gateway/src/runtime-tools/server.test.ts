@@ -411,3 +411,77 @@ it("suppresses events for a hidden deferred tool called through tool_call with a
   expect(executedId).toBe("toolu_hidden");
   expect(onCall).not.toHaveBeenCalled();
 });
+
+it("runs a native subagent through the CLI bridge and stops it when the HTTP client disconnects", async () => {
+  const fs = await import("node:fs/promises");
+  const path = await import("node:path");
+  const { CONFIG_DIR } = await import("../config/index.js");
+  const { bindExtensionContext, createExtensionContext } = await import("../extensions/context.js");
+  const { subagentsExtension } = await import("@yoplai/extension-subagents");
+  const bin = path.join(CONFIG_DIR, "native-bin");
+  await fs.mkdir(bin);
+  await fs.writeFile(path.join(bin, "codex"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+  const priorPath = process.env.PATH;
+  process.env.PATH = bin + path.delimiter + (priorPath ?? "");
+  const agent = AgentConfigSchema.parse({ id: "counter", name: "Counter", sdk: "fixture", workspace: CONFIG_DIR });
+  const config = GatewayConfigSchema.parse({ agents: [agent], extensions: {
+    subagents: { profiles: [{ name: "Surveyor", cli: "codex" }] },
+  } });
+  setLoadedConfig(config);
+  const extensionRuntime = new ExtensionRuntime();
+  extensionRuntime.load([subagentsExtension]);
+  await subagentsExtension.start(bindExtensionContext(createExtensionContext(config), subagentsExtension));
+  const turn = new AbortController();
+  const client = new AbortController();
+  const params: SdkRunParams = {
+    agent, agentId: agent.id, sessionId: "durable-main", message: "Count trees.", workspaceDir: CONFIG_DIR,
+    extensionRuntime, abortSignal: turn.signal, onEvent() {}, onHistoryEvent() {},
+  };
+  const bridge = openRuntimeTools(turn.signal, () => legacyRuntimeTools(params));
+  const mcp = await bridge.mcp();
+  try {
+    expect(await (await post(mcp, "tools/list")).json()).toMatchObject({
+      result: { tools: expect.arrayContaining([expect.objectContaining({ name: "subagent" })]) },
+    });
+    const args = { action: "start", profile: "Surveyor", label: "Inventory", prompt: "Count trees." };
+    const call = (args: object) => post(mcp, "tools/call", { name: "subagent", arguments: args });
+    const denied = await (await call({ ...args, mode: "async" })).json();
+    expect(denied).toMatchObject({
+      result: { isError: true, content: [{ type: "text", text: expect.stringContaining('call again with mode \\"sync\\"') }] },
+    });
+    const waiting = fetch(mcp.url, {
+      method: "POST", signal: client.signal,
+      headers: { authorization: `Bearer ${mcp.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "subagent", arguments: args } }),
+    });
+    const disconnected = expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+    const list = async () => {
+      const body = await (await call({ action: "list" })).json() as { result: { content: { text: string }[] } };
+      return JSON.parse(body.result.content[0].text);
+    };
+    await vi.waitFor(async () => {
+      expect(await list()).toMatchObject({ items: [{ label: "Inventory", status: "running" }] });
+    });
+    client.abort();
+    await disconnected;
+    await vi.waitFor(async () => {
+      expect(await list()).toMatchObject({ items: [{ label: "Inventory", status: "interrupted" }] });
+    });
+    const sandboxed = AgentConfigSchema.parse({ ...agent, sandbox: { enabled: true } });
+    const sandboxBridge = openRuntimeTools(turn.signal, () => legacyRuntimeTools({ ...params, agent: sandboxed }));
+    try {
+      const inventory = await (await post(await sandboxBridge.mcp(), "tools/list")).json() as {
+        result: { tools: { name: string }[] };
+      };
+      expect(inventory.result.tools.map(({ name }) => name)).not.toContain("subagent");
+    } finally {
+      sandboxBridge.close();
+    }
+  } finally {
+    client.abort();
+    bridge.close();
+    await subagentsExtension.stop();
+    if (priorPath === undefined) delete process.env.PATH;
+    else process.env.PATH = priorPath;
+  }
+});

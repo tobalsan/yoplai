@@ -1,16 +1,17 @@
 # Subagents Extension
 
-The `subagents` extension is Yoplai's project-agnostic runtime for CLI-backed
-subagents. It lets any UI, extension, or lead agent start and observe external
-agent processes without depending on the `projects` extension.
+The `subagents` extension lets host agents delegate to the gateway's Pi SDK
+models or to installed coding CLIs. The native `subagent` tool and the
+`yoplai subagents` CLI use the same run store.
 
-The extension is built in but opt-in. Add an `extensions.subagents` block (for
-example `{}`) to `yoplai.json` to load it. Runtime actions go through the gateway
-HTTP API, so the gateway must be running for `yoplai subagents ...` commands.
+Single-user gateways load it by default. On multi-user gateways, add
+`"subagents": {}` under `extensions` in `yoplai.json` to opt in. Disable it
+with `extensions.subagents.enabled: false` at the gateway or agent.
+The gateway must be running for `yoplai subagents ...` commands.
 
 ## What It Owns
 
-- CLI process lifecycle for `codex`, `claude`, and `pi`
+- Pi SDK sessions and CLI process lifecycle for `codex`, `claude`, and `pi`
 - Run metadata, state, progress, raw logs, and normalized log reads
 - Resume, interrupt, archive, unarchive, and delete actions
 - Realtime `subagent_changed` websocket broadcasts
@@ -31,6 +32,7 @@ $YOPLAI_HOME/sessions/subagents/runs/<runId>/
   progress.json
   logs.jsonl
   history.jsonl
+  pi-session.jsonl  # Pi session persistence
 ```
 
 Run ids are opaque and stable, for example:
@@ -64,7 +66,15 @@ Profiles live in `yoplai.json` under `extensions.subagents.profiles`.
 {
   "extensions": {
     "subagents": {
+      "maxActiveRuns": 8,
       "profiles": [
+        {
+          "name": "Researcher",
+          "runtime": "pi-sdk",
+          "provider": "openai",
+          "model": "gpt-4.1-mini",
+          "description": "Summarize workspace findings"
+        },
         {
           "name": "Worker",
           "cli": "codex",
@@ -78,8 +88,35 @@ Profiles live in `yoplai.json` under `extensions.subagents.profiles`.
 }
 ```
 
-Profiles are convenience defaults. CLI and API callers can still override
-`cli`, `model`, and `reasoningEffort`.
+Pi SDK profiles require `provider` and `model` and can set `reasoningEffort`
+or `thinking`. Use the native tool to start and resume Pi SDK runs. HTTP
+and CLI callers receive 400 for those actions and can still list, inspect,
+stop, archive, and delete their runs. CLI and API callers can override
+`cli`, `model`, and `reasoningEffort` on CLI profiles.
+
+## Native tool
+
+`start` takes a conversation-unique `label`, a `prompt`, and either a `profile`
+or a gateway `provider` and `model`. Ad hoc runs accept `reasoningEffort`.
+`cwd` defaults to the calling agent's workspace. Pi SDK children have
+`read`, `bash`, `edit`, and `write`. The child's shell uses the agent's
+environment with `YOPLAI_CONVERSATION_*` removed.
+
+`resume` takes a `runId` and a new `prompt` and continues the saved session.
+Both actions default to `mode: "sync"`, return the attempt's final answer,
+and stop when the calling turn stops. Parallel sync calls can overlap.
+Use `mode: "async"` for report-back into Durable Main or a private thread.
+`start` accepts an optional `reportInstruction` in async mode.
+CLI runtimes can impose their own MCP deadlines. Keep sync work short
+on those runtimes and use async for longer work in eligible conversations.
+
+`status`, `logs`, and `stop` take a `runId`. Pass the previous `cursor` as
+`since` to read the next page of logs. `list` takes an optional `status`
+filter. All actions scope existing runs to the calling agent and owner.
+The `maxActiveRuns` setting defaults to eight active runs per agent and owner.
+This includes CLI starts attributed to the agent.
+
+### Legacy profiles
 
 Top-level `subagents` templates also resolve as runtime profiles while project
 screens migrate to the runtime extension. Those templates use `cli`:
@@ -274,6 +311,12 @@ GET /api/subagents?includeArchived=true
 List and detail responses include `latestOutput` and `lastActiveAt`, so UIs can
 render a compact overview without fetching logs for every run.
 
+Runtime routes only expose the authenticated owner's runs. Older records
+without an owner and single-user starts use `local`. `POST /api/subagents`
+accepts an optional `agentId`. The CLI supplies it when
+`YOPLAI_CONVERSATION_AGENT_ID` is set. Unattributed runs appear in the owner's
+HTTP and CLI lists.
+
 `POST /api/subagents` accepts an optional `reportBack` object:
 
 ```json
@@ -286,19 +329,20 @@ render a compact overview without fetching logs for every run.
 ```
 
 `target` accepts `main` or `thread:<id>`. Only `instruction` is optional.
-The gateway returns `403` if the authenticated user differs from the submitted
-`owner` at start or resume, or from the stored report owner on resume. A
-resume can include `reportBack` to update an opted-in run's destination. Set
-`enableReportBack: true` to apply it to a quiet run. Single-user mode uses `local`.
+The gateway returns `403` when a submitted `owner` differs from the
+authenticated user. A resume can include `reportBack` to update an opted-in
+run's destination. Set `enableReportBack: true` to apply it to a quiet run.
+Native sync resume clears the destination and returns the answer directly.
 
 ## Realtime Events
 
-The gateway broadcasts:
+The gateway sends runtime updates to the owner's sockets on multi-user gateways.
 
 ```ts
 type SubagentChangedEvent = {
   type: "subagent_changed";
   runId: string;
+  owner: string;
   parent?: { type: string; id: string };
   status: "starting" | "running" | "done" | "error" | "interrupted";
 };
@@ -310,7 +354,7 @@ event. Output-triggered updates are throttled.
 ## Operational Notes
 
 - `resume` is rejected while a run is active.
-- `interrupt` stops the process but keeps the run.
+- `interrupt` stops the attempt and keeps the run.
 - `archive` hides the run from normal lists.
 - `delete` removes the run directory.
 - Labels are unique per parent.

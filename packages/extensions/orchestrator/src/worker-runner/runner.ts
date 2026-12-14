@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { SubagentRuntimeProfile } from "@yoplai/shared";
+import type { CliSubagentProfile } from "@yoplai/shared";
 import type { LinearIssue, ProjectDescriptor, WorkflowConfig } from "../types.js";
 import { ClaudeRpcRunner } from "./claude-rpc.js";
 import { CodexAppServerRunner } from "./codex-app-server.js";
@@ -22,7 +22,7 @@ export type WorkerRunnerStartInput = {
   workspace: string;
   prompt: string;
   label: string;
-  profile: SubagentRuntimeProfile;
+  profile: CliSubagentProfile;
   workflow: WorkflowConfig;
   emitEvent?: (type: string, payload: unknown) => void;
 };

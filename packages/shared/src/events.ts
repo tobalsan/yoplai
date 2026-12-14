@@ -55,6 +55,7 @@ export type ProjectAgentChangedEvent = {
 
 export type SubagentChangedEvent = {
   type: "subagent_changed";
+  owner?: string;
   runId: string;
   parent?: { type: string; id: string };
   status: "starting" | "running" | "done" | "error" | "interrupted";

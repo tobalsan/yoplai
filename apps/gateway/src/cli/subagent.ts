@@ -54,6 +54,7 @@ type KillArgs = {
 };
 
 type RuntimeStartArgs = {
+  agentId?: string;
   cli?: string;
   profile?: string;
   cwd: string;
@@ -190,6 +191,7 @@ export function createRuntimeSubagentHandlers(options?: {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          agentId: args.agentId,
           cli: args.cli,
           profile: args.profile,
           cwd: args.cwd,
@@ -342,6 +344,7 @@ export function registerSubagentCommands(program: Command): void {
     .action(async (opts, command: Command) => {
       const { reportBack } = readReportOptions(opts, command);
       const res = await createRuntimeSubagentHandlers().start({
+        agentId: process.env.YOPLAI_CONVERSATION_AGENT_ID,
         cli: opts.cli,
         profile: opts.profile,
         cwd: opts.cwd,

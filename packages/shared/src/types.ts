@@ -1204,7 +1204,8 @@ export type ProjectsExtensionConfig = z.infer<
 export const SubagentRuntimeCliSchema = z.enum(["codex", "claude", "pi"]);
 export type SubagentRuntimeCli = z.infer<typeof SubagentRuntimeCliSchema>;
 
-export const SubagentRuntimeProfileSchema = z.object({
+const CliSubagentProfileSchema = z.object({
+  runtime: z.literal("cli").optional(),
   name: z.string(),
   description: z.string().optional(),
   cli: SubagentRuntimeCliSchema,
@@ -1217,12 +1218,25 @@ export const SubagentRuntimeProfileSchema = z.object({
   type: z.string().optional(),
   runMode: z.string().optional(),
 });
+const PiSubagentProfileSchema = z.object({
+  runtime: z.literal("pi-sdk"),
+  name: z.string().trim().min(1),
+  provider: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+  description: z.string().optional(),
+  reasoningEffort: z.string().optional(),
+  thinking: z.string().optional(),
+  cli: z.never().optional(),
+});
+export const SubagentRuntimeProfileSchema = z.union([PiSubagentProfileSchema, CliSubagentProfileSchema]);
+export type CliSubagentProfile = z.infer<typeof CliSubagentProfileSchema>;
 export type SubagentRuntimeProfile = z.infer<
   typeof SubagentRuntimeProfileSchema
 >;
 
 export const SubagentsExtensionConfigSchema = z.object({
   enabled: z.boolean().optional(),
+  maxActiveRuns: z.number().int().positive().optional(),
   profiles: z.array(SubagentRuntimeProfileSchema).optional().default([]),
 });
 export type SubagentsExtensionConfig = z.infer<
@@ -1829,7 +1843,23 @@ export interface ActiveWorkItem {
   startedAt: string;
 }
 
+export type PreparePiSubagent = (model: {
+  agentId: string;
+  provider: string;
+  model: string;
+  reasoningEffort?: string;
+  signal?: AbortSignal;
+}) => Promise<(attempt: {
+  cwd: string;
+  sessionFile: string;
+  prompt: string;
+  signal: AbortSignal;
+  onEvent(event: Record<string, unknown>): void;
+}) => Promise<{ status: "done" | "error"; error?: string }>>;
+
 export interface ExtensionContext {
+  /** Resolve a model before committing a run. Bound to subagents only. */
+  preparePiSubagent?: PreparePiSubagent;
   /** Host support for browser pages and captured sandboxed frame views. */
   pageRoutePrefix?: string;
   supportsFrameViews?: boolean;
@@ -2100,6 +2130,8 @@ export type ExtensionRunInfo = {
   requiresDevice?: boolean;
   /** Secret of one chat turn from the local gateway. Only the device tools send it back. */
   deviceTurnToken?: string;
+  /** Trusted Durable Main or private-thread report destination. */
+  reportConversationRef?: string;
   sessionId?: string;
 };
 
@@ -2641,7 +2673,14 @@ export type SubagentRun = {
   parent?: SubagentParent;
   projectId?: string;
   sliceId?: string;
-  cli: SubagentRuntimeCli;
+  cli?: SubagentRuntimeCli;
+  runtime?: "pi-sdk";
+  provider?: string;
+  owner?: string;
+  agentId?: string;
+  mode?: "sync" | "async";
+  sessionId?: string;
+  toolCallId?: string;
   cwd: string;
   prompt: string;
   model?: string;
@@ -2908,6 +2947,7 @@ export type WsAgentChangedEvent = {
 
 export type WsSubagentChangedEvent = {
   type: "subagent_changed";
+  owner?: string;
   runId: string;
   parent?: SubagentParent;
   status: SubagentRunStatus;

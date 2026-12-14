@@ -271,7 +271,8 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
       import("@yoplai/extension-subagents").then(
         (module) => module.subagentsExtension
       ),
-    getConfig: (config) => config.extensions?.subagents,
+    getConfig: (config) => config.extensions?.subagents ??
+      (config.extensions?.multiUser?.enabled ? undefined : {}),
     routePrefixes: ["/api/subagents"],
   },
   orchestrator: builtInExtension(

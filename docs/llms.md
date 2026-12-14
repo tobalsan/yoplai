@@ -396,7 +396,7 @@ Unless noted, paths are under `$YOPLAI_HOME`:
 | `sessions/*.jsonl`                 | Pi SDK runtime resume state; not canonical product history |
 | `sessions.json`                    | Logical session-key to runtime-session mapping             |
 | `sessions/users/<userId>/...`      | Multi-user session/history isolation                       |
-| `sessions/subagents/runs/<runId>/` | Project-agnostic CLI subagent state/logs/history           |
+| `sessions/subagents/runs/<runId>/` | Shared CLI and Pi SDK subagent state, logs and history      |
 | `media/`                           | Managed inbound/outbound files                             |
 | `oauth/`                           | Per-agent OAuth connection records                         |
 | `canvas/registry.json`             | Stable dashboard link ids and their owning agent/file      |
@@ -588,7 +588,7 @@ Extensions load through `extensions.<id>` unless documented auto-load compatibil
 | `projects`     | Project/slice documents, subagent runs, Space integration, CLI/API       | [README](../packages/extensions/projects/README.md)                  |
 | `scheduler`    | Recurring cron and one-shot jobs, scripts/gates, outputs, delivery sinks | [README](../packages/extensions/scheduler/README.md)                 |
 | `slack`        | Slack Socket Mode transport, threads, files, proactive tools             | [README](../packages/extensions/slack/README.md)                     |
-| `subagents`    | Project-agnostic CLI subagent runtime                                    | [README](../packages/extensions/subagents/README.md)                 |
+| `subagents`    | Native host-agent delegation with CLI and Pi SDK profiles                 | [README](../packages/extensions/subagents/README.md)                 |
 | `telegram`     | Telegram transport and proactive delivery                                | [README](../packages/extensions/telegram/README.md)                  |
 | `webhooks`     | Signed inbound webhooks, Mine/Team credentials, prompt-file model/reasoning and fail-open gates, optional scoped sessions and aborts | [`packages/extensions/webhooks`](../packages/extensions/webhooks/)   |
 
@@ -788,6 +788,14 @@ Project IDs allocate through `projects.json`; slice IDs use per-project counters
 Subagent run modes are `clone`, `worktree`, `main-run`, and `none`. External harnesses are `codex`, `claude`, and `pi`. Project CLI details, Space queue/integration behavior, and orchestrator-specific slice automation belong in the [projects README](../packages/extensions/projects/README.md).
 
 Project subagent output, completion, and interrupt state patches serialize per run; atomic JSON writes use unique temporary paths.
+
+### Runtime subagents
+
+The `subagent` tool is available to host agents through Pi, Durable, and the CLI runtime MCP bridge. Use `start` with a named profile or with a gateway `provider` and `model`, then `status`, `logs`, `resume`, `stop` or `list`. Sync calls can run in parallel and stop with the calling turn. Async calls report into Durable Main or a private thread, including eligible paired DMs. The gateway runs Pi SDK children with `read`, `bash`, `edit` and `write`. Child shell variables follow the agent's environment with conversation routing variables removed.
+
+Single-user gateways load `subagents` by default. Multi-user gateways require `extensions.subagents`. Set `enabled: false` at the gateway or agent to disable the tool. `extensions.subagents.profiles` supports `runtime: "pi-sdk"` with `provider` and `model` alongside CLI profiles. Projects and the tracker orchestrator use CLI profiles. The HTTP API and CLI share the runtime store and can inspect Pi SDK runs. Pi SDK start and resume require the native tool.
+
+Native actions scope runs to the calling owner and agent. HTTP routes and WebSocket events scope runtime runs to their owner. Service-owned native runs use their conversation scope. `extensions.subagents.maxActiveRuns` defaults to eight starting or running attempts per owner and agent, including attributed CLI runs.
 
 ### Tracker orchestrator
 
