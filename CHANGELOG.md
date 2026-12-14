@@ -17,6 +17,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Durable Web chat shows live subagent progress and elapsed time in Main and private threads, including linked gateways. Open logs, stop a run, or jump from background activity to its dispatch and report.
 
+### Fixed
+
+- Adding an OpenCode Go API key no longer fails its check with a valid key. Model readiness checks and instruction drafting with OpenCode Go models work again too.
+
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
 _Released 2026-12-12._

@@ -380,6 +380,29 @@ it.each([
   expect(calls).toEqual([{ host, keyMatches: true }]);
 });
 
+it("sends an OpenCode session with an OpenCode Go key check", async () => {
+  const sessions: Array<string | null> = [];
+  vi.stubGlobal("fetch", async (input: string | Request | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    sessions.push(headers.get("x-opencode-session"));
+    if (headers.get("authorization") !== "Bearer fake-submitted-key") return new Response(null, { status: 401 });
+    if (!headers.get("x-opencode-session")) {
+      return Response.json({ type: "error", error: { type: "MissingSessionID", message: "Request is missing x-opencode-session" } }, { status: 400 });
+    }
+    return providerStream([
+      { id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: null }] },
+      { id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+    ]);
+  });
+  const { createModelAccess } = await import("./model-access.js");
+  const response = await createModelAccess(home).routes.request("/api-key", {
+    method: "POST", body: JSON.stringify({ provider: "opencode-go", key: "fake-submitted-key", checkOnly: true }),
+  });
+  expect(await response.json()).toMatchObject({ provider: "opencode-go", ready: true, saved: false });
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0]).toBeTruthy();
+});
+
 
 it("lists and accepts only providers that need no input other than the key", async () => {
   const call = vi.fn(async () => successfulCall());
