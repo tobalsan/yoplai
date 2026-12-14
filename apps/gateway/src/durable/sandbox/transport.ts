@@ -211,3 +211,19 @@ export function dockerEnvPipes(args: string[], name: string): EnvPipes {
     },
   };
 }
+
+/** Close just the exec connection. The legacy adapter owns the parent container. */
+export function dockerExecEnvPipes(args: string[]): EnvPipes {
+  const child = spawn("docker", args, { stdio: ["pipe", "pipe", "ignore"] });
+  const exited = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  child.once("error", () => child.stdout.destroy());
+  return {
+    input: child.stdin,
+    output: child.stdout,
+    async close() {
+      child.stdin.end();
+      const timer = setTimeout(() => child.kill("SIGKILL"), 3000).unref();
+      try { await exited; } finally { clearTimeout(timer); }
+    },
+  };
+}

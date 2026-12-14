@@ -1843,12 +1843,29 @@ export interface ActiveWorkItem {
   startedAt: string;
 }
 
+export type SubagentWorkspace = {
+  sandboxed: boolean;
+  /** Gateway-owned resolver for the current conversation's container environment. */
+  environment?: () => Promise<unknown>;
+};
+
+export type SubagentToolScope = {
+  list(): Promise<readonly Pick<ExtensionAgentTool, "name" | "description" | "parameters" | "outputSchema">[]>;
+  execute(name: string, args: unknown, call: { toolCallId: string; signal: AbortSignal }): Promise<unknown>;
+};
+
+export type SubagentCallCapabilities = SubagentWorkspace & {
+  parentTools?: (mode: "sync" | "async") => SubagentToolScope | undefined;
+};
+
 export type PreparePiSubagent = (model: {
   agentId: string;
   provider: string;
   model: string;
   reasoningEffort?: string;
   signal?: AbortSignal;
+  workspace?: SubagentWorkspace;
+  parentTools?: SubagentToolScope;
 }) => Promise<(attempt: {
   cwd: string;
   sessionFile: string;
@@ -2053,6 +2070,8 @@ export type ExtensionAgentToolContext = {
   requesterId?: string;
   origin?: RunOrigin;
   signal?: AbortSignal;
+  /** Runtime provenance for the native subagent call. */
+  subagent?: SubagentCallCapabilities;
   /** Who started the run. Absent when the host does not know. */
   run?: ExtensionRunInfo;
   /** Host-owned writable folder for this requester and conversation. */

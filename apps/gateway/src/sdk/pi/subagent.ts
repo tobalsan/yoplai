@@ -1,15 +1,20 @@
 import path from "node:path";
-import type { PreparePiSubagent } from "@yoplai/shared";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { claimAgentToolName, type PreparePiSubagent } from "@yoplai/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../../config/index.js";
 import { createModelAuth } from "../../desktop/model-auth.js";
+import { gatewayToolResult } from "../../durable/tool-definition.js";
 import { durableExtensionEnv, durableShellEnv } from "../../durable/env.js";
+import { sandboxSubagentTools } from "./subagent-workspace.js";
 import { repairOrphanedToolCalls } from "./session-repair.js";
 
 const thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
 
-export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, model: modelId, reasoningEffort, signal }) => {
+export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, model: modelId, reasoningEffort, signal, workspace, parentTools }) => {
   const agent = getAgent(agentId);
-  if (!agent || agent.sandbox?.enabled) throw new Error("Pi-SDK subagents require a host agent.");
+  if (!agent) throw new Error(`Unknown agent: ${agentId}`);
+  const sandboxEnvironment = workspace?.sandboxed ? workspace.environment : undefined;
+  if (workspace?.sandboxed && !sandboxEnvironment) throw new Error("Sandbox container is unavailable.");
   const primary = agent.model.provider === provider && agent.model.model === modelId;
   const { runtime, requireModelAuth } = await createModelAuth({
     refreshOnCreate: false,
@@ -25,6 +30,7 @@ export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, 
   const thinkingLevel = thinkingLevels.find((level) => level === reasoningEffort);
   if (reasoningEffort && !thinkingLevel) throw new Error(`Unknown reasoning effort: ${reasoningEffort}`);
 
+  const inherited = parentTools ? { scope: parentTools, tools: await parentTools.list() } : undefined;
   return async ({ cwd, sessionFile, prompt, signal, onEvent }) => {
     const {
       createAgentSession, createBashToolDefinition, defineTool, DefaultResourceLoader, SessionManager, SettingsManager,
@@ -37,18 +43,36 @@ export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, 
     });
     await resourceLoader.reload();
     signal.throwIfAborted();
+    const names = new Set(["read", "bash", "edit", "write"]);
+    const customTools = sandboxEnvironment ? sandboxSubagentTools(sandboxEnvironment, signal) : [defineTool(createBashToolDefinition(cwd, {
+      spawnHook: (context) => {
+        const env = { ...context.env, ...durableShellEnv(agent, loadConfig()) };
+        for (const key of Object.keys(env)) {
+          if (key.startsWith("YOPLAI_CONVERSATION_")) delete env[key];
+        }
+        return { ...context, env };
+      },
+    }))];
+    const extensionTools = inherited?.tools.map((tool) => defineTool({
+      name: claimAgentToolName(tool.name, names),
+      label: tool.name,
+      description: tool.description,
+      parameters: tool.parameters as ToolDefinition["parameters"],
+      ...(tool.outputSchema && { outputSchema: tool.outputSchema as ToolDefinition["outputSchema"] }),
+      async execute(toolCallId, args, toolSignal) {
+        const callSignal = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal;
+        const result = await inherited.scope.execute(tool.name, args, { toolCallId, signal: callSignal });
+        const formatted = gatewayToolResult(result, tool.outputSchema);
+        return {
+          content: formatted.output, details: formatted.details, isError: formatted.isError,
+          ...("structuredOutput" in formatted && { structuredContent: formatted.structuredOutput }),
+        };
+      },
+    })) ?? [];
     const { session } = await createAgentSession({
       cwd, agentDir: CONFIG_DIR, modelRuntime: runtime, model, thinkingLevel, settingsManager, resourceLoader,
-      tools: ["read", "bash", "edit", "write"],
-      customTools: [defineTool(createBashToolDefinition(cwd, {
-        spawnHook: (context) => {
-          const env = { ...context.env, ...durableShellEnv(agent, loadConfig()) };
-          for (const key of Object.keys(env)) {
-            if (key.startsWith("YOPLAI_CONVERSATION_")) delete env[key];
-          }
-          return { ...context, env };
-        },
-      }))],
+      tools: [...names],
+      customTools: [...customTools, ...extensionTools],
       sessionManager: SessionManager.open(sessionFile, path.dirname(sessionFile), cwd),
     });
     const abort = () => { void session.abort(); };

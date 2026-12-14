@@ -312,6 +312,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
         source: "system",
         background: true,
         containerName: `host-script:${runId}`,
+        sandboxedScript: sandboxed,
         roots: { workspace, data, uploads: uploads ?? workspace },
       });
       return {

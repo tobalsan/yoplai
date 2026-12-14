@@ -340,6 +340,7 @@ it("holds report admission while an enabled reviewer reviews the current reply",
 it("routes CLI subagent reports from Main to the resuming thread and back to Main", async () => {
   const { gateway } = await reportGateway({
     multiUser: true,
+    fauxLimits: { contextWindow: 128_000 },
     extraYaml: "toolDeferral: { enabled: false }",
     extraConfig: { extensions: {
       subagents: {},

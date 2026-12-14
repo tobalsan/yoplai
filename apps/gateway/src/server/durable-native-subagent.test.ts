@@ -1,11 +1,31 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { PassThrough, type Readable, type Writable } from "node:stream";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { type Context } from "@earendil-works/chord/context";
+import { ok, type FileError } from "@earendil-works/pi-durable/env";
 import type { AddressInfo } from "node:net";
-import type { ExtensionContext } from "@yoplai/shared";
+import type { Extension, ExtensionContext } from "@yoplai/shared";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
+import { z } from "zod";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
+
+const launchSandbox = vi.hoisted(() => vi.fn<typeof import("../durable/sandbox/transport.js").dockerEnvPipes>());
+const launchLegacyExec = vi.hoisted(() => vi.fn<typeof import("../durable/sandbox/transport.js").dockerExecEnvPipes>());
+vi.mock("../durable/sandbox/transport.js", async (original) => ({
+  ...await original<typeof import("../durable/sandbox/transport.js")>(),
+  dockerEnvPipes: launchSandbox,
+  dockerExecEnvPipes: launchLegacyExec,
+}));
+vi.mock("../agents/container.js", async (original) => ({
+  ...await original<typeof import("../agents/container.js")>(),
+  ensureNetwork: vi.fn(),
+  ensureAgentImage: vi.fn(),
+  cleanupOrphanContainers: vi.fn(),
+}));
 
 function latch() {
   let resolve!: () => void;
@@ -15,9 +35,9 @@ function latch() {
 
 type GatewayOptions = NonNullable<Parameters<typeof startDurableTestGateway>[0]>;
 
-async function startGateway({ multiUser = false, maxActiveRuns, extraYaml = "", ...options }: {
+async function startGateway({ multiUser = false, maxActiveRuns, extraYaml = "", fixtureExtensions = [], ...options }: {
   maxActiveRuns?: number;
-} & Pick<GatewayOptions, "multiUser" | "extraYaml" | "enableDurableMode" | "customModel" | "startChannels"> = {}) {
+} & Pick<GatewayOptions, "multiUser" | "extraYaml" | "enableDurableMode" | "customModel" | "startChannels" | "fixtureExtensions"> = {}) {
   return startDurableTestGateway({
     ...options,
     multiUser,
@@ -31,7 +51,10 @@ async function startGateway({ multiUser = false, maxActiveRuns, extraYaml = "", 
       { name: "Counter", cli: "codex" },
       { name: "Researcher", runtime: "pi-sdk", provider: "orchard", model: "small" },
     ] } } },
-    fixtureExtensions: async () => [(await import("@yoplai/extension-subagents")).subagentsExtension],
+    fixtureExtensions: async () => [
+      (await import("@yoplai/extension-subagents")).subagentsExtension,
+      ...(typeof fixtureExtensions === "function" ? await fixtureExtensions() : fixtureExtensions),
+    ],
     async startChannels(context, home) {
       const { subagentsExtension } = await import("@yoplai/extension-subagents");
       const { buildInnerApi } = await import("./api.core.js");
@@ -561,3 +584,607 @@ it("shares service-owned runs across a room's threads and keeps them out of othe
     await gateway.close();
   }
 });
+
+it("refuses a host CLI profile before creating a sandboxed run", async () => {
+  const gateway = await startGateway({ extraYaml: "sandbox: { enabled: true, durable: true }\n" });
+  try {
+    gateway.script({
+      tool: "subagent", args: { action: "start", profile: "Counter", label: "Inventory", prompt: "Count seedlings." },
+    }, "Choose a Pi profile.");
+    expect((await gateway.send("local", "Delegate the count.", { clientSendId: "sandbox-cli" })).status).toBe(202);
+    await gateway.waitForIdle("local");
+    expect((await gateway.history("local", "?view=full")).messages).toContainEqual(expect.objectContaining({
+      role: "toolResult", toolName: "subagent", isError: true,
+      content: [{ type: "text", text: expect.stringContaining(
+        "Profile Counter runs a host CLI and is not available to sandboxed agents. Use a Pi-SDK profile or a provider/model.",
+      ) }],
+    }));
+    expect(await (await gateway.request("local", "/api/subagents")).json()).toEqual({ items: [] });
+  } finally {
+    await gateway.close();
+  }
+});
+
+type ModelCall = {
+  messages: { role: string; content: unknown }[];
+  tools: { function: { name: string } }[];
+};
+type ModelToolCall = { tool: string; args: object };
+type ModelReply = string | ModelToolCall | ModelToolCall[];
+
+async function startScriptedChild(reply: (call: ModelCall, index: number) => ModelReply | Promise<ModelReply>) {
+  const calls: ModelCall[] = [];
+  const provider = createServer(async (request, response) => {
+    try {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      const call: ModelCall = JSON.parse(body);
+      calls.push(call);
+      const result = await reply(call, calls.length - 1);
+      const delta = typeof result === "string" ? { content: result } : {
+        tool_calls: (Array.isArray(result) ? result : [result]).map(({ tool, args }, index) => ({
+          index, id: `fixture_${calls.length}_${index}`, type: "function",
+          function: { name: tool, arguments: JSON.stringify(args) },
+        })),
+      };
+      response.writeHead(200, { "Content-Type": "text/event-stream" }).end([
+        "data: " + JSON.stringify({ id: "fixture", choices: [{ index: 0, delta, finish_reason: null }] }),
+        "data: " + JSON.stringify({ id: "fixture", choices: [{ index: 0, delta: {}, finish_reason: typeof result === "string" ? "stop" : "tool_calls" }] }),
+        "data: [DONE]\n\n",
+      ].join("\n\n"));
+    } catch (error) {
+      response.writeHead(500).end(String(error));
+    }
+  }).listen(0, "127.0.0.1");
+  await once(provider, "listening");
+  const baseUrl = "http://127.0.0.1:" + (provider.address() as AddressInfo).port + "/v1";
+  return {
+    calls, baseUrl,
+    async configure(home: string) {
+      await fs.writeFile(path.join(home, "models.json"), JSON.stringify({ providers: {
+        orchard: { api: "openai-completions", baseUrl, apiKey: "fixture-model-key", models: [{ id: "small" }] },
+      } }));
+    },
+    close: () => new Promise<void>((resolve, reject) => provider.close((error) => error ? reject(error) : resolve())),
+  };
+}
+
+async function fixtureContainer(home: string) {
+  const workspace = path.join(home, "container");
+  const temporary = path.join(home, "container-tmp");
+  await Promise.all([fs.mkdir(workspace), fs.mkdir(temporary)]);
+  const entry = new URL("../../../../container/agent-runner/src/env-server.ts", import.meta.url).pathname;
+  const { serveExecutionEnv }: {
+    serveExecutionEnv(env: ExecutionEnv, input: Readable, output: Writable): Promise<void>;
+  } = await import(entry);
+  const local = (file: string) => {
+    const resolved = path.posix.resolve("/workspace", file);
+    if (resolved === "/workspace" || resolved.startsWith("/workspace/")) return workspace + resolved.slice("/workspace".length);
+    if (resolved === "/tmp" || resolved.startsWith("/tmp/")) return temporary + resolved.slice("/tmp".length);
+    throw new Error("Fixture path is outside the sandbox.");
+  };
+  class FixtureEnv extends NodeExecutionEnv {
+    override async absolutePath(file: string) { return ok<string, FileError>(path.posix.resolve("/workspace", file)); }
+    override async canonicalPath(file: string, context: Context) {
+      const resolved = await super.canonicalPath(local(file), context);
+      return resolved.ok ? ok<string, FileError>(path.posix.resolve("/workspace", file)) : resolved;
+    }
+    override openBinaryReader(...[file, settings, context]: Parameters<ExecutionEnv["openBinaryReader"]>) {
+      return super.openBinaryReader(local(file), settings, context);
+    }
+    override readTextFile(file: string, context: Context) { return super.readTextFile(local(file), context); }
+    override writeFile(...[file, content, context]: Parameters<ExecutionEnv["writeFile"]>) {
+      return super.writeFile(local(file), content, context);
+    }
+    override createDir(...[file, settings, context]: Parameters<ExecutionEnv["createDir"]>) {
+      return super.createDir(local(file), settings, context);
+    }
+    override async exec(...[command, options, context]: Parameters<ExecutionEnv["exec"]>) {
+      const result = await super.exec(command, { ...options, cwd: local(options?.cwd ?? "/workspace") }, context);
+      if (result.ok && result.value.spillPath) result.value.spillPath = "/tmp" + result.value.spillPath.slice(temporary.length);
+      return result;
+    }
+    override async createTempFile(...[options]: Parameters<ExecutionEnv["createTempFile"]>) {
+      const dir = await fs.mkdtemp(path.join(temporary, "output-"));
+      const file = path.join(dir, (options?.prefix ?? "file") + (options?.suffix ?? ""));
+      await fs.writeFile(file, "");
+      return ok<string, FileError>(file);
+    }
+  }
+  const closed = vi.fn();
+  return {
+    workspace, temporary, closed,
+    launch() {
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const done = serveExecutionEnv(new FixtureEnv({ cwd: workspace }), input, output).finally(() => output.end());
+      return { input, output, async close() { input.end(); await done; closed(); } };
+    },
+  };
+}
+
+it.each(["durable", "legacy"] as const)("runs Pi subagent workspace tools in the %s parent's container", async (runtime) => {
+  const child = await startScriptedChild((call, index) => {
+    switch (index) {
+      case 0: return { tool: "write", args: { path: "marker", content: "cedar fir" } };
+      case 1: return [
+        { tool: "edit", args: { path: "marker", edits: [{ oldText: "cedar", newText: "larch" }] } },
+        { tool: "edit", args: { path: "./marker", edits: [{ oldText: "fir", newText: "pine" }] } },
+      ];
+      case 2: return [
+        { tool: "read", args: { path: "long-line" } },
+        { tool: "edit", args: { path: "long-line", edits: [{ oldText: "aaa", newText: "fir" }] } },
+      ];
+      case 3: return { tool: "bash", args: { command: "cat marker; printf '\n'; yes needles | head -n 2500" } };
+      case 4: {
+        const output = String(call.messages.at(-1)?.content);
+        const spill = output.match(/Full output: (\/tmp\/[^\s]+)/)?.[1];
+        return { tool: "read", args: { path: spill ?? "missing-spill", limit: 1 } };
+      }
+      default: return "The marker says larch.";
+    }
+  });
+  const gateway = await startGateway({
+    extraYaml: `sandbox: { enabled: true, durable: ${runtime === "durable"}, workspaceWritable: true }\n`,
+  });
+  try {
+    const fixture = await fixtureContainer(gateway.home);
+    await fs.writeFile(path.join(fixture.workspace, "long-line"), Buffer.alloc(17 * 1024 * 1024, 97));
+    const gatewayTmp = path.join(gateway.home, "gateway-tmp");
+    await fs.mkdir(gatewayTmp);
+    vi.stubEnv("TMPDIR", gatewayTmp);
+    await child.configure(gateway.home);
+    launchSandbox.mockReset().mockImplementation(fixture.launch);
+    launchLegacyExec.mockReset().mockImplementation(fixture.launch);
+    const args = { action: "start", profile: "Researcher", label: "Marker", prompt: "Write a marker." };
+    if (runtime === "durable") {
+      gateway.script({ tool: "subagent", args }, "Marker received.");
+      expect((await gateway.send("local", "Delegate the marker.", { clientSendId: "sandbox-marker" })).status).toBe(202);
+      await gateway.waitForIdle("local");
+    } else {
+      const { registerContainerToken, removeContainerToken } = await import("../sdk/container/tokens.js");
+      const token = "sandbox-marker-token";
+      registerContainerToken(token, {
+        agentId: "pilot", sessionId: "orchard-session", runId: "legacy-run", containerName: "sandbox-orchard",
+        roots: { workspace: fixture.workspace, uploads: fixture.workspace, data: fixture.workspace }, legacyExtensionTools: [],
+      });
+      const invoke = async (input: object, timeoutSeconds?: number) => gateway.request("local", "/internal/tools", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          agentToken: token, sessionId: "orchard-session", tool: "subagent", args: input, timeoutSeconds,
+        }),
+      });
+      try {
+        expect(await (await invoke({ ...args, mode: "async" })).json()).toEqual({
+          isError: true, error: 'async mode is only available in Web Durable Main and private threads; call again with mode "sync"',
+        });
+        expect(await (await gateway.request("local", "/api/subagents")).json()).toEqual({ items: [] });
+        expect(launchLegacyExec).not.toHaveBeenCalled();
+        const response = await invoke(args, 480);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ status: "done", output: "The marker says larch." });
+        expect(launchLegacyExec).toHaveBeenCalledOnce();
+        expect(launchLegacyExec).toHaveBeenCalledWith([
+          "exec", "-i", "--workdir", "/workspace", "sandbox-orchard", "node", "/app/container/agent-runner/dist/env-server-main.js",
+        ]);
+        expect(fixture.closed).toHaveBeenCalledOnce();
+      } finally { removeContainerToken(token); }
+    }
+    expect(child.calls[0]?.tools.map(({ function: tool }) => tool.name).sort()).toEqual(["bash", "edit", "read", "write"]);
+    const largeFileResults = child.calls[3]?.messages.slice(-2).map(({ content }) => String(content)) ?? [];
+    const boundedRead = largeFileResults.find((result) => result.includes("Line 1 exceeds the read limit"));
+    expect(boundedRead).toBeDefined();
+    expect(Buffer.byteLength(boundedRead ?? "")).toBeLessThan(53 * 1024);
+    expect(largeFileResults).toContain("Sandbox file exceeds the tool's size limit.");
+    const shellOutput = String(child.calls[4]?.messages.at(-1)?.content);
+    expect(shellOutput).not.toContain("larch");
+    const spill = shellOutput.match(/Full output: (\/tmp\/[^\s]+)/)?.[1];
+    expect(spill).toBeTruthy();
+    expect(await fs.readFile(path.join(fixture.temporary, spill!.slice("/tmp/".length)), "utf8"))
+      .toBe("larch pine\n" + "needles\n".repeat(2500));
+    expect(child.calls[5]?.messages.at(-1)?.content).toContain("larch pine");
+    expect(await fs.readFile(path.join(fixture.workspace, "marker"), "utf8")).toBe("larch pine");
+    await expect(fs.stat(path.join(gateway.home, "agents", "pilot", "marker"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await fs.readdir(gatewayTmp)).filter((file) => file.startsWith("pi-output-"))).toEqual([]);
+  } finally {
+    await gateway.close();
+    launchSandbox.mockReset();
+    launchLegacyExec.mockReset();
+    await child.close();
+  }
+}, 20_000);
+
+it("inherits the Durable caller's connector credentials only when requested", async () => {
+  const child = await startScriptedChild((call) => call.tools.some(({ function: tool }) => tool.name === "sample_lookup")
+    && call.messages.at(-1)?.role === "user" ? { tool: "sample_lookup", args: {} } : "Lookup complete.");
+  const { calls } = child;
+  try {
+    const credentials = new Map<string, string>();
+    const lookup: Pick<Extension, "getAgentTools"> = { getAgentTools: () => [{
+      name: "sample_lookup", description: "Look up a fixture account.", parameters: { type: "object", properties: {} },
+      execute(_args, { userId }) { return credentials.get(userId ?? "") ?? "missing account"; },
+    }] };
+    const gateway = await startGateway({
+      multiUser: true,
+      fixtureExtensions: [{
+          id: "sample", displayName: "Sample", description: "Fixture connector", configSchema: z.object({}),
+          factory: true, dependencies: [], routePrefixes: [], validateConfig: () => ({ valid: true, errors: [] }),
+          registerRoutes() {}, async start() {}, async stop() {}, capabilities: () => [], ...lookup,
+      }],
+    });
+    try {
+      credentials.set(gateway.accountId("alice"), "cedar account");
+      credentials.set(gateway.accountId("bob"), "maple account");
+      await child.configure(gateway.home);
+      for (const [user, account] of [["alice", "cedar account"], ["bob", "maple account"]] as const) {
+        const previous = calls.length;
+        gateway.script({ tool: "subagent", args: {
+          action: "start", profile: "Researcher", label: "Lookup", prompt: "Look up my account.", inheritTools: true,
+        } }, "Lookup received.");
+        expect((await gateway.send(user, "Delegate a lookup.", { clientSendId: "lookup" })).status).toBe(202);
+        await gateway.waitForIdle(user);
+        expect((await gateway.history(user, "?view=full")).messages).toContainEqual(expect.objectContaining({
+          role: "toolResult", toolName: "subagent", isError: false,
+          content: [{ type: "text", text: expect.stringContaining("Lookup complete.") }],
+        }));
+        const names = calls[previous].tools.map(({ function: tool }) => tool.name);
+        expect(names).toContain("sample_lookup");
+        for (const excluded of ["subagent", "send_file", "skill_save", "agent_update_instructions", "task_adopt"]) {
+          expect(names).not.toContain(excluded);
+        }
+        expect(calls.at(-1)?.messages).toContainEqual(expect.objectContaining({ role: "tool", content: account }));
+      }
+      const { items: [run] } = await (await gateway.request("alice", "/api/subagents")).json() as { items: { id: string }[] };
+      gateway.script({ tool: "subagent", args: {
+        action: "resume", runId: run.id, prompt: "Finish without opening an account.",
+      } }, "Lookup closed.");
+      expect((await gateway.send("alice", "Resume with workspace tools.", { clientSendId: "resume-lookup" })).status).toBe(202);
+      await gateway.waitForIdle("alice");
+      expect(calls.at(-1)?.tools.map(({ function: tool }) => tool.name).sort()).toEqual(["bash", "edit", "read", "write"]);
+    } finally { await gateway.close(); }
+  } finally {
+    await child.close();
+  }
+});
+
+it("refuses a sandboxed script token on the legacy route and leaves no run", async () => {
+  const gateway = await startGateway({ extraYaml: "sandbox: { enabled: true }\n" });
+  try {
+    const { loadConfig } = await import("../config/index.js");
+    const { createExtensionContext } = await import("../extensions/context.js");
+    const script = createExtensionContext(loadConfig()).mintToolToken!({
+      agentId: "pilot", sessionId: "scheduler:orchard", runId: "fixture-script",
+    });
+    try {
+      const args = { action: "start", profile: "Researcher", label: "Script", prompt: "Count seedlings." };
+      for (const [mode, error] of [
+        ["sync", "Sandbox container is unavailable."],
+        ["async", 'async mode is only available in Web Durable Main and private threads; call again with mode "sync"'],
+      ]) {
+        const response = await gateway.request("local", "/internal/tools", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+            agentToken: script.token, sessionId: "scheduler:orchard", tool: "subagent", args: { ...args, mode },
+          }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ isError: true, error });
+      }
+      expect(await (await gateway.request("local", "/api/subagents")).json()).toEqual({ items: [] });
+    } finally { script.revoke(); }
+  } finally { await gateway.close(); }
+});
+
+function fixtureExtension(id: string, getAgentTools: NonNullable<Extension["getAgentTools"]>): Extension {
+  return {
+    id, displayName: id, description: "Fixture connector", configSchema: z.object({}).passthrough(),
+    factory: true, dependencies: [], routePrefixes: [], validateConfig: () => ({ valid: true, errors: [] }),
+    registerRoutes() {}, async start() {}, async stop() {}, capabilities: () => [], getAgentTools,
+  };
+}
+
+it("inherits the local connector principal and excludes device tools in a Durable room", async () => {
+  const child = await startScriptedChild((_call, index) => index === 0
+    ? { tool: "sample_lookup", args: {} }
+    : "Room lookup complete.");
+  try {
+    const principals: (string | undefined)[] = [];
+    const gateway = await startGateway({
+      multiUser: true,
+      fixtureExtensions: [
+        fixtureExtension("sample", () => [{
+          name: "sample_lookup", description: "Look up a fixture account.", parameters: { type: "object", properties: {} },
+          execute(_args, { userId }) {
+            principals.push(userId);
+            return userId === undefined ? "shared orchard account" : "personal orchard account";
+          },
+        }]),
+        fixtureExtension("deviceTools", () => [{
+          name: "sample_device", description: "A fixture device tool.", parameters: { type: "object", properties: {} },
+          execute: () => "device tool called",
+        }]),
+      ],
+    });
+    try {
+      await child.configure(gateway.home);
+      const post = (route: string, body: object) => gateway.request("alice", route, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      const created = await post("/api/chat-projects", { name: "Orchard" });
+      expect(created.ok).toBe(true);
+      const room = "/api/rooms/" + (await created.json() as { id: string }).id;
+      expect((await post(room + "/agents", { agentId: "pilot" })).ok).toBe(true);
+
+      gateway.script({ tool: "subagent", args: {
+        action: "start", profile: "Researcher", label: "Room lookup", prompt: "Look up the shared account.", inheritTools: true,
+      } }, "Room lookup received.");
+      expect((await post(room + "/messages", { message: "@pilot Delegate a lookup.", clientSendId: "room-lookup" })).ok).toBe(true);
+      await vi.waitFor(async () => {
+        const feed = await (await gateway.request("alice", room + "/feed")).json();
+        expect(feed.items).toContainEqual(expect.objectContaining({ role: "assistant", text: "Room lookup received." }));
+      }, { timeout: 5000 });
+
+      const parentResult = gateway.requests.at(-1)?.messages.find(({ role }) => role === "toolResult");
+      expect(parentResult).toMatchObject({
+        isError: false, content: [{ type: "text", text: expect.stringContaining('"output":"Room lookup complete."') }],
+      });
+      const tools = child.calls[0]?.tools.map(({ function: tool }) => tool.name);
+      expect(tools).toContain("sample_lookup");
+      expect(tools).not.toContain("sample_device");
+      expect(principals).toEqual([undefined]);
+      expect(child.calls[1]?.messages).toContainEqual(expect.objectContaining({ role: "tool", content: "shared orchard account" }));
+    } finally { await gateway.close(); }
+  } finally { await child.close(); }
+});
+
+it("reopens a reaped Durable sandbox for an async inherited call and applies live revocation", async () => {
+  const firstShellDone = latch();
+  const allowFirstLookup = latch();
+  const firstLookupDone = latch();
+  const allowSecondLookup = latch();
+  const revocationObserved = latch();
+  const allowLateShell = latch();
+  const calls: unknown[] = [];
+  const child = await startScriptedChild(async (_call, index) => {
+    switch (index) {
+      case 0: return { tool: "bash", args: { command: "printf hickory > async-marker" } };
+      case 1:
+        firstShellDone.resolve();
+        await allowFirstLookup.promise;
+        return { tool: "sample_lookup", args: {} };
+      case 2:
+        firstLookupDone.resolve();
+        await allowSecondLookup.promise;
+        return { tool: "sample_lookup", args: {} };
+      case 3:
+        revocationObserved.resolve();
+        await allowLateShell.promise;
+        return { tool: "bash", args: { command: "printf should-not-run > late-marker" } };
+      default: return "Background survey finished.";
+    }
+  });
+  const sandbox = "sandbox: { enabled: true, durable: true, workspaceWritable: true, idleTimeout: 1 }\n";
+  const gateway = await startGateway({
+    multiUser: true, extraYaml: sandbox,
+    fixtureExtensions: [
+      fixtureExtension("sample", () => [{
+        name: "sample_lookup", description: "Read a fixture marker.", parameters: { type: "object", properties: {} },
+        async execute(_args, { userId, requesterId, run, sandboxFiles }) {
+          calls.push({ userId, requesterId, background: run?.background, hasDeviceTurnToken: Object.hasOwn(run ?? {}, "deviceTurnToken") });
+          if (!sandboxFiles) return "sandbox files missing";
+          return Buffer.from(await sandboxFiles.read("/workspace/async-marker", 32)).toString();
+        },
+      }]),
+      fixtureExtension("deviceTools", () => [{
+        name: "sample_device", description: "A fixture device tool.", parameters: { type: "object", properties: {} },
+        execute: () => "device tool called",
+      }]),
+    ],
+  });
+  try {
+    const fixture = await fixtureContainer(gateway.home);
+    launchSandbox.mockReset().mockImplementation(fixture.launch);
+    await child.configure(gateway.home);
+    gateway.script({ tool: "subagent", args: {
+      action: "start", mode: "async", inheritTools: true, profile: "Researcher", label: "Hickory", prompt: "Survey the trees.",
+    } }, "Survey queued.");
+    expect((await gateway.send("alice", "Delegate the survey.", { clientSendId: "async-sandbox" })).status).toBe(202);
+    await firstShellDone.promise;
+    expect((await gateway.waitForIdle("alice")).items).toContainEqual(expect.objectContaining({ role: "assistant", text: "Survey queued." }));
+    expect(gateway.offeredTools(0)).toContain("sample_device");
+    expect(child.calls[0].tools.map(({ function: tool }) => tool.name)).not.toContain("sample_device");
+    expect(await fs.readFile(path.join(fixture.workspace, "async-marker"), "utf8")).toBe("hickory");
+    await vi.waitFor(() => expect(fixture.closed).toHaveBeenCalledOnce(), { timeout: 5000 });
+    allowFirstLookup.resolve();
+    await firstLookupDone.promise;
+    expect(launchSandbox).toHaveBeenCalledTimes(2);
+    expect(child.calls[2].messages.at(-1)?.content).toBe("hickory");
+    expect(calls).toEqual([{
+      userId: gateway.accountId("alice"), requesterId: gateway.accountId("alice"),
+      background: true, hasDeviceTurnToken: false,
+    }]);
+
+    await gateway.configure("fixture", sandbox + "extensions: { sample: { enabled: false } }\n");
+    gateway.script("Survey report recorded.");
+    allowSecondLookup.resolve();
+    await revocationObserved.promise;
+    expect(child.calls[3]?.messages.at(-1)?.content).toContain("Tool is no longer available.");
+    expect(calls).toHaveLength(1);
+    await gateway.configure("fixture", "extensions: { sample: { enabled: false } }\n");
+    allowLateShell.resolve();
+    await vi.waitFor(() => expect(child.calls[4]?.messages.at(-1)?.content).toBe("Sandbox container is unavailable."));
+    await expect(fs.stat(path.join(gateway.home, "agents", "pilot", "late-marker"))).rejects.toMatchObject({ code: "ENOENT" });
+    await vi.waitFor(async () => {
+      expect((await gateway.waitForIdle("alice")).items).toContainEqual(expect.objectContaining({
+        role: "event", kind: "subagent", text: "Background survey finished.",
+      }));
+    }, { timeout: 5000 });
+  } finally {
+    allowFirstLookup.resolve();
+    allowSecondLookup.resolve();
+    allowLateShell.resolve();
+    await gateway.close();
+    launchSandbox.mockReset();
+    await child.close();
+  }
+}, 20_000);
+
+it("keeps the sender's principal in a legacy shared channel and interrupts a timed-out child", async () => {
+  const credentialByUser = new Map<string, string>();
+  const lookup = {
+    name: "sample_lookup", description: "Read a fixture account.", parameters: { type: "object", properties: {} },
+  };
+  const child = await startScriptedChild((request) => {
+    const message = request.messages.at(-1);
+    if (message?.role === "tool") return "Shared lookup complete.";
+    if (JSON.stringify(message?.content).includes("Wait for cancellation")) {
+      return { tool: "bash", args: { command: "sleep 30" } };
+    }
+    return { tool: "sample_lookup", args: {} };
+  });
+  const gateway = await startGateway({
+    multiUser: true, extraYaml: "sandbox: { enabled: true }\n",
+    fixtureExtensions: [fixtureExtension("sample", () => [{
+      ...lookup, execute(_args, { userId, sessionOwnerId, requesterId, run }) {
+        return { account: credentialByUser.get(userId ?? ""), sessionOwnerId, requesterId, deviceTurnToken: run?.deviceTurnToken };
+      },
+    }])],
+  });
+  const { registerContainerToken, removeContainerToken } = await import("../sdk/container/tokens.js");
+  const token = "shared-channel-fixture-token";
+  const sender = gateway.accountId("alice");
+  try {
+    credentialByUser.set(sender, "willow account");
+    credentialByUser.set(gateway.accountId("bob"), "birch account");
+    await child.configure(gateway.home);
+    const fixture = await fixtureContainer(gateway.home);
+    launchLegacyExec.mockReset().mockImplementation(fixture.launch);
+    registerContainerToken(token, {
+      agentId: "pilot", sessionId: "slack:orchard", runId: "shared-run", containerName: "sandbox-shared",
+      source: "slack", userId: sender, requesterId: sender, sessionOwnerId: null, deviceTurnToken: "fixture-turn",
+      roots: { workspace: fixture.workspace, uploads: fixture.workspace, data: fixture.workspace },
+      legacyExtensionTools: [{ ...lookup, extensionId: "sample", canonicalName: "sample_lookup" }],
+    });
+    const invoke = async (tool: string, args: object, timeoutSeconds?: number) => gateway.request("alice", "/internal/tools", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        agentToken: token, sessionId: "slack:orchard", tool, args, timeoutSeconds,
+      }),
+    });
+    const expected = {
+      account: "willow account", sessionOwnerId: null, requesterId: sender, deviceTurnToken: "fixture-turn",
+    };
+    expect(await (await invoke("sample_lookup", {})).json()).toEqual(expected);
+    const args = { action: "start", profile: "Researcher", label: "Shared lookup", prompt: "Read the shared account.", inheritTools: true };
+    expect(await (await invoke("subagent", args)).json()).toMatchObject({ status: "done", output: "Shared lookup complete." });
+    expect(child.calls[0].tools.map(({ function: tool }) => tool.name).sort()).toEqual(["bash", "edit", "read", "sample_lookup", "write"]);
+    expect(JSON.parse(String(child.calls[1].messages.at(-1)?.content))).toEqual(expected);
+    expect(launchLegacyExec).not.toHaveBeenCalled();
+
+    const timeout = await invoke("subagent", { ...args, label: "Deadline", prompt: "Wait for cancellation.", inheritTools: false }, 1);
+    expect(timeout.status).toBe(504);
+    expect(await timeout.json()).toEqual({ error: "tool subagent timed out after 1s" });
+    expect(launchLegacyExec).toHaveBeenCalledOnce();
+    expect(fixture.closed).toHaveBeenCalledOnce();
+    await vi.waitFor(async () => {
+      expect(await (await gateway.request("alice", "/api/subagents")).json()).toMatchObject({
+        items: expect.arrayContaining([expect.objectContaining({ label: "Deadline", status: "interrupted" })]),
+      });
+    });
+  } finally {
+    removeContainerToken(token);
+    await gateway.close();
+    launchLegacyExec.mockReset();
+    await child.close();
+  }
+}, 15_000);
+
+it.each(["host Pi", "CLI bridge"] as const)("inherits extension tools through the %s", async (runtime) => {
+  const child = await startScriptedChild((request) => {
+    const names = request.tools.map(({ function: tool }) => tool.name);
+    const result = request.messages.at(-1);
+    if (names.includes("subagent")) {
+      if (result?.role === "tool") return String(result.content).includes("Verified local orchard.") ? "Parent received the lookup." : "Lookup failed.";
+      return { tool: "subagent", args: {
+        action: "start", profile: "Researcher", label: "Host lookup", prompt: "Look up the account.", inheritTools: true,
+      } };
+    }
+    if (result?.role === "tool") return result.content === "local orchard" ? "Verified local orchard." : "Lookup failed.";
+    return { tool: "sample_lookup", args: {} };
+  });
+  const gateway = await startGateway({
+    enableDurableMode: false,
+    customModel: { provider: "orchard", model: "small", apiKey: "fixture-model-key", baseUrl: child.baseUrl },
+    fixtureExtensions: [fixtureExtension("sample", () => [{
+      name: "sample_lookup", description: "Read a fixture account.", parameters: { type: "object", properties: {} },
+      execute(_args, { actorKind }) { return actorKind === "local" ? "local orchard" : "missing account"; },
+    }])],
+  });
+  try {
+    if (runtime === "host Pi") {
+      const response = await gateway.send("local", "Delegate the account lookup.", { sessionId: "host-lookup" });
+      expect(await response.json()).toMatchObject({ payloads: [{ text: "Parent received the lookup." }] });
+    } else {
+      const { getAgent } = await import("../config/index.js");
+      const { getExtensionRuntime } = await import("../extensions/registry.js");
+      const { legacyRuntimeTools } = await import("../runtime-tools/legacy.js");
+      const { openRuntimeTools } = await import("../runtime-tools/server.js");
+      const abortSignal = new AbortController().signal;
+      const agent = getAgent("pilot")!;
+      const bridge = openRuntimeTools(abortSignal, () => legacyRuntimeTools({
+        agent, agentId: "pilot", sessionId: "cli-lookup", workspaceDir: agent.workspace, message: "Delegate the account lookup.",
+        extensionRuntime: getExtensionRuntime(), actorKind: "local", abortSignal, onEvent() {}, onHistoryEvent() {},
+      }));
+      try {
+        const mcp = await bridge.mcp();
+        const response = await fetch(mcp.url, {
+          method: "POST", headers: { authorization: `Bearer ${mcp.token}`, "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+            name: "subagent", arguments: { action: "start", profile: "Researcher", label: "CLI lookup", prompt: "Look up the account.", inheritTools: true },
+          } }),
+        });
+        expect(await response.json()).toMatchObject({
+          result: { content: [{ type: "text", text: expect.stringContaining("Verified local orchard.") }] },
+        });
+      } finally { bridge.close(); }
+    }
+    const turn = child.calls.find(({ tools }) => !tools.some(({ function: tool }) => tool.name === "subagent"));
+    expect(turn?.tools.map(({ function: tool }) => tool.name).sort()).toEqual(["bash", "edit", "read", "sample_lookup", "write"]);
+  } finally {
+    await gateway.close();
+    await child.close();
+  }
+}, 15_000);
+
+it("leaves a stored CLI run and its logs untouched when a sandboxed agent tries to resume it", async () => {
+  const gateway = await startGateway();
+  const request = async (route: string) => (await gateway.request("local", route)).json();
+  try {
+    await installCodex(gateway, '#!/bin/sh\necho \'{"type":"item.completed","item":{"type":"agent_message","text":"Three pear trees."}}\'\n');
+    gateway.script({ tool: "subagent", args: {
+      action: "start", profile: "Counter", label: "Inventory", prompt: "Count seedlings.",
+    } }, "Inventory recorded.");
+    expect((await gateway.send("local", "Start inventory.", { clientSendId: "cli-before-sandbox" })).status).toBe(202);
+    await gateway.waitForIdle("local");
+    const { items: [run] } = await request("/api/subagents") as { items: { id: string; status: string }[] };
+    expect(run.status).toBe("done");
+    const route = "/api/subagents/" + run.id;
+    const before = await Promise.all([request(route), request(route + "/logs")]);
+
+    await gateway.configure("fixture", "sandbox: { enabled: true, durable: true }\n");
+    gateway.script([
+      { tool: "subagent", args: { action: "resume", runId: run.id, prompt: "Count again.", inheritTools: true } },
+      { tool: "subagent", args: { action: "start", profile: "Researcher", label: "Elsewhere", prompt: "Count again.", cwd: "/tmp" } },
+    ], "Use a sandbox Pi profile.");
+    expect((await gateway.send("local", "Try both requests.", { clientSendId: "cli-resume-refused" })).status).toBe(202);
+    await gateway.waitForIdle("local");
+    const { messages } = await gateway.history("local", "?view=full");
+    for (const error of [
+      `Run ${run.id} runs a host CLI and cannot be resumed by sandboxed agents. Start a new run with a Pi-SDK profile or a provider/model.`,
+      "Sandboxed subagents work in /workspace and do not accept cwd.",
+    ]) {
+      expect(messages).toContainEqual(expect.objectContaining({
+        role: "toolResult", toolName: "subagent", isError: true, content: [{ type: "text", text: expect.stringContaining(error) }],
+      }));
+    }
+    expect(await Promise.all([request(route), request(route + "/logs")])).toEqual(before);
+    expect((await request("/api/subagents") as { items: unknown[] }).items).toHaveLength(1);
+  } finally { await gateway.close(); }
+}, 15_000);

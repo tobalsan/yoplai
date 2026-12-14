@@ -3,7 +3,7 @@ import type { ExtensionAgentToolContext, ExtensionRunInfo } from "@yoplai/shared
 import { loadConfig } from "../config/index.js";
 import { logWarn } from "../logging.js";
 import { getExtensionRuntime } from "./registry.js";
-import type { ExtensionRuntime, LoadedExtensionAgentTool } from "./runtime.js";
+import type { ExtensionRuntime, LoadedExtensionAgentTool, RunIdentity } from "./runtime.js";
 import { validateToolParameters } from "./tool-schema.js";
 
 export async function getExtensionAgentTools(
@@ -49,7 +49,7 @@ export async function executeExtensionAgentTool(
   userId?: string,
   emitProgress?: ExtensionAgentToolContext["emitProgress"],
   signal?: AbortSignal,
-  identity?: Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "actorUserId" | "actorKind" | "conversationFiles" | "sandboxFiles" | "toolCallId" | "env"> & ExtensionRunInfo
+  identity?: RunIdentity,
 ): Promise<{ found: boolean; result?: unknown }> {
   return runtime.executeTool(
     agent,
@@ -60,6 +60,6 @@ export async function executeExtensionAgentTool(
     userId,
     emitProgress,
     signal,
-    identity
+    identity,
   );
 }

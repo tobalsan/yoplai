@@ -103,6 +103,8 @@ type RuntimeOptions = {
   logger?: Pick<Console, "warn">;
   maxActiveRuns?: number;
   preparePiSubagent?: PreparePiSubagent;
+  workspace?: Parameters<PreparePiSubagent>[0]["workspace"];
+  parentTools?: Parameters<PreparePiSubagent>[0]["parentTools"];
   signal?: AbortSignal;
 };
 
@@ -935,7 +937,7 @@ async function preparePi(options: RuntimeOptions, config: RunTarget & { agentId?
   }
   return options.preparePiSubagent({
     agentId: config.agentId, provider: config.provider, model: config.model, reasoningEffort: config.reasoningEffort,
-    signal: options.signal,
+    signal: options.signal, workspace: options.workspace, parentTools: options.parentTools,
   });
 }
 
@@ -950,6 +952,9 @@ async function launchPiAttempt(
   const paths = runPaths(options.dataDir, runId);
   const { state, settled } = await beginAttempt(options, config, prompt, undefined, captureAnswer);
   const controller = new AbortController();
+  const abort = () => controller.abort(options.signal?.reason);
+  options.signal?.addEventListener("abort", abort, { once: true });
+  if (options.signal?.aborted) abort();
   const initialized = (async () => {
     await writeJson(paths.state, { ...state, status: "running" } satisfies StoredState);
     liveRunsById.set(runId, { ...liveRunsById.get(runId)!, status: "running" });
@@ -982,6 +987,7 @@ async function launchPiAttempt(
       lastError: interrupted ? undefined : outcome.error,
     }, state.startedAt);
   }).finally(() => {
+    options.signal?.removeEventListener("abort", abort);
     if (activePiRuns.get(runId)?.controller === controller) activePiRuns.delete(runId);
   }));
   activePiRuns.set(runId, { controller, completion });

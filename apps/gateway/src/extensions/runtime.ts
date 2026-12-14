@@ -20,7 +20,7 @@ import { getConversationFiles } from "../media/conversation-files.js";
 import { logWarn } from "../logging.js";
 import { captureExtensionFrame, captureMcpApp } from "../mcp-apps/capture.js";
 
-type RunIdentity = Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "conversationFiles" | "sandboxFiles" | "actorUserId" | "actorKind" | "toolCallId" | "env"> & ExtensionRunInfo;
+export type RunIdentity = Pick<ExtensionAgentToolContext, "sessionOwnerId" | "requesterId" | "origin" | "conversationFiles" | "sandboxFiles" | "subagent" | "actorUserId" | "actorKind" | "toolCallId" | "env"> & ExtensionRunInfo & { expectedExtensionId?: string };
 
 export function isRuntimeExtension(extension: Extension): boolean {
   const runtimes = extension.getRuntimes?.();
@@ -459,10 +459,10 @@ export class ExtensionRuntime {
     userId?: string,
     emitProgress?: import("@yoplai/shared").ExtensionAgentToolContext["emitProgress"],
     signal?: AbortSignal,
-    identity?: RunIdentity
+    identity?: RunIdentity,
   ): Promise<{ found: boolean; result?: unknown }> {
     const tool = await this.getTool(agent, toolName, config, userId, identity);
-    if (!tool) return { found: false };
+    if (!tool || (identity?.expectedExtensionId !== undefined && tool.extensionId !== identity.expectedExtensionId)) return { found: false };
     signal?.throwIfAborted();
     const env = identity?.env ?? resolveAgentEnv(agent, config);
     const callContext: ScopedToolContext = {
@@ -477,10 +477,11 @@ export class ExtensionRuntime {
         sessionOwnerId: identity?.sessionOwnerId,
         requesterId: identity?.requesterId,
         origin: identity?.origin,
-        run: identity && { source: identity.source, sender: identity.sender, background: identity.background, requiresDevice: identity.requiresDevice, deviceTurnToken: identity.deviceTurnToken, reportConversationRef: identity.reportConversationRef, ...(identity.nonHumanInput ? { nonHumanInput: true } : {}) },
+        run: identity && { source: identity.source, sender: identity.sender, background: identity.background, requiresDevice: identity.requiresDevice, ...(identity.deviceTurnToken !== undefined && { deviceTurnToken: identity.deviceTurnToken }), reportConversationRef: identity.reportConversationRef, ...(identity.nonHumanInput ? { nonHumanInput: true } : {}) },
         emitProgress,
         signal,
         sandboxFiles: identity?.sandboxFiles,
+        ...(tool.extensionId === "subagents" && { subagent: identity?.subagent }),
         conversationFiles: identity?.conversationFiles ?? (sessionId ? getConversationFiles(agent.id, sessionId, userId) : undefined),
     };
     return { found: true, result: await tool.execute(args, callContext) };

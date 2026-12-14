@@ -45,6 +45,7 @@ import { selfImprovementPrompt } from "../../agents/self-improvement.js";
 import { getSessionCreatedAt } from "../../sessions/store.js";
 import { resolveSessionDataFile } from "../../sessions/files.js";
 import { getExtensionSystemPromptContributions } from "../../extensions/prompts.js";
+import { createSubagentToolScope } from "../../extensions/subagent-tool-scope.js";
 import { getExtensionAgentTools } from "../../extensions/tools.js";
 import { repairOrphanedToolCalls } from "./session-repair.js";
 import {
@@ -146,10 +147,12 @@ export async function createPiExtensionTools(
     params.userId,
     params
   );
+  // A sandbox needs its own adapter to supply the native subagent workspace.
+  const offered = tools.filter(({ extensionId }) => extensionId !== "subagents" || !agent.sandbox?.enabled);
   const invisibleToolNames = new Set<string>();
   const mcpViews = new Map<string, McpAppView>();
   const descriptors: Parameters<typeof createToolDeferralCatalog>[0][number][] = [];
-  const piTools: PiExtensionTool[] = tools.map((tool): PiExtensionTool => {
+  const piTools: PiExtensionTool[] = offered.map((tool): PiExtensionTool => {
     const name = claimAgentToolName(tool.name, usedToolNames);
     if (tool.mcp?.ui?.resourceUri) mcpViews.set(name, {
       server: tool.mcp.server, tool: tool.mcp.tool, resourceUri: tool.mcp.ui.resourceUri,
@@ -179,6 +182,17 @@ export async function createPiExtensionTools(
           run: { source: params.source, sender: params.sender, background: params.background, requiresDevice: params.requiresDevice, deviceTurnToken: params.deviceTurnToken },
           signal: callSignal,
           conversationFiles,
+          ...(tool.extensionId === "subagents" && {
+            subagent: {
+              sandboxed: false,
+              parentTools: (mode: "sync" | "async") => mode === "sync" ? createSubagentToolScope(
+                () => extensionInventory,
+                async (entry, args, call) => (await entry.execute(
+                  call.toolCallId, args, AbortSignal.any([callSignal, call.signal]),
+                )).details,
+              ) : undefined,
+            },
+          }),
           emitProgress: (event) => {
             if (!options.dropAbortedProgress || !callSignal.aborted) params.onEvent({ type: "progress", ...event });
           },
@@ -194,6 +208,9 @@ export async function createPiExtensionTools(
       },
     };
   });
+  const extensionInventory = offered.map((tool, index) => ({
+    ...tool, canonicalName: tool.name, name: piTools[index].name, execute: piTools[index].execute,
+  }));
   const sendFileName = claimAgentToolName("send_file", usedToolNames);
   mcpViews.set(sendFileName, yoplaiFileView);
   descriptors.push({ name: sendFileName, extensionId: "core", core: true });
