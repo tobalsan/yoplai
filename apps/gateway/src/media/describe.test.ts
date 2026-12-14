@@ -4,9 +4,8 @@ import { describeImage } from "./describe.js";
 const completeSimple = vi.hoisted(() => vi.fn());
 const find = vi.hoisted(() => vi.fn());
 
-vi.mock("@earendil-works/pi-ai/compat", () => ({ completeSimple }));
 vi.mock("@earendil-works/pi-coding-agent", () => ({
-  ModelRuntime: { create: vi.fn(async () => ({ getModel: find })) },
+  ModelRuntime: { create: vi.fn(async () => ({ getModel: find, completeSimple })) },
 }));
 
 const config = {

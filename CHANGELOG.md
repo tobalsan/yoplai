@@ -20,6 +20,7 @@ Breaking changes are marked **⚠ BREAKING**.
 ### Fixed
 
 - Adding an OpenCode Go API key no longer fails its check with a valid key. Model readiness checks, instruction drafting and image description with OpenCode Go models work again too.
+- Image description now uses keys saved in Model access or `models.json`, not only API keys set as environment variables.
 
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
