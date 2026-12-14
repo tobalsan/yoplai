@@ -17,8 +17,11 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Durable Web chat shows live subagent progress and elapsed time in Main and private threads, including linked gateways. Open logs, stop a run, or jump from background activity to its dispatch and report.
 
+- The native `subagent` tool suggests credentialed gateway models and provides a filterable `models` action. Operators can hide model discovery with `extensions.subagents.builtinModels: false`.
+
 ### Fixed
 
+- Subagent prompts on CLI runtimes point agents to gateway models. Invalid targets include guidance for the next call.
 - Adding an OpenCode Go API key no longer fails its check with a valid key. Model readiness checks, instruction drafting and image description with OpenCode Go models work again too.
 - Image description now uses keys saved in Model access or `models.json`, not only API keys set as environment variables.
 

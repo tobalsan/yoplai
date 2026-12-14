@@ -1236,6 +1236,7 @@ export type SubagentRuntimeProfile = z.infer<
 
 export const SubagentsExtensionConfigSchema = z.object({
   enabled: z.boolean().optional(),
+  builtinModels: z.boolean().optional(),
   maxActiveRuns: z.number().int().positive().optional(),
   profiles: z.array(SubagentRuntimeProfileSchema).optional().default([]),
 });
@@ -1875,7 +1876,20 @@ export type PreparePiSubagent = (model: {
   onEvent(event: Record<string, unknown>): void;
 }) => Promise<{ status: "done" | "error"; error?: string }>>;
 
+export interface SubagentModelInfo {
+  provider: string;
+  model: string;
+  name: string;
+  contextWindow: number;
+  image: boolean;
+  reasoning: boolean;
+  free: boolean;
+  tier?: "fast" | "strong" | "fast,strong";
+}
+
 export interface ExtensionContext {
+  /** List picker-eligible models with configured credentials. Bound to subagents only. */
+  listPiSubagentModels?(input: { agentId: string }): Promise<SubagentModelInfo[]>;
   /** Resolve a model before committing a run. Bound to subagents only. */
   preparePiSubagent?: PreparePiSubagent;
   /** Host support for browser pages and captured sandboxed frame views. */

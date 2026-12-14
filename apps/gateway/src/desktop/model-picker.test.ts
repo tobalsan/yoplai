@@ -51,11 +51,11 @@ it("lists a default without calling the model and marks it ready after a success
   const { createModelAccess } = await import("./model-access.js");
   const { routes } = createModelAccess(home);
   const list = async () => (await (await routes.request("/models")).json()).models;
-  expect(await list()).toEqual(expect.arrayContaining([expect.objectContaining({ provider: "openai", model: "gpt-4.1-mini", ready: false, default: true })]));
+  expect(await list()).toEqual(expect.arrayContaining([expect.objectContaining({ provider: "openai", model: "gpt-6-luna", ready: false, default: true })]));
   expect(call).not.toHaveBeenCalled();
-  const res = await routes.request("/models/check", { method: "POST", body: '{"provider":"openai","model":"gpt-4.1-mini"}' });
+  const res = await routes.request("/models/check", { method: "POST", body: '{"provider":"openai","model":"gpt-6-luna"}' });
   expect(await res.json()).toMatchObject({ ready: true });
-  expect(await list()).toEqual(expect.arrayContaining([expect.objectContaining({ provider: "openai", model: "gpt-4.1-mini", ready: true, default: true })]));
+  expect(await list()).toEqual(expect.arrayContaining([expect.objectContaining({ provider: "openai", model: "gpt-6-luna", ready: true, default: true })]));
   expect(call).toHaveBeenCalledTimes(1);
   expect((await routes.request("/openai", { method: "DELETE" })).status).toBe(204);
   expect(await list()).toEqual([]);
@@ -111,7 +111,7 @@ it("lists a separate default row for the stored key and environment key of the s
   await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "fake-owned-key" } }));
   const { createModelAccess } = await import("./model-access.js");
   const { models } = await (await createModelAccess(home).routes.request("/models")).json();
-  expect(models.filter((row: { provider: string; model: string }) => row.provider === "openai" && row.model === "gpt-4.1-mini")).toEqual([
+  expect(models.filter((row: { provider: string; model: string }) => row.provider === "openai" && row.model === "gpt-6-luna")).toEqual([
     expect.objectContaining({ source: "owned", credentialType: "api_key", default: true, ready: false }),
     expect.objectContaining({ source: "environment", credentialType: "api_key", default: true, ready: false }),
   ]);

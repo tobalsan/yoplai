@@ -55,7 +55,7 @@ export async function startDurableTestGateway({
   });
   async function configureCustomModel({ provider, model, baseUrl, apiKey, headers }: CustomModel) {
     await fs.writeFile(path.join(home, "models.json"), JSON.stringify({ providers: {
-      [provider]: { api: "openai-completions", baseUrl, apiKey, headers, models: [{ id: model, contextWindow: 128000 }] },
+      [provider]: { api: "openai-completions", baseUrl, apiKey, headers, models: [{ id: model, contextWindow: 128000, cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }] },
     } }));
   }
   async function seedModelKeys(keys: Record<string, string>) {

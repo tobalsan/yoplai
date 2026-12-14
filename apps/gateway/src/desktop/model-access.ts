@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { ModelSourceSchema, type ModelSource } from "@yoplai/shared";
 import { isAnthropicOAuthToken } from "./literal-key.js";
-import { checkLiteralModelKey, completeModelOnce, createModelAuth, CUSTOM_KEY_CHECK_HEADERS, environmentCredential, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
+import { checkLiteralModelKey, completeModelOnce, createModelAuth, credentialedModels, CUSTOM_KEY_CHECK_HEADERS, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
 import { getAuditActor, recordSettingsChange } from "../audit/store.js";
 import { loadConfig } from "../config/index.js";
 import { CatalogOperationError, installFromCatalog } from "../extensions/release-catalog.js";
@@ -254,29 +254,15 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
     await hidden.set(id, false);
     return c.json(await status());
   });
-  const modelsFor = async (runtime: Awaited<ReturnType<typeof getAuth>>["runtime"], onlyProvider?: string) => {
-    const owned = await runtime.listCredentials();
-    const groups = await Promise.all(runtime.getProviders().filter((provider) => !onlyProvider || provider.id === onlyProvider).map(async (provider) => {
-      const own = owned.find((credential) => credential.providerId === provider.id);
-      const catalog = runtime.getModels(provider.id).filter(pickerModel);
-      const environment = await environmentCredential(runtime, provider.id, Boolean(own));
-      const rowsFor = (source: ModelSource, credentialType: "oauth" | "api_key", models: typeof catalog, native = false) => {
-        const preferred = defaultModel(models)?.id;
-        return models.map((model) => ({
-          provider: provider.id, model: model.id, name: model.name, source, credentialType,
-          ready: modelReadiness.isReady(source, provider.id, model.id), default: model.id === preferred, free: freeModel(model),
-          ...(native && { native: true as const }),
-        }));
-      };
-      const rows: ReturnType<typeof rowsFor> = [];
-      if (own && (own.type === "oauth" ? provider.auth.oauth : provider.auth.apiKey)) {
-        rows.push(...rowsFor("owned", own.type, (await runtime.getAvailable(provider.id)).filter(pickerModel)));
-      }
-      if (environment) rows.push(...rowsFor("environment", "api_key", catalog, environment.native));
-      return rows;
-    }));
-    return groups.flat();
-  };
+  const modelsFor = async (runtime: Awaited<ReturnType<typeof getAuth>>["runtime"], onlyProvider?: string) =>
+    (await credentialedModels(runtime, { provider: onlyProvider })).flatMap(({ provider, source, credentialType, models, native }) => {
+      const preferred = defaultModel(models)?.id;
+      return models.map((model) => ({
+        provider, model: model.id, name: model.name, source, credentialType,
+        ready: modelReadiness.isReady(source, provider, model.id), default: model.id === preferred, free: freeModel(model),
+        ...(native && { native }),
+      }));
+    });
   /** Pickers read cached CLI rows. A write passes `fresh` with the runtime ids it validates. */
   /** `singleUserOnly`: the caller may see the CLI runtimes that a multi-user gateway otherwise leaves out. The cache never holds per-user rows: this filters before it. */
   const listModels = async (options: { fresh?: Iterable<string>; singleUserOnly?: boolean } = {}): Promise<PickerRow[]> => {
