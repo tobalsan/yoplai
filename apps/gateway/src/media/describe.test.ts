@@ -40,6 +40,18 @@ describe("describeImage", () => {
     await expect(describeImage(Buffer.from("image"), "image/png", config)).rejects.toThrow("returned no text");
   });
 
+  it.each([
+    { provider: "opencode-go", baseUrl: "https://opencode.ai/inference/go/openai/v1", session: true },
+    { provider: "vision", baseUrl: "https://opencode.ai/zen/v1", session: true },
+    { provider: "anthropic", baseUrl: "https://api.anthropic.com", session: false },
+  ])("sends a session only to OpenCode targets: $provider $baseUrl", async ({ provider, baseUrl, session }) => {
+    find.mockReturnValue({ provider, baseUrl, input: ["text", "image"] });
+    completeSimple.mockResolvedValue({ content: [{ type: "text", text: "A chart" }] });
+    await describeImage(Buffer.from("image"), "image/png", config);
+    const options = completeSimple.mock.lastCall?.[2] as { sessionId?: string };
+    expect(Boolean(options.sessionId)).toBe(session);
+  });
+
   it("rejects a configured model without image input", async () => {
     find.mockReturnValue({ input: ["text"] });
     await expect(describeImage(Buffer.from("image"), "image/png", config)).rejects.toThrow("does not support image input");

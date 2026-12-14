@@ -19,7 +19,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
-- Adding an OpenCode Go API key no longer fails its check with a valid key. Model readiness checks and instruction drafting with OpenCode Go models work again too.
+- Adding an OpenCode Go API key no longer fails its check with a valid key. Model readiness checks, instruction drafting and image description with OpenCode Go models work again too.
 
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
