@@ -3,7 +3,7 @@ import { defineDoc, defineEntry, type ConversationId, type EntryId, type Submiss
 import type { ChannelActor, ChannelMessage, ChannelPlaceKind, ChannelIngress, ChannelRoute, FileAttachment, McpAppViewReference, RunFailureKind, StoredInTurnMode, SubagentReportInput } from "@yoplai/shared";
 import type { WebSender } from "./contract.js";
 
-export type StoredSubagentReport = Pick<SubagentReportInput, "label" | "runId" | "status" | "error" | "instruction" | "output">;
+export type StoredSubagentReport = Pick<SubagentReportInput, "label" | "runId" | "attempt" | "status" | "error" | "instruction" | "output">;
 
 type WebInput = {
   timestamp: number;

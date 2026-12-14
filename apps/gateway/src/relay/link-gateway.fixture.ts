@@ -2,6 +2,7 @@
 // Env: FIXTURE_HOME (state dir), FIXTURE_PORT (gateway port), FIXTURE_MODE (`remote` has email and password sign-in).
 // The web UI is off. Every secret here is synthetic.
 import path from "node:path";
+import fs from "node:fs/promises";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 const home = process.env.FIXTURE_HOME ?? "";
@@ -14,7 +15,7 @@ process.env.HOME = home;
 await writeTestV3Config(process.env.YOPLAI_HOME, {
   agents: [{ id: "pom" }],
   ...(remote
-    ? { extensions: { sample: { enabled: true }, multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "synthetic-link-session-secret-32chars!" } } }
+    ? { extensions: { sample: { enabled: true }, subagents: {}, multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "synthetic-link-session-secret-32chars!" } } }
     : {}),
   extraConfig: {
     ...(catalogUrl ? { extensionCatalog: { url: catalogUrl } } : {}),
@@ -29,3 +30,26 @@ await writeTestV3Config(process.env.YOPLAI_HOME, {
 const { startGatewayCommand } = await import("../cli/gateway.js");
 await startGatewayCommand({ port: String(port) });
 console.log(`READY ${port}`);
+
+if (remote && process.send) {
+  const bin = path.join(home, "subagent-bin");
+  await fs.mkdir(bin, { recursive: true });
+  await fs.writeFile(path.join(bin, "codex"), `#!/bin/sh
+echo '{"type":"item.started","item":{"type":"command_execution","command":"git status --short"}}'
+exec sleep 20
+`, { mode: 0o755 });
+  process.env.PATH = bin + path.delimiter + (process.env.PATH ?? "");
+  const { agentEventBus } = await import("@yoplai/shared");
+  const { startSubagentRun } = await import("../../../../packages/extensions/subagents/src/runtime.js");
+  process.on("message", async ({ subagentOwner, threadId }: { subagentOwner?: string; threadId?: string }) => {
+    if (!subagentOwner || !threadId) return;
+    const run = await startSubagentRun({
+      dataDir: path.join(home, ".yoplai"),
+      emit: (event) => agentEventBus.emit("subagent.changed", event),
+    }, {
+      agentId: "pom", owner: subagentOwner, sessionId: "thread:" + threadId, cli: "codex",
+      mode: "async", toolCallId: "survey-start", label: "Survey", prompt: "Check sample.", cwd: home,
+    });
+    process.send?.({ id: run.id });
+  });
+}

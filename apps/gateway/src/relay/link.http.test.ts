@@ -1,3 +1,4 @@
+import type { SubagentRun, WsSubagentChangedEvent } from "@yoplai/shared";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs/promises";
@@ -59,6 +60,7 @@ async function startGateway(name: string, mode: "remote" | "local", restartPort?
   const child = spawn(process.execPath, ["--conditions=development", "--import", "tsx", fixture], {
     cwd: gatewayDir,
     detached: true,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
     env: { ...process.env, FIXTURE_HOME: home, FIXTURE_PORT: String(port), FIXTURE_MODE: mode, FIXTURE_CATALOG_URL: mode === "remote" ? `${catalog.base}/catalog.json` : "", YOPLAI_HOME: "", NODE_ENV: "test" },
   });
   let output = "";
@@ -304,6 +306,89 @@ async function startForwarder() {
 }
 
 describe("browser link between two real gateways", () => {
+  it("relays subagent progress and actions only to the linked owner", async () => {
+    const ownerCookie = await signUp("survey-owner@example.test");
+    const guestCookie = await signUp("survey-guest@example.test");
+    const account = async (sessionCookie: string) =>
+      (await json<{ user: { id: string } }>(await fetch(remoteBase + "/api/auth/get-session", {
+        headers: { Cookie: sessionCookie },
+      }))).user.id;
+    const owner = await account(ownerCookie);
+    const guest = await account(guestCookie);
+    const remotePost = (pathname: string, sessionCookie: string, body: object, method = "POST") =>
+      fetch(remoteBase + pathname, {
+        method, headers: { Cookie: sessionCookie, "content-type": "application/json" }, body: JSON.stringify(body),
+      });
+    for (const id of [owner, guest]) {
+      expect((await remotePost("/api/admin/users/" + id, cookie, { approved: true }, "PATCH")).status).toBe(200);
+    }
+    for (const [name, sessionCookie] of [["survey-owner", ownerCookie], ["survey-guest", guestCookie]]) {
+      const response = await startLink(name);
+      expect(response.status).toBe(201);
+      const attempt = await json<Attempt>(response);
+      expect(await browser(attempt.consentUrl, "approve", sessionCookie)).toMatchObject({ body: { status: "linked" } });
+      expect((await toggleDurable(remoteBase, true, sessionCookie)).status).toBe(200);
+    }
+    const thread = await remotePost("/api/agents/pom/threads", ownerCookie, {});
+    expect(thread.status).toBe(201);
+    const { id: threadId } = await json<{ id: string }>(thread);
+    const sockets: WebSocket[] = [];
+    const subscribe = async (message: object) => {
+      const ws = new WebSocket(localBase.replace("http:", "ws:") + "/ws");
+      sockets.push(ws);
+      const frames: WsSubagentChangedEvent[] = [];
+      ws.on("message", (data) => frames.push(JSON.parse(data.toString())));
+      await once(ws, "open");
+      ws.send(JSON.stringify(message));
+      return frames;
+    };
+    const route = (link: string) => localBase + "/api/agents/" + encodeURIComponent("pom@" + link) + "/subagents";
+    try {
+      const mainPage = await subscribe({ type: "subscribeFeed", agentId: "pom@survey-owner", limit: 20 });
+      const threadPage = await subscribe({ type: "subscribe", agentId: "pom@survey-owner", sessionKey: "main",
+        sessionId: "durable-main", deviceChat: "session:thread:" + threadId });
+      const guestPage = await subscribe({ type: "subscribeFeed", agentId: "pom@survey-guest", limit: 20 });
+      await vi.waitFor(() => {
+        expect(mainPage).toContainEqual(expect.objectContaining({ type: "feed_snapshot" }));
+        expect(guestPage).toContainEqual(expect.objectContaining({ type: "feed_snapshot" }));
+      }, { timeout: 5000 });
+
+      const started = once(remote.child, "message");
+      remote.child.send({ subagentOwner: owner, threadId });
+      const [run] = await started as [{ id: string }];
+      const event = expect.objectContaining({ type: "subagent_changed", agentId: "pom@survey-owner", runId: run.id, status: "running" });
+      await vi.waitFor(async () => {
+        expect(mainPage.filter((frame) => frame.runId === run.id).length).toBeGreaterThan(1);
+        expect(threadPage).toContainEqual(event);
+        const response = await fetch(route("survey-owner") + "?conversation=thread:" + threadId);
+        expect(response.status).toBe(200);
+        expect(await json(response)).toMatchObject({
+          items: [{ id: run.id, agentId: "pom@survey-owner", status: "running",
+            updates: [{ text: "Running git status", kind: "tool" }] }],
+        });
+      }, { timeout: 5000 });
+      expect(await json(await fetch(route("survey-owner") + "?conversation=main"))).toEqual({ items: [] });
+      expect(await json(await fetch(route("survey-guest") + "?conversation=thread:" + threadId))).toEqual({ items: [] });
+      const logs = await fetch(route("survey-owner") + "/" + run.id + "/logs?since=0");
+      expect(logs.status).toBe(200);
+      expect(await json(logs)).toMatchObject({ events: expect.arrayContaining([expect.objectContaining({ type: "item.started" })]) });
+      expect((await fetch(route("survey-guest") + "/" + run.id + "/logs")).status).toBe(404);
+      const stop = (link: string) => fetch(route(link) + "/" + run.id + "/interrupt", { method: "POST" });
+      expect((await stop("survey-guest")).status).toBe(404);
+      const stopped = await stop("survey-owner");
+      expect(stopped.status).toBe(200);
+      expect(await json<SubagentRun>(stopped)).toMatchObject({ status: "interrupted", agentId: "pom@survey-owner" });
+      await vi.waitFor(() => expect(mainPage).toContainEqual(expect.objectContaining({ type: "subagent_changed", runId: run.id, status: "interrupted" })));
+      expect(guestPage.filter((frame) => frame.type === "subagent_changed")).toEqual([]);
+    } finally {
+      for (const socket of sockets) socket.close();
+      const store = createFileRemoteGatewayStore(localStorePath);
+      for (const name of ["survey-owner", "survey-guest"]) {
+        await connectCli.disconnectRemoteGateway(name, {}, store, { gatewayBase: localBase });
+      }
+    }
+  }, 20_000);
+
   it("uses linked account access for room HTTP and WebSocket requests", async () => {
     const guestCookie = await signUp("room-guest@example.test");
     const { user: guest } = await json<{ user: { id: string } }>(await fetch(remoteBase + "/api/auth/get-session", {

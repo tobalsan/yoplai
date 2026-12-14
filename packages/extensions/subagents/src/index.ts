@@ -97,8 +97,8 @@ function authenticatedOwner(c: Context): string {
   return auth?.session.userId ?? "local";
 }
 
-function httpRun(c: Context) {
-  return getSubagentRun(runtimeOptions(), c.req.param("runId") ?? "", { owner: authenticatedOwner(c) });
+function httpRun(c: Context, agentId?: string) {
+  return getSubagentRun(runtimeOptions(), c.req.param("runId") ?? "", { owner: authenticatedOwner(c), agentId });
 }
 
 function readReportBack(value: unknown, authenticatedUser: string) {
@@ -158,6 +158,40 @@ function mapProjectStatus(status: string) {
 function registerSubagentRoutes(app: Hono): void {
   if (registeredApps.has(app)) return;
   registeredApps.add(app);
+
+  app.get("/agents/:id/subagents", async (c) => {
+    const conversation = c.req.query("conversation");
+    if (conversation !== "main" && !/^thread:\S+$/.test(conversation ?? "")) {
+      return c.json({ error: "Invalid subagent conversation" }, 400);
+    }
+    const sessionId = conversation === "main" ? "durable-main" : conversation;
+    const items = await listSubagentRuns(runtimeOptions(), {
+      scope: { owner: authenticatedOwner(c), agentId: c.req.param("id") },
+      includeArchived: true,
+      sessionId,
+    });
+    return c.json({ items });
+  });
+
+  app.get("/agents/:id/subagents/:runId/logs", async (c) => {
+    const run = await httpRun(c, c.req.param("id"));
+    if (!run) return c.json({ error: "Subagent not found" }, 404);
+    const since = Number(c.req.query("since") ?? "0");
+    if (!Number.isSafeInteger(since) || since < 0) return c.json({ error: "Invalid since cursor" }, 400);
+    const running = run.status === "starting" || run.status === "running";
+    return c.json(await getSubagentLogs(runtimeOptions(), run.id, since, running));
+  });
+
+  app.post("/agents/:id/subagents/:runId/interrupt", async (c) => {
+    const run = await httpRun(c, c.req.param("id"));
+    if (!run) return c.json({ error: "Subagent not found" }, 404);
+    try {
+      return c.json(await interruptSubagentRun(runtimeOptions(), run.id, run.startedAt));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return c.json({ error: message }, message.startsWith("Subagent not found") ? 404 : 400);
+    }
+  });
 
   app.get("/subagents", async (c) => {
     const parent = parseSubagentParent(c.req.query("parent"));
@@ -598,6 +632,7 @@ async function executeSubagent(args: unknown, context: ExtensionAgentToolContext
   const run = await startSubagentRun({ ...options, parentTools: parentTools() }, {
     ...target,
     label: request.label,
+    profile: profileName,
     prompt: request.prompt,
     cwd,
     ...native,
@@ -615,7 +650,12 @@ const subagentsExtension: Extension = {
   description: "Delegate work to CLI or Pi SDK subagents.",
   dependencies: [],
   configSchema: SubagentsExtensionConfigSchema,
-  routePrefixes: ["/api/subagents"],
+  routePrefixes: [
+    "/api/subagents",
+    "/api/agents/:id/subagents",
+    "/api/agents/:id/subagents/:runId/logs",
+    "/api/agents/:id/subagents/:runId/interrupt",
+  ],
   validateConfig(raw) {
     const result = SubagentsExtensionConfigSchema.safeParse(raw);
     return {

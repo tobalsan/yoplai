@@ -27,9 +27,18 @@ export function clearFeedCentering(container: HTMLElement | undefined) {
   container?.style.removeProperty("padding-block-end");
 }
 
+export function findFeedMessage(container: HTMLElement, id: string) {
+  return messageRows(container).find((row) => row.dataset.feedMessage === id);
+}
+
 export function centerFeedMessage(container: HTMLElement, id: string) {
-  const row = messageRows(container).find((row) => row.dataset.feedMessage === id);
+  const row = findFeedMessage(container, id);
   if (!row) return false;
+  centerFeedElement(container, row);
+  return true;
+}
+
+export function centerFeedElement(container: HTMLElement, row: HTMLElement) {
   clearFeedCentering(container);
   const rect = row.getBoundingClientRect();
   const top = container.getBoundingClientRect().top;
@@ -44,5 +53,4 @@ export function centerFeedMessage(container: HTMLElement, id: string) {
   if (before) container.style.paddingBlockStart = `${paddingTop + before}px`;
   if (after) container.style.paddingBlockEnd = `${paddingBottom + Math.ceil(after)}px`;
   container.scrollTop = target + before;
-  return true;
 }

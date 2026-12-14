@@ -15,6 +15,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Sandboxed agents can delegate to Pi SDK subagents in their own container. Pi SDK starts and resumes can opt into the caller’s extension tools with `inheritTools: true`.
 
+- Durable Web chat shows live subagent progress and elapsed time in Main and private threads, including linked gateways. Open logs, stop a run, or jump from background activity to its dispatch and report.
+
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
 _Released 2026-12-12._

@@ -38,6 +38,7 @@ export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, 
     const settingsManager = SettingsManager.inMemory();
     const resourceLoader = new DefaultResourceLoader({
       cwd, agentDir: CONFIG_DIR, settingsManager,
+      appendSystemPrompt: ["Between major steps, write one short sentence on what you found or are checking next."],
       noExtensions: true, disabledBuiltinExtensions: ["mcp"],
       noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     });

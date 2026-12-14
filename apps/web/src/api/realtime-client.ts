@@ -1,4 +1,4 @@
-import type { SubagentRunStatus, WebCompletion, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
+import type { WebCompletion, WsFeedMessage, WsRoomFeedMessage, WsSubagentChangedEvent } from "@yoplai/shared/types";
 import { getWsUrl, type WsStreamEvent } from "./ws";
 
 export type RealtimeInterest =
@@ -22,12 +22,7 @@ export type RealtimeEvent =
   | { type: "agent_activity"; agentId: string }
   | { type: "file_changed"; projectId: string; file: string }
   | { type: "agent_changed"; projectId: string }
-  | {
-      type: "subagent_changed";
-      runId: string;
-      parent?: { type: string; id: string };
-      status: SubagentRunStatus;
-    }
+  | WsSubagentChangedEvent
   | { type: `orchestrator.${string}`; [key: string]: unknown }
   | WsStreamEvent
   | WsFeedMessage

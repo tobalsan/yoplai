@@ -1,5 +1,5 @@
 import type { McpAppView, McpAppViewReference } from "@yoplai/shared/types";
-import type { SubagentRunStatus } from "@yoplai/shared/types";
+import type { WsSubagentChangedEvent } from "@yoplai/shared/types";
 import type { WsDeviceApprovalRequest, WsDeviceApprovalResolved } from "@yoplai/shared";
 import type { ActiveTurn } from "./agents";
 import { dispatchWsEvent, wsDebug, type WsStreamEvent } from "./ws";
@@ -35,6 +35,7 @@ export type SubscriptionCallbacks = {
   onActiveTurn?: (snapshot: ActiveTurn, sessionId?: string) => void;
   onDone?: () => void;
   onHistoryUpdated?: (sessionId?: string) => void;
+  onSubagentChanged?: (event: WsSubagentChangedEvent) => void;
   onError?: (error: string) => void;
   onDeviceApprovalRequest?: (request: WsDeviceApprovalRequest) => void;
   onDeviceApprovalResolved?: (resolved: WsDeviceApprovalResolved) => void;
@@ -53,7 +54,8 @@ export function subscribeToSession(
   deviceChat?: string,
 ): RealtimeSubscription {
   return subscribeToRealtime({
-    interests: [{ type: "session", agentId, sessionKey, sessionId, deviceChat }],
+    interests: [{ type: "session", agentId, sessionKey, sessionId, deviceChat },
+      ...(callbacks.onSubagentChanged ? [{ type: "subagents" as const }] : [])],
     reconnect,
     onOpen: () => {
       callbacks.onConnected?.();
@@ -61,6 +63,10 @@ export function subscribeToSession(
     },
     onClose: () => callbacks.onDisconnected?.(),
     onEvent: (event) => {
+      if (event.type === "subagent_changed") {
+        callbacks.onSubagentChanged?.(event);
+        return;
+      }
       const message = event as { type: string };
       if (message.type === "device_approval_request") {
         callbacks.onDeviceApprovalRequest?.(event as unknown as WsDeviceApprovalRequest);
@@ -89,11 +95,7 @@ export type FileChangeCallbacks = {
 };
 
 export type SubagentChangeCallbacks = {
-  onSubagentChanged?: (event: {
-    runId: string;
-    parent?: { type: string; id: string };
-    status: SubagentRunStatus;
-  }) => void;
+  onSubagentChanged?: (event: Omit<WsSubagentChangedEvent, "type">) => void;
   onError?: (error: string) => void;
 };
 
@@ -175,6 +177,7 @@ function connectProjectSocket(): void {
         for (const subscriber of subagentChangeSubscribers) {
           subscriber.onSubagentChanged?.({
             runId: event.runId,
+            ...(event.agentId && { agentId: event.agentId }),
             parent: event.parent,
             status: event.status,
           });

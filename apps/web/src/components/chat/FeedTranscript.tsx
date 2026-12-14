@@ -11,6 +11,9 @@ import { ActivityGroup, AssistantText, McpAppToolRow, UserText, type ActivityIte
 import type { AppViewCall, AppViews } from "./appViews";
 import type { createFeedWindow } from "./feed-window";
 import { subagentGist } from "./subagent-gist";
+import { SubagentDispatchRow, subagentDispatchArgs, subagentStatuses } from "./SubagentDispatchRow";
+import type { ChatSubagents } from "./chat-subagents";
+import type { SubagentRun } from "@yoplai/shared/types";
 
 type Assistant = Extract<FeedItem, { role: "assistant" }>;
 
@@ -100,6 +103,10 @@ type TranscriptProps = {
   sessionId?: string;
   mode: HistoryViewMode;
   appViews: AppViews;
+  agentName?: string;
+  subagents?: ChatSubagents;
+  flashingSubagent?: string;
+  subagentModelName?: (run: SubagentRun) => string | undefined;
   onUserMessage: (viewKey: string, text: string) => Promise<void>;
 };
 type ToolRow = Extract<ActivityItem, { type: "tool" }> & { id: string };
@@ -131,6 +138,24 @@ function WorkingIndicator() {
   return <div class="message assistant thinking no-anim" role="status" aria-label="Working">
     <div class="thinking-dots" aria-hidden="true"><span /><span /><span /></div>
   </div>;
+}
+
+function FeedDispatchRows(props: TranscriptProps & { items: ActivityItem[] }) {
+  const calls = createMemo(() => new Map(props.items.flatMap((item) =>
+    item.type === "tool" && item.id && subagentDispatchArgs(item)
+      ? [[item.id, {
+        id: item.id, name: item.name, arguments: item.arguments,
+        status: item.status ?? "done", isError: item.result?.isError ?? false,
+      } satisfies FeedToolCall] as const] : []
+  )));
+  return <Show when={props.subagents} keyed>{(chat) =>
+    <div class="subagent-dispatch-list">
+      <For each={[...calls().keys()]}>{(id) =>
+        <SubagentDispatchRow chat={chat} call={calls().get(id)!} agentName={props.agentName}
+          flashing={props.flashingSubagent} modelName={props.subagentModelName} />
+      }</For>
+    </div>
+  }</Show>;
 }
 
 function FeedActivity(props: TranscriptProps & {
@@ -193,6 +218,7 @@ function FeedActivity(props: TranscriptProps & {
     <Show when={props.waiting && entries().length === 0}><WorkingIndicator /></Show>
     <Show when={rows().activity.length}>
       <ActivityGroup items={rows().activity} simple={props.mode === "simple"} streaming={running()} working={running()} />
+      <FeedDispatchRows {...props} items={rows().activity} />
     </Show>
     <Index each={rows().apps}>{(row) => <FeedAppRow {...props} row={row()} />}</Index>
   </>;
@@ -322,7 +348,10 @@ function FeedAnswerParts(props: TranscriptProps & {
       const streaming = () => props.running && index === rows().length - 1;
       return <>
         <Show when={current("activity")}>
-          {(group) => <ActivityGroup items={group().items} simple={props.mode === "simple"} streaming={streaming()} working={streaming()} />}
+          {(group) => <>
+            <ActivityGroup items={group().items} simple={props.mode === "simple"} streaming={streaming()} working={streaming()} />
+            <FeedDispatchRows {...props} items={group().items} />
+          </>}
         </Show>
         <Show when={current("app")}>
           {(app) => <FeedAppRow {...props} row={app().row} />}
@@ -460,12 +489,6 @@ function threadIcon(item: Extract<FeedEvent, { kind: "thread-closed" }>) {
   return item.surface === "slack" ? "fa-brands fa-slack" : item.surface === "discord" ? "fa-brands fa-discord" : "fa-regular fa-comments";
 }
 
-const subagentStatuses = {
-  done: { icon: "fa-circle-check", label: "Done", verb: "finished" },
-  error: { icon: "fa-circle-xmark", label: "Failed", verb: "failed" },
-  interrupted: { icon: "fa-circle-stop", label: "Stopped", verb: "stopped" },
-};
-
 function SubagentReportRow(props: { item: Extract<FeedEvent, { kind: "subagent" }> }) {
   const [expanded, setExpanded] = createSignal(false);
   const status = () => subagentStatuses[props.item.status];
@@ -571,7 +594,6 @@ function TurnChecklist(props: { plan: TurnPlan; settled: boolean }) {
 }
 
 export function FeedTranscript(props: TranscriptProps & {
-  agentName?: string;
   feed: ReturnType<typeof createFeedWindow>;
   details: ReturnType<typeof createFeedDetails>;
   sending: boolean;

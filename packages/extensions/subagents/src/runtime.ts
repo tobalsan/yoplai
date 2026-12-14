@@ -4,6 +4,8 @@ import { homedir } from "node:os";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
+import { formatProgressLine } from "./progress.js";
 import { expandPath } from "@yoplai/shared";
 import type {
   ActiveWorkItem,
@@ -11,6 +13,7 @@ import type {
   SubagentChangedEvent,
   SubagentLogEvent,
   SubagentParent,
+  SubagentProgressUpdate,
   SubagentReportInput,
   SubagentRun,
   SubagentRunStatus,
@@ -48,6 +51,7 @@ export type StartSubagentInput = RunTarget & Partial<RunScope> & Partial<NativeA
   projectId?: string;
   sliceId?: string;
   reasoningEffort?: string;
+  profile?: string;
   reportBack?: ReportBack;
 };
 
@@ -71,6 +75,7 @@ type StoredConfig = RunTarget & Partial<RunScope> & Partial<NativeAttempt> & {
   cwd: string;
   prompt: string;
   reasoningEffort?: string;
+  profile?: string;
   createdAt: string;
   archived?: boolean;
   reportBack?: ReportBack;
@@ -86,6 +91,7 @@ type StoredState = {
   signal?: NodeJS.Signals | null;
   status: SubagentRunStatus;
   lastError?: string;
+  output?: string;
 };
 
 type FinishedRun = Pick<StoredState, "exitCode" | "signal" | "lastError"> & { status: SubagentReportInput["status"] };
@@ -93,6 +99,7 @@ type FinishedRun = Pick<StoredState, "exitCode" | "signal" | "lastError"> & { st
 type StoredProgress = {
   lastActiveAt?: string;
   latestOutput?: string;
+  updates?: SubagentProgressUpdate[];
 };
 
 type RuntimeOptions = {
@@ -750,6 +757,7 @@ async function toRun(
     cwd: config.cwd,
     prompt: config.prompt,
     model: config.model,
+    profile: config.profile,
     reasoningEffort: config.reasoningEffort,
     status,
     pid: state?.pid,
@@ -759,10 +767,72 @@ async function toRun(
     latestOutput:
       visibleOutputText(progress?.latestOutput ?? "") ??
       (await latestOutputFromLogs(paths.logs)),
+    updates: progress?.updates ?? [],
+    output: state?.output,
     finishedAt: state?.finishedAt,
     exitCode: state?.exitCode ?? undefined,
     lastError: state?.lastError,
     archived: config.archived ?? false,
+  };
+}
+
+async function writeProgress(
+  paths: RunPaths,
+  runId: string,
+  lines: string[],
+  events: unknown[],
+): Promise<void> {
+  const lastActiveAt = new Date().toISOString();
+  const live = liveRunsById.get(runId);
+  if (live) live.updatedAt = lastActiveAt;
+  const current = await readJson<StoredProgress>(paths.progress);
+  const updates = current?.updates ?? [];
+  for (const event of events) {
+    const update = formatProgressLine(event);
+    if (update && update.text !== updates.at(-1)?.text) {
+      updates.push({ ...update, at: lastActiveAt });
+    }
+  }
+  const latestOutput = lines.map((line) => normalizeLogLine(line)?.text?.trim()).filter(Boolean).at(-1);
+  await writeJson(paths.progress, {
+    lastActiveAt,
+    latestOutput: latestOutput?.slice(0, 500) ?? current?.latestOutput,
+    updates: updates.slice(-20),
+  } satisfies StoredProgress);
+}
+
+function progressNotifier(options: RuntimeOptions, runId: string, startedAt: string) {
+  let lastSent = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const publish = async () => {
+    const live = liveRunsById.get(runId);
+    if (live?.startedAt !== startedAt || live.status !== "running") return;
+    lastSent = Date.now();
+    await notifyChanged(options, runId, "running");
+  };
+  return {
+    cancel,
+    async changed() {
+      if (timer) return;
+      const delay = lastSent + 1000 - Date.now();
+      if (delay <= 0) {
+        await publish();
+        return;
+      }
+      timer = setTimeout(() => {
+        void trackWork(withFinalization(runId, async () => {
+          if (!timer) return;
+          timer = undefined;
+          await publish();
+        }).catch((error: unknown) => {
+          (options.logger ?? console).warn(`[subagents] failed to notify progress for ${runId}:`, error);
+        }));
+      }, delay).unref();
+    },
   };
 }
 
@@ -771,12 +841,13 @@ async function notifyChanged(
   runId: string,
   status: SubagentRunStatus
 ): Promise<void> {
-  const run = await toRun(options.dataDir, runId);
+  const config = await readJson<StoredConfig>(runPaths(options.dataDir, runId).config);
   options.emit({
     type: "subagent_changed",
     runId,
-    parent: run?.parent,
-    owner: run?.owner,
+    parent: config?.parent,
+    owner: config?.owner ?? "local",
+    agentId: config?.agentId,
     status,
   });
 }
@@ -815,6 +886,7 @@ export async function listSubagentRuns(
     parent?: SubagentParent;
     status?: SubagentRunStatus;
     includeArchived?: boolean;
+    sessionId?: string;
     cwd?: string;
     projectId?: string;
     sliceId?: string;
@@ -831,6 +903,7 @@ export async function listSubagentRuns(
     const run = await toRun(options.dataDir, entry.name, filters.scope);
     if (!run) continue;
     if (!filters.includeArchived && run.archived) continue;
+    if (filters.sessionId !== undefined && run.sessionId !== filters.sessionId) continue;
     if (filters.parent && parentKey(run.parent) !== parentKey(filters.parent)) {
       continue;
     }
@@ -951,6 +1024,7 @@ async function launchPiAttempt(
   const runId = config.id;
   const paths = runPaths(options.dataDir, runId);
   const { state, settled } = await beginAttempt(options, config, prompt, undefined, captureAnswer);
+  const progress = progressNotifier(options, runId, state.startedAt);
   const controller = new AbortController();
   const abort = () => controller.abort(options.signal?.reason);
   options.signal?.addEventListener("abort", abort, { once: true });
@@ -968,7 +1042,12 @@ async function launchPiAttempt(
       outcome = await executePi({
         cwd: config.cwd, sessionFile: paths.piSession, prompt, signal: controller.signal,
         onEvent(event) {
-          writing = writing.then(() => appendJsonl(paths.logs, event));
+          writing = writing.then(async () => {
+            const line = JSON.stringify(event);
+            await fs.appendFile(paths.logs, `${line}\n`);
+            await writeProgress(paths, runId, [line], [event]);
+            await progress.changed();
+          });
           writing.catch(() => controller.abort());
         },
       });
@@ -982,6 +1061,7 @@ async function launchPiAttempt(
       interrupted = false;
       outcome = { status: "error", error: "Failed to write subagent logs." };
     }
+    progress.cancel();
     await finishRun(options, runId, {
       status: interrupted ? "interrupted" : outcome.status,
       lastError: interrupted ? undefined : outcome.error,
@@ -1027,6 +1107,7 @@ export async function resumeSubagentRun(
       if (input.native) {
         config.mode = input.native.mode;
         config.toolCallId = input.native.toolCallId;
+        config.sessionId = input.native.sessionId;
         config.reportBack = input.reportBack;
         await writeJson(paths.config, config);
       } else if (input.reportBack && (config.reportBack || input.enableReportBack === true)) {
@@ -1150,31 +1231,9 @@ async function spawnRunProcess(
     });
   });
 
-  let outputNotifyAt = 0;
+  const progress = progressNotifier(options, runId, startedAt);
   // The child repeats its session id on every line; persist it once per attempt.
   let lastSessionId: string | undefined = sessionId;
-  const updateProgress = async (text: string): Promise<void> => {
-    const latestOutput = text
-      .split(/\r?\n/)
-      .map((line) => normalizeLogLine(line)?.text?.trim() ?? "")
-      .filter(Boolean)
-      .at(-1);
-    const lastActiveAt = new Date().toISOString();
-    const currentLive = liveRunsById.get(runId);
-    if (currentLive) {
-      liveRunsById.set(runId, { ...currentLive, updatedAt: lastActiveAt });
-    }
-    const current = await readJson<StoredProgress>(paths.progress);
-    await writeJson(paths.progress, {
-      lastActiveAt,
-      latestOutput: latestOutput?.slice(0, 500) ?? current?.latestOutput,
-    } satisfies StoredProgress);
-    const now = Date.now();
-    if (currentLive?.status === "running" && now - outputNotifyAt > 1000) {
-      outputNotifyAt = now;
-      await notifyChanged(options, runId, "running");
-    }
-  };
 
   let releasePersistence!: () => void;
   const initialized = new Promise<void>((resolve) => {
@@ -1211,47 +1270,57 @@ async function spawnRunProcess(
       );
     });
 
-  const appendAttemptOutput = (text: string, preview: string) => withFinalization(runId, async () => {
-    await initialized;
-    const live = liveRunsById.get(runId);
-    if (!live || live.startedAt !== startedAt || live.status !== "running") return;
-    await fs.appendFile(paths.logs, text, "utf8");
-    await updateProgress(preview);
-  }).catch((error: unknown) => {
-    (options.logger ?? console).warn(`[subagents] failed to write output for ${runId}:`, error);
-  });
+  const appendAttemptOutput = (chunk: Buffer | string, lines: string[], events: unknown[] = []) =>
+    withFinalization(runId, async () => {
+      await initialized;
+      const live = liveRunsById.get(runId);
+      if (!live || live.startedAt !== startedAt || live.status !== "running") return;
+      if (chunk.length) await fs.appendFile(paths.logs, chunk);
+      if (!lines.length) return;
+      await writeProgress(paths, runId, lines, events);
+      await progress.changed();
+    }).catch((error: unknown) => {
+      (options.logger ?? console).warn(`[subagents] failed to write output for ${runId}:`, error);
+    });
 
-  child.stdout.on("data", (chunk: Buffer) => {
-    const text = chunk.toString("utf8");
-    const appended = appendAttemptOutput(text, text);
+  const decoder = new StringDecoder("utf8");
+  let partialLine = "";
+  let drained = false;
+  const collectStdout = (chunk?: Buffer) => {
+    const lines = (partialLine + (chunk ? decoder.write(chunk) : decoder.end())).split(/\r?\n/);
+    partialLine = chunk ? lines.pop() ?? "" : "";
+    const events = lines.flatMap((line) => {
+      try {
+        const event = getRecord(JSON.parse(line));
+        return event ? [event] : [];
+      } catch {
+        return [];
+      }
+    });
+    const appended = appendAttemptOutput(chunk ?? "", lines, events);
     sessionWrites = trackWork(Promise.all([sessionWrites, appended]).then(async () => {
-      for (const line of text.split(/\r?\n/).filter(Boolean)) {
-        try {
-          const ev = JSON.parse(line) as {
-            type?: string;
-            thread_id?: string;
-            session_id?: string;
-            id?: string;
-          };
-          const nextSessionId =
-            config.cli === "codex" && ev.type === "thread.started"
-              ? ev.thread_id
-              : config.cli === "claude" && ev.type === "system"
-                ? ev.session_id
-                : config.cli === "pi" && ev.type === "session"
-                  ? ev.id
-                  : undefined;
-          if (nextSessionId && nextSessionId !== lastSessionId) {
-            await recordSessionId(nextSessionId);
-          }
-        } catch {
-          // ignore non-json output
+      for (const event of events) {
+        const nextSessionId =
+          config.cli === "codex" && event.type === "thread.started"
+            ? event.thread_id
+            : config.cli === "claude" && event.type === "system"
+              ? event.session_id
+              : config.cli === "pi" && event.type === "session"
+                ? event.id
+                : undefined;
+        if (typeof nextSessionId === "string" && nextSessionId && nextSessionId !== lastSessionId) {
+          await recordSessionId(nextSessionId);
         }
       }
     }));
+  };
+
+  child.stdout.on("data", (chunk: Buffer) => {
+    if (!drained) collectStdout(chunk);
   });
 
   child.stderr.on("data", (chunk: Buffer) => {
+    if (drained) return;
     const text = chunk.toString("utf8");
     const lines = text
       .split(/\r?\n/)
@@ -1259,7 +1328,7 @@ async function spawnRunProcess(
       .map((line) => JSON.stringify({ type: "stderr", text: line }))
       .join("\n");
     if (!lines) return;
-    void trackWork(appendAttemptOutput(`${lines}\n`, text));
+    void trackWork(appendAttemptOutput(`${lines}\n`, text.split(/\r?\n/)));
   });
 
   void trackWork(completion.then(async (patch) => {
@@ -1270,7 +1339,10 @@ async function spawnRunProcess(
     // The terminal mutation itself runs inside the per-run queue, after every
     // queued session-ID write, looks the attempt up, and elects its report
     // only after the terminal state is durably committed.
+    drained = true;
+    collectStdout();
     await sessionWrites;
+    progress.cancel();
     await finishRun(options, runId, patch, state.startedAt);
   }));
 
@@ -1371,6 +1443,8 @@ async function finishRunLocked(
     // Look the attempt up now, but claim it only after the terminal state
     // below is durably committed: a failed write must leave the attempt
     // registered and unclaimed so a retrying interrupt still reports.
+    const settlement = attemptKey ? attemptSettlements.get(attemptKey) : undefined;
+    const output = await attemptOutput(options, runId, settlement?.logsOffset);
     const finishedAt = new Date().toISOString();
     if (__subagentTestHooks.failNextTerminalWrite) {
       __subagentTestHooks.failNextTerminalWrite = false;
@@ -1386,6 +1460,7 @@ async function finishRunLocked(
         ...(current ?? { startedAt: finishedAt }),
         ...patch,
         finishedAt,
+        ...(settlement?.logsOffset !== undefined && { output: Array.from(output).slice(0, 2000).join("") }),
       } satisfies StoredState);
       await appendJsonl(paths.history, {
         ts: finishedAt,
@@ -1410,8 +1485,6 @@ async function finishRunLocked(
     if (matched && activeReportAttempts.get(runId) === matched) activeReportAttempts.delete(runId);
     const report = options.report;
     let result: SubagentReportInput | undefined;
-    const settlement = attemptKey ? attemptSettlements.get(attemptKey) : undefined;
-    const output = await attemptOutput(options, runId, settlement?.logsOffset);
     if (claimed && report) {
       const { instruction, ...target } = claimed.destination;
       const reportOutput = Array.from(output).slice(-2000).join("");
@@ -1425,6 +1498,7 @@ async function finishRunLocked(
         label: claimed.label,
         requestId: `subagent:${claimed.key}`,
         runId,
+        attempt: attemptStartedAt,
         status: patch.status,
         ...(patch.lastError && { error: patch.lastError }),
         ...(instruction && { instruction }),
@@ -1558,6 +1632,7 @@ export async function deleteSubagentRun(
         runId,
         parent: run.parent,
         owner: run.owner,
+        agentId: run.agentId,
         status: run.status,
       });
     });
@@ -1567,7 +1642,8 @@ export async function deleteSubagentRun(
 export async function getSubagentLogs(
   options: RuntimeOptions,
   runId: string,
-  since: number
+  since: number,
+  completeLines = false,
 ): Promise<{ cursor: number; events: SubagentLogEvent[] }> {
   const paths = runPaths(options.dataDir, runId);
   let stat;
@@ -1581,13 +1657,16 @@ export async function getSubagentLogs(
   try {
     const length = stat.size - cursor;
     const buffer = Buffer.alloc(length);
-    await handle.read(buffer, 0, length, cursor);
-    const events = buffer
-      .toString("utf8")
+    const { bytesRead } = await handle.read(buffer, 0, length, cursor);
+    const read = buffer.subarray(0, bytesRead);
+    // A follow request must leave a pending line for the next cursor.
+    const end = completeLines ? read.lastIndexOf(0x0a) + 1 : bytesRead;
+    const events = read
+      .toString("utf8", 0, end)
       .split(/\r?\n/)
       .map(normalizeLogLine)
       .filter((event): event is SubagentLogEvent => event !== null);
-    return { cursor: stat.size, events };
+    return { cursor: cursor + end, events };
   } finally {
     await handle.close();
   }

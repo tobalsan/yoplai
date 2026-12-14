@@ -107,11 +107,11 @@ function subagentEvent(entry: EntryRecord, digest: UserRecord): EventRecord | un
   const { sender, text, timestamp, subagent } = entry.data;
   const report = subagent ?? (sender.name.startsWith("Subagent ") ? legacySubagentReport(text) : undefined);
   if (!report) return;
-  const { label, runId, status, error, instruction, output } = report;
+  const { label, runId, attempt, status, error, instruction, output } = report;
   return { kind: "event", digest, item: {
     id: digest.id, role: "event", kind: "subagent", label, run: runId, status, timestamp,
     text: output.replace(/(?:^|\r?\n)[^\S\r\n]*DONE\s*$/i, ""),
-    ...(error && { error }), ...(instruction && { instruction }),
+    ...(attempt && { attempt }), ...(error && { error }), ...(instruction && { instruction }),
   } };
 }
 

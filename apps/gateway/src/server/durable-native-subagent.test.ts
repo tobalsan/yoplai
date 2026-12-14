@@ -83,8 +83,9 @@ it("returns the Codex answer in a Durable tool result and exposes the same run o
   try {
     const bin = path.join(gateway.home, "bin");
     await fs.mkdir(bin);
+    const answer = "Seven seedlings.\n\n" + "a".repeat(2200);
     await fs.writeFile(path.join(bin, "codex"), `#!/bin/sh
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"Seven seedlings."}}'
+printf '%s\\n' '${JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: answer } })}'
 echo '{"type":"item.completed","item":{"type":"command_execution","aggregated_output":"command noise"}}'
 echo 'diagnostic noise' >&2
 `, { mode: 0o755 });
@@ -102,12 +103,12 @@ echo 'diagnostic noise' >&2
     expect(prompt).not.toContain("yoplai subagents");
     expect((await gateway.history("local", "?view=full")).messages).toContainEqual(expect.objectContaining({
       role: "toolResult", toolName: "subagent", isError: false,
-      content: [{ type: "text", text: expect.stringContaining('"output":"Seven seedlings."') }],
+      content: [{ type: "text", text: expect.stringContaining('"output":"Seven seedlings.') }],
     }));
-    const response = await gateway.request("local", "/api/subagents");
+    const response = await gateway.request("local", "/api/agents/pilot/subagents?conversation=main");
     const listing = await response.json() as { items: { id: string }[] };
     expect(listing).toMatchObject({
-      items: [{ label: "Inventory", status: "done", agentId: "pilot", owner: "local", mode: "sync" }],
+      items: [{ label: "Inventory", status: "done", agentId: "pilot", owner: "local", mode: "sync", profile: "Counter", output: "Seven seedlings.\n\n" + "a".repeat(1982) }],
     });
     const runId = listing.items[0].id;
     gateway.script({ tool: "subagent", args: { action: "logs", runId } }, "Log received.");
@@ -115,7 +116,7 @@ echo 'diagnostic noise' >&2
     await gateway.waitForIdle("local");
     expect((await gateway.history("local", "?view=full")).messages).toContainEqual(expect.objectContaining({
       role: "toolResult", toolName: "subagent", isError: false,
-      content: [{ type: "text", text: expect.stringContaining('"text":"Seven seedlings."') }],
+      content: [{ type: "text", text: expect.stringContaining('"text":"Seven seedlings.') }],
     }));
   } finally {
     await gateway.close();
@@ -124,6 +125,8 @@ echo 'diagnostic noise' >&2
 
 it("delegates to a gateway model in a Pi SDK session with workspace tools", async () => {
   const calls: { messages: { role: string; content: unknown }[]; tools: { function: { name: string } }[] }[] = [];
+  const release = latch();
+  const secondRequest = latch();
   const provider = createServer(async (request, response) => {
     if (request.headers.authorization !== "Bearer sample-value") {
       request.resume();
@@ -146,6 +149,10 @@ it("delegates to a gateway model in a Pi SDK session with workspace tools", asyn
       ].join("\n\n"));
       return;
     }
+    if (calls.length === 2) {
+      secondRequest.resolve();
+      await release.promise;
+    }
     response.writeHead(200, { "Content-Type": "text/event-stream" }).end([
       'data: {"id":"fixture","choices":[{"index":0,"delta":{"content":"The orchard has three trees."},"finish_reason":null}]}',
       'data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
@@ -162,10 +169,23 @@ it("delegates to a gateway model in a Pi SDK session with workspace tools", asyn
       await fs.writeFile(path.join(gateway.home, "models.json"), JSON.stringify({ providers: {
         orchard: { api: "openai-completions", baseUrl: "http://127.0.0.1:" + port + "/v1", apiKey: "$ORCHARD_SAMPLE", models: [{ id: "small" }] },
       } }));
+      const socket = await gateway.subscribe("local");
       gateway.script({
         tool: "subagent", args: { action: "start", provider: "orchard", model: "small", label: "Survey", prompt: "Count the trees." },
       }, "Survey received.");
-      expect((await gateway.send("local", "Delegate the orchard survey.", { clientSendId: "survey" })).status).toBe(202);
+      expect((await gateway.postMessage("local", "Delegate the orchard survey.", { clientSendId: "survey" })).status).toBe(202);
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+      await secondRequest.promise;
+      expect(calls[0]?.messages.find(({ role }) => role === "system")?.content)
+        .toContain("Between major steps, write one short sentence on what you found or are checking next.");
+      await vi.waitFor(async () => {
+        expect(socket.events.filter((event) => event.type === "subagent_changed" && event.agentId === "pilot" && event.status === "running").length).toBeGreaterThan(1);
+        const running = await gateway.request("local", "/api/agents/pilot/subagents?conversation=main");
+        expect(await running.json()).toMatchObject({
+          items: [{ status: "running", updates: [{ text: "Running printf", kind: "tool" }] }],
+        });
+      }, { timeout: 2500 });
+      release.resolve();
       await gateway.waitForIdle("local");
       expect((await gateway.history("local", "?view=full")).messages).toContainEqual(expect.objectContaining({
         role: "toolResult", toolName: "subagent", isError: false,
@@ -173,9 +193,10 @@ it("delegates to a gateway model in a Pi SDK session with workspace tools", asyn
       }));
       expect(calls[0]?.tools.map(({ function: tool }) => tool.name).sort()).toEqual(["bash", "edit", "read", "write"]);
       expect(calls[1]?.messages).toContainEqual(expect.objectContaining({ role: "tool", content: "sample-value|" }));
-      const response = await gateway.request("local", "/api/subagents");
+      const response = await gateway.request("local", "/api/agents/pilot/subagents?conversation=main");
       const { items: [run] } = await response.json() as { items: { id: string }[] };
-      expect(run).toMatchObject({ runtime: "pi-sdk", provider: "orchard", model: "small", status: "done" });
+      expect(run).toMatchObject({ runtime: "pi-sdk", provider: "orchard", model: "small", status: "done", output: "The orchard has three trees." });
+      expect(run).not.toHaveProperty("profile");
       expect(run).not.toHaveProperty("cli");
       const httpResume = await gateway.request("local", "/api/subagents/" + run.id + "/resume", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: "Check trees." }),
@@ -193,6 +214,7 @@ it("delegates to a gateway model in a Pi SDK session with workspace tools", asyn
         expect.objectContaining({ role: "user", content: [{ type: "text", text: "Check the count again." }] }),
       ]));
     } finally {
+      release.resolve();
       await gateway.close();
     }
   } finally {
@@ -273,6 +295,56 @@ exit 1
       .toHaveLength(1);
   } finally {
     await fs.writeFile(release, "");
+    await gateway.close();
+  }
+});
+
+it("moves a resumed async attempt from Main into its private thread and clears prior progress and output", async () => {
+  const gateway = await startGateway();
+  const headers = { "Content-Type": "application/json" };
+  const main = "/api/agents/pilot/subagents?conversation=main";
+  try {
+    await installCodex(gateway, `#!/bin/sh
+case "$*" in *"Check twice."*) exec sleep 15;; esac
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Three seedlings."}}'
+`);
+    gateway.script({
+      tool: "subagent", id: "first-count",
+      args: { action: "start", profile: "Counter", label: "Inventory", prompt: "Count seedlings.", mode: "async" },
+    }, "Count delegated.", "I recorded the count.");
+    expect((await gateway.send("local", "Delegate the count.", { clientSendId: "initial-count" })).status).toBe(202);
+    type Listing = { items: { id: string; startedAt: string }[] };
+    const getRuns = async (route: string) => await (await gateway.request("local", route)).json() as Listing;
+    const run = await vi.waitFor(async () => {
+      const listing = await getRuns(main);
+      expect(listing).toMatchObject({
+        items: [{ status: "done", toolCallId: "first-count", output: "Three seedlings.", updates: [{ text: "Three seedlings." }] }],
+      });
+      return listing.items[0];
+    });
+    await vi.waitFor(async () => expect((await gateway.waitForIdle("local")).items).toContainEqual(
+      expect.objectContaining({ role: "event", kind: "subagent", attempt: run.startedAt }),
+    ));
+    const create = await gateway.request("local", "/api/agents/pilot/threads", { method: "POST", headers, body: "{}" });
+    expect(create.status).toBe(201);
+    const sessionId = "thread:" + (await create.json() as { id: string }).id;
+    gateway.script({
+      tool: "subagent", id: "second-count",
+      args: { action: "resume", runId: run.id, prompt: "Check twice.", mode: "async" },
+    }, "Recount delegated.", "I recorded the recount.");
+    expect((await gateway.send("local", "Resume in this thread.", { clientSendId: "thread-count", sessionId })).status).toBe(202);
+    const listing = await getRuns("/api/agents/pilot/subagents?conversation=" + sessionId);
+    expect(listing).toMatchObject({
+      items: [{ id: run.id, status: "running", sessionId, toolCallId: "second-count", updates: [], prompt: "Count seedlings." }],
+    });
+    expect(listing.items[0]).not.toHaveProperty("output");
+    expect(listing.items[0].startedAt).not.toBe(run.startedAt);
+    expect(await getRuns(main)).toEqual({ items: [] });
+    expect((await gateway.request("local", `/api/agents/pilot/subagents/${run.id}/interrupt`, { method: "POST" })).status).toBe(200);
+    await vi.waitFor(async () => expect((await gateway.waitForIdle("local", sessionId)).items).toContainEqual(
+      expect.objectContaining({ role: "event", kind: "subagent", attempt: listing.items[0].startedAt, status: "interrupted" }),
+    ));
+  } finally {
     await gateway.close();
   }
 });

@@ -1699,6 +1699,7 @@ export type SubagentReportStatus = Extract<SubagentRunStatus, "done" | "error" |
 
 export type SubagentReportInput = ExtensionInput & {
   runId: string;
+  attempt?: string;
   status: SubagentReportStatus;
   error?: string;
   instruction?: string;
@@ -2686,6 +2687,12 @@ export type SubagentParent = {
   id: string;
 };
 
+export type SubagentProgressUpdate = {
+  at: string;
+  text: string;
+  kind: "text" | "tool";
+};
+
 export type SubagentRun = {
   id: string;
   label: string;
@@ -2703,6 +2710,7 @@ export type SubagentRun = {
   cwd: string;
   prompt: string;
   model?: string;
+  profile?: string;
   reasoningEffort?: string;
   status: SubagentRunStatus;
   pid?: number;
@@ -2710,6 +2718,8 @@ export type SubagentRun = {
   startedAt: string;
   lastActiveAt?: string;
   latestOutput?: string;
+  output?: string;
+  updates?: SubagentProgressUpdate[];
   finishedAt?: string;
   exitCode?: number;
   lastError?: string;
@@ -2967,6 +2977,7 @@ export type WsAgentChangedEvent = {
 export type WsSubagentChangedEvent = {
   type: "subagent_changed";
   owner?: string;
+  agentId?: string;
   runId: string;
   parent?: SubagentParent;
   status: SubagentRunStatus;
@@ -3019,7 +3030,7 @@ export type FeedItem = FeedMessage & (
   // Use `closeKey` to match repeated closes. Older gateways can omit it.
   | { role: "event"; kind: "thread-closed"; title: string; closeKey?: string; threadId?: string; surface?: "web" | ChannelSurface; group?: boolean }
   | { role: "event"; kind: "background"; name: string; surface: "job" | "webhook"; status: "done" | "unanswered" | "aborted"; run: string }
-  | { role: "event"; kind: "subagent"; label: string; run: string; status: SubagentReportStatus; error?: string; instruction?: string }
+  | { role: "event"; kind: "subagent"; label: string; run: string; attempt?: string; status: SubagentReportStatus; error?: string; instruction?: string }
 );
 
 export type AgentMemory = {

@@ -1,4 +1,4 @@
-import type { FeedDetail, FeedHit, FeedWindow, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
+import type { FeedDetail, FeedHit, FeedWindow, WsFeedMessage, WsRoomFeedMessage, WsSubagentChangedEvent } from "@yoplai/shared/types";
 import { addGatewaySuffix } from "@yoplai/shared/agent-id-wire";
 import { normalizeRoomFeed, type RoomScope } from "./rooms";
 import { API_BASE, apiFetch } from "./core";
@@ -48,12 +48,14 @@ export function subscribeToFeed(
   onFrame: (frame: WsFeedMessage) => void,
   onClose: () => void,
   onReconnect?: () => void,
+  onSubagentChanged?: (event: WsSubagentChangedEvent) => void,
 ) {
   const stop = subscribeToRealtime({
-    interests: [{ type: "feed", agentId, limit }],
+    interests: [{ type: "feed", agentId, limit }, ...(onSubagentChanged ? [{ type: "subagents" as const }] : [])],
     onClose,
     onReconnect,
     onEvent: (event) => {
+      if (event.type === "subagent_changed") onSubagentChanged?.(event);
       if (event.type === "feed_snapshot" || event.type === "feed_delta" || event.type === "feed_end") {
         if (!("agentId" in event)) return;
         onFrame(event);

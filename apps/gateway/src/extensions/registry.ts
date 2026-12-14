@@ -273,7 +273,12 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
       ),
     getConfig: (config) => config.extensions?.subagents ??
       (config.extensions?.multiUser?.enabled ? undefined : {}),
-    routePrefixes: ["/api/subagents"],
+    routePrefixes: [
+      "/api/subagents",
+      "/api/agents/:id/subagents",
+      "/api/agents/:id/subagents/:runId/logs",
+      "/api/agents/:id/subagents/:runId/interrupt",
+    ],
   },
   orchestrator: builtInExtension(
     "@yoplai/extension-orchestrator",

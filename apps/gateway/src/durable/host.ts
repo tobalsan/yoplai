@@ -584,8 +584,8 @@ export class DurableHost {
   }
 
   submitSubagentReport(input: SubagentReportInput): Promise<SubagentReportResult> {
-    const { label, runId, status, error, instruction, output } = input;
-    return this.submitTargetedWebInput({ ...input, label: "Subagent " + label }, { label, runId, status, error, instruction, output });
+    const { label, runId, attempt, status, error, instruction, output } = input;
+    return this.submitTargetedWebInput({ ...input, label: "Subagent " + label }, { label, runId, attempt, status, error, instruction, output });
   }
 
   submitExtensionInput(input: ExtensionInput): Promise<ExtensionInputResult> {
