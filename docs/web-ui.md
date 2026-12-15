@@ -4,11 +4,11 @@ Gateway starts Solid.js UI by default. UI discovers enabled features from `/api/
 
 ## Core routes
 
-- `/` — configured home capability (board when enabled, otherwise agent list)
+- `/` — main agent home or agent list
 - `/agents` — agent catalog/list
 - `/chat/:agentId` — direct agent chat
 - `/shared/:token` — login-required, read-only shared chat (multi-user only)
-- `/projects` — project lifecycle when projects/board enabled
+- `/p/:id` — personal Chat Project
 - `/teams` — opens Administration → Teams (`/settings/admin/teams`) for multi-user staff, Your teams (`/settings/teams`) for members, or Agents in single-user mode.
 - `/settings` — the one Settings menu (gear). One sidebar with up to three groups, same heading style. **Account** (General `/settings/general`, Your teams `/settings/teams`, Pairings `/settings/pairings`, Linked gateways `/settings/linked-gateways` on a single-user gateway or Linked devices `/settings/linked-devices` on a multi-user one). **Configuration** (single-user gateway only: Local CLIs, Extensions, MCP servers, Skills, Quota at `/settings/<page>`; it always means this computer). **Administration** (a multi-user gateway you administer: Users, Teams, Agent management, Server CLIs, Extensions, MCP servers, Skills, and Quota on a direct multi-user gateway, at `/settings/admin/<page>`, plus `?gateway=<name>` on a desktop linked to gateways). Server CLIs shows only when that gateway's capabilities say `localClis`. On a desktop linked to gateways, a custom picker under the Administration heading chooses the gateway when you administer two or more (one gateway shows its name beside the heading); it changes only Administration. A line above the page title says "This computer" or "<gateway> · <Role>". On a phone, `/settings` shows the whole list as the page and each page has a back link. Old `/admin/*`, `/account/*` and `/remote-gateways` links redirect.
 - `/settings/admin/users` and `/settings/admin/teams` — User access and Teams management for staff on this computer (a multi-user gateway) or a linked gateway.
@@ -369,22 +369,13 @@ sends `tool-input` once; see [ext-apps #430](https://github.com/modelcontextprot
 Payload shapes follow SDK 1.7.5. Apps must handle repeated input and result events
 to support reuse; the host currently has no per-server opt-out.
 
-## Projects and board
+## Old bookmarks
 
-Projects provide lifecycle views, editable pitch/spec documents, slice kanban, threads, activity, subagent runs, and Space integration. Board home provides a full-width canvas with local Scratchpad and Project lifecycle tabs, project projections, and worktree status.
-
-Project detail:
-
-- Pitch uses `PITCH.md`; legacy README body may be fallback.
-- Slice specs use `SPECS.md`; tasks, validation, and thread stay separate.
-- Agent tab shows scoped subagent runs, their logs, and follow-up messages.
-- Changes tab displays Space queue, diffs, commits, rebase/conflict, and integration actions.
-
-See [Projects](projects.md).
+Old Board, Projects, and Slice bookmarks show a removal notice with a link home. Chat Projects open at `/p/:id`.
 
 ## Optional routes
 
-Optional route bundles register under `apps/web/src/extensions/*/routes.tsx`. Core `App.tsx` must not import board/projects modules directly. New extension UI should declare capability/config routes and remain buildable when package is absent.
+Optional route bundles register under `apps/web/src/extensions/*/routes.tsx`. New extension UI should declare capability/config routes and remain buildable when package is absent.
 
 ## Remote web development
 
@@ -392,6 +383,6 @@ Vite can proxy UI on one machine to gateway on another. See [Development](develo
 
 Vite preview and packaged desktop serve the web shell with the same Content-Security-Policy and `Referrer-Policy: no-referrer`. Preserve both headers in any reverse proxy in front of preview. Use an uploaded avatar rather than a custom external avatar URL on these surfaces; Google profile photos on `*.googleusercontent.com` still load.
 
-Web Markdown views that support inline images load same-origin images and show external image references as alt text or filenames. User messages, shared transcripts, and room Markdown file previews show image references as text. Boards and project or slice documents use clickable filenames instead of embedding images.
+Web Markdown views that support inline images load same-origin images and show external image references as alt text or filenames. User messages, shared transcripts, and room Markdown file previews show image references as text.
 
 MCP Markdown file previews keep inline equations, self-contained SVG diagrams, and embedded data images. External Markdown images appear as alt text or filenames. `DashboardKit.md` is separate: the dashboard content security policy blocks remote images, but the renderer does not substitute filename text.

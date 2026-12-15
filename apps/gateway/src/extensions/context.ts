@@ -40,7 +40,6 @@ import type {
   ExtensionContext,
   AgentStreamEvent,
   AgentHistoryEvent,
-  ProjectFileChangedEvent,
   ProjectAgentChangedEvent,
   GatewayConfig,
   ExtensionCredentials,
@@ -570,10 +569,6 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
           return agentEventBus.onAgentChanged(
             handler as Parameters<typeof agentEventBus.onAgentChanged>[0]
           );
-        case "file.changed":
-          return agentEventBus.onFileChanged(
-            handler as Parameters<typeof agentEventBus.onFileChanged>[0]
-          );
         default: {
           agentEventBus.on(event, handler);
           return () => agentEventBus.off(event, handler);
@@ -590,9 +585,6 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
           break;
         case "agent.changed":
           agentEventBus.emitAgentChanged(payload as ProjectAgentChangedEvent);
-          break;
-        case "file.changed":
-          agentEventBus.emitFileChanged(payload as ProjectFileChangedEvent);
           break;
         default:
           agentEventBus.emit(event, payload);

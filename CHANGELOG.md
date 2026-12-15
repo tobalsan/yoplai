@@ -37,6 +37,12 @@ Breaking changes are marked **⚠ BREAKING**.
 - The Grok usage ring shows again when Grok CLI signs in through Cursor. The gateway reads the plan limit with `grok usage --json` and uses the billing endpoint only as a fallback for an xAI login.
 - Image description now uses keys saved in Model access or `models.json`, not only API keys set as environment variables.
 
+### Removed
+
+- **⚠ BREAKING** Removed the Board, Projects, and Threadit core extensions. Removed `yoplai projects`, `yoplai slices`, singular `yoplai subagent`, and `/api/projects`, `/api/areas`, `/api/activity`, `/api/taskboard`, `/api/board`, and `/api/config/spawn-options`. Old bookmarks show a removal notice.
+- Obsolete config keys are `extensions.board`, `extensions.projects`, `extensions.threadit`, their agent-level equivalents (including `extensions.threadit` in `agent.yaml`), and top-level `taskboard` and `projects`. The gateway ignores old extension blocks before resolving secrets and leaves config files untouched.
+- Project folders and worktrees, `projects.json`, `SCRATCHPAD.md`, and Threadit delivery markers stay on disk and can be removed by hand. Old Threadit accounts can still be unlinked in Pairings.
+
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
 _Released 2026-12-12._

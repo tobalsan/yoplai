@@ -20,7 +20,6 @@ export type RealtimeEvent =
       completion?: WebCompletion;
     }
   | { type: "agent_activity"; agentId: string }
-  | { type: "file_changed"; projectId: string; file: string }
   | { type: "agent_changed"; projectId: string }
   | WsSubagentChangedEvent
   | { type: `orchestrator.${string}`; [key: string]: unknown }
@@ -70,7 +69,7 @@ function shouldDeliver(
       : interest.type === "feed" && interest.agentId === event.agentId);
   }
   if (event.type === "status" || event.type === "agent_activity") return hasInterest(interests, "status");
-  if (event.type === "file_changed" || event.type === "agent_changed") {
+  if (event.type === "agent_changed") {
     return matchesProject(interests, event);
   }
   if (event.type === "subagent_changed") {

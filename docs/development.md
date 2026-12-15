@@ -128,9 +128,11 @@ streaming, deadlines and cancellation, and container cleanup and interrupted
 `bash` write recovery after killing the gateway. Run it separately from
 `pnpm test:gateway`.
 
+Use `pnpm test:cli` to run the gateway CLI tests in `apps/gateway/src/cli`.
+
 ## Remote web development
 
-When UI runs on machine A and gateway/projects on machine B:
+When UI runs on machine A and the gateway runs on machine B:
 
 Machine B `yoplai.json`:
 

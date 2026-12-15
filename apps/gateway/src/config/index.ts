@@ -18,6 +18,7 @@ import {
   type SubagentConfig,
 } from "@yoplai/shared";
 import { envRefName, isEnvRef } from "./secrets.js";
+import { retiredExtensionIds } from "./retired-extensions.js";
 
 export const CONFIG_DIR = resolveHomeDir();
 export const SCHEDULES_PATH = path.join(CONFIG_DIR, "schedules.json");
@@ -213,7 +214,10 @@ function discoverAgents(
       const { discord, slack, telegram, irc, mattermost, ...settings } = parsed.data;
       const legacy = { discord, slack, telegram, irc, mattermost };
       const agent = { ...settings, workspace: workspaceDir, workspaceDir };
-      const unfiltered = new Set(Object.entries(legacy).flatMap(([id, block]) => block === undefined ? [] : [id]));
+      const unfiltered = new Set([
+        ...retiredExtensionIds,
+        ...Object.entries(legacy).flatMap(([id, block]) => block === undefined ? [] : [id]),
+      ]);
       agents.push(foldLegacyChannels(filterAgentExtensionEnvRefs(agent, extensionEnvAllowlist, unfiltered), legacy));
     }
   }

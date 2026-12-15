@@ -223,10 +223,6 @@ function configValuesForAgent(
       (secretFields.includes(field) ? channelSetting(setting, env) !== undefined
         : typeof setting === "string" || typeof setting === "number" || typeof setting === "boolean")
     ));
-    if (extension.id === "threadit" && flat.baseUrl === undefined) {
-      const baseUrl = gatewayConfig?.extensions?.threadit?.baseUrl;
-      if (baseUrl !== undefined) flat.baseUrl = baseUrl;
-    }
     return maskConfigFields(flat, extension.configJsonSchema, secretFields);
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {

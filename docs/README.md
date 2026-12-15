@@ -25,7 +25,6 @@
 - [Web UI](web-ui.md) — routes, chat, projects, and navigation
 - [CLI](cli.md) — command families and remote targeting
 - [API](api.md) — HTTP and WebSocket surface
-- [Projects](projects.md) — project/slice documents, subagents, Space workflow
 - [Models and skills](models-and-skills.md) — custom providers and agent resources
 - [Development](development.md) — dev modes, remote web development, validation
 

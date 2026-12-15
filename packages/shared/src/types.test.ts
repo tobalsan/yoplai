@@ -13,7 +13,6 @@ import {
   GatewayLinkTokenInputSchema,
   HistoryEventSchema,
   MultiUserConfigSchema,
-  ProjectsOrchestratorConfigSchema,
   ScheduleSchema,
   StreamEventSchema,
   SubagentsExtensionConfigSchema,
@@ -387,17 +386,6 @@ describe("AgentConfigSchema model handling", () => {
   });
 });
 
-describe("ProjectsOrchestratorConfigSchema", () => {
-  it("accepts done-ping notify channel", () => {
-    const result = ProjectsOrchestratorConfigSchema.parse({
-      enabled: true,
-      notify_channel: "ops",
-    });
-
-    expect(result.notify_channel).toBe("ops");
-  });
-});
-
 describe("sandbox config schemas", () => {
   it("applies per-agent sandbox defaults", () => {
     const result = AgentConfigSchema.parse({
@@ -467,27 +455,7 @@ describe("sandbox config schemas", () => {
   });
 });
 
-describe("Projects orchestrator config", () => {
-  it("defaults ready_to_merge concurrency to two", () => {
-    const result = GatewayConfigSchema.parse({
-      agents: [],
-      extensions: {
-        projects: {
-          orchestrator: {
-            statuses: {
-              ready_to_merge: { profile: "Merger" },
-            },
-          },
-        },
-      },
-    });
-
-    expect(
-      result.extensions?.projects?.orchestrator?.statuses.ready_to_merge
-        ?.max_concurrent
-    ).toBe(2);
-  });
-
+describe("legacy subagent config", () => {
   it("accepts legacy top-level Merger profiles", () => {
     const result = GatewayConfigSchema.safeParse({
       agents: [],

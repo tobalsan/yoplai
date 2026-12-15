@@ -29,9 +29,7 @@ yoplai model-routing report --since <ISO-date>  evaluate fresh shadow sessions (
 yoplai auth ...             provider OAuth login/status/logout
 yoplai user token ...       multi-user bearer token management
 yoplai scheduler ...        cron job management
-yoplai projects ...         project operations and project subagents
-yoplai slices ...           slice document/lifecycle operations
-yoplai subagents ...        project-agnostic CLI subagent runtime
+yoplai subagents ...        standalone CLI subagent runtime
 yoplai orchestrator ...     tracker orchestrator management
 yoplai webhooks rotate ...  rotate webhook URL secret
 yoplai dream ...            run/inspect nightly consolidation
@@ -40,7 +38,6 @@ yoplai eval run ...         headless eval turn
 
 Use `--help` for current flags. Extension command details:
 
-- [Projects README](../packages/extensions/projects/README.md)
 - [Scheduler README](../packages/extensions/scheduler/README.md)
 - [Subagents README](../packages/extensions/subagents/README.md)
 - [Orchestrator README](../packages/extensions/orchestrator/README.md)
@@ -52,8 +49,6 @@ pnpm yoplai agent list
 pnpm yoplai send -a my-agent -m "Hello"
 pnpm yoplai notify --channel default --message "Build finished"
 pnpm yoplai notify --from my-agent --channel default --surface mattermost --mention alex --message "Build finished"
-pnpm yoplai projects list --status active
-pnpm yoplai slices list --project PRO-1
 pnpm yoplai subagents profiles
 pnpm yoplai models refresh
 pnpm yoplai auth status
@@ -77,7 +72,7 @@ Token precedence:
 ```bash
 YOPLAI_API_URL=https://host.example \
 YOPLAI_TOKEN=... \
-pnpm yoplai projects list
+pnpm yoplai subagents list
 ```
 
 Local config commands use `--config` then `$YOPLAI_HOME/yoplai.json`. `YOPLAI_CONFIG` exists only as deprecated home-derivation fallback.
@@ -88,7 +83,7 @@ Local config commands use `--config` then `$YOPLAI_HOME/yoplai.json`. `YOPLAI_CO
 pnpm yoplai agents migrate --help
 ```
 
-This converts v2 centralized `agents[]` to v3 per-agent `agent.yaml`. It differs from legacy projects extension config migration.
+This converts v2 centralized `agents[]` to v3 per-agent `agent.yaml`.
 
 ## Agent trash
 
@@ -108,7 +103,3 @@ From Durable Main or a private thread, add `--report-back` to
 `--report-to <main|thread:id>` enables reporting and selects a destination
 for the same owner and agent. `--report-instruction <text>` adds an instruction
 for the receiving agent. See the [Subagents README](../packages/extensions/subagents/README.md#cli-examples).
-
-## Project subagent flags
-
-`yoplai projects start` can select config-defined `--subagent <name>` or explicit harness. Profile-owned CLI/model/reasoning/run mode/type values are locked unless `--allow-overrides` is set. Prefer configured profiles over manually repeating flags.

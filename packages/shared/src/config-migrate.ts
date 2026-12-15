@@ -20,6 +20,7 @@ function cloneAgent(agent: LegacyAgentConfig): LegacyAgentConfig {
 type LegacyGatewayConfig = Omit<GatewayConfig, "agents"> & {
   agents: LegacyAgentConfig[];
   components?: ExtensionsConfig;
+  projects?: { root?: string };
   scheduler?: {
     enabled?: boolean;
   };

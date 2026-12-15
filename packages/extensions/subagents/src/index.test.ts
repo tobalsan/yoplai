@@ -187,10 +187,11 @@ async function writeProjectSubagentRun(
   await fs.writeFile(
     path.join(runDir, "state.json"),
     JSON.stringify({
-      supervisor_pid: process.pid,
+      status: "done",
       project_id: params.projectId,
       slice_id: params.sliceId,
-      started_at: new Date().toISOString(),
+      started_at: "2026-04-27T00:00:00.000Z",
+      finished_at: "2026-04-27T00:00:01.000Z",
     }),
     "utf8"
   );
@@ -203,43 +204,6 @@ async function writeProjectSubagentRun(
     }),
     "utf8"
   );
-}
-
-async function writeResumableProjectSubagentRun(
-  projectsRoot: string,
-  params: {
-    projectId: string;
-    slug: string;
-    sessionId: string;
-  }
-) {
-  const projectDir = path.join(projectsRoot, `${params.projectId}_test`);
-  const runDir = path.join(projectDir, "sessions", params.slug);
-  await fs.mkdir(runDir, { recursive: true });
-  await fs.writeFile(
-    path.join(runDir, "config.json"),
-    JSON.stringify({
-      type: "subagent",
-      cli: "codex",
-      name: "Worker",
-      projectId: params.projectId,
-      source: "manual",
-      runMode: "none",
-    }),
-    "utf8"
-  );
-  await fs.writeFile(
-    path.join(runDir, "state.json"),
-    JSON.stringify({
-      session_id: params.sessionId,
-      run_mode: "none",
-      worktree_path: projectDir,
-      status: "interrupted",
-    }),
-    "utf8"
-  );
-  await fs.writeFile(path.join(runDir, "history.jsonl"), "", "utf8");
-  await fs.writeFile(path.join(runDir, "logs.jsonl"), "", "utf8");
 }
 
 describe("subagents extension profile resolution", () => {
@@ -636,10 +600,8 @@ describe("subagents extension profile resolution", () => {
     }
   });
 
-  it("includes running project orchestrator runs in the default list", async () => {
-    const dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-subagents-")
-    );
+  it("lists standalone runs and returns 404 for retired project run IDs", async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagents-"));
     const projectsRoot = path.join(dataDir, "projects");
     const app = new Hono();
     try {
@@ -649,164 +611,32 @@ describe("subagents extension profile resolution", () => {
         slug: "worker",
         source: "orchestrator",
       });
-      await subagentsExtension.start(
-        context(
-          {
-            agents: [],
-            sessions: { idleMinutes: 360 },
-            extensions: { projects: { root: projectsRoot } },
-          },
-          dataDir
-        )
-      );
+      await writeRun(dataDir, "standalone-run", dataDir);
+      await subagentsExtension.start(context({
+        agents: [],
+        sessions: { idleMinutes: 360 },
+        extensions: { projects: { root: projectsRoot } },
+      }, dataDir));
       subagentsExtension.registerRoutes(app);
 
-      const res = await app.request("/subagents?status=running");
-      const data = (await res.json()) as {
-        items: Array<{
-          id?: string;
-          projectId?: string;
-          sliceId?: string;
-          source?: string;
-          status?: string;
-        }>;
-      };
-
-      expect(data.items).toEqual([
-        expect.objectContaining({
-          id: "PRO-1:worker",
-          projectId: "PRO-1",
-          sliceId: "PRO-1-S01",
-          source: "orchestrator",
-          status: "running",
-        }),
-      ]);
-    } finally {
-      await subagentsExtension.stop();
-      await fs.rm(dataDir, { recursive: true, force: true });
-    }
-  });
-
-  it("filters project runs by project and slice and serves logs by synthetic id", async () => {
-    const dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-subagents-")
-    );
-    const projectsRoot = path.join(dataDir, "projects");
-    const app = new Hono();
-    try {
-      await writeProjectSubagentRun(projectsRoot, {
-        projectId: "PRO-1",
-        sliceId: "PRO-1-S01",
-        slug: "worker",
-        source: "orchestrator",
-      });
-      await writeProjectSubagentRun(projectsRoot, {
-        projectId: "PRO-1",
-        sliceId: "PRO-1-S02",
-        slug: "reviewer",
-        source: "orchestrator",
-      });
-      await subagentsExtension.start(
-        context(
-          {
-            agents: [],
-            sessions: { idleMinutes: 360 },
-            extensions: { projects: { root: projectsRoot } },
-          },
-          dataDir
-        )
-      );
-      subagentsExtension.registerRoutes(app);
-
-      const listRes = await app.request(
-        "/subagents?projectId=PRO-1&sliceId=PRO-1-S01"
-      );
-      const listData = (await listRes.json()) as {
-        items: Array<{ id?: string; sliceId?: string }>;
-      };
-
-      expect(listData.items).toEqual([
-        expect.objectContaining({
-          id: "PRO-1:worker",
-          sliceId: "PRO-1-S01",
-        }),
-      ]);
-
-      const logsRes = await app.request("/subagents/PRO-1:worker/logs?since=0");
-      const logsData = (await logsRes.json()) as {
-        events: Array<{ text?: string }>;
-      };
-
-      expect(logsData.events[0]?.text).toBe("done");
-    } finally {
-      await subagentsExtension.stop();
-      await fs.rm(dataDir, { recursive: true, force: true });
-    }
-  });
-
-  it("resumes project runs addressed by synthetic id", async () => {
-    const dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-subagents-")
-    );
-    const projectsRoot = path.join(dataDir, "projects");
-    const projectDir = path.join(projectsRoot, "PRO-1_test");
-    const binDir = path.join(dataDir, "bin");
-    const app = new Hono();
-    const previousPath = process.env.PATH;
-    try {
-      await fs.mkdir(binDir, { recursive: true });
-      await fs.writeFile(
-        path.join(binDir, "codex"),
-        [
-          "#!/bin/sh",
-          'echo "$@"',
-          'while [ ! -f "resume-release" ]; do sleep 0.05; done',
-        ].join("\n"),
-        { mode: 0o755 }
-      );
-      process.env.PATH = `${binDir}:${previousPath ?? ""}`;
-      await writeResumableProjectSubagentRun(projectsRoot, {
-        projectId: "PRO-1",
-        slug: "worker",
-        sessionId: "codex-session-1",
-      });
-      await subagentsExtension.start(
-        context(
-          {
-            agents: [],
-            sessions: { idleMinutes: 360 },
-            extensions: { projects: { root: projectsRoot } },
-          },
-          dataDir
-        )
-      );
-      subagentsExtension.registerRoutes(app);
-
-      const res = await app.request("/subagents/PRO-1:worker/resume", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: "follow up", reportBack: null, enableReportBack: true }),
-      });
-
-      expect(res.status).toBe(201);
-      const logsPath = path.join(projectDir, "sessions", "worker", "logs.jsonl");
-      try {
-        await vi.waitFor(async () => {
-          const logs = await fs.readFile(logsPath, "utf8");
-          expect(logs).toContain("resume codex-session-1 follow up");
+      const legacy = "/subagents/PRO-1:worker";
+      for (const [method, suffix] of [
+        ["GET", ""], ["GET", "/logs"], ["POST", "/resume"],
+        ["POST", "/interrupt"], ["POST", "/archive"], ["DELETE", ""],
+      ] as const) {
+        const response = await app.request(legacy + suffix, {
+          method,
+          ...(suffix === "/resume" ? { body: JSON.stringify({ prompt: "Continue" }) } : {}),
         });
-      } finally {
-        // Let the harness exit after stdout arrives, then wait for final state before teardown.
-        await fs.writeFile(path.join(projectDir, "resume-release"), "");
-        await vi.waitFor(async () => {
-          const runs = await app.request("/subagents?projectId=PRO-1");
-          expect(await runs.json()).toMatchObject({
-            items: [{ id: "PRO-1:worker", status: "done", finishedAt: expect.any(String) }],
-          });
-        });
+        expect(response.status, `${method} ${suffix}`).toBe(404);
+        expect(await response.json()).toEqual({ error: "Subagent not found" });
       }
+
+      const list = await app.request("/subagents");
+      expect(await list.json()).toMatchObject({ items: [{ id: "standalone-run" }] });
+      const orchestrator = await app.request("/subagents?source=orchestrator");
+      expect(await orchestrator.json()).toEqual({ items: [] });
     } finally {
-      process.env.PATH = previousPath;
       await subagentsExtension.stop();
       await fs.rm(dataDir, { recursive: true, force: true });
     }

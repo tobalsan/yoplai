@@ -31,7 +31,7 @@ describe("migrateConfigV1toV2", () => {
     expect(config.extensions?.discord?.channels?.["123"]?.agent).toBe("main");
     expect(config.extensions?.heartbeat?.enabled).toBe(true);
     expect(config.extensions?.scheduler?.enabled).toBe(true);
-    expect(config.extensions?.projects?.root).toBe("~/projects");
+    expect(config.extensions?.projects).toMatchObject({ root: "~/projects" });
     expect(config.agents[0]?.discord?.token).toBe("$env:DISCORD_TOKEN");
   });
 

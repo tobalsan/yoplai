@@ -111,7 +111,6 @@ describe("extension config schemas", () => {
     const result = ExtensionsConfigSchema.parse({
       scheduler: { enabled: true },
       heartbeat: { enabled: true },
-      projects: { root: "~/projects" },
       subagents: {
         profiles: [{ name: "Worker", cli: "codex" }],
       },
@@ -130,7 +129,6 @@ describe("extension config schemas", () => {
       throw new Error("Expected extensions config");
     }
     expect(result.scheduler?.enabled).toBe(true);
-    expect(result.projects?.root).toBe("~/projects");
     expect(result.orchestrator?.projectsRoot).toBe("~/projects");
     expect(result.subagents?.profiles[0]?.cli).toBe("codex");
     expect(result.langfuse?.enabled).toBe(true);

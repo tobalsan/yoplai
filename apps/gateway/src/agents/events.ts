@@ -5,6 +5,5 @@ export {
   type AgentStreamEvent,
   type AgentHistoryEvent,
   type AgentStatusChangeEvent,
-  type ProjectFileChangedEvent,
   type ProjectAgentChangedEvent,
 } from "@yoplai/shared";

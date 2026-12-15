@@ -45,11 +45,6 @@
       "import": "./dist/model-context.js",
       "types": "./dist/model-context.d.ts"
     },
-    "./projectPrompt": {
-      "development": "./src/projectPrompt.ts",
-      "import": "./dist/projectPrompt.js",
-      "types": "./dist/projectPrompt.d.ts"
-    },
     "./node/skills": {
       "development": "./src/node/skills.ts",
       "import": "./dist/node/skills.js",

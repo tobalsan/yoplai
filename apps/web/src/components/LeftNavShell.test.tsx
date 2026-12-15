@@ -95,7 +95,7 @@ describe("sidebar host", () => {
     }
   });
 
-  it.each(["/agents", "/agents/new", "/projects", "/orchestrator"])(
+  it.each(["/agents", "/agents/new", "/orchestrator"])(
     "shows no sidebar on %s and disables the toggle", (path) => {
       setCapabilitiesForTests({});
       const { dispose } = mountShell(path);

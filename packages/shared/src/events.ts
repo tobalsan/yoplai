@@ -42,12 +42,6 @@ export type AgentStatusChangeEvent = {
   completion?: WebCompletion;
 };
 
-export type ProjectFileChangedEvent = {
-  type: "file_changed";
-  projectId: string;
-  file: string;
-};
-
 export type ProjectAgentChangedEvent = {
   type: "agent_changed";
   projectId: string;
@@ -111,16 +105,6 @@ export class AgentEventBus extends EventEmitter {
   onStatusChange(handler: (event: AgentStatusChangeEvent) => void) {
     this.on("statusChange", handler);
     return () => this.off("statusChange", handler);
-  }
-
-  emitFileChanged(event: ProjectFileChangedEvent) {
-    this.recordEvent("fileChanged", event);
-    this.emit("fileChanged", event);
-  }
-
-  onFileChanged(handler: (event: ProjectFileChangedEvent) => void) {
-    this.on("fileChanged", handler);
-    return () => this.off("fileChanged", handler);
   }
 
   emitAgentChanged(event: ProjectAgentChangedEvent) {

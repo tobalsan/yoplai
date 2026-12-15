@@ -6,7 +6,7 @@ export type InstructionRequester = {
   userId?: string;
 };
 
-const CHAT_SOURCES = new Set(["web", "slack", "discord", "telegram", "mattermost", "irc", "threadit"]);
+const CHAT_SOURCES = new Set(["web", "slack", "discord", "telegram", "mattermost", "irc"]);
 
 export async function requireInstructionRequester(context: InstructionRequester, shared = false): Promise<void> {
   if (!context.source || !CHAT_SOURCES.has(context.source) || context.sender) {

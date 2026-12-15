@@ -326,11 +326,10 @@ describe("subscribeToFileChanges", () => {
     vi.unstubAllGlobals();
   });
 
-  it("delivers file and agent events and cleans up shared socket", () => {
-    const onFileChanged = vi.fn();
+  it("delivers agent events and cleans up shared socket", () => {
     const onAgentChanged = vi.fn();
 
-    const cleanup = subscribeToFileChanges({ onFileChanged, onAgentChanged });
+    const cleanup = subscribeToFileChanges({ onAgentChanged });
     cleanups.push(cleanup);
     const ws = MockWebSocket.instances[0];
 
@@ -338,14 +337,8 @@ describe("subscribeToFileChanges", () => {
     ws.open();
     expect(ws.sent).toEqual([]);
 
-    ws.receive({
-      type: "file_changed",
-      projectId: "PRO-1",
-      file: "README.md",
-    });
     ws.receive({ type: "agent_changed", projectId: "PRO-1" });
 
-    expect(onFileChanged).toHaveBeenCalledWith("PRO-1", "README.md");
     expect(onAgentChanged).toHaveBeenCalledWith("PRO-1");
 
     cleanup();
@@ -354,7 +347,7 @@ describe("subscribeToFileChanges", () => {
 
   it("shares one socket across subscribers", () => {
     const first = subscribeToFileChanges({ onAgentChanged: vi.fn() });
-    const second = subscribeToFileChanges({ onFileChanged: vi.fn() });
+    const second = subscribeToFileChanges({ onAgentChanged: vi.fn() });
     cleanups.push(second, first);
 
     expect(MockWebSocket.instances.length).toBe(1);
@@ -404,15 +397,14 @@ describe("subscribeToRealtime", () => {
       })
     );
 
-    ws.receive({ type: "file_changed", projectId: "PRO-2", file: "README.md" });
-    ws.receive({ type: "file_changed", projectId: "PRO-1", file: "README.md" });
+    ws.receive({ type: "agent_changed", projectId: "PRO-2" });
+    ws.receive({ type: "agent_changed", projectId: "PRO-1" });
     ws.receive({ type: "text", data: "hi" });
 
     expect(onEvent).toHaveBeenCalledTimes(2);
     expect(onEvent).toHaveBeenNthCalledWith(1, {
-      type: "file_changed",
+      type: "agent_changed",
       projectId: "PRO-1",
-      file: "README.md",
     });
     expect(onEvent).toHaveBeenNthCalledWith(2, { type: "text", data: "hi" });
 

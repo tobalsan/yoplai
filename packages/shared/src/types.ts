@@ -700,20 +700,6 @@ export const SessionsConfigSchema = z.object({
 });
 export type SessionsConfig = z.infer<typeof SessionsConfigSchema>;
 
-// Taskboard config
-export const TaskboardConfigSchema = z.object({
-  todosPath: z.string().optional(),
-  projectsPath: z.string().optional(),
-});
-export type TaskboardConfig = z.infer<typeof TaskboardConfigSchema>;
-
-// Projects config
-export const ProjectsConfigSchema = z.object({
-  root: z.string().optional(),
-  worktrees: z.string().optional(),
-});
-export type ProjectsConfig = z.infer<typeof ProjectsConfigSchema>;
-
 export const SecretRefSchema = z.string();
 export type SecretRef = z.infer<typeof SecretRefSchema>;
 
@@ -902,24 +888,6 @@ export const IrcAgentConfigSchema = z.object({
   humanNicks: z.array(z.string()).optional().default([]),
 });
 export type IrcAgentConfig = z.infer<typeof IrcAgentConfigSchema>;
-
-export const ThreaditExtensionConfigSchema = z.object({
-  enabled: z.boolean().optional(),
-  baseUrl: z.string().min(1).optional(),
-  pollIntervalMs: z.number().int().min(1000).optional(),
-  turnTimeoutMinutes: z.number().min(1).optional(),
-  /** "detailed" (default) adds checkpoints and tool targets; "safe" posts fixed tool labels only. */
-  activity: z.enum(["safe", "detailed"]).optional(),
-});
-export type ThreaditExtensionConfig = z.infer<
-  typeof ThreaditExtensionConfigSchema
->;
-
-export const ThreaditAgentConfigSchema = ThreaditExtensionConfigSchema.extend({
-  /** Optional: an agent can enable Threadit before it has an account. */
-  token: SecretRefSchema.pipe(z.string().min(1)).optional(),
-});
-export type ThreaditAgentConfig = z.infer<typeof ThreaditAgentConfigSchema>;
 
 export const SlackExtensionChannelConfigSchema = z.object({
   agent: z.string(),
@@ -1132,75 +1100,6 @@ export type HeartbeatExtensionConfig = z.infer<
   typeof HeartbeatExtensionConfigSchema
 >;
 
-export const OrchestratorSourceSchema = z.enum(["manual", "orchestrator"]);
-export type OrchestratorSource = z.infer<typeof OrchestratorSourceSchema>;
-
-export const ProjectsOrchestratorStatusConfigSchema = z.object({
-  profile: z.string(),
-  max_concurrent: z.number().int().nonnegative().default(1),
-});
-
-export const ProjectsOrchestratorShapingStatusConfigSchema =
-  ProjectsOrchestratorStatusConfigSchema.extend({
-    stall_threshold_ms: z.number().int().nonnegative().optional(),
-  });
-export type ProjectsOrchestratorStatusConfig = z.infer<
-  typeof ProjectsOrchestratorStatusConfigSchema
->;
-export type ProjectsOrchestratorShapingStatusConfig = z.infer<
-  typeof ProjectsOrchestratorShapingStatusConfigSchema
->;
-
-const ProjectsOrchestratorMergerStatusConfigSchema =
-  ProjectsOrchestratorStatusConfigSchema.extend({
-    max_concurrent: z.number().int().nonnegative().default(2),
-  });
-
-export const ProjectsOrchestratorConfigSchema = z.object({
-  enabled: z.boolean().optional().default(false),
-  poll_interval_ms: z.number().int().positive().optional().default(30_000),
-  failure_cooldown_ms: z
-    .number()
-    .int()
-    .nonnegative()
-    .optional()
-    .default(60_000),
-  stall_threshold_ms: z
-    .number()
-    .int()
-    .nonnegative()
-    .optional()
-    .default(30 * 60_000),
-  hitl_channel: z.string().min(1).optional(),
-  statuses: z
-    .object({
-      todo: ProjectsOrchestratorStatusConfigSchema.optional(),
-      review: ProjectsOrchestratorStatusConfigSchema.optional(),
-      ready_to_merge: ProjectsOrchestratorMergerStatusConfigSchema.optional(),
-    })
-    .passthrough()
-    .optional()
-    .default({}),
-  shaping_statuses: z
-    .record(z.string(), ProjectsOrchestratorShapingStatusConfigSchema)
-    .optional()
-    .default({}),
-  notify_channel: z.string().optional(),
-});
-export type ProjectsOrchestratorConfig = z.infer<
-  typeof ProjectsOrchestratorConfigSchema
->;
-
-export const ProjectsExtensionConfigSchema = z.object({
-  enabled: z.boolean().optional(),
-  root: z.string().optional(),
-  worktreeDir: z.string().optional(),
-  orchestrator: ProjectsOrchestratorConfigSchema.optional(),
-});
-export type ProjectsExtensionConfig = z.infer<
-  typeof ProjectsExtensionConfigSchema
->;
-
 export const SubagentRuntimeCliSchema = z.enum(["codex", "claude", "pi", "opencode", "antigravity", "grok"]);
 export type SubagentRuntimeCli = z.infer<typeof SubagentRuntimeCliSchema>;
 
@@ -1301,7 +1200,6 @@ export const ExtensionsConfigSchema = z
   .object({
     discord: DiscordExtensionConfigSchema.optional(),
     irc: IrcExtensionConfigSchema.optional(),
-    threadit: ThreaditExtensionConfigSchema.optional(),
     slack: SlackExtensionConfigSchema.optional(),
     telegram: TelegramExtensionConfigSchema.optional(),
     mattermost: MattermostExtensionConfigSchema.optional(),
@@ -1312,18 +1210,10 @@ export const ExtensionsConfigSchema = z
       })
       .optional(),
     heartbeat: HeartbeatExtensionConfigSchema.optional(),
-    projects: ProjectsExtensionConfigSchema.optional(),
     orchestrator: OrchestratorExtensionConfigSchema.optional(),
     subagents: SubagentsExtensionConfigSchema.optional(),
     langfuse: LangfuseExtensionConfigSchema.optional(),
     multiUser: MultiUserConfigSchema.optional(),
-    board: z
-      .object({
-        enabled: z.boolean().optional(),
-        contentRoot: z.string().optional(),
-        home: z.boolean().optional(),
-      })
-      .optional(),
   })
   .passthrough()
   .optional();
@@ -1449,8 +1339,6 @@ const GatewayCommonFields = {
     })
     .optional(),
   ui: UiConfigSchema.optional(),
-  taskboard: TaskboardConfigSchema.optional(),
-  projects: ProjectsConfigSchema.optional(),
   rooms: z.object({ lendAgents: z.boolean().optional() }).optional(),
   subagents: z.array(SubagentConfigSchema).optional(),
   notifications: NotificationsConfigSchema.optional(),
@@ -1475,6 +1363,7 @@ export const GatewayConfigSchema = z.object({
   ...GatewayCommonFields,
 });
 export const LegacyGatewayConfigSchema = GatewayConfigSchema.extend({
+  projects: z.object({ root: z.string().optional(), worktrees: z.string().optional() }).optional(),
   agents: z.array(AgentConfigSchema.and(LegacyAgentChannelsSchema)),
 });
 export type GatewayConfig = Omit<z.infer<typeof GatewayConfigSchema>, "modelRouting"> & {
@@ -2568,126 +2457,6 @@ export type GatewayLinkRedirect = z.infer<typeof GatewayLinkRedirectSchema>;
 export const GatewayLinkRevokeInputSchema = z.object({ linkId: z.string().min(1).max(64).optional() }).strict();
 export type GatewayLinkRevokeInput = z.infer<typeof GatewayLinkRevokeInputSchema>;
 
-// Projects API types
-export const ProjectStatusSchema = z
-  .string()
-  .regex(
-    /^(triage|shaping|active|ready_to_merge|done|cancelled|shaping:[a-z][a-z0-9_-]*)$/
-  );
-export type ProjectStatus = z.infer<typeof ProjectStatusSchema>;
-
-export const AreaSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  color: z.string(),
-  icon: z.string().optional(),
-  description: z.string().optional(),
-  repo: z.string().optional(),
-  order: z.number().optional(),
-});
-export type Area = z.infer<typeof AreaSchema>;
-
-export const TaskSchema = z.object({
-  title: z.string(),
-  description: z.string().optional(),
-  status: z.enum(["todo", "in_progress", "done"]).default("todo"),
-  checked: z.boolean(),
-  agentId: z.string().optional(),
-  order: z.number(),
-});
-export type Task = z.infer<typeof TaskSchema>;
-
-export const CreateProjectRequestSchema = z.object({
-  title: z.string(),
-  pitch: z.string().optional(),
-  status: ProjectStatusSchema.optional(),
-  area: z.string().optional(),
-  repo: z.union([z.string(), z.literal("")]).optional(),
-});
-export type CreateProjectRequest = z.infer<typeof CreateProjectRequestSchema>;
-
-export const UpdateProjectRequestSchema = z.object({
-  title: z.string().optional(),
-  status: ProjectStatusSchema.optional(),
-  agent: z.string().optional(),
-  readme: z.string().optional(),
-  specs: z.string().optional(),
-  docs: z.record(z.string()).optional(),
-  repo: z.union([z.string(), z.literal("")]).optional(),
-  area: z.union([z.string(), z.literal("")]).optional(),
-  sessionKeys: z.record(z.string()).nullable().optional(),
-});
-export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
-
-export const ProjectCommentRequestSchema = z.object({
-  author: z.string(),
-  message: z.string(),
-});
-export type ProjectCommentRequest = z.infer<typeof ProjectCommentRequestSchema>;
-
-export const UpdateProjectCommentRequestSchema = z.object({
-  body: z.string(),
-});
-export type UpdateProjectCommentRequest = z.infer<
-  typeof UpdateProjectCommentRequestSchema
->;
-
-export const StartPromptRoleSchema = z.enum([
-  "coordinator",
-  "worker",
-  "reviewer",
-  "legacy",
-]);
-export type StartPromptRole = z.infer<typeof StartPromptRoleSchema>;
-
-export const CliRunModeSchema = z.enum([
-  "main-run",
-  "worktree",
-  "clone",
-  "none",
-]);
-export type CliRunMode = z.infer<typeof CliRunModeSchema>;
-
-export const StartProjectRunRequestSchema = z.object({
-  customPrompt: z.string().optional(),
-  runAgent: z.string().optional(),
-  promptRole: StartPromptRoleSchema.optional(),
-  includeDefaultPrompt: z.boolean().optional(),
-  includeRoleInstructions: z.boolean().optional(),
-  includePostRun: z.boolean().optional(),
-  subagentTemplate: z.string().optional(),
-  runMode: z.string().optional(),
-  baseBranch: z.string().optional(),
-  slug: z.string().optional(),
-  name: z.string().optional(),
-  model: z.string().optional(),
-  reasoningEffort: z.string().optional(),
-  thinking: z.string().optional(),
-});
-export type StartProjectRunRequest = z.infer<
-  typeof StartProjectRunRequestSchema
->;
-
-export type SubagentGlobalListItem = {
-  projectId?: string;
-  sliceId?: string;
-  slug: string;
-  type?: "subagent";
-  cli?: string;
-  name?: string;
-  model?: string;
-  reasoningEffort?: string;
-  thinking?: string;
-  runMode?: string;
-  baseBranch?: string;
-  worktreePath?: string;
-  source?: OrchestratorSource;
-  status: "running" | "replied" | "error" | "idle";
-  lastActive?: string;
-  runStartedAt?: string;
-  finishedAt?: string;
-};
-
 export const SubagentRunStatusSchema = z.enum([
   "starting",
   "running",
@@ -2978,12 +2747,6 @@ export type WsStatusEvent = {
   completion?: WebCompletion;
 };
 
-export type WsFileChangedEvent = {
-  type: "file_changed";
-  projectId: string;
-  file: string;
-};
-
 export type WsAgentChangedEvent = {
   type: "agent_changed";
   projectId: string;
@@ -3118,7 +2881,6 @@ export type WsServerMessage =
   | WsTurnExistsEvent
   | WsStatusEvent
   | { type: "agent_activity"; agentId: string }
-  | WsFileChangedEvent
   | WsAgentChangedEvent
   | WsSubagentChangedEvent
   | WsActiveTurnSnapshot
@@ -3725,63 +3487,3 @@ export type HeartbeatEventPayload = {
   durationMs?: number;
   reason?: string; // Why it skipped/failed
 };
-
-// Taskboard types
-export type TodoItem = {
-  id: string;
-  title: string;
-  status: "todo";
-  created?: string;
-  due?: string;
-  path: string;
-};
-
-export type ProjectItem = {
-  id: string;
-  title: string;
-  status: "todo" | "doing";
-  created?: string;
-  due?: string;
-  project?: string;
-  path: string;
-  companions: string[];
-};
-
-export type TaskboardResponse = {
-  todos: {
-    todo: TodoItem[];
-    doing: TodoItem[];
-  };
-  projects: {
-    todo: ProjectItem[];
-    doing: ProjectItem[];
-  };
-};
-
-export type TaskboardItemResponse = {
-  id: string;
-  title: string;
-  content: string;
-  frontmatter: Record<string, unknown>;
-  companions: string[];
-};
-
-// Attachment upload types
-export type UploadedAttachment = {
-  originalName: string;
-  savedName: string;
-  path: string;
-  isImage: boolean;
-};
-
-export const UploadAttachmentResponseSchema = z.array(
-  z.object({
-    originalName: z.string(),
-    savedName: z.string(),
-    path: z.string(),
-    isImage: z.boolean(),
-  })
-);
-export type UploadAttachmentResponse = z.infer<
-  typeof UploadAttachmentResponseSchema
->;

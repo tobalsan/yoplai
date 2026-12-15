@@ -1,5 +1,5 @@
 export type SectionId =
-  | "chats" | "agents" | "board" | "orchestrator"
+  | "chats" | "agents" | "orchestrator"
   | "skills" | "dashboards" | "settings";
 
 export type Section = { id: SectionId; title: string };
@@ -7,7 +7,6 @@ export type Section = { id: SectionId; title: string };
 const titles: Record<SectionId, string> = {
   chats: "Chats",
   agents: "Agents",
-  board: "Board",
   orchestrator: "Orchestrator",
   skills: "Skills",
   dashboards: "Dashboards",
@@ -17,7 +16,6 @@ const titles: Record<SectionId, string> = {
 const homes: Record<SectionId, string> = {
   chats: "/",
   agents: "/agents",
-  board: "/projects",
   orchestrator: "/orchestrator",
   skills: "/skills",
   dashboards: "/dashboards",
@@ -33,7 +31,6 @@ export function sectionHome(section: SectionId): string {
 // so rooms, projects, shared chats, Archive, Teams and extension routes keep the agent list.
 const owners: Record<string, SectionId> = {
   agents: "agents",
-  projects: "board",
   orchestrator: "orchestrator",
   skills: "skills",
   dashboards: "dashboards",

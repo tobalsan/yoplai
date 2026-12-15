@@ -395,7 +395,6 @@ describe("gateway status websocket", () => {
           runId?: string;
         };
         if (
-          msg.type === "file_changed" ||
           msg.type === "agent_changed" ||
           msg.type === "subagent_changed" ||
           msg.type === "orchestrator.run.finished"
@@ -405,7 +404,7 @@ describe("gateway status websocket", () => {
             projectId: msg.projectId,
             runId: msg.runId,
           });
-          if (received.length === 4) {
+          if (received.length === 3) {
             clearTimeout(timeout);
             resolve();
           }
@@ -416,11 +415,6 @@ describe("gateway status websocket", () => {
     await new Promise<void>((resolve) => ws.once("open", () => resolve()));
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    agentEventBus.emitFileChanged({
-      type: "file_changed",
-      projectId: "PRO-1",
-      file: "README.md",
-    });
     agentEventBus.emitAgentChanged({
       type: "agent_changed",
       projectId: "PRO-1",
@@ -441,7 +435,6 @@ describe("gateway status websocket", () => {
     ws.close();
 
     expect(received).toEqual([
-      { type: "file_changed", projectId: "PRO-1", runId: undefined },
       { type: "agent_changed", projectId: "PRO-1", runId: undefined },
       { type: "subagent_changed", projectId: undefined, runId: "run-1" },
       { type: "orchestrator.run.finished", projectId: "PRO-1", runId: "run-2" },

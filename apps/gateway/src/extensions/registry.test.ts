@@ -237,36 +237,6 @@ describe("extension registry", () => {
     expect(result.filter((extension) => extension.id !== "mcp").map((extension) => extension.id)).toContain("irc");
   });
 
-  it("loads threadit only when root config or an enabled agent opts in", async () => {
-    const agent = (extensions?: Record<string, unknown>) => ({
-      id: "main",
-      name: "Main",
-      workspace: "~/agents/main",
-      model: { provider: "anthropic", model: "claude" },
-      extensions,
-    });
-    const ids = async (config: unknown) =>
-      (await loadExtensions(GatewayConfigSchema.parse(config))).map((extension) => extension.id);
-
-    expect(
-      await ids({
-        version: 2,
-        agents: [agent({ threadit: { token: "t", baseUrl: "http://b" } })],
-      })
-    ).toContain("threadit");
-    expect(
-      await ids({
-        version: 2,
-        agents: [agent()],
-        extensions: { threadit: { baseUrl: "http://b" } },
-      })
-    ).toContain("threadit");
-    expect(
-      await ids({ version: 2, agents: [agent({ threadit: { enabled: false, token: "t" } })] })
-    ).not.toContain("threadit");
-    expect(await ids({ version: 2, agents: [agent()] })).not.toContain("threadit");
-  });
-
   it("loads multiUser extension when enabled", async () => {
     const config = GatewayConfigSchema.parse({
       version: 2,
@@ -530,8 +500,8 @@ describe("extension registry", () => {
 
   it("returns known extension route metadata without loading extensions", () => {
     const extensions = getKnownExtensionRouteMetadata();
-    const projects = extensions.find(
-      (extension) => extension.id === "projects"
+    const subagents = extensions.find(
+      (extension) => extension.id === "subagents"
     );
     const heartbeat = extensions.find(
       (extension) => extension.id === "heartbeat"
@@ -543,7 +513,7 @@ describe("extension registry", () => {
       (extension) => extension.id === "webhooks"
     );
 
-    expect(projects?.routePrefixes).toContain("/api/projects");
+    expect(subagents?.routePrefixes).toContain("/api/subagents");
     expect(heartbeat?.routePrefixes).toContain("/api/agents/:id/heartbeat");
     expect(multiUser?.routePrefixes).toContain("/api/auth");
     expect(webhooks?.routePrefixes).toContain("/hooks");

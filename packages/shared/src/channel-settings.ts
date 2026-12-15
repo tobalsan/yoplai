@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { AgentConfig, ValidationResult } from "./types.js";
 
-export const agentChannelIds = ["mattermost", "slack", "telegram", "irc", "discord", "threadit"] as const;
+export const agentChannelIds = ["mattermost", "slack", "telegram", "irc", "discord"] as const;
 export type AgentChannelId = (typeof agentChannelIds)[number];
 
 export function isAgentChannel(id: string): id is AgentChannelId {

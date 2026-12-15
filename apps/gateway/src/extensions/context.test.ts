@@ -804,8 +804,8 @@ describe("updateAgentExtensionConfig host API", () => {
     const { mod, writer, reload } = await load();
     const ctx = mod.createExtensionContext({} as GatewayConfig);
     const patch = { secrets: { token: "t" } };
-    await ctx.updateAgentExtensionConfig!("bot", "threadit", patch);
-    expect(writer).toHaveBeenCalledWith("/resolved/ws/bot", "threadit", patch);
+    await ctx.updateAgentExtensionConfig!("bot", "mattermost", patch);
+    expect(writer).toHaveBeenCalledWith("/resolved/ws/bot", "mattermost", patch);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(writer.mock.invocationCallOrder[0]).toBeLessThan(reload.mock.invocationCallOrder[0]);
   });
@@ -813,17 +813,17 @@ describe("updateAgentExtensionConfig host API", () => {
   it("rejects an unknown agent without writing", async () => {
     const { mod, writer, reload } = await load();
     const ctx = mod.createExtensionContext({} as GatewayConfig);
-    await expect(ctx.updateAgentExtensionConfig!("ghost", "threadit", {})).rejects.toThrow(/Unknown agent/);
+    await expect(ctx.updateAgentExtensionConfig!("ghost", "mattermost", {})).rejects.toThrow(/Unknown agent/);
     expect(writer).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
   });
 
   it("lets a bound extension write only its own config", async () => {
     const { mod, writer } = await load();
-    const ctx = mod.bindExtensionContext(mod.createExtensionContext({} as GatewayConfig), { id: "threadit" });
+    const ctx = mod.bindExtensionContext(mod.createExtensionContext({} as GatewayConfig), { id: "mattermost" });
     await expect(ctx.updateAgentExtensionConfig!("bot", "slack", {})).rejects.toThrow(/only write its own/);
     expect(writer).not.toHaveBeenCalled();
-    await ctx.updateAgentExtensionConfig!("bot", "threadit", { enabled: true });
+    await ctx.updateAgentExtensionConfig!("bot", "mattermost", { enabled: true });
     expect(writer).toHaveBeenCalledTimes(1);
   });
 });

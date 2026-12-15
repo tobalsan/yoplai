@@ -6,6 +6,7 @@ import type {
   ValidationResult,
 } from "@yoplai/shared";
 import { resolveAgentEnv } from "./index.js";
+import { retiredExtensionIds } from "./retired-extensions.js";
 import { isEnvRef, resolveConfigSecrets, resolveEnvRefSync } from "./secrets.js";
 import { logError, logInfo } from "../logging.js";
 import { extensionSecretFields, resolveExtensionTokenConfig } from "../credentials/extension-tokens.js";
@@ -201,7 +202,6 @@ const channelConnectionFields = {
   telegram: ["token"],
   discord: ["token"],
   irc: ["host", "nick", "password", "nickservPassword"],
-  threadit: ["baseUrl", "token"],
 };
 
 function omitUnsetChannelSettings(agent: AgentConfig, env: Record<string, string>): AgentConfig {
@@ -224,10 +224,27 @@ function omitUnsetChannelSettings(agent: AgentConfig, env: Record<string, string
 export async function resolveStartupConfig(
   config: GatewayConfig
 ): Promise<GatewayConfig> {
-  const { agents, ...rest } = config;
+  const retired = new Set<string>();
+  function omitRetired<T extends { extensions?: Record<string, unknown> }>(settings: T): T {
+    const ids = retiredExtensionIds.filter((id) => Object.hasOwn(settings.extensions ?? {}, id));
+    if (ids.length === 0) return settings;
+    const extensions = { ...settings.extensions };
+    for (const id of ids) {
+      retired.add(id);
+      delete extensions[id];
+    }
+    return { ...settings, extensions };
+  }
+
+  const { agents, ...root } = config;
+  const rest = omitRetired(root);
+  const activeAgents = agents.map(omitRetired);
+  if (retired.size > 0) {
+    console.warn(`[config] Ignoring retired extensions: ${retiredExtensionIds.filter((id) => retired.has(id)).join(", ")}`);
+  }
   const resolvedRest = await resolveConfigSecrets(rest);
   const resolvedAgents = await Promise.all(
-    agents.map((agent) => {
+    activeAgents.map((agent) => {
       const env = resolveAgentEnv(agent, config);
       return resolveConfigSecrets(omitUnsetChannelSettings(agent, env), env);
     })

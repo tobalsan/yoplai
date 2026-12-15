@@ -20,8 +20,6 @@ describe("extension route mounting", () => {
       path.join(os.tmpdir(), "yoplai-component-routes-")
     );
     dataDir = path.join(tmpDir, ".yoplai");
-    const projectsRoot = path.join(tmpDir, "projects");
-    await fs.mkdir(projectsRoot, { recursive: true });
 
     vi.resetModules();
     const { clearConfigCacheForTests, setLoadedConfig } =
@@ -43,7 +41,7 @@ describe("extension route mounting", () => {
         },
       ],
       extensions: {
-        projects: { enabled: true, root: projectsRoot },
+        subagents: { enabled: true },
       },
     });
     setLoadedConfig(config);
@@ -95,11 +93,11 @@ describe("extension route mounting", () => {
   it("serves routes registered by enabled extensions through the main app", async () => {
     const { app } = await import("./index.js");
 
-    const projectsResponse = await Promise.resolve(
-      app.request("/api/projects")
+    const subagentsResponse = await Promise.resolve(
+      app.request("/api/subagents")
     );
-    expect(projectsResponse.status).toBe(200);
-    await expect(projectsResponse.json()).resolves.toEqual(expect.any(Array));
+    expect(subagentsResponse.status).toBe(200);
+    await expect(subagentsResponse.json()).resolves.toEqual({ items: [] });
   });
 
   it("serves webhooks extension routes outside the api prefix", async () => {
