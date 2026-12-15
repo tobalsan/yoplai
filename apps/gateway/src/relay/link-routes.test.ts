@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import { JSDOM } from "jsdom";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GatewayConfigSchema } from "@yoplai/shared";
+import * as config from "../config/index.js";
 import { RelayLinkService } from "./link.js";
 import { relayLinkApi } from "./link-routes.js";
 import { configureRelay, getLinkCallbackPort, isLoopbackAddress, isLoopbackForwardedFor, setGatewayListener } from "./state.js";
@@ -31,6 +35,7 @@ let remoteTokenAnswer: () => Response;
 let capturedState = "";
 
 beforeEach(() => {
+  vi.spyOn(config, "loadConfig").mockReturnValue(GatewayConfigSchema.parse({ version: 3, agents: [] }));
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-link-routes-"));
   store = createFileRemoteGatewayStore(path.join(dir, "remote-gateways.json"));
@@ -342,6 +347,27 @@ describe("browser link over HTTP", () => {
 });
 
 describe("callback page", () => {
+  it("displays updated branding with an identical CSP-authorized script", async () => {
+    const scripts = [];
+    for (const [branding, name] of [
+      [undefined, "Yoplai"],
+      [{ name: '  Acme "Cloud" & Co  ' }, 'Acme "Cloud" & Co'],
+      [{ name: "  " }, "Yoplai"],
+    ] as const) {
+      vi.mocked(config.loadConfig).mockReturnValue(GatewayConfigSchema.parse({ version: 3, agents: [], branding }));
+      const response = await call("/api/relay/link/callback");
+      expect(response.status).toBe(200);
+      const dom = new JSDOM(await response.text(), { url: GATEWAY_ORIGIN, runScripts: "dangerously" });
+      expect(dom.window.document.querySelector('[role="status"]')?.textContent).toBe(`Start the link again from ${name}.`);
+      const script = dom.window.document.scripts[0].textContent;
+      const hash = createHash("sha256").update(script).digest("base64");
+      expect(response.headers.get("content-security-policy")).toContain(`script-src 'sha256-${hash}'`);
+      scripts.push(script);
+      dom.window.close();
+    }
+    expect(new Set(scripts).size).toBe(1);
+  });
+
   it("is fixed local code with a script hash, no cache, and no referrer", async () => {
     const response = await call("/api/relay/link/callback", { origin: "https://remote.example.test" });
     expect(response.status).toBe(200);

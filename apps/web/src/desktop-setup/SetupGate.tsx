@@ -2,7 +2,7 @@ import { Show, createContext, createEffect, createResource, createSignal, onClea
 import { useLocation, useNavigate } from "@solidjs/router";
 import type { DesktopSetupState } from "@yoplai/shared/types";
 import { releaseCatalogChanged } from "../api/release-catalog";
-import { capabilities } from "../lib/capabilities";
+import { capabilities, configuredPlatformName } from "../lib/capabilities";
 import { chatRouteSession, stripBase } from "../lib/path";
 import { MissingItems } from "./MissingItems";
 import { readModels, readSetup, saveSetup, type Model, type SetupUpdate } from "./api";
@@ -80,12 +80,12 @@ export function SetupGate(props: { children: JSX.Element }) {
     refreshModels: () => exited() ? refetchModels() : undefined,
   }}>
     <Show when={enabled() && !state.loading && !state()}>
-      <main class="setup-gate-error"><p role="alert">Yoplai could not read the setup state.</p>
+      <main class="setup-gate-error"><p role="alert">{configuredPlatformName()} could not read the setup state.</p>
         <button onClick={() => void refetch()}>Retry</button>
       </main>
     </Show>
     <Show when={enabled() && refreshError()}>
-      <div class="setup-gate-error"><p role="alert">Yoplai could not refresh the setup state.</p>
+      <div class="setup-gate-error"><p role="alert">{configuredPlatformName()} could not refresh the setup state.</p>
         <button onClick={() => void refresh()}>Retry setup refresh</button>
       </div>
     </Show>

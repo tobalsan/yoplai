@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { loopbackForwarding, loopbackGatewayHosts, requestPeerAddress } from "../server/loopback-request.js";
+import { platformName } from "@yoplai/shared/branding";
+import { loadConfig } from "../config/index.js";
+import { escapeHtml } from "../server/escape-html.js";
 import { allowedCorsOrigins } from "../server/origins.js";
 import { LINK_NAMESPACE, ownsLinkPath } from "@yoplai/shared/secret-paths";
 import { RelayLinkService, defaultDeviceLabel, type LinkResult } from "./link.js";
@@ -35,6 +38,7 @@ let sharedService: RelayLinkService | undefined;
 export function getRelayLinkService(): RelayLinkService {
   sharedService ??= new RelayLinkService({
     store: getRemoteGatewayStore,
+    platformName: () => platformName(loadConfig().branding),
     fetch: (input, init) => globalThis.fetch(input, init),
     now: Date.now,
     callbackPort: getLinkCallbackPort,
@@ -145,6 +149,8 @@ function onlyKeys(value: Record<string, unknown>, allowed: string[]): boolean {
 const CALLBACK_SCRIPT = `(function () {
   var title = document.getElementById("title");
   var detail = document.getElementById("detail");
+  var name = detail.dataset.platformName;
+  var restart = "Start the link again from " + name + ".";
   function show(heading, text) { title.textContent = heading; detail.textContent = text; }
   var fragment = window.location.hash.slice(1);
   window.history.replaceState(null, "", window.location.pathname);
@@ -156,22 +162,22 @@ const CALLBACK_SCRIPT = `(function () {
   var body = null;
   if (single && state && code && !error) body = { code: code, state: state };
   else if (single && state && error === "access_denied" && !code) body = { error: error, state: state };
-  if (!body) { show("Link not finished", "Start the link again from Yoplai."); return; }
+  if (!body) { show("Link not finished", restart); return; }
   fetch("/api/relay/link/complete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
     .then(function (response) { return response.json().catch(function () { return {}; }).then(function (data) { return { ok: response.ok, data: data }; }); })
     .then(function (result) {
       var status = result.data && result.data.status;
-      if (result.ok && status === "linked") show("Gateway linked", "You can close this tab and go back to Yoplai.");
+      if (result.ok && status === "linked") show("Gateway linked", "You can close this tab and go back to " + name + ".");
       else if (result.ok && status === "denied") show("Link refused", "You refused the link. You can close this tab.");
-      else show("Link not finished", (result.data && result.data.message) || "Start the link again from Yoplai.");
+      else show("Link not finished", (result.data && result.data.message) || restart);
     })
-    .catch(function () { show("Link not finished", "This gateway did not answer. Start the link again from Yoplai."); });
+    .catch(function () { show("Link not finished", "This gateway did not answer. " + restart); });
 })();`;
 
-const CALLBACK_HTML = `<!doctype html>
+const callbackHtml = (name: string) => `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Linking gateway</title></head>
-<body><main><h1 id="title">Finishing the link</h1><p id="detail" role="status">Please wait.</p></main><script>${CALLBACK_SCRIPT}</script></body>
+<body><main><h1 id="title">Finishing the link</h1><p id="detail" role="status" data-platform-name="${escapeHtml(name)}">Please wait.</p></main><script>${CALLBACK_SCRIPT}</script></body>
 </html>
 `;
 
@@ -238,7 +244,7 @@ export function relayLinkApi(overrides: Partial<LinkRoutesDeps> = {}): Middlewar
 
     if (route === `${LINK_NAMESPACE}/callback`) {
       if (method !== "GET") return refuse(405, "method_not_allowed", "Use GET.", { allow: "GET" });
-      return new Response(CALLBACK_HTML, {
+      return new Response(callbackHtml(platformName(loadConfig().branding)), {
         status: 200,
         headers: {
           "content-type": "text/html; charset=utf-8",

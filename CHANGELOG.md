@@ -31,6 +31,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Honor the configured platform name across the web app, gateway pages, and agent prompts.
 - Hide the horizontal scrollbar under crowded thread tabs while keeping them scrollable.
 - Durable agents can use models added by `yoplai models refresh` after a gateway restart.
 - Subagent prompts on CLI runtimes point agents to gateway models. Invalid targets include guidance for the next call.

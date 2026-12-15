@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs/promises";
@@ -217,7 +218,7 @@ export function installFromCatalog(config: GatewayConfig, id: string, actor: str
     if (!result.catalog) throw new CatalogOperationError(502, "Catalog not reachable.");
     if (!entry) throw new CatalogOperationError(404, "Extension not found in the catalog.");
     if (compareVersions(entry.minYoplai, gatewayVersion) > 0) {
-      throw new CatalogOperationError(409, `This extension needs Yoplai ${entry.minYoplai}.`);
+      throw new CatalogOperationError(409, `This extension needs ${platformName(config.branding)} ${entry.minYoplai}.`);
     }
     const target = path.join(root, id);
     await checkTarget(target);

@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import type { CapabilitiesResponse } from "../api/types";
 import { fetchCapabilities } from "../api";
 import { batch, createSignal } from "solid-js";
@@ -9,6 +10,7 @@ const defaultCapabilities: CapabilitiesResponse = {
   extensions: {},
   agents: [],
   multiUser: false,
+  branding: undefined,
   desktopSetup: false,
   enableCronMonitoring: false,
   relayLink: { available: false },
@@ -30,9 +32,10 @@ export async function loadCapabilities(): Promise<CapabilitiesResponse> {
       loadPromise = null;
     })
     .then((data) => {
-      // A store merge keeps a field that the new answer omits, so each optional link field is set on every load.
+      // A store merge keeps a field that the new answer omits. Clear optional values explicitly.
       setCapabilities({
         ...data,
+        branding: data.branding,
         desktopSetup: data.desktopSetup === true,
         apps: data.apps ?? { available: false },
         enableCronMonitoring: data.enableCronMonitoring ?? false,
@@ -103,6 +106,7 @@ export function setCapabilitiesForTests(
     agents: value.agents ?? defaultCapabilities.agents,
     multiUser: value.multiUser ?? defaultCapabilities.multiUser,
     localClis: value.localClis,
+    branding: value.branding,
     desktopSetup: value.desktopSetup === true,
     authMethods: value.authMethods,
     enableCronMonitoring: value.enableCronMonitoring ?? defaultCapabilities.enableCronMonitoring,
@@ -118,6 +122,8 @@ export function isExtensionEnabled(id: string): boolean {
 }
 
 export { capabilities, capabilitiesFailed, capabilitiesReady };
+
+export const configuredPlatformName = () => platformName(capabilities.branding);
 
 export function appsAvailable(): boolean | undefined {
   return capabilitiesReady() ? capabilities.apps?.available === true : undefined;

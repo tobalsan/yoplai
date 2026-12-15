@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../../lib/capabilities";
 import { For, Show, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
 import type { ThinkLevel } from "@yoplai/shared/types";
 import {
@@ -56,7 +57,8 @@ function piOnlyNote(settings: string[] | undefined) {
   const labels = [...new Set((settings ?? []).map((name) => piOnlyLabels[name]).filter(Boolean))];
   if (!labels.length) return undefined;
   const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)!.toLowerCase()}` : labels[0];
-  return `${list} only ${labels.length > 1 ? "apply" : "applies"} on Yoplai's built-in runtime. ${labels.length > 1 ? "They're" : "It's"} kept and come back when you pick a Yoplai model.`;
+  const name = configuredPlatformName();
+  return `${list} only ${labels.length > 1 ? "apply" : "applies"} on ${name}'s built-in runtime. ${labels.length > 1 ? "They're" : "It's"} kept and come back when you pick a ${name} model.`;
 }
 
 function SettingsForm(props: SidebarProps & { initial: AgentSettings }) {

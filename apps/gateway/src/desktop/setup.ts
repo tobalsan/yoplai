@@ -1,9 +1,10 @@
+import { platformName } from "@yoplai/shared/branding";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { DesktopSetupStateSchema, type DesktopSetupState } from "@yoplai/shared";
 import { Hono } from "hono";
 import { z } from "zod";
-import { getAgent } from "../config/index.js";
+import { getAgent, loadConfig } from "../config/index.js";
 import { isSafeSessionId } from "../server/run-request.js";
 import { desktopTurnState } from "./turns.js";
 import { writeJsonAtomic } from "../util/atomic-write.js";
@@ -38,7 +39,7 @@ export function createDesktopSetupRoutes(home: string) {
     try {
       return c.json({ state: await desktopTurnState(home, agentId, sessionId, turnId.toLowerCase()) });
     } catch {
-      return c.json({ error: "turn_read_failed", message: "Yoplai could not read the turn state. Try again." }, 500);
+      return c.json({ error: "turn_read_failed", message: `${platformName(loadConfig().branding)} could not read the turn state. Try again.` }, 500);
     }
   });
 

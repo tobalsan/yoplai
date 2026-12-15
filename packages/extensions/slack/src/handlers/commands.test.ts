@@ -46,6 +46,7 @@ describe("Slack command handlers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getSlackContext).mockReturnValue({
+      getConfig: () => ({}),
       runAgent: mockRunAgent,
       clearSessionEntry: mockClearSessionEntry,
       deleteSession: mockDeleteSession,

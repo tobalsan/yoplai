@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../lib/capabilities";
 import { A } from "@solidjs/router";
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup } from "solid-js";
 import type { GatewayName } from "../api/gateway";
@@ -73,13 +74,13 @@ function RuntimeRow(props: { runtime: RuntimeStatus; where: string }) {
         {(command) => <LoginCommand command={command()} where={props.where} />}
       </Show>
       <Show when={state() === "installed"}>
-        <p class="local-clis-note">Signs in per model provider, so Yoplai can't check it.</p>
+        <p class="local-clis-note">Signs in per model provider, so {configuredPlatformName()} can't check it.</p>
       </Show>
       <Show when={state() === "not-installed"}>
         <p class="local-clis-note">Not found on {props.where}. Install {runtime().displayName}, then Refresh.</p>
       </Show>
       <Show when={state() === "unknown"}>
-        <p class="local-clis-note">Yoplai could not check {runtime().displayName}. Refresh to try again.</p>
+        <p class="local-clis-note">{configuredPlatformName()} could not check {runtime().displayName}. Refresh to try again.</p>
       </Show>
     </li>
   );
@@ -115,7 +116,7 @@ export function LocalClis(props: { scope?: "config" | "admin"; gateway?: Gateway
       <header class="account-page-header local-clis-header">
         <div>
           <h1 id="local-clis-heading">{title()}</h1>
-          <p>Coding tools on {where()} that your agents can run on. Yoplai checks them but never signs in for you.</p>
+          <p>Coding tools on {where()} that your agents can run on. {configuredPlatformName()} checks them but never signs in for you.</p>
         </div>
         <Show when={loading() || rows()?.length}>
           <Button

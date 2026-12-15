@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../lib/capabilities";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import { fetchSkillVersions, restoreSkillVersion, type SkillRow } from "../api/skills";
 import type { GatewayName } from "../api/gateway";
@@ -53,7 +54,7 @@ export function SkillVersionsDialog(props: { skill: SkillRow; gateway?: GatewayN
   };
   const list = () => versions.error ? [] : versions()?.versions ?? [];
   return <Modal title={`Version history: ${props.skill.name}`} onClose={props.onClose} dismissible={!busy()} error={error()} footer={<Button aria-label="Close versions" disabled={busy()} onClick={props.onClose}>Done</Button>}>
-    <p class="skill-dialog-intro">Roll back to a saved version. Yoplai saves the current content first, and keeps sharing and enable settings. It keeps the last 10 versions.</p>
+    <p class="skill-dialog-intro">Roll back to a saved version. {configuredPlatformName()} saves the current content first, and keeps sharing and enable settings. It keeps the last 10 versions.</p>
     <Show when={versions.loading}><p class="skill-dialog-status" role="status">Loading versions…</p></Show>
     <Show when={versions.error}><p class="skill-dialog-status" role="alert">Unable to load versions. <button class="skill-dialog-link" onClick={() => void retryRead()}>Retry</button></p></Show>
     <Show when={!versions.loading && !versions.error}>

@@ -15,6 +15,7 @@ import {
   ContainerRunnerProtocolEventSchema,
   HistoryEventSchema,
   classifyRunFailure,
+  platformName,
   renderAgentContext,
 } from "@yoplai/shared";
 import { loadConfig } from "../../config/index.js";
@@ -481,7 +482,7 @@ export function getContainerAdapter(): SdkAdapter {
       let maxRunTimeTimer: ReturnType<typeof setTimeout> | undefined;
       const containerContext = remapProjectContextToContainer(params.context);
       const renderedContext = containerContext
-        ? renderAgentContext(containerContext)
+        ? renderAgentContext(containerContext, platformName(config.branding))
         : "";
       let handleSettled = false;
 

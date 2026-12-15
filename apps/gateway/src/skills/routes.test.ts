@@ -1,9 +1,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { getEligibleAccount } from "@yoplai/extension-multi-user";
+import { GatewayConfigSchema } from "@yoplai/shared";
+import * as config from "../config/index.js";
 import { encodeSkillId } from "@yoplai/shared/skill-id-wire";
 import { SkillStore } from "./store.js";
 import { SkillAccessPolicy } from "./access.js";
@@ -14,8 +16,11 @@ import { SettingsAuditStore } from "../audit/store.js";
 let home: string;
 let db: Database.Database | undefined;
 const auditStores: SettingsAuditStore[] = [];
-beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), "skills-http-")); });
-afterEach(async () => { db?.close(); db = undefined; for (const audit of auditStores.splice(0)) audit.close(); await fs.rm(home, { recursive: true, force: true }); });
+beforeEach(async () => {
+  home = await fs.mkdtemp(path.join(os.tmpdir(), "skills-http-"));
+  vi.spyOn(config, "loadConfig").mockReturnValue(GatewayConfigSchema.parse({ version: 3, agents: [] }));
+});
+afterEach(async () => { vi.restoreAllMocks(); db?.close(); db = undefined; for (const audit of auditStores.splice(0)) audit.close(); await fs.rm(home, { recursive: true, force: true }); });
 const skillText = "---\nname: meeting-notes\ndescription: Summarize a meeting.\n---\nWrite three bullets.";
 function upload(text = skillText) {
   const body = new FormData();
@@ -122,6 +127,16 @@ describe("Skills HTTP", () => {
     expect(await collision.json()).toEqual({ error: "name_taken", kind: "default" });
   });
 
+  it("names the configured destination in the skill transfer prompt", async () => {
+    vi.mocked(config.loadConfig).mockReturnValue(GatewayConfigSchema.parse({ version: 3, agents: [], branding: { name: "Acme" } }));
+    const { routes } = setup(true);
+    const response = await routes.request("/skills/import-token", { method: "POST" });
+    expect(response.status).toBe(201);
+    const { prompt } = await response.json();
+    expect(prompt).toContain("Help me transfer my skills to Acme.");
+    expect(prompt).toContain("grants skill writes for my Acme account only.");
+  });
+
   it("imports with a one-time displayed token, replaces only its owner's skills, and rejects revoked, expired and foreign tokens", async () => {
     const { routes, store, tokens } = setup(true);
     const created = await routes.request("/skills/import-token", { method: "POST" });
@@ -131,6 +146,7 @@ describe("Skills HTTP", () => {
     expect(token.prompt.includes(token.token)).toBe(true);
     expect(token.prompt).toContain("https://skills.example.test/api/skills/import");
     expect(token.prompt).toContain("SKILL.md");
+    expect(token.prompt).toContain("Help me transfer my skills to Yoplai.");
     expect(token.prompt).toContain("ask me which skills to import");
     const listed = await (await routes.request("/skills/import-token")).json();
     expect(listed.tokens).toEqual([{ id: token.id, createdAt: token.createdAt, expiresAt: token.expiresAt }]);

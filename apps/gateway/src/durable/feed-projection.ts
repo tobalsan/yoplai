@@ -4,7 +4,7 @@ import {
   McpAppViewReferenceSchema, runFailureMessage, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedPart, type FeedToolCall, type FullHistoryMessage,
   type McpAppViewReference, type ModelMeta, type RunFailureKind, type ToolCallBlock, type TurnPlan,
 } from "@yoplai/shared";
-import { isSafeModelAccessError } from "../desktop/model-auth.js";
+import { storedModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
 import { oneLine } from "../history/condense.js";
@@ -379,7 +379,7 @@ export function projectRecords(
       if (!note) continue;
       const { kind, accessError, userMessage } = entry.data;
       records.push(failureRecord(entry.id, note.timestamp, kind,
-        userMessage ?? (isSafeModelAccessError(accessError) ? accessError : runFailureMessage(kind, language))));
+        userMessage ?? storedModelAccessError(accessError) ?? runFailureMessage(kind, language)));
     } else if (SessionRenewedEntry.is(entry)) {
       flush();
       anchor = undefined;

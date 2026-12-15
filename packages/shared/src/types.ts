@@ -3376,6 +3376,7 @@ export type ContainerSystemFile = z.infer<typeof ContainerSystemFileSchema>;
 
 export const ContainerInputSchema = z.object({
   agentId: z.string(),
+  platformName: z.string().optional(),
   codemode: z.boolean().optional(),
   codemodeLimits: CodemodeLimitsSchema.optional(),
   toolDeferral: ToolDeferralConfigSchema.required().optional(),

@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIPv4 } from "node:net";
 import os from "node:os";
@@ -138,6 +139,7 @@ export type LinkRow = {
 };
 
 export type LinkDeps = {
+  platformName?: () => string;
   store: () => RemoteGatewayStore;
   fetch: typeof fetch;
   now: () => number;
@@ -305,7 +307,7 @@ export class RelayLinkService {
       return fail(502, "remote_unreachable", `Cannot reach ${origin}. Check the address and that the gateway runs.`);
     }
     const parsed = CapabilitiesResponseSchema.safeParse(capabilities.body);
-    if (!parsed.success) return fail(502, "remote_invalid", `${origin} did not answer like a Yoplai gateway.`);
+    if (!parsed.success) return fail(502, "remote_invalid", `${origin} did not answer like a ${this.deps.platformName?.() ?? platformName()} gateway.`);
 
     if (parsed.data.multiUser === false) return this.linkOpenGateway(origin, name, expectedGeneration, expectedVersion);
     if (!parsed.data.gatewayLink) {
@@ -368,7 +370,7 @@ export class RelayLinkService {
   private async linkOpenGateway(origin: string, name: string, expectedGeneration: string | null, expectedVersion: number): Promise<LinkResult<StartOutcome>> {
     const agents = await this.remote(origin, "/api/agents", { method: "GET" });
     if (agents.kind === "lost" || agents.status !== 200 || !Array.isArray(agents.body)) {
-      return fail(502, "remote_invalid", `${origin} did not answer like an open Yoplai gateway.`);
+      return fail(502, "remote_invalid", `${origin} did not answer like an open ${this.deps.platformName?.() ?? platformName()} gateway.`);
     }
     const gateway: RemoteGateway = { name, url: origin };
     try {

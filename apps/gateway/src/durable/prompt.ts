@@ -1,4 +1,4 @@
-import { DURABLE_MAIN_SESSION_ID, PI_SYSTEM_PROMPT, codemodeGuidance, type AgentConfig, type GatewayConfig } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, codemodeGuidance, piSystemPrompt, platformName, type AgentConfig, type GatewayConfig } from "@yoplai/shared";
 import { resolveSystemFiles } from "@yoplai/shared/node/system-files";
 import { selfImprovementPrompt } from "../agents/self-improvement.js";
 import { ensureWorkspaceFiles, FIRST_RUN_BOOTSTRAP_PROMPT } from "../agents/workspace.js";
@@ -37,7 +37,7 @@ export async function durableInstructions(
     durablePromptContributions(agent, config, principal, runtime, shared),
   ]);
   return [
-    PI_SYSTEM_PROMPT,
+    piSystemPrompt(platformName(config.branding)),
     ...files.map(({ content }) => content),
     firstRun && FIRST_RUN_BOOTSTRAP_PROMPT,
     ...contributions,

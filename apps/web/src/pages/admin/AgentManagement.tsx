@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../../lib/capabilities";
 import "../AccountSettingsRows.css";
 import "./AgentManagement.css";
 import { For, Show, createResource, createSignal, createUniqueId } from "solid-js";
@@ -49,7 +50,7 @@ function CliAccessDialog(props: {
     descriptionId={risksId} confirmLabel={audience().allow} onConfirm={props.onConfirm} onCancel={props.onCancel}>
     <ul class="cli-access-risks" id={risksId}>
       <li><i class="fa-solid fa-key" aria-hidden="true" /><span>They use the CLI logins on {props.place} in place of their own.</span></li>
-      <li><i class="fa-solid fa-terminal" aria-hidden="true" /><span>The CLIs run with full access and no sandbox. Anyone you allow can run commands there as the user that runs Yoplai.</span></li>
+      <li><i class="fa-solid fa-terminal" aria-hidden="true" /><span>The CLIs run with full access and no sandbox. Anyone you allow can run commands there as the user that runs {configuredPlatformName()}.</span></li>
       <li><i class="fa-solid fa-file-contract" aria-hidden="true" /><span>Personal plans such as Claude Pro or Max don't allow shared use. Check each CLI provider's terms first.</span></li>
     </ul>
   </ConfirmDialog>;

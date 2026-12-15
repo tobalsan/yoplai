@@ -1,3 +1,4 @@
+import { DEFAULT_PLATFORM_NAME } from "./branding.js";
 import type {
   AgentContext,
   ChannelContextMetadata,
@@ -94,6 +95,7 @@ function getBlock<T extends ChannelContextBlock["type"]>(
 function renderChannelContext(
   metadata: ChannelContextMetadata,
   blocks: ChannelContextBlock[],
+  name: string,
   options?: { includeSlackFormatting?: boolean; trailer?: string }
 ): string {
   const channelName =
@@ -129,7 +131,7 @@ function renderChannelContext(
       ? [`conversation_id: ${metadata.conversationId}`]
       : []),
     `sender: ${metadata.sender}`,
-    ...(unpaired ? [UNPAIRED_SENDER_NOTE] : []),
+    ...(unpaired ? [unpairedSenderNote(name)] : []),
     "proactive_dm_notes:",
     proactiveDmNotes?.map((note) => `- ${note}`).join("\n") ?? "- none",
     `channel_name: ${channelName}`,
@@ -151,8 +153,8 @@ function renderChannelContext(
   return parts.join("\n");
 }
 
-const UNPAIRED_SENDER_NOTE =
-  "sender_identity: unpaired — this Slack user is not linked to a Yoplai account, so tools use team credentials only (never their personal connections). If a requested tool needs credentials, call that tool first and share its single connection link, which pairs and connects together. Use slack.pair only when the user explicitly asks to pair or expects their own account/data without needing a credential connection; if team credentials are used, say the data is the team's, not theirs.";
+const unpairedSenderNote = (name: string) =>
+  `sender_identity: unpaired — this Slack user is not linked to a ${name} account, so tools use team credentials only (never their personal connections). If a requested tool needs credentials, call that tool first and share its single connection link, which pairs and connects together. Use slack.pair only when the user explicitly asks to pair or expects their own account/data without needing a credential connection; if team credentials are used, say the data is the team's, not theirs.`;
 
 function renderBlockOrFallback(
   block: ChannelContextBlock | undefined,
@@ -177,24 +179,24 @@ function renderBlockOrFallback(
   return rendered || fallback;
 }
 
-export function renderDiscordContext(ctx: DiscordContext): string {
+export function renderDiscordContext(ctx: DiscordContext, name = DEFAULT_PLATFORM_NAME): string {
   const metadata = getMetadata(ctx.blocks);
   if (!metadata) return "";
-  return renderChannelContext(metadata, ctx.blocks);
+  return renderChannelContext(metadata, ctx.blocks, name);
 }
 
-export function renderSlackContext(ctx: SlackContext): string {
+export function renderSlackContext(ctx: SlackContext, name = DEFAULT_PLATFORM_NAME): string {
   const metadata = getMetadata(ctx.blocks);
   if (!metadata) return "";
-  return renderChannelContext(metadata, ctx.blocks, {
+  return renderChannelContext(metadata, ctx.blocks, name, {
     includeSlackFormatting: true,
   });
 }
 
-export function renderMattermostContext(ctx: MattermostContext): string {
+export function renderMattermostContext(ctx: MattermostContext, name = DEFAULT_PLATFORM_NAME): string {
   const metadata = getMetadata(ctx.blocks);
   if (!metadata) return "";
-  return renderChannelContext(metadata, ctx.blocks, {
+  return renderChannelContext(metadata, ctx.blocks, name, {
     trailer: MATTERMOST_REPLY_DELIVERY,
   });
 }
@@ -236,13 +238,13 @@ function renderUserContext(ctx: UserContext): string {
   ].join("\n");
 }
 
-export function renderAgentContext(ctx: AgentContext): string {
+export function renderAgentContext(ctx: AgentContext, name = DEFAULT_PLATFORM_NAME): string {
   let rendered = "";
-  if (ctx.kind === "discord") rendered = renderDiscordContext(ctx);
-  if (ctx.kind === "slack") rendered = renderSlackContext(ctx);
+  if (ctx.kind === "discord") rendered = renderDiscordContext(ctx, name);
+  if (ctx.kind === "slack") rendered = renderSlackContext(ctx, name);
   if (ctx.kind === "telegram") rendered = renderTelegramContext(ctx);
   if (ctx.kind === "irc") rendered = renderIrcContext(ctx);
-  if (ctx.kind === "mattermost") rendered = renderMattermostContext(ctx);
+  if (ctx.kind === "mattermost") rendered = renderMattermostContext(ctx, name);
   if (ctx.kind === "web") rendered = renderUserContext(ctx);
   if (ctx.project) {
     const block = ["[PROJECT CONTEXT]", ctx.project.instructions,

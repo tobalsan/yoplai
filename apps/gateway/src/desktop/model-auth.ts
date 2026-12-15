@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { getOpenCodeSessionHeaders, type AnyModel, type Api, type AssistantMessa
 import type { ModelRuntime, ModelRuntimeAuthOverrides } from "@earendil-works/pi-coding-agent";
 import { getProviderErrorCategory, isRetryableProviderError, type ModelSource } from "@yoplai/shared";
 import { classifyRunFailure } from "@yoplai/shared/run-failure";
-import { CONFIG_DIR } from "../config/index.js";
+import { CONFIG_DIR, getLoadedConfig } from "../config/index.js";
 import { badRequestReason, isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";
 import { desktopEnabled } from "./guard.js";
 import { modelReadiness, pickerModel } from "./model-picker.js";
@@ -61,18 +62,30 @@ export type LegacyLoginSource = typeof LEGACY_LOGIN_SOURCES[number];
 export const isLegacyLoginSource = (source: string | undefined): source is LegacyLoginSource =>
   LEGACY_LOGIN_SOURCES.some((legacy) => legacy === source);
 
-const sourceLabels: Record<ModelSource, string> = {
-  owned: "Yoplai credential", environment: "Environment credential",
+const sourceLabels: Record<Exclude<ModelSource, "owned">, string> = {
+  environment: "Environment credential",
   pi: "Pi CLI", codex: "Codex CLI", "claude-code": "Claude Code", opencode: "OpenCode CLI", cli: "CLI login",
 };
-const unavailable = Object.fromEntries(Object.entries(sourceLabels).map(([source, label]) => [source,
-  isLegacyLoginSource(source)
+const ownedCredentialUnavailable = " credential is not available. Sign in again or pick another source.";
+
+function unavailable(source: ModelSource): string {
+  if (source === "owned") return platformName(getLoadedConfig()?.branding) + ownedCredentialUnavailable;
+  const label = sourceLabels[source];
+  return isLegacyLoginSource(source)
     ? `${label} login is no longer supported. Pick a CLI runtime model or another source.`
-    : `${label} is not available. ${source === "environment" ? "Check your configuration" : "Sign in again"} or pick another source.`,
-]));
+    : `${label} is not available. ${source === "environment" ? "Check your configuration" : "Sign in again"} or pick another source.`;
+}
 
 export function isUnavailableModelSourceMessage(message: string | undefined): message is string {
-  return message !== undefined && Object.values(unavailable).includes(message);
+  if (message === undefined) return false;
+  if (message.endsWith(ownedCredentialUnavailable)) return message === unavailable("owned");
+  return Object.keys(sourceLabels).some((source) => message === unavailable(source as keyof typeof sourceLabels));
+}
+
+export function storedModelAccessError(message: string | undefined): string | undefined {
+  // The write path already verified accessError against the available source messages.
+  if (message?.endsWith(ownedCredentialUnavailable)) return unavailable("owned");
+  return isUnavailableModelSourceMessage(message) ? message : undefined;
 }
 
 export function isSafeModelAccessError(message: string | undefined): message is string {
@@ -169,7 +182,7 @@ export async function createModelAuth(options: {
     } catch {
       overrides?.signal?.throwIfAborted();
     }
-    if (!auth) throw new Error(unavailable[source]);
+    if (!auth) throw new Error(unavailable(source));
     return { type, auth };
   }
 
@@ -374,8 +387,6 @@ function hasCustomHeaders(raw: string, provider: string, model: string): boolean
   const headers = [config?.headers, config?.modelOverrides?.[model]?.headers, config?.models?.find((entry) => entry.id === model)?.headers];
   return headers.some((value) => value && Object.keys(value).length > 0);
 }
-
-export const CUSTOM_KEY_CHECK_HEADERS = "Yoplai cannot check this key because the model config adds custom headers.";
 
 export async function checkLiteralModelKey(provider: string, key: string, modelId: string, home = CONFIG_DIR, snapshot?: { config: string | undefined }): Promise<boolean | "custom_headers"> {
   if (!isLiteralKey(key)) return false;

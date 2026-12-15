@@ -1,6 +1,6 @@
 import { useNavigate } from "@solidjs/router";
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
-import { capabilities } from "../lib/capabilities";
+import { capabilities, configuredPlatformName } from "../lib/capabilities";
 import { usePendingApprovalRefresh } from "../auth/approval";
 import { signIn, signUp, useSession } from "../auth/client";
 import { safeReturnTo } from "../auth/return-to";
@@ -98,20 +98,19 @@ export default function LoginPage() {
               when={capabilities.branding?.logo}
               fallback={
                 <div class="login-mark">
-                  {capabilities.branding?.name?.substring(0, 2).toUpperCase() ??
-                    "AI"}
+                  {capabilities.branding?.name?.trim().slice(0, 2).toUpperCase() || "AI"}
                 </div>
               }
             >
               <img
                 class="login-logo"
                 src={capabilities.branding?.logo}
-                alt={capabilities.branding?.name ?? "Yoplai"}
+                alt={configuredPlatformName()}
               />
             </Show>
             <div>
               <p class="login-eyebrow">
-                {capabilities.branding?.name ?? "Yoplai"}
+                {configuredPlatformName()}
               </p>
               <h1>{passwordEnabled() ? "Sign in" : "Sign in with Google"}</h1>
             </div>

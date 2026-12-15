@@ -1,7 +1,8 @@
+import { platformName } from "@yoplai/shared/branding";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Hono, type Context } from "hono";
-import { getActiveAgents, getAgent, getAgents } from "../config/index.js";
+import { getActiveAgents, getAgent, getAgents, loadConfig } from "../config/index.js";
 import { pauseAgentRuns } from "../agents/runner.js";
 import { SidebarOrderStore, sidebarReferencesAgent } from "../durable-mode/sidebar-order-store.js";
 import type { DurableWeb } from "../durable/web.js";
@@ -98,7 +99,7 @@ export function createAgentDeleteRoutes(deps: {
     } catch (error) {
       if (error instanceof AgentManagementError) return c.json({ error: error.code, message: error.message }, error.status);
       logError("Could not delete agent", error, { agentId: id });
-      return c.json({ error: "delete_failed", message: "Yoplai could not finish moving the agent to trash." }, 500);
+      return c.json({ error: "delete_failed", message: `${platformName(loadConfig().branding)} could not finish moving the agent to trash.` }, 500);
     }
   });
   return routes;

@@ -20,6 +20,11 @@
       "import": "./dist/types.js",
       "types": "./dist/types.d.ts"
     },
+    "./branding": {
+      "development": "./src/branding.ts",
+      "import": "./dist/branding.js",
+      "types": "./dist/branding.d.ts"
+    },
     "./local-profile": {
       "development": "./src/local-profile.ts",
       "import": "./dist/local-profile.js",

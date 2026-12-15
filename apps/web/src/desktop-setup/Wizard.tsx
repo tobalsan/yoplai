@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../lib/capabilities";
 import { For, Match, Show, Switch, createEffect, createResource, createSignal, onCleanup, onMount } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
 import { GatewayLinkPanel, readPendingSetupLink } from "../pages/RemoteGateways";
@@ -162,12 +163,12 @@ export default function Wizard() {
           <h1>Where do your agents run?</h1>
           <div class="setup-choices" role="group" aria-label="Agent location">
             <button aria-label="Run agents on this Mac" aria-pressed={!remote()} onClick={() => setRemote(false)}><strong>Run agents on this Mac</strong><span>Agents work on this computer.</span></button>
-            <button aria-label="Connect to a Yoplai server" aria-pressed={remote()} onClick={() => setRemote(true)}><strong>Connect to a Yoplai server</strong><span>Use agents that run on a server.</span></button>
+            <button aria-label={`Connect to a ${configuredPlatformName()} server`} aria-pressed={remote()} onClick={() => setRemote(true)}><strong>Connect to a {configuredPlatformName()} server</strong><span>Use agents that run on a server.</span></button>
           </div>
           <button class="setup-primary" onClick={() => remote() ? setLink(true) : setStep("model")}>Continue</button>
         </Match>
         <Match when={step() === "choice" && link()}>
-          <h1>Connect to a Yoplai server</h1>
+          <h1>Connect to a {configuredPlatformName()} server</h1>
           <GatewayLinkPanel registerLeave={(leave) => { leaveLink = leave; }} onLinked={() => exit("/agents")} />
         </Match>
         <Match when={step() === "model"}>

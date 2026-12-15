@@ -3,8 +3,9 @@ import type {
   SlackComponentChannelConfig,
   SlackComponentConfig,
 } from "@yoplai/shared";
-import { DEFAULT_MAIN_KEY } from "@yoplai/shared";
+import { DEFAULT_MAIN_KEY, platformName } from "@yoplai/shared";
 import { getSlackContext } from "../context.js";
+import { escapeMrkdwn } from "../utils/mrkdwn.js";
 import { buildSlackSessionKey } from "../utils/threads.js";
 
 export type SlackCommandData = {
@@ -126,7 +127,7 @@ export async function handleHelpCommand(
     "`/stop [session]` - Stop the current run",
     "`!new [session]` - Same as `/new` but works inside threads (per-thread session)",
     "`!stop [session]` - Same as `/stop` but works inside threads",
-    "`!pair` - Link your existing Yoplai account (same email as Slack)",
+    `\`!pair\` - Link your existing ${escapeMrkdwn(platformName(getSlackContext().getConfig().branding))} account (same email as Slack)`,
     "`/help` - Show this help message",
     "`/ping` - Health check",
     "",

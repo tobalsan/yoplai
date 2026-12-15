@@ -1,6 +1,6 @@
 import { readAgentChannelConfig } from "./config.js";
 import { WebClient } from "@slack/web-api";
-import { limitChannelReply } from "@yoplai/shared";
+import { limitChannelReply, platformName } from "@yoplai/shared";
 import type {
   AgentConfig,
   DeliveryOffer,
@@ -565,7 +565,8 @@ export function createSlackUserNotifier(ctx: ExtensionContext): UserNotifier {
   };
 }
 
-export function slackAgentTools(): ExtensionAgentTool[] {
+export function slackAgentTools(branding?: GatewayConfig["branding"]): ExtensionAgentTool[] {
+  const name = platformName(branding);
   return [
     {
       name: "slack.create_thread",
@@ -632,7 +633,7 @@ export function slackAgentTools(): ExtensionAgentTool[] {
     {
       name: "slack.pair",
       description:
-        "Create a single-use link (valid 10 minutes) that pairs the current Slack sender with their Yoplai account. Call it when the sender is unpaired and needs their own data or connections (e.g. \"check my email\"), then write the returned placeholder in your reply. Takes no arguments.",
+        `Create a single-use link (valid 10 minutes) that pairs the current Slack sender with their ${name} account. Call it when the sender is unpaired and needs their own data or connections (e.g. "check my email"), then write the returned placeholder in your reply. Takes no arguments.`,
       parameters: { type: "object", properties: {} },
       async execute(_args, { agent, sessionId, sessionOwnerId, userId, requesterId }) {
         const pairing = getSlackPairingService();
@@ -657,7 +658,7 @@ export function slackAgentTools(): ExtensionAgentTool[] {
           return {
             ok: true,
             link: SLACK_PAIR_LINK_PLACEHOLDER,
-            instructions: `Write ${SLACK_PAIR_LINK_PLACEHOLDER} verbatim in your reply where the link should go; it is replaced with the real link when sent. It expires in 10 minutes, works once, and only for this sender after signing in to Yoplai with the same email as Slack. After pairing, they should ask again.`,
+            instructions: `Write ${SLACK_PAIR_LINK_PLACEHOLDER} verbatim in your reply where the link should go; it is replaced with the real link when sent. It expires in 10 minutes, works once, and only for this sender after signing in to ${platformName(context?.getConfig().branding)} with the same email as Slack. After pairing, they should ask again.`,
           };
         } catch (error) {
           return { ok: false, error: error instanceof SlackPairingError ? error.message : "Slack pairing is unavailable. Try again." };

@@ -17,6 +17,7 @@ import type {
   SlackComponentDmConfig,
 } from "@yoplai/shared";
 import { classifyRunFailure, durableChannelCommandReply, parseDurableChannelCommand, runFailureMessage, DEFAULT_MAIN_KEY } from "@yoplai/shared";
+import { platformName } from "@yoplai/shared/branding";
 import { getSlackContext } from "./context.js";
 import { readChannelHistory, slackChannelMembers, verifyChannel } from "./channel-access.js";
 import { resolveSlackDmOwner, verifySlackPlace } from "./bot-registry.js";
@@ -58,7 +59,7 @@ import {
   type SlackEventIdentity,
 } from "./utils/dedupe.js";
 import { clearHistory, getHistory, recordMessage } from "./utils/history.js";
-import { markdownToMrkdwn } from "./utils/mrkdwn.js";
+import { escapeMrkdwn, markdownToMrkdwn } from "./utils/mrkdwn.js";
 import { withProactiveDmNotes, withThreadBindings } from "./store-scope.js";
 import type { SlackThreadSessionBinding } from "./thread-session-bindings.js";
 import {
@@ -504,7 +505,7 @@ function withPairingLink(
 ): Array<{ text?: string }> {
   if (!link) return payloads;
   if (!payloads.some((p) => p.text?.includes(SLACK_PAIR_LINK_PLACEHOLDER))) {
-    return [...payloads, { text: `Link your Yoplai account: ${link}` }];
+    return [...payloads, { text: `Link your ${escapeMrkdwn(platformName(getSlackContext().getConfig().branding))} account: ${link}` }];
   }
   return payloads.map((p) => ({
     ...p,
@@ -848,7 +849,7 @@ async function sendPairingLink(
   if (pairing && workspace) {
     try {
       const link = await pairing.issue(workspace, user, client);
-      text = `Link your existing Yoplai account: ${link}\nThis single-use link expires in 10 minutes.`;
+      text = `Link your existing ${escapeMrkdwn(platformName(getSlackContext().getConfig().branding))} account: ${link}\nThis single-use link expires in 10 minutes.`;
     } catch (error) {
       text = error instanceof SlackPairingError ? error.message : "Slack pairing is unavailable. Please try again.";
     }

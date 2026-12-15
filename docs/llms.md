@@ -6,6 +6,8 @@ Yoplai is a lightweight, self-hosted multi-agent gateway. It runs agents across 
 
 This document is the cross-package map for coding agents. Use it to find ownership and understand invariants. `README.md` is the beginner self-hosting path, `docs/README.md` indexes advanced user guides, and package READMEs remain authoritative for exhaustive extension detail.
 
+Browser and gateway copy resolve `branding.name` through the browser-safe `@yoplai/shared/branding` export. Gateway renders use the current config, and the sandbox input carries the resolved name.
+
 ## Repository layout
 
 - `apps/desktop` (`@yoplai/desktop`): Electron window. `pnpm desktop` builds with `tsc` and runs `launch.mjs`, a dev launcher that starts Electron in its own process group and forwards the first SIGINT/SIGTERM. `YOPLAI_UI_HOST` sets the bind host of the UI child. `YOPLAI_GATEWAY_HOST` sets the gateway address of the Vite proxy. The desktop sets both to `127.0.0.1` and starts the gateway with `--host 127.0.0.1` and the selected gateway, UI, and Apps ports. `src/launch-plan.ts` is the only module that knows how children start (dev mode: pnpm, tsx, Vite). `stack.ts` starts the plan in process groups, `links.ts` routes links, permissions, and navigation.

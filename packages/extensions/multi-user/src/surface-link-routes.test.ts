@@ -3,12 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GatewayConfigSchema, getSurfaceLinkService, registerSurfaceIdentityProvider, type ExtensionContext } from "@yoplai/shared";
+import { GatewayConfigSchema, getSurfaceLinkService, registerSurfaceIdentityProvider, type ExtensionContext, type GatewayConfig } from "@yoplai/shared";
 import { multiUserExtension } from "./index.js";
 import { createAuthMiddleware } from "./middleware.js";
 
 describe("surface linking HTTP routes", () => {
   let dataDir: string;
+  let config: GatewayConfig;
   let app: Hono;
   let api: Hono;
   let unregister: () => void;
@@ -28,7 +29,7 @@ describe("surface linking HTTP routes", () => {
 
   beforeEach(async () => {
     dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-surface-routes-"));
-    const config = GatewayConfigSchema.parse({ agents: [], server: { baseUrl }, gateway: { port: 4999 }, ui: { port: 4999 }, extensions: {
+    config = GatewayConfigSchema.parse({ agents: [], server: { baseUrl }, gateway: { port: 4999 }, ui: { port: 4999 }, extensions: {
       multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "surface-link-tests-secret-at-least-32-chars" },
     } });
     const context: ExtensionContext = {
@@ -53,6 +54,26 @@ describe("surface linking HTTP routes", () => {
     unregister();
     await multiUserExtension.stop();
     await fs.rm(dataDir, { recursive: true, force: true });
+  });
+
+  it("uses the current platform name on the Mattermost pairing page", async () => {
+    const mattermost = { ...identity, surface: "mattermost" as const };
+    const unregisterMattermost = registerSurfaceIdentityProvider({ ...mattermost, lookup: async () => ({ username: "Alice", email: "alice@example.test", isAgent: false }) });
+    try {
+      const url = await getSurfaceLinkService()!.issue(mattermost);
+      for (const [branding, name] of [
+        [undefined, "Yoplai"],
+        [{ name: "  Acme <Hub>  " }, "Acme &lt;Hub&gt;"],
+        [{ name: "  " }, "Yoplai"],
+      ] as const) {
+        config.branding = branding;
+        const response = await request(url);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain(`<h1>Connect Mattermost to ${name}</h1>`);
+      }
+    } finally {
+      unregisterMattermost();
+    }
   });
 
   it("shows sign-in for a public pairing link and returns to the same token", async () => {

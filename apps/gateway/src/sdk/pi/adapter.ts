@@ -12,7 +12,8 @@ import type { AgentConfig, McpAppView } from "@yoplai/shared";
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS,
   DEFAULT_RETRY_MAX_ATTEMPTS,
-  PI_SYSTEM_PROMPT,
+  piSystemPrompt,
+  platformName,
   claimAgentToolName,
   ContainerFileOutputRequestSchema,
   classifyRunFailure,
@@ -561,14 +562,16 @@ export const piAdapter: SdkAdapter = {
             })
           : undefined;
       };
+      const config = loadConfig();
+      const name = platformName(config.branding);
       const extensionPrompts = await getExtensionSystemPromptContributions(
         agent,
-        loadConfig(),
+        config,
         params.extensionRuntime,
         params.userId,
         params
       );
-      const { renderedContext, bootstrap } = agentPromptAdditions(params.context, isFirstRun);
+      const { renderedContext, bootstrap } = agentPromptAdditions(params.context, isFirstRun, name);
       const allAppendedPrompts = [
         bootstrap,
         ...extensionPrompts,
@@ -625,7 +628,7 @@ export const piAdapter: SdkAdapter = {
             });
           },
         ],
-        systemPromptOverride: () => PI_SYSTEM_PROMPT,
+        systemPromptOverride: () => piSystemPrompt(name),
         appendSystemPrompt:
           allAppendedPrompts.length > 0 ? allAppendedPrompts : undefined,
         additionalSkillPaths: [getBuiltInSkillsDir(), workspaceSkillsDir, managedSkills.directory],

@@ -10,6 +10,7 @@ import { clearSlackContext, setSlackContext } from "./context.js";
 import { createSlackThreadSessionBindingStore } from "./thread-session-bindings.js";
 import type { SlackBot } from "./bot.js";
 import type { SlackWebClient } from "./types.js";
+import { SlackPairingService, setSlackPairingService } from "./pairing.js";
 import { trackSlackSender } from "./requester.js";
 
 function agent(id: string, slack?: SlackAgentConfig): AgentConfig {
@@ -86,6 +87,34 @@ describe("slack agent tools", () => {
       "slack.list_item_delete",
       "slack.add_reaction",
     ]);
+  });
+
+  it("names the configured platform in the pairing tool and its instructions", async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "slack-pair-branding-"));
+    const pairing = new SlackPairingService(dataDir, "https://gateway.example.test");
+    const gateway = { ...config(), branding: { name: "  Acme  " } };
+    setSlackPairingService(pairing);
+    setSlackContext({ getConfig: () => gateway } as never);
+    const release = trackSlackSender({
+      agentId: "alpha", sessionKey: "main", sessionId: "session-1",
+      requesterId: "slack:T123:U123", user: "U123", channel: "D123", messageTs: "123.456",
+      client: {
+        auth: { test: async () => ({ ok: true, team_id: "T123" }) },
+        users: { info: async () => ({ ok: true, user: { id: "U123", name: "Alice", profile: { email: "alice@example.test" } } }) },
+      } as unknown as SlackWebClient,
+    });
+    try {
+      const pair = slackAgentTools(gateway.branding).find((tool) => tool.name === "slack.pair")!;
+      expect(pair.description).toContain("their Acme account");
+      expect(await pair.execute({}, {
+        agent: agent("alpha"), config: gateway, sessionId: "session-1", requesterId: "slack:T123:U123",
+      })).toMatchObject({ ok: true, instructions: expect.stringContaining("signing in to Acme with the same email as Slack") });
+    } finally {
+      release();
+      setSlackPairingService(undefined);
+      pairing.close();
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("add_reaction reacts to the trusted incoming message using its client without pairing", async () => {

@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { readCliRuntimesMode } from "./cli-runtimes.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { getAuditActor, recordSettingsChange } from "../audit/store.js";
-import { getAgent, isAgentActive, resolveWorkspaceDir } from "../config/index.js";
+import { getAgent, isAgentActive, loadConfig, resolveWorkspaceDir } from "../config/index.js";
 import type { createModelAccess } from "../desktop/model-access.js";
 import { updateAgentConfig } from "../extensions/agent-config-writer.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
@@ -163,7 +164,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
   routes.onError((error, c) => {
     if (error instanceof AgentManagementError) return c.json({ error: error.code, message: error.message }, error.status);
     if (error instanceof SkillError) return c.json({ error: error.code }, error.status === 404 ? 404 : 400);
-    return c.json({ error: "settings_failed", message: "Yoplai could not read or save the agent settings." }, 500);
+    return c.json({ error: "settings_failed", message: `${platformName(loadConfig().branding)} could not read or save the agent settings.` }, 500);
   });
 
   async function resolve(c: Context) {

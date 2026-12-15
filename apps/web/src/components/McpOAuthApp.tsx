@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../lib/capabilities";
 import { createSignal, onCleanup, Show, type JSX } from "solid-js";
 import { McpIcon } from "./McpExtensionCard";
 
@@ -65,7 +66,7 @@ export function McpOAuthStep(props: McpOAuthStepProps): JSX.Element {
         <button type="button" class="mcp-oauth-link" disabled={props.waiting} onClick={props.onChange}>Change</button>
       </div>
       <hr />
-      <p class="mcp-oauth-lead"><strong>{props.displayName} needs its own OAuth app.</strong> <span>It doesn't let Yoplai register one by itself, so create one in {props.displayName} and paste its details here.</span></p>
+      <p class="mcp-oauth-lead"><strong>{props.displayName} needs its own OAuth app.</strong> <span>It doesn't let {configuredPlatformName()} register one by itself, so create one in {props.displayName} and paste its details here.</span></p>
       <div class="mcp-oauth-step-row">
         <span class="mcp-oauth-num" aria-hidden="true">1</span>
         <div>

@@ -1,11 +1,12 @@
+import { platformName } from "@yoplai/shared/branding";
 import { defaultModel, freeModel, modelReadiness, pickerModel } from "./model-picker.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ModelSourceSchema, type ModelSource } from "@yoplai/shared";
 import { isAnthropicOAuthToken } from "./literal-key.js";
-import { checkLiteralModelKey, completeModelOnce, createModelAuth, credentialedModels, CUSTOM_KEY_CHECK_HEADERS, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
+import { checkLiteralModelKey, completeModelOnce, createModelAuth, credentialedModels, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
 import { getAuditActor, recordSettingsChange } from "../audit/store.js";
-import { loadConfig } from "../config/index.js";
+import { getLoadedConfig, loadConfig } from "../config/index.js";
 import { CatalogOperationError, installFromCatalog } from "../extensions/release-catalog.js";
 import { ExtensionOperationBusyError, getExtensionRuntime } from "../extensions/registry.js";
 import { cliRuntimeById, createHiddenRuntimes, readCliRuntimeStatuses } from "./cli-runtimes.js";
@@ -205,7 +206,7 @@ export function createModelAccess(home: string, deps: ModelAccessDeps = {}) {
       if (!model || !runtime.getProvider(provider)?.auth.apiKey?.login) return c.json({ error: "unknown_provider" }, 404);
       if (!checkOnly && !replace && (await runtime.listCredentials()).some((entry) => entry.providerId === provider)) return c.json({ error: "replacement_required", provider }, 409);
       const checked = await checkKey(provider, key, model.id, home, { config });
-      if (checked !== true) return c.json({ error: "key_check_failed", message: checked === "custom_headers" ? CUSTOM_KEY_CHECK_HEADERS : "The API key check failed." }, 422);
+      if (checked !== true) return c.json({ error: "key_check_failed", message: checked === "custom_headers" ? `${platformName(getLoadedConfig()?.branding)} cannot check this key because the model config adds custom headers.` : "The API key check failed." }, 422);
       if (!checkOnly) await runtime.login(provider, "api_key", {
         prompt: async (prompt) => {
           if (prompt.type !== "secret") throw new Error("The model access request failed.");

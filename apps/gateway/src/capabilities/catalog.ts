@@ -57,6 +57,7 @@ export type CapabilityCatalogInput = {
   extensions: Extension[];
   agents: AgentConfig[];
   callingAgentId: string;
+  brandingName?: string;
   mcpServers?: McpServerSource[];
   /** Public web base URL (no trailing slash) used to build clickable links. */
   webBaseUrl: string;
@@ -87,7 +88,8 @@ const SETTINGS_ONLY_EXTENSION_IDS = new Set([
 ]);
 
 async function discoveryTools(
-  extension: Extension
+  extension: Extension,
+  brandingName?: string
 ): Promise<ExtensionAgentTool[]> {
   try {
     if (extension.getDiscoveryTools) return await extension.getDiscoveryTools();
@@ -102,6 +104,7 @@ async function discoveryTools(
           version: 3,
           agents: [],
           extensions: {},
+          branding: brandingName === undefined ? undefined : { name: brandingName },
         } as unknown as GatewayConfig,
         env: {},
       }
@@ -154,7 +157,7 @@ export async function buildCapabilityCatalog(
   for (const extension of input.extensions) {
     if (extension.factory || extension.id === "mcp" || seen.has(extension.id)) continue;
     seen.add(extension.id);
-    const tools = await discoveryTools(extension);
+    const tools = await discoveryTools(extension, input.brandingName);
     const configRoutePath = resolveAgentConfigRoute(
       extension.configRoute,
       caller.id
@@ -391,6 +394,7 @@ export async function loadCapabilityCatalog(
     extensions: await availableExtensions(config),
     agents,
     callingAgentId,
+    brandingName: config.branding?.name,
     mcpServers: mcpWithTools,
     webBaseUrl: resolveWebBaseUrl(config),
   });

@@ -1,4 +1,5 @@
 import type { Context, Hono } from "hono";
+import { platformName } from "@yoplai/shared/branding";
 import { getSlackContextIfInitialized } from "./context.js";
 import { getSlackPairingService, SlackPairingError } from "./pairing.js";
 
@@ -19,11 +20,9 @@ strong{color:var(--text-primary);font-weight:600}
 .btn{display:inline-block;margin-top:12px;width:100%;text-align:center;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none;background:var(--bg-accent);color:var(--text-on-accent)}
 .btn:hover{filter:brightness(1.1)}`;
 
-const brandName = () => getSlackContextIfInitialized()?.getConfig().branding?.name?.trim() || "Yoplai";
-
 export function page(content: string): string {
   const branding = getSlackContextIfInitialized()?.getConfig().branding;
-  const name = escapeHtml(brandName());
+  const name = escapeHtml(platformName(branding));
   const logo = branding?.logo ? `<img src="/api/branding/logo" alt="">` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect Slack to ${name}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -88,7 +87,7 @@ export function registerSlackPairingRoutes(app: Hono): void {
         const returnTo = `/api/slack/pair/${encodeURIComponent(token)}`;
         const login = new URL("/login", service.baseUrl);
         login.searchParams.set("returnTo", returnTo);
-        return c.html(page(`${description}<p>Sign in to your existing ${escapeHtml(brandName())} account to connect Slack.</p><a class="btn" href="${escapeHtml(login.href)}">Sign in</a>`), c.req.method === "POST" ? 401 : 200);
+        return c.html(page(`${description}<p>Sign in to your existing ${escapeHtml(platformName(getSlackContextIfInitialized()?.getConfig().branding))} account to connect Slack.</p><a class="btn" href="${escapeHtml(login.href)}">Sign in</a>`), c.req.method === "POST" ? 401 : 200);
       }
       const user = getEligibleAccount(runtime.db, session.user.id);
       if (!user) {
