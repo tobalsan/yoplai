@@ -10,8 +10,8 @@ import { Modal } from "./ui/Modal";
 
 export const cliTargets = {
   pi: { runtime: "pi-cli", icon: "pi", label: "Pi CLI" },
-  codex: { runtime: "codex", icon: "codex", label: "Codex CLI" },
-  claude: { runtime: "claude-code", icon: "claude-code", label: "Claude Code" },
+  codex: { runtime: "codex", icon: "chatgpt", label: "Codex CLI" },
+  claude: { runtime: "claude-code", icon: "claude", label: "Claude Code" },
 } satisfies Record<SubagentRuntimeCli, { runtime: string; icon: string; label: string }>;
 
 function cliFor(runtime?: string) {

@@ -103,6 +103,8 @@
 .subagents-profile .subagents-tile { grid-area: tile; }
 .subagents-cli-tile { background: white; color: #242424; }
 .subagents-cli-tile .model-source-icon { width: auto; height: auto; background: none; }
+.subagents-cli-tile[data-cli="claude"] svg { width: 24px; height: 24px; }
+.subagents-cli-tile[data-cli="codex"] svg { width: 16px; height: 16px; }
 .subagents-cli-tile--unavailable .model-source-icon { opacity: .5; }
 .subagents-profile-details { grid-area: info; min-width: 0; }
 .subagents-profile-name {
@@ -141,12 +143,12 @@
   font-size: 13.5px;
 }
 
-.ui-modal.subagent-profile-dialog { width: min(540px, 100%); border-radius: 14px; }
+.ui-modal.subagent-profile-dialog { width: min(540px, 100%); border-radius: 14px; line-height: normal; box-shadow: var(--shadow); }
 .subagent-profile-dialog .ui-modal__header { padding: 22px 24px 0; border: 0; }
 .subagent-profile-dialog .ui-modal__header h2 { font-size: 17px; font-weight: 700; }
 .subagent-profile-dialog .ui-modal__body { padding: 2px 24px 0; gap: 0; }
-.subagent-profile-lede { margin: 0 0 20px; color: var(--text-secondary); font-size: 13.5px; }
-.subagent-profile-form { display: grid; gap: 16px; line-height: 1.45; }
+.subagent-profile-lede { margin: 2px 0 20px; color: var(--text-secondary); font-size: 13.5px; }
+.subagent-profile-form { display: grid; gap: 16px; }
 .subagent-profile-field { display: grid; gap: 6px; min-width: 0; }
 .subagent-profile-field label { font-size: 13px; font-weight: 600; }
 .subagent-description-label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -163,10 +165,10 @@
   font-size: 14px;
 }
 .subagent-profile-field > input:focus { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
-.subagent-profile-field p { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
+.subagent-profile-field p { margin: 0; color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; }
 .subagent-profile-field p:empty { display: none; }
 .subagent-profile-field [aria-invalid="true"] { border-color: var(--danger); }
-.subagent-profile-field p.subagent-field-error { color: var(--danger); }
+.subagent-profile-field p.subagent-field-error { color: var(--danger); line-height: normal; }
 .subagent-profile-dialog .ui-modal__footer {
   margin: 20px 24px 0;
   padding: 14px 0 18px;
@@ -207,21 +209,24 @@
 .ui-modal-overlay:has(.subagent-profile-dialog),
 .ui-confirm-backdrop:has(.subagent-remove-dialog) { background: rgb(0 0 0 / 42%); }
 
-.ui-confirm-dialog.subagent-remove-dialog { width: min(440px, 100%); padding: 22px 24px 18px; border-radius: 14px; }
-.subagent-remove-dialog h3 { margin-bottom: 4px; font-size: 17px; font-weight: 700; }
-.subagent-remove-dialog p { margin-bottom: 0; font-size: 13.5px; }
+.ui-confirm-dialog.subagent-remove-dialog { width: min(440px, 100%); padding: 22px 24px 18px; border-radius: 14px; line-height: normal; box-shadow: var(--shadow); }
+.ui-confirm-dialog.subagent-remove-dialog h3 { margin-bottom: 4px; font-size: 17px; font-weight: 700; }
+.ui-confirm-dialog.subagent-remove-dialog p { margin-bottom: 0; font-size: 13.5px; line-height: normal; }
 .subagent-remove-dialog .ui-confirm-actions { padding-top: 14px; border-top: 1px solid var(--border-default); }
 .subagent-remove-dialog .ui-confirm-actions .ui-button { min-height: 36px; padding: 0 14px; font-size: 14px; }
 
 @media (max-width: 768px) {
-  .settings-frame-head:has(+ .subagents-page) {
+  .settings-frame > .settings-frame-head.settings-frame-head--subagents:has(.settings-scope) {
     display: flex;
+    flex-direction: row-reverse;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     padding-top: 0;
   }
-  .settings-frame-head:has(+ .subagents-page) :is(.settings-back, .settings-scope) { margin-bottom: 4px; }
+  .settings-frame-head--subagents:has(.settings-scope) :is(.settings-back, .settings-scope) { margin: 0 0 4px; }
+  .settings-frame-head--subagents .settings-scope { min-width: 0; overflow-wrap: anywhere; }
+  .settings-frame-head--subagents .settings-back { flex: none; }
   .settings-frame-head + .account-page.subagents-page { padding-top: 0; }
   .subagents-profile { align-items: start; }
   .subagents-profile-menu-trigger { position: relative; }
@@ -229,6 +234,8 @@
   .subagent-profile-dialog .model-picker-rail { padding-block: 3px; }
   .subagent-profile-dialog .model-picker-rail-group { padding-block: 2px; gap: 1px; }
   .subagent-profile-dialog .model-picker-rail button { min-height: 30px; }
+  .subagent-profile-dialog .model-picker-header { padding-block: 2px 3px; }
+  .subagent-profile-dialog .model-picker-pane .search-picker-list { padding-block: 2px; }
   .ui-confirm-backdrop:has(.subagent-remove-dialog) { align-items: flex-end; padding: 10px; }
   .ui-confirm-dialog.subagent-remove-dialog { padding: 18px 16px 14px; }
 }

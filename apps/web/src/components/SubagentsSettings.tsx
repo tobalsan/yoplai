@@ -105,7 +105,7 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
               const provider = () => target()?.label ?? providerBrand(profile().provider ?? "");
               return <li class="subagents-profile">
                 <Show when={target()} fallback={<KeyTile />}>{(item) =>
-                  <span class="subagents-tile subagents-cli-tile" classList={{ "subagents-cli-tile--unavailable": !!broken() }}>
+                  <span data-cli={cli()} class="subagents-tile subagents-cli-tile" classList={{ "subagents-cli-tile--unavailable": !!broken() }}>
                     <ModelSourceIcon source={item().icon} />
                   </span>
                 }</Show>

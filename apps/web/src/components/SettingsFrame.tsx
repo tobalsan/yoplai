@@ -33,7 +33,7 @@ export function SettingsFrame(props: RouteSectionProps) {
 
   return <div class="settings-frame">
     <Show when={showHead()}>
-      <div class="settings-frame-head">
+      <div class="settings-frame-head" classList={{ "settings-frame-head--subagents": route()?.page === "subagents" || route()?.page === "agent-management" }}>
         <Show when={phone()}>
           <A class="settings-back" href="/settings"><i class="fa-solid fa-chevron-left" aria-hidden="true" />Settings</A>
         </Show>
