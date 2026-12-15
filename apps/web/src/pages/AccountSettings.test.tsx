@@ -14,6 +14,7 @@ vi.mock("../lib/rooms", async (importOriginal) => ({
 }));
 
 import { saveDurableMode } from "../api/durable-mode";
+import { resetLocalProfileForTests } from "../api/local-profile";
 import { setCapabilitiesForTests } from "../lib/capabilities";
 import { setDetailLevel } from "../lib/detail-level";
 import { AccountSettings } from "./AccountSettings";
@@ -37,6 +38,7 @@ function serve(overrides: (url: string, init?: RequestInit) => Response | undefi
     const custom = overrides(url, init);
     if (custom) return custom;
     if (url === "/api/me/durable-mode") return Response.json({ enabled: true });
+    if (url === "/api/me/profile") return Response.json({ name: null, email: null, photoUrl: null, gravatarUrl: null });
     if (url === "/api/admin/model-quota" && method === "GET") return Response.json({ generatedAt: 1, ...quotaSetting, logins: [] });
     if (url === "/api/admin/model-quota" && method === "PUT") {
       const change = JSON.parse(String(init?.body)) as { enabled?: boolean; display?: "used" | "left" };
@@ -67,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   dispose?.();
+  resetLocalProfileForTests();
   root.remove();
   vi.unstubAllGlobals();
 });
@@ -284,4 +287,105 @@ describe("Usage limits setting", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(page.queryByRole("switch", { name: "Usage limits" })).toBeNull();
   });
+});
+
+it("saves profile fields on blur and Enter, restores on Escape, and rejects clearing a saved field", async () => {
+  setCapabilitiesForTests({ multiUser: false });
+  let profile = { name: null, email: null, photoUrl: null, gravatarUrl: null };
+  const writes: unknown[] = [];
+  serve((path, init) => {
+    if (path !== "/api/me/profile") return;
+    if (init?.method === "PATCH") {
+      const change = JSON.parse(String(init.body));
+      writes.push(change);
+      profile = { ...profile, ...change };
+    }
+    return Response.json(profile);
+  });
+  const page = mount();
+  const name = await page.findByRole("textbox", { name: "Name" }) as HTMLInputElement;
+  const email = page.getByRole("textbox", { name: "Email" }) as HTMLInputElement;
+  await waitFor(() => expect(name.disabled).toBe(false));
+  name.focus();
+  fireEvent.input(name, { target: { value: "  Alex Moreau  " } });
+  name.blur();
+  await page.findByText("Saved");
+  expect(name.value).toBe("Alex Moreau");
+  fireEvent.input(email, { target: { value: "alex@example.com" } });
+  fireEvent.keyDown(email, { key: "Enter" });
+  await waitFor(() => expect(page.getAllByText("Saved")).toHaveLength(2));
+  expect(writes).toEqual([{ name: "Alex Moreau" }, { email: "alex@example.com" }]);
+
+  fireEvent.input(name, { target: { value: "Changed" } });
+  fireEvent.keyDown(name, { key: "Escape" });
+  expect(name.value).toBe("Alex Moreau");
+  name.focus();
+  fireEvent.input(name, { target: { value: "" } });
+  name.blur();
+  expect(page.getByText("Enter your name.")).toBeTruthy();
+  expect(name.getAttribute("aria-invalid")).toBe("true");
+  expect(writes).toHaveLength(2);
+});
+
+it("reports the photo source, rejects unsuitable files, and restores Gravatar on remove", async () => {
+  setCapabilitiesForTests({ multiUser: false });
+  const image = "https://gravatar.com/avatar/example?s=256&d=404";
+  const values = {
+    name: null,
+    email: null as string | null,
+    photoUrl: null as string | null,
+    gravatarUrl: null as string | null,
+  };
+  const writes: string[] = [];
+  serve((path, init) => {
+    if (!path.startsWith("/api/me/profile")) return;
+    if (init?.method === "PATCH") {
+      values.email = JSON.parse(String(init.body)).email;
+      values.gravatarUrl = image;
+    }
+    if (init?.method === "PUT") {
+      writes.push("PUT");
+      values.photoUrl = "/api/me/profile/photo?v=1";
+    }
+    if (init?.method === "DELETE") {
+      writes.push("DELETE");
+      values.photoUrl = null;
+    }
+    return Response.json(values);
+  });
+  const page = mount();
+  expect(await page.findByText("Upload a photo, or add your email below to use your Gravatar.")).toBeTruthy();
+  const email = page.getByRole("textbox", { name: "Email" }) as HTMLInputElement;
+  await waitFor(() => expect(email.disabled).toBe(false));
+  fireEvent.input(email, { target: { value: "alex@example.com" } });
+  fireEvent.keyDown(email, { key: "Enter" });
+  await page.findByText("No photo yet. Upload one here, or add one on Gravatar for your email.");
+  const avatar = () => root.querySelector(".profile-settings-avatar img")!;
+  expect(avatar().getAttribute("src")).toBe(image);
+  fireEvent.load(avatar());
+  expect(page.getByText("From Gravatar, for alex@example.com.")).toBeTruthy();
+
+  const picker = root.querySelector('input[type="file"]')!;
+  fireEvent.change(picker, { target: { files: [new File(["bad"], "bad.svg", { type: "image/svg+xml" })] } });
+  expect(page.getByText("Use a PNG, JPEG, WebP or GIF image under 5 MB.")).toBeTruthy();
+  expect(writes).toEqual([]);
+  fireEvent.change(picker, { target: { files: [new File(["png"], "photo.png", { type: "image/png" })] } });
+  await page.findByText("Your uploaded photo. Remove it to go back to your Gravatar or the default icon.");
+  expect(avatar().getAttribute("src")).toBe("/api/me/profile/photo?v=1");
+  expect(page.getByRole("button", { name: "Change photo" })).toBeTruthy();
+  fireEvent.click(page.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(avatar().getAttribute("src")).toBe(image));
+  fireEvent.load(avatar());
+  expect(page.getByText("From Gravatar, for alex@example.com.")).toBeTruthy();
+  expect(writes).toEqual(["PUT", "DELETE"]);
+});
+
+it("keeps local profile fields hidden in multi-user General settings", () => {
+  setCapabilitiesForTests({ multiUser: true, user: { id: "profile-settings-member" } });
+  serve();
+  const page = mount();
+  expect(page.queryByRole("textbox", { name: "Name" })).toBeNull();
+  expect(page.queryByRole("textbox", { name: "Email" })).toBeNull();
+  expect(page.queryByRole("button", { name: "Upload photo" })).toBeNull();
+  expect(fetch).not.toHaveBeenCalledWith("/api/me/profile", expect.anything());
 });

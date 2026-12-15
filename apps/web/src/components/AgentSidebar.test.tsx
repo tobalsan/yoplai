@@ -994,6 +994,9 @@ describe("AgentSidebar", () => {
       expect(document.activeElement).toBe(settings);
       const system = themes.getByRole("radio", { name: "System", checked: false });
       fireEvent.keyDown(settings, { key: "End" });
+      const profile = menu.getByRole("menuitem", { name: "Local user Add your name and email" });
+      expect(document.activeElement).toBe(profile);
+      fireEvent.keyDown(profile, { key: "ArrowUp" });
       expect(document.activeElement).toBe(light);
       fireEvent.keyDown(light, { key: "ArrowLeft" });
       expect(document.activeElement).toBe(system);
@@ -1036,8 +1039,8 @@ describe("AgentSidebar", () => {
       expect(queryByRole(container, "radiogroup", { name: "Theme" })).toBeNull();
       toggle.click();
       const menu = within(getByRole(container, "menu"));
-      expect(menu.getByText("Local")).toBeTruthy();
-      expect(menu.getByText("Single-user mode")).toBeTruthy();
+      expect(menu.getByText("Local user")).toBeTruthy();
+      expect(menu.getByRole("menuitem", { name: "Local user Add your name and email" }).getAttribute("href")).toBe("/settings/general");
       expect(menu.getByRole("menuitem", { name: "Settings" })).toBeTruthy();
       expect(menu.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
     } finally {

@@ -104,7 +104,10 @@ export async function fetchRoom(room: RoomRef, signal?: AbortSignal) {
   const detail = await roomRequest<RoomDetail>(roomPath(room, ""), signal ? { signal } : undefined);
   const gateway = room.gateway;
   if (gateway === undefined) return detail;
+  const personImage = (person: RoomPerson) => person.image?.startsWith("/api/me/profile/photo?v=")
+    ? { ...person, image: gatewayApiPath(gateway, person.image) } : person;
   return { ...detail, id: rawAgentId(detail.id, gateway),
+    owner: personImage(detail.owner), people: detail.people.map(personImage),
     agents: detail.agents.map((agent) => ({ ...roomAvatar(agent, gateway), id: rawAgentId(agent.id, gateway) })) };
 }
 

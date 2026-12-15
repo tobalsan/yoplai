@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { findByRole, fireEvent, getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
+import { findByRole, fireEvent, getByRole, getByLabelText, queryByRole, waitFor, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import App from "./App";
 import { FIRST_GREETING } from "./desktop-setup/first-chat";
+import { resetLocalProfileForTests } from "./api/local-profile";
 import { loadCapabilities, resetCapabilitiesForTests } from "./lib/capabilities";
 
 vi.mock("./auth/client", () => ({
@@ -69,6 +70,7 @@ beforeEach(() => {
       return response({ version: 1, wizardExited, skipped: body.skipped ?? [], firstChat, completed });
     }
     if (overridden) return overridden;
+    if (path === "/api/me/profile") return response({ name: null, email: null, photoUrl: null, gravatarUrl: null, ...body });
     if (path === "/api/model-access") return response({
       owned: [{ providerId: "openai", type: "api_key" }], cliRuntimes: [{ id: "pi-cli", name: "Pi CLI", detected: true, installed: true, enabled: true }],
       attempts: [], apiKeyProviders: [{ id: "openai", name: "OpenAI" }, { id: "mistral", name: "Mistral" }],
@@ -82,12 +84,19 @@ beforeEach(() => {
   }));
   root = document.body.appendChild(document.createElement("div"));
 });
-afterEach(() => { dispose?.(); dispose = undefined; root.remove(); resetCapabilitiesForTests(); vi.unstubAllGlobals(); });
+afterEach(() => { dispose?.(); dispose = undefined; root.remove(); resetLocalProfileForTests(); resetCapabilitiesForTests(); vi.unstubAllGlobals(); });
 
 function boot(path: string) { history.replaceState({}, "", path); dispose = render(() => <App />, root); }
 // The heading shows at once; the provider rows follow when the first model read ends.
-async function modelScreen() { await click("Get started"); await click("Continue"); await heading("Choose a model provider"); await findByRole(root, "region", { name: "API key" }); }
-async function linkScreen() { await click("Get started"); await click("Connect to a Yoplai server"); await click("Continue"); }
+async function choiceScreen() {
+  await click("Get started");
+  fireEvent.input(getByLabelText(root, "Name"), { target: { value: "Alex Moreau" } });
+  fireEvent.input(getByLabelText(root, "Email"), { target: { value: "alex@example.com" } });
+  await click("Continue");
+  await heading("Where do your agents run?");
+}
+async function modelScreen() { await choiceScreen(); await click("Continue"); await heading("Choose a model provider"); await findByRole(root, "region", { name: "API key" }); }
+async function linkScreen() { await choiceScreen(); await click("Connect to a Yoplai server"); await click("Continue"); }
 
 it("redirects to setup, shows Back after welcome, and saves a skipped screen", async () => {
   boot("/agents");
@@ -96,13 +105,17 @@ it("redirects to setup, shows Back after welcome, and saves a skipped screen", a
   expect(getByRole(root, "img", { name: /^Yoplai$/i })).toBeTruthy();
   expect(queryByRole(root, "button", { name: "Back" })).toBeNull();
   await click("Get started");
-  await heading("Where do your agents run?");
+  await heading("What should your agents call you?");
   await click("Back");
   await heading("All your agents. One app.");
   await click("Get started");
   await click("Skip");
+  await heading("Where do your agents run?");
+  expect(location.pathname).toBe("/setup");
+  expect(setupWrites).toEqual([{ skipped: ["profile"] }]);
+  await click("Skip");
   await waitFor(() => expect(location.pathname).toBe("/agents"));
-  expect(setupWrites).toEqual([expect.objectContaining({ wizardExited: true, skipped: ["choice"] })]);
+  expect(setupWrites[1]).toMatchObject({ wizardExited: true, skipped: ["profile", "choice"] });
 });
 
 it.each([false, undefined])("does not read setup when the capability is %s", async (flag) => {
@@ -1010,4 +1023,45 @@ it.each([
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/model-access/models", expect.anything()));
     expect(queryByRole(root, "button", { name: "Fix model access" })).toBeNull();
   }
+});
+
+it("validates the profile step and saves both fields before choosing where agents run", async () => {
+  const submitted: unknown[] = [];
+  overrides = (path, method, body) => {
+    if (path !== "/api/me/profile" || method !== "PATCH") return;
+    submitted.push(body);
+    return response({ ...body, photoUrl: null, gravatarUrl: null });
+  };
+  boot("/agents");
+  await click("Get started");
+  await heading("What should your agents call you?");
+  expect(getByRole(root, "img", { name: "Step 2 of 5" })).toBeTruthy();
+  await click("Continue");
+  const name = getByLabelText(root, "Name");
+  const email = getByLabelText(root, "Email");
+  expect(document.activeElement).toBe(name);
+  expect(name.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.input(name, { target: { value: "Alex Moreau" } });
+  fireEvent.input(email, { target: { value: "alex@example" } });
+  await click("Continue");
+  expect(document.activeElement).toBe(email);
+  expect(email.getAttribute("aria-invalid")).toBe("true");
+  expect(submitted).toEqual([]);
+  fireEvent.input(email, { target: { value: "alex@example.com" } });
+  await click("Continue");
+  await heading("Where do your agents run?");
+  expect(submitted).toEqual([{ name: "Alex Moreau", email: "alex@example.com" }]);
+});
+
+it("lets setup progress after a failed profile save by skipping the step", async () => {
+  overrides = (path, method) => path === "/api/me/profile" && method === "PATCH" ? response({}, 503) : undefined;
+  boot("/agents");
+  await click("Get started");
+  fireEvent.input(getByLabelText(root, "Name"), { target: { value: "Alex Moreau" } });
+  fireEvent.input(getByLabelText(root, "Email"), { target: { value: "alex@example.com" } });
+  await click("Continue");
+  expect(await findByRole(root, "alert")).toHaveProperty("textContent", "The request failed. Try again.");
+  await click("Skip");
+  await heading("Where do your agents run?");
+  expect(setupWrites).toEqual([{ skipped: ["profile"] }]);
 });

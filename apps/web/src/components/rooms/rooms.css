@@ -49,3 +49,5 @@
   font-weight: 600;
   line-height: 1;
 }
+
+.room-local-face { color: var(--text-secondary); }

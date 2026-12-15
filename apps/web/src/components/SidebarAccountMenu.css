@@ -157,3 +157,21 @@
 @media (max-width: 768px) {
   .account-menu-item { min-height: 44px; }
 }
+
+.account-menu-identity-link {
+  margin: 0 4px;
+  padding: 6px;
+  border-radius: 7px;
+  text-decoration: none;
+}
+.account-menu-identity-link:hover,
+.account-menu-identity-link:focus-visible { background: var(--bg-raised); }
+.account-menu-identity-link .sidebar-account-body { flex: 1; }
+.sidebar-account-invite { color: var(--accent); }
+.account-menu-identity-chevron {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.account-menu-identity-link:is(:hover, :focus-visible) .account-menu-identity-chevron { opacity: 1; }

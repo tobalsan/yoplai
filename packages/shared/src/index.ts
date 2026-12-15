@@ -35,3 +35,4 @@ export * from "./channel-bots.js";
 export * from "./channel-reply.js";
 
 export * from "./room-mentions.js";
+export * from "./local-profile.js";

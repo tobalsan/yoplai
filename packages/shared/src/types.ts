@@ -1383,6 +1383,7 @@ const GatewayCommonFields = {
     /** Rings and bars show the share used (default) or the share left. */
     display: z.enum(["used", "left"]).optional(),
   }).optional(),
+  localUser: z.object({ name: z.string().optional(), email: z.string().optional() }).optional(),
   modelRouting: ModelRoutingConfigSchema.optional().default({}),
   apps: z.object({
     origin: z.string().optional(),

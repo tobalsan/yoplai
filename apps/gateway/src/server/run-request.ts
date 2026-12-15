@@ -1,3 +1,5 @@
+import { localUserName } from "../local-user/profile.js";
+import { isExtensionLoaded } from "../extensions/registry.js";
 import { findChatCommand } from "../agents/chat-command.js";
 import { parseThinkDirective } from "../sessions/directives.js";
 import { DEFAULT_RESET_TRIGGERS } from "../sessions/store.js";
@@ -80,11 +82,12 @@ export function isSafeSessionId(sessionId: string): boolean {
   );
 }
 
-function userContext(
+export function requestUserContext(
   authContext: RunRequestAuthContext
 ): AgentContext | undefined {
-  if (!authContext) return undefined;
-  return buildUserContext({ name: authContext.user.name ?? undefined });
+  if (authContext) return buildUserContext({ name: authContext.user.name });
+  const name = isExtensionLoaded("multiUser") ? null : localUserName();
+  return name ? buildUserContext({ name }) : undefined;
 }
 
 function immediateReset(
@@ -167,7 +170,7 @@ export async function normalizeRunRequest({
         sessionKey: data.sessionKey,
         thinkLevel: data.thinkLevel,
         deviceTurnToken: data.deviceTurnToken,
-        context: userContext(authContext),
+        context: requestUserContext(authContext),
         extensionRuntime,
         source,
         onEvent,
@@ -226,7 +229,7 @@ export async function normalizeRunRequest({
       thinkLevel: data.thinkLevel as ThinkLevel | undefined,
       deviceTurnToken: data.deviceTurnToken,
       turnId,
-      context: userContext(authContext),
+      context: requestUserContext(authContext),
       extensionRuntime,
       source,
       onEvent,

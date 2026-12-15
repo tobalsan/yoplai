@@ -1,4 +1,6 @@
+import { GatewayConfigSchema } from "@yoplai/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setLoadedConfig } from "../config/index.js";
 
 const resolveSessionId = vi.fn();
 const isAbortTrigger = vi.fn();
@@ -30,6 +32,7 @@ const agent = {
 describe("normalizeRunRequest", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setLoadedConfig(GatewayConfigSchema.parse({ agents: [] }));
     isAbortTrigger.mockReturnValue(false);
     normalizeInboundAttachments.mockImplementation(
       async (attachments) => attachments

@@ -1,3 +1,4 @@
+import { localUserName } from "../local-user/profile.js";
 import { FileAttachmentSchema, SendMessageRequestSchema, type FileAttachment } from "@yoplai/shared";
 export { isDurableChatId, targetsDurableMain } from "@yoplai/shared";
 
@@ -41,7 +42,7 @@ export function parseDurableWebSend(input: DurableWebRequest, options?: { allowA
 }
 
 export function durableWebSender(auth: { user: { name?: string }; session: { userId: string } } | null): WebSender {
-  return auth ? { id: auth.session.userId, name: auth.user.name || "Web user" } : { id: "local", name: "Local user" };
+  return auth ? { id: auth.session.userId, name: auth.user.name || "Web user" } : { id: "local", name: localUserName() ?? "Local user" };
 }
 
 export class DurableAttachmentError extends Error {

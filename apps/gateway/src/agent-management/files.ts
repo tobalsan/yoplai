@@ -92,14 +92,18 @@ export function readAvatarState(directory: string, avatar: string | undefined): 
 export type UploadedAvatar = { bytes: Buffer; extension: "png" | "jpg" | "webp" | "gif" };
 const maxAvatarSize = 2 * 1024 * 1024;
 
-export async function readAvatarUpload(file: File): Promise<UploadedAvatar> {
-  if (file.size > maxAvatarSize) throw new AgentManagementError("avatar_too_large", 413, "Choose an image of 2 MB or less.");
-  const bytes = Buffer.from(await file.arrayBuffer());
-  const extension = bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" ? "png"
+export function avatarImageExtension(bytes: Buffer): UploadedAvatar["extension"] | undefined {
+  return bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" ? "png"
     : bytes.subarray(0, 3).toString("hex") === "ffd8ff" ? "jpg"
     : bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP" ? "webp"
     : /^(GIF87a|GIF89a)$/.test(bytes.toString("latin1", 0, 6)) ? "gif"
     : undefined;
+}
+
+export async function readAvatarUpload(file: File): Promise<UploadedAvatar> {
+  if (file.size > maxAvatarSize) throw new AgentManagementError("avatar_too_large", 413, "Choose an image of 2 MB or less.");
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const extension = avatarImageExtension(bytes);
   if (!extension) throw new AgentManagementError("invalid_avatar", 400, "Choose a PNG, JPEG, WebP, or GIF image.");
   return { bytes, extension };
 }

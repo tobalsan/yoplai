@@ -158,7 +158,9 @@ app.use("/api/*", (c, next) => {
 });
 // Core routes under multi-user prefixes (`/api/me`, `/api/admin`) that a single-user gateway also serves.
 // Exact paths only: anything below them stays behind the multi-user extension.
+const localProfilePaths = new Set(["/api/me/profile", "/api/me/profile/photo"]);
 const singleUserCorePaths = new Set([
+  ...localProfilePaths,
   "/api/me/main-agent", "/api/me/durable-mode", "/api/me/sidebar-order", "/api/me/agent-activity", "/api/me/agent-read", "/api/me/agent-focus",
   "/api/admin/top-extensions", "/api/admin/model-quota", "/api/admin/agent-management", "/api/admin/cli-runtimes",
   "/api/admin/subagents", "/api/admin/subagents/models", "/api/admin/subagents/builtin-models", "/api/admin/subagents/profiles",
@@ -174,6 +176,7 @@ app.use("/api/*", async (c, next) => {
   }
 
   const path = c.req.path;
+  if (localProfilePaths.has(path) && currentExtensionRuntime().isEnabled("multiUser")) return c.notFound();
   const runtime = currentExtensionRuntime();
   for (const matcher of runtime.getRouteMatchers()) {
     // These core routes are also available without multi-user.

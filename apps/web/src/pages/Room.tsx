@@ -430,7 +430,7 @@ function RoomView(props: { room: RoomRef }) {
                     onStartThread={threadId || context().archived || impersonationStatus()?.active ? undefined : (id) => void threads.start(id)}
                     threadLabel="Reply in thread" threadIcon="fa-regular fa-message" canStartThread={canReply}
                     threadActionBusy={threads.busy()} threadLink={threadId ? undefined : sourceLink}
-                    userAvatar={(item) => <RoomPersonAvatar name={item.sender} size={32} class="room-feed-avatar"
+                    userAvatar={(item) => <RoomPersonAvatar name={item.sender} local={item.senderId === "local"} size={32} class="room-feed-avatar"
                       image={context().people.find((person) => person.id === item.senderId)?.image} />}
                     isViewer={(item) => !!item.senderId && item.senderId === viewerId()}
                     assistantAvatar={(item) => <RoomAgentAvatar agent={answerAgent(item)} size={32} class="room-feed-avatar" />}

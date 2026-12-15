@@ -85,7 +85,7 @@ import { DurableAttachmentError, durableWebSender, isDurableChatId, isDurableSto
 import type { DurableHost } from "../durable/host.js";
 import type { DurableWeb } from "../durable/web.js";
 import type { OpsMetrics } from "./ops-metrics.js";
-import { normalizeRunRequest } from "./run-request.js";
+import { normalizeRunRequest, requestUserContext } from "./run-request.js";
 import { historyPage, activeContextUsage } from "../history/page.js";
 import { compactAgentSession } from "../agents/compact.js";
 import {
@@ -112,6 +112,7 @@ import { resolveSessionDataFile } from "../sessions/files.js";
 import { createOAuthRoutes } from "../oauth/routes.js";
 import { createMainAgentRoutes } from "../main-agent/routes.js";
 import { createDurableModeRoutes } from "../durable-mode/routes.js";
+import { localProfileRoutes } from "../local-user/routes.js";
 import { createAgentActivityRoutes } from "../durable-mode/agent-activity.js";
 import { createSidebarOrderRoutes } from "../durable-mode/sidebar-order.js";
 import { ingressFence } from "../durable-mode/fence.js";
@@ -154,6 +155,8 @@ api.use("/admin/agent-management", checkManagementWriteOrigin);
 api.use("/admin/cli-runtimes", checkManagementWriteOrigin);
 api.use("/admin/model-quota", checkManagementWriteOrigin);
 api.use("/admin/durable/backup", checkManagementWriteOrigin);
+api.use("/me/profile", checkManagementWriteOrigin);
+api.use("/me/profile/photo", checkManagementWriteOrigin);
 
 async function checkManagementWriteOrigin(c: Context, next: () => Promise<void>) {
   if (c.req.method !== "GET" && c.req.method !== "HEAD" && !allowsCatalogWriteOrigin(c.req.header("Origin"))) {
@@ -687,6 +690,7 @@ function contentDispositionFilename(filename: string): string {
 // OAuth connect framework (authorize + callback + status/disconnect).
 api.route("/", createMainAgentRoutes({ dataDir: CONFIG_DIR, getUserId: getRequestUserId, getEligibleAgents: getEligibleMainAgents }));
 api.route("/", createDurableModeRoutes({ dataDir: CONFIG_DIR, getUserId: getRequestUserId, isMultiUser: () => isExtensionLoaded("multiUser") }));
+api.route("/", localProfileRoutes);
 api.route("/", createSidebarOrderRoutes({
   dataDir: CONFIG_DIR,
   getUserId: getRequestUserId,
@@ -1815,9 +1819,7 @@ api.post("/agents/:id/compact", async (c) => {
       sessionId: entry.sessionId,
       userId,
       extensionRuntime: getExtensionRuntime(),
-      context: authContext?.user.name
-        ? { kind: "web", name: authContext.user.name }
-        : undefined,
+      context: authContext && !authContext.user.name ? undefined : requestUserContext(authContext),
     });
     return c.json(result);
   } catch (err) {
