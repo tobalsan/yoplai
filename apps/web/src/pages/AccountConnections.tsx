@@ -3,7 +3,7 @@ import { useSession } from "../auth/client";
 import { SlackPairingsSection } from "./SlackPairingsSection";
 import { SurfaceLinksSection } from "./SurfaceLinksSection";
 import { gatewayLinksRevision } from "../api/relay-link";
-import { capabilities } from "../lib/capabilities";
+import { capabilities, configuredPlatformName } from "../lib/capabilities";
 import { retryGatewayDiscovery, useGatewayDirectory } from "../lib/gateway-choice";
 import { useRequester } from "../lib/requester";
 import type { GatewayName } from "../api/gateway";
@@ -24,7 +24,7 @@ export function AccountConnections() {
         <style>{ACCOUNT_CONNECTIONS_STYLES}</style>
         <header class="account-page-header">
           <h1>Pairings</h1>
-          <p>Chat accounts linked to your Yoplai account, so agents know it's you.</p>
+          <p>Chat accounts linked to your {configuredPlatformName()} account, so agents know it's you.</p>
         </header>
         <Show when={!capabilities.multiUser} fallback={<PairingsView />}>
           <Show when={directory()} fallback={<p role="status">Loading linked gateways…</p>}>

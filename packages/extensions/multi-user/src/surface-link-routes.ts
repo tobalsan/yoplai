@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { getSurfaceLinkService, type GatewayConfig } from "@yoplai/shared";
+import { getSurfaceLinkService, platformName, type GatewayConfig } from "@yoplai/shared";
 import { getRequestAuthContext, isVerifiedBearerRequest } from "./middleware.js";
 import { getMultiUserRuntime } from "./runtime-state.js";
 import { getEligibleAccount } from "./users.js";
@@ -30,7 +30,7 @@ function isTrustedOrigin(c: Context, baseUrl: string): boolean {
 export function registerSurfaceLinkRoutes(app: Hono, getBranding: () => GatewayConfig["branding"] = () => undefined): void {
   const page = (content: string, surface = "surface account") => {
     const branding = getBranding();
-    const name = escapeHtml(branding?.name?.trim() || "Yoplai");
+    const name = escapeHtml(platformName(branding));
     const logo = branding?.logo ? '<img src="/api/branding/logo" alt="">' : "";
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect ${surface} to ${name}</title><style>${PAGE_STYLE}</style><link rel="stylesheet" href="/api/theme.css"></head><body><main><div class="brand">${logo}<span>${name}</span></div><h1>Connect ${surface} to ${name}</h1>${content}</main></body></html>`;
   };

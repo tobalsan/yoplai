@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "./capabilities";
 import type { QuotaDisplay, QuotaLogin, QuotaWindow } from "../api/model-quota";
 import { resetText, untilText, updatedText } from "./quota-format";
 
@@ -47,7 +48,7 @@ const ERROR_TEXT: Record<string, { short: string; text: string }> = {
   timeout: { short: "request timed out", text: "The usage request timed out. The next poll will retry." },
   rate_limited: { short: "rate limited", text: "The provider rate-limited the usage request. The next poll will retry." },
   http_error: { short: "provider error", text: "The provider returned an error. The next poll will retry." },
-  invalid_payload: { short: "unreadable response", text: "The provider sent a usage reading Yoplai could not read." },
+  invalid_payload: { short: "unreadable response", text: "The provider sent a usage reading {platform} could not read." },
 };
 
 /** The share a ring or bar shows: used, or left when the gateway is set to show usage left. */
@@ -144,7 +145,7 @@ export function quotaRing(login: QuotaLogin, now: number, display: QuotaDisplay 
   let alert: QuotaRingModel["alert"] = null;
   let note: string | null = null;
   if (state === "error") {
-    const full = PROVIDER_ERROR_TEXT[login.provider]?.[login.error!] ?? ERROR_TEXT[login.error!]?.text.replace("{provider}", providerName) ?? `Usage is unavailable (${login.error}).`;
+    const full = PROVIDER_ERROR_TEXT[login.provider]?.[login.error!] ?? ERROR_TEXT[login.error!]?.text.replace(/\{(provider|platform)\}/g, (_, field) => field === "provider" ? providerName : configuredPlatformName()) ?? `Usage is unavailable (${login.error}).`;
     const dot = full.indexOf(". ");
     alert = dot > 0 ? { tone: "muted", lead: full.slice(0, dot + 1), text: full } : { tone: "muted", text: full };
   }

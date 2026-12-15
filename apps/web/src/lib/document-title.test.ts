@@ -4,10 +4,12 @@ import { buildTitle, documentTitle, sectionForPath } from "./document-title";
 describe("document titles", () => {
   it("builds home titles with and without branding", () => {
     expect(documentTitle({ pathname: "/", brandingName: "Acme" })).toBe(
-      "Acme — Yoplai"
+      "Acme"
     );
     expect(documentTitle({ pathname: "/" })).toBe("Yoplai");
     expect(buildTitle(["", undefined, "Acme"])).toBe("Acme — Yoplai");
+    expect(documentTitle({ pathname: "/agents", brandingName: "  " })).toBe("Agents — Yoplai");
+    expect(documentTitle({ pathname: "/agents", brandingName: "  Acme  " })).toBe("Agents — Acme");
   });
 
   it("uses the resolved chat agent name when available", () => {
@@ -17,10 +19,10 @@ describe("document titles", () => {
         agentName: "Poms",
         brandingName: "Acme",
       })
-    ).toBe("Poms — Acme — Yoplai");
+    ).toBe("Poms — Acme");
     expect(
       documentTitle({ pathname: "/chat/poms", brandingName: "Acme" })
-    ).toBe("Acme — Yoplai");
+    ).toBe("Acme");
   });
 
   it.each([
@@ -37,14 +39,14 @@ describe("document titles", () => {
   ])("labels static route %s", (pathname, section) => {
     expect(sectionForPath(pathname)).toBe(section);
     expect(documentTitle({ pathname, brandingName: "Acme" })).toBe(
-      `${section} — Acme — Yoplai`
+      `${section} — Acme`
     );
   });
 
   it("leaves extension routes without a section label", () => {
     expect(
       documentTitle({ pathname: "/extensions/mcp", brandingName: "Acme" })
-    ).toBe("Acme — Yoplai");
+    ).toBe("Acme");
   });
 
   it("prefixes the complete branded title in development", () => {
@@ -54,6 +56,6 @@ describe("document titles", () => {
         brandingName: "Acme",
         devPrefix: "[DEV :3000] ",
       })
-    ).toBe("[DEV :3000] Agents — Acme — Yoplai");
+    ).toBe("[DEV :3000] Agents — Acme");
   });
 });

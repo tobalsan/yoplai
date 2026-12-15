@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -173,17 +174,17 @@ const failures = {
   folder_not_empty: [409, "Choose a folder that does not exist yet or is an empty directory."],
   folder_inside_agent: [409, "Choose a folder outside existing agent folders."],
   agent_id_used: [409, "An agent already uses this folder name as its ID. Choose another name."],
-  model_list_failed: [500, "Yoplai could not read the model list. Try again."],
+  model_list_failed: [500, () => `${platformName(loadConfig().branding)} could not read the model list. Try again.`],
   discovery_refused: [409, "The discovery rules do not allow this agent."],
-  write_failed: [500, "Yoplai could not save the agent. Try again."],
-  reload_failed: [500, "Yoplai could not reload the agent list. Try again."],
+  write_failed: [500, () => `${platformName(loadConfig().branding)} could not save the agent. Try again.`],
+  reload_failed: [500, () => `${platformName(loadConfig().branding)} could not reload the agent list. Try again.`],
 } as const;
 type CreateFailure = keyof typeof failures;
 
 class AgentCreateError extends AgentManagementError {
   constructor(code: CreateFailure) {
     const [status, message] = failures[code];
-    super(code, status, message);
+    super(code, status, typeof message === "string" ? message : message());
   }
 }
 

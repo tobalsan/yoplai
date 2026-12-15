@@ -15,9 +15,9 @@ export function loadAgentSystemFiles(agent: AgentConfig, workspaceDir: string) {
   });
 }
 
-export function agentPromptAdditions(context: AgentContext | undefined, firstRun: boolean) {
+export function agentPromptAdditions(context: AgentContext | undefined, firstRun: boolean, name: string) {
   return {
-    renderedContext: context ? renderAgentContext(context) : "",
+    renderedContext: context ? renderAgentContext(context, name) : "",
     bootstrap: firstRun ? FIRST_RUN_BOOTSTRAP_PROMPT : undefined,
   };
 }
@@ -44,6 +44,7 @@ export async function buildRuntimeSystemPrompt(
   displayName: string,
   context: AgentContext | undefined,
   firstRun: boolean,
+  name: string,
   tools: { contributions: string[]; runtimePath: string; deferredToolsSummary?: string },
 ): Promise<{ text: string; renderedContext?: string }> {
   const { loadSkillsFromDir } = await import("@earendil-works/pi-coding-agent");
@@ -54,9 +55,9 @@ export async function buildRuntimeSystemPrompt(
   }
   const available = filterAgentPromptSkills(skills, agent, workspaceSkillsDir);
   const files = await loadAgentSystemFiles(agent, workspaceDir);
-  const { renderedContext, bootstrap } = agentPromptAdditions(context, firstRun);
+  const { renderedContext, bootstrap } = agentPromptAdditions(context, firstRun, name);
   const preamble = [
-    `You are ${agent.name}, a Yoplai agent.`,
+    `You are ${agent.name}, a ${name} agent.`,
     agent.role && `Role: ${agent.role}`,
     agent.description,
     `Workspace: ${workspaceDir}`,

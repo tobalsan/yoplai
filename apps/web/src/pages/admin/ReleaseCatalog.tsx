@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../../lib/capabilities";
 import { For, Show, createComputed, createMemo, createResource, createSignal, createUniqueId, onCleanup, type JSX } from "solid-js";
 import type { ReleaseCatalogRow, ReleaseCatalogView } from "@yoplai/shared";
 import { changeReleaseCatalog, fetchCatalogRuntime, fetchReleaseCatalog, releaseCatalogChanged, saveCatalogRuntimePath } from "../../api/release-catalog";
@@ -8,7 +9,7 @@ import { TextField } from "../../components/ui/Field";
 import { createResourceKey } from "../../lib/resource-key";
 
 const badge = (entry: ReleaseCatalogRow) => ({ available: "Available", installed: "Installed", update: "Update available",
-  manual: "Managed by hand", incompatible: `Needs Yoplai ${entry.minYoplai}` })[entry.state];
+  manual: "Managed by hand", incompatible: `Needs ${configuredPlatformName()} ${entry.minYoplai}` })[entry.state];
 const label = (entry: ReleaseCatalogRow) => entry.name ?? entry.id;
 const usage = (entry: ReleaseCatalogRow) => `Used by ${entry.usedByAgents} ${entry.usedByAgents === 1 ? "agent" : "agents"}`;
 

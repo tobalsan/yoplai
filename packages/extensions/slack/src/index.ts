@@ -147,7 +147,7 @@ const slackExtension: Extension = {
   registerRoutes(app) { registerSlackPairingRoutes(app); registerCredentialConnectRoutes(app); },
   getAgentTools(_agent, context) {
     if (context?.config.extensions?.slack?.enabled === false) return [];
-    return slackAgentTools();
+    return slackAgentTools(context?.config.branding);
   },
   async start(ctx) {
     unregisterPlace = ctx.registerChannelPlaceVerifier?.("slack", verifySlackPlace);

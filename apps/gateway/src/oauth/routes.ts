@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
-import { getOAuthProvider, type CredentialScope, type OAuthAuthorizationStart } from "@yoplai/shared";
+import { getOAuthProvider, platformName, type CredentialScope, type OAuthAuthorizationStart } from "@yoplai/shared";
 import { getOAuthService, OAuthCallbackError, type OAuthService } from "./service.js";
+import { escapeHtml } from "../server/escape-html.js";
 import { loadConfig } from "../config/index.js";
 import { getAuditActor, recordSettingsChange } from "../audit/store.js";
 
@@ -250,7 +251,7 @@ function renderScopePage(provider: string, agentId: string, scopes: string | und
   const base = `/api/oauth/${encodeURIComponent(provider)}/authorize?${query.toString()}`;
   return `<!doctype html><html><head><meta charset="utf-8"><title>Connect ${escapeHtml(provider)}</title></head>
 <body><h1>Who is this connection for?</h1>
-${personalAvailable ? `<p><a href="${escapeHtml(base)}&amp;scope=personal">Just me</a></p>` : "<p>Sign in with a Yoplai user account to connect just for yourself.</p>"}
+${personalAvailable ? `<p><a href="${escapeHtml(base)}&amp;scope=personal">Just me</a></p>` : `<p>Sign in with a ${escapeHtml(platformName(loadConfig().branding))} user account to connect just for yourself.</p>`}
 ${teamAvailable ? `<p><a href="${escapeHtml(base)}&amp;scope=team">Whole team</a></p>` : ""}</body></html>`;
 }
 
@@ -263,15 +264,7 @@ function renderResultPage(success: boolean, message: string): string {
 .card{max-width:420px;padding:32px;border-radius:12px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.12);text-align:center}
 h1{color:${color};font-size:20px;margin:0 0 12px}p{color:#3c4043;margin:0}</style></head>
 <body><div class="card"><h1>${title}</h1><p>${escapeHtml(message)}</p>
-<p style="margin-top:16px;color:#5f6368;font-size:13px">You can close this window and return to Yoplai.</p></div>
+<p style="margin-top:16px;color:#5f6368;font-size:13px">You can close this window and return to ${escapeHtml(platformName(loadConfig().branding))}.</p></div>
 <script>try{window.opener&&window.opener.postMessage({type:"yoplai-oauth",success:${success}},"*")}catch(e){}</script>
 </body></html>`;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }

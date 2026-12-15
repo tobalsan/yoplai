@@ -1,3 +1,4 @@
+import { configuredPlatformName } from "../lib/capabilities";
 import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
 import type { ModelSource } from "@yoplai/shared/types";
 import { SearchPicker } from "../components/SearchPicker";
@@ -7,7 +8,7 @@ import { ModelSourceIcon } from "./ModelSourceIcon";
 import "./ModelPicker.css";
 
 const rail = [
-  { group: "Yoplai", ids: ["chatgpt", "claude", "keys"] },
+  { group: "platform", ids: ["chatgpt", "claude", "keys"] },
   { group: "Device", ids: ["pi", "codex", "claude-code", "opencode"] },
   { group: "", ids: ["environment"] },
 ] as const;
@@ -123,10 +124,10 @@ export function ModelPicker(props: {
   const detail = () => {
     const current = tab();
     if (current && runtimeTabs().has(current)) return "Local CLI · uses its own login";
-    if (current === "chatgpt" || current === "claude") return props.access ? "Subscription · signed in with Yoplai" : "Subscription";
+    if (current === "chatgpt" || current === "claude") return props.access ? `Subscription · signed in with ${configuredPlatformName()}` : "Subscription";
     if (current === "keys" && props.access) {
       const count = owned("keys").filter(({ type }) => type === "api_key").length;
-      if (count) return `${count} ${count === 1 ? "key" : "keys"} · added in Yoplai`;
+      if (count) return `${count} ${count === 1 ? "key" : "keys"} · added in ${configuredPlatformName()}`;
     }
     const types = [...new Set(tabModels().map(({ model }) => accountType(model)))];
     return types.join(" · ");
@@ -141,7 +142,7 @@ export function ModelPicker(props: {
     const current = selectedTab();
     if (model && current) return `${current === "keys" ? providerBrand(model.provider) : label(current)} · ${accountType(model)}`;
     const saved = unavailableTab();
-    return saved ? `${saved === "owned" ? "Yoplai" : saved === "cli" ? labels.cli : label(saved)} · Unavailable` : "Source not set";
+    return saved ? `${saved === "owned" ? configuredPlatformName() : saved === "cli" ? labels.cli : label(saved)} · Unavailable` : "Source not set";
   };
   const name = () => props.selected ? displayName(props.selected) : props.unavailable?.model;
   const summaryTab = (): string | undefined => selectedTab() ?? (unavailableTab() === "owned" ? "keys" : unavailableTab());
@@ -177,8 +178,8 @@ export function ModelPicker(props: {
     <div class="model-picker-rail">
       <div role="tablist" aria-label="Model sources" aria-orientation="vertical">
         <For each={rail}>{({ group, ids }) => <Show when={groupTabs(group, ids).some((source) => tabs().includes(source))}>
-          <div class="model-picker-rail-group" role={group ? "group" : "presentation"} aria-label={group || undefined}>
-            <Show when={group}><span aria-hidden="true">{group}</span></Show>
+          <div class="model-picker-rail-group" role={group ? "group" : "presentation"} aria-label={group === "platform" ? configuredPlatformName() : group || undefined}>
+            <Show when={group}><span aria-hidden="true">{group === "platform" ? configuredPlatformName() : group}</span></Show>
             <For each={groupTabs(group, ids).filter((source) => tabs().includes(source))}>{(source) => <button type="button" role="tab" id={`${id}-${source}`}
               title={label(source)} aria-label={label(source)}
               aria-selected={tab() === source} aria-controls={`${id}-models`} tabindex={tab() === source ? 0 : -1}

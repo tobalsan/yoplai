@@ -1966,7 +1966,7 @@ describe("Pi runner", () => {
     });
 
     const output = await runAgent(
-      createInput({
+      { ...createInput({
         workspaceDir,
         sessionDir,
         context: {
@@ -1980,9 +1980,10 @@ describe("Pi runner", () => {
               sender: "alice",
             },
             { type: "channel_name", name: "projects" },
+            { type: "sender_identity", unpaired: true },
           ],
         },
-      })
+      }), platformName: "Acme" }
     );
 
     const createAgentSessionArgs = piMock.createAgentSession.mock
@@ -1991,16 +1992,20 @@ describe("Pi runner", () => {
           resourceLoader: {
             options?: {
               appendSystemPrompt?: string[];
+              systemPromptOverride?: () => string;
             };
           };
         }
       | undefined;
+    expect(createAgentSessionArgs?.resourceLoader.options?.systemPromptOverride?.()).toContain("running inside Acme, a self-hosted multi-agent gateway.");
     expect(
       createAgentSessionArgs?.resourceLoader.options?.appendSystemPrompt
     ).toEqual(
       expect.arrayContaining([
         expect.stringContaining("[CHANNEL CONTEXT]"),
         expect.stringContaining("channel: slack"),
+        expect.stringContaining("isolated Acme container"),
+        expect.stringContaining("Acme account"),
       ])
     );
     expect(piMock.session.prompt).toHaveBeenCalledWith(

@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { assertCliRuntimeRun } from "../agent-management/cli-runtimes.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -1696,7 +1697,7 @@ export class DurableHost {
       const firstRun = await ensureWorkspaceFiles(workspaceDir);
       const displayName = this.runtime.getAgentRuntimes().get(agent.sdk)?.runtime.displayName ?? agent.sdk;
       const contributions = await durablePromptContributions(agent, config, principal, this.runtime, shared);
-      const prompt = await buildRuntimeSystemPrompt(agent, workspaceDir, displayName, undefined, firstRun, {
+      const prompt = await buildRuntimeSystemPrompt(agent, workspaceDir, displayName, undefined, firstRun, platformName(config.branding), {
         contributions, runtimePath: principal.conversationFiles.runtimePath,
       });
       const primary = { provider: agent.sdk, modelId: agent.model.model };
@@ -2088,7 +2089,7 @@ export class DurableHost {
       throw new Error(await this.recordFailure(conversation, submission.id, result));
     }
     if (result.status !== "done" || result.type === "write" || original.entry === undefined) {
-      throw new Error("Yoplai could not complete the turn.");
+      throw new Error(`${platformName(loadConfig().branding)} could not complete the turn.`);
     }
     const input = await conversation.commit((tx) => tx.entry(original.entry!), context);
     const answer = await this.publicAnswer(conversation, result.answer);

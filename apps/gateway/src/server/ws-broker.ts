@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer, type VerifyClientCallbackAsync } from "ws";
 import { DURABLE_MAIN_SESSION_ID } from "@yoplai/shared";
@@ -454,7 +455,7 @@ export class WsBroker {
     let terminalEventSent = false;
     let finish: (() => void) | undefined;
     let queued = false;
-    const failed = "Yoplai could not complete the turn.";
+    const failed = () => `${platformName(loadConfig().branding)} could not complete the turn.`;
     // The fence section ends when the send is admitted (Durable) or handed to the old runner, not when the turn ends.
     let release = () => {};
     const rejectSend = (message: string) => this.send(ws, { type: "error", code: "send_rejected", message, userMessage: message });
@@ -541,7 +542,7 @@ export class WsBroker {
             terminalEventSent = true;
             finish?.();
           }
-          this.send(ws, tagged && event.type === "error" ? { ...event, message: event.userMessage ?? failed } : event);
+          this.send(ws, tagged && event.type === "error" ? { ...event, message: event.userMessage ?? failed() } : event);
         },
         defaultSessionId: "default",
         allowTurnId,
@@ -576,7 +577,7 @@ export class WsBroker {
       }
       this.send(ws, {
         type: "error",
-        message: tagged ? failed : err instanceof Error ? err.message : String(err),
+        message: tagged ? failed() : err instanceof Error ? err.message : String(err),
       });
     } finally {
       release();

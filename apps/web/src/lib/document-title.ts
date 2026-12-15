@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { stripBase } from "./path";
 
 const sectionRoutes: Array<[RegExp, string]> = [
@@ -16,12 +17,12 @@ const sectionRoutes: Array<[RegExp, string]> = [
   [/^\/login$/, "Sign in"],
 ];
 
-export function buildTitle(segments: (string | undefined | null)[]): string {
+export function buildTitle(segments: (string | undefined | null)[], brandingName?: string | null): string {
   return [
     ...segments
       .filter((segment): segment is string => Boolean(segment?.trim()))
       .map((segment) => segment.trim()),
-    "Yoplai",
+    platformName({ name: brandingName }),
   ].join(" — ");
 }
 
@@ -45,8 +46,7 @@ export function documentTitle(options: {
     agentName,
     options.roomName,
     sectionForPath(path),
-    options.brandingName,
-  ]);
+  ], options.brandingName);
   const devPrefix = import.meta.env.VITE_YOPLAI_DEV === "true" || import.meta.env.VITE_AIHUB_DEV === "true"
     ? `[DEV :${import.meta.env.VITE_YOPLAI_UI_PORT ?? import.meta.env.VITE_AIHUB_UI_PORT ?? "?"}] ` : "";
   return `${options.devPrefix ?? devPrefix}${title}`;

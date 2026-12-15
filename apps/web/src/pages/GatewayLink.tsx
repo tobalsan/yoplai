@@ -9,7 +9,7 @@ import {
   fetchGatewayLinkConsent,
   openLocalCallback,
 } from "../api/gateway-link";
-import { capabilities } from "../lib/capabilities";
+import { capabilities, configuredPlatformName } from "../lib/capabilities";
 
 const errorText = (cause: unknown): string =>
   cause instanceof GatewayLinkApiError ? cause.message : describeGatewayLinkError("request_failed");
@@ -61,7 +61,7 @@ export function GatewayLink() {
             <p role="alert">Device links need a gateway with multi-user sign-in. This gateway has none.</p>
           </Match>
           <Match when={!requestId()}>
-            <p role="alert">This page needs a link request. Start the link from the Yoplai app on your computer.</p>
+            <p role="alert">This page needs a link request. Start the link from the {configuredPlatformName()} app on your computer.</p>
           </Match>
           <Match when={consent.loading}>
             <p role="status">Loading the link request…</p>

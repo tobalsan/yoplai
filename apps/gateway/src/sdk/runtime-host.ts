@@ -1,4 +1,5 @@
-import type { RuntimeHost } from "@yoplai/shared";
+import { platformName, type RuntimeHost } from "@yoplai/shared";
+import { loadConfig } from "../config/index.js";
 import { ensureWorkspaceFiles } from "../agents/workspace.js";
 import { getExtensionSystemPromptContributions } from "../extensions/prompts.js";
 import { appendSessionMeta, readSessionMeta } from "../history/store.js";
@@ -41,7 +42,7 @@ export function createRuntimeHost(params: SdkRunParams, displayName: string) {
       const firstRun = await ensureWorkspaceFiles(workspaceDir);
       const contributions = await getExtensionSystemPromptContributions(agent, undefined, extensionRuntime, userId, params);
       const { runtimePath } = getConversationFiles(agent.id, sessionId, userId);
-      return buildRuntimeSystemPrompt(agent, workspaceDir, displayName, context, firstRun, {
+      return buildRuntimeSystemPrompt(agent, workspaceDir, displayName, context, firstRun, platformName(loadConfig().branding), {
         contributions, runtimePath, deferredToolsSummary: await tools.summary(),
       });
     })(),

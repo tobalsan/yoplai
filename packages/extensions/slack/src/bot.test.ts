@@ -95,6 +95,7 @@ let dataDir = "";
 
 vi.mock("./context.js", () => ({
   getSlackContext: vi.fn(() => ({
+    getConfig: () => ({}),
     logger: { error: vi.fn(), warn: mockLoggerWarn },
     runAgent: mockRunAgent,
     getActiveRun: activeRunLookupAvailable ? mockGetActiveRun : undefined,
@@ -120,6 +121,7 @@ vi.mock("./context.js", () => ({
     },
   })),
   getSlackContextIfInitialized: vi.fn(() => ({
+    getConfig: () => ({}),
     getDataDir: () => dataDir,
     getSessionEntry: mockGetSessionEntry,
   })),

@@ -76,6 +76,7 @@ import type {
 } from "../api/types";
 import {
   capabilities,
+  configuredPlatformName,
   loadCapabilities,
 } from "../lib/capabilities";
 import {
@@ -1620,12 +1621,12 @@ function LiveChatView({ params, agent, setAgent, explicitSessionId, linked, comp
       </Show>
       <Show when={firstChat.failed() || missingModel()}>
         <div class="desktop-chat-repair">
-          <Show when={firstChat.failed()}><p role="alert">Yoplai could not complete the first turn.</p></Show>
+          <Show when={firstChat.failed()}><p role="alert">{configuredPlatformName()} could not complete the first turn.</p></Show>
           <Show when={firstChat.failed()}><Button onClick={() => void firstChat.retry()}>Try again</Button></Show>
           <Button onClick={() => navigate(repairModel())}>Fix model access</Button>
         </div>
       </Show>
-      <Show when={firstChat.readError()}><p role="status">Yoplai could not check the first turn. Yoplai will try again.</p></Show>
+      <Show when={firstChat.readError()}><p role="status">{configuredPlatformName()} could not check the first turn. {configuredPlatformName()} will try again.</p></Show>
       <ArchivedSessionBanner
         isArchived={isSessionArchived()}
         onRestore={async () => { await session.restoreArchived(); }}

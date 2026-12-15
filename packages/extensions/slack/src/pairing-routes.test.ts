@@ -123,7 +123,7 @@ describe("Slack pairing web routes", () => {
   });
 
   it("uses configured branding name and logo", async () => {
-    setSlackContext({ getConfig: () => ({ branding: { name: "Acme <Hub>", logo: "logo.png" } }) } as never);
+    setSlackContext({ getConfig: () => ({ branding: { name: "  Acme <Hub>  ", logo: "logo.png" } }) } as never);
     const html = await (await app.request(url)).text();
     expect(html).toContain("<h1>Connect Slack to Acme &lt;Hub&gt;</h1>");
     expect(html).toContain("existing Acme &lt;Hub&gt; account");

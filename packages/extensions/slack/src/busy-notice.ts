@@ -1,4 +1,5 @@
 import type { ExtensionContext } from "@yoplai/shared";
+import { escapeMrkdwn } from "./utils/mrkdwn.js";
 
 type ActiveRun = Awaited<ReturnType<NonNullable<ExtensionContext["getActiveRun"]>>>;
 type BusyNotice = { kind: "reply"; text: string } | { kind: "react" };
@@ -17,8 +18,7 @@ export function createBusyNoticePolicy() {
 
     let text = "I'm busy";
     if (run?.taskTitle) {
-      const title = (run.taskTitle.length > 200 ? `${run.taskTitle.slice(0, 200)}…` : run.taskTitle)
-        .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const title = escapeMrkdwn(run.taskTitle.length > 200 ? `${run.taskTitle.slice(0, 200)}…` : run.taskTitle);
       text += ` working on “${title}”`;
     }
     if (run) {

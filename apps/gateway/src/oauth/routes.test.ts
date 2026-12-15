@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JSDOM } from "jsdom";
 import type { GatewayConfig } from "@yoplai/shared";
+import * as config from "../config/index.js";
 import { createOAuthRoutes } from "./routes.js";
 import { OAuthService } from "./service.js";
 import { OAuthConnectionStore } from "./store.js";
@@ -28,6 +29,7 @@ describe("oauth routes", () => {
 
   beforeEach(() => {
     audit.mockClear();
+    vi.spyOn(config, "loadConfig").mockImplementation(makeConfig);
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth-routes-"));
     store = new OAuthConnectionStore(
       tmpDir,
@@ -219,6 +221,22 @@ describe("oauth routes", () => {
     expect(callback.status).toBe(400);
     expect(callback.headers.get("location")).toBeNull();
     expect(await callback.text()).toContain("You can close this window and return to Yoplai.");
+  });
+
+  it.each([
+    [undefined, "Yoplai"],
+    [{ name: "  Acme <Cloud>  " }, "Acme <Cloud>"],
+  ])("names the platform on the scope and result pages with branding %j", async (branding, name) => {
+    vi.spyOn(config, "loadConfig").mockReturnValue({ ...makeConfig(), branding });
+    const app = createOAuthRoutes(new OAuthService({ store, loadConfig: makeConfig }), undefined, undefined, undefined, () => true);
+    for (const [url, status, message] of [
+      ["/oauth/google/authorize?agent=a1", 200, `Sign in with a ${name} user account to connect just for yourself.`],
+      ["/oauth/google/callback?error=access_denied", 400, `You can close this window and return to ${name}.`],
+    ] as const) {
+      const response = await app.request(url);
+      expect(response.status).toBe(status);
+      expect(new JSDOM(await response.text()).window.document.body.textContent).toContain(message);
+    }
   });
 
   it("starts a team connection directly from an unscoped single-user browser link", async () => {

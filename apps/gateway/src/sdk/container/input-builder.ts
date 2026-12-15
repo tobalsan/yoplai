@@ -1,6 +1,7 @@
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS,
   DEFAULT_RETRY_MAX_ATTEMPTS,
+  platformName,
   readEnv,
   type ContainerInput,
   type GatewayConfig,
@@ -71,6 +72,7 @@ export class ContainerInputBuilder {
     const sessionOwnerId = params.sessionOwnerId === undefined ? params.userId : params.sessionOwnerId ?? undefined;
     return {
       agentId: params.agentId,
+      platformName: platformName(config.branding),
       codemode: params.agent.codemode,
       codemodeLimits: params.agent.codemodeLimits,
       toolDeferral: resolveToolDeferralConfig(params.agent.toolDeferral),

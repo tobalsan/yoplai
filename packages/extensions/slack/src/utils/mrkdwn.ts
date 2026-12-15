@@ -83,6 +83,10 @@ function convertTables(input: string): string {
   return output.join("\n");
 }
 
+export function escapeMrkdwn(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
 export function markdownToMrkdwn(input: string): string {
   const { text, tokens } = protectCode(input);
   const converted = convertTables(text)

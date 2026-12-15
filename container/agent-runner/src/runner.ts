@@ -31,7 +31,8 @@ import {
   ContainerDeliveryEnvelopeSchema,
   DEFAULT_RETRY_BASE_DELAY_SECONDS,
   DEFAULT_RETRY_MAX_ATTEMPTS,
-  PI_SYSTEM_PROMPT,
+  DEFAULT_PLATFORM_NAME,
+  piSystemPrompt,
   codemodeGuidance,
   parseClaudeQuotaHeaders,
   resolveCodemodeLimits,
@@ -269,7 +270,7 @@ async function runWithOAuthRecovery(
   await recover();
 }
 
-const CONTAINER_SYSTEM_PROMPT = `You are an AI agent running inside an isolated Yoplai container. Use the mounted workspace as your working directory. Coding tools run inside this container. Orchestration tools call back to the gateway.
+const containerSystemPrompt = (name: string) => `You are an AI agent running inside an isolated ${name} container. Use the mounted workspace as your working directory. Coding tools run inside this container. Orchestration tools call back to the gateway.
 
 Chromium and playwright-cli are installed.
 
@@ -409,7 +410,8 @@ export async function runAgent(
 
   const history: HistoryEvent[] = [];
   const context = input.context as AgentContext | undefined;
-  const renderedContext = context ? renderAgentContext(context) : "";
+  const name = input.platformName ?? DEFAULT_PLATFORM_NAME;
+  const renderedContext = context ? renderAgentContext(context, name) : "";
   const attachmentContext = formatNonImageAttachmentContext(input);
   const messageWithAttachments = attachmentContext
     ? `${input.message}\n\n${attachmentContext}`
@@ -578,9 +580,9 @@ export async function runAgent(
         path.join(input.workspaceDir, "skills"),
         ...(input.managedSkillsDir ? [input.managedSkillsDir] : []),
       ],
-      systemPromptOverride: () => PI_SYSTEM_PROMPT,
+      systemPromptOverride: () => piSystemPrompt(name),
       appendSystemPrompt: [
-        CONTAINER_SYSTEM_PROMPT,
+        containerSystemPrompt(name),
         ...(input.extensionSystemPrompts ?? []),
         renderedContext || undefined,
       ].filter((prompt): prompt is string => Boolean(prompt)),

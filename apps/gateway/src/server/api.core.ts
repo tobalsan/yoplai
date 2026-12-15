@@ -1,3 +1,4 @@
+import { platformName } from "@yoplai/shared/branding";
 import { createAgentSettingsRoutes } from "../agent-management/settings.js";
 import { createAgentDeleteRoutes } from "../agent-management/delete.js";
 import { bodyLimit } from "hono/body-limit";
@@ -345,7 +346,7 @@ api.get("/agent-management/models", async (c) => {
   try {
     return c.json(modelListResponse(await modelAccess.listModels({ singleUserOnly: requester.cliRuntimes })));
   } catch {
-    return c.json({ error: "model_list_failed", message: "Yoplai could not read the model list. Try again." }, 500);
+    return c.json({ error: "model_list_failed", message: `${platformName(loadConfig().branding)} could not read the model list. Try again.` }, 500);
   }
 });
 
@@ -788,7 +789,7 @@ api.get("/branding/icon", (c) => serveBrandingFile(c, loadConfig().branding?.ico
 
 api.get("/manifest.webmanifest", (c) => {
   const branding = loadConfig().branding;
-  const name = branding?.name ?? "Yoplai";
+  const name = platformName(branding);
   c.header("Content-Type", "application/manifest+json");
   c.header("Cache-Control", "no-cache");
   return c.body(
