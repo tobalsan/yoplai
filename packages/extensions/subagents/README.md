@@ -17,7 +17,7 @@ Durable Web chat shows live progress for native starts and resumes in Main and p
 - Run metadata, state, progress, raw logs, and normalized log reads
 - Resume, interrupt, archive, unarchive, and delete actions
 - Realtime `subagent_changed` websocket broadcasts
-- Parent-scoped run filtering for ChatView, Board, and other extensions
+- Parent-scoped run filtering for chat sessions and other callers
 
 Host callers can choose an existing `cwd`. Sandboxed callers use the parent's
 container and always work in `/workspace`.
@@ -51,13 +51,9 @@ Common parent strings:
 
 ```text
 agent-session:<agentId>:<sessionKey>
-board:<boardId>
-projects:<projectId>
 ```
 
-Use parents to keep each surface focused. For example, Board can show runs for
-the selected chat session with `agent-session:lead:main`, or broader board work
-with `board:main`.
+Use a parent such as `agent-session:lead:main` to filter runs for a chat session.
 
 ## Profiles
 
@@ -146,8 +142,7 @@ This includes CLI starts attributed to the agent.
 
 ### Legacy profiles
 
-Top-level `subagents` templates also resolve as runtime profiles while project
-screens migrate to the runtime extension. Those templates use `cli`:
+Top-level `subagents` templates also resolve as CLI runtime profiles. If a name appears in both places, the CLI profile in `extensions.subagents.profiles` wins. Those legacy templates use `cli`:
 
 ```json
 {
@@ -253,7 +248,7 @@ yoplai subagents list --status running
 List runs for a parent:
 
 ```sh
-yoplai subagents list --parent board:main
+yoplai subagents list --parent agent-session:lead:main
 ```
 
 Inspect one run:

@@ -32,7 +32,6 @@
 | `restore-in-progress.json`   | Recovery journal present while a restore is replacing live paths |
 | `audit.db`                   | Gateway settings audit, created on first change; secret values redacted |
 | `projects.json`              | Project numeric ID counter                      |
-| `threadit/<agentId>/delivering/` | Threadit reply-in-flight markers, one file per board message |
 
 ## Canonical history vs runtime sessions
 
@@ -88,17 +87,15 @@ uses this key for memory tools, keeper updates, and compaction summaries.
 `user:<owner>` documents remain private to each user's conversations. Room
 memory omits message references and private thread digests.
 
-## Project data
+## Retired extension data
 
-Project root defaults/configures separately through `extensions.projects.root`. Each project stores Markdown/frontmatter documents, slices, threads, generated scope map, Space state, and workspace metadata. See [Projects](projects.md).
-
-Board content may use `$YOPLAI_HOME` or `extensions.board.contentRoot`.
+Upgrades leave old project folders, worktrees, `projects.json`, `SCRATCHPAD.md`, and Threadit delivery markers under `threadit/<agentId>/delivering/` on disk. Operators can remove the old data by hand.
 
 ## Permissions and backups
 
 Treat these as secrets: `.env`, agent `.env`, `auth.json`, `oauth/`, `webhook-secrets.json`, `auth.db`, bot tokens, conversation history. OAuth token persistence requires encryption key and connection files are mode-restricted, but backup still sensitive.
 
-Back up config, agent workspaces, canonical history, project/board roots, and databases. Decide whether large media/output/runtime session data needs retention. For consistent snapshots, stop gateway or use storage-aware snapshot methods.
+Back up config, agent workspaces, canonical history, and databases. Decide whether large media/output/runtime session data needs retention. For consistent snapshots, stop gateway or use storage-aware snapshot methods.
 
 ## Repo-local development data
 

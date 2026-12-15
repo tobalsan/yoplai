@@ -160,7 +160,7 @@ describe("remote dashboard in a chat", () => {
     expect(queryByRole(root, "link", { name: "Open taskboard" })).toBeNull();
     expect(queryByRole(root, "button", { name: /^Device:/ })).toBeNull();
     more.click();
-    expect(getByRole(root, "link", { name: "Open taskboard" }).getAttribute("href")).toBe("/projects");
+    expect(queryByRole(root, "link", { name: "Open taskboard" })).toBeNull();
     const level = getByRole(root, "combobox", { name: "Thinking level" });
     getByRole(root, "button", { name: /^Device:/ }).click();
     expect(getByRole(root, "group", { name: "Device access" })).toBeTruthy();

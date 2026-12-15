@@ -89,7 +89,6 @@ export type StatusCallbacks = {
 };
 
 export type FileChangeCallbacks = {
-  onFileChanged?: (projectId: string, file: string) => void;
   onAgentChanged?: (projectId: string) => void;
   onError?: (error: string) => void;
 };
@@ -160,12 +159,6 @@ function connectProjectSocket(): void {
     onEvent: (event: RealtimeEvent) => {
       if (wsDebug()) {
         console.log("[ws] file event received:", event.type);
-      }
-      if (event.type === "file_changed") {
-        for (const subscriber of fileChangeSubscribers) {
-          subscriber.onFileChanged?.(event.projectId, event.file);
-        }
-        return;
       }
       if (event.type === "agent_changed") {
         for (const subscriber of fileChangeSubscribers) {

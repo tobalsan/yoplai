@@ -29,14 +29,6 @@ type ExtensionModule = Record<string, unknown>;
 const warnedUnknownExtensions = new Set<string>();
 
 const MONOREPO_DEV_EXTENSION_IMPORTS: Record<string, string> = {
-  "@yoplai/extension-board": new URL(
-    "../../../../packages/extensions/board/src/index.ts",
-    import.meta.url
-  ).href,
-  "@yoplai/extension-projects": new URL(
-    "../../../../packages/extensions/projects/src/index.ts",
-    import.meta.url
-  ).href,
   "@yoplai/extension-orchestrator": new URL(
     "../../../../packages/extensions/orchestrator/src/index.ts",
     import.meta.url
@@ -116,7 +108,6 @@ const EXTENSION_LOAD_PRIORITY: Record<string, number> = {
   mattermost: 10,
   slack: 10,
   telegram: 10,
-  threadit: 10,
 };
 
 const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
@@ -142,23 +133,6 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
         return { ...rootConfig, _perAgentFallback: hasPerAgent };
       }
       return hasPerAgent ? { _perAgent: true } : rootConfig;
-    },
-    routePrefixes: [],
-  },
-  threadit: {
-    packageName: "@yoplai/extension-threadit",
-    load: () =>
-      import("@yoplai/extension-threadit").then(
-        (module) => module.threaditExtension
-      ),
-    getConfig: (config) => {
-      const rootConfig = config.extensions?.threadit;
-      if (rootConfig) return rootConfig;
-      const hasPerAgent = config.agents?.some((agent) => {
-        const threadit = agent.extensions?.threadit;
-        return threadit !== undefined && threadit.enabled !== false;
-      });
-      return hasPerAgent ? { _perAgent: true } : undefined;
     },
     routePrefixes: [],
   },
@@ -253,19 +227,6 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     },
     routePrefixes: ["/api/agents/:id/heartbeat"],
   },
-  projects: builtInExtension(
-    "@yoplai/extension-projects",
-    "projectsExtension",
-    {
-      getConfig: (config) => config.extensions?.projects,
-      routePrefixes: [
-        "/api/areas",
-        "/api/projects",
-        "/api/activity",
-        "/api/taskboard",
-      ],
-    }
-  ),
   subagents: {
     load: () =>
       import("@yoplai/extension-subagents").then(
@@ -315,10 +276,6 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     getConfig: (config) => config.extensions?.multiUser,
     routePrefixes: ["/api/auth", "/api/me", "/api/admin", "/api/teams", "/api/surface-links"],
   },
-  board: builtInExtension("@yoplai/extension-board", "boardExtension", {
-    getConfig: (config) => config.extensions?.board,
-    routePrefixes: ["/api/board"],
-  }),
 };
 
 export function hasAgentRootConfig(agent: AgentConfig, extensionId: string): boolean {

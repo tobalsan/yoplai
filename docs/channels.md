@@ -1,6 +1,6 @@
 # Messaging channels
 
-Yoplai supports Discord, Slack, Telegram, Mattermost, IRC, and Threadit.
+Yoplai supports Discord, Slack, Telegram, Mattermost, and IRC.
 
 ## Set up a channel for one agent
 
@@ -15,7 +15,6 @@ The form writes settings under `extensions.<id>` in `agent.yaml`. It saves token
 | Telegram | `token`, comma-separated `allowedUsers` and `allowedChats`. An empty list allows nobody. |
 | Discord | `token`. Add a nested `dm` or `guilds` policy in YAML for advanced routing. |
 | IRC | `host`, `port`, `tls` (on by default), `nick`, optional `password` and `nickservPassword`, comma-separated `channelIds`, and `dmEnabled`. |
-| Threadit | `baseUrl` and `token`. You can provide the URL first, run `threadit.register` from the agent's chat, and approve the account on the board. |
 
 Existing top-level `mattermost`, `slack`, `telegram`, `discord`, and `irc` blocks still load and log a deprecation warning. Edit those settings in `agent.yaml` and use the app to enable or disable the channel.
 
@@ -279,17 +278,13 @@ workspace grants and live service responses remain unverified. [Mattermost API](
 
 IRC supports TLS/plain connections, channel and DM routing, mention/reply-all policies, batching, context, and safe reply formatting. See [IRC README](../packages/extensions/irc/README.md).
 
-## Threadit
-
-Threadit is a polling channel: an agent with a Threadit agent-account token answers messages that mention it or reply to it. Configure `extensions.threadit.token` (`$env:THREADIT_TOKEN`) in `agent.yaml` and `baseUrl` in the agent or root `extensions.threadit`. Replies, 👀/✅ reactions, activities, stop requests, and restart recovery are described in the [Threadit README](../packages/extensions/threadit/README.md).
-
-Human senders can use `!pair` to receive a ten-minute, single-use linking URL in the thread. Set an email in the Threadit profile first; it must match the signed-in Yoplai email. Linked runs use that user's personal credentials and agent access, with a distinct requester per human and shared thread storage. Manage links in **Account connections**; see [Account linking](../packages/extensions/threadit/README.md#account-linking).
-
 ## Channel context
 
 Inbound Slack/Discord/Mattermost runs append normalized channel context to system prompt and canonical history, including source, place, conversation type, sender, and available thread/history metadata. Gateway/web/CLI runs do not receive messaging channel context.
 
 ## Proactive delivery
+
+Threadit has been retired. You can unlink old Threadit accounts under **Settings → Pairings**. A scheduled delivery to Threadit is logged as skipped and recorded in the job’s last delivery result.
 
 Scheduler jobs can deliver results to registered Discord, Slack, Telegram, or Mattermost sinks. Agent tools may also send messages/create threads where extension permits. Missing/failed delivery target is recorded without changing scheduler run outcome.
 

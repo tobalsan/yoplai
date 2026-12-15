@@ -10,7 +10,6 @@
   },
   "include": ["src/**/*"],
   "references": [
-    { "path": "../../shared" },
-    { "path": "../projects" }
+    { "path": "../../shared" }
   ]
 }

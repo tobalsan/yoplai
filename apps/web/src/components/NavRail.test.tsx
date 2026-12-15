@@ -174,14 +174,14 @@ it.each([
 const railButtons = () => Array.from(document.querySelectorAll<HTMLElement>(".nav-rail .nav-rail-button"))
   .map((button) => button.getAttribute("aria-label"));
 
-it("orders the rail Chats, Search, Board, Orchestrator, Agents, Skills, Dashboards, with the gear last", () => {
+it("omits Board even with a legacy capability and keeps the remaining rail order", () => {
   setCapabilitiesForTests({ extensions: { projects: true, orchestrator: true } });
   const dispose = mountShell();
   try {
-    expect(railButtons()).toEqual(["Chats", "Search", "Board", "Orchestrator", "Agents", "Skills", "Dashboards", "Settings"]);
+    expect(railButtons()).toEqual(["Chats", "Search", "Orchestrator", "Agents", "Skills", "Dashboards", "Settings"]);
     const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
     expect(rail.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/", "/projects", "/orchestrator", "/agents", "/skills", "/dashboards",
+      "/", "/orchestrator", "/agents", "/skills", "/dashboards",
     ]);
     expect(rail.queryByRole("link", { name: "Admin" })).toBeNull();
     expect(rail.queryByRole("link", { name: "Teams" })).toBeNull();
@@ -190,7 +190,7 @@ it("orders the rail Chats, Search, Board, Orchestrator, Agents, Skills, Dashboar
   }
 });
 
-it("leaves out Board and Orchestrator when their extensions are off", () => {
+it("leaves out Orchestrator when its extension is off", () => {
   setCapabilitiesForTests({ extensions: {} });
   const dispose = mountShell();
   try {
@@ -513,7 +513,7 @@ describe("collapsed rail hover peek", () => {
     }
   });
 
-  it.each(["Search", "Agents", "Board", "Orchestrator", "Settings"])("dismisses after 120 ms on %s", (label) => {
+  it.each(["Search", "Agents", "Orchestrator", "Settings"])("dismisses after 120 ms on %s", (label) => {
     vi.useFakeTimers();
     setCapabilitiesForTests({ extensions: { projects: true, orchestrator: true } });
     const { dispose } = mountCollapsed();

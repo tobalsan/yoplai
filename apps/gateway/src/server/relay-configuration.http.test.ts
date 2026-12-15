@@ -127,7 +127,7 @@ beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "relay-http-"));
   previousHome = process.env.YOPLAI_HOME;
   process.env.YOPLAI_HOME = home;
-  await writeTestV3Config(home, { agents: [{ id: "local" }], extensions: { scheduler: {} } });
+  await writeTestV3Config(home, { agents: [{ id: "local" }], extensions: { scheduler: {}, subagents: { enabled: false } } });
   vi.resetModules();
   const { loadConfig } = await import("../config/index.js");
   const { loadExtensions } = await import("../extensions/registry.js");
@@ -346,7 +346,7 @@ describe("real HTTP adapter: accepted requests", () => {
   });
 
   it("keeps the local extension gate for a disabled extension", async () => {
-    const response = await fetch(`${base}/api/projects`);
+    const response = await fetch(`${base}/api/agents/local/subagents?conversation=main`);
     await expectJsonError(response, 404, "extension_disabled");
     expect(remoteCalls).toEqual([]);
   });

@@ -244,11 +244,11 @@ Ask a Pi agent explicitly to change its instructions, for example, "From now on,
 
 The single-user operator counts as a superadmin. In multi-user mode, the run must identify an eligible account; an admin may change instructions for any agent they can chat with. Plain users must ask an admin, and shared-file changes require a superadmin.
 
-Both tools require a human chat source (`web`, `slack`, `discord`, `telegram`, `mattermost`, `irc`, or `threadit`) with no agent sender. Scheduled jobs, webhooks, heartbeats, dreams, orchestrator runs, and agent-to-agent turns are refused. Human replies in bound Slack and Mattermost threads remain eligible even when the run is marked `background`.
+Both tools require a human chat source (`web`, `slack`, `discord`, `telegram`, `mattermost`, `irc`) with no agent sender. Scheduled jobs, webhooks, heartbeats, dreams, orchestrator runs, and agent-to-agent turns are refused. Human replies in bound Slack and Mattermost threads remain eligible even when the run is marked `background`.
 
 IRC trusts configured `humanNicks` as the user in single-user mode; nicknames are not authenticated. All other IRC authors are treated as agent senders and refused.
 
-Multi-user changes currently require the web app or Slack with a linked eligible account. Discord, Mattermost, Telegram, IRC, and Threadit do not supply a platform account ID; these surfaces must use the web app or ask an admin. Single-user mode works on every listed chat surface.
+Multi-user changes currently require the web app or Slack with a linked eligible account. Discord, Mattermost, Telegram, and IRC do not supply a platform account ID; these surfaces must use the web app or ask an admin. Single-user mode works on every listed chat surface.
 
 `expected` is the full current file text and `content` the full replacement. A stale `expected` refuses the write: re-read and retry. A missing `AGENTS.md` can be created with `expected: ""`. Shared `file` must be a bare `.md` filename: no paths, `..`, new files, or symlink escapes. This shared folder is separate from the sandbox's `/shared` mount setting.
 
@@ -277,7 +277,7 @@ Core `yoplai.json` fields:
 | ------------------------------------ | ------------------------------------------------------------------- |
 | `version`                            | Config version; current value is `3`                                |
 | `agents`                             | Agent directory or glob, or array of them                           |
-| `defaultProjectManager`              | Preferred board/project lead agent id                               |
+| `defaultProjectManager`              | Legacy agent-list hint for the configured project lead                               |
 | `gateway`, `ui`, `server`, `web`     | Network and public/base URL settings                                |
 | `canvas`                             | Dashboard serving (`enabled`, optional public `baseUrl`)            |
 | `apps`                               | Isolated MCP Apps origin and listener port                         |
@@ -296,7 +296,7 @@ Core `yoplai.json` fields:
 | `notifications.channels`             | Named Discord/Slack/Mattermost delivery targets                     |
 | `dream`                              | Global nightly-consolidation prompt/timeout/window                  |
 | `env`                                | Lowest-precedence instance env values; prefer `.env` for secrets    |
-| `taskboard`, `projects`, `subagents` | Legacy/compatibility config surfaces; prefer owning extensions      |
+| `subagents`             | Legacy CLI subagent profiles      |
 
 Schema in `packages/shared/src/types.ts` is final source of truth. Extension-specific fields belong in [Extensions](extensions.md) and owning package READMEs.
 
@@ -401,7 +401,7 @@ On a single-user gateway, desktop setup and **Settings → General** write the o
 
 ### Notification channels
 
-Named channels are referenced by scheduler, project orchestration, and `yoplai notify`:
+Named channels are referenced by the scheduler and `yoplai notify`:
 
 ```json
 {
@@ -431,7 +431,7 @@ Root `extensions.<id>` configures and loads extension. Tool-style extensions add
 ```json
 {
   "extensions": {
-    "projects": { "enabled": true, "root": "~/projects" },
+    "subagents": { "enabled": true },
     "scheduler": { "enabled": true }
   }
 }
@@ -498,11 +498,9 @@ Classic sessions default to `queue` and also use it when configured with `steer`
 
 Agent-to-agent callers can identify the sending agent and hop count. Root `agentLoop.maxAgentTurns` defaults to 8 consecutive agent-authored inbound turns per conversation, and `agentLoop.maxHops` defaults to 5. Either value can be overridden for an agent with the same `agentLoop` object in `agent.yaml`. Human-authored turns reset the consecutive-turn counter; turns over either limit are completed silently without invoking the model.
 
-## Project and board roots
-
-Project storage root is `extensions.projects.root`; deprecated top-level `projects.root` is fallback only. Board-owned user content defaults beneath `$YOPLAI_HOME`; set `extensions.board.contentRoot` to override.
-
 ## Compatibility and migration
+
+Startup and reload ignore `extensions.board`, `extensions.projects`, and `extensions.threadit` in root config and agent YAML before resolving secrets. The gateway warns once per operation with the extension IDs and leaves the config files untouched. Top-level `taskboard` and `projects` are obsolete. See the [release notes](../CHANGELOG.md#unreleased) for retained data.
 
 Yoplai still accepts deprecated `AIHUB_HOME`, `YOPLAI_CONFIG`, `AIHUB_CONFIG`, other `AIHUB_*` aliases, `$AIHUB_HOME` placeholders, `~/.aihub`, and `aihub.json` with warnings. Migrate to `YOPLAI_HOME`, `YOPLAI_*`, `$YOPLAI_HOME`, `~/.yoplai`, and `yoplai.json`; compatibility is fallback, not preferred configuration.
 

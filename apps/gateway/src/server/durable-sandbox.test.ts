@@ -1,4 +1,3 @@
-import type { ExtensionContext } from "@yoplai/shared";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { PassThrough, type Readable, type Writable } from "node:stream";
@@ -263,49 +262,5 @@ it("stages Main attachment paths and sends a file written through Code Mode", as
     const file = await gateway.request("alice", "/api/media/download/" + fileId);
     expect(await file.text()).toBe("container result");
     expect((await gateway.request("bob", "/api/media/download/" + fileId)).status).toBe(403);
-  } finally { await gateway.close(); }
-}, 20_000);
-
-it("keeps Threadit attachment file I/O in the container's filesystem", async () => {
-  let host: ExtensionContext | undefined;
-  const uploads: Uint8Array[] = [];
-  const gateway = await startDurableTestGateway({
-    extraYaml: enabled + "\ntoolDeferral: { enabled: false }\nextensions:\n  threadit:\n    baseUrl: http://threadit.fixture\n    token: fixture-token",
-    fixtureExtensions: async () => {
-      const { threaditExtension, threaditAgentTools } = await import("@yoplai/extension-threadit");
-      const tools = threaditAgentTools({
-        getHost: () => host,
-        fetchFn: async (_url, init) => {
-          if (init?.method === "POST") {
-            if (init.body instanceof Uint8Array) uploads.push(init.body);
-            return Response.json({ id: 21 });
-          }
-          return new Response("board attachment bytes");
-        },
-      });
-      return [{ ...threaditExtension, getAgentTools: () => tools }];
-    },
-    startChannels: (ctx) => { host = ctx; },
-  });
-  const workspace = path.join(gateway.home, "agents", "pilot");
-  const cwd = path.join(gateway.home, "fake-container");
-  const pipes = await fakeContainer(cwd);
-  launch.mockReset().mockReturnValue(pipes);
-  try {
-    await fs.mkdir(path.join(workspace, "cron"), { recursive: true });
-    await fs.writeFile(path.join(workspace, "cron", "jobs.json"), "private owner-job prompt fixture");
-    await fs.mkdir(path.join(cwd, "files"), { recursive: true });
-    await fs.writeFile(path.join(cwd, "files", "report.txt"), "scoped report");
-    gateway.script(
-      { tool: "threadit_upload_attachment", args: { path: "/workspace/cron/jobs.json" } },
-      { tool: "threadit_upload_attachment", args: { path: "files/report.txt" } },
-      { tool: "threadit_download_attachment", args: { id: 4, filename: "saved.txt" } },
-      "Checked the board attachment paths.",
-    );
-    expect((await gateway.send("local", "Check board attachments.", { clientSendId: "board-files" })).status).toBe(202);
-    expect(uploads.map((bytes) => Buffer.from(bytes).toString())).toEqual(["scoped report"]);
-    const downloaded = toolResults(gateway)?.find((result) => result.name === "threadit_download_attachment");
-    expect(downloaded?.text).toContain("/workspace/files/threadit-attachments/4-saved.txt");
-    expect(await fs.readFile(path.join(cwd, "files", "threadit-attachments", "4-saved.txt"), "utf8")).toBe("board attachment bytes");
   } finally { await gateway.close(); }
 }, 20_000);

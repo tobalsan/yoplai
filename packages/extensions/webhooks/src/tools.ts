@@ -1,7 +1,7 @@
 import type { ExtensionAgentTool, ExtensionAgentToolContext, ExtensionContext, WebhookAdminRequest } from "@yoplai/shared";
 
 // Sources where a person types the message that starts the turn.
-const HUMAN_SOURCES = new Set(["web", "telegram", "discord", "slack", "mattermost", "irc", "threadit"]);
+const HUMAN_SOURCES = new Set(["web", "telegram", "discord", "slack", "mattermost", "irc"]);
 
 /** Only a person's chat turn may change webhooks: not a webhook, job, heartbeat, agent, compaction, extension input or subagent report. */
 function refusal(context: ExtensionAgentToolContext): string | undefined {

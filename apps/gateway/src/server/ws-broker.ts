@@ -596,11 +596,6 @@ export class WsBroker {
       })
     );
     this.disposers.push(
-      agentEventBus.onFileChanged((event) => {
-        for (const ws of this.connectedClients) this.send(ws, event);
-      })
-    );
-    this.disposers.push(
       agentEventBus.onAgentChanged((event) => {
         for (const ws of this.connectedClients) this.send(ws, event);
       })

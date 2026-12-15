@@ -21,6 +21,42 @@ describe("config validation", () => {
     if (tmpDir) await fs.rm(tmpDir, { recursive: true, force: true });
     tmpDir = undefined;
   });
+  it("ignores retired root and agent extensions before resolving secrets", async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-retired-config-"));
+    const workspace = path.join(tmpDir, "agents", "legacy");
+    await writeAgent(workspace, "legacy");
+    const agentPath = path.join(workspace, "agent.yaml");
+    await fs.appendFile(agentPath, "extensions:\n  threadit:\n    token: $env:RETIRED_AGENT_TOKEN\n");
+    const configPath = path.join(tmpDir, "yoplai.json");
+    const original = JSON.stringify({
+      version: 3,
+      extensions: {
+        board: { enabled: true },
+        projects: { root: "old-project-root" },
+        threadit: { baseUrl: "$env:RETIRED_ROOT_URL" },
+        scheduler: { enabled: false },
+      },
+    });
+    await fs.writeFile(configPath, original);
+    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    vi.stubEnv("RETIRED_AGENT_TOKEN", undefined);
+    vi.stubEnv("RETIRED_ROOT_URL", undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { loadConfig } = await import("./index.js");
+      const { resolveStartupConfig } = await import("./validate.js");
+      const resolved = await resolveStartupConfig(loadConfig());
+
+      expect(resolved.extensions).toEqual({ scheduler: { enabled: false } });
+      expect(resolved.agents[0]?.extensions).not.toHaveProperty("threadit");
+      expect(warn.mock.calls).toEqual([["[config] Ignoring retired extensions: board, projects, threadit"]]);
+      expect(await fs.readFile(configPath, "utf8")).toBe(original);
+      expect(await fs.readFile(agentPath, "utf8")).toContain("$env:RETIRED_AGENT_TOKEN");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("preserves omitted and explicit queue modes when loading agent YAML", async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-queue-config-"));
     const omitted = path.join(tmpDir, "agents", "omitted");

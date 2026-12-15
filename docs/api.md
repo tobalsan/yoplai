@@ -285,16 +285,14 @@ gateway checks the linked user's role.
 ## Extension route groups
 
 - scheduler: `/api/schedules/*`
-- projects and nested slices: `/api/projects/*`
-- project-agnostic subagents: `/api/subagents/*`, including [Durable report-back on start](../packages/extensions/subagents/README.md#http-api)
-- board: `/api/board/*`
+- standalone subagents: `/api/subagents/*`, including [Durable report-back on start](../packages/extensions/subagents/README.md#http-api)
 - tracker orchestrator: `/api/orchestrator/*`
 - host OAuth: `/api/oauth/:provider/*`
 - multi-user auth/admin: `/api/auth/*`, `/api/me`, `/api/admin/*`, team and agent-access routes. The gateway returns 404 for Better Auth's `/api/auth/admin/*` namespace.
 - webhooks: `/hooks/:agentId/:name/:secret`
 - sandbox tool bridge: `/internal/tools` (per-run token required)
 
-See owning package README for exhaustive extension endpoints, especially [projects](../packages/extensions/projects/README.md), [scheduler](../packages/extensions/scheduler/README.md), and [orchestrator](../packages/extensions/orchestrator/README.md).
+See owning package README for exhaustive extension endpoints, including [scheduler](../packages/extensions/scheduler/README.md) and [orchestrator](../packages/extensions/orchestrator/README.md).
 
 ## WebSocket
 

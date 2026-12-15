@@ -43,12 +43,12 @@ describe("extension-disabled API responses", () => {
   it("returns a structured 404 for disabled extension routes", async () => {
     const { app } = await import("./index.js");
 
-    const response = await Promise.resolve(app.request("/api/projects"));
+    const response = await Promise.resolve(app.request("/api/subagents"));
 
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toEqual({
       error: "extension_disabled",
-      extension: "projects",
+      extension: "subagents",
     });
   });
 
@@ -204,9 +204,9 @@ describe("extension-disabled API responses", () => {
       ] as const) {
         expect((await app.request(url, { method: "DELETE", headers })).status, url).toBe(status);
       }
-      const unrelated = await app.request("/api/projects?agent=agent@east");
+      const unrelated = await app.request("/api/subagents?agent=agent@east");
       expect(unrelated.status).toBe(404);
-      expect(await unrelated.json()).toEqual({ error: "extension_disabled", extension: "projects" });
+      expect(await unrelated.json()).toEqual({ error: "extension_disabled", extension: "subagents" });
       expect(remote).not.toHaveBeenCalled();
       await expect(fs.access(path.join(tmpDir, ".yoplai/agents/main/cron/jobs.json"))).rejects.toMatchObject({ code: "ENOENT" });
       state.configureRelay("127.0.0.1", true);

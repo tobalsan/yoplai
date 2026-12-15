@@ -12,7 +12,6 @@
     { "path": "../../packages/extensions/discord" },
     { "path": "../../packages/extensions/heartbeat" },
     { "path": "../../packages/extensions/irc" },
-    { "path": "../../packages/extensions/threadit" },
     { "path": "../../packages/extensions/langfuse" },
     { "path": "../../packages/extensions/multi-user" },
     { "path": "../../packages/extensions/scheduler" },
@@ -20,8 +19,7 @@
     { "path": "../../packages/extensions/telegram" },
     { "path": "../../packages/extensions/mattermost" },
     { "path": "../../packages/extensions/webhooks" },
-    { "path": "../../packages/extensions/projects" },
-    { "path": "../../packages/extensions/board" },
-    { "path": "../../packages/extensions/orchestrator" }
+    { "path": "../../packages/extensions/orchestrator" },
+    { "path": "../../packages/extensions/subagents" }
   ]
 }

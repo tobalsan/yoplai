@@ -19,7 +19,6 @@ import { sectionSidebars } from "./SectionSidebars";
 import "./NavRail.css";
 
 const destinations: { label: string; icon: string; section: SectionId; enabled?: () => boolean }[] = [
-  { label: "Board", icon: "fa-folder-tree", section: "board", enabled: () => isExtensionEnabled("projects") },
   { label: "Orchestrator", icon: "fa-diagram-project", section: "orchestrator", enabled: () => isExtensionEnabled("orchestrator") },
   { label: "Agents", icon: "fa-address-book", section: "agents" },
   { label: "Skills", icon: "fa-book-open", section: "skills" },

@@ -20,95 +20,12 @@ import {
 import { logError } from "../logging.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const monorepoProjectsExtensionImport = new URL(
-  "../../../../packages/extensions/projects/src/index.ts",
-  import.meta.url
-).href;
-
-function isModuleNotFound(error: unknown): boolean {
-  const code =
-    error && typeof error === "object" && "code" in error
-      ? (error as { code?: unknown }).code
-      : undefined;
-  return code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND";
-}
-
-function isMonorepoDevRuntime(): boolean {
-  return (
-    readEnv("WEB_DEV") === "1" ||
-    process.env.NODE_OPTIONS?.includes("--conditions=development") === true
-  );
-}
-
-async function importOptionalProjectsExtension(): Promise<
-  Record<string, unknown>
-> {
-  const specifier = "@yoplai/extension-projects";
-  try {
-    return (await import(specifier)) as Record<string, unknown>;
-  } catch (error) {
-    if (isModuleNotFound(error) && isMonorepoDevRuntime()) {
-      return (await import(monorepoProjectsExtensionImport)) as Record<
-        string,
-        unknown
-      >;
-    }
-    throw error;
-  }
-}
-
 // Tracks web UI child process for cleanup
 let webProcess: ChildProcess | null = null;
 let tailscaleServeEnabled = false;
 let tailscaleServeResetOnExit = false;
 let tailscaleServeRefreshTimer: ReturnType<typeof setInterval> | null = null;
 const TAILSCALE_SERVE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-
-async function registerOptionalProjectsCli(program: Command): Promise<void> {
-  try {
-    const module = await importOptionalProjectsExtension();
-    const registerProjectsCommands = module.registerProjectsCommands;
-    const registerSlicesCommands = module.registerSlicesCommands;
-    if (
-      typeof registerProjectsCommands !== "function" ||
-      typeof registerSlicesCommands !== "function"
-    ) {
-      throw new Error(
-        'Package "@yoplai/extension-projects" does not export project CLI commands'
-      );
-    }
-    registerProjectsCommands(
-      program
-        .command("projects")
-        .description("Manage Yoplai projects")
-        .version("0.1.0")
-    );
-    registerSlicesCommands(
-      program
-        .command("slices")
-        .description("Manage Yoplai slices")
-        .version("0.1.0")
-    );
-  } catch (error) {
-    if (!isModuleNotFound(error)) {
-      throw error;
-    }
-    const message =
-      'Project CLI commands require optional package "@yoplai/extension-projects". Install it or do not use `yoplai projects`/`yoplai slices`.';
-    program
-      .command("projects")
-      .description("Manage Yoplai projects")
-      .action(() => {
-        throw new Error(message);
-      });
-    program
-      .command("slices")
-      .description("Manage Yoplai slices")
-      .action(() => {
-        throw new Error(message);
-      });
-  }
-}
 
 const TAILSCALE_CANDIDATES = [
   "tailscale",
@@ -992,7 +909,6 @@ const registrars: Record<string, (program: Command) => void | Promise<void>> = {
   heartbeat: registerAgentCommands,
   agents: loadAgentsMigrateCli,
   subagents: loadSubagentCli,
-  subagent: loadSubagentCli,
   webhooks: loadWebhooksCli,
   user: loadUserTokenCli,
   notify: loadNotifyCli,
@@ -1001,8 +917,6 @@ const registrars: Record<string, (program: Command) => void | Promise<void>> = {
   remotes: loadConnectCli,
   models: loadModelsCli,
   "model-routing": loadModelRoutingCli,
-  projects: registerOptionalProjectsCli,
-  slices: registerOptionalProjectsCli,
   scheduler: loadSchedulerCli,
   orchestrator: loadOrchestratorCli,
   eval: loadEvalCli,

@@ -8,23 +8,12 @@ import type {
   ExtensionAgentToolContext,
   ExtensionContext,
   GatewayConfig,
-  OrchestratorSource,
   SubagentModelInfo,
   SubagentReportInput,
   SubagentRuntimeProfile,
 } from "@yoplai/shared";
 import { isPiSdk, SubagentsExtensionConfigSchema, SubagentRunStatusSchema } from "@yoplai/shared";
-import {
-  archiveSubagent,
-  getSubagentLogs as getProjectSubagentLogs,
-  interruptSubagent as interruptProjectSubagent,
-  killSubagent as killProjectSubagent,
-  listAllSubagents,
-  spawnProjectSubagent,
-} from "@yoplai/extension-projects";
-import {
-  runtimeProfiles,
-} from "@yoplai/extension-projects/profiles/resolver";
+import { runtimeProfiles } from "./profiles.js";
 import {
   deleteSubagentRun,
   awaitSubagentResult,
@@ -158,31 +147,6 @@ function statusFromQuery(value: string | undefined) {
   return parsed.success ? parsed.data : undefined;
 }
 
-function sourceFromQuery(
-  value: string | undefined
-): OrchestratorSource | "all" {
-  if (value === "manual" || value === "orchestrator") return value;
-  return "all";
-}
-
-function projectRunId(projectId: string, slug: string): string {
-  return `${projectId}:${slug}`;
-}
-
-function parseProjectRunId(runId: string):
-  | { projectId: string; slug: string }
-  | undefined {
-  const match = runId.match(/^(PRO-\d+):(.+)$/);
-  if (!match?.[1] || !match[2]) return undefined;
-  return { projectId: match[1], slug: match[2] };
-}
-
-function mapProjectStatus(status: string) {
-  if (status === "running") return "running";
-  if (status === "error") return "error";
-  return "done";
-}
-
 function registerSubagentRoutes(app: Hono): void {
   if (registeredApps.has(app)) return;
   registeredApps.add(app);
@@ -222,17 +186,16 @@ function registerSubagentRoutes(app: Hono): void {
   });
 
   app.get("/subagents", async (c) => {
+    if (c.req.query("source") === "orchestrator") return c.json({ items: [] });
     const parent = parseSubagentParent(c.req.query("parent"));
     const status = statusFromQuery(c.req.query("status"));
-    const statusQuery = c.req.query("status");
-    const source = sourceFromQuery(c.req.query("source"));
     const projectId = readOptionalString(c.req.query("projectId"));
     const sliceId = readOptionalString(c.req.query("sliceId"));
     const includeArchived = ["1", "true"].includes(
       c.req.query("includeArchived") ?? ""
     );
     const cwd = readOptionalString(c.req.query("cwd"));
-    const runtimeItems = await listSubagentRuns(runtimeOptions(), {
+    const items = await listSubagentRuns(runtimeOptions(), {
       scope: { owner: authenticatedOwner(c) },
       parent,
       status,
@@ -241,30 +204,6 @@ function registerSubagentRoutes(app: Hono): void {
       projectId,
       sliceId,
     });
-    if (parent || cwd || includeArchived) {
-      if (!projectId && !sliceId) return c.json({ items: runtimeItems });
-    }
-    const projectItems = (
-      await listAllSubagents(getContext().getConfig(), {
-        projectId,
-        sliceId,
-        status: statusQuery,
-        includeArchived,
-        cwd,
-      })
-    )
-      .filter((item) => source === "all" || item.source === source)
-      .map((item) => ({
-        ...item,
-        id: projectRunId(item.projectId ?? "", item.slug),
-        label: item.name ?? item.slug,
-        status: mapProjectStatus(item.status),
-        startedAt: item.runStartedAt,
-      }));
-    const items =
-      source === "orchestrator"
-        ? projectItems
-        : [...runtimeItems, ...projectItems];
     return c.json({ items });
   });
 
@@ -342,30 +281,6 @@ function registerSubagentRoutes(app: Hono): void {
     const prompt = readOptionalString(body.prompt);
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     try {
-      const projectRun = parseProjectRunId(c.req.param("runId"));
-      if (projectRun) {
-        const config = getContext().getConfig();
-        const existing = (await listAllSubagents(config)).find(
-          (item) =>
-            item.projectId === projectRun.projectId &&
-            item.slug === projectRun.slug
-        );
-        if (!existing?.cli) {
-          return c.json(
-            { error: `Subagent not found: ${projectRun.slug}` },
-            404
-          );
-        }
-        const result = await spawnProjectSubagent(config, projectRun.projectId, {
-          slug: projectRun.slug,
-          cli: existing.cli,
-          prompt,
-          mode: existing.runMode,
-          resume: true,
-        });
-        if (!result.ok) return c.json({ error: result.error }, result.status);
-        return c.json(result.data, result.status);
-      }
       const existing = await httpRun(c);
       if (!existing) return c.json({ error: "Subagent not found" }, 404);
       if (existing.runtime === "pi-sdk") return c.json({ error: PI_TOOL_ONLY }, 400);
@@ -390,16 +305,6 @@ function registerSubagentRoutes(app: Hono): void {
 
   app.post("/subagents/:runId/interrupt", async (c) => {
     try {
-      const projectRun = parseProjectRunId(c.req.param("runId"));
-      if (projectRun) {
-        const result = await interruptProjectSubagent(
-          getContext().getConfig(),
-          projectRun.projectId,
-          projectRun.slug
-        );
-        if (!result.ok) return c.json({ error: result.error }, 400);
-        return c.json(result.data);
-      }
       if (!await httpRun(c)) return c.json({ error: "Subagent not found" }, 404);
       const run = await interruptSubagentRun(
         runtimeOptions(),
@@ -415,16 +320,6 @@ function registerSubagentRoutes(app: Hono): void {
 
   app.post("/subagents/:runId/archive", async (c) => {
     try {
-      const projectRun = parseProjectRunId(c.req.param("runId"));
-      if (projectRun) {
-        const result = await archiveSubagent(
-          getContext().getConfig(),
-          projectRun.projectId,
-          projectRun.slug
-        );
-        if (!result.ok) return c.json({ error: result.error }, 400);
-        return c.json(result.data);
-      }
       if (!await httpRun(c)) return c.json({ error: "Subagent not found" }, 404);
       const run = await setSubagentArchived(
         runtimeOptions(),
@@ -457,16 +352,6 @@ function registerSubagentRoutes(app: Hono): void {
 
   app.delete("/subagents/:runId", async (c) => {
     try {
-      const projectRun = parseProjectRunId(c.req.param("runId"));
-      if (projectRun) {
-        const result = await killProjectSubagent(
-          getContext().getConfig(),
-          projectRun.projectId,
-          projectRun.slug
-        );
-        if (!result.ok) return c.json({ error: result.error }, 400);
-        return c.json({ ok: true });
-      }
       if (!await httpRun(c)) return c.json({ error: "Subagent not found" }, 404);
       await deleteSubagentRun(runtimeOptions(), c.req.param("runId"));
       return c.json({ ok: true });
@@ -481,17 +366,6 @@ function registerSubagentRoutes(app: Hono): void {
     const since = Number(c.req.query("since") ?? "0");
     if (!Number.isFinite(since) || since < 0) {
       return c.json({ error: "Invalid since cursor" }, 400);
-    }
-    const projectRun = parseProjectRunId(c.req.param("runId"));
-    if (projectRun) {
-      const result = await getProjectSubagentLogs(
-        getContext().getConfig(),
-        projectRun.projectId,
-        projectRun.slug,
-        since
-      );
-      if (!result.ok) return c.json({ error: result.error }, 404);
-      return c.json(result.data);
     }
     const run = await httpRun(c);
     if (!run) return c.json({ error: "Subagent not found" }, 404);

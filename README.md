@@ -1,6 +1,6 @@
 # Yoplai
 
-Self-hosted gateway for running AI agents through a web UI, CLI, messaging channels, scheduled jobs, and project workflows.
+Self-hosted gateway for running AI agents through a web UI, CLI, messaging channels, scheduled jobs, and tracker orchestration.
 
 ![Dashboard](./yoplai.png)
 
@@ -20,8 +20,8 @@ See the [desktop guide](apps/desktop/README.md) to run Yoplai in a desktop windo
 - Optional Discord, Slack, Telegram, Mattermost, IRC, and webhook entry points
 - Slack credential refusals offer [one personal connection link](docs/slack-credential-connect.md) for pairing plus Google OAuth, extension tokens, or extension-owned OAuth, with a confirmation in the original thread.
 - Slack `!pair` links an existing web account for personal credentials; [setup and email requirements](packages/extensions/slack/README.md#account-pairing).
-- Threadit and Mattermost `!pair` link human accounts using the same email-matched flow; see [Threadit](packages/extensions/threadit/README.md#account-linking) and [Mattermost](packages/extensions/mattermost/README.md#account-linking).
-- Scheduled jobs, project boards, slices, and orchestration
+- Mattermost `!pair` links human accounts by matching email. [Mattermost account linking](packages/extensions/mattermost/README.md#account-linking)
+- Scheduled jobs, chat projects, Rooms, and tracker orchestration
 - Durable Main keeps one-line results for closed threads, scheduled jobs, and webhooks. Owners can read the background run transcript.
 - Private-by-default Canvas dashboards with selected-user or platform-wide read/write sharing, independent of agent/team access. Created and updated dashboards appear in web chat and its side panel. **Chat** on a dashboard or its list row returns creators to the creating conversation, or starts a new chat for other users with agent access. Find owned/shared pages in **Dashboards**, where owners manage access even after leaving an agent. Readers see published HTML; writers see live drafts and publish through an accessible agent. Legacy dashboards remain live and agent-gated until claimed privately. SQLite data and workspace drafts remain shared.
 - **Admin** in the gear menu remembers which gateway you manage. Its gateway picker shows your role on each link and opens the pages that role can use, including Users, Teams, and Agent management on linked multi-user gateways.
@@ -172,7 +172,7 @@ Enable optional features in root `extensions`:
   "agents": ["agents/*"],
   "extensions": {
     "scheduler": { "enabled": true },
-    "projects": { "enabled": true, "root": "~/projects" }
+    "subagents": { "enabled": true }
   },
   "gateway": { "bind": "loopback", "port": 4000 },
   "ui": { "bind": "loopback", "port": 3000 }
@@ -187,7 +187,7 @@ In Settings, **Extensions** opens the Catalog and **MCP servers** manages shared
 
 In multi-user mode, add your own extension API token (and, if needed, your own email/subdomain or other settings) on the **Just me** tab of the extension configuration form. Admins of a linked team (and superadmins) can manage **Whole team** credentials; everyone with chat access can edit extensions without secrets or OAuth; existing team tokens remain the fallback. Personal tokens require `oauth.encryptionKey` and stay encrypted on the gateway. See [personal extension tokens](docs/extensions.md#personal-extension-api-tokens).
 
-Use an agent's **My connections** tab to inspect and disconnect your personal connections and see team availability. **Pairings** (page `/settings/pairings`) lets you remove Slack pairings and unlink Threadit or Mattermost accounts. The local Threadit and Mattermost section appears only when an account is linked; the next message from an unlinked account uses the unpaired flow. Disconnecting affects only your credentials and the next request uses team credentials when available.
+Use an agent's **My connections** tab to inspect and disconnect your personal connections and see team availability. **Pairings** (page `/settings/pairings`) lets you remove Slack pairings and unlink Mattermost accounts or old Threadit accounts. The next Mattermost message from an unlinked account uses the unpaired flow. Disconnecting affects only your credentials and the next request uses team credentials when available.
 
 Connecting an OAuth extension from settings takes you to the provider in the same tab and returns to the page with a connection result. Pending extension settings are saved before leaving. Chat's **Connect tools** prompt keeps its popup so the conversation stays open.
 
@@ -283,7 +283,7 @@ and open finished traces at the final output; see [scheduler run monitoring](pac
 - [Container isolation](docs/container-isolation.md) — Docker sandboxing and OneCLI
 - [Web UI](docs/web-ui.md) — routes and product workflows
 - [CLI](docs/cli.md) and [API](docs/api.md)
-- [Projects](docs/projects.md), [Scheduling](docs/scheduling.md), and [Channels](docs/channels.md)
+- [Scheduling](docs/scheduling.md) and [Channels](docs/channels.md)
 - [OAuth](docs/oauth.md)
 - Google tool connections support **Just me** (your signed-in web requests) or **Whole team** (shared fallback); existing connections remain shared. See [connection scopes](docs/oauth.md#extension-oauth-connections).
 - [Models and skills](docs/models-and-skills.md)

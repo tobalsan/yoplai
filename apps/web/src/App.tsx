@@ -36,6 +36,7 @@ import { ScheduleRunTrace } from "./pages/ScheduleRunTrace";
 import { ExtensionDetails } from "./pages/ExtensionDetails";
 import { McpServerDetails } from "./pages/McpServerDetails";
 import { ChatProject } from "./pages/ChatProject";
+import { RemovedFeature } from "./pages/RemovedFeature";
 import { SharedChat } from "./pages/SharedChat";
 import { Dashboards } from "./pages/Dashboards";
 import { Dashboard } from "./pages/Dashboard";
@@ -345,6 +346,7 @@ export default function App() {
         />
         <Route path={["/rooms/:roomId", "/rooms/:gateway/:roomId"]} component={RoomRoute} />
         <Route path="/p/:id" component={ChatProject} />
+        <Route path={["/board", "/board/*rest", "/projects", "/projects/*rest", "/slices/*rest"]} component={RemovedFeature} />
         <Route path="/shared/:token" component={SharedChat} />
         <Route path="/chat/:agentId/:view?" component={ChatView} />
         {renderExtensionRoutes()}

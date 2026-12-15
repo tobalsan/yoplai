@@ -6,7 +6,7 @@ Yoplai optional features are extensions. Root `extensions.<id>` loads/configures
 {
   "extensions": {
     "scheduler": { "enabled": true },
-    "projects": { "enabled": true, "root": "~/projects" }
+    "subagents": { "enabled": true }
   }
 }
 ```
@@ -24,7 +24,6 @@ Some messaging transports retain supported per-agent compatibility config. Webho
 
 | ID             | Purpose                                    | Detailed reference                                                                          |
 | -------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `board`        | Board shell, projections, scratchpad       | [package README](../packages/extensions/board/README.md)                                    |
 | `discord`      | Discord guild/DM/forum transport           | [Discord guide](discord.md) / [package README](../packages/extensions/discord/README.md)    |
 | `heartbeat`    | Periodic check-ins, scheduler-gated        | [Scheduling](scheduling.md)                                                                 |
 | `human-chat`   | Short replies with one hidden rewrite     | [Short chat replies](#short-chat-replies-human-chat)                                         |
@@ -33,8 +32,6 @@ Some messaging transports retain supported per-agent compatibility config. Webho
 | `mattermost`   | Mattermost channel/thread/DM transport     | [Messaging channels](channels.md#mattermost) / [package README](../packages/extensions/mattermost/README.md) |
 | `multiUser`    | Better Auth, teams, agent forks, isolation | [package README](../packages/extensions/multi-user/README.md)                               |
 | `orchestrator` | Tracker-backed autonomous workers          | [package README](../packages/extensions/orchestrator/README.md)                             |
-| `projects`     | Projects, slices, subagents, Space         | [Projects guide](projects.md) / [package README](../packages/extensions/projects/README.md) |
-| `threadit`     | Threadit board agent (poller and `threadit.*` tools) | [package README](../packages/extensions/threadit/README.md)                                 |
 | `scheduler`    | Cron, scripts, delivery                    | [Scheduling](scheduling.md) / [package README](../packages/extensions/scheduler/README.md)  |
 | `slack`        | Slack Socket Mode transport                | [package README](../packages/extensions/slack/README.md)                                    |
 | `subagents`    | Project-agnostic CLI runs                  | [package README](../packages/extensions/subagents/README.md)                                |
@@ -157,13 +154,10 @@ Web, scheduler and IRC runs leave it unset; older hosts also omit it.
 | --- | --- |
 | `slack` | `CHANNEL_ID[:THREAD_TS]` |
 | `mattermost` | `CHANNEL_ID[:ROOT_POST_ID]` |
-| `threadit` | `THREAD_ID[:PARENT_MESSAGE_ID]` |
 | `telegram` | Chat ID |
 | `discord` | Channel ID (a forum reply uses its thread channel) |
 
-Slack and Threadit sinks preserve the supplied thread or parent, and Threadit
-uses the agent's current board credentials. Sinks throw on delivery failure.
-Telegram and Discord delivery stays at the chat/channel level.
+Slack and Mattermost preserve the supplied thread or parent. Sinks throw on delivery failure. Telegram and Discord delivery stays at the chat or channel level.
 
 Slack, Mattermost, and Discord register an optional `ctx.registerChannelOwnerResolver`
 and submit eligible DMs with `ctx.submitChannelInput`. Pass the verified
@@ -274,7 +268,7 @@ The existing `PATCH /api/agents/:id/extensions/:extensionId` endpoint accepts `{
 
 To unset credentials, the extension form shows **Remove my credentials** (Just me) or **Remove team credentials** (Whole team, agent managers). Personal removal uses `DELETE /api/agents/:id/connections/extension/:extensionId` and clears all your values for that extension. Team removal uses `DELETE /api/agents/:id/extensions/:extensionId/credentials`, which drops the secret fields from `agent.yaml` (and the `.env` values Yoplai wrote for them) while keeping non-secret settings and the enabled flag. Secrets configured at the gateway root are not affected.
 
-An extension can also save its own per-agent config. It calls `ctx.updateAgentExtensionConfig(agentId, extensionId, patch)`. The patch has the same shape as the REST write: `enabled`, `config`, `secrets`, and `removeSecrets`. The host writes `agent.yaml` and the agent `.env`, then reloads the config. An extension can write only its own `extensionId`. Threadit uses this in `threadit.register`.
+An extension can also save its own per-agent config. It calls `ctx.updateAgentExtensionConfig(agentId, extensionId, patch)`. The patch has the same shape as the REST write: `enabled`, `config`, `secrets`, and `removeSecrets`. The host writes `agent.yaml` and the agent `.env`, then reloads the config. An extension can write only its own `extensionId`.
 
 An extension can also set and remove variables in the agent `.env` with `ctx.updateAgentEnv?(agentId, { set, remove })`, for a secret that a config file refers to as `${NAME}`. Names must start with the extension id in upper case plus `_` (`MCP_` for `mcp`). The host writes the `.env` (mode 0600) under the agent lock and signals the env change, so the agent's Durable sandbox containers restart. The hook is absent on older gateways.
 
@@ -312,4 +306,4 @@ An agent with no access record is Public by default. Every approved user and adm
 
 ## Optional web routes
 
-Web app fetches `/api/capabilities` and lazy-loads enabled route bundles. Core web imports must not hard-depend on optional board/project modules.
+Web app fetches `/api/capabilities` and lazy-loads enabled route bundles.

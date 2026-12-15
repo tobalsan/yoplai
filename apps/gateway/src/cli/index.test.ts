@@ -4,9 +4,11 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { readEnv } from "@yoplai/shared";
 
-const execSync = vi.fn();
-const execFileSync = vi.fn();
-const spawn = vi.fn();
+const { execSync, execFileSync, spawn } = vi.hoisted(() => ({
+  execSync: vi.fn(),
+  execFileSync: vi.fn(),
+  spawn: vi.fn(),
+}));
 
 vi.mock("node:child_process", () => ({
   execSync,
@@ -49,7 +51,8 @@ vi.mock("../config/validate.js", () => ({
   prepareStartupConfig: vi.fn(),
   resolveStartupConfig: vi.fn(),
 }));
-vi.mock("@yoplai/shared", () => ({
+vi.mock("@yoplai/shared", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@yoplai/shared")>()),
   readEnv: vi.fn(() => undefined),
   resolveBindHost: vi.fn(() => "127.0.0.1"),
 }));
@@ -59,11 +62,6 @@ vi.mock("@yoplai/extension-scheduler", () => ({
 vi.mock("@yoplai/extension-orchestrator", () => ({
   registerOrchestratorCommands: vi.fn(),
 }));
-vi.mock("@yoplai/extension-projects", () => ({
-  registerProjectsCommands: vi.fn(),
-  registerSlicesCommands: vi.fn(),
-}));
-
 // index.ts calls program.parseAsync() at module load and registers a top-level
 // uncaughtException/unhandledRejection handler, so keep argv empty (no
 // subcommand matches -> no action runs) and neutralize process.exit in case
@@ -119,6 +117,20 @@ describe("gateway web UI process management", () => {
     vi.useRealTimers();
     process.argv = originalArgv;
     vi.restoreAllMocks();
+  });
+
+  it("lists standalone subagents and omits the retired commands from help", async () => {
+    const { registerSubagentCommands } = await import("./subagent.js");
+    const actual = await vi.importActual<typeof import("./subagent.js")>("./subagent.js");
+    vi.mocked(registerSubagentCommands).mockImplementationOnce(actual.registerSubagentCommands);
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    process.argv = ["node", "yoplai", "--help"];
+
+    await import("./index.js");
+
+    const help = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+    expect(help).toMatch(/^\s+subagents\s/m);
+    expect(help).not.toMatch(/^\s+(projects|slices|subagent)\s/m);
   });
 
   it("starts a run with the cli source when the send command runs", async () => {

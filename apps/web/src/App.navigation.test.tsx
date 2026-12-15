@@ -84,6 +84,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each(["/board", "/board/projects/x", "/projects", "/projects/PRO-1", "/slices/PRO-1-S01"])(
+  "shows a removal notice and a home link for %s",
+  async (bookmark) => {
+    history.replaceState({}, "", bookmark);
+    dispose = render(() => <App />, root);
+
+    await findByRole(root, "heading", { name: "This feature was removed" });
+    expect(getByRole(root, "link", { name: "Go home" }).getAttribute("href")).toBe("/");
+  },
+);
+
 it("keeps the loaded Recent and Projects lists when opening a chat from the Chats sidebar", async () => {
   history.replaceState({}, "", "/");
   dispose = render(() => <App />, root);

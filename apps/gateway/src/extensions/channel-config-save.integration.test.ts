@@ -370,54 +370,6 @@ irc:
   }
 });
 
-it("saves Threadit credentials and handles a board mention through the new poller", async () => {
-  const { ctx, patch, tempHome } = await setup([{ id: "sales" }]);
-  const agent = { id: 7, username: "bot", account_type: "agent" };
-  const mention = {
-    id: 12, thread_id: 40, body: "@bot Hello Threadit", created_at: "2026-01-01T00:00:00Z",
-    author: { id: 1, username: "alice", account_type: "human" }, attachments: [], agent_sessions: [],
-  };
-  const fetch = vi.fn(async (input: string, init?: RequestInit) => {
-    const url = new URL(input);
-    expect(url.hostname).toBe("board.example.test");
-    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fixture-threadit-token");
-    if (url.pathname === "/api/me") return Response.json(agent);
-    if (url.pathname === "/api/users") return Response.json({ users: [mention.author] });
-    if (url.pathname === "/api/attention") {
-      return Response.json({ items: url.searchParams.get("status") === "processing" ? [] : [mention], has_more: false });
-    }
-    if (url.pathname.endsWith("/context")) {
-      return Response.json({ area: { name: "Fixture" }, thread: { title: "Example" }, top_level: [mention], chain: [mention] });
-    }
-    if (url.pathname.endsWith("/agent-activities")) {
-      return Response.json({ agent, stop_requested: null, state: "working", reply_id: null });
-    }
-    if (url.pathname.endsWith("/reactions")) return Response.json({});
-    if (url.pathname === "/api/messages/12") return Response.json(mention);
-    if (url.pathname === "/api/threads/40/messages") return Response.json({ id: 90 });
-    return new Response(null, { status: 404 });
-  });
-  vi.stubGlobal("fetch", fetch);
-  try {
-    const response = await patch("threadit", {
-      enabled: true, config: { baseUrl: "https://board.example.test" },
-      secrets: { token: "fixture-threadit-token" },
-    });
-    expect(response.status, await response.clone().text()).toBe(200);
-    const workspace = path.join(tempHome, "agents", "sales");
-    expect(parse(await fs.readFile(path.join(workspace, "agent.yaml"), "utf8")).extensions.threadit.token).toBe("$env:THREADIT_TOKEN");
-    expect(await fs.readFile(path.join(workspace, ".env"), "utf8")).toBe("THREADIT_TOKEN=fixture-threadit-token\n");
-    await vi.waitFor(() => expect(ctx.runs).toHaveLength(1));
-    await vi.waitFor(() => expect(fetch.mock.calls.some(([url, init]) =>
-      new URL(url).pathname === "/api/threads/40/messages" && String(init?.body).includes("agent-ok")
-    )).toBe(true));
-  } finally {
-    await stop?.();
-    stop = undefined;
-    vi.unstubAllGlobals();
-  }
-});
-
 it("accepts incomplete channel settings, rejects bad formats and personal scope, and clears old routes", async () => {
   const { patch, tempHome } = await setup([{ id: "sales", extraYaml: `extensions:
   mattermost:
@@ -511,38 +463,6 @@ extensions:
   });
 });
 
-it("dispatches threadit.register before the agent has a token", async () => {
-  const { ctx, patch, tempHome, loadConfig } = await setup([{ id: "sales" }]);
-  const { createExtensionContext } = await import("./context.js");
-  const { getExtensionRuntime } = await import("./registry.js");
-  ctx.updateAgentExtensionConfig = createExtensionContext(loadConfig()).updateAgentExtensionConfig;
-  const board = vi.fn(async (input: string, init?: RequestInit) => {
-    if (new URL(input).pathname === "/api/register" && init?.method === "POST") {
-      expect(new Headers(init.headers).has("authorization")).toBe(false);
-      return Response.json({ username: "salesbot", token: "fixture-registered-token", status: "pending" });
-    }
-    return Response.json({ code: "account_pending" }, { status: 403 });
-  });
-  vi.stubGlobal("fetch", board);
-  try {
-    const response = await patch("threadit", { enabled: true, config: { baseUrl: "https://board.example.test" } });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ extensions: expect.arrayContaining([
-      expect.objectContaining({ id: "threadit", configured: false, missingConfig: ["token"] }),
-    ]) });
-    const config = loadConfig();
-    const result = await getExtensionRuntime().executeTool(config.agents[0], "threadit.register", {
-      username: "salesbot", description: "Sales assistant",
-    }, config);
-    expect(result).toMatchObject({ found: true, result: { ok: true, status: "pending" } });
-    expect(await fs.readFile(path.join(tempHome, "agents", "sales", ".env"), "utf8")).toBe("THREADIT_TOKEN=fixture-registered-token\n");
-  } finally {
-    await stop?.();
-    stop = undefined;
-    vi.unstubAllGlobals();
-  }
-});
-
 it("finishes saving after a stalled Mattermost handshake and applies the next save", async () => {
   const { patch } = await setup([{ id: "sales" }]);
   const stalled = await patch("mattermost", {
@@ -628,7 +548,6 @@ it.each([
   ["telegram", { token: "fixture-token", allowedUsers: "101", allowedChats: "101" }, ["token", "allowedUsers", "allowedChats"]],
   ["discord", { token: "fixture-token" }, ["token"]],
   ["irc", { host: "irc.example.test", nick: "fixturebot", channels: { "#fixture": {} } }, ["host", "nick"]],
-  ["threadit", { baseUrl: "https://board.example.test", token: "fixture-token" }, ["baseUrl", "token"]],
 ] as const)("reports each missing %s connection setting by name", async (id, completeBlock, requiredFields) => {
   const { api, tempHome } = await setup([{ id: "sales" }]);
   const { reloadConfig } = await import("../config/index.js");

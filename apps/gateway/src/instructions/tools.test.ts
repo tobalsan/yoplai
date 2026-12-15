@@ -168,7 +168,7 @@ describe("agent_update_instructions", () => {
     });
     expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in French.\n");
   });
-  it.each(["web", "slack", "discord", "telegram", "mattermost", "irc", "threadit"])("allows a background human reply from %s", async (source) => {
+  it.each(["web", "slack", "discord", "telegram", "mattermost", "irc"])("allows a background human reply from %s", async (source) => {
     await executeAgentUpdateInstructions({ expected: "Answer in English.\n", content: "Answer in French.\n" }, {
       agentId: "assistant", source, background: true, config,
     });
@@ -191,7 +191,7 @@ describe("agent_update_instructions", () => {
     })).rejects.toThrow(userId === "casey" ? "Only admins can change agent instructions; ask an admin." : "use the web app or ask an admin");
     expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in English.\n");
   });
-  it.each(["web", "slack", "discord", "telegram", "mattermost", "irc", "threadit"])("refuses an agent sender on %s", async (source) => {
+  it.each(["web", "slack", "discord", "telegram", "mattermost", "irc"])("refuses an agent sender on %s", async (source) => {
     await expect(executeAgentUpdateInstructions({ expected: "Answer in English.\n", content: "Changed.\n" }, {
       agentId: "assistant", source, sender: { kind: "agent" }, config,
     })).rejects.toThrow("human chat requester");
