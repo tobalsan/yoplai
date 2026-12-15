@@ -5,7 +5,7 @@ import path from "node:path";
 import { Command } from "commander";
 import yaml from "js-yaml";
 import lockfile from "proper-lockfile";
-import { expandHomePlaceholder, resolveConfigPath, resolveHomeDir } from "@yoplai/shared";
+import { expandHomePlaceholder, resolveConfigPath, resolveHomeDir } from "@mage/shared";
 import { logError } from "../logging.js";
 
 const LEGACY_SYSTEM_FILE_ORDER = [
@@ -278,7 +278,7 @@ export async function migrateAgentsConfig(configPath = resolveConfigPath()): Pro
   if (isV3) {
     return {
       migrated: false,
-      message: "yoplai.json is already version 3; nothing to migrate.",
+      message: "mage.json is already version 3; nothing to migrate.",
       agents: [],
       scheduleCounts: {},
       orphanCount: 0,
@@ -286,7 +286,7 @@ export async function migrateAgentsConfig(configPath = resolveConfigPath()): Pro
   }
 
   if (!Array.isArray(legacyAgents) || !legacyAgents.every((agent) => typeof agent === "object" && agent !== null)) {
-    throw new Error("Expected v2 yoplai.json with agents array. Cannot migrate this config.");
+    throw new Error("Expected v2 mage.json with agents array. Cannot migrate this config.");
   }
 
   const plannedAgents: Array<{ agent: LegacyAgent & { id: string }; workspaceDir: string; yamlPath: string }> = [];

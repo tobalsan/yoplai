@@ -1,5 +1,5 @@
 import { CronExpressionParser } from "cron-parser";
-import type { Schedule } from "@yoplai/shared";
+import type { Schedule } from "@mage/shared";
 
 export function computeNextRunAtMs(
   schedule: Schedule,

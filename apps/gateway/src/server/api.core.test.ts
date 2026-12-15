@@ -6,8 +6,8 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { parse } from "yaml";
 import { z } from "zod";
-import { defineToolExtension } from "@yoplai/shared";
-import type { AgentRuntime, Extension, QuotaSnapshot } from "@yoplai/shared";
+import { defineToolExtension } from "@mage/shared";
+import type { AgentRuntime, Extension, QuotaSnapshot } from "@mage/shared";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 
 let extensionRuntime: ExtensionRuntime;
@@ -115,7 +115,7 @@ vi.mock("../extensions/registry.js", () => ({
   }),
 }));
 
-vi.mock("@yoplai/extension-multi-user", () => ({
+vi.mock("@mage/extension-multi-user", () => ({
   getMultiUserRuntime: () => ({ db: { prepare: () => ({ get: () => ({ name: "Alice" }) }) } }),
   getEligibleAccount: vi.fn((_db: unknown, userId: string) => {
     const user = multiUserState.authContext?.user;
@@ -199,7 +199,7 @@ vi.mock("../media/upload.js", () => ({
 }));
 
 beforeEach(async ({ onTestFinished }) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-api-core-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mage-api-core-"));
   configDir = directory;
   onTestFinished(() => fs.rm(directory, { recursive: true, force: true }));
 });
@@ -677,7 +677,7 @@ describe("api core session resolution", () => {
   });
 
   it("returns fresh workspace suggestions on every request", async () => {
-    const workspace = await fs.mkdtemp(path.join("/tmp", "yoplai-api-suggestions-"));
+    const workspace = await fs.mkdtemp(path.join("/tmp", "mage-api-suggestions-"));
     getAgent.mockReturnValue({ id: "alpha", name: "Alpha", workspace });
     const { api } = await import("./api.core.js");
     const missing = await api.request(
@@ -2089,7 +2089,7 @@ describe("api core session resolution", () => {
     });
 
     it("rejects root-managed extensions without writing", async () => {
-      const workspace = await fs.mkdtemp("/tmp/yoplai-root-managed-");
+      const workspace = await fs.mkdtemp("/tmp/mage-root-managed-");
       const agentYaml = path.join(workspace, "agent.yaml");
       const originalYaml = [
         "id: alpha",

@@ -57,7 +57,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("yoplai connect with a browser", () => {
+describe("mage connect with a browser", () => {
   it("shows the message of a link that failed, such as a lock that a dead process left", async () => {
     const message = "Cannot lock remote-gateways.json. Process 4242 died and left the lock file /tmp/home/remote-gateways.json.lock. Delete that file, then try again.";
     answers.push(started(), json(200, { status: "failed", message }));
@@ -99,7 +99,7 @@ describe("yoplai connect with a browser", () => {
 
   it("tells the user to start the gateway when it does not answer", async () => {
     answers.push(new Error("ECONNREFUSED"));
-    await expect(linkWithBrowser(REMOTE, { openBrowser: true }, deps())).rejects.toThrow(/Start it with "yoplai gateway"/);
+    await expect(linkWithBrowser(REMOTE, { openBrowser: true }, deps())).rejects.toThrow(/Start it with "mage gateway"/);
   });
 
   it("reports a refusal on the remote", async () => {
@@ -125,7 +125,7 @@ describe("yoplai connect with a browser", () => {
   });
 });
 
-describe("yoplai connect with a token", () => {
+describe("mage connect with a token", () => {
   it("refuses a plain http address that is not a literal loopback address", async () => {
     await expect(connectRemoteGateway("http://gateway.example.com", { token: "t" }, store)).rejects.toThrow(/https/);
     await expect(connectRemoteGateway("http://localhost:4100", { token: "t" }, store)).rejects.toThrow(/https/);
@@ -146,14 +146,14 @@ describe("yoplai connect with a token", () => {
   });
 });
 
-describe("yoplai connect with a token over a browser link", () => {
+describe("mage connect with a token over a browser link", () => {
   const managedLink = { linkId: "link-1", account: { email: "user@example.test", name: null }, deviceLabel: "Laptop", expiresAt: null, linkedAt: "2026-01-01T00:00:00.000Z" };
 
   it("refuses to replace the name of a browser link, and keeps the link and its key", async () => {
     store.save({ name: "work", url: REMOTE, token: "synthetic-key", managed: managedLink });
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(json(200, []));
     try {
-      await expect(connectRemoteGateway(REMOTE, { name: "work", token: "synthetic-key" }, store)).rejects.toThrow(/yoplai disconnect work/);
+      await expect(connectRemoteGateway(REMOTE, { name: "work", token: "synthetic-key" }, store)).rejects.toThrow(/mage disconnect work/);
       await expect(connectRemoteGateway("https://other.example.test", { name: "work", token: "other-token" }, store)).rejects.toThrow(/browser link/);
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
@@ -203,7 +203,7 @@ describe("yoplai connect with a token over a browser link", () => {
   });
 });
 
-describe("yoplai disconnect", () => {
+describe("mage disconnect", () => {
   const managed = { linkId: "link-1", account: { email: "user@example.test", name: null }, deviceLabel: "Laptop", expiresAt: null, linkedAt: "2026-01-01T00:00:00.000Z" };
 
   it("revokes a browser link through the local gateway and does not touch the store itself", async () => {

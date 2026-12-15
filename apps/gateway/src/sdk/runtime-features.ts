@@ -1,4 +1,4 @@
-import { isPiSdk, type AgentConfig, type RuntimeFeatures, type SdkId, type ValidationResult } from "@yoplai/shared";
+import { isPiSdk, type AgentConfig, type RuntimeFeatures, type SdkId, type ValidationResult } from "@mage/shared";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import type { LoadedAgentRuntime } from "../extensions/runtime.js";
 

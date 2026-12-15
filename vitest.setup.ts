@@ -2,12 +2,12 @@ import { registerOAuthProvider } from "./packages/shared/src/oauth/providers.js"
 import { googleProvider, zendeskProvider } from "./packages/shared/src/oauth/__tests__/providers.fixture.js";
 
 // Tests isolate config via HOME (vitest.global-setup.ts gives the run an empty one).
-// Yoplai variables inherited from the shell, as when the suite runs inside a Yoplai
+// Mage variables inherited from the shell, as when the suite runs inside a Mage
 // agent, would point tests at the real user config, gateway ports and desktop mode.
-// The deprecated AIHUB_ names outrank the home directory too (packages/shared/src/config-path.ts),
+// The deprecated YOPLAI_ names outrank the home directory too (packages/shared/src/config-path.ts),
 // so a test writing settings.json would overwrite a real legacy installation.
 for (const name of Object.keys(process.env)) {
-  if (name.startsWith("YOPLAI_") || name.startsWith("AIHUB_")) delete process.env[name];
+  if (name.startsWith("MAGE_") || name.startsWith("YOPLAI_")) delete process.env[name];
 }
 
 // Providers now ship with extensions; tests exercising the OAuth flow use fixtures.
@@ -24,7 +24,7 @@ if (dom) {
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
   }
 
-  // jsdom pages live at http://localhost:3000, where a developer's running Yoplai
+  // jsdom pages live at http://localhost:3000, where a developer's running Mage
   // listens. A web test that does not stub WebSocket gets one that never connects.
   class InertWebSocket extends EventTarget {
     static readonly CONNECTING = 0;

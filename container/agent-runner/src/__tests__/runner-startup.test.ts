@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ContainerInput } from "@yoplai/shared";
+import type { ContainerInput } from "@mage/shared";
 import { abortActiveAgent, runAgent, sendFollowUpMessage } from "../runner.js";
 
 // Seams approved by Thinh in ALG-492 comment 24f27d0d-40e5-4a3b-a213-982f338db4a9.
@@ -63,7 +63,7 @@ async function fixture(
   setupBarrier?: ReturnType<typeof barrier>,
   startupBarrier?: ReturnType<typeof barrier>
 ) {
-  tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-startup-"));
+  tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-startup-"));
   const workspaceDir = path.join(tempDir, "workspace");
   await fs.mkdir(workspaceDir);
   if (startupBarrier) {

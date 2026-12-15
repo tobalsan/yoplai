@@ -3,7 +3,7 @@ import {
   InMemorySpanExporter,
   type ReadableSpan,
 } from "@opentelemetry/sdk-trace-base";
-import type { AgentHistoryEvent, AgentStreamEvent } from "@yoplai/shared";
+import type { AgentHistoryEvent, AgentStreamEvent } from "@mage/shared";
 import { LangfuseTracer } from "../tracer.js";
 
 let exporter: InMemorySpanExporter;
@@ -125,8 +125,8 @@ describe("LangfuseTracer", () => {
     const all = observations();
     expect(all).toHaveLength(3);
     for (const obs of all) {
-      expect(obs.attrs["session.id"]).toBe("yoplai:chat:agent-1:session-1");
-      expect(obs.attrs["langfuse.trace.name"]).toBe("yoplai:chat:agent-1");
+      expect(obs.attrs["session.id"]).toBe("mage:chat:agent-1:session-1");
+      expect(obs.attrs["langfuse.trace.name"]).toBe("mage:chat:agent-1");
       expect(obs.attrs["langfuse.environment"]).toBe("staging");
       expect(obs.attrs["langfuse.trace.metadata.surface"]).toBe("chat");
     }
@@ -149,9 +149,9 @@ describe("LangfuseTracer", () => {
     );
 
     expect(byType("span")[0]?.attrs["session.id"]).toBe(
-      "yoplai:project:agent-1:abc"
+      "mage:project:agent-1:abc"
     );
-    expect(byType("span")[0]?.name).toBe("yoplai:project:agent-1");
+    expect(byType("span")[0]?.name).toBe("mage:project:agent-1");
   });
 
   it("uses explicit webhook trace context and metadata", async () => {
@@ -160,7 +160,7 @@ describe("LangfuseTracer", () => {
       sessionKey: "webhook:agent-1:notion:req-1",
       source: "webhook" as const,
       trace: {
-        name: "yoplai:webhook:agent-1",
+        name: "mage:webhook:agent-1",
         surface: "webhook",
         metadata: {
           webhookName: "notion",
@@ -175,7 +175,7 @@ describe("LangfuseTracer", () => {
     await t.handleStreamEvent(streamEvent({ type: "done" }, overrides));
 
     const root = byType("span")[0];
-    expect(root?.name).toBe("yoplai:webhook:agent-1");
+    expect(root?.name).toBe("mage:webhook:agent-1");
     expect(root?.metadata).toEqual(
       expect.objectContaining({
         source: "webhook",
@@ -605,8 +605,8 @@ describe("LangfuseTracer", () => {
     expect(roots).toHaveLength(2);
     expect(roots[0]?.traceId).not.toBe(roots[1]?.traceId);
     expect(roots.map((r) => r.attrs["session.id"])).toEqual([
-      "yoplai:chat:agent-1:session-a",
-      "yoplai:chat:agent-1:session-b",
+      "mage:chat:agent-1:session-a",
+      "mage:chat:agent-1:session-b",
     ]);
   });
 

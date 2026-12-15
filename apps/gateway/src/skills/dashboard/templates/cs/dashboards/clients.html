@@ -17,7 +17,7 @@
       SELECT id,name,segment,health,arr,renewal_date FROM clients WHERE lower(owner_email)=lower(:viewer_email) ORDER BY arr DESC
     </script>
     <script type="module">
-      const rows = YOPLAI.data.clients;
+      const rows = MAGE.data.clients;
       DashboardKit.kpi("#summary", {
         label: "Managed ARR",
         value: "$" + rows.reduce((n, r) => n + r.arr, 0).toLocaleString(),
@@ -26,7 +26,7 @@
         items: rows.map((r) => ({
           label: r.name + " · " + r.health,
           value: "$" + r.arr.toLocaleString(),
-          href: YOPLAI.link("client.html", { id: r.id }),
+          href: MAGE.link("client.html", { id: r.id }),
         })),
       });
     </script>

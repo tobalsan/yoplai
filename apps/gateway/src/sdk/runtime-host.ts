@@ -1,4 +1,4 @@
-import { platformName, type RuntimeHost } from "@yoplai/shared";
+import { platformName, type RuntimeHost } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 import { ensureWorkspaceFiles } from "../agents/workspace.js";
 import { getExtensionSystemPromptContributions } from "../extensions/prompts.js";

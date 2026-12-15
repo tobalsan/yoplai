@@ -11,7 +11,7 @@ const result = await build({
   logLevel: "warn",
   build: {
     write: false,
-    lib: { entry: fileURLToPath(new URL("./client.ts", import.meta.url)), formats: ["iife"], name: "YoplaiFileViewer" },
+    lib: { entry: fileURLToPath(new URL("./client.ts", import.meta.url)), formats: ["iife"], name: "MageFileViewer" },
     minify: "esbuild",
   },
 });

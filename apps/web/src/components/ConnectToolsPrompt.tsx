@@ -1,6 +1,6 @@
 import { A, useLocation } from "@solidjs/router";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
-import { normalizeMcpServerUrl } from "@yoplai/shared/mcp-url";
+import { normalizeMcpServerUrl } from "@mage/shared/mcp-url";
 import { fetchAgents } from "../api/agents";
 import { clearConnectPromptRequest, connectPromptRequest } from "./connect-prompt-state";
 import { fetchConnectPrompt, markConnectPromptSeen } from "../api/connect-prompt";

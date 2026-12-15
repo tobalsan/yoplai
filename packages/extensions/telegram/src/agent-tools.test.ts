@@ -1,4 +1,4 @@
-import type { AgentConfig, GatewayConfig, TelegramAgentConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig, TelegramAgentConfig } from "@mage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getTelegramDeliveryOffer, telegramAgentTools } from "./agent-tools.js";
 import { clearActiveBots, registerActiveBot, registerComponentBot } from "./bot-registry.js";

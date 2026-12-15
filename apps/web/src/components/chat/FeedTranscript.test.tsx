@@ -4,7 +4,7 @@ import { fireEvent, getByRole, getByText, queryAllByRole, queryByRole, queryByTe
 import { render } from "solid-js/web";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { RunViewer } from "./RunViewer";
-import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall } from "@mage/shared/types";
 import type { HistoryViewMode } from "../../api/types";
 import { createFeedDetails, FeedTranscript, feedAppViewCalls } from "./FeedTranscript";
 import { createFeedWindow } from "./feed-window";

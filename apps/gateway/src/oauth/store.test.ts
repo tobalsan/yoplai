@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, scryptSync, createCipheriv } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OAuthConnection } from "@yoplai/shared";
+import type { OAuthConnection } from "@mage/shared";
 import { TokenCipher, isEncrypted } from "./crypto.js";
 import { CredentialStore } from "../credentials/store.js";
 import { OAuthConnectionStore } from "./store.js";

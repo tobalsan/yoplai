@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
 import { err, ExecutionError, FileError, ok, type ExecutionEnv, type Result, type ShellExecOptions, type WatchTarget } from "@earendil-works/pi-durable/env";
-import { encodeEnvBytes, encodeEnvFrame, type EnvRequest, type EnvResponse } from "@yoplai/shared/execution-env-wire";
+import { encodeEnvBytes, encodeEnvFrame, type EnvRequest, type EnvResponse } from "@mage/shared/execution-env-wire";
 
 const fileMethods: ReadonlySet<string> = new Set([
   "absolutePath", "joinPath", "readTextFile", "readTextLines", "readBinaryFile",

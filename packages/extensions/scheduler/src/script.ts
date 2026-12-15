@@ -9,4 +9,4 @@ export {
   type RunScriptInput,
   type RunScriptResult,
   type WakeAgentResult,
-} from "@yoplai/shared/node/script";
+} from "@mage/shared/node/script";

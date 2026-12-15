@@ -42,7 +42,7 @@ function openSplash(mode: "splash" | "wait", reducedMotion = false) {
   });
   return {
     page: dom.window.document.body,
-    finish: (): Promise<void> => dom.window.yoplaiSplash.finish(),
+    finish: (): Promise<void> => dom.window.mageSplash.finish(),
     frame: (now: number) => {
       const [entry] = queue;
       if (entry) {
@@ -89,7 +89,7 @@ it("shows the loading mark if the animation ends first", () => {
     splash.frame(0);
     splash.frame(7454);
     expect(getByRole(splash.page, "status", { name: "Loading" })).toBeTruthy();
-    expect(getByRole(splash.page, "img", { name: "YOPLAI." })).toBeTruthy();
+    expect(getByRole(splash.page, "img", { name: "MAGE." })).toBeTruthy();
   } finally {
     splash.close();
   }
@@ -100,7 +100,7 @@ it("shows the splash without motion but keeps the 200 ms fade", async () => {
   try {
     expect(splash.queued()).toBe(0);
     expect(getByRole(splash.page, "status", { name: "Loading" })).toBeTruthy();
-    expect(getByRole(splash.page, "img", { name: "YOPLAI." })).toBeTruthy();
+    expect(getByRole(splash.page, "img", { name: "MAGE." })).toBeTruthy();
     const finished = vi.fn();
     const result = splash.finish().then(finished);
     await Promise.resolve();
@@ -119,7 +119,7 @@ it("reveals the loader at 250 ms and waits for its exit", async () => {
   const splash = openSplash("wait");
   try {
     const loader = getByRole(splash.page, "status", { name: "Loading" });
-    expect(queryByRole(splash.page, "img", { name: "YOPLAI." })).toBeNull();
+    expect(queryByRole(splash.page, "img", { name: "MAGE." })).toBeNull();
     vi.advanceTimersByTime(249);
     expect(loader.classList.contains("revealed")).toBe(false);
     vi.advanceTimersByTime(1);

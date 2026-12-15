@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function callerHome(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "yoplai-caller-home-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "mage-caller-home-"));
   dirs.push(dir);
   process.env.HOME = dir;
   process.env.USERPROFILE = dir;

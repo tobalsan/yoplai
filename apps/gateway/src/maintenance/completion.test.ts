@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { keeperLimits } from "../durable/keeper.js";
 import {
   completeMaintenance,
@@ -43,7 +43,7 @@ afterEach(() => resetMaintenanceCompletionDepsForTests());
 describe("sessionHeaders", () => {
   it("tags opencode requests with the session id", () => {
     expect(sessionHeaders({ provider: "opencode-go", baseUrl: "https://opencode.ai/zen/go" }, "s1"))
-      .toEqual({ "x-opencode-session": "s1", "x-opencode-client": "yoplai" });
+      .toEqual({ "x-opencode-session": "s1", "x-opencode-client": "mage" });
     expect(sessionHeaders({ provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1" }, "s1")).toBeUndefined();
     expect(sessionHeaders({ provider: "opencode-go", baseUrl: "https://opencode.ai/zen/go" }, undefined)).toBeUndefined();
   });
@@ -62,7 +62,7 @@ describe("completeMaintenance", () => {
     });
 
     expect(completeSimple).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
-      headers: { "x-opencode-session": "s1", "x-opencode-client": "yoplai" },
+      headers: { "x-opencode-session": "s1", "x-opencode-client": "mage" },
     }));
   });
 

@@ -5,8 +5,8 @@ import {
   loadWebhookSecrets,
   saveWebhookSecrets,
   webhookSecretKey,
-} from "@yoplai/extension-webhooks";
-import { readEnv, resolveBindHost, resolveHomeDir } from "@yoplai/shared";
+} from "@mage/extension-webhooks";
+import { readEnv, resolveBindHost, resolveHomeDir } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 import { logError } from "../logging.js";
 

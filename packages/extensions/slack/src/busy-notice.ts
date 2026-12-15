@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@yoplai/shared";
+import type { ExtensionContext } from "@mage/shared";
 import { escapeMrkdwn } from "./utils/mrkdwn.js";
 
 type ActiveRun = Awaited<ReturnType<NonNullable<ExtensionContext["getActiveRun"]>>>;

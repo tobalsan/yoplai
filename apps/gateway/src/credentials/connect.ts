@@ -1,4 +1,4 @@
-import { registerCredentialOAuthConnector, requestCredentialConnectLink, startExtensionCredentialOAuth, type CredentialConnectHost } from "@yoplai/shared";
+import { registerCredentialOAuthConnector, requestCredentialConnectLink, startExtensionCredentialOAuth, type CredentialConnectHost } from "@mage/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import { getLoadedExtensions, isExtensionLoaded } from "../extensions/registry.js";
 import { getOAuthService } from "../oauth/service.js";
@@ -10,7 +10,7 @@ import { CredentialStore } from "./store.js";
 async function actorEmail(userId: string): Promise<string | undefined> {
   if (!isExtensionLoaded("multiUser")) return undefined;
   try {
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     return (getMultiUserRuntime()?.db.prepare("SELECT email FROM user WHERE id = ?").get(userId) as { email: string } | undefined)?.email;
   } catch { return undefined; }
 }

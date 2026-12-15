@@ -3,12 +3,12 @@ import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ExtensionRuntime } from "../extensions/runtime.js";
-import { AgentConfigSchema, ContainerInputSchema, GatewayConfigSchema, type Extension } from "@yoplai/shared";
+import { AgentConfigSchema, ContainerInputSchema, GatewayConfigSchema, type Extension } from "@mage/shared";
 import { ContainerInputBuilder } from "../sdk/container/input-builder.js";
 import type { SdkAdapter, SdkRunParams, SdkRunResult } from "../sdk/types.js";
 
 const fixture = vi.hoisted(() => {
-  const home = `/tmp/yoplai-view-context-${process.pid}-${Math.random().toString(36).slice(2)}`;
+  const home = `/tmp/mage-view-context-${process.pid}-${Math.random().toString(36).slice(2)}`;
   const previousHome = process.env.HOME;
   process.env.HOME = home;
   return { home, previousHome, getAdapter: vi.fn() };

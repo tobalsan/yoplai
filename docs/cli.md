@@ -4,36 +4,37 @@ Build gateway before using repository-local CLI:
 
 ```bash
 pnpm build
-pnpm yoplai --help
+pnpm mage --help
 ```
 
-For global command during development:
+To install the CLI from your checkout, put the pnpm global bin directory on your PATH:
 
 ```bash
-pnpm --filter @yoplai/gateway build
-pnpm link --global ./apps/gateway
+pnpm build
+pnpm add --global "link:$PWD/apps/gateway"
+mage --help
 ```
 
 ## Command families
 
 ```text
-yoplai gateway ...          run or manage gateway (`idle` checks for running work; `restart` refuses unless idle, `--force` overrides)
-yoplai agent list           list agents
-yoplai agents migrate       migrate centralized v2 agents to v3 folders
-yoplai agents trash         list entries in the local agent trash
-yoplai agents restore <entry>  restore an agent to its original workspace
-yoplai send ...             send agent message
-yoplai notify ...           send Discord, Slack or Mattermost notification
-yoplai models refresh       refresh Pi's cached model catalogs
-yoplai model-routing report --since <ISO-date>  evaluate fresh shadow sessions (`--until`, repeatable `--agent`, `--json`, `--out`), score `--labels <file>`, and replay stored text through the configured OpenAI endpoint with `--replay-classifier openai/<model>` and `--yes` or interactive confirmation
-yoplai auth ...             provider OAuth login/status/logout
-yoplai user token ...       multi-user bearer token management
-yoplai scheduler ...        cron job management
-yoplai subagents ...        standalone CLI subagent runtime
-yoplai orchestrator ...     tracker orchestrator management
-yoplai webhooks rotate ...  rotate webhook URL secret
-yoplai dream ...            run/inspect nightly consolidation
-yoplai eval run ...         headless eval turn
+mage gateway ...          run or manage gateway (`idle` checks for running work; `restart` refuses unless idle, `--force` overrides)
+mage agent list           list agents
+mage agents migrate       migrate centralized v2 agents to v3 folders
+mage agents trash         list entries in the local agent trash
+mage agents restore <entry>  restore an agent to its original workspace
+mage send ...             send agent message
+mage notify ...           send Discord, Slack or Mattermost notification
+mage models refresh       refresh Pi's cached model catalogs
+mage model-routing report --since <ISO-date>  evaluate fresh shadow sessions (`--until`, repeatable `--agent`, `--json`, `--out`), score `--labels <file>`, and replay stored text through the configured OpenAI endpoint with `--replay-classifier openai/<model>` and `--yes` or interactive confirmation
+mage auth ...             provider OAuth login/status/logout
+mage user token ...       multi-user bearer token management
+mage scheduler ...        cron job management
+mage subagents ...        standalone CLI subagent runtime
+mage orchestrator ...     tracker orchestrator management
+mage webhooks rotate ...  rotate webhook URL secret
+mage dream ...            run/inspect nightly consolidation
+mage eval run ...         headless eval turn
 ```
 
 Use `--help` for current flags. Extension command details:
@@ -45,13 +46,13 @@ Use `--help` for current flags. Extension command details:
 ## Common examples
 
 ```bash
-pnpm yoplai agent list
-pnpm yoplai send -a my-agent -m "Hello"
-pnpm yoplai notify --channel default --message "Build finished"
-pnpm yoplai notify --from my-agent --channel default --surface mattermost --mention alex --message "Build finished"
-pnpm yoplai subagents profiles
-pnpm yoplai models refresh
-pnpm yoplai auth status
+pnpm mage agent list
+pnpm mage send -a my-agent -m "Hello"
+pnpm mage notify --channel default --message "Build finished"
+pnpm mage notify --from my-agent --channel default --surface mattermost --mention alex --message "Build finished"
+pnpm mage subagents profiles
+pnpm mage models refresh
+pnpm mage auth status
 ```
 
 `notify --surface` accepts `discord`, `slack`, `mattermost`, or `all` (the default). `all` sends to every surface configured on the channel key; `both` is a compatibility alias. For Mattermost, `--mention` takes a username, not a user ID: `alex` or `@alex` prefixes `@alex`. An ID is used as given and will not ping a user. Discord and Slack mentions still take user IDs. Mattermost credentials come as a pair from the `--from` agent's `mattermost` block, otherwise root `extensions.mattermost` (see [notification channels](configuration.md#notification-channels)).
@@ -60,35 +61,35 @@ pnpm yoplai auth status
 
 HTTP CLI URL precedence:
 
-1. `YOPLAI_API_URL`
-2. `YOPLAI_URL` compatibility alias
-3. `apiUrl` in `$YOPLAI_HOME/yoplai.json`
+1. `MAGE_API_URL`
+2. `MAGE_URL` compatibility alias
+3. `apiUrl` in `$MAGE_HOME/mage.json`
 
 Token precedence:
 
-1. `YOPLAI_TOKEN`
+1. `MAGE_TOKEN`
 2. config token
 
 ```bash
-YOPLAI_API_URL=https://host.example \
-YOPLAI_TOKEN=... \
-pnpm yoplai subagents list
+MAGE_API_URL=https://host.example \
+MAGE_TOKEN=... \
+pnpm mage subagents list
 ```
 
-Local config commands use `--config` then `$YOPLAI_HOME/yoplai.json`. `YOPLAI_CONFIG` exists only as deprecated home-derivation fallback.
+Local config commands use `--config` then the [default config search](configuration.md#legacy-yoplai-names).
 
 ## Agent migration
 
 ```bash
-pnpm yoplai agents migrate --help
+pnpm mage agents migrate --help
 ```
 
 This converts v2 centralized `agents[]` to v3 per-agent `agent.yaml`.
 
 ## Agent trash
 
-Use `yoplai agents trash` to find an entry, then run
-`yoplai agents restore <entry>` on the gateway that owns it. Restore puts
+Use `mage agents trash` to find an entry, then run
+`mage agents restore <entry>` on the gateway that owns it. Restore puts
 the workspace and Durable store back in their original locations and re-adds
 the agent's explicit discovery rule if it was removed. A running gateway picks
 up the restored agent at its next config reload or restart.
@@ -99,7 +100,7 @@ unpinned and ungrouped, with its chats, threads, and memory.
 ## Runtime subagent report-back
 
 From Durable Main or a private thread, add `--report-back` to
-`yoplai subagents start` to wake that conversation when the run ends.
+`mage subagents start` to wake that conversation when the run ends.
 `--report-to <main|thread:id>` enables reporting and selects a destination
 for the same owner and agent. `--report-instruction <text>` adds an instruction
 for the receiving agent. See the [Subagents README](../packages/extensions/subagents/README.md#cli-examples).

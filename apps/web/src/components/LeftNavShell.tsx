@@ -283,7 +283,7 @@ export function LeftNavShell(props: { children?: JSX.Element; pendingLocation?: 
             <h1 class="shell-toolbar-title">{section().title}</h1>
           </Show>
         </div>
-        <Show when={import.meta.env.VITE_YOPLAI_DEV === "true" || import.meta.env.VITE_AIHUB_DEV === "true"}>
+        <Show when={import.meta.env.VITE_MAGE_DEV === "true"}>
           <span class="shell-dev-badge">DEV</span>
         </Show>
       </header>

@@ -1,7 +1,7 @@
 import { request } from "node:http";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool, type RuntimeMcp } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool, type RuntimeMcp } from "@mage/shared";
 import { setLoadedConfig } from "../config/index.js";
 import { ExtensionRuntime } from "../extensions/runtime.js";
 import type { SdkRunParams } from "../sdk/types.js";
@@ -13,7 +13,7 @@ const home = await vi.hoisted(async () => {
   const path = await import("node:path");
   const os = await import("node:os");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runtime-tools-"));
-  vi.stubEnv("YOPLAI_HOME", dir);
+  vi.stubEnv("MAGE_HOME", dir);
   return { remove: () => fs.rm(dir, { recursive: true, force: true }) };
 });
 
@@ -342,11 +342,11 @@ it("reserves noncolliding meta-tool names when real tools use tool_search or too
   const tools = [bulkyTool("tool_search"), bulkyTool("tool_call", { deferred: true }, 40_000)];
   const bridge = openRuntimeTools(new AbortController().signal, async () => ({ tools, resultView: () => undefined }));
   const mcp = await bridge.mcp();
-  expect((await listOf(mcp)).map(({ name }) => name)).toEqual(["tool_search", "yoplai_tool_search", "yoplai_tool_call"]);
-  expect(await bridge.summary()).toContain("`yoplai_tool_search`");
-  expect(await bridge.summary()).toContain("`yoplai_tool_call`");
+  expect((await listOf(mcp)).map(({ name }) => name)).toEqual(["tool_search", "mage_tool_search", "mage_tool_call"]);
+  expect(await bridge.summary()).toContain("`mage_tool_search`");
+  expect(await bridge.summary()).toContain("`mage_tool_call`");
   expect((await callOf(mcp, "tool_search", { id: 1 })).result?.content[0]?.text).toBe('tool_search:{"id":1}');
-  expect((await callOf(mcp, "yoplai_tool_call", { name: "tool_call", arguments: { id: 3 } })).result?.content[0]?.text).toBe('tool_call:{"id":3}');
+  expect((await callOf(mcp, "mage_tool_call", { name: "tool_call", arguments: { id: 3 } })).result?.content[0]?.text).toBe('tool_call:{"id":3}');
 });
 
 it("resolves real tool names for deferred tools", async () => {
@@ -417,7 +417,7 @@ it("runs a native subagent through the CLI bridge and stops it when the HTTP cli
   const path = await import("node:path");
   const { CONFIG_DIR } = await import("../config/index.js");
   const { bindExtensionContext, createExtensionContext } = await import("../extensions/context.js");
-  const { subagentsExtension } = await import("@yoplai/extension-subagents");
+  const { subagentsExtension } = await import("@mage/extension-subagents");
   const bin = path.join(CONFIG_DIR, "native-bin");
   await fs.mkdir(bin);
   await fs.writeFile(path.join(bin, "codex"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });

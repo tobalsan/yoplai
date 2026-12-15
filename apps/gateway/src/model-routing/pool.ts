@@ -1,4 +1,4 @@
-import type { ModelRoutingRow } from "@yoplai/shared";
+import type { ModelRoutingRow } from "@mage/shared";
 
 export type Pool = "claude" | "chatgpt";
 export type QuotaSnapshot =

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { Command } from "commander";
-import { GatewayConfigSchema, type GatewayConfig } from "@yoplai/shared";
+import { GatewayConfigSchema, type GatewayConfig } from "@mage/shared";
 import { clearConfigCacheForTests, setLoadedConfig } from "../config/index.js";
 import {
   createRuntimeSubagentHandlers,
@@ -32,12 +32,12 @@ function setTestConfig(extensions?: GatewayConfig["extensions"]): void {
 let previousApiUrl: string | undefined;
 
 beforeEach(() => {
-  previousApiUrl = process.env.YOPLAI_API_URL;
+  previousApiUrl = process.env.MAGE_API_URL;
 });
 
 afterEach(() => {
-  if (previousApiUrl === undefined) delete process.env.YOPLAI_API_URL;
-  else process.env.YOPLAI_API_URL = previousApiUrl;
+  if (previousApiUrl === undefined) delete process.env.MAGE_API_URL;
+  else process.env.MAGE_API_URL = previousApiUrl;
   clearConfigCacheForTests();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -45,10 +45,10 @@ afterEach(() => {
 
 describe("runtime subagents CLI handlers", () => {
   it("uses the calling conversation and supports explicit report overrides on resume", async () => {
-    vi.stubEnv("YOPLAI_API_URL", "http://localhost:4000");
-    vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", "scout");
-    vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", "reader");
-    vi.stubEnv("YOPLAI_CONVERSATION_REF", "thread:draft");
+    vi.stubEnv("MAGE_API_URL", "http://localhost:4000");
+    vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", "scout");
+    vi.stubEnv("MAGE_CONVERSATION_OWNER_ID", "reader");
+    vi.stubEnv("MAGE_CONVERSATION_REF", "thread:draft");
     const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ id: "sar_1" }));
     vi.stubGlobal("fetch", fetch);
     stubConsoleLog();
@@ -68,9 +68,9 @@ describe("runtime subagents CLI handlers", () => {
       await expect(resume("--report-to", "thread:")).rejects.toMatchObject({
         message: "error: --report-to must be main or thread:<id>",
       });
-      vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", undefined);
-      vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", undefined);
-      vi.stubEnv("YOPLAI_CONVERSATION_REF", undefined);
+      vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", undefined);
+      vi.stubEnv("MAGE_CONVERSATION_OWNER_ID", undefined);
+      vi.stubEnv("MAGE_CONVERSATION_REF", undefined);
       await resume();
       await expect(resume("--report-back")).rejects.toMatchObject({
         message: "error: subagent report-back requires Durable Main or a private thread",
@@ -98,10 +98,10 @@ describe("runtime subagents CLI handlers", () => {
   });
 
   it("passes the Durable origin and only overrides the destination with --report-to", async () => {
-    vi.stubEnv("YOPLAI_API_URL", "http://localhost:4000");
-    vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", "scout");
-    vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", "reader");
-    vi.stubEnv("YOPLAI_CONVERSATION_REF", "thread:draft");
+    vi.stubEnv("MAGE_API_URL", "http://localhost:4000");
+    vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", "scout");
+    vi.stubEnv("MAGE_CONVERSATION_OWNER_ID", "reader");
+    vi.stubEnv("MAGE_CONVERSATION_REF", "thread:draft");
     const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ id: "run-1" }, { status: 201 }));
     vi.stubGlobal("fetch", fetch);
     stubConsoleLog();
@@ -122,7 +122,7 @@ describe("runtime subagents CLI handlers", () => {
       await expect(start("--report-instruction", "Summarize.")).rejects.toMatchObject({
         exitCode: 1, message: expect.stringContaining("requires --report-back"),
       });
-      vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", undefined);
+      vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", undefined);
       await expect(start("--report-to", "thread:draft")).rejects.toMatchObject({
         exitCode: 1, message: expect.stringContaining("Durable Main or a private thread"),
       });
@@ -191,8 +191,8 @@ describe("runtime subagents CLI handlers", () => {
     );
   });
 
-  it("sends Authorization header when YOPLAI_TOKEN is set", async () => {
-    vi.stubEnv("YOPLAI_TOKEN", "test-token-123");
+  it("sends Authorization header when MAGE_TOKEN is set", async () => {
+    vi.stubEnv("MAGE_TOKEN", "test-token-123");
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchImpl = async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
@@ -212,7 +212,7 @@ describe("runtime subagents CLI handlers", () => {
   });
 
   it("omits Authorization header when no token is available", async () => {
-    vi.stubEnv("YOPLAI_TOKEN", "");
+    vi.stubEnv("MAGE_TOKEN", "");
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchImpl = async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
@@ -248,10 +248,10 @@ describe("runtime subagents profiles CLI", () => {
     const lines = stubConsoleLog();
     const program = new Command();
     program.exitOverride();
-    process.env.YOPLAI_API_URL = "http://localhost:4000";
+    process.env.MAGE_API_URL = "http://localhost:4000";
     registerSubagentCommands(program);
 
-    await program.parseAsync(["node", "yoplai", "subagents", "profiles"]);
+    await program.parseAsync(["node", "mage", "subagents", "profiles"]);
 
     expect(lines).toEqual(["Worker  codex  gpt-5.3-codex  worker  worktree"]);
   });

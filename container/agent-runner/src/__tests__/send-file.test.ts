@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { ContainerInput, ContainerRunnerProtocolEvent } from "@yoplai/shared";
+import type { ContainerInput, ContainerRunnerProtocolEvent } from "@mage/shared";
 import { EVENT_PREFIX, runAgentRunner } from "../index.js";
 
 // ALG-614 seam 3 explicitly approved by Thinh in fa28457a-d6a4-4709-97cd-91ff575553b9.
@@ -13,7 +13,7 @@ import { EVENT_PREFIX, runAgentRunner } from "../index.js";
 afterEach(() => { vi.restoreAllMocks(); });
 
 it("forwards valid optional titles and tool-call ids but rejects titles over 200 characters", async () => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-files-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-files-"));
   const requests: Array<Record<string, unknown>> = [];
   const server = http.createServer(async (request, response) => {
     let body = "";

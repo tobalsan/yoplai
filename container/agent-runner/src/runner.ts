@@ -1,4 +1,4 @@
-import { filterDisabledWorkspaceSkills } from "@yoplai/shared/node/skills";
+import { filterDisabledWorkspaceSkills } from "@mage/shared/node/skills";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -50,9 +50,9 @@ import {
   type ContainerOutput,
   type ContainerRunnerProtocolEvent,
   type HistoryEvent,
-} from "@yoplai/shared";
-import { createRuntimeSessionFile } from "@yoplai/shared/node/sanitize-session";
-import { createToolDeferralCatalog, resolveToolDeferralConfig } from "@yoplai/shared/tool-deferral";
+} from "@mage/shared";
+import { createRuntimeSessionFile } from "@mage/shared/node/sanitize-session";
+import { createToolDeferralCatalog, resolveToolDeferralConfig } from "@mage/shared/tool-deferral";
 import { fetchOAuthToken, type OAuthTokenInput } from "./gateway-client.js";
 
 type SignatureSchema = Parameters<typeof renderToolSignature>[0]["inputSchema"];

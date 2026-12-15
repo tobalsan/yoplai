@@ -3,7 +3,7 @@ import {
   type AgentConfig,
   type DeliverTarget,
   type ExtensionContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 /**
  * Fits the smallest supported channel message limit (Telegram's 4096) with room

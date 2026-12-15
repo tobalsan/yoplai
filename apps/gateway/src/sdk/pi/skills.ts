@@ -8,7 +8,7 @@ export function getBuiltInSkillsDir(): string {
 }
 
 export async function createManagedSkillsStaging(skills: readonly { name: string; directory: string }[]) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-run-skills-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mage-run-skills-"));
   const cleanup = () => fs.rm(directory, { recursive: true, force: true });
   try {
     for (const skill of skills) await fs.symlink(skill.directory, path.join(directory, skill.name), "dir");

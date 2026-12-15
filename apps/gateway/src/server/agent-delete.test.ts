@@ -48,7 +48,7 @@ it("protects the main and last active agents, then trashes an eligible agent", a
 
 it("protects nested workspaces and keeps restored agents out of recursive discovery while trashed", async () => {
   const gateway = await startDurableTestGateway({ additionalAgents: [{ id: "scout" }, { id: "nested" }] });
-  const config = path.join(gateway.home, "yoplai.json");
+  const config = path.join(gateway.home, "mage.json");
   const workspace = path.join(gateway.home, "agents", "pilot");
   const nested = path.join(workspace, "nested");
   try {
@@ -161,7 +161,7 @@ it("restores a custom workspace with its discovery rule, conversations and memor
     topics: [{ kind: "open", title: "Garden inspection", note: "Inspect the east gate." }],
   }));
   const workspace = path.join(gateway.home, "custom", "pilot");
-  const config = path.join(gateway.home, "yoplai.json");
+  const config = path.join(gateway.home, "mage.json");
   const rule = "custom/pilot";
   const readConfig = async () => JSON.parse(await fs.readFile(config, "utf8"));
   const order = "/api/me/sidebar-order";

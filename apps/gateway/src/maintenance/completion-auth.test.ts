@@ -19,7 +19,7 @@ const request = {
 beforeEach(async () => {
   vi.resetModules();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "maintenance-auth-"));
-  home = path.join(root, ".yoplai");
+  home = path.join(root, ".mage");
   stubDesktopTestEnv(root, home);
   await writeTestV3Config(home, {
     agents: [{ id: "pilot", model: { ...claudeModel, source: "pi" }, extraYaml: "auth:\n  mode: oauth" }],

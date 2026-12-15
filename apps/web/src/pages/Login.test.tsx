@@ -34,7 +34,7 @@ it("uses the current platform name for sign-in text and the logo's accessible na
     expect(getByRole(root, "img", { name: "Acme" }).getAttribute("alt")).toBe("Acme");
 
     await loadCapabilities();
-    expect(getByText(root, "Yoplai")).toBeTruthy();
+    expect(getByText(root, "Mage")).toBeTruthy();
   } finally {
     dispose();
     root.remove();

@@ -1,4 +1,4 @@
-// Starts a whole gateway (the same startup as `yoplai gateway`) in its own process, for the browser link tests.
+// Starts a whole gateway (the same startup as `mage gateway`) in its own process, for the browser link tests.
 // Env: FIXTURE_HOME (state dir), FIXTURE_PORT (gateway port), FIXTURE_MODE (`remote` has email and password sign-in).
 // The web UI is off. Every secret here is synthetic.
 import path from "node:path";
@@ -9,10 +9,10 @@ const home = process.env.FIXTURE_HOME ?? "";
 const port = Number(process.env.FIXTURE_PORT);
 const catalogUrl = process.env.FIXTURE_CATALOG_URL;
 const remote = process.env.FIXTURE_MODE === "remote";
-process.env.YOPLAI_HOME = path.join(home, ".yoplai");
+process.env.MAGE_HOME = path.join(home, ".mage");
 process.env.HOME = home;
 
-await writeTestV3Config(process.env.YOPLAI_HOME, {
+await writeTestV3Config(process.env.MAGE_HOME, {
   agents: [{ id: "pom" }],
   ...(remote
     ? { extensions: { sample: { enabled: true }, subagents: {}, multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "synthetic-link-session-secret-32chars!" } } }
@@ -39,12 +39,12 @@ echo '{"type":"item.started","item":{"type":"command_execution","command":"git s
 exec sleep 20
 `, { mode: 0o755 });
   process.env.PATH = bin + path.delimiter + (process.env.PATH ?? "");
-  const { agentEventBus } = await import("@yoplai/shared");
+  const { agentEventBus } = await import("@mage/shared");
   const { startSubagentRun } = await import("../../../../packages/extensions/subagents/src/runtime.js");
   process.on("message", async ({ subagentOwner, threadId }: { subagentOwner?: string; threadId?: string }) => {
     if (!subagentOwner || !threadId) return;
     const run = await startSubagentRun({
-      dataDir: path.join(home, ".yoplai"),
+      dataDir: path.join(home, ".mage"),
       emit: (event) => agentEventBus.emit("subagent.changed", event),
     }, {
       agentId: "pom", owner: subagentOwner, sessionId: "thread:" + threadId, cli: "codex",

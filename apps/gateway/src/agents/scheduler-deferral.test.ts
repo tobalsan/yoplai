@@ -11,7 +11,7 @@ import {
   AgentConfigSchema,
   GatewayConfigSchema,
   agentEventBus,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   SchedulerService,
   clearSchedulerContext,
@@ -263,7 +263,7 @@ describe("scheduled Pi tool discovery", () => {
         spans.some(
           (span) =>
             span.attributes["session.id"] ===
-            `yoplai:scheduler:${agent.id}:${sessionId}`
+            `mage:scheduler:${agent.id}:${sessionId}`
         )
       ).toBe(true);
     } finally {

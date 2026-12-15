@@ -1,10 +1,10 @@
 # Configuration
 
-Yoplai uses v3 configuration: instance settings live in `$YOPLAI_HOME/yoplai.json`, and each agent has its own workspace containing `agent.yaml`.
+Mage uses v3 configuration: instance settings live in `$MAGE_HOME/mage.json`, and each agent has its own workspace containing `agent.yaml`.
 
 ## Paths and discovery
 
-`YOPLAI_HOME` defaults to `~/.yoplai`. `yoplai.json` is required and is not created automatically.
+`MAGE_HOME` defaults to `~/.mage`. `mage.json` is required and is not created automatically.
 
 ```json
 {
@@ -17,18 +17,18 @@ Yoplai uses v3 configuration: instance settings live in `$YOPLAI_HOME/yoplai.jso
 }
 ```
 
-Agent entries may be exact directories or glob patterns relative to config file. Every matched directory must contain flat `agent.yaml`; its `id` must match directory basename. If `agents` is omitted, Yoplai discovers `$YOPLAI_HOME/agents/*`. Yoplai ignores the legacy top-level `pool` key and logs one warning per process.
+Agent entries may be exact directories or glob patterns relative to config file. Every matched directory must contain flat `agent.yaml`; its `id` must match directory basename. If `agents` is omitted, Mage discovers `$MAGE_HOME/agents/*`. Mage ignores the legacy top-level `pool` key and logs one warning per process.
 
 Migrate old centralized agent records with:
 
 ```bash
-pnpm yoplai agents migrate
+pnpm mage agents migrate
 ```
 
 ## Agent management from the web UI
 
 Use **New agent** on the Agents page to create an agent under
-`$YOPLAI_HOME/agents/<id>/`. Open **Agent settings** in its chat to change
+`$MAGE_HOME/agents/<id>/`. Open **Agent settings** in its chat to change
 its identity, avatar, model, reasoning, fallback model, instructions, and skills.
 The main model picker groups models by source. For Pi, the selected credential source is saved with
 the model and used for instruction drafting and in-process Pi runs. If its
@@ -50,20 +50,20 @@ model cannot generate instructions, creation uses a template.
 A runtime that sets `singleUserOnly` (every CLI runtime) is refused on a multi-user gateway
 by default. `cliRuntimes.multiUser` sets who may use them. It takes `false`, `"superadmin"`,
 `"admin"` or `"anyone"` (`admin` includes superadmins, `anyone` is any approved user). `true`
-is rejected. A value in `yoplai.json` wins and locks the form. Otherwise a superadmin sets it
+is rejected. A value in `mage.json` wins and locks the form. Otherwise a superadmin sets it
 in **Admin → Agent management** under **Who can use local CLIs**, saved in
-`cli-runtimes.json` in `$YOPLAI_HOME` and applied at once. Unset and unsaved means Off.
+`cli-runtimes.json` in `$MAGE_HOME` and applied at once. Unset and unsaved means Off.
 
 Saving a level that lets more people in asks the superadmin to accept a warning: the CLIs run
 on this machine with full access and no sandbox, for everyone allowed, and personal plans such
 as Claude Pro or Max may not allow shared use. Each acceptance is recorded in
-`cli-runtimes.json` (`level`, `userId`, `at`). A level set in `yoplai.json` counts as accepted.
+`cli-runtimes.json` (`level`, `userId`, `at`). A level set in `mage.json` counts as accepted.
 Lowering the level or turning it off saves at once.
 
 At or above the level, an account sees the Device tabs in the model picker (it still needs agent
 edit rights under `agentManagement`) and can chat with CLI runtime agents. Below it, the account
 sees neither, and its turns on those agents are refused on the server. In rooms, the user whose
-message mentions the agent is checked. A channel or DM author with no Yoplai account gets no CLI
+message mentions the agent is checked. A channel or DM author with no Mage account gets no CLI
 turn. With the setting Off, agents stay listed and new input is refused with the single-user-only
 message. Nothing in `agent.yaml` changes. Team jobs and webhooks are not gated by level.
 `GET /api/runtimes/status` and the Server CLIs page (`/settings/admin/server-clis`, also for a linked gateway through the relay) are for superadmins only, and only while the
@@ -87,9 +87,9 @@ you use in the browser, including its scheme and port. The gateway checks
 that origin on agent management writes.
 
 On a multi-user gateway, a superadmin can change the mode at **Admin →
-Agent management**. A value in `yoplai.json` takes precedence and locks
+Agent management**. A value in `mage.json` takes precedence and locks
 the form. Otherwise the gateway uses the saved mode in
-`$YOPLAI_HOME/agent-management.json`, then the default. Saving the mode in
+`$MAGE_HOME/agent-management.json`, then the default. Saving the mode in
 Admin applies immediately.
 
 New multi-user agents start Private to their creator, including when an
@@ -102,7 +102,7 @@ no access row are Public by default.
 
 | Skill group | Source | Default and controls |
 | --- | --- | --- |
-| Global | Built-ins and `skill-library/default` | Always on. A default skill's `.yoplai.json` can restrict which agents receive it. |
+| Global | Built-ins and `skill-library/default` | Always on. A default skill's `.mage.json` can restrict which agents receive it. |
 | Agent | The agent's workspace `skills/` | On by default. Anyone who can edit the agent can turn a workspace skill off in `skills.disabled` in `agent.yaml`. Multi-user System skills are shown in the sidebar only to superadmins. |
 | User | Your own and shared skills | Off by default. Anyone with chat access can enable their own selection for this agent, including in read-only settings. |
 
@@ -163,7 +163,7 @@ Common fields:
 | `sandbox`                             | Per-agent Docker isolation settings                         |
 | `onecliToken`                         | Per-agent OneCLI proxy token, usually `$env:...`            |
 
-On first run Yoplai creates missing `AGENTS.md` and `USER.md` without overwriting existing files. Custom prompt files such as `PERSONA.md` in the example above must be created explicitly and listed in `system_files`.
+On first run Mage creates missing `AGENTS.md` and `USER.md` without overwriting existing files. Custom prompt files such as `PERSONA.md` in the example above must be created explicitly and listed in `system_files`.
 
 Put per-agent messaging settings under `extensions.<id>` in `agent.yaml`. The web and desktop settings forms write flat fields such as `dmEnabled` and comma-separated `channelIds`. They store credential values in the agent's `.env` and write `$env:NAME` references into YAML. Save or toggle a channel to apply changes live. See [channel setup and fields](channels.md#set-up-a-channel-for-one-agent).
 
@@ -175,9 +175,9 @@ Pi turns that fail on a transient provider error (rate limit, 5xx, queue/backpre
 
 ### Agent runtimes
 
-Installing a runtime extension makes it available to all eligible agents on the gateway. The model picker's Device tabs offer the runtime's models and use the CLI's own login. A Device tab without its runtime extension is hidden: there is no login-only fallback, and Yoplai no longer reads Pi, Codex, Claude Code or OpenCode logins. Install the extension from the model-access dialog, first-run onboarding or the catalog. An agent still pinned to one of those logins keeps loading, but its turns fail until you pick a CLI runtime model or another source.
+Installing a runtime extension makes it available to all eligible agents on the gateway. The model picker's Device tabs offer the runtime's models and use the CLI's own login. A Device tab without its runtime extension is hidden: there is no login-only fallback, and Mage no longer reads Pi, Codex, Claude Code or OpenCode logins. Install the extension from the model-access dialog, first-run onboarding or the catalog. An agent still pinned to one of those logins keeps loading, but its turns fail until you pick a CLI runtime model or another source.
 
-Set `extensions.<id>.enabled: false` in `yoplai.json` to disable a runtime extension on the gateway. The same setting in `agent.yaml` opts out one agent. CLI runtime extensions that auto-detect an executable accept an optional `extensions.<id>.path` override from **Admin → Extensions**.
+Set `extensions.<id>.enabled: false` in `mage.json` to disable a runtime extension on the gateway. The same setting in `agent.yaml` opts out one agent. CLI runtime extensions that auto-detect an executable accept an optional `extensions.<id>.path` override from **Admin → Extensions**.
 
 An extension runtime ID uses lowercase letters, digits and hyphens. Pi requires a `model` block. An extension runtime with no `model` uses `{ provider: <sdk>, model: "default" }` and can require a named model through its own validation.
 
@@ -240,7 +240,7 @@ Ask a Pi agent explicitly to change its instructions, for example, "From now on,
 | Tool | Replaces | Allowed requester |
 | --- | --- | --- |
 | `agent_update_instructions({ expected, content })` | The calling agent's own `AGENTS.md` | Admin or superadmin |
-| `shared_update_system_file({ file, expected, content })` | An existing Markdown file directly in `$YOPLAI_HOME/shared` | Superadmin only |
+| `shared_update_system_file({ file, expected, content })` | An existing Markdown file directly in `$MAGE_HOME/shared` | Superadmin only |
 
 The single-user operator counts as a superadmin. In multi-user mode, the run must identify an eligible account; an admin may change instructions for any agent they can chat with. Plain users must ask an admin, and shared-file changes require a superadmin.
 
@@ -254,24 +254,24 @@ Multi-user changes currently require the web app or Slack with a linked eligible
 
 Successful calls return a unified diff; shared-file results also identify every configured agent that loads the file. Web chat shows the diff in the tool block; agents confirm the changed file in one short reply on messaging surfaces. Updated instructions and shared files apply on the next turn without a reload. Agents change these files only on an explicit user request; lessons still belong in skills or `memory.md`.
 
-Deployments that copy repository files such as `config/shared/*.md` into `$YOPLAI_HOME/shared` overwrite chat edits on the next deploy; these tools do not push changes back to that repository.
+Deployments that copy repository files such as `config/shared/*.md` into `$MAGE_HOME/shared` overwrite chat edits on the next deploy; these tools do not push changes back to that repository.
 
 ## Environment and secrets
 
-Use shell environment, `$YOPLAI_HOME/.env`, or agent-local `.env`; reference values as `$env:NAME`.
+Use shell environment, `$MAGE_HOME/.env`, or agent-local `.env`; reference values as `$env:NAME`.
 
 ```dotenv
-# $YOPLAI_HOME/.env
+# $MAGE_HOME/.env
 OPENROUTER_API_KEY=...
 ```
 
-Provider SDKs and `$env:OPENROUTER_API_KEY` config references can resolve that value. Agent-local resolution precedence is agent `.env`, `$YOPLAI_HOME/.env`, `yoplai.json` `env`, then `process.env`. Shell variables already present are not overwritten by root config. Agent-local values are gateway-side aliases and extension context; do not assume they enter global process or sandbox environment.
+Provider SDKs and `$env:OPENROUTER_API_KEY` config references can resolve that value. Agent-local resolution precedence is agent `.env`, `$MAGE_HOME/.env`, `mage.json` `env`, then `process.env`. Shell variables already present are not overwritten by root config. Agent-local values are gateway-side aliases and extension context; do not assume they enter global process or sandbox environment.
 
 Never commit `.env`, `auth.json`, agent credentials, bot tokens, or webhook secrets. `$secret:` support was removed; use `$env:`.
 
 ## Root configuration reference
 
-Core `yoplai.json` fields:
+Core `mage.json` fields:
 
 | Field                                | Meaning                                                             |
 | ------------------------------------ | ------------------------------------------------------------------- |
@@ -286,7 +286,7 @@ Core `yoplai.json` fields:
 | `agentLoop`                          | Agent-to-agent loop limits (`maxAgentTurns`, `maxHops`)             |
 | `extensions`                         | Built-in/external extension configuration                           |
 | `extensionEnvAllowlist`              | Optional array of shared env names allowed in agent extension blocks |
-| `extensionsPath`                     | External extension directory; defaults to `$YOPLAI_HOME/extensions` |
+| `extensionsPath`                     | External extension directory; defaults to `$MAGE_HOME/extensions` |
 | `sandbox`, `onecli`, `oauth`         | Isolation (incl. `sandbox.gatewayTransport`: `http`/`socket`), proxy, and host OAuth settings |
 | `maintenance`                        | Model for gateway-owned background LLM tasks                        |
 | `modelRouting`                       | Session routing classifier/table; `mode` defaults `off`; see [routing guide](model-routing.md) |
@@ -304,8 +304,8 @@ Schema in `packages/shared/src/types.ts` is final source of truth. Extension-spe
 
 An `agent.yaml` setting under `extensions.<id>` can use `$env:NAME` when
 `NAME` is defined in that agent's workspace `.env` or listed in the shared
-`extensionEnvAllowlist` in `yoplai.json`. Add names from the gateway process
-environment, the gateway home `.env`, or `yoplai.json` `env` to the allowlist
+`extensionEnvAllowlist` in `mage.json`. Add names from the gateway process
+environment, the gateway home `.env`, or `mage.json` `env` to the allowlist
 when an agent extension needs to use them. At load, the gateway drops each
 disallowed setting or array entry and logs the agent, extension, and env name.
 Agent root fields and gateway-wide extension settings keep their usual
@@ -323,7 +323,7 @@ environment resolution.
 }
 ```
 
-Paths are relative to `$YOPLAI_HOME`. The icon should be a square PNG of at least 512px. Yoplai uses it for the browser favicon, the Safari and iOS app icon, and the web app manifest.
+Paths are relative to `$MAGE_HOME`. The icon should be a square PNG of at least 512px. Mage uses it for the browser favicon, the Safari and iOS app icon, and the web app manifest.
 
 ### Maintenance model
 
@@ -342,7 +342,7 @@ Both fields are required. The Pi model runtime resolves its credentials from an 
 
 ### Image generation
 
-Set `imageGeneration` at the top level of `yoplai.json` to enable the `generate_image` tool for every agent, including sandboxed, scheduled, and background runs. Omit the setting or set `enabled: false` to hide the tool. A configured entry defaults to `enabled: true`.
+Set `imageGeneration` at the top level of `mage.json` to enable the `generate_image` tool for every agent, including sandboxed, scheduled, and background runs. Omit the setting or set `enabled: false` to hide the tool. A configured entry defaults to `enabled: true`.
 
 ```json
 {
@@ -360,7 +360,7 @@ Generated images are saved in the conversation files folder. The agent calls `se
 
 Model routing chooses and durably locks a model for eligible chat sessions of opted-in Pi agents. `off` (the default) bypasses routing, `shadow` records a pick while keeping the usual model, and `enforce` applies enforce-mode locks. Shadow locks are never promoted. See the [routing guide](model-routing.md) for eligibility, quota policy, failure behavior, rollout and rollback.
 
-Merge the top-level `modelRouting` object from [the example configuration](examples/model-routing.json) into `yoplai.json`. It contains a versioned, global table of 13 categories. Each row has `id`, `definition`, `examples`, two `{ provider, model, effort }` picks (`claude` and `chatgpt`), and a `pool` preference: `either`, `prefer_claude`, or `prefer_chatgpt`. Picks use Pi provider/model identifiers and supported reasoning levels (`off` rather than `none`). Loading and hot reload check the structural schema, including duplicate category IDs. For active routing, startup additionally checks catalog models, supported efforts, floor and agent category references, and that each opted-in agent retains at least two categories; these cross-configuration checks do not run on hot reload.
+Merge the top-level `modelRouting` object from [the example configuration](examples/model-routing.json) into `mage.json`. It contains a versioned, global table of 13 categories. Each row has `id`, `definition`, `examples`, two `{ provider, model, effort }` picks (`claude` and `chatgpt`), and a `pool` preference: `either`, `prefer_claude`, or `prefer_chatgpt`. Picks use Pi provider/model identifiers and supported reasoning levels (`off` rather than `none`). Loading and hot reload check the structural schema, including duplicate category IDs. For active routing, startup additionally checks catalog models, supported efforts, floor and agent category references, and that each opted-in agent retains at least two categories; these cross-configuration checks do not run on hot reload.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -385,7 +385,7 @@ modelRouting:
 
 Omitting `categories` uses the global table; an explicit list is combined with the floor. Omitting the per-agent `modelRouting` object leaves routing disabled; when present, it requires an `enabled` boolean. Only opted-in Pi chat turns route; other agents and automation keep their configured model.
 
-The classifier requires `OPENAI_API_KEY` in the gateway process environment, including values loaded from `$YOPLAI_HOME/.env`. Agent-local credentials and ChatGPT/Codex subscription OAuth do not authenticate this classifier. Missing credentials, timeouts, invalid responses, and exhausted retries return an unavailable result so callers can retain the configured agent model; no vendor request is needed for table validation.
+The classifier requires `OPENAI_API_KEY` in the gateway process environment, including values loaded from `$MAGE_HOME/.env`. Agent-local credentials and ChatGPT/Codex subscription OAuth do not authenticate this classifier. Missing credentials, timeouts, invalid responses, and exhausted retries return an unavailable result so callers can retain the configured agent model; no vendor request is needed for table validation.
 
 Routing mode and agent opt-in changes apply to following turns after hot reload (default mtime polling interval: 5000 ms); running turns are not interrupted. Catalog/effort/category validation runs at startup only, so restart after table changes and for the first switch to `enforce`. `off` retains durable locks, and re-enabling enforcement resumes stored enforce locks.
 
@@ -397,11 +397,11 @@ Source pool guidance with conditions is flattened into one preference: support a
 
 ### Local profile
 
-On a single-user gateway, desktop setup and **Settings → General** write the optional root `localUser` object. Server owners can set it directly in `yoplai.json`, for example `"localUser": { "name": "Alex Moreau", "email": "alex@example.com" }`. Both fields are optional. Uploaded photos live in `$YOPLAI_HOME/local-user/`. The browser looks up the email’s Gravatar if no photo is uploaded.
+On a single-user gateway, desktop setup and **Settings → General** write the optional root `localUser` object. Server owners can set it directly in `mage.json`, for example `"localUser": { "name": "Alex Moreau", "email": "alex@example.com" }`. Both fields are optional. Uploaded photos live in `$MAGE_HOME/local-user/`. The browser looks up the email’s Gravatar if no photo is uploaded.
 
 ### Notification channels
 
-Named channels are referenced by the scheduler and `yoplai notify`:
+Named channels are referenced by the scheduler and `mage notify`:
 
 ```json
 {
@@ -441,7 +441,7 @@ See [Extensions](extensions.md).
 
 ### Extension catalog
 
-The `extensionCatalog` setting in `yoplai.json` controls the catalog.
+The `extensionCatalog` setting in `mage.json` controls the catalog.
 
 | Setting | Meaning |
 | ------- | ------- |
@@ -461,15 +461,15 @@ Use HTTPS for the catalog URL. The gateway accepts HTTP for direct loopback requ
 | `ui.port`                  | UI port; default 3000                                                                             |
 | `ui.bind`                  | `loopback`, `lan`, or `tailnet`                                                                   |
 | `ui.tailscale.mode`        | `off` or `serve`                                                                                  |
-| `ui.tailscale.resetOnExit` | Reset serve config on exit (`tailscale serve reset`, wipes non-Yoplai entries too); default false |
+| `ui.tailscale.resetOnExit` | Reset serve config on exit (`tailscale serve reset`, wipes non-Mage entries too); default false |
 
-Prefer `loopback` until authentication and a secure access path are configured. For Tailscale Serve, both gateway and UI binds must be loopback; Yoplai maps UI below `/yoplai` and API/WS to gateway.
+Prefer `loopback` until authentication and a secure access path are configured. For Tailscale Serve, both gateway and UI binds must be loopback; Mage maps UI below `/mage` and API/WS to gateway.
 
 ### MCP Apps
 
 The gateway captures MCP view results and provides isolated view routes. The main web chat displays views inline or in a resizable side panel and reuses one view per server/resource URI within a session. See [MCP App views](web-ui.md#mcp-app-views) for display modes, replay and state-loss limits; no extra configuration enables the panel or reuse.
 
-`apps.port` defaults to `4001` and binds on the gateway's interface. For trusted local chat origins, the view origin defaults to the other loopback host, as in Dar: chat on `localhost` or a `*.localhost` name gets `http://127.0.0.1:<apps.port>`, and chat on `127.0.0.1` or `[::1]` gets `http://localhost:<apps.port>`. Apps such as tldraw treat `*.localhost` as production and stop rendering without a license. `pnpm dev` does not probe the Apps port; choose another `apps.port` if it is taken. Desktop launches pick an Apps port before starting the gateway. If the listener still fails to bind, the gateway normally continues with views unavailable. With `YOPLAI_WEB_DIST` set (as in the packaged desktop app), the gateway exits instead and the desktop app shows its startup error page with Restart.
+`apps.port` defaults to `4001` and binds on the gateway's interface. For trusted local chat origins, the view origin defaults to the other loopback host, as in Dar: chat on `localhost` or a `*.localhost` name gets `http://127.0.0.1:<apps.port>`, and chat on `127.0.0.1` or `[::1]` gets `http://localhost:<apps.port>`. Apps such as tldraw treat `*.localhost` as production and stop rendering without a license. `pnpm dev` does not probe the Apps port; choose another `apps.port` if it is taken. Desktop launches pick an Apps port before starting the gateway. If the listener still fails to bind, the gateway normally continues with views unavailable. With `MAGE_WEB_DIST` set (as in the packaged desktop app), the gateway exits instead and the desktop app shows its startup error page with Restart.
 
 For a proxied deployment:
 
@@ -502,9 +502,16 @@ Agent-to-agent callers can identify the sending agent and hop count. Root `agent
 
 Startup and reload ignore `extensions.board`, `extensions.projects`, and `extensions.threadit` in root config and agent YAML before resolving secrets. The gateway warns once per operation with the extension IDs and leaves the config files untouched. Top-level `taskboard` and `projects` are obsolete. See the [release notes](../CHANGELOG.md#unreleased) for retained data.
 
-Yoplai still accepts deprecated `AIHUB_HOME`, `YOPLAI_CONFIG`, `AIHUB_CONFIG`, other `AIHUB_*` aliases, `$AIHUB_HOME` placeholders, `~/.aihub`, and `aihub.json` with warnings. Migrate to `YOPLAI_HOME`, `YOPLAI_*`, `$YOPLAI_HOME`, `~/.yoplai`, and `yoplai.json`; compatibility is fallback, not preferred configuration.
+Use `pnpm mage agents migrate` for centralized v2 `agents[]` records. Do not hand-convert current v3 agent folders back into inline objects.
 
-Use `pnpm yoplai agents migrate` for centralized v2 `agents[]` records. Do not hand-convert current v3 agent folders back into inline objects.
+### Legacy Yoplai names
+
+- Set `MAGE_HOME` and other `MAGE_*` environment variables for new installs. Each corresponding `YOPLAI_*` variable still works when the Mage variable is unset, with one warning per name.
+- Home selection checks `MAGE_HOME`, `YOPLAI_HOME`, then the directory of `YOPLAI_CONFIG`. Without an override, it uses `~/.mage` if it contains a config, then `~/.yoplai` if it contains one. A new install uses `~/.mage`.
+- In the selected home, `mage.json` takes precedence over `yoplai.json`. Use `$MAGE_HOME` in config values. Older values starting with `$YOPLAI_HOME` still expand with a warning.
+- The `yoplai` CLI alias still works. Run `mage gateway install` to migrate a service under `com.yoplai.gateway` to `com.mage.gateway`.
+- Curated skills can still use `.yoplai.json`. A `.mage.json` sidecar takes precedence.
+- Pinned `yoplai-agent` images still work. The default is `mage-agent:latest`. If your install cannot build images, run `docker tag yoplai-agent:latest mage-agent:latest` or set `sandbox.image` explicitly.
 
 ## OneCLI
 

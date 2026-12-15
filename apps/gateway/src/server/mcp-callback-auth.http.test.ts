@@ -23,18 +23,18 @@ describe("MCP OAuth callback past the outer authentication gate (real socket)", 
   let server: ReturnType<typeof import("./index.js").startServer>;
   let port: number;
   let clearRuntime: (() => void) | undefined;
-  const previous = { yoplai: process.env.YOPLAI_HOME, home: process.env.HOME, profile: process.env.USERPROFILE };
+  const previous = { mage: process.env.MAGE_HOME, home: process.env.HOME, profile: process.env.USERPROFILE };
   const pending = new Map<string, Pending>();
   const grants = new Map<string, string>();
   const peerCalls: string[] = [];
   let counter = 0;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-mcp-callback-"));
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-mcp-callback-"));
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [{ id: "allowed-agent", name: "Allowed Agent" }],
       extensions: { multiUser: { enabled: true, oauth: { google: { clientId: "client-id", clientSecret: "client-secret" } }, sessionSecret: "x".repeat(32) } },
     });
@@ -124,7 +124,7 @@ describe("MCP OAuth callback past the outer authentication gate (real socket)", 
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
     clearRuntime?.();
     const restore = (name: string, value: string | undefined) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
-    restore("YOPLAI_HOME", previous.yoplai); restore("HOME", previous.home); restore("USERPROFILE", previous.profile);
+    restore("MAGE_HOME", previous.mage); restore("HOME", previous.home); restore("USERPROFILE", previous.profile);
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
@@ -155,7 +155,7 @@ describe("MCP OAuth callback past the outer authentication gate (real socket)", 
     const { state, verifier } = await start("alice");
     const forged = `${CALLBACK}?code=code-for-${verifier}&state=${state}&owner=mallory&user=mallory&scope=team&agent=other&server=other`;
     // A session of another user on the callback does not change the owner either.
-    const res = await fetch(url(forged), { headers: { ...as("mallory"), "x-yoplai-auth-context": Buffer.from(JSON.stringify({ user: { id: "mallory" } })).toString("base64url") } });
+    const res = await fetch(url(forged), { headers: { ...as("mallory"), "x-mage-auth-context": Buffer.from(JSON.stringify({ user: { id: "mallory" } })).toString("base64url") } });
     expect(res.status).toBe(200);
     expect(grants.has("mallory|team|other")).toBe(false);
     expect(grants.has("mallory|personal|allowed-agent")).toBe(false);

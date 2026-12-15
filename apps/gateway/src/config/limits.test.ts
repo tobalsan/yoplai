@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from "vitest";
 import { MAX_TIMER_MS, envLimit, orderedRange } from "./limits.js";
 
-const NAME = "YOPLAI_TEST_LIMIT_MS";
+const NAME = "MAGE_TEST_LIMIT_MS";
 const DEFAULT = 3000;
-const MIN = "YOPLAI_TEST_RECONNECT_MIN_MS";
-const MAX = "YOPLAI_TEST_RECONNECT_MAX_MS";
+const MIN = "MAGE_TEST_RECONNECT_MIN_MS";
+const MAX = "MAGE_TEST_RECONNECT_MAX_MS";
 
 afterEach(() => {
   for (const name of [NAME, MIN, MAX]) delete process.env[name];

@@ -1,7 +1,7 @@
 import type { Server } from "node:http";
 import { WebSocket } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentEventBus, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION, type AgentConfig, type ExtensionAgentToolContext } from "@yoplai/shared";
+import { AgentEventBus, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION, type AgentConfig, type ExtensionAgentToolContext } from "@mage/shared";
 import { startRemoteServer, waitFor } from "./device-test-server.js";
 import { getDeviceRegistry, resetDeviceRegistry } from "./device-registry.js";
 

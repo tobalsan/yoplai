@@ -2,8 +2,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
+import { listAgentDashboards } from "./list.js";
 import { createDashboardRoutes } from "./routes.js";
 import { DashboardRegistry } from "./store.js";
 import type { DashboardActor } from "./policy.js";
@@ -37,7 +39,7 @@ beforeEach(async () => {
 afterEach(async () => { vi.useRealTimers(); await fs.rm(root, { recursive: true, force: true }); });
 
 const declaration = (extra: Record<string, unknown> = {}) =>
-  `<script type="application/json" data-yoplai-edit="actions">${JSON.stringify({
+  `<script type="application/json" data-mage-edit="actions">${JSON.stringify({
     db: "data/hr.db", table: "actions", key: "id", updatedAt: "edited_at",
     fields: {
       done: { type: "bool" }, pct: { type: "int", min: 0, max: 100, nullable: true },
@@ -90,6 +92,31 @@ function rows(sql: string, ...params: unknown[]) {
   const db = new Database(path.join(root, "data", "hr.db"), { readonly: true });
   try { return db.prepare(sql).all(...params); } finally { db.close(); }
 }
+
+it.each([
+  { global: "MAGE", attr: "data-mage-edit", params: "mage:params" },
+  { global: "YOPLAI", attr: "data-yoplai-edit", params: "yoplai:params" },
+])("renders, lists and edits a stored dashboard using $global", async ({ global, attr, params }) => {
+  const sibling = await registry.createOwned("agent", "detail.html", alice.id, "<h1>Detail</h1>");
+  const id = await page(`<!doctype html><html><head><meta name="${params}" content="item"></head><body>
+    ${declaration().replace("data-mage-edit", attr)}${listQuery}
+    <a id="detail">Detail</a><script>document.getElementById("detail").href = ${global}.link("detail.html", { item: 1 });</script>
+  </body></html>`);
+  const { html, token } = await open(id, alice);
+  const dom = new JSDOM(html, { url: "https://example.test", runScripts: "dangerously" });
+  try {
+    expect(dom.window.document.getElementById("detail")?.getAttribute("href")).toBe(`/d/${sibling.id}?item=1`);
+  } finally {
+    dom.window.close();
+  }
+  expect(await listAgentDashboards(agent, registry, config, {
+    actor: { userId: alice.id, eligible: true, hasAgentAccess: true },
+    sessionExists: async () => false,
+  })).toEqual(expect.arrayContaining([expect.objectContaining({ id, params: ["item"], linksTo: ["detail.html"] })]));
+  const response = await post(id, "edit", { token, edit: "actions", key: 1, field: "done", value: true });
+  expect(response.status).toBe(200);
+  expect(rows("SELECT done FROM actions WHERE id = 1")).toEqual([{ done: 1 }]);
+});
 
 it("the owner ticks done on a row: the value is saved with its edit time and an audit row names who changed what", async () => {
   const id = await page();
@@ -304,8 +331,8 @@ it("adding rows is for writers on create-enabled declarations of an INTEGER PRIM
   const db = new Database(path.join(root, "data", "hr.db"));
   db.exec("CREATE TABLE goals(code TEXT PRIMARY KEY, label TEXT); CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
   db.close();
-  const goals = `<script type="application/json" data-yoplai-edit="goals">${JSON.stringify({ db: "data/hr.db", table: "goals", key: "code", create: true, fields: { label: { type: "text" } } })}</script>`;
-  const notes = `<script type="application/json" data-yoplai-edit="notes">${JSON.stringify({ db: "data/hr.db", table: "notes", key: "id", create: true, fields: { body: { type: "text", nullable: true } } })}</script>`;
+  const goals = `<script type="application/json" data-mage-edit="goals">${JSON.stringify({ db: "data/hr.db", table: "goals", key: "code", create: true, fields: { label: { type: "text" } } })}</script>`;
+  const notes = `<script type="application/json" data-mage-edit="notes">${JSON.stringify({ db: "data/hr.db", table: "notes", key: "id", create: true, fields: { body: { type: "text", nullable: true } } })}</script>`;
   const id = await page(declaration({ create: true, guard: "SELECT 1 FROM actions WHERE owner = :viewer_email" }) + goals + notes);
   await registry.replaceShares(id, [{ kind: "user", id: "bob", mode: "read" }]);
   const reader = await open(id, bob);

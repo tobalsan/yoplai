@@ -1,5 +1,5 @@
 import { getMessageHandler, type MockSlackApp } from "./test-fakes.js";
-import { GatewayConfigSchema, type AgentConfig, type FileAttachment, type SlackComponentConfig } from "@yoplai/shared";
+import { GatewayConfigSchema, type AgentConfig, type FileAttachment, type SlackComponentConfig } from "@mage/shared";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -60,7 +60,7 @@ const pairing = vi.hoisted(() => ({
   registerClient: vi.fn(),
   list: vi.fn(),
   enabled: false,
-  baseUrl: "https://yoplai.test",
+  baseUrl: "https://mage.test",
 }));
 vi.mock("./pairing.js", () => ({
   SlackPairingError: class extends Error {},
@@ -70,7 +70,7 @@ const multiUser = vi.hoisted(() => ({
   runtime: null as { db: object } | null,
   accessByUser: new Set<string>(),
 }));
-vi.mock("@yoplai/extension-multi-user", () => ({
+vi.mock("@mage/extension-multi-user", () => ({
   getMultiUserRuntime: () => multiUser.runtime,
   getEligibleAccount: (_db: unknown, id: string) => ({ id, email: `${id}@example.test`, role: "user" }),
   hasAgentAccess: async (auth: { user: { id: string } }) => multiUser.accessByUser.has(auth.user.id),
@@ -188,7 +188,7 @@ describe("createSlackBot", () => {
   }
 
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-notes-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-notes-"));
     apps.length = 0;
     receivers.length = 0;
     streamHandlers.length = 0;
@@ -438,7 +438,7 @@ describe("createSlackBot", () => {
   it("issues !pair privately for the requesting Slack identity without running the agent", async () => {
     const { createSlackBot } = await import("./bot.js");
     pairing.enabled = true;
-    pairing.issue.mockResolvedValue("https://yoplai.test/api/slack/pair/test-link");
+    pairing.issue.mockResolvedValue("https://mage.test/api/slack/pair/test-link");
     const bot = createSlackBot([agent], config);
     apps[0].client.auth.test.mockResolvedValue({ user_id: "Ubot", team_id: "T1" });
     await bot?.start();
@@ -447,7 +447,7 @@ describe("createSlackBot", () => {
       client: apps[0].client,
     });
     expect(pairing.issue).toHaveBeenCalledWith("T1", "UA", apps[0].client);
-    expect(apps[0].client.chat.postEphemeral).toHaveBeenCalledWith(expect.objectContaining({ user: "UA", text: expect.stringContaining("https://yoplai.test/api/slack/pair/test-link") }));
+    expect(apps[0].client.chat.postEphemeral).toHaveBeenCalledWith(expect.objectContaining({ user: "UA", text: expect.stringContaining("https://mage.test/api/slack/pair/test-link") }));
     expect(mockRunAgent).not.toHaveBeenCalled();
     await bot?.stop();
   });
@@ -458,7 +458,7 @@ describe("createSlackBot", () => {
     const pairTool = slackAgentTools().find((t) => t.name === "slack.pair")!;
     pairing.enabled = true;
     pairing.resolve.mockReturnValue(undefined);
-    pairing.issue.mockResolvedValue("https://yoplai.test/api/slack/pair/agent-link");
+    pairing.issue.mockResolvedValue("https://mage.test/api/slack/pair/agent-link");
     mockGetSessionEntry.mockResolvedValue({ sessionId: "s1" });
     mockEnsureSession.mockResolvedValue({ sessionId: "s1", updatedAt: 1 });
     let toolResult: unknown;
@@ -477,7 +477,7 @@ describe("createSlackBot", () => {
     expect(toolResult).toMatchObject({ ok: true, link: "<slack-pair-link>" });
     expect(JSON.stringify(toolResult)).not.toContain("agent-link");
     expect(apps[0].client.chat.postMessage).toHaveBeenCalledWith(expect.objectContaining({
-      text: expect.stringContaining("Open https://yoplai.test/api/slack/pair/agent-link to link."),
+      text: expect.stringContaining("Open https://mage.test/api/slack/pair/agent-link to link."),
     }));
     expect(apps[0].client.chat.postEphemeral).not.toHaveBeenCalled();
     expect(await pairTool.execute({}, { agent, config: {} as never, sessionId: "s1" })).toMatchObject({ ok: false });
@@ -489,7 +489,7 @@ describe("createSlackBot", () => {
     const { createCredentialConnectLink, clearCredentialConnectRequests } = await import("./credential-connect.js");
     pairing.enabled = true;
     pairing.resolve.mockReturnValue(undefined);
-    pairing.issue.mockResolvedValue("https://yoplai.test/api/slack/pair/agent-link");
+    pairing.issue.mockResolvedValue("https://mage.test/api/slack/pair/agent-link");
     mockGetSessionEntry.mockResolvedValue({ sessionId: "s1" });
     mockEnsureSession.mockResolvedValue({ sessionId: "s1", updatedAt: 1 });
     mockRunAgent.mockImplementationOnce(async () => {
@@ -501,7 +501,7 @@ describe("createSlackBot", () => {
     apps[0].client.auth.test.mockResolvedValue({ user_id: "Ubot", team_id: "T1" });
     await bot?.start();
     await getMessageHandler(apps[0])({ message: { ts: "1.1", channel: "C1", user: "UC", text: "send email", channel_type: "channel" }, client: apps[0].client });
-    expect(apps[0].client.chat.postMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringMatching(/https:\/\/yoplai.test\/api\/slack\/connect\/[A-Za-z0-9_-]{43}/) }));
+    expect(apps[0].client.chat.postMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringMatching(/https:\/\/mage.test\/api\/slack\/connect\/[A-Za-z0-9_-]{43}/) }));
     expect(pairing.issue).toHaveBeenCalledWith("T1", "UC", apps[0].client);
     clearCredentialConnectRequests();
     await bot?.stop();
@@ -2850,7 +2850,7 @@ describe("createSlackBot", () => {
 
 describe.each(["component", "per-agent"] as const)("proactive DM routing (%s)", (mode) => {
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-proactive-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-proactive-"));
     apps.length = 0;
     receivers.length = 0;
     streamHandlers.length = 0;
@@ -3471,7 +3471,7 @@ describe("createSlackAgentBot", () => {
   });
 
   it("admits non-allowlisted DM replies to proactive messages up to maxReplies", async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-replies-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-replies-"));
     const { createSlackAgentBot } = await import("./bot.js");
     const { createProactiveDmNoteStore } = await import("./proactive-dm-notes.js");
     const store = createProactiveDmNoteStore(dataDir);

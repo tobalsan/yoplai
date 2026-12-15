@@ -2,7 +2,7 @@
 /**
  * Dev launcher for web UI with optional Tailscale HTTPS support.
  *
- * Reads $YOPLAI_HOME/yoplai.json for ui config:
+ * Reads $MAGE_HOME/mage.json for ui config:
  * - ui.port: dev server port (default 3000)
  * - ui.bind: "loopback" | "lan" | "tailnet"
  * - ui.tailscale.mode: "off" | "serve" (enables HTTPS via tailscale serve)
@@ -50,7 +50,7 @@ async function main() {
   const uiConfig = config.ui ?? {};
   const gatewayConfig = config.gateway ?? {};
 
-  // In dev mode (YOPLAI_DEV=1), use ports from orchestrator
+  // In dev mode (MAGE_DEV=1), use ports from orchestrator
   const isDevMode = readEnv("DEV") === "1";
   const port = readEnv("UI_PORT") ? parseInt(readEnv("UI_PORT")!, 10) : (uiConfig.port ?? 3000);
   const gatewayPort = readEnv("GATEWAY_PORT") ? parseInt(readEnv("GATEWAY_PORT")!, 10) : (gatewayConfig.port ?? 4000);
@@ -64,12 +64,12 @@ async function main() {
   // Enable tailscale serve if configured (skipped in dev mode)
   if (tailscaleMode === "serve") {
     try {
-      console.log(`[dev] Enabling Tailscale serve on port ${port} (path /yoplai)...`);
-      enableTailscaleServe(port, "/yoplai");
+      console.log(`[dev] Enabling Tailscale serve on port ${port} (path /mage)...`);
+      enableTailscaleServe(port, "/mage");
       enableTailscaleServe(gatewayPort, "/api");
       enableTailscaleServe(gatewayPort, "/ws");
       tailscaleHostname = getTailnetHostname();
-      console.log(`[dev] HTTPS available at: https://${tailscaleHostname}/yoplai`);
+      console.log(`[dev] HTTPS available at: https://${tailscaleHostname}/mage`);
     } catch (err) {
       console.error("[dev] Failed to enable Tailscale serve:", err);
       console.log("[dev] Continuing without HTTPS...");

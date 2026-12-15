@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Command } from "commander";
-import { expandPath, getDefaultConfigPath } from "@yoplai/shared";
+import { expandPath, getDefaultConfigPath } from "@mage/shared";
 import { OrchestratorApiClient } from "./client.js";
 import { LinearClient } from "../linear/client.js";
 import { planeAuthEnvRef, planeAuthHeaders, resolvePlaneEnvAuth } from "../plane/auth.js";

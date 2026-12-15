@@ -1,7 +1,7 @@
 import { A, useParams } from "@solidjs/router";
 import { createEffect, createMemo, createResource, on, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import type { ScheduleRunTrace as RunTrace } from "@yoplai/shared/types";
+import type { ScheduleRunTrace as RunTrace } from "@mage/shared/types";
 import { fetchScheduleRunTrace } from "../api/schedules";
 import { BoardChatLog, buildBoardLogs } from "../components/BoardChatRenderer";
 import { decodeRouteParam } from "../lib/path";

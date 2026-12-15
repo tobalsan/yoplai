@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import { defineDoc, InboxDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
-import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeImage, type RuntimeSteerImage, type StreamEvent } from "@yoplai/shared";
+import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeImage, type RuntimeSteerImage, type StreamEvent } from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { oneLine } from "../history/condense.js";
@@ -28,6 +28,7 @@ const context = BACKGROUND_CONTEXT;
 /** The CLI session a Durable conversation is using: its runtime, first input and estimated size in tokens. */
 type CliSession = { runtime: string; since: EntryId; tokens: number };
 
+// Durable stores persist these identifiers across upgrades.
 export const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: TaskId; session?: CliSession; sessionMeta: Record<string, JsonValue> }>({
   kind: "yoplai.runtime",
   version: 1,

@@ -1,4 +1,4 @@
-import type { ContainerOutput } from "@yoplai/shared";
+import type { ContainerOutput } from "@mage/shared";
 import {
   CONTAINER_EVENT_PREFIX,
   CONTAINER_OUTPUT_END,
@@ -7,7 +7,7 @@ import {
   LEGACY_CONTAINER_EVENT_PREFIX,
   LEGACY_CONTAINER_OUTPUT_END,
   LEGACY_CONTAINER_OUTPUT_START,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 const BENIGN_STDERR_PATTERNS = [
   /^\[agent-runner\] Running agent .+ with SDK .+$/,
@@ -23,7 +23,7 @@ function warnLegacyMarkersOnce(): void {
   if (warnedLegacyMarkers) return;
   warnedLegacyMarkers = true;
   console.warn(
-    "[container] Received legacy ---AIHUB_*--- protocol markers; this container image predates the yoplai rename. Rebuild the sandbox image to pick up the current agent-runner."
+    "[container] Received legacy ---YOPLAI_*--- protocol markers; this container image predates the mage rename. Rebuild the sandbox image to pick up the current agent-runner."
   );
 }
 

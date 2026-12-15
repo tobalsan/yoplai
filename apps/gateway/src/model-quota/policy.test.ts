@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { QuotaSnapshot } from "@yoplai/shared";
+import type { QuotaSnapshot } from "@mage/shared";
 import { pace } from "./policy.js";
 const known: QuotaSnapshot = {
   provider: "anthropic",

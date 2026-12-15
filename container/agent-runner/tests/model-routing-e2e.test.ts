@@ -344,7 +344,7 @@ for (const runtime of routingRuntimes) {
     const h = harness = await createRoutingHarness(runtime);
     const { api } = await import("../../../apps/gateway/src/server/api.core.js");
     const { reloadConfig } = await import("../../../apps/gateway/src/config/index.js");
-    await fs.writeFile(path.join(h.home, "yoplai.json"), JSON.stringify({ ...h.config, agentManagement: true }));
+    await fs.writeFile(path.join(h.home, "mage.json"), JSON.stringify({ ...h.config, agentManagement: true }));
     reloadConfig();
     const workspaceSkills = path.join(h.workspace, "skills");
     const skill = path.join(workspaceSkills, "harbor-guide");

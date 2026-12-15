@@ -48,7 +48,7 @@ const list = (overrides: Record<string, unknown> = {}, canConfigureTeam: boolean
 });
 const configView = (oauth: Record<string, unknown> | undefined, extra: Record<string, unknown> = {}) => ({
   name: "slack", type: "http", editable: true, oauthRedirectUri: REDIRECT,
-  config: { url: "https://slack.test/mcp", yoplaiManaged: true, ...(oauth ? { oauth } : {}) }, ...extra,
+  config: { url: "https://slack.test/mcp", mageManaged: true, ...(oauth ? { oauth } : {}) }, ...extra,
 });
 
 async function mount() {
@@ -144,7 +144,7 @@ describe("Configure OAuth app section", () => {
     saveMcpServerConfigMock.mockResolvedValue(configView({ clientId: "x" }));
     button("Save").click();
     await tick();
-    expect(saveMcpServerConfigMock).toHaveBeenCalledWith("scribe", "slack", { url: "https://slack.test/mcp", yoplaiManaged: true, oauth }, undefined);
+    expect(saveMcpServerConfigMock).toHaveBeenCalledWith("scribe", "slack", { url: "https://slack.test/mcp", mageManaged: true, oauth }, undefined);
     await tick();
     expect(container.textContent).toContain("Saved");
     expect(fetchMcpServerConfigMock.mock.calls.length).toBeGreaterThan(1);

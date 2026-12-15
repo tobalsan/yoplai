@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ThinkLevelSchema } from "@yoplai/shared";
+import { ThinkLevelSchema } from "@mage/shared";
 import type { WorkRequestResult, CategoryResult } from "./classifier.js";
 import type { QuotaFacts } from "./quota-reader.js";
 

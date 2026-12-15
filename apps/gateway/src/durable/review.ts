@@ -4,7 +4,7 @@ import {
   type Conversation, type ConversationId, type EntryId, type Harness, type HookApi,
 } from "@earendil-works/pi-durable";
 import { withAbortSignal, type Context } from "@earendil-works/chord/context";
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { ReplyReviewerStartError, type ExtensionRuntime, type LoadedReplyReviewer } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";
@@ -102,7 +102,7 @@ export function createReplyReview(
   }
 
   const extension = defineExtension({
-    name: "yoplai-web-reply-review",
+    name: "mage-web-reply-review",
     hooks: [hook(GenerationTask, {
       async beforeRequest(request, api, context) {
         closeWindow(api.conversationId); // A rewrite continuation has been taken.

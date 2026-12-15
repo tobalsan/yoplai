@@ -1,5 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
-import type { McpAppFile } from "@yoplai/shared/types";
+import type { McpAppFile } from "@mage/shared/types";
+import { DEFAULT_PLATFORM_NAME } from "@mage/shared/branding";
 import { Button } from "../ui/Button";
 import { Viewer } from "../viewer/Viewer";
 import { classifyFile, formatFileSize, getFileIcon } from "../../lib/attachments";
@@ -7,6 +8,10 @@ import { version } from "../../../package.json";
 import { loadMcpAppView, loadMcpAppData, openMcpAppFile, relayMcpAppRequest, logMcpAppEvent, type McpAppViewData } from "../../api/mcp-apps";
 
 type RpcMessage = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
+
+function serverLabel(server: string) {
+  return server === "yoplai" ? DEFAULT_PLATFORM_NAME : server;
+}
 
 function isRpcMessage(value: unknown): value is RpcMessage {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -111,7 +116,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
     function reportShown(callId: string) {
       deliveredCallId = callId;
       setShownCallId(callId);
-      if (frame) frame.title = fileName() ? `${fileName()} file view` : `${data!.server} MCP App`;
+      if (frame) frame.title = fileName() ? `${fileName()} file view` : `${serverLabel(data!.server)} MCP App`;
       props.onShown?.(callId);
     }
     function log(level: string, message: string) {
@@ -157,7 +162,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
       if (!frame || !initialized || !frame.isConnected) { frame?.remove(); after?.(); return; }
       const retiringFrame = frame;
       const origin = data!.appsOrigin;
-      const id = "yoplai-resource-teardown";
+      const id = "mage-resource-teardown";
       if (!wait) {
         post({ jsonrpc: "2.0", id, method: "ui/resource-teardown", params: {} });
         retiringFrame.remove();
@@ -246,7 +251,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
         initializing = true;
         reply({
           protocolVersion: "2026-01-26",
-          hostInfo: { name: "Yoplai", version },
+          hostInfo: { name: "Mage", version },
           hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {}, logging: {}, ...(data.server !== "yoplai" && props.onUserMessage ? { message: { text: {} } } : {}), ...(data.server !== "yoplai" ? { updateModelContext: { text: {}, structuredContent: {} } } : {}), sandbox: { permissions: {}, csp: data.csp } },
           hostContext: { displayMode, availableDisplayModes: ["inline", "fullscreen"], containerDimensions: dimensions() },
         });
@@ -324,7 +329,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
       if (!["http:", "https:"].includes(apps.protocol) || apps.origin !== response.appsOrigin || apps.hostname === location.hostname || new URL(response.sandboxUrl).origin !== apps.origin) { fail(); return; }
       data = response;
       frame = document.createElement("iframe");
-      frame.title = fileName() ? `${fileName()} file view` : `${data.server} MCP App`;
+      frame.title = fileName() ? `${fileName()} file view` : `${serverLabel(data.server)} MCP App`;
       frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
       frame.setAttribute("allow", "");
       frame.setAttribute("referrerpolicy", "no-referrer");
@@ -381,7 +386,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
   });
   return <section class="mcp-app-view" style={{ display: "flex", "flex-direction": "column", height: props.mode === "panel" ? "100%" : undefined, "min-height": "0", "min-width": "0", overflow: "hidden", border: view()?.prefersBorder ? "1px solid var(--border-subtle)" : "none", "border-radius": "8px" }}>
     <Show when={!!view() || props.mode === "panel"}><header class="mcp-app-view-header" classList={{ "mcp-app-file-header": !!file() }} style={{ display: "flex", "align-items": "center", gap: "8px", "font-size": "0.75rem", color: "var(--text-secondary)" }}>
-      <Show when={!!file()} fallback={<><strong>{view()?.server ?? props.viewKey.split("\n")[0]}</strong><span style={{ flex: "1" }}>MCP App</span></>}>
+      <Show when={!!file()} fallback={<><strong>{serverLabel(view()?.server ?? props.viewKey.split("\n")[0])}</strong><span style={{ flex: "1" }}>MCP App</span></>}>
         <span class="file-icon" aria-hidden="true">{getFileIcon(file()!.mimeType)}</span>
         <div style={{ flex: "1 1 100px", "min-width": "0" }}>
           <strong title={fileName()} style={{ display: "block", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap", color: "var(--text-primary)" }}>{fileName()}</strong>

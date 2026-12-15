@@ -27,7 +27,7 @@ The choice step is a prompt that looks like a character select screen. It is pla
 11. As a user who changes the main agent, I want a short confirmation, so that I know the change took effect.
 12. As a user with access to one agent only, I want no picker, so that I land in the chat at once.
 13. As a user whose main agent was removed or unshared, I want the picker to return, so that I pick a new one instead of landing on an error.
-14. As a user on a local single-user install, I want the same home behaviour, so that Yoplai feels the same everywhere.
+14. As a user on a local single-user install, I want the same home behaviour, so that Mage feels the same everywhere.
 15. As a user, I want my main agent choice to survive a logout, a new browser, and a gateway restart, so that I pick only once.
 16. As a user, I want the `Agents` sidebar item to open the full catalog, so that other agents stay one click away.
 17. As a user, I want the picker to show each agent's name, avatar, and short description, so that I pick with enough context.
@@ -118,9 +118,9 @@ The choice step is a prompt that looks like a character select screen. It is pla
 
 ## E2E Validation
 
-Follow `docs/validation_e2e.md` with an isolated `.yoplai-e2e` home inside the issue worktree, email/password dummy accounts, two plain agents. Disable Board and Projects so neither owns home. Start only with `YOPLAI_HOME=$(pwd)/.yoplai-e2e pnpm dev` and record the actual gateway/UI ports. Never use a production home or restart the production gateway.
+Follow `docs/validation_e2e.md` with an isolated `.mage-e2e` home inside the issue worktree, email/password dummy accounts, two plain agents. Disable Board and Projects so neither owns home. Start only with `MAGE_HOME=$(pwd)/.mage-e2e pnpm dev` and record the actual gateway/UI ports. Never use a production home or restart the production gateway.
 
-Run the exact changed gateway and web test files serially with `YOPLAI_HOME` unset before the browser scenarios. Keep cookies and authentication artifacts in the ignored temporary home, outside `validation/`.
+Run the exact changed gateway and web test files serially with `MAGE_HOME` unset before the browser scenarios. Keep cookies and authentication artifacts in the ignored temporary home, outside `validation/`.
 
 | Scenario | Browser action and expected result | Evidence |
 | --- | --- | --- |

@@ -1,4 +1,4 @@
-import type { AgentConfig, GatewayConfig, RunAgentParams } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig, RunAgentParams } from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 

@@ -1,4 +1,4 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { createAgentSettingsRoutes } from "../agent-management/settings.js";
 import { createAgentDeleteRoutes } from "../agent-management/delete.js";
 import { bodyLimit } from "hono/body-limit";
@@ -25,8 +25,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { DURABLE_MAIN_SESSION_ID, isPiSdk, resolveDefaultProjectManager, resolveHomeDir, resolveQueueMode } from "@yoplai/shared";
-import { eligibleMainAgents } from "@yoplai/shared/main-agent";
+import { DURABLE_MAIN_SESSION_ID, isPiSdk, resolveDefaultProjectManager, resolveHomeDir, resolveQueueMode } from "@mage/shared";
+import { eligibleMainAgents } from "@mage/shared/main-agent";
 import { readMcpServerSources } from "../capabilities/catalog.js";
 import { aggregateMcpCandidates, readMcpIconCache, readSharedMcpServerSources, readTopExtensions, sanitizeTopExtensions, writeTopExtensions } from "../extensions/top-extensions.js";
 import {
@@ -62,8 +62,8 @@ import {
   getSessionHistory,
   getFullSessionHistory,
 } from "../agents/index.js";
-import type { FullHistoryMessage, SimpleHistoryMessage, HistoryViewMode } from "@yoplai/shared";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { FullHistoryMessage, SimpleHistoryMessage, HistoryViewMode } from "@mage/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import {
   getSessionEntry,
   getSessionThinkLevel,
@@ -103,7 +103,7 @@ import { CONFIG_DIR } from "../config/index.js";
 import { CredentialStore } from "../credentials/store.js";
 import { createConnectionRoutes } from "../credentials/routes.js";
 import { extensionSecretFields, getPersonalExtensionTokens, isValidPersonalValue, resolveExtensionTokenConfig, savePersonalExtensionTokens, type PersonalExtensionValues } from "../credentials/extension-tokens.js";
-import { getUserHistoryDir } from "@yoplai/extension-multi-user/isolation";
+import { getUserHistoryDir } from "@mage/extension-multi-user/isolation";
 import {
   appendSessionMeta,
   invalidateResolvedHistoryFile,
@@ -170,7 +170,7 @@ async function checkManagementWriteOrigin(c: Context, next: () => Promise<void>)
 // identity through its in-process bindings, never through caller-supplied headers.
 api.use("*", async (c: Context, next) => {
   const bindings = c.env as {
-    multiUserAuthContext?: import("@yoplai/extension-multi-user").RequestAuthContext | null;
+    multiUserAuthContext?: import("@mage/extension-multi-user").RequestAuthContext | null;
     multiUserBearerVerified?: boolean;
   } | undefined;
   const authContext = bindings?.multiUserAuthContext;
@@ -190,16 +190,16 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type MultiUserApiDeps = {
-  getForwardedAuthContext: typeof import("@yoplai/extension-multi-user").getForwardedAuthContext;
-  getAgentFilter: typeof import("@yoplai/extension-multi-user").getAgentFilter;
-  hasAgentAccess: typeof import("@yoplai/extension-multi-user").hasAgentAccess;
-  canManageAgent: typeof import("@yoplai/extension-multi-user").canManageAgent;
+  getForwardedAuthContext: typeof import("@mage/extension-multi-user").getForwardedAuthContext;
+  getAgentFilter: typeof import("@mage/extension-multi-user").getAgentFilter;
+  hasAgentAccess: typeof import("@mage/extension-multi-user").hasAgentAccess;
+  canManageAgent: typeof import("@mage/extension-multi-user").canManageAgent;
 };
 
 let multiUserApiDepsPromise: Promise<MultiUserApiDeps> | null = null;
 
 function loadMultiUserApiDeps(): Promise<MultiUserApiDeps> {
-  multiUserApiDepsPromise ??= import("@yoplai/extension-multi-user").then(
+  multiUserApiDepsPromise ??= import("@mage/extension-multi-user").then(
     (module) => ({
       getForwardedAuthContext: module.getForwardedAuthContext,
       getAgentFilter: module.getAgentFilter,
@@ -217,7 +217,7 @@ function loadMultiUserApiDeps(): Promise<MultiUserApiDeps> {
 async function isGatewayLinkReady(): Promise<boolean> {
   if (!isExtensionLoaded("multiUser")) return false;
   try {
-    return (await import("@yoplai/extension-multi-user")).isGatewayLinkReady() === true;
+    return (await import("@mage/extension-multi-user")).isGatewayLinkReady() === true;
   } catch {
     return false;
   }
@@ -255,7 +255,7 @@ async function getRequestUserId(c: Context): Promise<string | undefined> {
 async function resolveConnectPromptStore(c: Context) {
   const userId = await getRequestUserId(c);
   if (!userId) return null;
-  const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
   const store = getMultiUserRuntime()?.connectPrompt;
   return store ? { userId, store } : null;
 }
@@ -357,7 +357,7 @@ api.post("/agent-management/agents", managementBodyLimit, async (c) => {
     const { json, upload } = await readManagementBody(c);
     let access;
     if (requester.multiUser) {
-      const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+      const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
       const forks = getMultiUserRuntime()?.forks;
       if (!forks) return c.json({ error: "write_failed", message: "Agent access records are unavailable." }, 500);
       access = {
@@ -448,12 +448,23 @@ function extensionCatalogError(c: Context, error: unknown) {
   return c.json({ error: error instanceof Error ? error.message : "The extension operation failed." }, 409);
 }
 
+// Linked gateways can serve an older admin UI during an upgrade.
+function catalogRowToWire<T extends { minMage?: string }>(row: T) {
+  return row.minMage === undefined ? row : { ...row, minYoplai: row.minMage };
+}
+
 api.get(extensionCatalogPath, async (c) => {
-  try { return c.json(await withExtensionMutation(() => listReleaseCatalog(loadConfig()), true)); }
+  try {
+    const view = await withExtensionMutation(() => listReleaseCatalog(loadConfig()), true);
+    return c.json({ ...view, entries: view.entries.map(catalogRowToWire) });
+  }
   catch (error) { return extensionCatalogError(c, error); }
 });
 api.post(`${extensionCatalogPath}/refresh`, async (c) => {
-  try { return c.json(await withExtensionMutation(() => listReleaseCatalog(loadConfig(), true), true)); }
+  try {
+    const view = await withExtensionMutation(() => listReleaseCatalog(loadConfig(), true), true);
+    return c.json({ ...view, entries: view.entries.map(catalogRowToWire) });
+  }
   catch (error) { return extensionCatalogError(c, error); }
 });
 api.get(`${extensionCatalogPath}/:id/runtime`, async (c) => {
@@ -482,7 +493,7 @@ api.post(`${extensionCatalogPath}/:id/install`, async (c) => {
     const { entry, action, previousSha256 } = await installFromCatalog(loadConfig(), c.req.param("id"), actorUserId);
     recordSettingsChange({ ...actor, actorUserId, action, targetType: "extension", targetId: entry.id,
       changes: [{ field: "sha256", before: previousSha256, after: entry.sha256 }] });
-    return c.json(entry);
+    return c.json(catalogRowToWire(entry));
   } catch (error) { return extensionCatalogError(c, error); }
 });
 api.delete(`${extensionCatalogPath}/:id`, async (c) => {
@@ -721,7 +732,7 @@ api.route("/", createChatProjectRoutes({
 api.route("/", createSkillRoutes({
   getContext: getSkillContext,
   tokens: new ImportTokenStore(CONFIG_DIR),
-  getActor: async (c) => resolveSkillActor((c.get("multiUserAuthContext") as import("@yoplai/extension-multi-user").RequestAuthContext | undefined)?.user.id),
+  getActor: async (c) => resolveSkillActor((c.get("multiUserAuthContext") as import("@mage/extension-multi-user").RequestAuthContext | undefined)?.user.id),
   getAgents: async (c) => (await getVisibleAgents(c)).filter((agent) => isPiSdk(agent.sdk)).map((agent) => ({ id: agent.id, name: agent.name, directory: path.join(resolveWorkspaceDir(agent.workspace), "skills") })),
   getOwnerName: skillOwnerName,
   getRecipients: listSkillRecipients,
@@ -1316,7 +1327,7 @@ api.get("/agents/:id/suggestions", async (c) => {
 
 // GET /api/agents/:id/extensions - extension catalog for one agent.
 // Lists every available extension (built-in static registry + runtime scan of
-// $YOPLAI_HOME/extensions) with its per-agent enabled state, config JSON-schema,
+// $MAGE_HOME/extensions) with its per-agent enabled state, config JSON-schema,
 // required secrets, and config-surface tier. Read-only.
 api.get("/agents/:id/extensions", async (c) => {
   const agentId = c.req.param("id");
@@ -1343,7 +1354,7 @@ async function webhookRoute(c: Context, run: (agent: AgentConfig, authorize: Aut
   if (!agent) return c.json({ error: "Agent not found" }, 404);
   const authorize: AuthorizeWebhookActor = async () => {
     if (admittedAsSingleUser && isSingleUserWebhookMode()) return { kind: "user", multiUser: false, canManageTeam: true };
-    const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, canManageAgent } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, canManageAgent } = await import("@mage/extension-multi-user");
     const runtime = getMultiUserRuntime();
     // The forwarded context proves identity, but its role and approval are a request-time snapshot.
     const account = runtime && auth && getEligibleAccount(runtime.db, auth.user.id);
@@ -2265,7 +2276,7 @@ api.route("/dashboards", createDashboardResourceRoutes({
   registry: getDashboardRegistry(path.join(CONFIG_DIR, "canvas", "registry.json")),
   async authenticate(request) {
     if (!loadConfig().extensions?.multiUser?.enabled) return {};
-    const { validateWebSocketRequest } = await import("@yoplai/extension-multi-user");
+    const { validateWebSocketRequest } = await import("@mage/extension-multi-user");
     return validateWebSocketRequest(request);
   },
   async hasAgentAccess(auth, agentId) {

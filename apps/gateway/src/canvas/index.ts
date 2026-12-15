@@ -1,14 +1,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { requestSlackPairingLink } from "@yoplai/shared";
+import { requestSlackPairingLink } from "@mage/shared";
 import type {
   AgentConfig,
   Extension,
   ExtensionContext,
   ExtensionAgentToolContext,
   GatewayConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   DashboardRegistry,
   getDashboardRegistry,
@@ -18,7 +18,7 @@ import { lintDashboardHtml } from "./lint.js";
 import { executeDashboardQueries } from "./sql.js";
 import { dashboardAccessPolicy } from "./policy.js";
 import { resolveDashboardActor } from "./actor.js";
-import { captureYoplaiView, yoplaiDashboardView } from "../mcp-apps/capture.js";
+import { captureMageView, mageDashboardView } from "../mcp-apps/capture.js";
 import { dashboardTitle } from "./title.js";
 import {
   dashboardBaseUrl,
@@ -80,13 +80,13 @@ async function dashboardDiagnostics(agent: AgentConfig, html: string) {
   );
   const missingLinks = [
     ...new Set(
-      [...html.matchAll(/YOPLAI\.link\(\s*["']([^"']+)["']/g)].map((m) => m[1])
+      [...html.matchAll(/(?:MAGE|YOPLAI)\.link\(\s*["']([^"']+)["']/g)].map((m) => m[1])
     ),
   ]
     .filter((slug) => !existing.has(slug))
     .map(
       (slug) =>
-        `YOPLAI.link("${slug}") points to a dashboard that does not exist; create data/dashboards/${slug} or remove the link (the page throws when it renders the link).`
+        `MAGE.link("${slug}") points to a dashboard that does not exist; create data/dashboards/${slug} or remove the link (the page throws when it renders the link).`
     );
   return {
     queryErrors: errors,
@@ -134,9 +134,9 @@ async function captureDashboard(
   result: Awaited<ReturnType<typeof dashboardInfo>>
 ): Promise<void> {
   if (!context.sessionId || !context.toolCallId) return;
-  await captureYoplaiView(
+  await captureMageView(
     { ...context, agentId: context.agent.id, sessionId: context.sessionId },
-    yoplaiDashboardView,
+    mageDashboardView,
     args,
     {
       content: [{ type: "text", text: JSON.stringify(result) }],
@@ -251,9 +251,9 @@ export const canvasExtension: Extension = {
       {
         name: "dashboard_create",
         mcp: {
-          server: yoplaiDashboardView.server,
-          tool: yoplaiDashboardView.tool,
-          ui: { resourceUri: yoplaiDashboardView.resourceUri, visibility: ["model"] },
+          server: mageDashboardView.server,
+          tool: mageDashboardView.tool,
+          ui: { resourceUri: mageDashboardView.resourceUri, visibility: ["model"] },
         },
         description:
           "Register an unregistered data/dashboards/<slug>.html as private, owned by the requester, and publish its initial HTML. Fix returned problems and queryErrors before sharing. Existing registrations cannot be taken over.",
@@ -313,9 +313,9 @@ export const canvasExtension: Extension = {
       {
         name: "dashboard_update",
         mcp: {
-          server: yoplaiDashboardView.server,
-          tool: yoplaiDashboardView.tool,
-          ui: { resourceUri: yoplaiDashboardView.resourceUri, visibility: ["model"] },
+          server: mageDashboardView.server,
+          tool: mageDashboardView.tool,
+          ui: { resourceUri: mageDashboardView.resourceUri, visibility: ["model"] },
         },
         description:
           "Publish the current working HTML of a registered dashboard you can write. Keeps its owner and shares; returns lint and query diagnostics. Writers see drafts live before publication, readers see this published copy.",

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CONFIG_NAMES, expandHomePath, SEED_CONFIG, seedHome, seedOAuthKeyFile } from "./packaged-env.js";
+import { CONFIG_NAMES, readEnv, resolveDefaultHomeDir } from "@mage/shared/config-path";
+import { expandHomePath, SEED_CONFIG, seedHome, seedOAuthKeyFile } from "./packaged-env.js";
 
 export interface DevHome {
   mode: "fresh" | "persistent";
@@ -12,16 +13,17 @@ export interface DevHome {
 }
 
 export function createDevHome(env: NodeJS.ProcessEnv, args: string[], appData: string): DevHome {
-  if (args.includes("--fresh") || env.YOPLAI_DESKTOP_FRESH === "1") {
-    const parent = env.YOPLAI_DESKTOP_DEV_PARENT || os.tmpdir();
-    const root = fs.mkdtempSync(path.join(path.resolve(parent), "yoplai-desktop-"));
+  if (args.includes("--fresh") || readEnv("DESKTOP_FRESH", env) === "1") {
+    const parent = readEnv("DESKTOP_DEV_PARENT", env) || os.tmpdir();
+    const root = fs.mkdtempSync(path.join(path.resolve(parent), "mage-desktop-"));
     return { mode: "fresh", home: path.join(root, "home"), userHome: root, userData: path.join(root, "userData") };
   }
   const userHome = env.HOME || os.homedir();
-  const home = expandHomePath(env.YOPLAI_HOME?.trim() || "~/.yoplai", userHome);
+  const override = readEnv("HOME", env);
+  const home = override ? expandHomePath(override, userHome) : resolveDefaultHomeDir(userHome);
   fs.mkdirSync(home, { recursive: true });
   const key = createHash("sha256").update(fs.realpathSync(home)).digest("hex");
-  return { mode: "persistent", home, userHome, userData: path.join(appData, "Yoplai Dev", key) };
+  return { mode: "persistent", home, userHome, userData: path.join(appData, "Mage Dev", key) };
 }
 
 export function seedDevHome({ home, mode }: DevHome, env: NodeJS.ProcessEnv, warn = console.warn): string | undefined {
@@ -29,7 +31,8 @@ export function seedDevHome({ home, mode }: DevHome, env: NodeJS.ProcessEnv, war
     seedHome(home);
     return "OAUTH_ENCRYPTION_KEY";
   }
-  const configPath = CONFIG_NAMES.map((name) => path.join(home, name)).find((file) => fs.existsSync(file));
+  const configPath = CONFIG_NAMES.map((name) => path.join(home, name))
+    .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
   let config;
   try {
     config = configPath ? JSON.parse(fs.readFileSync(configPath, "utf8")) : SEED_CONFIG;

@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentEventBus, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION } from "@yoplai/shared";
+import { AgentEventBus, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION } from "@mage/shared";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 import { getDeviceRegistry, resetDeviceRegistry } from "../relay/device-registry.js";
 import { waitFor } from "../relay/device-test-server.js";

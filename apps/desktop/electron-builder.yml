@@ -1,5 +1,5 @@
-appId: ai.yoplai.desktop
-productName: Yoplai
+appId: ai.mage.desktop
+productName: Mage
 electronLanguages: [en, fr]
 directories:
   output: release
@@ -10,7 +10,7 @@ files:
   - "!dist/**/*.test.*"
   - "!dist/**/*.map"
   - "!dist/**/*.d.ts"
-# The desktop package has no runtime dependencies. The gateway stage has its own rebuilt node_modules.
+# The gateway stage has its own rebuilt node_modules.
 npmRebuild: false
 afterPack: scripts/after-pack.mjs
 extraResources:

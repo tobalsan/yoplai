@@ -5,10 +5,10 @@ import type {
   SdkCapabilities,
   SdkId,
   SdkRunResult,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 
-export type { HistoryEvent, SdkCapabilities, SdkId, SdkRunResult } from "@yoplai/shared";
+export type { HistoryEvent, SdkCapabilities, SdkId, SdkRunResult } from "@mage/shared";
 
 export type SdkRunParams = Omit<RuntimeRunParams, "host" | "env"> & {
   extensionRuntime?: ExtensionRuntime;

@@ -7,7 +7,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import type { AgentRuntime } from "@yoplai/shared";
+import type { AgentRuntime } from "@mage/shared";
 import { writeTestAgent, writeTestV3Config } from "../test-utils/v3-config.js";
 
 const model = { provider: "fictional-provider", model: "fictional-model" };
@@ -87,9 +87,9 @@ describe("agent management over HTTP", () => {
   }
 
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-management-"));
-    vi.stubEnv("YOPLAI_HOME", home);
-    vi.stubEnv("YOPLAI_DESKTOP", undefined);
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-management-"));
+    vi.stubEnv("MAGE_HOME", home);
+    vi.stubEnv("MAGE_DESKTOP", undefined);
     await writeTestV3Config(home, {
       agents: [{ id: "shared" }, { id: "status" }],
       extensions: { multiUser: { enabled: true, autoApprove: true, emailAndPassword: { enabled: true }, sessionSecret: "agent-management-fixture-session-secret" } },
@@ -102,7 +102,7 @@ describe("agent management over HTTP", () => {
     const { loadConfig } = await import("../config/index.js");
     const { createExtensionContext } = await import("../extensions/context.js");
     const { getExtensionRuntime } = await import("../extensions/registry.js");
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const runtime = getExtensionRuntime();
     runtime.load([multiUserExtension]);
     await multiUserExtension.start(createExtensionContext(loadConfig()));
@@ -147,7 +147,7 @@ describe("agent management over HTTP", () => {
       name: "Trip Planner", purpose: "Plan routes.", avatar: 2, model,
       requestId: "6fca3412-6437-4931-805f-623ada959e73",
     });
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     const rename = fs.rename;
     let publications = 0;
     const spy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
@@ -257,7 +257,7 @@ describe("agent management over HTTP", () => {
 
   it("leaves a reservation behind only after publication and never reuses a stale or reserved ID", async () => {
     await putMode(superadmin, "anyone");
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     const forks = getMultiUserRuntime()!.forks;
     const release = forks.reservePrivate("stone-guide", other.id);
     const create = (name: string, requestId: string) => write("POST", "/api/agent-management/agents", member, { name, requestId, avatar: 1, model });
@@ -322,7 +322,7 @@ describe("agent management over HTTP", () => {
 
   it("rejects invalid or occupied custom folders without editing discovery", async () => {
     await putMode(superadmin, "anyone");
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     const release = getMultiUserRuntime()!.forks.reservePrivate("reserved-guide", other.id);
     const parent = await fs.mkdtemp(path.join(home, "custom-"));
     const occupied = path.join(parent, "occupied");
@@ -402,8 +402,8 @@ describe("agent management over HTTP", () => {
     await putMode(superadmin, "anyone");
     const osHome = await fs.mkdtemp(path.join(home, "os-home-"));
     const previousHome = process.env.HOME;
-    const standardConfig = path.join(home, "yoplai.json");
-    const legacyConfig = path.join(home, "aihub.json");
+    const standardConfig = path.join(home, "mage.json");
+    const legacyConfig = path.join(home, "yoplai.json");
     const configSource = path.join(await fs.mkdtemp(path.join(home, "config-source-")), "settings.json");
     const initial = await fs.readFile(standardConfig, "utf8");
     await fs.rename(standardConfig, configSource);
@@ -433,7 +433,7 @@ describe("agent management over HTTP", () => {
         expect(await result.json()).toMatchObject({ id: "grove-guide" });
         expect((await fs.lstat(legacyConfig)).isSymbolicLink()).toBe(true);
         expect(JSON.parse(await fs.readFile(configSource, "utf8"))).toEqual({
-          ...before, agents: ["$YOPLAI_HOME/agents/*", "~/grove-guide"],
+          ...before, agents: ["$MAGE_HOME/agents/*", "~/grove-guide"],
         });
         expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
         await expect(fs.stat(standardConfig)).rejects.toMatchObject({ code: "ENOENT" });
@@ -858,7 +858,7 @@ describe("agent management over HTTP", () => {
     const defaults = path.join(store.root, "default", "harbor-notes");
     await fs.mkdir(defaults, { recursive: true });
     await fs.writeFile(path.join(defaults, "SKILL.md"), "---\nname: harbor-notes\ndescription: Guide boats\n---\nCheck the harbor.\n");
-    await fs.writeFile(path.join(defaults, ".yoplai.json"), '{"agents":["other-agent"]}');
+    await fs.writeFile(path.join(defaults, ".mage.json"), '{"agents":["other-agent"]}');
     const endpoint = "/api/agents/shared/settings";
     const before = await (await get(endpoint, member)).json();
     expect(before).toMatchObject({ canEditAgent: false, skills: { user: [expect.objectContaining({ id: personal.skill.id, enabled: false })] } });
@@ -866,7 +866,7 @@ describe("agent management over HTTP", () => {
     expect((await write("PUT", endpoint + "/user-skills", other, { ids: [personal.skill.id] })).status).toBe(404);
     expect((await write("PUT", endpoint + "/user-skills", member, { ids: ["builtin:dashboard"] })).status).toBe(400);
 
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     const { key } = await getMultiUserRuntime()!.auth.api.createApiKey({ body: { userId: member.id, name: "relay-test-key" } });
     if (typeof key !== "string") throw new Error("Fixture key creation failed");
     const { relayConfiguration, isResponse } = await import("../relay/configuration.js");
@@ -890,7 +890,7 @@ describe("agent management over HTTP", () => {
   });
 
   it("locks the admin mode when the root config supplies a value", async () => {
-    const configFile = path.join(home, "yoplai.json");
+    const configFile = path.join(home, "mage.json");
     const before = await fs.readFile(configFile, "utf8");
     const { reloadConfig } = await import("../config/index.js");
     try {

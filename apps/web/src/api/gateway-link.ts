@@ -1,4 +1,4 @@
-import type { GatewayLinkConsentView, GatewayLinkSummary } from "@yoplai/shared";
+import type { GatewayLinkConsentView, GatewayLinkSummary } from "@mage/shared";
 import { API_BASE, apiFetch } from "./core";
 
 const LINK_BASE = `${API_BASE}/auth/gateway-link`;

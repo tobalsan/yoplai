@@ -4,14 +4,14 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { Context } from "hono";
-import type { Extension, ExtensionContext } from "@yoplai/shared";
+import type { Extension, ExtensionContext } from "@mage/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 // ALG-708 Testing Decisions and Groom GO f321c105 approve the page-route HTTP
 // seam: catches host mounting/authentication, misses browser sandbox execution.
 describe("extension browser pages", () => {
   let home: string;
-  const previousHome = process.env.YOPLAI_HOME;
+  const previousHome = process.env.MAGE_HOME;
   let app: typeof import("./index.js").app;
   let runtime: ReturnType<typeof import("../extensions/registry.js").getExtensionRuntime>;
   let stopAuth: (() => Promise<void>) | undefined;
@@ -39,8 +39,8 @@ describe("extension browser pages", () => {
     },
   };
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-extension-pages-"));
-    process.env.YOPLAI_HOME = home;
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-extension-pages-"));
+    process.env.MAGE_HOME = home;
     await writeTestV3Config(home, { agents: [{ id: "main" }], extensions: { questionnaire: {} } });
     vi.resetModules();
     const registry = await import("../extensions/registry.js");
@@ -54,8 +54,8 @@ describe("extension browser pages", () => {
   afterAll(async () => {
     await runtime?.unload();
     await stopAuth?.();
-    if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = previousHome;
     await fs.rm(home, { recursive: true, force: true });
     vi.resetModules();
   });
@@ -74,12 +74,12 @@ describe("extension browser pages", () => {
 
   it("redirects an unauthenticated page to login and forwards a signed-in viewer", async () => {
     const { loadConfig, setLoadedConfig } = await import("../config/index.js");
-    const { GatewayConfigSchema } = await import("@yoplai/shared");
+    const { GatewayConfigSchema } = await import("@mage/shared");
     const config = GatewayConfigSchema.parse({ ...loadConfig(), extensions: {
       questionnaire: {}, multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "extension-pages-fixture-session-secret-32" },
     } });
     setLoadedConfig(config);
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const { createExtensionContext } = await import("../extensions/context.js");
     await multiUserExtension.start(createExtensionContext(config));
     stopAuth = () => multiUserExtension.stop();
@@ -124,7 +124,7 @@ describe("extension browser pages", () => {
     })).json();
     expect(await check(ownerUserId)).toMatchObject({ allowed: true });
     expect(await check("missing-viewer")).toMatchObject({ allowed: false });
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     const db = getMultiUserRuntime()!.db;
     db.prepare("UPDATE user SET banned = 1 WHERE id = ?").run(ownerUserId);
     try {

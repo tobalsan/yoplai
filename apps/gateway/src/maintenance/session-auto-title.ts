@@ -1,4 +1,4 @@
-import type { FullHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage } from "@mage/shared";
 import {
   appendSessionMetaIfAbsent,
   getFullHistory,

@@ -5,7 +5,7 @@ import * as viewContext from "../mcp-apps/view-context.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { classifyRunFailure, getUserFacingErrorMessage, isPiSdk, isSafetyRefusal, resolveQueueMode, runFailureMessage, UserFacingError } from "@yoplai/shared";
+import { classifyRunFailure, getUserFacingErrorMessage, isPiSdk, isSafetyRefusal, resolveQueueMode, runFailureMessage, UserFacingError } from "@mage/shared";
 import type {
   RunAgentParams as SharedRunAgentParams,
   RunAgentResult as SharedRunAgentResult,
@@ -15,7 +15,7 @@ import type {
   FullHistoryMessage,
   HistoryViewMode,
   WebCompletion,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   getAgent,
   loadConfig,

@@ -1,5 +1,5 @@
 /** Pure rules of the trusted remote-dashboard host: public routes, Chat targets, and link requests. */
-import { addGatewaySuffix, splitGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import { addGatewaySuffix, splitGatewaySuffix } from "@mage/shared/agent-id-wire";
 
 export const DASHBOARD_ID_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 /** Query names with this prefix belong to the viewer transport. The gateway never forwards them. */

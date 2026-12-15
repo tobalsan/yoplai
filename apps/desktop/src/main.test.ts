@@ -33,7 +33,7 @@ const desktop = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: {
-    name: "Yoplai",
+    name: "Mage",
     get isPackaged() { return storage.packaged; },
     setPath: desktop.setPath,
     requestSingleInstanceLock: () => true,
@@ -89,9 +89,9 @@ beforeEach(async () => {
   desktop.start.mockReset().mockImplementation(() => ({ ready: Promise.resolve(stack), stop }));
   storage.root = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-start-"));
   vi.stubEnv("HOME", path.join(storage.root, "home"));
-  vi.stubEnv("YOPLAI_HOME", path.join(storage.root, "yoplai"));
-  vi.stubEnv("YOPLAI_SPLASH_STATS", "");
-  vi.stubEnv("YOPLAI_DESKTOP_FRESH", undefined);
+  vi.stubEnv("MAGE_HOME", path.join(storage.root, "mage"));
+  vi.stubEnv("MAGE_SPLASH_STATS", "");
+  vi.stubEnv("MAGE_DESKTOP_FRESH", undefined);
   await fs.mkdir(process.env.HOME!);
   previous = new Set(signals.flatMap((signal) => process.listeners(signal)));
 });
@@ -122,7 +122,7 @@ it("uses a Chrome user agent only in OAuth child windows", async () => {
   const contentsCreated = desktop.onAppEvent.mock.calls.find(([name]) => name === "web-contents-created")![1];
   contentsCreated({ preventDefault: vi.fn() }, opener);
   const open = setWindowOpenHandler.mock.calls[0][0];
-  const desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Yoplai/1.2.3 Chrome/154.0.0.0 Electron/45.0.0 Safari/537.36";
+  const desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Mage/1.2.3 Chrome/154.0.0.0 Electron/45.0.0 Safari/537.36";
 
   function openChild(url: string, frameName: string): object {
     const details = { url, frameName, features: "", disposition: "new-window" as const, referrer: { url: uiUrl, policy: "default" } };
@@ -142,8 +142,8 @@ it("uses a Chrome user agent only in OAuth child windows", async () => {
   }
 
   const chromeUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
-  expect(sendRequest(openChild("https://idp.example/auth", "yoplai-oauth"))).toEqual({ "User-Agent": chromeUA, Accept: "text/html" });
-  expect(sendRequest(openChild("about:blank", "yoplai-oauth-1"), "user-agent")).toEqual({ "user-agent": chromeUA, Accept: "text/html" });
+  expect(sendRequest(openChild("https://idp.example/auth", "mage-oauth"))).toEqual({ "User-Agent": chromeUA, Accept: "text/html" });
+  expect(sendRequest(openChild("about:blank", "mage-oauth-1"), "user-agent")).toEqual({ "user-agent": chromeUA, Accept: "text/html" });
   expect(sendRequest(openChild("about:blank", ""))).toEqual({ "User-Agent": desktopUA, Accept: "text/html" });
   expect(sendRequest(opener)).toEqual({ "User-Agent": desktopUA, Accept: "text/html" });
 });
@@ -170,7 +170,7 @@ it("starts the splash before the packaged plan and waits for the page, stack, an
   await Promise.resolve();
   expect(desktop.execute).not.toHaveBeenCalled();
   ready.resolve(stack);
-  await vi.waitFor(() => expect(desktop.execute).toHaveBeenCalledWith("window.yoplaiSplash.finish()"));
+  await vi.waitFor(() => expect(desktop.execute).toHaveBeenCalledWith("window.mageSplash.finish()"));
   expect(desktop.loadURL).not.toHaveBeenCalled();
   fade.resolve();
   await vi.waitFor(() => expect(desktop.loadURL).toHaveBeenCalledWith(uiUrl));
@@ -268,14 +268,14 @@ it("does not load the UI from a pending fade during quit", async () => {
 });
 
 it("starts in wait mode from the Restart link after the user corrects invalid JSON", async () => {
-  const home = process.env.YOPLAI_HOME!;
+  const home = process.env.MAGE_HOME!;
   await fs.mkdir(home);
-  const config = path.join(home, "yoplai.json");
+  const config = path.join(home, "mage.json");
   await fs.writeFile(config, "{");
   await import("./main.js");
   await vi.waitFor(() => expect(desktop.loadURL).toHaveBeenCalled());
   const [errorUrl] = desktop.loadURL.mock.calls[0];
-  expect(decodeURIComponent(errorUrl)).toContain("Yoplai could not start");
+  expect(decodeURIComponent(errorUrl)).toContain("Mage could not start");
   expect(decodeURIComponent(errorUrl)).toContain("Correct the JSON in the desktop config. Select Restart.");
   expect(decodeURIComponent(errorUrl)).toContain(RESTART_URL);
   expect(desktop.start).not.toHaveBeenCalled();
@@ -294,9 +294,9 @@ it("starts in wait mode from the Restart link after the user corrects invalid JS
   expect(desktop.loadFile).toHaveBeenLastCalledWith(expect.any(String), { query: { mode: "wait" } });
   expect(desktop.start).toHaveBeenCalledTimes(1);
   const [menu] = desktop.menu.mock.calls[0];
-  expect(menu.map((item) => item.role ?? item.label)).toEqual(["Yoplai", "editMenu", "viewMenu", "windowMenu"]);
+  expect(menu.map((item) => item.role ?? item.label)).toEqual(["Mage", "editMenu", "viewMenu", "windowMenu"]);
   expect(appMenu().some((item) => item.role === "quit")).toBe(true);
-  expect(JSON.parse(await fs.readFile(config, "utf8")).agents).toBe("$YOPLAI_HOME/agents/*");
+  expect(JSON.parse(await fs.readFile(config, "utf8")).agents).toBe("$MAGE_HOME/agents/*");
 });
 
 it("reads the splash checkbox at start and saves its new value for the next start", async () => {
@@ -317,15 +317,15 @@ it("reads the splash checkbox at start and saves its new value for the next star
 
 it.each(["persistent", "fresh"])("sets separate storage paths before Electron is ready in %s mode", async (mode) => {
   storage.packaged = false;
-  vi.stubEnv("YOPLAI_DESKTOP_FRESH", mode === "fresh" ? "1" : undefined);
-  vi.stubEnv("YOPLAI_DESKTOP_DEV_PARENT", storage.root);
+  vi.stubEnv("MAGE_DESKTOP_FRESH", mode === "fresh" ? "1" : undefined);
+  vi.stubEnv("MAGE_DESKTOP_DEV_PARENT", storage.root);
   await import("./main.js");
   await vi.waitFor(() => expect(desktop.loadURL).toHaveBeenCalledWith(uiUrl));
   const userData = desktop.setPath.mock.calls.find(([name]) => name === "userData")?.[1];
-  expect(userData).toMatch(mode === "fresh" ? /yoplai-desktop-[^/]+\/userData$/ : /Yoplai Dev\/[a-f0-9]{64}$/);
+  expect(userData).toMatch(mode === "fresh" ? /mage-desktop-[^/]+\/userData$/ : /Mage Dev\/[a-f0-9]{64}$/);
   expect(desktop.setPath).toHaveBeenCalledWith("sessionData", userData);
   expect(Math.max(...desktop.setPath.mock.invocationCallOrder)).toBeLessThan(desktop.whenReady.mock.invocationCallOrder[0]);
   const plan = desktop.start.mock.calls[0][0].createPlan({ gatewayPort: 4001, uiPort: 3001, appsPort: 4002 });
-  const home = plan.children[0].env.YOPLAI_HOME!;
-  expect(JSON.parse(await fs.readFile(path.join(home, "yoplai.json"), "utf8")).version).toBe(3);
+  const home = plan.children[0].env.MAGE_HOME!;
+  expect(JSON.parse(await fs.readFile(path.join(home, "mage.json"), "utf8")).version).toBe(3);
 });

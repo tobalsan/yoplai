@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, type ExtensionContext } from "@yoplai/shared";
+import { GatewayConfigSchema, type ExtensionContext } from "@mage/shared";
 import Database from "better-sqlite3";
 
 describe("multi-user component", () => {

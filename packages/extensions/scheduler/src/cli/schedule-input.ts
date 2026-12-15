@@ -1,5 +1,5 @@
 import { InvalidArgumentError } from "commander";
-import type { DeliverTarget, Schedule, ScheduleJob } from "@yoplai/shared";
+import type { DeliverTarget, Schedule, ScheduleJob } from "@mage/shared";
 import { formatSchedule, parseRunAtInput } from "../schedule.js";
 
 export type ScheduleInputOpts = {

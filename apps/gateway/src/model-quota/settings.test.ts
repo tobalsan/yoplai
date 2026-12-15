@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ dir: "", reloads: 0, failReload: false }));
 vi.mock("../config/index.js", () => ({
   get CONFIG_DIR() { return state.dir; },
-  getConfigPath: () => path.join(state.dir, "yoplai.json"),
+  getConfigPath: () => path.join(state.dir, "mage.json"),
 }));
 vi.mock("../agent-management/files.js", () => ({ withAgentsLock: (_dir: string, fn: () => unknown) => fn() }));
 vi.mock("../extensions/reload.js", () => ({
@@ -23,7 +23,7 @@ vi.mock("../extensions/reload.js", () => ({
 const { writeModelQuotaSettings } = await import("./settings.js");
 
 describe("writeModelQuotaSettings", () => {
-  const file = () => path.join(state.dir, "yoplai.json");
+  const file = () => path.join(state.dir, "mage.json");
   const read = () => JSON.parse(fs.readFileSync(file(), "utf8"));
   const on = { enabled: true, display: "used" };
 

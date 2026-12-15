@@ -1,4 +1,4 @@
-import { DEFAULT_MAIN_KEY, type AgentConfig } from "@yoplai/shared";
+import { DEFAULT_MAIN_KEY, type AgentConfig } from "@mage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   handleTelegramMessage,

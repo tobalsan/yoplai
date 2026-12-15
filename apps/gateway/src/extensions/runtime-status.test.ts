@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { getExtensionRuntime, loadExtensions } from "./registry.js";
 import { readRuntimeStatuses, runtimeCliBinary, runtimeCliDetected } from "./runtime-status.js";
 

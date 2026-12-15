@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GATEWAY_LINK_CALLBACK_PATH, THIS_COMPUTER_GATEWAY } from "@yoplai/shared";
+import { GATEWAY_LINK_CALLBACK_PATH, THIS_COMPUTER_GATEWAY } from "@mage/shared";
 import { RelayLinkService, checkRemoteOrigin, isValidGatewayName, type LinkDeps } from "./link.js";
 import { createFileRemoteGatewayStore, type RemoteGatewayStore } from "./store.js";
 

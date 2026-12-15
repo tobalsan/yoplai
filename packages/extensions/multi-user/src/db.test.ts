@@ -27,7 +27,7 @@ afterEach(() => {
 
 describe("multi-user db", () => {
   it("upgrades legacy All teams forks once and preserves later Private visibility", () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-public-migration-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "mage-public-migration-"));
     tempDirs.push(home);
     const dbPath = path.join(home, "auth.db");
     const legacy = new Database(dbPath);
@@ -52,7 +52,7 @@ describe("multi-user db", () => {
     current.db.close();
   });
   it("initializes sqlite db and agent assignments table", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-auth-db-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-auth-db-"));
     tempDirs.push(tempDir);
     const dbPath = path.join(tempDir, "auth.db");
 
@@ -86,7 +86,7 @@ describe("multi-user db", () => {
   });
 
   it("creates a teams table with a unique name index", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-teams-db-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-teams-db-"));
     tempDirs.push(tempDir);
     const dbPath = path.join(tempDir, "auth.db");
 
@@ -133,7 +133,7 @@ describe("multi-user db", () => {
   });
 
   it("creates a team_members M2M table with team/user foreign keys", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-members-db-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-members-db-"));
     tempDirs.push(tempDir);
     const dbPath = path.join(tempDir, "auth.db");
 
@@ -164,7 +164,7 @@ describe("multi-user db", () => {
   });
 
   it("creates an agent_forks table with fork-once / one-team constraints", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-forks-db-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-forks-db-"));
     tempDirs.push(tempDir);
     const dbPath = path.join(tempDir, "auth.db");
 
@@ -329,7 +329,7 @@ function seedAssignments(dbPath: string) {
 
 describe("assignments → teams migration", () => {
   function makeDbPath(): string {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-migrate-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-migrate-"));
     tempDirs.push(tempDir);
     return path.join(tempDir, "auth.db");
   }
@@ -434,7 +434,7 @@ describe("assignments → teams migration", () => {
 describe("existing team privacy migration", () => {
   it("bootstraps old databases once and keeps new teams public across restarts", () => {
     const dir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "yoplai-private-migration-")
+      path.join(os.tmpdir(), "mage-private-migration-")
     );
     tempDirs.push(dir);
     const dbPath = path.join(dir, "auth.db");
@@ -473,7 +473,7 @@ describe("existing team privacy migration", () => {
   });
 
   it("bootstraps agent_forks with allTeams and reopens cleanly", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-auth-db-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-auth-db-"));
     tempDirs.push(tempDir);
     const file = path.join(tempDir, "auth.db");
     initializeMultiUserDatabase(file).close();

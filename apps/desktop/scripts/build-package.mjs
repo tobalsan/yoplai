@@ -1,4 +1,4 @@
-// Build the packaged macOS app: Yoplai.app and a .dmg in apps/desktop/release.
+// Build the packaged macOS app: Mage.app and a .dmg in apps/desktop/release.
 // Steps: repo build, desktop build, web build with an empty home, gateway deploy stage
 // (the workspace state file is restored after it),
 // native module rebuild for the Electron version, electron-builder.
@@ -28,9 +28,9 @@ function run(command, args, options = {}) {
 
 /** The web build reads the home config for its base path. A dev flag or a tailscale config would change it. */
 function cleanWebBuildEnv(emptyHome) {
-  const env = { ...buildEnv, YOPLAI_HOME: emptyHome };
+  const env = { ...buildEnv, MAGE_HOME: emptyHome };
   for (const name of Object.keys(env)) {
-    if (name === "YOPLAI_DEV" || name === "WEB_DEV" || name === "YOPLAI_WEB_DEV" || name.startsWith("VITE_")) delete env[name];
+    if (["MAGE_DEV", "YOPLAI_DEV", "WEB_DEV", "MAGE_WEB_DEV", "YOPLAI_WEB_DEV"].includes(name) || name.startsWith("VITE_")) delete env[name];
   }
   return env;
 }
@@ -65,11 +65,11 @@ fs.rmSync(buildDir, { recursive: true, force: true });
 fs.mkdirSync(buildDir, { recursive: true });
 
 run("pnpm", ["build"]);
-run("pnpm", ["--filter", "@yoplai/desktop", "build"]);
+run("pnpm", ["--filter", "@mage/desktop", "build"]);
 
-const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-web-build-home-"));
+const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), "mage-web-build-home-"));
 try {
-  run("pnpm", ["--filter", "@yoplai/web", "build"], { env: cleanWebBuildEnv(emptyHome) });
+  run("pnpm", ["--filter", "@mage/web", "build"], { env: cleanWebBuildEnv(emptyHome) });
 } finally {
   fs.rmSync(emptyHome, { recursive: true, force: true });
 }
@@ -84,7 +84,7 @@ try {
   // A legacy deploy resolves the ranges again and fails once a newer version leaves a patch unused.
   // The copy option prevents the second store copy on macOS with pnpm 12.3.4.
   run("pnpm", [
-    "--filter", "@yoplai/gateway", "deploy", "--prod",
+    "--filter", "@mage/gateway", "deploy", "--prod",
     "--config.inject-workspace-packages=true", "--config.package-import-method=copy", stageDir,
   ]);
 } finally {
@@ -96,7 +96,7 @@ pruneStage(stageDir);
 pruneGateway(stageDir, "before-rebuild");
 
 run("pnpm", [
-  "--filter", "@yoplai/desktop", "exec", "electron-rebuild",
+  "--filter", "@mage/desktop", "exec", "electron-rebuild",
   "--force", "--module-dir", stageDir, "--version", electronVersion, "--arch", ARCH,
 ]);
 
@@ -104,12 +104,12 @@ pruneGateway(stageDir, "after-rebuild");
 checkGateway(stageDir);
 reportGatewaySize(stageDir);
 
-const builderArgs = ["--filter", "@yoplai/desktop", "exec", "electron-builder", "--config", "electron-builder.yml"];
+const builderArgs = ["--filter", "@mage/desktop", "exec", "electron-builder", "--config", "electron-builder.yml"];
 if (release) checkBuilderEnv(desktopDir);
 run("pnpm", [...builderArgs, ...(release?.args ?? [])], { cwd: desktopDir });
 
 const releaseDir = path.join(desktopDir, release ? "release/signed" : "release");
-const appPath = path.join(releaseDir, "mac-arm64", "Yoplai.app");
+const appPath = path.join(releaseDir, "mac-arm64", "Mage.app");
 checkGateway(path.join(appPath, "Contents", "Resources", "gateway"));
 if (release) {
   run("node", [path.join(desktopDir, "scripts/packaged-check.mjs"), appPath], { cwd: desktopDir });

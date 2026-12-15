@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeviceCall } from "@yoplai/shared";
+import type { DeviceCall } from "@mage/shared";
 import { DeviceApprovals } from "./device-approvals.js";
 import { AMS, issueTestTurn } from "./device-turn.fixture.js";
 import { DeviceExecutor } from "./device-exec.js";
@@ -41,7 +41,7 @@ function refuseApprovals(): void {
 }
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-paths-")));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-paths-")));
   folder = path.join(dir, "workspace");
   outside = path.join(dir, "outside");
   fs.mkdirSync(folder);
@@ -78,8 +78,8 @@ describe("device gate: the path that the gate checks is the path that the tool o
   });
 
   it("asks for a write to a path with ~, which is the home folder", async () => {
-    await expect(run("device_write", { path: "~/yoplai-never-written.txt", content: "x" })).rejects.toThrow(/refused/);
-    expect(asked).toEqual([path.join(os.homedir(), "yoplai-never-written.txt")]);
+    await expect(run("device_write", { path: "~/mage-never-written.txt", content: "x" })).rejects.toThrow(/refused/);
+    expect(asked).toEqual([path.join(os.homedir(), "mage-never-written.txt")]);
   });
 
   it("gives the tool an absolute path that Pi leaves unchanged, and writes the file in the folder", async () => {
@@ -148,8 +148,8 @@ describe("device gate: the file operations compare the path that Pi opens", () =
   });
 
   it("handles a mix of @, ~, and a Unicode space with no write outside the folder", async () => {
-    await expect(run("device_write", { path: "@~/yoplai\u00a0never.txt", content: "x" })).rejects.toThrow();
-    expect(fs.existsSync(path.join(os.homedir(), "yoplai never.txt"))).toBe(false);
+    await expect(run("device_write", { path: "@~/mage\u00a0never.txt", content: "x" })).rejects.toThrow();
+    expect(fs.existsSync(path.join(os.homedir(), "mage never.txt"))).toBe(false);
   });
 
   it("writes in a workspace folder whose name has a percent sign", async () => {

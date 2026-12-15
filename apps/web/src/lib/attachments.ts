@@ -1,4 +1,4 @@
-import { EXTENSION_TO_MIME_TYPES } from "@yoplai/shared/media-types";
+import { EXTENSION_TO_MIME_TYPES } from "@mage/shared/media-types";
 import type { FileAttachment, FileBlock } from "../api/types";
 
 export const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;

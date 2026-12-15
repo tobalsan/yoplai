@@ -1,5 +1,5 @@
 ---
-title: CLI — `yoplai slices move/rename/comment/cancel`
+title: CLI — `mage slices move/rename/comment/cancel`
 type: AFK
 labels: [needs-triage]
 spec: docs/specs/kanban-slice-refactor.md (§5.4, §8)
@@ -9,10 +9,10 @@ spec: docs/specs/kanban-slice-refactor.md (§5.4, §8)
 
 Mutation verbs for slices. Validates status transitions per slice enum (§5.4). Triggers SCOPE_MAP regen (#3) on every mutation.
 
-- `yoplai slices move <sliceId> <status>` — validates target ∈ `{todo, in_progress, review, ready_to_merge, done, cancelled}`. Updates frontmatter `status` + `updated_at`.
-- `yoplai slices rename <sliceId> "<title>"` — updates frontmatter `title` + `updated_at`.
-- `yoplai slices comment <sliceId> "<body>"` — appends timestamped entry to slice `THREAD.md`.
-- `yoplai slices cancel <sliceId>` — sugar for `move <id> cancelled`.
+- `mage slices move <sliceId> <status>` — validates target ∈ `{todo, in_progress, review, ready_to_merge, done, cancelled}`. Updates frontmatter `status` + `updated_at`.
+- `mage slices rename <sliceId> "<title>"` — updates frontmatter `title` + `updated_at`.
+- `mage slices comment <sliceId> "<body>"` — appends timestamped entry to slice `THREAD.md`.
+- `mage slices cancel <sliceId>` — sugar for `move <id> cancelled`.
 
 ## Acceptance criteria
 

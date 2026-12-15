@@ -1,6 +1,6 @@
 import { API_BASE, apiFetch } from "./core";
 import type { DashboardRecipient, DashboardShare } from "./dashboards";
-import { encodeSkillId } from "@yoplai/shared/skill-id-wire";
+import { encodeSkillId } from "@mage/shared/skill-id-wire";
 import { gatewayApiPath, type GatewayName } from "./gateway";
 
 export type SkillShare = { kind: "user"; id: string; mode: "read" | "write" } | { kind: "all"; mode: "read" };

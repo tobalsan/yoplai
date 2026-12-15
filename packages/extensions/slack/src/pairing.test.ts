@@ -14,8 +14,8 @@ describe("Slack pairing", () => {
   const profile = (email: string | undefined = "person@example.com") => ({ ok: true, user: { id: "U1", name: "person", profile: { email } } });
 
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-pairing-"));
-    service = new SlackPairingService(dataDir, "https://yoplai.test");
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-pairing-"));
+    service = new SlackPairingService(dataDir, "https://mage.test");
     info.mockReset().mockResolvedValue(profile());
   });
   afterEach(async () => {
@@ -33,7 +33,7 @@ describe("Slack pairing", () => {
     expect(service.resolve("T2", "U1")).toBeUndefined();
     expect(service.resolve("T1", "U2")).toBeUndefined();
     service.close();
-    service = new SlackPairingService(dataDir, "https://yoplai.test");
+    service = new SlackPairingService(dataDir, "https://mage.test");
     expect(service.resolve("T1", "U1")).toBe(user.id);
     await expect(service.redeem(token, user)).rejects.toThrow("already been used");
   });
@@ -50,7 +50,7 @@ describe("Slack pairing", () => {
   it("redeems an unexpired durable token after startup registers the workspace client", async () => {
     const token = tokenFrom(await service.issue("T1", "U1", client));
     service.close();
-    service = new SlackPairingService(dataDir, "https://yoplai.test");
+    service = new SlackPairingService(dataDir, "https://mage.test");
     await expect(service.redeem(token, user)).rejects.toThrow("unavailable");
     service.registerClient("T1", client);
     await service.redeem(token, user);

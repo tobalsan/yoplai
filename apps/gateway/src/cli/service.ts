@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { readEnv } from "@mage/shared";
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,17 +13,17 @@ import {
   type ActiveTurnsFile,
 } from "../agents/active-turns.js";
 
-const LABEL = "com.yoplai.gateway";
+const LABEL = "com.mage.gateway";
 // Pre-rename launchd label. It names an existing job and an existing plist
 // FILE on disk, so it must stay readable or installs made before the rename
 // become uncontrollable orphans.
-const LEGACY_LABEL = "com.aihub.gateway";
+const LEGACY_LABEL = "com.yoplai.gateway";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function assertDarwin(): void {
   if (process.platform !== "darwin") {
     logError(
-      "yoplai gateway service is unsupported on this platform",
+      "mage gateway service is unsupported on this platform",
       "macOS launchd only — Linux/systemd support pending."
     );
     process.exit(1);
@@ -65,7 +66,7 @@ function resolveActiveLabel(): string {
     if (!warnedLegacyLabel) {
       warnedLegacyLabel = true;
       console.warn(
-        `[gateway] Using legacy launchd service ${LEGACY_LABEL}; run 'yoplai gateway install' to migrate it to ${LABEL}.`
+        `[gateway] Using legacy launchd service ${LEGACY_LABEL}; run 'mage gateway install' to migrate it to ${LABEL}.`
       );
     }
     return LEGACY_LABEL;
@@ -77,15 +78,15 @@ function resolveCliEntry(): string {
   // service.ts lives in dist/cli/ at runtime → sibling index.js is the bin entry
   const candidate = path.join(__dirname, "index.js");
   if (fs.existsSync(candidate)) return candidate;
-  // Fallback to globally-linked yoplai
+  // Fallback to globally-linked mage
   try {
-    const out = execSync("command -v yoplai", { encoding: "utf-8" }).trim();
+    const out = execSync("command -v mage || command -v yoplai", { encoding: "utf-8" }).trim();
     if (out) return out;
   } catch {
     // ignore
   }
   throw new Error(
-    `Cannot resolve yoplai CLI entry; expected ${candidate} or 'yoplai' on PATH.`
+    `Cannot resolve mage CLI entry; expected ${candidate} or a 'mage' or 'yoplai' binary on PATH.`
   );
 }
 
@@ -96,10 +97,24 @@ function escapeXml(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function buildPlist(): string {
+function installedServiceHome(label: string): string | undefined {
+  const plist = plistPathFor(label);
+  if (!fs.existsSync(plist)) return undefined;
+  const name = label === LEGACY_LABEL ? "YOPLAI_HOME" : "MAGE_HOME";
+  try {
+    const home = execFileSync("/usr/bin/plutil", [
+      "-extract", `EnvironmentVariables.${name}`, "raw", "-o", "-", plist,
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return path.isAbsolute(home) ? home : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function buildPlist(homeDir: string): string {
   const node = process.execPath;
   const entry = resolveCliEntry();
-  const logsDir = path.join(CONFIG_DIR, "logs");
+  const logsDir = path.join(homeDir, "logs");
   fs.mkdirSync(logsDir, { recursive: true });
   const stdout = path.join(logsDir, "gateway.out.log");
   const stderr = path.join(logsDir, "gateway.err.log");
@@ -124,11 +139,11 @@ function buildPlist(): string {
 ${argXml}
   </array>
   <key>WorkingDirectory</key>
-  <string>${escapeXml(CONFIG_DIR)}</string>
+  <string>${escapeXml(homeDir)}</string>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>YOPLAI_HOME</key>
-    <string>${escapeXml(CONFIG_DIR)}</string>
+    <key>MAGE_HOME</key>
+    <string>${escapeXml(homeDir)}</string>
     <key>HOME</key>
     <string>${escapeXml(homePath)}</string>
     <key>PATH</key>
@@ -185,9 +200,14 @@ function installService(): void {
   const plistPath = plistPathFor(LABEL);
   const legacyPlistPath = plistPathFor(LEGACY_LABEL);
   const migrating = installExists(LEGACY_LABEL);
+  // An installed service can use a different home than the shell running this command.
+  const inheritedHome = !readEnv("HOME") && !process.env.YOPLAI_CONFIG?.trim()
+    ? installedServiceHome(fs.existsSync(plistPath) ? LABEL : LEGACY_LABEL)
+    : undefined;
+  const homeDir = inheritedHome ?? CONFIG_DIR;
 
   fs.mkdirSync(path.dirname(plistPath), { recursive: true });
-  const plist = buildPlist();
+  const plist = buildPlist(homeDir);
   fs.writeFileSync(plistPath, plist, { mode: 0o644 });
 
   // Only one job may own the gateway port, so any legacy job goes down before
@@ -212,7 +232,7 @@ function installService(): void {
       runLaunchctl(["bootstrap", getDomainTarget(), legacyPlistPath], true);
       logError(
         "install failed; rolled back to the legacy service",
-        `Restored ${LEGACY_LABEL}. If it is not running, start it with 'yoplai gateway start'.`
+        `Restored ${LEGACY_LABEL}. If it is not running, start it with 'mage gateway start'.`
       );
     }
     throw err;
@@ -222,7 +242,7 @@ function installService(): void {
     fs.rmSync(legacyPlistPath, { force: true });
   }
 
-  const logsDir = path.join(CONFIG_DIR, "logs");
+  const logsDir = path.join(homeDir, "logs");
   if (migrating) {
     console.log(`Migrated:  ${LEGACY_LABEL} -> ${LABEL}`);
   }
@@ -236,7 +256,7 @@ function startService(): void {
   const label = resolveActiveLabel();
   const plistPath = plistPathFor(label);
   if (!fs.existsSync(plistPath)) {
-    logError("Service not installed", "Run 'yoplai gateway install' first.");
+    logError("Service not installed", "Run 'mage gateway install' first.");
     process.exit(1);
   }
   if (!isLoaded(label)) {
@@ -259,10 +279,10 @@ function pidAlive(pid: number): boolean {
  * Work the running gateway reports as active. A missing or unparseable state
  * file, or a dead gateway PID, means nothing is running.
  */
-function readActiveTurns(): ActiveTurnEntry[] {
+function readActiveTurns(homeDir?: string): ActiveTurnEntry[] {
   let state: ActiveTurnsFile;
   try {
-    state = JSON.parse(fs.readFileSync(activeTurnsPath(), "utf-8"));
+    state = JSON.parse(fs.readFileSync(activeTurnsPath(homeDir), "utf-8"));
   } catch {
     return [];
   }
@@ -283,8 +303,8 @@ function formatAge(startedAt: string): string {
 }
 
 /** Prints what is running and returns true when the gateway is idle. */
-function checkIdle(): boolean {
-  const turns = readActiveTurns();
+function checkIdle(homeDir?: string): boolean {
+  const turns = readActiveTurns(homeDir);
   if (turns.length === 0) {
     console.log("Gateway is idle.");
     return true;
@@ -303,15 +323,15 @@ function checkIdle(): boolean {
 }
 
 function restartService(force: boolean): void {
-  if (!force && !checkIdle()) {
+  assertDarwin();
+  const label = resolveActiveLabel();
+  if (!force && !checkIdle(installedServiceHome(label))) {
     console.error("Restart refused. Wait for the work to finish, or use --force.");
     process.exit(1);
   }
-  assertDarwin();
-  const label = resolveActiveLabel();
   const plistPath = plistPathFor(label);
   if (!fs.existsSync(plistPath)) {
-    logError("Service not installed", "Run 'yoplai gateway install' first.");
+    logError("Service not installed", "Run 'mage gateway install' first.");
     process.exit(1);
   }
   if (!isLoaded(label)) {
@@ -386,7 +406,7 @@ function statusService(): void {
   const { gateway, ui, uiEnabled } = readPorts();
   const plistPath = plistPathFor(label);
   const plistExists = fs.existsSync(plistPath);
-  const logsDir = path.join(CONFIG_DIR, "logs");
+  const logsDir = path.join(installedServiceHome(label) ?? CONFIG_DIR, "logs");
 
   let statusLine: string;
   if (!plistExists && !info.loaded) {
@@ -414,7 +434,7 @@ function statusService(): void {
   if (label !== LEGACY_LABEL && installExists(LEGACY_LABEL)) {
     rows.push([
       "Legacy",
-      `${LEGACY_LABEL} also present — 'yoplai gateway install' removes it`,
+      `${LEGACY_LABEL} also present — 'mage gateway install' removes it`,
     ]);
   }
 
@@ -424,7 +444,7 @@ function statusService(): void {
   const bar = "─".repeat(inner + 2);
 
   console.log(`┌${bar}┐`);
-  console.log(`│ ${"Yoplai Gateway Service".padEnd(inner)} │`);
+  console.log(`│ ${"Mage Gateway Service".padEnd(inner)} │`);
   console.log(`├${bar}┤`);
   for (const line of lines) {
     console.log(`│${line.padEnd(inner + 2)}│`);

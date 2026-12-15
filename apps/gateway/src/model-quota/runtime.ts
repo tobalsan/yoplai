@@ -3,8 +3,8 @@ import { readStoredCredential } from "@earendil-works/pi-coding-agent";
 import {
   parseClaudeQuotaHeaders,
   type ContainerRunnerProtocolEvent,
-} from "@yoplai/shared";
-import type { GatewayConfig } from "@yoplai/shared";
+} from "@mage/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { CONFIG_DIR, getLoadedConfig, onLoadedConfig } from "../config/index.js";
 import { logError, logInfo, logWarn } from "../logging.js";
 import { resolveOAuthToken } from "../sdk/container/oauth-tokens.js";

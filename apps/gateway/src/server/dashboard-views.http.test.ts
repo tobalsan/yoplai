@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 import { DASHBOARD_EMBED_HEADERS, encodeDashboardEmbedMeta } from "../canvas/embed-contract.js";
 
@@ -49,7 +49,7 @@ const defaultLimits = { htmlBytes: 5 * 1024 * 1024, editBytes: 256 * 1024, query
 const originalRequest = globalThis.Request;
 const originalResponse = globalThis.Response;
 
-const declaration = `<script type="application/json" data-yoplai-edit="actions">${JSON.stringify({
+const declaration = `<script type="application/json" data-mage-edit="actions">${JSON.stringify({
   db: "data/hr.db", table: "actions", key: "id", updatedAt: "edited_at", create: true,
   fields: { done: { type: "bool" }, title: { type: "text", max: 40 } },
   guard: "SELECT 1 FROM actions WHERE id = :key AND owner = :viewer_email",
@@ -64,8 +64,8 @@ function rows(): unknown[] {
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "dashboard-views-http-local-"));
   remoteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "dashboard-views-http-remote-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   await writeTestV3Config(home, { agents: [{ id: "local" }] });
   vi.resetModules();
 
@@ -142,8 +142,8 @@ afterAll(async () => {
   state.configureRelay("127.0.0.1", true);
   Object.defineProperty(globalThis, "Request", { value: originalRequest });
   Object.defineProperty(globalThis, "Response", { value: originalResponse });
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
   await fs.rm(remoteRoot, { recursive: true, force: true });
 });

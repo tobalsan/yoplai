@@ -3,7 +3,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { ContainerFileOutputRequestSchema, type ExtensionAgentToolContext, type GatewayConfig } from "@yoplai/shared";
+import { ContainerFileOutputRequestSchema, type ExtensionAgentToolContext, type GatewayConfig } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 import {
   getContainerTokenContext,
@@ -300,7 +300,7 @@ export function createInternalTools(
     ) {
       warnedMissingSessionIdAgents.add(context.agentId);
       logWarn(
-        "[internal-tools] request missing sessionId — sandbox image is likely stale (agent-runner predates sessionId forwarding); rebuild yoplai-agent:latest",
+        "[internal-tools] request missing sessionId — sandbox image is likely stale (agent-runner predates sessionId forwarding); rebuild mage-agent:latest",
         { tool: parsed.data.tool, agentId: context.agentId }
       );
     }

@@ -1,6 +1,6 @@
 # OAuth
 
-Yoplai has two OAuth layers:
+Mage has two OAuth layers:
 
 1. Pi provider authentication for lead-agent model access.
 2. Host extension OAuth connections (for tools such as Google Drive).
@@ -11,10 +11,10 @@ Build CLI, then log in:
 
 ```bash
 pnpm build
-pnpm yoplai auth login
-pnpm yoplai auth login anthropic
-pnpm yoplai auth status
-pnpm yoplai auth logout anthropic
+pnpm mage auth login
+pnpm mage auth login anthropic
+pnpm mage auth status
+pnpm mage auth logout anthropic
 ```
 
 Provider list comes from installed Pi SDK. Common IDs include `anthropic`, `openai-codex`, `github-copilot`, `google-gemini-cli`, and `google-antigravity`.
@@ -31,14 +31,14 @@ model:
   model: claude-sonnet-4-5
 ```
 
-Credentials live in `$YOPLAI_HOME/auth.json`; protect this file and backups. OAuth tokens refresh through Pi SDK when supported.
+Credentials live in `$MAGE_HOME/auth.json`; protect this file and backups. OAuth tokens refresh through Pi SDK when supported.
 
 ### API-key mode
 
 Use env-backed credentials rather than tracked plaintext:
 
 ```dotenv
-# $YOPLAI_HOME/.env
+# $MAGE_HOME/.env
 OPENROUTER_API_KEY=...
 ```
 
@@ -60,7 +60,7 @@ model:
 An explicit per-run model override, such as a scheduler job's `model`, resolves
 credentials for the overridden provider independently of the agent's default
 `auth.mode`. For example, an API-key agent can run a job with `openai-codex`
-after `yoplai auth login openai-codex`; the agent's normal runs keep their
+after `mage auth login openai-codex`; the agent's normal runs keep their
 configured authentication behavior.
 
 ## Extension OAuth connections
@@ -69,9 +69,9 @@ Host OAuth framework manages provider authorize/callback/status/disconnect route
 
 An extension's `scopes` are requested on connect/reconnect and shown on the connection card. Optional `minimumScopes` lists the scopes a grant must hold to be usable at all (default: `scopes`). A grant holding `minimumScopes` but not every requested scope still resolves at tool calls, with its real granted `scopes`, so the extension can refuse only the features that need the missing ones; the card keeps asking to grant permissions until the full set is granted.
 
-In the web connection card, choose **Just me** to use your Google account only for your own requests, or **Whole team** to share it with everyone on that agent. In multi-user mode only admins can change **Whole team**; other users see it read-only, or a note that an admin must set it up. Personal connections require a signed-in Yoplai user (multi-user mode). At each tool call, the gateway selects that requester's personal connection, falls back to the team connection if none exists, or returns a connect link. It never uses another user's personal connection. A revoked personal grant requires reconnecting rather than silently switching accounts.
+In the web connection card, choose **Just me** to use your Google account only for your own requests, or **Whole team** to share it with everyone on that agent. In multi-user mode only admins can change **Whole team**; other users see it read-only, or a note that an admin must set it up. Personal connections require a signed-in Mage user (multi-user mode). At each tool call, the gateway selects that requester's personal connection, falls back to the team connection if none exists, or returns a connect link. It never uses another user's personal connection. A revoked personal grant requires reconnecting rather than silently switching accounts.
 
-The connection card shows and disconnects the selected scope. Google extensions on the same agent reuse that scoped Google connection. Existing agent-only connections are read as team connections and move to encrypted scoped records on their next save; current agents keep their access. Runs without a Yoplai user continue to use team credentials.
+The connection card shows and disconnects the selected scope. Google extensions on the same agent reuse that scoped Google connection. Existing agent-only connections are read as team connections and move to encrypted scoped records on their next save; current agents keep their access. Runs without a Mage user continue to use team credentials.
 
 `GET /api/oauth/:provider/authorize?agent=<id>` asks for the scope; passing `scope=personal` or `scope=team` starts authorization directly. Personal ownership comes from the authenticated session, never a caller-supplied user ID. Status and disconnect accept the same scope; status without it reports the requester's effective connection. Team authorize/disconnect return `403 team_requires_admin` for non-admins in multi-user mode, and status includes `canConfigureTeam`.
 
@@ -79,7 +79,7 @@ Settings connect actions use a full-page redirect and pass `returnTo` with the c
 
 MCP details fetch `GET /api/mcp/servers?agent=<id>&server=<name>` so unrelated servers are not contacted. The filtered response has the usual list shape and does not replace the agent's full-list browser cache. Adding a server sends `returnTo` in the JSON body and returns to Edit Agent after authorization.
 
-Tokens are stored under `$YOPLAI_HOME/oauth/`. Persistence requires `oauth.encryptionKey` and fails closed rather than writing plaintext:
+Tokens are stored under `$MAGE_HOME/oauth/`. Persistence requires `oauth.encryptionKey` and fails closed rather than writing plaintext:
 
 ```json
 {

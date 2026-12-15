@@ -29,7 +29,7 @@ webhooks:
 
 The gateway picks up a webhook added to a running gateway's `agent.yaml` within a few seconds, without a restart. A webhook created on the page answers a signed POST right away; one created with a tool does once a person approves it.
 
-On startup, and when the gateway picks up a new webhook, Yoplai stores its URL secret in `$YOPLAI_HOME/webhook-secrets.json` with restrictive permissions and logs a redacted URL:
+On startup, and when the gateway picks up a new webhook, Mage stores its URL secret in `$MAGE_HOME/webhook-secrets.json` with restrictive permissions and logs a redacted URL:
 
 ```text
 [webhooks] sales/notion -> http://127.0.0.1:4000/hooks/sales/notion/[redacted]
@@ -38,7 +38,7 @@ On startup, and when the gateway picks up a new webhook, Yoplai stores its URL s
 Keep the URL secret private and serve public webhooks over TLS. Copy the full URL from the agent's **Webhooks** page when you can manage that webhook. Gateway access logs mask the URL secret on canonical delivery URLs and hide the entire target (including its query) for other paths in either webhook namespace, including ambiguous percent escapes at the namespace boundary, literal or encoded backslash separators, and paths changed by URL normalization. Proxy error logs hide the entire target.
 
 If a YAML merge or alias prevents a settings change from taking effect safely,
-Yoplai returns `409` without changing the file or credentials. Edit `agent.yaml`
+Mage returns `409` without changing the file or credentials. Edit `agent.yaml`
 directly for those changes. URL rotation does not edit YAML.
 
 ## Run as
@@ -323,7 +323,7 @@ Use **Regenerate URL…** in the webhook's **⋯** menu, the `webhooks.rotate_se
 tool, or the CLI:
 
 ```bash
-pnpm yoplai webhooks rotate sales notion
+pnpm mage webhooks rotate sales notion
 ```
 
 The CLI prints the new URL for the operator. Running gateways detect rotated secrets without restart. Update the provider destination immediately after rotation.

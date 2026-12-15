@@ -11,11 +11,11 @@ import { saveLocalProfile } from "../api/local-profile";
 import { ProfileStep } from "./ProfileStep";
 import { useSetup } from "./SetupGate";
 import { localReturn } from "./repair";
-import type { DesktopSetupState } from "@yoplai/shared/types";
+import type { DesktopSetupState } from "@mage/shared/types";
 import { errorText, readModels, type Model } from "./api";
 import styles from "./wizard.css?inline";
 
-const checkpoint = "yoplai:desktop-setup-step";
+const checkpoint = "mage:desktop-setup-step";
 const steps = ["welcome", "profile", "choice", "model", "agent"] as const;
 type Step = (typeof steps)[number];
 

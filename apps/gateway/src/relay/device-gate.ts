@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isInsideRoot } from "../util/paths.js";
-import type { DeviceToolName } from "@yoplai/shared";
+import type { DeviceToolName } from "@mage/shared";
 import { isSecretPath } from "./device-secrets.js";
 import type { ChatDeviceSettings } from "./device-settings.js";
 

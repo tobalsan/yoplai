@@ -6,7 +6,7 @@ import path from "node:path";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { MattermostBot } from "../../../../packages/extensions/mattermost/src/bot.js";
 import { ALICE, BOT, DM_CHANNEL, FakeMattermost, FakeSocketFactory, TOKEN } from "../../../../packages/extensions/mattermost/src/test-fakes.js";
-import type { DmChannelInput, ExtensionContext, FeedWindow, JobTickInput, WebhookInput } from "@yoplai/shared";
+import type { DmChannelInput, ExtensionContext, FeedWindow, JobTickInput, WebhookInput } from "@mage/shared";
 import { afterEach, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -146,7 +146,7 @@ it("waits for an admission in flight before the flip, then answers its retry as 
 });
 
 it("abandons the flip with 503 when an admission does not finish in time", async () => {
-  vi.stubEnv("YOPLAI_FLIP_HOLD_MS", "300");
+  vi.stubEnv("MAGE_FLIP_HOLD_MS", "300");
   const paused = latch();
   const reached = latch();
   const gateway = await startCutoverFixture({
@@ -238,7 +238,7 @@ it("delivers a Durable answer that ends inside the drain window before the setti
 });
 
 it("ends a stuck drain at its bound and still completes the flip", async () => {
-  vi.stubEnv("YOPLAI_FLIP_DRAIN_MS", "400");
+  vi.stubEnv("MAGE_FLIP_DRAIN_MS", "400");
   const sending = latch();
   const gateway = await startCutoverFixture({ deliveryFixture: { beforeSend: () => sending.promise } });
   await gateway.submit();
@@ -251,7 +251,7 @@ it("ends a stuck drain at its bound and still completes the flip", async () => {
 });
 
 it("completes the flip at the bound with a Durable tool call still running, and admits nothing new to Durable", async () => {
-  vi.stubEnv("YOPLAI_FLIP_DRAIN_MS", "400");
+  vi.stubEnv("MAGE_FLIP_DRAIN_MS", "400");
   const working = latch();
   const resume = latch();
   const gateway = await startCutoverFixture({
@@ -469,7 +469,7 @@ it("runs a real Mattermost DM once on the old chat and answers its retry after t
     legacyAnswer: "Legacy reply",
     extraYaml: "codemode: true",
     async startChannels(ctx) {
-      const { createMattermostBot } = await import("@yoplai/extension-mattermost");
+      const { createMattermostBot } = await import("@mage/extension-mattermost");
       const registry = await import("../../../../packages/extensions/mattermost/src/bot-registry.js");
       const { createMattermostDeliverySink } = await import("../../../../packages/extensions/mattermost/src/agent-tools.js");
       const { setMattermostContext, clearMattermostContext } = await import("../../../../packages/extensions/mattermost/src/context.js");
@@ -525,7 +525,7 @@ it("runs a paired account's real Mattermost DM once across a flip in both direct
     multiUser: true,
     legacyAnswer: "Legacy reply",
     async startChannels(ctx) {
-      const { createMattermostBot } = await import("@yoplai/extension-mattermost");
+      const { createMattermostBot } = await import("@mage/extension-mattermost");
       const registry = await import("../../../../packages/extensions/mattermost/src/bot-registry.js");
       const { createMattermostDeliverySink } = await import("../../../../packages/extensions/mattermost/src/agent-tools.js");
       const { setMattermostContext, clearMattermostContext } = await import("../../../../packages/extensions/mattermost/src/context.js");
@@ -548,7 +548,7 @@ it("runs a paired account's real Mattermost DM once across a flip in both direct
     },
   });
   close = gateway.close;
-  const { getSurfaceLinkService } = await import("@yoplai/shared");
+  const { getSurfaceLinkService } = await import("@mage/shared");
   const link = await getSurfaceLinkService()!.issue({ surface: "mattermost", scope: server, externalId: ALICE.id, username: "alice" });
   const paired = await gateway.request("alice", new URL(link).pathname, { method: "POST", headers: { Origin: "http://localhost:3000" } });
   expect(paired.status).toBe(200);

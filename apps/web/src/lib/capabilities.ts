@@ -1,4 +1,4 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import type { CapabilitiesResponse } from "../api/types";
 import { fetchCapabilities } from "../api";
 import { batch, createSignal } from "solid-js";

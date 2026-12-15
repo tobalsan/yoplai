@@ -1,6 +1,6 @@
-import type { McpAppView, McpAppViewReference } from "@yoplai/shared/types";
-import type { WsSubagentChangedEvent } from "@yoplai/shared/types";
-import type { WsDeviceApprovalRequest, WsDeviceApprovalResolved } from "@yoplai/shared";
+import type { McpAppView, McpAppViewReference } from "@mage/shared/types";
+import type { WsSubagentChangedEvent } from "@mage/shared/types";
+import type { WsDeviceApprovalRequest, WsDeviceApprovalResolved } from "@mage/shared";
 import type { ActiveTurn } from "./agents";
 import { dispatchWsEvent, wsDebug, type WsStreamEvent } from "./ws";
 import {

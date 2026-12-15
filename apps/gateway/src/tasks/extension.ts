@@ -3,7 +3,7 @@ import type {
   Extension,
   ExtensionAgentTool,
   ExtensionAgentToolContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { adoptTask, completeTask, getTasks, updateTask } from "./store.js";
 
 const empty = z.object({});

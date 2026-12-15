@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import type { Model } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import type { ConversationId, EntryId, Harness } from "@earendil-works/pi-durable";
-import { isPiSdk } from "@yoplai/shared";
+import { isPiSdk } from "@mage/shared";
 import { ZodError } from "zod";
 import { getAgent, loadConfig } from "../config/index.js";
 import { logInfo, logWarn } from "../logging.js";

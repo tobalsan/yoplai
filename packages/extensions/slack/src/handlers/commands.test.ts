@@ -1,4 +1,4 @@
-import type { AgentConfig, SlackComponentConfig } from "@yoplai/shared";
+import type { AgentConfig, SlackComponentConfig } from "@mage/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   handleAbortCommand,

@@ -17,7 +17,7 @@ type RemoteCall = { method: string; url: string; authorization: string | undefin
 
 let home: string;
 let previousHome: string | undefined;
-let scheduler: typeof import("@yoplai/extension-scheduler").schedulerExtension;
+let scheduler: typeof import("@mage/extension-scheduler").schedulerExtension;
 let server: http.Server;
 let remoteServer: http.Server;
 let base: string;
@@ -125,8 +125,8 @@ function abortMidBody(pathname: string): Promise<void> {
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "relay-http-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   await writeTestV3Config(home, { agents: [{ id: "local" }], extensions: { scheduler: {}, subagents: { enabled: false } } });
   vi.resetModules();
   const { loadConfig } = await import("../config/index.js");
@@ -144,7 +144,7 @@ beforeAll(async () => {
   state.configureRelay("127.0.0.1", false);
   state.getRemoteGatewayStore().save({ name: "ams", url: `http://127.0.0.1:${remotePort}`, token: "fake-bearer" });
 
-  const { registerOAuthProvider } = await import("@yoplai/shared");
+  const { registerOAuthProvider } = await import("@mage/shared");
   registerOAuthProvider({ id: "fakeprovider", displayName: "Fake provider", authorizeUrl: "https://idp.example.test/authorize", tokenUrl: "https://idp.example.test/token", defaultScopes: [] });
   const { app } = await import("./index.js");
   const { serve } = await import("@hono/node-server");
@@ -166,8 +166,8 @@ afterAll(async () => {
   state.configureRelay("127.0.0.1", true);
   Object.defineProperty(globalThis, "Request", { value: originalRequest });
   Object.defineProperty(globalThis, "Response", { value: originalResponse });
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 

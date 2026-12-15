@@ -5,7 +5,7 @@ import {
   InMemoryModelsStore,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { ModelRoutingConfigSchema } from "@yoplai/shared/types";
+import { ModelRoutingConfigSchema } from "@mage/shared/types";
 import { expect, it } from "vitest";
 import { validateModelRouting, type ModelRoutingCatalog } from "./validate.js";
 

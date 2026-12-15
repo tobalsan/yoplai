@@ -1,6 +1,6 @@
-# Yoplai Release Notes
+# Mage Release Notes
 
-All notable changes to Yoplai are documented here. The format is based on
+All notable changes to Mage are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (pre-1.0:
 the minor slot carries breaking changes, the patch slot carries compatible ones).
@@ -27,10 +27,21 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
+- **⚠ BREAKING** Yoplai is now Mage. Use `mage`, `pnpm mage` or `pnpm mage:dev`, the `@mage/*` workspace packages, `~/.mage/mage.json` and the `$MAGE_HOME` config placeholder. The service label is `com.mage.gateway` and Tailscale Serve uses `/mage`, clearing the old `/yoplai` route. New sandbox defaults are `mage-agent:latest`, the `mage-agents` network, `mage-agent-…` container names, and `mage.*` labels. The runner emits `---MAGE_OUTPUT_START---`, `---MAGE_OUTPUT_END---` and `---MAGE_EVENT---`.
+  - Environment variables follow `YOPLAI_X → MAGE_X`. Mage wins when both are set. Reads fall back to Yoplai with one warning per name. Gateway extensions and child processes that read the older names get matching values.
+  - Gateway and operator settings: `MAGE_HOME`, `MAGE_API_URL`, `MAGE_URL`, `MAGE_TOKEN`, `MAGE_GATEWAY_HOST`, `MAGE_GATEWAY_PORT`, `MAGE_UI_HOST`, `MAGE_UI_PORT`, `MAGE_HMR_HOST`, `MAGE_APPS_PORT`, `MAGE_WEB_DIST`, `MAGE_TEMPLATES_DIR`, `MAGE_CONTAINER_USER`, `MAGE_SESSION_SECRET`, `MAGE_SKIP_WEB`, `MAGE_DEV`, `MAGE_WEB_DEV`, `MAGE_WORKSPACE_ROOT`, `MAGE_EXTENSION_CHECK_TIMEOUT_MS`, `MAGE_DEVICE_LINK_CHECK_MS`, `MAGE_DEVICE_LINK_RECONNECT_MIN_MS`, `MAGE_DEVICE_LINK_RECONNECT_MAX_MS`, `MAGE_RELAY_LIST_TIMEOUT_MS`, `MAGE_FLIP_HOLD_MS`, `MAGE_FLIP_DRAIN_MS`, `MAGE_PDF_OCR_OFFLINE`, `MAGE_PDF_OCR_WORKER`, `MAGE_EVAL_ARGS` and `MAGE_EVAL_PAID`.
+  - Worker, scheduler and agent environment: `MAGE_AGENT_ID`, `MAGE_AGENT_TOKEN`, `MAGE_GATEWAY_URL`, `MAGE_DASHBOARD_URL_PREFIX`, `MAGE_TOOL_URL`, `MAGE_TOOL_TOKEN`, `MAGE_TOOL_SOCKET`, `MAGE_SESSION_ID`, `MAGE_RUN_ID`, `MAGE_PROJECT_ID`, `MAGE_ISSUE_ID`, `MAGE_ISSUE_IDENTIFIER`, `MAGE_WORKSPACE`, `MAGE_WORKER_PROMPT`, `MAGE_WORKER_MODEL`, `MAGE_EXIT_CODE`, `MAGE_CONVERSATION_AGENT_ID`, `MAGE_CONVERSATION_OWNER_ID` and `MAGE_CONVERSATION_REF`.
+  - Desktop and dev tooling: `MAGE_DESKTOP`, `MAGE_DESKTOP_FRESH`, `MAGE_DESKTOP_DEV_PARENT`, `MAGE_SPLASH_STATS`, `MAGE_MAC_IDENTITY`, `MAGE_SIGNING_TEAM`, `MAGE_E2E_HOME`, `MAGE_E2E_API` and `MAGE_E2E_UI`. Vite now uses `VITE_MAGE_DEV` and `VITE_MAGE_UI_PORT`.
+  - Existing installs can use `~/.yoplai`, `yoplai.json`, `$YOPLAI_HOME`, the `yoplai` binary alias, and `YOPLAI_CONFIG` to select the containing directory if neither home override is set. Run `mage gateway install` to migrate an existing `com.yoplai.gateway` service. The orchestrator uses `mage-claude-rpc-shim` and reads project runs already saved under `.yoplai/`.
+  - Source installs build the new default sandbox image on demand. Pinned old images keep working through the decoder's `---YOPLAI_*---` fallback. For packaged installs, run `docker tag yoplai-agent:latest mage-agent:latest` or set `sandbox.image` to the old image.
+  - Dashboards now use `MAGE`, `data-mage-edit`, and `mage:params`. Existing dashboard syntax, curated `.yoplai.json` skill files, `minYoplai` extension catalogs, MCP OAuth popups, and migrated browser theme and chat state still work.
+  - `Mage.app` (`ai.mage.desktop`) uses `~/Library/Application Support/Mage/home`. With no override, it moves the old packaged home on first launch after Yoplai.app quits and keeps a symlink for saved absolute paths. Sign in again and select your theme in Mage.app.
+
 - Agent management permissions save when you select a level and ask for confirmation before widening local CLI access.
 
 ### Fixed
 
+- Scanned PDF extraction works from a fresh source checkout before workspace packages are built.
 - Honor the configured platform name across the web app, gateway pages, and agent prompts.
 - Hide the horizontal scrollbar under crowded thread tabs while keeping them scrollable.
 - Durable agents can use models added by `yoplai models refresh` after a gateway restart.
@@ -40,6 +51,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - Image description now uses keys saved in Model access or `models.json`, not only API keys set as environment variables.
 
 ### Removed
+
+- **⚠ BREAKING** Removed the AIHub compatibility layer. Migrate `AIHUB_*` (including `AIHUB_HOME`, `AIHUB_CONFIG`, and `AIHUB_EXIT_CODE`), `$AIHUB_HOME`, `~/.aihub`, `aihub.json`, and `VITE_AIHUB_*` to Mage names. The `aihub` and `aihub-claude-rpc-shim` commands, `com.aihub.gateway` service detection, and `/aihub` Tailscale cleanup are gone. Rebuild images that emit `---AIHUB_*---` markers. The gateway also drops `x-aihub-auth-context`, `aihub-oauth`, AIHub-prefixed browser keys including `aihub-theme`, the `aihub:ws` debug flag, and project-local `.aihub/` directories including `.aihub/codex`. Worker env no longer exports AIHub aliases.
 
 - **⚠ BREAKING** Removed the Board, Projects, and Threadit core extensions. Removed `yoplai projects`, `yoplai slices`, singular `yoplai subagent`, and `/api/projects`, `/api/areas`, `/api/activity`, `/api/taskboard`, `/api/board`, and `/api/config/spawn-options`. Old bookmarks show a removal notice.
 - Obsolete config keys are `extensions.board`, `extensions.projects`, `extensions.threadit`, their agent-level equivalents (including `extensions.threadit` in `agent.yaml`), and top-level `taskboard` and `projects`. The gateway ignores old extension blocks before resolving secrets and leaves config files untouched.

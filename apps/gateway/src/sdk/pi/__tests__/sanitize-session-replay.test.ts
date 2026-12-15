@@ -13,11 +13,11 @@ import {
   ModelRuntime,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { createRuntimeSessionFile } from "@yoplai/shared/node/sanitize-session";
+import { createRuntimeSessionFile } from "@mage/shared/node/sanitize-session";
 
 describe("sanitize-session replay", () => {
   it("replays compaction tools unchanged after durable persistence", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-replay-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-replay-"));
     try {
       const toolsAdded = [
         {
@@ -71,7 +71,7 @@ describe("sanitize-session replay", () => {
   });
 
   it("persists and reloads assistant text signatures for the next Responses turn", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-replay-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-replay-"));
     try {
       const runtime = await ModelRuntime.create({
         credentials: new InMemoryCredentialStore(),

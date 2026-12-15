@@ -1,4 +1,4 @@
-import type { ChannelSurface, FeedItem, RoomMention } from "@yoplai/shared";
+import type { ChannelSurface, FeedItem, RoomMention } from "@mage/shared";
 
 export type RoomMessage = {
   roomId: string;

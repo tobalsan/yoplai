@@ -4,7 +4,7 @@ import {
   OAuthConnectionSchema,
   type CredentialScope,
   type OAuthConnection,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import {
   deletePersonalShared,

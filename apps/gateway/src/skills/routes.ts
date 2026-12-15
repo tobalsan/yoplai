@@ -3,14 +3,14 @@ import path from "node:path";
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { loadConfig } from "../config/index.js";
-import { decodeSkillId } from "@yoplai/shared/skill-id-wire";
+import { decodeSkillId } from "@mage/shared/skill-id-wire";
 import { MAX_UPLOAD_SIZE_BYTES } from "../media/upload.js";
 import { readWorkspaceSkills } from "./workspace.js";
 import { inspectSkillDirectory, type SkillStore } from "./store.js";
 import type { SkillAccessPolicy } from "./access.js";
-import { SKILL_IMPORT_TOKEN_PREFIX, type ImportTokenStore } from "./import-tokens.js";
+import { isSkillImportToken, type ImportTokenStore } from "./import-tokens.js";
 import { SkillError, type SkillActor, type SkillDirectory, type SkillInput, type SkillRow } from "./types.js";
 
 type SkillRoutesDeps = {
@@ -89,7 +89,7 @@ async function outsidePaths(directory: string): Promise<string[]> {
 export function createSkillRoutes(deps: SkillRoutesDeps): Hono {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
-    if (/^Bearer /i.test(c.req.header("authorization") ?? "") && (c.req.header("authorization") ?? "").slice(7).startsWith(SKILL_IMPORT_TOKEN_PREFIX) && !(c.req.method === "POST" && c.req.path === "/skills/import")) return c.json({ error: "unauthorized" }, 401);
+    if (/^Bearer /i.test(c.req.header("authorization") ?? "") && isSkillImportToken((c.req.header("authorization") ?? "").slice(7)) && !(c.req.method === "POST" && c.req.path === "/skills/import")) return c.json({ error: "unauthorized" }, 401);
     await next();
   });
   routes.onError((error, c) => {

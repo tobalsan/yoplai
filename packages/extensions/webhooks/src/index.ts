@@ -4,10 +4,10 @@ import {
   type Extension,
   type ExtensionContext,
   type GatewayConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { terminateRunningScripts } from "@yoplai/shared/node/script";
+import { terminateRunningScripts } from "@mage/shared/node/script";
 import {
   registerWebhookRoutes,
   clearWebhooksRuntime,

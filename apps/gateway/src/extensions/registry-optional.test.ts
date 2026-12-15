@@ -1,22 +1,22 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(() => {
-  vi.doUnmock("@yoplai/extension-human-chat");
-  vi.doUnmock("@yoplai/extension-scheduler");
+  vi.doUnmock("@mage/extension-human-chat");
+  vi.doUnmock("@mage/extension-scheduler");
   vi.resetModules();
   vi.restoreAllMocks();
 });
 
 describe("optional extension loading", () => {
   it("keeps core loading and reports a missing human-chat dependency for each enabled agent", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "yoplai-optional-extension-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "mage-optional-extension-"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.doMock("@yoplai/extension-human-chat", () => ({
+    vi.doMock("@mage/extension-human-chat", () => ({
       get humanChatExtension() {
         throw Object.assign(new Error("Cannot find package 'lint' imported from human-chat"), {
           code: "ERR_MODULE_NOT_FOUND",
@@ -43,12 +43,12 @@ describe("optional extension loading", () => {
       expect(error.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
         expect.objectContaining({
           level: "error", agentId: "alpha", extensionId: "human-chat",
-          packageName: "@yoplai/extension-human-chat",
+          packageName: "@mage/extension-human-chat",
           message: expect.stringContaining("Cannot find package 'lint' imported from human-chat"),
         }),
         expect.objectContaining({
           level: "error", agentId: "beta", extensionId: "human-chat",
-          packageName: "@yoplai/extension-human-chat",
+          packageName: "@mage/extension-human-chat",
           message: expect.stringContaining("Cannot find package 'lint' imported from human-chat"),
         }),
       ]);
@@ -59,12 +59,12 @@ describe("optional extension loading", () => {
   });
 
   it("keeps the running core when human-chat is enabled after startup but its package is missing", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "yoplai-optional-reload-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "mage-optional-reload-"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.doMock("@yoplai/extension-human-chat", () => ({
+    vi.doMock("@mage/extension-human-chat", () => ({
       get humanChatExtension() {
-        throw Object.assign(new Error("Cannot find module '@yoplai/extension-human-chat'"), {
+        throw Object.assign(new Error("Cannot find module '@mage/extension-human-chat'"), {
           code: "MODULE_NOT_FOUND",
         });
       },
@@ -90,8 +90,8 @@ describe("optional extension loading", () => {
       expect(error.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
         expect.objectContaining({
           level: "error", agentId: "reload-agent", extensionId: "human-chat",
-          packageName: "@yoplai/extension-human-chat",
-          message: "Cannot find module '@yoplai/extension-human-chat'",
+          packageName: "@mage/extension-human-chat",
+          message: "Cannot find module '@mage/extension-human-chat'",
         }),
       ]);
       expect(warn).not.toHaveBeenCalled();
@@ -101,7 +101,7 @@ describe("optional extension loading", () => {
   });
 
   it("rejects human-chat initialization errors unrelated to missing modules", async () => {
-    vi.doMock("@yoplai/extension-human-chat", () => ({
+    vi.doMock("@mage/extension-human-chat", () => ({
       get humanChatExtension() {
         throw new Error("human-chat initialization failed");
       },
@@ -120,9 +120,9 @@ describe("optional extension loading", () => {
   });
 
   it("still rejects a missing enabled required extension", async () => {
-    vi.doMock("@yoplai/extension-scheduler", () => ({
+    vi.doMock("@mage/extension-scheduler", () => ({
       get schedulerExtension() {
-        throw Object.assign(new Error("Cannot find module '@yoplai/extension-scheduler'"), {
+        throw Object.assign(new Error("Cannot find module '@mage/extension-scheduler'"), {
           code: "MODULE_NOT_FOUND",
         });
       },
@@ -132,6 +132,6 @@ describe("optional extension loading", () => {
       version: 3, agents: [], extensions: { scheduler: {} },
     });
 
-    await expect(loadExtensions(config)).rejects.toThrow("Cannot find module '@yoplai/extension-scheduler'");
+    await expect(loadExtensions(config)).rejects.toThrow("Cannot find module '@mage/extension-scheduler'");
   });
 });

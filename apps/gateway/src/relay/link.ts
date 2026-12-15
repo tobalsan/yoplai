@@ -1,4 +1,4 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIPv4 } from "node:net";
 import os from "node:os";
@@ -6,7 +6,7 @@ import {
   CapabilitiesResponseSchema,
   GATEWAY_LINK_CALLBACK_PATH,
   GatewayLinkTokenResponseSchema,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { DeviceLinkState } from "./device-link-client.js";
 import { LinkStoreLockError, type RemoteGateway, type RemoteGatewayStore } from "./store.js";
 
@@ -311,7 +311,7 @@ export class RelayLinkService {
 
     if (parsed.data.multiUser === false) return this.linkOpenGateway(origin, name, expectedGeneration, expectedVersion);
     if (!parsed.data.gatewayLink) {
-      return fail(409, "remote_not_supported", "This remote gateway has no browser sign-in. Link it with a user token: yoplai connect <url> --token <token>.");
+      return fail(409, "remote_not_supported", "This remote gateway has no browser sign-in. Link it with a user token: mage connect <url> --token <token>.");
     }
 
     const verifier = randomValue();

@@ -1,12 +1,12 @@
 # Messaging channels
 
-Yoplai supports Discord, Slack, Telegram, Mattermost, and IRC.
+Mage supports Discord, Slack, Telegram, Mattermost, and IRC.
 
 ## Set up a channel for one agent
 
 In the web or desktop app, open the agent's settings and choose the channel under **Extensions**. Enter its settings and save. Use **Disable** to stop the bot or **Enable** to reuse its saved settings. An incomplete setup shows **Enabled, not connected** and names the missing settings.
 
-The form writes settings under `extensions.<id>` in `agent.yaml`. It saves tokens and passwords in the agent's `.env` and keeps `$env:NAME` references in YAML. Shared bots are configured in `yoplai.json`.
+The form writes settings under `extensions.<id>` in `agent.yaml`. It saves tokens and passwords in the agent's `.env` and keeps `$env:NAME` references in YAML. Shared bots are configured in `mage.json`.
 
 | Channel | Per-agent fields |
 | --- | --- |
@@ -18,7 +18,7 @@ The form writes settings under `extensions.<id>` in `agent.yaml`. It saves token
 
 Existing top-level `mattermost`, `slack`, `telegram`, `discord`, and `irc` blocks still load and log a deprecation warning. Edit those settings in `agent.yaml` and use the app to enable or disable the channel.
 
-Never commit bot/app tokens. Put them in `$YOPLAI_HOME/.env` or agent-local `.env` and reference with `$env:`.
+Never commit bot/app tokens. Put them in `$MAGE_HOME/.env` or agent-local `.env` and reference with `$env:`.
 
 ## Channels bound to rooms
 
@@ -105,12 +105,12 @@ Text `/stop` works when Discord sends it as a message. Text reset or compact
 commands acknowledge continuity. Room-bound channels ignore these commands.
 Discord replies are posted once with a receipt and capped at 2,000 characters.
 Discord threads require guild channels. Joining group DMs uses the user OAuth
-scope `gdm.join`, while Yoplai connects through bot-token gateway events.
+scope `gdm.join`, while Mage connects through bot-token gateway events.
 
 Enable **Message Content Intent** and grant **View Channel**, **Read Message
 History**, **Send Messages**, and **Send Messages in Threads** on served
 channels. Discord documents that posting reopens an archived thread unless
-it is locked. Validation used an isolated Yoplai gateway and a simulated
+it is locked. Validation used an isolated Mage gateway and a simulated
 Discord API. Installed-app grants and archived-thread posting await real-app
 verification. [Permissions](https://docs.discord.com/developers/topics/permissions) · [Threads](https://docs.discord.com/developers/topics/threads)
 
@@ -174,22 +174,22 @@ Works with self-hosted Mattermost and Mattermost Cloud (tested on 12.0). The bot
 
 The bot serves the public and private channels listed under `channels`. An enabled DM route can also serve group DMs. Legacy channel replies go under the triggering post. Configure a dedicated bot under `extensions.mattermost` in the agent's `agent.yaml`. The flat `channelIds` and `dmEnabled` fields also work in YAML.
 
-The same bot URL and token also serve `yoplai notify --surface mattermost`. Configure the destination channel ID under `notifications.channels.<key>.mattermost`. Notify uses `extensions.mattermost` for the `--from` agent when configured and otherwise uses the root block. See [notification channels](configuration.md#notification-channels).
+The same bot URL and token also serve `mage notify --surface mattermost`. Configure the destination channel ID under `notifications.channels.<key>.mattermost`. Notify uses `extensions.mattermost` for the `--from` agent when configured and otherwise uses the root block. See [notification channels](configuration.md#notification-channels).
 
 Use the server root for `url` (e.g. `https://chat.example.com`, including any deployment subpath), never a team URL; team scoping comes from the bot's team membership and channel IDs, and DMs are cross-team.
 
 Server setup, as a system admin:
 
 1. **Allow bot accounts.** System Console › Integrations › Bot Accounts › _Enable Bot Account Creation_: true.
-2. **Create the bot.** Product menu › Integrations › Bot Accounts › _Add Bot Account_. Pick a username (people will mention it, e.g. `@yoplai`), a display name, and a description. Keep the role _Member_. Leave `post:all` and `post:channels` unchecked: the bot only posts where it is a member.
-3. **Copy the token.** Mattermost shows the bot's access token once, after creation. Put it in `$YOPLAI_HOME/.env` (or the agent's `.env`) as `MATTERMOST_BOT_TOKEN=...` and reference it as `$env:MATTERMOST_BOT_TOKEN`. To replace it later, use _Create New Token_ on the bot's card, then delete the old one.
-4. **Add the bot to teams and channels.** A bot created from a team's Integrations page is in that team. Add it to other teams from System Console › User Management › Teams › _Add Members_. In each channel it should serve, public or private, run `/invite @yoplai` or use _Add Members_.
+2. **Create the bot.** Product menu › Integrations › Bot Accounts › _Add Bot Account_. Pick a username (people will mention it, e.g. `@mage`), a display name, and a description. Keep the role _Member_. Leave `post:all` and `post:channels` unchecked: the bot only posts where it is a member.
+3. **Copy the token.** Mattermost shows the bot's access token once, after creation. Put it in `$MAGE_HOME/.env` (or the agent's `.env`) as `MATTERMOST_BOT_TOKEN=...` and reference it as `$env:MATTERMOST_BOT_TOKEN`. To replace it later, use _Create New Token_ on the bot's card, then delete the old one.
+4. **Add the bot to teams and channels.** A bot created from a team's Integrations page is in that team. Add it to other teams from System Console › User Management › Teams › _Add Members_. In each channel it should serve, public or private, run `/invite @mage` or use _Add Members_.
 5. **Find the channel ID.** Channel name › _View Info_, or the channel's ⋮ menu. Put it under `channels`.
 6. **Direct messages.** People open a DM with the bot like with anyone. Set `dm.agent` (shared bot) or a `dm` block (per-agent bot). Use `dm.allowFrom` to restrict who may write.
 
 Behind a reverse proxy, `/api/v4/websocket` must pass WebSocket upgrades (the Mattermost web app needs this too). Mentions, threads, `!new`, reactions, files, reconnection, tools, and delivery are in the [Mattermost README](../packages/extensions/mattermost/README.md).
 
-Human senders can use `!pair` to link their Yoplai identity through a ten-minute, single-use link sent by DM. Multi-user sign-in and a matching email visible to the bot are required. Linked runs use that user's personal credentials and agent access; thread storage ownership stays unchanged. Manage links in **Account connections**; see [Account linking](../packages/extensions/mattermost/README.md#account-linking).
+Human senders can use `!pair` to link their Mage identity through a ten-minute, single-use link sent by DM. Multi-user sign-in and a matching email visible to the bot are required. Linked runs use that user's personal credentials and agent access; thread storage ownership stays unchanged. Manage links in **Account connections**; see [Account linking](../packages/extensions/mattermost/README.md#account-linking).
 
 ## Slack and Mattermost DMs in Durable Main
 

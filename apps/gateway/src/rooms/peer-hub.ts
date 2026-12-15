@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { isPiSdk, type DeviceHello, type DeviceRoom } from "@yoplai/shared";
-import { addGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import { isPiSdk, type DeviceHello, type DeviceRoom } from "@mage/shared";
+import { addGatewaySuffix } from "@mage/shared/agent-id-wire";
 import { getActiveAgents, getAgent, getLoadedConfig } from "../config/index.js";
 import { durableAgentEligible } from "../durable-mode/resolve.js";
 import { portableAvatar } from "../server/agent-avatar.js";

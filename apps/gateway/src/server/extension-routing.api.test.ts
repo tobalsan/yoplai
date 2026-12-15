@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import os from "node:os";
-import { GatewayConfigSchema, type RunAgentParams } from "@yoplai/shared";
+import { GatewayConfigSchema, type RunAgentParams } from "@mage/shared";
 
 describe("extension route mounting", () => {
   let tmpDir: string;
@@ -17,9 +17,9 @@ describe("extension route mounting", () => {
 
   beforeAll(async () => {
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-component-routes-")
+      path.join(os.tmpdir(), "mage-component-routes-")
     );
-    dataDir = path.join(tmpDir, ".yoplai");
+    dataDir = path.join(tmpDir, ".mage");
 
     vi.resetModules();
     const { clearConfigCacheForTests, setLoadedConfig } =

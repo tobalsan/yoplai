@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import { resolveHomeDir } from "@yoplai/shared";
+import { resolveHomeDir } from "@mage/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import { isDurableStopCommand } from "../durable/contract.js";
 import { SidebarOrderStore } from "../durable-mode/sidebar-order-store.js";

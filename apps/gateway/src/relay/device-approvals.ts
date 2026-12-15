@@ -3,7 +3,7 @@ import type {
   DeviceApprovalOutcome,
   WsDeviceApprovalRequest,
   WsDeviceApprovalResolved,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 /** The user has this long to answer an approval request. */
 export const APPROVAL_TIMEOUT_MS = 120_000;

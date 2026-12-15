@@ -8,7 +8,7 @@ import {
   type ExtensionAgentTool,
   type HistoryEvent,
   type StreamEvent,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   fauxAssistantMessage,
   fauxToolCall,

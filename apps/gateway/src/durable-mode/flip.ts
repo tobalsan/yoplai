@@ -14,8 +14,8 @@ const limit = (name: string, fallback: number) => {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 };
-const holdTimeoutMs = () => limit("YOPLAI_FLIP_HOLD_MS", 30_000);
-const drainTimeoutMs = () => limit("YOPLAI_FLIP_DRAIN_MS", 30_000);
+const holdTimeoutMs = () => limit("MAGE_FLIP_HOLD_MS", 30_000);
+const drainTimeoutMs = () => limit("MAGE_FLIP_DRAIN_MS", 30_000);
 const DRAIN_POLL_MS = 50;
 
 type DurableDrain = (owner: string) => Promise<boolean>;

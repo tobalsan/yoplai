@@ -1,5 +1,5 @@
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import { withLegacyEnv, type AgentConfig, type GatewayConfig } from "@mage/shared";
 import { resolveAgentEnv, resolveWorkspaceDir } from "../config/index.js";
 import { buildOnecliEnv, type OnecliEnv } from "../config/onecli.js";
 
@@ -12,11 +12,11 @@ export function durableExtensionEnv(agent: AgentConfig, config: GatewayConfig) {
 }
 
 export function durableReportEnv(agentId: string, origin?: { owner: string; ref: string }): Record<string, string | undefined> {
-  return {
-    YOPLAI_CONVERSATION_AGENT_ID: origin ? agentId : undefined,
-    YOPLAI_CONVERSATION_OWNER_ID: origin?.owner,
-    YOPLAI_CONVERSATION_REF: origin?.ref,
-  };
+  return withLegacyEnv({
+    MAGE_CONVERSATION_AGENT_ID: origin ? agentId : undefined,
+    MAGE_CONVERSATION_OWNER_ID: origin?.owner,
+    MAGE_CONVERSATION_REF: origin?.ref,
+  });
 }
 
 export function durableShellEnv(agent: AgentConfig, config: GatewayConfig, origin?: { owner: string; ref: string }) {
@@ -24,7 +24,7 @@ export function durableShellEnv(agent: AgentConfig, config: GatewayConfig, origi
   const shellEnv: NodeJS.ProcessEnv = durableExtensionEnv(agent, config);
   for (const key of proxyKeys) shellEnv[key] = proxy?.[key];
   Object.assign(shellEnv, durableReportEnv(agent.id, origin));
-  return shellEnv;
+  return withLegacyEnv(shellEnv);
 }
 
 export function durableExecutionEnv(agent: AgentConfig, config: GatewayConfig, origin?: { owner: string; ref: string }) {

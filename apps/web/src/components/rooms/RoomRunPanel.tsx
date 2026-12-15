@@ -1,6 +1,6 @@
 import { batch, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import type { FeedDetail, FeedItem, FeedPart, FeedLive, FeedWindow } from "@yoplai/shared/types";
-import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
+import type { FeedDetail, FeedItem, FeedPart, FeedLive, FeedWindow } from "@mage/shared/types";
+import { roomMentionId, roomMentionTokens } from "@mage/shared/room-mentions";
 import { fetchRoomMessage, stopRoomRun, type RoomScope } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { ChatSidePanel } from "../chat/ChatSidePanel";

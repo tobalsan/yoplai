@@ -14,7 +14,7 @@ vi.mock("../extensions/registry.js", () => ({
 
 let configPath = "";
 
-vi.mock("@yoplai/extension-scheduler", () => ({
+vi.mock("@mage/extension-scheduler", () => ({
   getAgentJobsPath: (workspace: string) => path.join(workspace, "jobs.yaml"),
   getScheduler: () => ({ refreshFromDisk: vi.fn() }),
   hasSchedulerContext: () => false,
@@ -39,8 +39,8 @@ describe("startGatewayHotReload", () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     resolveStartupConfig.mockImplementation(async (config) => config);
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-hot-reload-"));
-    configPath = path.join(tmpDir, "yoplai.json");
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-hot-reload-"));
+    configPath = path.join(tmpDir, "mage.json");
     fs.writeFileSync(configPath, "{}");
   });
 

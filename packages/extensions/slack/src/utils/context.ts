@@ -1,4 +1,4 @@
 export {
   renderSlackContext,
   buildSlackContext,
-} from "@yoplai/shared";
+} from "@mage/shared";

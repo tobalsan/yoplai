@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { readEnv } from "@mage/shared";
 import mammoth from "mammoth";
 import { PDFParse, PasswordException } from "pdf-parse";
 import XLSX from "xlsx";
@@ -179,7 +180,11 @@ export function runPdfOcr(data: Buffer, pages: number[], signal?: AbortSignal): 
           // The source worker uses erasable TypeScript; avoid loading tsx in the RSS budget.
           ? ["--experimental-strip-types", "--max-old-space-size=256"]
           : ["--max-old-space-size=256"],
-        env: { ...process.env, YOPLAI_PDF_OCR_WORKER: "1" },
+        env: {
+          ...process.env,
+          MAGE_PDF_OCR_WORKER: "1",
+          MAGE_PDF_OCR_OFFLINE: readEnv("PDF_OCR_OFFLINE"),
+        },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
       });
     } catch (error) {

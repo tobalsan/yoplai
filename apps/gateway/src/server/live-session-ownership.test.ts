@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
-import type { WsClientMessage, WsServerMessage } from "@yoplai/shared";
+import type { WsClientMessage, WsServerMessage } from "@mage/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 // Thinh's ALG-742 Groom GO approved the real gateway WebSocket and HTTP seams.
@@ -34,8 +34,8 @@ describe("live session ownership", () => {
   }
 
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-live-sessions-"));
-    vi.stubEnv("YOPLAI_HOME", home);
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-live-sessions-"));
+    vi.stubEnv("MAGE_HOME", home);
     await writeTestV3Config(home, {
       agents: [{ id: "shared", extraYaml: "auth:\n  mode: oauth" }],
       extensions: { multiUser: { enabled: true, autoApprove: true, emailAndPassword: { enabled: true }, sessionSecret: "fixture-session-secret-for-local-tests" } },
@@ -46,7 +46,7 @@ describe("live session ownership", () => {
     const { loadConfig } = await import("../config/index.js");
     const { getExtensionRuntime } = await import("../extensions/registry.js");
     const { createExtensionContext } = await import("../extensions/context.js");
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const runtime = getExtensionRuntime();
     runtime.load([multiUserExtension]);
     await multiUserExtension.start(createExtensionContext(loadConfig()));

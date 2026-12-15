@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSessionKey, postCompact, setSessionKey, startNewChat } from "./chat";
 
-describe("getSessionKey after the aihub -> yoplai rename", () => {
+describe("getSessionKey after the yoplai -> mage rename", () => {
   beforeEach(() => {
     localStorage.clear();
   });
@@ -13,10 +13,10 @@ describe("getSessionKey after the aihub -> yoplai rename", () => {
   });
 
   it("keeps a conversation that was stored under the legacy key", () => {
-    localStorage.setItem("aihub:sessionKey:lead", "feature-branch");
+    localStorage.setItem("yoplai:sessionKey:lead", "feature-branch");
 
     expect(getSessionKey("lead")).toBe("feature-branch");
-    expect(localStorage.getItem("yoplai:sessionKey:lead")).toBe(
+    expect(localStorage.getItem("mage:sessionKey:lead")).toBe(
       "feature-branch"
     );
     // Second read no longer depends on the legacy key.
@@ -24,8 +24,8 @@ describe("getSessionKey after the aihub -> yoplai rename", () => {
   });
 
   it("migrates per-agent keys independently", () => {
-    localStorage.setItem("aihub:sessionKey:lead", "lead-session");
-    localStorage.setItem("aihub:sessionKey:reviewer", "reviewer-session");
+    localStorage.setItem("yoplai:sessionKey:lead", "lead-session");
+    localStorage.setItem("yoplai:sessionKey:reviewer", "reviewer-session");
 
     expect(getSessionKey("lead")).toBe("lead-session");
     expect(getSessionKey("reviewer")).toBe("reviewer-session");
@@ -34,7 +34,7 @@ describe("getSessionKey after the aihub -> yoplai rename", () => {
 
   it("prefers a session key already written under the new name", () => {
     setSessionKey("lead", "current-session");
-    localStorage.setItem("aihub:sessionKey:lead", "stale-session");
+    localStorage.setItem("yoplai:sessionKey:lead", "stale-session");
 
     expect(getSessionKey("lead")).toBe("current-session");
   });
@@ -45,12 +45,12 @@ describe("getSessionKey after the aihub -> yoplai rename", () => {
 
   it("startNewChat mints a distinct non-main key per call", () => {
     startNewChat("lead");
-    const first = localStorage.getItem("yoplai:sessionKey:lead");
+    const first = localStorage.getItem("mage:sessionKey:lead");
     expect(first).toMatch(/^web-/);
     expect(getSessionKey("lead")).toBe(first);
 
     startNewChat("lead");
-    const second = localStorage.getItem("yoplai:sessionKey:lead");
+    const second = localStorage.getItem("mage:sessionKey:lead");
     expect(second).toMatch(/^web-/);
     expect(second).not.toBe(first);
   });

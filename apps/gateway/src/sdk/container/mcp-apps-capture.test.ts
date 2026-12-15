@@ -5,7 +5,7 @@ import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { afterAll, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentConfigSchema, GatewayConfigSchema, type ContainerInput, type ExtensionAgentTool, type HistoryEvent, type StreamEvent } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type ContainerInput, type ExtensionAgentTool, type HistoryEvent, type StreamEvent } from "@mage/shared";
 import { ExtensionRuntime } from "../../extensions/runtime.js";
 import { setLoadedConfig } from "../../config/index.js";
 import { bufferHistoryEvent, createTurnBuffer, flushTurnBuffer, getFullHistory } from "../../history/store.js";
@@ -52,9 +52,9 @@ class DockerProcess extends EventEmitter {
     write: (chunk, _encoding, callback) => { this.chunks.push(chunk.toString()); callback(); },
     final: callback => { this.receiveInput?.(JSON.parse(this.chunks.join(""))); callback(); },
   });
-  event(event: unknown): void { this.stdout.write(`---YOPLAI_EVENT---${JSON.stringify(event)}\n`); }
+  event(event: unknown): void { this.stdout.write(`---MAGE_EVENT---${JSON.stringify(event)}\n`); }
   finish(output: unknown): void {
-    this.stdout.write(`---YOPLAI_OUTPUT_START---\n${JSON.stringify(output)}\n---YOPLAI_OUTPUT_END---\n`);
+    this.stdout.write(`---MAGE_OUTPUT_START---\n${JSON.stringify(output)}\n---MAGE_OUTPUT_END---\n`);
     this.exitCode = 0;
     this.stdout.end();
     this.stderr.end();
@@ -130,7 +130,7 @@ it("captures container send_file registration with title and marks the streamed 
 
 it("still registers and delivers a container file when replay capture fails", async () => {
   const run = await fixture("blocked-file");
-  const recordParent = path.join(setup.home, ".yoplai", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id);
+  const recordParent = path.join(setup.home, ".mage", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id);
   await fs.mkdir(recordParent, { recursive: true });
   await fs.writeFile(path.join(recordParent, "blocked-file"), "not a directory");
   const files = getConversationFiles(run.agent.id, run.params.sessionId, "alice", true);
@@ -170,7 +170,7 @@ it.each([["forged", forged], ["malformed", "runner-cannot-authorize"]])("capture
   expect(run.history).toContainEqual(expect.objectContaining({ type: "tool_result", id: "circle-1", view: result.view }));
   await flushTurnBuffer(run.agent.id, sessionId, run.buffer, "owner");
   expect(await getFullHistory(run.agent.id, sessionId, "owner")).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "circle-1", view: result.view }));
-  const dir = path.join(setup.home, ".yoplai", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id, sessionId);
+  const dir = path.join(setup.home, ".mage", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id, sessionId);
   expect(JSON.parse(await fs.readFile(path.join(dir, `${result.view?.recordId}.json`), "utf8"))).toMatchObject({ toolCallId: "circle-1", args: { title: "Circle" }, result: { _meta: { access_token: "container-private-fixture" } } });
 });
 
@@ -223,7 +223,7 @@ it("stops publishing a transient reference after fifteen minutes while retaining
     expect(result).toMatchObject({ content: "Delayed result" });
     if (result?.type !== "tool_result") throw new Error("Expected delayed result");
     expect(result.view).toBeUndefined();
-    const dir = path.join(setup.home, ".yoplai", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id, run.params.sessionId);
+    const dir = path.join(setup.home, ".mage", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id, run.params.sessionId);
     expect((await fs.readdir(dir)).length).toBe(1);
   } finally { clock.mockRestore(); }
 });
@@ -241,7 +241,7 @@ it("discards a late timed-out HTTP result and still captures the next healthy ca
   expect(response.status).toBe(504);
   release();
   await new Promise<void>(resolve => setImmediate(resolve));
-  const dir = path.join(setup.home, ".yoplai", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id, run.params.sessionId);
+  const dir = path.join(setup.home, ".mage", "sessions", "users", "owner", "history", "mcp-apps", run.agent.id, run.params.sessionId);
   expect((await fs.readdir(dir).catch(() => [])).length).toBe(0);
   const healthy = await run.api.request("/tools", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
     agentToken: run.input.agentToken, sessionId: run.params.sessionId, tool: "drawing.draw", toolCallId: "healthy", args: {},

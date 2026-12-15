@@ -12,7 +12,7 @@ vi.mock("../config/index.js", async () => {
 vi.mock("../sessions/index.js", () => ({ getSessionEntry: async () => null }));
 vi.mock("../sessions/store.js", () => ({ getSessionCreatedAt: async () => 0 }));
 
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 import { runSessionHistory, sessionHistoryExtension } from "./index.js";
 import { ChatProjectStore } from "../chat-projects/store.js";
 import * as historyStore from "../history/store.js";

@@ -1,4 +1,4 @@
-# Yoplai
+# Mage
 
 Start by reading `./docs/llms.md`.
 

@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { SubagentChangedEvent } from "@yoplai/shared";
+import type { SubagentChangedEvent } from "@mage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   awaitSubagentResult,
@@ -81,7 +81,7 @@ async function writeRun(
 
 describe("subagent runtime logs", () => {
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagents-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-subagents-"));
   });
 
   afterEach(async () => {
@@ -1027,14 +1027,14 @@ exec sleep 4
 
   it("filters cwd with home expansion", async () => {
     const homeRoot = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-subagents-home-root-")
+      path.join(os.tmpdir(), "mage-subagents-home-root-")
     );
     const previousHome = process.env.HOME;
     const previousUserProfile = process.env.USERPROFILE;
     process.env.HOME = homeRoot;
     process.env.USERPROFILE = homeRoot;
     const homeDir = await fs.mkdtemp(
-      path.join(os.homedir(), ".yoplai-subagents-home-")
+      path.join(os.homedir(), ".mage-subagents-home-")
     );
     try {
       const cwd = path.join(homeDir, "home-run");

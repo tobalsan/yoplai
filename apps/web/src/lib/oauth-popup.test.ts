@@ -10,7 +10,7 @@ describe("OAuth popup", () => {
   it("opens the named popup with fixed geometry", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     openOAuthPopup("/api/x");
-    expect(open).toHaveBeenCalledWith( "/api/x", "yoplai-oauth", "width=520,height=640");
+    expect(open).toHaveBeenCalledWith( "/api/x", "mage-oauth", "width=520,height=640");
   });
 
 
@@ -21,26 +21,27 @@ describe("onOAuthReturn", () => {
     const cb = vi.fn();
     const dispose = onOAuthReturn(cb);
     window.dispatchEvent(new Event("focus"));
+    post({ type: "mage-oauth" });
     post({ type: "yoplai-oauth" });
-    post({ type: "aihub-oauth" });
     expect(cb).toHaveBeenCalledTimes(3);
+    post({ type: "aihub-oauth" });
     post({ type: "other" });
-    post("yoplai-oauth");
+    post("mage-oauth");
     post(null);
     expect(cb).toHaveBeenCalledTimes(3);
     dispose();
     window.dispatchEvent(new Event("focus"));
-    post({ type: "yoplai-oauth" });
+    post({ type: "mage-oauth" });
     expect(cb).toHaveBeenCalledTimes(3);
   });
 
   it("filters messages by extension but still reacts to focus", () => {
     const cb = vi.fn();
     const dispose = onOAuthReturn(cb, { extension: "mcp" });
-    post({ type: "yoplai-oauth" });
-    post({ type: "yoplai-oauth", extension: "google" });
+    post({ type: "mage-oauth" });
+    post({ type: "mage-oauth", extension: "google" });
     expect(cb).not.toHaveBeenCalled();
-    post({ type: "aihub-oauth", extension: "mcp" });
+    post({ type: "yoplai-oauth", extension: "mcp" });
     window.dispatchEvent(new Event("focus"));
     expect(cb).toHaveBeenCalledTimes(2);
     dispose();

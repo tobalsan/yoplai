@@ -1,7 +1,7 @@
 import path from "node:path";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { GatewayConfig, ValidationResult } from "@yoplai/shared";
+import type { GatewayConfig, ValidationResult } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 
 export interface ModelRoutingCatalog {

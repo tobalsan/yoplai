@@ -195,7 +195,7 @@ describe("app views", () => {
       expect(load("maple", "morning")).toEqual({ tabs: [{ key: a }], active: a });
       views.closeTab(a);
       expect(load("maple", "morning")).toBeUndefined();
-      expect(sessionStorage.getItem("yoplai.chat-panel-tabs.v1:maple:morning")).toBeNull();
+      expect(sessionStorage.getItem("mage.chat-panel-tabs.v1:maple:morning")).toBeNull();
       dispose();
     });
   });

@@ -78,7 +78,7 @@ afterEach(() => {
   dispose?.();
   dispose = undefined;
   container.remove();
-  document.documentElement.removeAttribute("data-yoplai-desktop");
+  document.documentElement.removeAttribute("data-mage-desktop");
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -94,7 +94,7 @@ async function connectMcp() {
 
 describe("MCP sign-in of a remote agent", () => {
   it.each(["browser", "desktop"])("starts %s sign-in through the relay and confirms from fresh remote status", async (surface) => {
-    if (surface === "desktop") document.documentElement.setAttribute("data-yoplai-desktop", "");
+    if (surface === "desktop") document.documentElement.setAttribute("data-mage-desktop", "");
     await connectMcp();
     expect(open).toHaveBeenCalledTimes(1);
     const startIndex = gateways.order.findIndex((line) => line === "fetch POST /api/relay/oauth/start");
@@ -173,7 +173,7 @@ describe("MCP sign-in of a remote agent", () => {
   it("ignores a message from any window and decides only from remote status", async () => {
     await connectMcp();
     await vi.waitFor(() => expect(popup.location.href).toBe(PROVIDER_URL));
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "yoplai-oauth", extension: "mcp", status: "connected" }, origin: "https://elsewhere.example.test" }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "mage-oauth", extension: "mcp", status: "connected" }, origin: "https://elsewhere.example.test" }));
     await tick();
     expect(button("Disconnect")).toBeUndefined();
     expect(text()).toContain("Finish the sign-in in the new window.");

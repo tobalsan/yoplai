@@ -98,7 +98,7 @@ const config = loadConfig();
 const uiConfig = config.ui ?? {};
 const gatewayConfig = config.gateway ?? {};
 
-// Dev mode detection: YOPLAI_DEV=1 from scripts/dev.ts
+// Dev mode detection: MAGE_DEV=1 from scripts/dev.ts
 const isDevMode = readEnv("DEV") === "1";
 
 // Port resolution: env vars from dev orchestrator take precedence
@@ -111,7 +111,7 @@ const tailscaleServe = !isDevMode && uiConfig.tailscale?.mode === "serve";
 
 // When using tailscale serve, bind to localhost so tailscale can proxy to it
 // Otherwise, use the configured bind mode
-// YOPLAI_UI_HOST (set by the desktop shell) overrides both.
+// MAGE_UI_HOST (set by the desktop shell) overrides both.
 const host =
   readEnv("UI_HOST") ?? (tailscaleServe ? "127.0.0.1" : resolveHost(uiConfig.bind));
 
@@ -129,7 +129,7 @@ const configuredHostnames = [
 const hmrHostOverride = readEnv("HMR_HOST");
 
 // Resolve gateway target for proxy
-// In dev mode, use YOPLAI_GATEWAY_PORT from orchestrator
+// In dev mode, use MAGE_GATEWAY_PORT from orchestrator
 const gatewayBindHost =
   readEnv("GATEWAY_HOST") ??
   gatewayConfig.host ??
@@ -152,8 +152,8 @@ const redactProxyErrors: NonNullable<ProxyOptions["configure"]> = (proxy) => {
   });
 };
 
-// In dev mode, always use root path (no /yoplai prefix)
-const base = tailscaleServe ? "/yoplai" : "/";
+// In dev mode, always use root path (no /mage prefix)
+const base = tailscaleServe ? "/mage" : "/";
 
 export default defineConfig({
   base,

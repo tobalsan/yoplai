@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { canvasExtension } from "./index.js";
 import { listAgentDashboards } from "./list.js";
 import { createDashboardRoutes } from "./routes.js";
@@ -13,7 +13,7 @@ let dir: string;
 let registry: DashboardRegistry;
 const config = {
   agents: [],
-  canvas: { enabled: true, baseUrl: "https://yoplai.test" },
+  canvas: { enabled: true, baseUrl: "https://mage.test" },
 } as unknown as GatewayConfig;
 const agent = (): AgentConfig =>
   ({ id: "agent-1", name: "Agent", workspace: path.join(root, "agent") }) as AgentConfig;

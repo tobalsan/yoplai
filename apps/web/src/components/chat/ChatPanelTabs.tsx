@@ -59,7 +59,7 @@ export function ChatPanelTabs(props: {
   function drop(event: DragEvent) {
     const key = dragged();
     const index = dropIndex();
-    if (!key || index === undefined || event.dataTransfer?.getData("application/x-yoplai-panel-tab") !== key) return;
+    if (!key || index === undefined || event.dataTransfer?.getData("application/x-mage-panel-tab") !== key) return;
     event.preventDefault();
     props.appViews.move(key, index - Number(!!props.memory) - Number(keys().indexOf(key) < index));
     endDrag();
@@ -93,7 +93,7 @@ export function ChatPanelTabs(props: {
       <div class="chat-panel-tabs" role="tablist" aria-label="Side panel views" onDrop={drop} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropIndex(undefined); }}>
         <For each={keys()}>{(key) => <div class="chat-panel-tab" role="presentation" classList={{ "chat-panel-drop-before": dropIndex() === keys().indexOf(key), "chat-panel-drop-after": dropIndex() === keys().length && keys().at(-1) === key }}>
           <button type="button" role="tab" id={tabId(key)} aria-controls={panelId(key)} aria-selected={activeKey() === key} aria-label={title(key)} title={title(key)} tabIndex={activeKey() === key ? 0 : -1} onClick={() => activate(key)} onKeyDown={(event) => keyDown(event, key)} draggable={key !== MEMORY_TAB}
-            onDragStart={(event) => { if (key === MEMORY_TAB) return; setDragged(key); event.dataTransfer!.effectAllowed = "move"; event.dataTransfer!.setData("application/x-yoplai-panel-tab", key); }}
+            onDragStart={(event) => { if (key === MEMORY_TAB) return; setDragged(key); event.dataTransfer!.effectAllowed = "move"; event.dataTransfer!.setData("application/x-mage-panel-tab", key); }}
             onDragEnd={endDrag}
             onDragOver={(event) => { if (!dragged()) return; event.preventDefault(); event.dataTransfer!.dropEffect = "move"; const rect = event.currentTarget.getBoundingClientRect(); setDropIndex(keys().indexOf(key) + (event.clientX >= rect.left + rect.width / 2 ? 1 : 0)); }}>
             <Show when={file(key)} fallback={<i class={key === MEMORY_TAB ? "fa-regular fa-note-sticky" : dashboard(key) ? "fa-solid fa-table-columns" : "fa-solid fa-window-maximize"} aria-hidden="true" />}>

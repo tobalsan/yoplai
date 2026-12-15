@@ -1,5 +1,5 @@
 import type { ConversationId, SubmissionId, Tx } from "@earendil-works/pi-durable";
-import { channelWorkspace, type ChannelActor } from "@yoplai/shared";
+import { channelWorkspace, type ChannelActor } from "@mage/shared";
 import type { WebSender } from "./contract.js";
 import { fallbackOriginalInputs } from "./fallback.js";
 import { InputEntry } from "./state.js";

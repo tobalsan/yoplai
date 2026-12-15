@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { createMultiUserAuth } from "../../../../packages/extensions/multi-user/src/auth.js";
 import { initializeMultiUserDatabase } from "../../../../packages/extensions/multi-user/src/db.js";
 import { setMultiUserRuntime, type MultiUserRuntime } from "../../../../packages/extensions/multi-user/src/runtime-state.js";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LegacyGatewayConfigSchema } from "@yoplai/shared";
+import { LegacyGatewayConfigSchema } from "@mage/shared";
 import { migrateConfigV1toV2 } from "../migrate.js";
 
 describe("migrateConfigV1toV2", () => {

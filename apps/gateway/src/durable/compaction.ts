@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import { CompactionEntry, LiveDoc, type CompactionHooks, type Cursor, type EntryId, type EntryRecord, type HookApi } from "@earendil-works/pi-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 import { indexLine, messageText, messageToolCalls, oneLine } from "../history/condense.js";
 import { projectRecords, subagentReportAsUser } from "./feed-projection.js";
 import { ChildDigestEntry, InputEntry, ReviewDoc } from "./state.js";

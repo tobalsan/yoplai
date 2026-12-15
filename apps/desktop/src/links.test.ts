@@ -26,8 +26,8 @@ describe("chromeUserAgent", () => {
 
 describe("decideWindowOpen", () => {
   it("keeps OAuth popups as child windows", () => {
-    expect(decideWindowOpen({ url: "https://idp.example/auth", frameName: "yoplai-oauth" })).toBe("child-window");
-    expect(decideWindowOpen({ url: "", frameName: "yoplai-oauth-3" })).toBe("child-window");
+    expect(decideWindowOpen({ url: "https://idp.example/auth", frameName: "mage-oauth" })).toBe("child-window");
+    expect(decideWindowOpen({ url: "", frameName: "mage-oauth-3" })).toBe("child-window");
   });
 
   it("keeps MCP app blank windows as child windows", () => {

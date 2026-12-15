@@ -7,12 +7,12 @@ import { vi } from "vitest";
 export const ownedClaudeKey = "fake-owned-maintenance-key";
 export const claudeModel = { provider: "anthropic", model: "claude-haiku-5-5" };
 
-/** A Claude API key saved by Yoplai, the source an agent should be re-picked onto. */
+/** A Claude API key saved by Mage, the source an agent should be re-picked onto. */
 export async function seedOwnedClaudeKey(configHome: string) {
   await fs.writeFile(path.join(configHome, "auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: ownedClaudeKey } }));
 }
 
-/** A leftover Pi CLI login. Yoplai no longer reads it. */
+/** A leftover Pi CLI login. Mage no longer reads it. */
 export async function seedPiClaudeLogin(userHome: string, configHome: string) {
   const piHome = path.join(userHome, ".pi", "agent");
   await fs.mkdir(piHome, { recursive: true });

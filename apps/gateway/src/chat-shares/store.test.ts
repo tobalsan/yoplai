@@ -11,7 +11,7 @@ afterEach(async () => {
 
 describe("chat share persistence", () => {
   it("retains distinct links across store instances", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-chat-shares-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-chat-shares-"));
     homes.push(home);
     const file = path.join(home, "chat-shares.json");
     const store = new ChatShareStore(file);

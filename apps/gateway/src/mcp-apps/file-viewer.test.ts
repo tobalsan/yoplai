@@ -56,7 +56,7 @@ describe("built-in file viewer", () => {
     await app.result("damaged.pdf", "application/pdf", "JVBERg==", true);
     let frame!: HTMLIFrameElement;
     await vi.waitFor(() => { frame = getByTitle(app.dom.window.document.body, "damaged.pdf") as HTMLIFrameElement; });
-    const fallback = (source: Window | null) => app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", { data: { type: "yoplai-file-fallback" }, source }));
+    const fallback = (source: Window | null) => app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", { data: { type: "mage-file-fallback" }, source }));
     fallback(app.host.window as unknown as Window);
     expect(frame.isConnected).toBe(true);
     fallback(frame.contentWindow);
@@ -90,7 +90,7 @@ describe("built-in file viewer", () => {
     frame.dispatchEvent(new app.dom.window.Event("load"));
     expect(delivered).toHaveBeenCalledTimes(1);
     const [message, target, transfer] = delivered.mock.calls[0];
-    expect(message.type).toBe("yoplai-file-pdf");
+    expect(message.type).toBe("mage-file-pdf");
     expect(Array.from(new Uint8Array(message.data))).toEqual([37, 80, 68, 70]);
     expect(target).toBe("*");
     expect(transfer).toEqual([message.data]);
@@ -295,7 +295,7 @@ describe("built-in file viewer", () => {
     await app.result("fixed.html", "text/html", '<main style="position:fixed;height:100vh">Report</main>');
     const frame = await vi.waitFor(() => getByTitle(app.dom.window.document.body, "fixed.html") as HTMLIFrameElement);
     app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", {
-      data: { type: "yoplai-file-height", height: 16 }, source: frame.contentWindow,
+      data: { type: "mage-file-height", height: 16 }, source: frame.contentWindow,
     }));
     expect(frame.style.height).toBe("300px");
     expect(app.messages.filter((message) => message.method === "ui/notifications/size-changed").at(-1))
@@ -308,7 +308,7 @@ describe("built-in file viewer", () => {
     await app.result("report.html", "text/html", "<h1>Report</h1>");
     const frame = await vi.waitFor(() => getByTitle(app.dom.window.document.body, "report.html") as HTMLIFrameElement);
     app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", {
-      data: { type: "yoplai-file-height", height: 120 }, source: frame.contentWindow,
+      data: { type: "mage-file-height", height: 120 }, source: frame.contentWindow,
     }));
     const { document } = app.dom.window;
     for (const element of [document.documentElement, document.body, getByRole(document.body, "main"), frame]) {
@@ -328,22 +328,22 @@ describe("built-in file viewer", () => {
     fromReport({ jsonrpc: "2.0", id: 991, method: "resources/read", params: { uri: "yoplai-file://another" } });
     fromReport({ jsonrpc: "2.0", id: 992, method: "ui/open-link", params: { url: "https://forged.example.test" } });
     fromReport({ type: "unknown-report-message", height: 200 });
-    fromReport({ type: "yoplai-file-height", height: "200" });
+    fromReport({ type: "mage-file-height", height: "200" });
     expect(app.messages.slice(before)).toEqual([]);
-    fromReport({ type: "yoplai-file-height", height: 460 });
+    fromReport({ type: "mage-file-height", height: 460 });
     expect(frame.style.height).toBe("460px");
     expect(app.messages.at(-1)).toMatchObject({ method: "ui/notifications/size-changed", params: { height: 460 } });
-    fromReport({ type: "yoplai-file-height", height: 5000 });
+    fromReport({ type: "mage-file-height", height: 5000 });
     expect(frame.style.height).toBe("800px");
     expect(app.messages.at(-1)).toMatchObject({ method: "ui/notifications/size-changed", params: { height: 800 } });
     const validHeight = app.messages.length;
-    fromReport({ type: "yoplai-file-height", height: Infinity });
-    fromReport({ type: "yoplai-file-height", height: 200 }, app.dom.window as unknown as Window);
+    fromReport({ type: "mage-file-height", height: Infinity });
+    fromReport({ type: "mage-file-height", height: 200 }, app.dom.window as unknown as Window);
     expect(app.messages).toHaveLength(validHeight);
-    fromReport({ type: "yoplai-file-link", url: "https://example.test/report" });
+    fromReport({ type: "mage-file-link", url: "https://example.test/report" });
     expect(app.messages.at(-1)).toMatchObject({ method: "ui/open-link", params: { url: "https://example.test/report" } });
     const validLink = app.messages.length;
-    for (const url of ["javascript:alert(1)", "data:text/html,unsafe", "file:///etc/passwd", "ftp://example.test", "#anchor"]) fromReport({ type: "yoplai-file-link", url });
+    for (const url of ["javascript:alert(1)", "data:text/html,unsafe", "file:///etc/passwd", "ftp://example.test", "#anchor"]) fromReport({ type: "mage-file-link", url });
     expect(app.messages).toHaveLength(validLink);
   });
 
@@ -368,8 +368,8 @@ describe("built-in file viewer", () => {
     expect(scroll.mock.contexts[0] === getByRole(report.window.document.body, "heading", { name: "Section" })).toBe(true);
     getByRole(report.window.document.body, "link", { name: "Outside" }).click();
     for (const name of ["Unsafe", "Email"]) getByRole(report.window.document.body, "link", { name }).click();
-    expect(forwarded.filter((message) => message.type === "yoplai-file-link")).toEqual([{ type: "yoplai-file-link", url: "https://example.test/read" }]);
-    await vi.waitFor(() => expect(forwarded.some((message) => message.type === "yoplai-file-height" && typeof message.height === "number")).toBe(true));
+    expect(forwarded.filter((message) => message.type === "mage-file-link")).toEqual([{ type: "mage-file-link", url: "https://example.test/read" }]);
+    await vi.waitFor(() => expect(forwarded.some((message) => message.type === "mage-file-height" && typeof message.height === "number")).toBe(true));
     expect(Reflect.get(report.window, "bad")).toBeUndefined();
   });
 
@@ -497,7 +497,7 @@ describe("built-in file viewer", () => {
       },
     });
     windows.push(report);
-    report.window.dispatchEvent(new report.window.MessageEvent("message", { data: { type: "yoplai-file-pdf", data: new report.window.ArrayBuffer(1) }, source: report.window.parent as unknown as Window }));
+    report.window.dispatchEvent(new report.window.MessageEvent("message", { data: { type: "mage-file-pdf", data: new report.window.ArrayBuffer(1) }, source: report.window.parent as unknown as Window }));
     const pages = await vi.waitFor(() => {
       const found = report.window.document.querySelectorAll<HTMLElement>("canvas[role=button]");
       expect(found).toHaveLength(2);
@@ -519,7 +519,7 @@ describe("built-in file viewer", () => {
       await app.ready();
       await app.result("paper.pdf", "application/pdf", "JVBERg==", true);
       const frame = await vi.waitFor(() => getByTitle(app.dom.window.document.body, "paper.pdf") as HTMLIFrameElement);
-      const open = (source: Window | null, page: unknown) => app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", { data: { type: "yoplai-file-open", page }, source }));
+      const open = (source: Window | null, page: unknown) => app.dom.window.dispatchEvent(new app.dom.window.MessageEvent("message", { data: { type: "mage-file-open", page }, source }));
       open(app.host.window as unknown as Window, 3);
       expect(opens(app)).toHaveLength(0);
       open(frame.contentWindow, "3");

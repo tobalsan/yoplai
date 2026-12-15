@@ -1,4 +1,4 @@
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { describe, expect, it } from "vitest";
 import { canReplayOnFallback } from "./fallback.js";
 import { mainIdentity } from "./principal.js";

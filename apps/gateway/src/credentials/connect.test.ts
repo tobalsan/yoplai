@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { registerCredentialOAuthConnector, type CredentialOAuthConnectorOptions } from "@yoplai/shared";
+import { registerCredentialOAuthConnector, type CredentialOAuthConnectorOptions } from "@mage/shared";
 import { listSettingsChanges } from "../audit/store.js";
 import { credentialConnectHost } from "./connect.js";
 import { getPersonalExtensionTokens } from "./extension-tokens.js";
@@ -10,7 +10,7 @@ import { CredentialStore } from "./store.js";
 const state = vi.hoisted(() => {
   // Real config dir, credential store, extension tokens and audit DB live under a temp home.
   const home = `${process.env.TMPDIR ?? "/tmp"}/connect-test-${process.pid}`;
-  process.env.YOPLAI_HOME = home;
+  process.env.MAGE_HOME = home;
   return {
     home,
     agent: { id: "sales", name: "sales", workspace: "/tmp/sales", extensions: { fixture: { enabled: true } } },

@@ -10,8 +10,8 @@ import type {
   GatewayConfig,
   SchedulePayload,
   UserNotifier,
-} from "@yoplai/shared";
-import { AgentSandboxConfigSchema, DEVICE_OFFLINE_CALL_TEXT } from "@yoplai/shared";
+} from "@mage/shared";
+import { AgentSandboxConfigSchema, DEVICE_OFFLINE_CALL_TEXT } from "@mage/shared";
 import { DELIVERY_TIMEOUT_MS, MAX_DELIVERY_CHARS } from "./deliver.js";
 import { PerAgentScheduleStore } from "./store.js";
 import * as scriptRunner from "./script.js";
@@ -51,7 +51,7 @@ describe("SchedulerService run ledger", () => {
   }))) {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-ledger-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-ledger-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3, agents: [alpha], enableCronMonitoring: enabled,
@@ -565,7 +565,7 @@ describe("SchedulerService credential refusals", () => {
 
   async function setup(runAgent: ReturnType<typeof vi.fn>) {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-refusal-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-refusal-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } },
@@ -1007,7 +1007,7 @@ describe("SchedulerService.runNow", () => {
   });
 
   it("refuses explicit owner jobs without a saved owner before running even a script-only payload", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-missing-owner-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-missing-owner-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(alpha.workspace, "cron"), { recursive: true });
     await fs.writeFile(path.join(alpha.workspace, "mark.sh"), "#!/bin/bash\nprintf unauthorized > unauthorized.txt\n");
@@ -1026,7 +1026,7 @@ describe("SchedulerService.runNow", () => {
   });
 
   it("separates team ownership from the immutable creator across mode changes and reload", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-sharing-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-sharing-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -1053,7 +1053,7 @@ describe("SchedulerService.runNow", () => {
   });
 
   it("leaves legacy ownerless jobs shared without inventing a creator", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-legacy-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-legacy-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(alpha.workspace, "cron"), { recursive: true });
     await fs.writeFile(path.join(alpha.workspace, "cron/jobs.json"), JSON.stringify({ version: 1, jobs: [{ id: "legacy", name: "Legacy", schedule: { cron: "0 8 * * *", tz: "UTC" }, payload: { message: "Summary" } }] }));
@@ -1081,7 +1081,7 @@ describe("SchedulerService.runNow", () => {
   ])("uses the recorded owner only in owner mode and delivers credential failures: %j", async (refusal) => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-owner-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-owner-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const runAgent = vi.fn(async (params: { onEvent?: (event: { type: "tool_result"; id: string; name: string; content: string; isError: boolean }) => void }) => {
       params.onEvent?.({ type: "tool_result", id: "1", name: "gmail.send", content: JSON.stringify(refusal), isError: false });
@@ -1110,7 +1110,7 @@ describe("SchedulerService.runNow", () => {
 
   it("fires a missed one-shot once after restart, then persists it disabled", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-once-service-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-once-service-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(alpha.workspace, "cron"), { recursive: true });
     await fs.writeFile(
@@ -1183,7 +1183,7 @@ describe("SchedulerService.runNow", () => {
     "handles a %s one-shot during a disk refresh while its run finishes",
     async (change) => {
       vi.spyOn(console, "log").mockImplementation(() => {});
-      tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-once-refresh-"));
+      tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-once-refresh-"));
       const alpha = agent("alpha", path.join(tmpDir, "alpha"));
       const config: GatewayConfig = {
         version: 3,
@@ -1259,7 +1259,7 @@ describe("SchedulerService.runNow", () => {
       vi.spyOn(console, "log").mockImplementation(() => {});
       vi.spyOn(console, "error").mockImplementation(() => {});
       tmpDir = await fs.mkdtemp(
-        path.join(os.tmpdir(), "yoplai-once-unavailable-")
+        path.join(os.tmpdir(), "mage-once-unavailable-")
       );
       const alpha = agent("alpha", path.join(tmpDir, "alpha"));
       const config: GatewayConfig = {
@@ -1306,7 +1306,7 @@ describe("SchedulerService.runNow", () => {
   it("runs a disabled job immediately without changing its next scheduled fire", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-service-")
+      path.join(os.tmpdir(), "mage-scheduler-service-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const runAgent = vi.fn().mockResolvedValue({
@@ -1362,7 +1362,7 @@ describe("SchedulerService.runNow", () => {
   it("passes a job's reasoning override as thinkLevel to runAgent", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-service-")
+      path.join(os.tmpdir(), "mage-scheduler-service-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(alpha.workspace, "cron"), { recursive: true });
@@ -1409,7 +1409,7 @@ describe("SchedulerService.runNow", () => {
   it("rejects a second manual run while the same job is executing", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-service-")
+      path.join(os.tmpdir(), "mage-scheduler-service-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     let finishRun!: (value: unknown) => void;
@@ -1453,7 +1453,7 @@ describe("SchedulerService.runNow", () => {
   it("skips and reschedules a due scheduled fire that collides with a manual run", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-service-")
+      path.join(os.tmpdir(), "mage-scheduler-service-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     let finishRun!: (value: unknown) => void;
@@ -1515,7 +1515,7 @@ describe("SchedulerService persistence and lifecycle", () => {
   });
 
   it("serializes saves for concurrent mutations of one agent", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-save-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-save-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3,
@@ -1576,7 +1576,7 @@ describe("SchedulerService persistence and lifecycle", () => {
   });
 
   it("does not re-arm a timer after stop while a tick is pending", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-stop-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-stop-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3,
@@ -1612,7 +1612,7 @@ describe("SchedulerService persistence and lifecycle", () => {
 
 describe("SchedulerService distant deadlines", () => {
   it("caps early wakes without moving a one-shot deadline or running it early", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-distant-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-distant-"));
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     const timers = vi.fn(globalThis.setTimeout);
@@ -1686,7 +1686,7 @@ describe("SchedulerService timeout and loop isolation", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-timeout-")
+      path.join(os.tmpdir(), "mage-scheduler-timeout-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
 
@@ -1736,7 +1736,7 @@ describe("SchedulerService timeout and loop isolation", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-isolation-")
+      path.join(os.tmpdir(), "mage-scheduler-isolation-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const beta = agent("beta", path.join(tmpDir, "beta"));
@@ -1794,7 +1794,7 @@ describe("SchedulerService timeout and loop isolation", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-abort-")
+      path.join(os.tmpdir(), "mage-scheduler-abort-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
 
@@ -1836,7 +1836,7 @@ describe("SchedulerService timeout and loop isolation", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-overlap-")
+      path.join(os.tmpdir(), "mage-scheduler-overlap-")
     );
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
 
@@ -1911,7 +1911,7 @@ describe("SchedulerService script jobs", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-script-")
+      path.join(os.tmpdir(), "mage-scheduler-script-")
     );
     const workspace = path.join(tmpDir, "alpha");
     await fs.mkdir(path.join(workspace, "bin"), { recursive: true });
@@ -1940,9 +1940,9 @@ describe("SchedulerService script jobs", () => {
   it("runs a sandboxed script-only job through the host runner and records its output", async () => {
     const { scheduler, ctx, runAgent } = await setup("exit 49\n");
     ctx.getAgent("alpha")!.sandbox = AgentSandboxConfigSchema.parse({ enabled: true });
-    ctx.mintToolToken = () => ({ token: "fixture-token", gatewayUrl: "http://fixture.test", socketPath: "/run/yoplai/gateway.sock", revoke() {} });
+    ctx.mintToolToken = () => ({ token: "fixture-token", gatewayUrl: "http://fixture.test", socketPath: "/run/mage/gateway.sock", revoke() {} });
     ctx.runAgentScript = async ({ agentId, env }) => ({
-      stdout: `${agentId} ${env?.YOPLAI_TOOL_SOCKET}\n`, stderr: "", finalStdoutLine: "done",
+      stdout: `${agentId} ${env?.MAGE_TOOL_SOCKET}\n`, stderr: "", finalStdoutLine: "done",
     });
     const job = await scheduler.add("alpha", {
       name: "Sandbox check", schedule: { cron: "0 8 * * *", tz: "UTC" },
@@ -1951,7 +1951,7 @@ describe("SchedulerService script jobs", () => {
 
     const result = await scheduler.runNow("alpha", job.id);
     expect(result.status).toBe("ok");
-    expect(await fs.readFile(result.outputPath!, "utf8")).toContain("alpha /run/yoplai/gateway.sock");
+    expect(await fs.readFile(result.outputPath!, "utf8")).toContain("alpha /run/mage/gateway.sock");
     expect(runAgent).not.toHaveBeenCalled();
   });
 
@@ -2001,8 +2001,8 @@ describe("SchedulerService script jobs", () => {
     expect(input).toEqual({ agentId: "alpha", userId: credentialMode === "owner" ? "alice" : undefined,
       sessionId: expect.stringMatching(new RegExp(`^scheduler:${job.id}:`)), runId: expect.any(String) });
     expect(runner).toHaveBeenCalledWith(expect.objectContaining({ env: {
-      YOPLAI_TOOL_URL: "http://127.0.0.1:4010", YOPLAI_TOOL_TOKEN: "script-token", YOPLAI_AGENT_ID: "alpha",
-      YOPLAI_SESSION_ID: input!.sessionId, YOPLAI_RUN_ID: input!.runId,
+      MAGE_TOOL_URL: "http://127.0.0.1:4010", MAGE_TOOL_TOKEN: "script-token", MAGE_AGENT_ID: "alpha",
+      MAGE_SESSION_ID: input!.sessionId, MAGE_RUN_ID: input!.runId,
     } }));
     expect(input!.sessionId).not.toBe("pinned-real-session");
     expect(revoke).not.toHaveBeenCalled();
@@ -2013,7 +2013,7 @@ describe("SchedulerService script jobs", () => {
   });
 
   it.each([0, 3])("redacts an echoed tool token from records, files, deliveries and logs on exit %s", async (exitCode) => {
-    const { scheduler, ctx } = await setup(`printf '%s %s\\n' "$YOPLAI_TOOL_TOKEN" "$YOPLAI_TOOL_TOKEN"\nprintf '%s\\n' "$YOPLAI_TOOL_TOKEN" >&2\nexit ${exitCode}\n`);
+    const { scheduler, ctx } = await setup(`printf '%s %s\\n' "$MAGE_TOOL_TOKEN" "$MAGE_TOOL_TOKEN"\nprintf '%s\\n' "$MAGE_TOOL_TOKEN" >&2\nexit ${exitCode}\n`);
     ctx.getConfig().enableCronMonitoring = true;
     const revoke = vi.fn();
     ctx.mintToolToken = vi.fn(() => ({ token: "echoed-secret-token", gatewayUrl: "http://127.0.0.1:4010", revoke }));
@@ -2040,7 +2040,7 @@ describe("SchedulerService script jobs", () => {
   });
 
   it.each(["timeout", "spawn"] as const)("revokes script tokens on %s and lets the next run progress", async (reason) => {
-    const { scheduler, ctx } = await setup('echo ready > gate.ready\necho "$YOPLAI_TOOL_TOKEN" >&2\nsleep 60\n');
+    const { scheduler, ctx } = await setup('echo ready > gate.ready\necho "$MAGE_TOOL_TOKEN" >&2\nsleep 60\n');
     const revoke = vi.fn();
     ctx.mintToolToken = vi.fn(() => ({ token: "failed-script-token", gatewayUrl: "http://127.0.0.1:4010", revoke }));
     const job = await scheduler.add("alpha", {
@@ -2074,7 +2074,7 @@ describe("SchedulerService script jobs", () => {
 
   it("redacts the final gate line before passing its context to the agent", async () => {
     const runAgent = vi.fn(async () => ({ payloads: [], meta: { durationMs: 1, sessionId: "agent-session" } }));
-    const { scheduler, ctx } = await setup('printf \'{"wakeAgent":true,"context":"%s"}\\n\' "$YOPLAI_TOOL_TOKEN"\n', runAgent);
+    const { scheduler, ctx } = await setup('printf \'{"wakeAgent":true,"context":"%s"}\\n\' "$MAGE_TOOL_TOKEN"\n', runAgent);
     ctx.mintToolToken = () => ({ token: "gate-tool-token", gatewayUrl: "http://127.0.0.1:4010", revoke: vi.fn() });
     const job = await scheduler.add("alpha", { name: "Gate", schedule: { cron: "0 8 * * *", tz: "UTC" },
       payload: jobPayload({ script: "bin/gate.sh", message: "Check" }) });
@@ -2285,7 +2285,7 @@ describe("SchedulerService delivery", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-scheduler-deliver-")
+      path.join(os.tmpdir(), "mage-scheduler-deliver-")
     );
     const workspace = path.join(tmpDir, "alpha");
     await fs.mkdir(path.join(workspace, "bin"), { recursive: true });

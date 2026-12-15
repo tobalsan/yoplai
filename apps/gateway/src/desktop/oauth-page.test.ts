@@ -1,7 +1,7 @@
 import { oauthErrorHtml, oauthSuccessHtml } from "@earendil-works/pi-ai/utils/oauth-page";
 import { expect, it } from "vitest";
 
-it("renders Yoplai sign-in results with the provider's message and error details", () => {
+it("renders Mage sign-in results with the provider's message and error details", () => {
   const success = oauthSuccessHtml("You can return to the desktop app.");
   expect(success).toContain("You are signed in");
   expect(success).toContain("You can return to the desktop app.");

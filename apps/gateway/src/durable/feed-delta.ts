@@ -1,4 +1,4 @@
-import type { FeedItem } from "@yoplai/shared";
+import type { FeedItem } from "@mage/shared";
 
 export function feedDelta(previous: readonly FeedItem[], next: readonly FeedItem[]) {
   if (!next.length) return previous.length ? undefined : { upsert: [] };

@@ -1,6 +1,6 @@
 import { lazyStream } from "@earendil-works/pi-ai-durable";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { AgentRuntime, ChannelMessageInput, DeliverySink, ExtensionContext, ExtensionInput } from "@yoplai/shared";
+import type { AgentRuntime, ChannelMessageInput, DeliverySink, ExtensionContext, ExtensionInput } from "@mage/shared";
 import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
 import { durableStorePath } from "../durable/store-path.js";

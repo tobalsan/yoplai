@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { resolveTokenCipher } from "./encryption.js";
 
 const withKey = (encryptionKey: string) => () => ({ oauth: { encryptionKey } }) as GatewayConfig;

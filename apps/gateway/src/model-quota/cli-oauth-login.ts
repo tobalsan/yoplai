@@ -1,6 +1,6 @@
 /*
  * Quota-only, read-only lookup of the Codex and Claude Code CLIs' saved
- * logins, used when Yoplai has no OAuth login of its own for that provider
+ * logins, used when Mage has no OAuth login of its own for that provider
  * (Thinh-approved, same rules as the Grok CLI login). The access token is
  * returned to the caller in memory and never stored, cached, logged or
  * written. Refresh tokens are never read: the CLI refreshes its own login.

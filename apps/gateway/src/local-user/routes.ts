@@ -1,4 +1,4 @@
-import { isProfileEmail, profileFieldErrors, profilePhotoError, profilePhotoLimit } from "@yoplai/shared/local-profile";
+import { isProfileEmail, profileFieldErrors, profilePhotoError, profilePhotoLimit } from "@mage/shared/local-profile";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { isExtensionLoaded } from "../extensions/registry.js";

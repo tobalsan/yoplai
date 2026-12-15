@@ -5,7 +5,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentEventBus, type DeviceApprovalOutcome } from "@yoplai/shared";
+import { AgentEventBus, type DeviceApprovalOutcome } from "@mage/shared";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 import { waitFor } from "./device-test-server.js";
 import { getDeviceApprovals } from "./device-approvals.js";
@@ -76,7 +76,7 @@ function startWrite(file: string, content = "hello", options: { chat?: string; t
 }
 
 beforeEach(async () => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-approval-")));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-approval-")));
   settings = createFileDeviceSettingsStore(path.join(dir, "device-settings.json"));
   executor = new DeviceExecutor({ settings, approvals: getDeviceApprovals(), approvalTimeoutMs: 5000 });
   const messages: Json[] = [];

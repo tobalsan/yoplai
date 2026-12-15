@@ -1,6 +1,6 @@
 import { configuredPlatformName } from "../lib/capabilities";
 import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
-import type { ModelSource } from "@yoplai/shared/types";
+import type { ModelSource } from "@mage/shared/types";
 import { SearchPicker } from "../components/SearchPicker";
 import { Loading } from "../components/ui/Loading";
 import { modelKey, type Access, type Model } from "./api";

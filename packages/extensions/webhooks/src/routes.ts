@@ -4,7 +4,7 @@ import type {
   BackgroundInputScope,
   ExtensionContext,
   WebhookConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { Hono } from "hono";
 import {
   getScriptMounts,
@@ -13,7 +13,7 @@ import {
   runScript,
   ScriptExecutionError,
   ScriptPathError,
-} from "@yoplai/shared/node/script";
+} from "@mage/shared/node/script";
 import {
   interpolateWebhookPrompt,
   resolveWebhookPrompt,
@@ -157,7 +157,7 @@ function getTraceContext(params: {
 }) {
   return {
     enabled: params.langfuseTracing,
-    name: `yoplai:webhook:${params.agent.id}`,
+    name: `mage:webhook:${params.agent.id}`,
     surface: "webhook",
     metadata: {
       webhookName: params.webhookName,

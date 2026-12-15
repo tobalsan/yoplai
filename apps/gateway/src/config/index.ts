@@ -16,7 +16,7 @@ import {
   type AgentYamlConfig,
   type GatewayConfig,
   type SubagentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { envRefName, isEnvRef } from "./secrets.js";
 import { retiredExtensionIds } from "./retired-extensions.js";
 
@@ -119,7 +119,7 @@ function projectDirectories(dirs: string[], configDir: string) {
   return { identity, identities, files };
 }
 
-export const DEFAULT_AGENT_DISCOVERY = "$YOPLAI_HOME/agents/*";
+export const DEFAULT_AGENT_DISCOVERY = "$MAGE_HOME/agents/*";
 
 function readDesktopDiscoveryRules() {
   const configPath = getConfigPath();
@@ -341,7 +341,7 @@ function portFromEnv(name: string): number | undefined {
   if (value === undefined) return undefined;
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`YOPLAI_${name} must be a port from 1 to 65535, got "${value}"`);
+    throw new Error(`MAGE_${name} must be a port from 1 to 65535, got "${value}"`);
   }
   return port;
 }
@@ -363,7 +363,7 @@ function applyEnvPorts(config: GatewayConfig): void {
 export function loadConfig(configPathOverride?: string): GatewayConfig {
   if (!configPathOverride && cachedConfig) return cachedConfig;
 
-  // Load .env file from YOPLAI_HOME if it exists (silently skip if absent)
+  // Load .env file from MAGE_HOME if it exists (silently skip if absent)
   const dotenvPath = path.join(CONFIG_DIR, ".env");
   if (fs.existsSync(dotenvPath)) {
     process.loadEnvFile(dotenvPath);
@@ -385,7 +385,7 @@ export function loadConfig(configPathOverride?: string): GatewayConfig {
       ))
   ) {
     throw new Error(
-      "yoplai.json is version 2. Run `yoplai agents migrate` to upgrade to version 3."
+      "mage.json is version 2. Run `mage agents migrate` to upgrade to version 3."
     );
   }
   const parsed = GatewayRootConfigSchema.parse(json);

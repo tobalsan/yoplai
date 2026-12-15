@@ -1,6 +1,6 @@
 import { agentEventBus } from "./events.js";
 import { reportSessionTurns } from "./active-turns.js";
-import type { RunAgentParams, WebCompletion } from "@yoplai/shared";
+import type { RunAgentParams, WebCompletion } from "@mage/shared";
 import type { TurnBuffer } from "../history/store.js";
 import type { SdkAdapter, SdkCapabilities } from "../sdk/types.js";
 

@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
-import type { FeedToolCall, SubagentRun } from "@yoplai/shared/types";
+import type { FeedToolCall, SubagentRun } from "@mage/shared/types";
 import { createCopyFeedback } from "../CopyButton";
 import { ThreadWorking } from "./ThreadWorking";
 import { subagentElapsed, subagentIsRunning, type ChatSubagents } from "./chat-subagents";

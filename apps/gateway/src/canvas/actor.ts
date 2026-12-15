@@ -1,4 +1,4 @@
-import type { ExtensionAgentToolContext } from "@yoplai/shared";
+import type { ExtensionAgentToolContext } from "@mage/shared";
 import type { DashboardActor } from "./policy.js";
 
 export async function resolveDashboardActor(
@@ -18,7 +18,7 @@ export async function resolveDashboardActor(
   const userId = context.actorUserId;
   if (!userId) return { eligible: true, hasAgentAccess: true };
   const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } =
-    await import("@yoplai/extension-multi-user");
+    await import("@mage/extension-multi-user");
   const runtime = getMultiUserRuntime();
   const account =
     runtime &&

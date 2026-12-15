@@ -1,5 +1,5 @@
 import type { AssistantImages, ImageApi, ImageModel } from "@earendil-works/pi-ai";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import type { OAuthTokensDeps } from "../sdk/container/oauth-tokens.js";
 import { generateImage } from "./generate.js";

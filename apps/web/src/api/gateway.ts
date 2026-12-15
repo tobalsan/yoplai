@@ -1,4 +1,4 @@
-import { addGatewaySuffix, splitGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import { addGatewaySuffix, splitGatewaySuffix } from "@mage/shared/agent-id-wire";
 import type { CapabilitiesResponse } from "./types";
 import { apiFetch } from "./core";
 

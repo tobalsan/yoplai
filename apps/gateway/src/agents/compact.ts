@@ -6,8 +6,8 @@ import type {
   ContentBlock,
   FullHistoryMessage,
   ModelMeta,
-} from "@yoplai/shared";
-import { isPiSdk, sanitizeForStorage } from "@yoplai/shared";
+} from "@mage/shared";
+import { isPiSdk, sanitizeForStorage } from "@mage/shared";
 import { CONFIG_DIR, getAgent } from "../config/index.js";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 import { getFullSessionHistory, runAgent } from "./runner.js";

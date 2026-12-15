@@ -5,7 +5,7 @@ import type {
   FullHistoryMessage,
   ThinkLevel,
 } from "./types";
-import type { Suggestion, WsActiveTurnSnapshot } from "@yoplai/shared/types";
+import type { Suggestion, WsActiveTurnSnapshot } from "@mage/shared/types";
 import { API_BASE, apiFetch as fetch, waitForSave } from "./core";
 import type { DashboardRow } from "./dashboards";
 import { gatewayApiPath, type GatewayName } from "./gateway";

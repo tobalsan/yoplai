@@ -2,11 +2,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { loadExtensions } from "./registry.js";
 
 async function loadedIds(extensions?: Record<string, unknown>) {
-  const extensionsPath = await mkdtemp(path.join(tmpdir(), "yoplai-empty-extensions-"));
+  const extensionsPath = await mkdtemp(path.join(tmpdir(), "mage-empty-extensions-"));
   const config = GatewayConfigSchema.parse({
     version: 2,
     extensionsPath,

@@ -1,11 +1,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { AgentConfig, RunAgentParams } from "@yoplai/shared";
+import type { AgentConfig, RunAgentParams } from "@mage/shared";
 import { afterEach, expect, it, vi } from "vitest";
 import { resolveCredential } from "./resolver.js";
 import { SlackPairingService, setSlackPairingService } from "../../../../packages/extensions/slack/src/pairing.js";
-import { createSlackBot } from "@yoplai/extension-slack";
+import { createSlackBot } from "@mage/extension-slack";
 
 const state = vi.hoisted(() => ({
   runAgent: vi.fn(),
@@ -44,7 +44,7 @@ afterEach(() => { setSlackPairingService(undefined); });
 
 it("resolves real pairings to each sender's personal credentials in one thread, with unpaired team fallback", async () => {
   state.dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "slack-credentials-"));
-  const service = new SlackPairingService(state.dataDir, "https://yoplai.test");
+  const service = new SlackPairingService(state.dataDir, "https://mage.test");
   setSlackPairingService(service);
   const selected: string[] = [];
   state.runAgent.mockImplementation(async (request: RunAgentParams) => {
@@ -53,7 +53,7 @@ it("resolves real pairings to each sender's personal credentials in one thread, 
       agentId: request.agentId,
       integration: "google",
       requesterUserId: request.userId,
-      connectUrl: "https://yoplai.test/connect",
+      connectUrl: "https://mage.test/connect",
     });
     if (result.connected) selected.push(result.payload);
     return { payloads: [], meta: { durationMs: 1, sessionId: "session" } };

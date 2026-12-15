@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import {
   CONTAINER_EVENT_PREFIX,
+  withLegacyEnv,
   CONTAINER_OUTPUT_END,
   CONTAINER_OUTPUT_START,
   ContainerInputSchema,
@@ -9,7 +10,7 @@ import {
   type ContainerInput,
   type ContainerOutput,
   type ContainerRunnerProtocolEvent,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { startIpcPoller, type IpcCleanup } from "./ipc.js";
 import { configureProxy, proxyClient } from "./proxy.js";
 import { abortActiveAgent, runAgent, sendFollowUpMessage } from "./runner.js";
@@ -43,12 +44,12 @@ export async function runAgentRunner(
   const startPoller = deps.startIpcPoller ?? startIpcPoller;
 
   const input = parseInput(await read());
-  process.env.YOPLAI_GATEWAY_URL = input.gatewayUrl;
-  process.env.YOPLAI_AGENT_TOKEN = input.agentToken;
-  process.env.YOPLAI_DASHBOARD_URL_PREFIX = new URL(
-    "/internal/dashboards",
-    input.gatewayUrl
-  ).href;
+  Object.assign(process.env, withLegacyEnv({
+    ...process.env,
+    MAGE_GATEWAY_URL: input.gatewayUrl,
+    MAGE_AGENT_TOKEN: input.agentToken,
+    MAGE_DASHBOARD_URL_PREFIX: new URL("/internal/dashboards", input.gatewayUrl).href,
+  }));
   configureProxy(input.onecli);
   configureSdkBaseUrls(input.onecli);
   let cleanup: IpcCleanup | undefined;

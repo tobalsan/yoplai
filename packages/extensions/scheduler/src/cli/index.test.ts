@@ -2,11 +2,11 @@ import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildCreateBody, buildUpdateBody, registerSchedulerCommands } from "./index.js";
 
-const originalApiUrl = process.env.YOPLAI_API_URL;
+const originalApiUrl = process.env.MAGE_API_URL;
 
 afterEach(() => {
-  if (originalApiUrl === undefined) delete process.env.YOPLAI_API_URL;
-  else process.env.YOPLAI_API_URL = originalApiUrl;
+  if (originalApiUrl === undefined) delete process.env.MAGE_API_URL;
+  else process.env.MAGE_API_URL = originalApiUrl;
   vi.restoreAllMocks();
 });
 
@@ -353,7 +353,7 @@ describe("buildUpdateBody", () => {
 
 describe("scheduler update command", () => {
   it("merges the flags onto the job's current payload", async () => {
-    process.env.YOPLAI_API_URL = "http://localhost:4521";
+    process.env.MAGE_API_URL = "http://localhost:4521";
     const job = {
       id: "job-1",
       agentId: "ops",
@@ -401,7 +401,7 @@ describe("scheduler update command", () => {
 
 describe("scheduler add command --deliver", () => {
   it("sends parsed deliver targets to the create endpoint", async () => {
-    process.env.YOPLAI_API_URL = "http://localhost:4521";
+    process.env.MAGE_API_URL = "http://localhost:4521";
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -475,7 +475,7 @@ describe("scheduler add command --deliver", () => {
 
 describe("scheduler run command", () => {
   it("posts to the manual run endpoint and prints accepted session", async () => {
-    process.env.YOPLAI_API_URL = "http://localhost:4521";
+    process.env.MAGE_API_URL = "http://localhost:4521";
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -504,7 +504,7 @@ describe("scheduler run command", () => {
   });
 
   it("prints failed run output path before exiting non-zero", async () => {
-    process.env.YOPLAI_API_URL = "http://localhost:4521";
+    process.env.MAGE_API_URL = "http://localhost:4521";
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({

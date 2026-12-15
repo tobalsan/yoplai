@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import type { Extension, ExtensionContext, ExtensionReplyReviewer, FeedWindow, ModelSource, WsClientMessage, WsSendMessage, WsServerMessage } from "@yoplai/shared";
+import type { Extension, ExtensionContext, ExtensionReplyReviewer, FeedWindow, ModelSource, WsClientMessage, WsSendMessage, WsServerMessage } from "@mage/shared";
 import { vi } from "vitest";
 import { z } from "zod";
 import { WebSocket } from "ws";
@@ -23,7 +23,7 @@ export type RealTestModel = { provider: string; model: string; limits?: ModelLim
 export async function startDurableTestGateway({
   multiUser = false, additionalAgents = [], beforeRoomCommit, beforeRoomFanout, afterRoomCommit, afterBackupAgentSnapshots, backupPauseMs, extraYaml = "", enableDurableMode = true, reviewer, legacyAnswer, tokensPerSecond, fixtureExtensions = [], modelFixture, customModel, extraConfig, appViews = false, feedSendComplete, recheckMs, fixture, startChannels, deliveryFixture, keeper, realModel, fauxLimits, fauxApi, wrapModels, afterThreadArchive, afterThreadNote, now, threadSweepIntervalMs, afterChildSettlement, afterInputCommit, legacyGate,
 }: { multiUser?: boolean; additionalAgents?: Parameters<typeof writeTestAgent>[1][]; beforeRoomCommit?: DurableHostOptions["beforeRoomCommit"]; beforeRoomFanout?: DurableHostOptions["beforeRoomFanout"]; afterRoomCommit?: DurableHostOptions["afterRoomCommit"]; afterBackupAgentSnapshots?: DurableHostOptions["afterBackupAgentSnapshots"]; backupPauseMs?: number; extraYaml?: string; enableDurableMode?: boolean; reviewer?: ExtensionReplyReviewer | (() => ExtensionReplyReviewer); legacyAnswer?: string; tokensPerSecond?: number; fixtureExtensions?: Extension[] | (() => Promise<Extension[]>); modelFixture?: { provider: string; model: string; observeKey: (key?: string) => void }; customModel?: CustomModel; extraConfig?: Record<string, unknown>; appViews?: boolean; feedSendComplete?: () => Promise<void>; recheckMs?: number; fixture?: DurableHostOptions["fixture"]; startChannels?: (ctx: ExtensionContext, home: string) => (() => void | Promise<void>) | void | Promise<(() => void | Promise<void>) | void>; deliveryFixture?: DurableHostOptions["deliveryFixture"]; keeper?: DurableHostOptions["keeper"]; realModel?: RealTestModel; fauxLimits?: ModelLimits; fauxApi?: string; wrapModels?: (factory: DurableModelsFactory) => DurableModelsFactory; afterThreadArchive?: DurableHostOptions["afterThreadArchive"]; afterThreadNote?: DurableHostOptions["afterThreadNote"]; now?: DurableHostOptions["now"]; threadSweepIntervalMs?: number; afterChildSettlement?: DurableHostOptions["afterChildSettlement"]; afterInputCommit?: DurableHostOptions["afterInputCommit"]; legacyGate?: () => Promise<void> } = {}) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-durable-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-durable-"));
   const sockets = new Set<WebSocket>();
   const users = new Map<TestUser, { id: string; cookie: string }>([["local", { id: "local", cookie: "" }]]);
   let fault = false;
@@ -42,7 +42,7 @@ export async function startDurableTestGateway({
     appsPort = (probe.address() as AddressInfo).port;
     await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
   }
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   await writeTestV3Config(home, {
     extraConfig: { oauth: { encryptionKey: "fixture-encryption-key-durable" }, ...extraConfig, ...(appsPort ? { apps: { port: appsPort, origin: "http://127.0.0.1:" + appsPort } } : {}) },
     agents: [{ id: "pilot", model: realModel ? { provider: realModel.provider, model: realModel.model } : customModel ?? modelFixture ?? { provider: "faux", model: "fixture" }, extraYaml }, ...additionalAgents],
@@ -93,7 +93,7 @@ export async function startDurableTestGateway({
   }
 
   if (multiUser) {
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const { api } = await import("../server/api.core.js");
     extensions.push(multiUserExtension);
     multiUserExtension.registerRoutes(api);
@@ -243,7 +243,7 @@ export async function startDurableTestGateway({
   }
 
   async function connectDevice(user: TestUser) {
-    const { DEVICE_PROTOCOL_VERSION } = await import("@yoplai/shared");
+    const { DEVICE_PROTOCOL_VERSION } = await import("@mage/shared");
     const ws = new WebSocket(base.replace("http:", "ws:") + "/ws/device", { headers: { Cookie: cookie(user) } });
     sockets.add(ws);
     ws.once("close", () => sockets.delete(ws));
@@ -303,7 +303,7 @@ export async function startDurableTestGateway({
     }),
     async seedConversationFile(user: TestUser, name: string, content: string) {
       const { getConversationFiles } = await import("../media/conversation-files.js");
-      const { DURABLE_MAIN_SESSION_ID } = await import("@yoplai/shared");
+      const { DURABLE_MAIN_SESSION_ID } = await import("@mage/shared");
       const folder = getConversationFiles("pilot", DURABLE_MAIN_SESSION_ID, user === "local" ? undefined : users.get(user)!.id);
       const filename = path.join(folder.hostPath, name);
       await fs.writeFile(filename, content);

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { GATEWAY_LINK_CALLBACK_PATH } from "@yoplai/shared";
+import { GATEWAY_LINK_CALLBACK_PATH } from "@mage/shared";
 
 /** Reserved prefix of a managed link key. Only the gateway link service may create a key with it. */
 export const MANAGED_KEY_PREFIX = "gl_";
@@ -84,6 +84,7 @@ export function isReservedPrefix(prefix: unknown): boolean {
  * work in another.
  */
 export function consentNonce(secret: string, requestId: string, sessionId: string, expiresAt: number): string {
+  // Keep consent nonces valid across rolling gateway upgrades.
   const key = createHash("sha256").update(`yoplai-gateway-link-consent:${secret}`).digest();
   return createHmac("sha256", key).update(`consent\n${requestId}\n${sessionId}\n${expiresAt}`).digest("base64url");
 }

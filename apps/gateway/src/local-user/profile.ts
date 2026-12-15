@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { profilePhotoTypes, type LocalProfile } from "@yoplai/shared/local-profile";
+import { profilePhotoTypes, type LocalProfile } from "@mage/shared/local-profile";
 import { avatarImageExtension, withAgentsLock } from "../agent-management/files.js";
 import { CONFIG_DIR, loadConfig } from "../config/index.js";
 import { writeFileAtomic } from "../util/atomic-write.js";

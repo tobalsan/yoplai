@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, ExtensionAgentToolContext, ExtensionContext, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, ExtensionAgentToolContext, ExtensionContext, GatewayConfig } from "@mage/shared";
 import { webhooksExtension } from "./index.js";
 
 const agent = { id: "sales", name: "Sales", workspace: "/tmp/fixture-sales", model: { provider: "test", model: "test" }, queueMode: "queue" } as AgentConfig;

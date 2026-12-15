@@ -130,7 +130,7 @@ it.each([
   }));
   expect(dialog.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     "They use the CLI logins on the gateway's server in place of their own.",
-    "The CLIs run with full access and no sandbox. Anyone you allow can run commands there as the user that runs Yoplai.",
+    "The CLIs run with full access and no sandbox. Anyone you allow can run commands there as the user that runs Mage.",
     "Personal plans such as Claude Pro or Max don't allow shared use. Check each CLI provider's terms first.",
   ]);
   expect(writes).toEqual([]);
@@ -194,7 +194,7 @@ it("locks both controls and describes where each permission is configured", asyn
     const group = await permissions.findByRole("radiogroup", { name: title });
     expect(group.getAttribute("aria-disabled")).toBe("true");
     const descriptions = group.getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent);
-    expect(descriptions).toContain(`Set in yoplai.json. Remove ${key} there to change it here.`);
+    expect(descriptions).toContain(`Set in mage.json. Remove ${key} there to change it here.`);
     const radios = within(group).getAllByRole<HTMLButtonElement>("radio");
     expect(radios.every((radio) => radio.disabled)).toBe(true);
     fireEvent.click(within(group).getByRole("radio", { name: "Anyone" }));

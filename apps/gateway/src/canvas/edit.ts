@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 import {
   parseDashboardEdits,
   resolveDashboardDatabase,

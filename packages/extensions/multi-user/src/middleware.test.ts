@@ -67,7 +67,7 @@ describe("multi-user middleware", () => {
 
   it("allows only the exact GET callback of a registered core OAuth provider without a session", async () => {
     setRuntime({ auth: { api: { getSession: vi.fn(async () => null) } } });
-    const { registerOAuthProvider, resetOAuthProviders } = await import("@yoplai/shared");
+    const { registerOAuthProvider, resetOAuthProviders } = await import("@mage/shared");
     resetOAuthProviders();
     registerOAuthProvider({ id: "fixture", displayName: "Fixture", authorizeUrl: "https://p.example/a", tokenUrl: "https://p.example/t", defaultScopes: ["read"] });
     try {
@@ -891,7 +891,7 @@ describe("multi-user middleware", () => {
     return Buffer.from(JSON.stringify(value), "utf-8").toString("base64url");
   }
 
-  it("reads the forwarded auth context from the legacy x-aihub-auth-context header", async () => {
+  it("ignores the removed x-aihub-auth-context header", async () => {
     const { getForwardedAuthContext } = await import("./middleware.js");
 
     const authContext = getForwardedAuthContext(
@@ -903,37 +903,15 @@ describe("multi-user middleware", () => {
       })
     );
 
-    expect(authContext).toEqual({
-      user: { id: "user-1" },
-      session: { id: "session-1", userId: "user-1" },
-    });
+    expect(authContext).toBeNull();
   });
 
-  it("prefers x-yoplai-auth-context over the legacy header when both are present", async () => {
-    const { getForwardedAuthContext } = await import("./middleware.js");
-
-    const authContext = getForwardedAuthContext(
-      new Headers({
-        "x-yoplai-auth-context": encodeAuthHeader({
-          user: { id: "user-new" },
-          session: { id: "session-1", userId: "user-new" },
-        }),
-        "x-aihub-auth-context": encodeAuthHeader({
-          user: { id: "user-legacy" },
-          session: { id: "session-1", userId: "user-legacy" },
-        }),
-      })
-    );
-
-    expect(authContext?.user.id).toBe("user-new");
-  });
-
-  it("forwardAuthContextToRequest only ever sends the x-yoplai-auth-context header", async () => {
+  it("forwardAuthContextToRequest overwrites both forwarded headers with verified identity", async () => {
     const { forwardAuthContextToRequest } = await import("./middleware.js");
 
     const request = forwardAuthContextToRequest(
       new Request("http://localhost/api", {
-        headers: { "x-aihub-auth-context": "stale" },
+        headers: { "x-mage-auth-context": "stale", "x-yoplai-auth-context": "forged" },
       }),
       {
         user: { id: "user-1" },
@@ -941,8 +919,16 @@ describe("multi-user middleware", () => {
       }
     );
 
-    expect(request.headers.has("x-aihub-auth-context")).toBe(false);
-    expect(request.headers.get("x-yoplai-auth-context")).toBeTruthy();
+    for (const name of ["x-mage-auth-context", "x-yoplai-auth-context"]) {
+      const encoded = request.headers.get(name);
+      expect(encoded).toBeTruthy();
+      expect(JSON.parse(Buffer.from(encoded!, "base64url").toString())).toEqual({
+        user: { id: "user-1" }, session: { id: "session-1", userId: "user-1" },
+      });
+    }
+    forwardAuthContextToRequest(request, null);
+    expect(request.headers.has("x-mage-auth-context")).toBe(false);
+    expect(request.headers.has("x-yoplai-auth-context")).toBe(false);
   });
 });
 

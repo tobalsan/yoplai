@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { Suspense } from "solid-js";
 import type { JSX } from "solid-js";
-import type { ScheduleRun } from "@yoplai/shared/types";
+import type { ScheduleRun } from "@mage/shared/types";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "../lib/capabilities";
 
 const { fetchRunsMock } = vi.hoisted(() => ({ fetchRunsMock: vi.fn() }));

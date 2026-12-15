@@ -1,4 +1,4 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Hono, type Context } from "hono";

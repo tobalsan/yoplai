@@ -5,7 +5,7 @@ import { admin } from "better-auth/plugins/admin";
 import { defaultAc, userAc } from "better-auth/plugins/admin/access";
 import { apiKey } from "@better-auth/api-key";
 import type Database from "better-sqlite3";
-import type { GatewayConfig, MultiUserConfig } from "@yoplai/shared";
+import type { GatewayConfig, MultiUserConfig } from "@mage/shared";
 import { USER_ROLES } from "./users.js";
 
 const [superadminRole, adminRole, userRole] = USER_ROLES;
@@ -109,7 +109,7 @@ function buildMultiUserAuth(
 ) {
   const google = multiUserConfig.oauth?.google;
   return betterAuth({
-    appName: "Yoplai",
+    appName: "Mage",
     baseURL: getAuthBaseUrl(config),
     basePath: "/api/auth",
     secret: multiUserConfig.sessionSecret,

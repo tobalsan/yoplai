@@ -4,7 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { parse } from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { createAccessResolver } from "../../../../packages/extensions/multi-user/src/access.js";
 import { ensureAgentForksTable, ensureTeamMembersTable, ensureTeamsTable } from "../../../../packages/extensions/multi-user/src/db.js";
 import { createForkStore } from "../../../../packages/extensions/multi-user/src/forks.js";
@@ -63,7 +63,7 @@ describe("public agent team configuration permissions", () => {
   beforeEach(async () => {
     vi.resetModules();
     state.rawConfig = undefined;
-    (await import("@yoplai/shared")).registerOAuthProvider(googleProvider);
+    (await import("@mage/shared")).registerOAuthProvider(googleProvider);
     state.dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-management-"));
     const db = new Database(path.join(state.dir, "auth.db"));
     db.pragma("foreign_keys = ON");

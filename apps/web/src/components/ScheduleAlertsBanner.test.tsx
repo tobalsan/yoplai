@@ -101,7 +101,7 @@ describe("ScheduleAlertsBanner", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container.textContent).toContain("Focused digest is paused");
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([{ ...alert(), jobName: "Reconnected digest" }])));
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "yoplai-oauth" } }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "mage-oauth" } }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container.textContent).toContain("Reconnected digest is paused");
     fetchMock.mockResolvedValueOnce(new Response("[]"));

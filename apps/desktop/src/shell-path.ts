@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-const START_MARKER = "__YOPLAI_PATH_START__";
-const END_MARKER = "__YOPLAI_PATH_END__";
+const START_MARKER = "__MAGE_PATH_START__";
+const END_MARKER = "__MAGE_PATH_END__";
 export const PROBE_TIMEOUT_MS = 3_000;
 export const PROBE_MAX_OUTPUT_BYTES = 64 * 1024;
 const FALLBACK_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];

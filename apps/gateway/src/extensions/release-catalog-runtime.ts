@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { AgentRuntime, ReleaseCatalogRuntime } from "@yoplai/shared";
+import type { AgentRuntime, ReleaseCatalogRuntime } from "@mage/shared";
 import { withAgentsLock } from "../agent-management/files.js";
 import { CONFIG_DIR, getConfigPath, getRawLoadedConfig } from "../config/index.js";
 import { writeFileAtomic, writeJsonAtomic } from "../util/atomic-write.js";

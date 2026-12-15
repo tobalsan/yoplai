@@ -67,7 +67,7 @@ function latch() {
 async function feed(gateway: Gateway, user: User, roomPath: string) {
   const response = await gateway.request(user, roomPath + "/feed");
   expect(response.status).toBe(200);
-  return (await response.json() as import("@yoplai/shared").FeedWindow).items;
+  return (await response.json() as import("@mage/shared").FeedWindow).items;
 }
 
 function say(gateway: Gateway, user: User, path: string, clientSendId: string, message: string) {
@@ -698,7 +698,7 @@ it.each([true, false])("lets the starter stop a run with kept mention=%s", async
       return "The pears are ready.";
     });
     const getRuns = async (user: User) => {
-      const window = await (await gateway.request(user, room.path + "/feed")).json() as import("@yoplai/shared").FeedWindow;
+      const window = await (await gateway.request(user, room.path + "/feed")).json() as import("@mage/shared").FeedWindow;
       return window.roomRuns;
     };
     const stopPath = room.path + "/agents/pilot/stop";

@@ -6,7 +6,7 @@ import net, { type AddressInfo } from "node:net";
 import http from "node:http";
 import { z } from "zod";
 import { JSDOM } from "jsdom";
-import type { Extension, McpAppsContext, McpResourceContent } from "@yoplai/shared";
+import type { Extension, McpAppsContext, McpResourceContent } from "@mage/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 const route = "/api/agents/main/sessions/chat-one/mcp-apps/call-one";
@@ -37,9 +37,9 @@ describe("MCP Apps gateway views", () => {
   const calls: Array<{ ctx: McpAppsContext; server: string; tool: string; args: Record<string, unknown> }> = [];
 
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-app-views-"));
-    previousHome = process.env.YOPLAI_HOME;
-    process.env.YOPLAI_HOME = home;
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-app-views-"));
+    previousHome = process.env.MAGE_HOME;
+    process.env.MAGE_HOME = home;
     appsPort = await freePort();
     await writeTestV3Config(home, {
       agents: [{ id: "main" }],
@@ -74,8 +74,8 @@ describe("MCP Apps gateway views", () => {
 
   afterAll(async () => {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
-    if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = previousHome;
     await fs.rm(home, { recursive: true, force: true });
     vi.resetModules();
   });
@@ -716,12 +716,12 @@ describe("MCP Apps gateway views", () => {
 
   it("keeps the gateway healthy and reports apps unavailable when the apps port is occupied", async () => {
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const secondHome = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-app-views-occupied-"));
+    const secondHome = await fs.mkdtemp(path.join(os.tmpdir(), "mage-app-views-occupied-"));
     let second: typeof server | undefined;
     try {
       await writeTestV3Config(secondHome, { agents: [{ id: "main" }], extraConfig: { apps: { port: appsPort } } });
       await fs.cp(path.join(home, "history"), path.join(secondHome, "history"), { recursive: true });
-      process.env.YOPLAI_HOME = secondHome;
+      process.env.MAGE_HOME = secondHome;
       vi.resetModules();
       const { startServer } = await import("../server/index.js");
       const listener = second = startServer(0, "127.0.0.1");
@@ -740,7 +740,7 @@ describe("MCP Apps gateway views", () => {
         await new Promise<void>((resolve) => listener.close(() => resolve()));
         await listener.closeStores();
       }
-      process.env.YOPLAI_HOME = home;
+      process.env.MAGE_HOME = home;
       await fs.rm(secondHome, { recursive: true, force: true });
       warning.mockRestore();
     }

@@ -1,6 +1,6 @@
 import { A } from "@solidjs/router";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
-import type { FeedDetail, FeedItem, FeedToolCall } from "@yoplai/shared/types";
+import type { FeedDetail, FeedItem, FeedToolCall } from "@mage/shared/types";
 import { fetchRunDetail, fetchRunWindow, type RunFeedWindow } from "../../api/feed";
 import { RunTranscript } from "./RunTranscript";
 import { createFeedWindow, FEED_PAGE_SIZE } from "./feed-window";

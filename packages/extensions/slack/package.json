@@ -1,5 +1,5 @@
 {
-  "name": "@yoplai/extension-slack",
+  "name": "@mage/extension-slack",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -15,8 +15,8 @@
     "build": "tsc"
   },
   "dependencies": {
-    "@yoplai/extension-multi-user": "workspace:*",
-    "@yoplai/shared": "workspace:*",
+    "@mage/extension-multi-user": "workspace:*",
+    "@mage/shared": "workspace:*",
     "@slack/bolt": "^4.6.0",
     "@slack/web-api": "^7.15.1",
     "better-sqlite3": "^13.2.0",

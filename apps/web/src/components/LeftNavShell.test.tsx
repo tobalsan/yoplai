@@ -46,7 +46,7 @@ afterEach(() => {
   session.role = undefined;
   vi.restoreAllMocks();
   resetCapabilitiesForTests();
-  localStorage.removeItem("yoplai:sidebar-collapsed");
+  localStorage.removeItem("mage:sidebar-collapsed");
   setSidebarCollapsedPersistent(false);
 });
 
@@ -109,7 +109,7 @@ describe("sidebar host", () => {
     });
 });
 
-const stored = () => localStorage.getItem("yoplai:sidebar-collapsed");
+const stored = () => localStorage.getItem("mage:sidebar-collapsed");
 
 describe("collapsed state", () => {
   it("is one state shared by every section and survives navigation between them", async () => {

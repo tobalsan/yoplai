@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import yaml from "js-yaml";
-import { SuggestionSchema, type Suggestion } from "@yoplai/shared/types";
+import { SuggestionSchema, type Suggestion } from "@mage/shared/types";
 
 /** Reads workspace-authored suggestions without letting malformed files affect requests. */
 export async function loadSuggestions(workspaceDir: string): Promise<Suggestion[]> {

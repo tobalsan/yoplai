@@ -15,7 +15,7 @@ export function createMemoryTools(audienceOf: (id: ConversationId) => string | u
   }
 
   return defineExtension({
-    name: "yoplai-memory",
+    name: "mage-memory",
     tools: [
       defineTool({
         name: "topics_get", description: "Read the remembered open loops, decisions, and digests for this audience.",

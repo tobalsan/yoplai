@@ -8,7 +8,7 @@ import {
   AgentYamlConfigSchema,
   GatewayConfigSchema,
   defineToolExtension,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { z } from "zod";
 import {
   ExtensionConfigValidationError,

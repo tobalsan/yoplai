@@ -11,8 +11,8 @@ import type {
   SubagentModelInfo,
   SubagentReportInput,
   SubagentRuntimeProfile,
-} from "@yoplai/shared";
-import { isPiSdk, SubagentsExtensionConfigSchema, SubagentRunStatusSchema } from "@yoplai/shared";
+} from "@mage/shared";
+import { isPiSdk, SubagentsExtensionConfigSchema, SubagentRunStatusSchema } from "@mage/shared";
 import { runtimeProfiles } from "./profiles.js";
 import {
   deleteSubagentRun,

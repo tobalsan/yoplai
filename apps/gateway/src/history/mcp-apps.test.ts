@@ -2,12 +2,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HistoryEventSchema } from "@yoplai/shared";
+import { HistoryEventSchema } from "@mage/shared";
 
 let home: string;
 beforeEach(async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-apps-history-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-apps-history-"));
+  vi.stubEnv("MAGE_HOME", home);
   vi.resetModules();
 });
 afterEach(async () => {

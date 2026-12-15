@@ -8,7 +8,14 @@ import { SkillError } from "./types.js";
 type TokenSummary = { id: string; createdAt: number; expiresAt: number };
 type TokenRow = TokenSummary & { hash: string; ownerId: string; revoked: boolean };
 const mutations = new Map<string, Promise<void>>();
-export const SKILL_IMPORT_TOKEN_PREFIX = "yoplai_skill_import_";
+const SKILL_IMPORT_TOKEN_PREFIX = "mage_skill_import_";
+// Existing import tokens are validated by prefix and a stored hash.
+const LEGACY_SKILL_IMPORT_TOKEN_PREFIX = "yoplai_skill_import_";
+
+export function isSkillImportToken(token: string): boolean {
+  return token.startsWith(SKILL_IMPORT_TOKEN_PREFIX) || token.startsWith(LEGACY_SKILL_IMPORT_TOKEN_PREFIX);
+}
+
 export class ImportTokenStore {
   private readonly file: string;
   private readonly now: () => number;
@@ -44,7 +51,7 @@ export class ImportTokenStore {
     });
   }
   async authenticate(token: string): Promise<string | null> {
-    if (!token.startsWith(SKILL_IMPORT_TOKEN_PREFIX) || token.length > 200) return null;
+    if (!isSkillImportToken(token) || token.length > 200) return null;
     const hash = createHash("sha256").update(token).digest("hex");
     const row = (await this.rows()).find((entry) => entry.hash === hash);
     return row && !row.revoked && row.expiresAt > this.now() ? row.ownerId : null;

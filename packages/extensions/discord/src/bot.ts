@@ -7,8 +7,8 @@ import type {
   DiscordComponentConfig,
   DiscordConfig,
   HeartbeatEventPayload,
-} from "@yoplai/shared";
-import { classifyRunFailure, runFailureMessage, DEFAULT_MAIN_KEY } from "@yoplai/shared";
+} from "@mage/shared";
+import { classifyRunFailure, runFailureMessage, DEFAULT_MAIN_KEY } from "@mage/shared";
 import {
   createCarbonClient,
   getGatewayPlugin,

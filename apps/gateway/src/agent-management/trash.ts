@@ -104,9 +104,9 @@ async function moveDirectory(source: string, destination: string) {
     if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
   }
 
-  const staging = await fs.mkdtemp(path.join(path.dirname(destination), ".yoplai-copy-"));
+  const staging = await fs.mkdtemp(path.join(path.dirname(destination), ".mage-copy-"));
   const copy = path.join(staging, "workspace");
-  const retired = path.join(path.dirname(source), `.yoplai-moved-${randomUUID()}`);
+  const retired = path.join(path.dirname(source), `.mage-moved-${randomUUID()}`);
   try {
     await fs.cp(source, copy, {
       recursive: true, force: false, errorOnExist: true, preserveTimestamps: true, verbatimSymlinks: true,
@@ -216,7 +216,7 @@ export async function moveAgentToTrash(
 }
 
 export async function restoreTrashedAgent(home: string, entry: string): Promise<Manifest> {
-  if (entry !== path.basename(entry) || !entryPattern.test(entry)) throw new Error("Choose an entry from yoplai agents trash.");
+  if (entry !== path.basename(entry) || !entryPattern.test(entry)) throw new Error("Choose an entry from mage agents trash.");
   return withAgentsLock(path.join(home, "agents"), async () => {
     const manifest = await readManifest(home, entry);
     const { id, originalWorkspace, discoveryRule, externalDurable } = manifest;

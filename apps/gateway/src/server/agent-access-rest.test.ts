@@ -31,7 +31,7 @@ type MockContext = {
 };
 
 const AUTH_HEADER = "x-test-auth";
-const HEADER = "x-yoplai-auth-context";
+const HEADER = "x-mage-auth-context";
 
 function decodeAuth(value: string | null): AuthCtx {
   if (!value) return null;
@@ -56,15 +56,15 @@ describe("REST per-agent access gating (multi-user)", () => {
   let clearRuntime: (() => void) | undefined;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-agent-access-rest-"));
-    prevHomeDir = process.env.YOPLAI_HOME;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-agent-access-rest-"));
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [
         { id: "allowed-agent", name: "Allowed Agent" },
         { id: "blocked-agent", name: "Blocked Agent" },
@@ -96,10 +96,10 @@ describe("REST per-agent access gating (multi-user)", () => {
         }),
       };
     });
-    vi.doMock("@yoplai/extension-multi-user", async () => {
+    vi.doMock("@mage/extension-multi-user", async () => {
       const actual = await vi.importActual<
-        typeof import("@yoplai/extension-multi-user")
-      >("@yoplai/extension-multi-user");
+        typeof import("@mage/extension-multi-user")
+      >("@mage/extension-multi-user");
       return {
         ...actual,
         // Session acquisition only: install the header-described session where
@@ -176,9 +176,9 @@ describe("REST per-agent access gating (multi-user)", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     clearRuntime?.();
-    vi.doUnmock("@yoplai/extension-multi-user");
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    vi.doUnmock("@mage/extension-multi-user");
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
@@ -350,7 +350,7 @@ describe("REST per-agent access gating (multi-user)", () => {
   });
 
   it("keeps a fresh home chat unpersisted until its first user message", async () => {
-    const userDir = path.join(tmpDir, ".yoplai", "sessions", "users", "alice");
+    const userDir = path.join(tmpDir, ".mage", "sessions", "users", "alice");
     const sessionFiles = async () => {
       const files = await fs.readdir(userDir, { recursive: true }).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return [];
@@ -378,7 +378,7 @@ describe("REST per-agent access gating (multi-user)", () => {
     const blocked = getAgent("blocked-agent")!;
     await fs.mkdir(dashboardDirectory(blocked), { recursive: true });
     await fs.writeFile(path.join(dashboardDirectory(blocked), "legacy.html"), "LEGACY-ROLE-GUARD");
-    const registry = getDashboardRegistry(path.join(tmpDir, ".yoplai", "canvas", "registry.json"));
+    const registry = getDashboardRegistry(path.join(tmpDir, ".mage", "canvas", "registry.json"));
     const legacy = await registry.link("blocked-agent", "legacy.html");
     const response = await fetch(`http://127.0.0.1:${port}/d/${legacy.id}`, { headers: authHeader("mallory", "superadmin") });
     expect(response.status).toBe(404);
@@ -440,7 +440,7 @@ describe("REST per-agent access gating (multi-user)", () => {
 
   it("allows non-staff session search and limits it to their visible agents and own history", async () => {
     for (const [user, agent] of [["alice", "allowed-agent"], ["alice", "blocked-agent"], ["bob", "allowed-agent"]]) {
-      const dir = path.join(tmpDir, ".yoplai", "sessions", "users", user, "history");
+      const dir = path.join(tmpDir, ".mage", "sessions", "users", user, "history");
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(path.join(dir, `${agent}-search-scope.jsonl`), JSON.stringify({ type: "history", role: "user", content: [{ type: "text", text: "ownershipprobe" }], timestamp: 1000 }));
     }
@@ -536,7 +536,7 @@ describe("REST per-agent access gating (multi-user)", () => {
       action: "top_extensions.update",
       changes: [{ field: "system", before: { extensions: [], mcp: [] }, after: { extensions: ["webhooks"], mcp: ["https://a.test/mcp"] } }],
     }));
-    await fs.rm(path.join(tmpDir, ".yoplai", "top-extensions.json"));
+    await fs.rm(path.join(tmpDir, ".mage", "top-extensions.json"));
   });
 
   it("gates admin top-extensions to superadmin and serves the public list", async () => {
@@ -563,7 +563,7 @@ describe("REST per-agent access gating (multi-user)", () => {
   });
 
   it("reads legacy files without system data as empty system lists", async () => {
-    await fs.writeFile(path.join(tmpDir, ".yoplai", "top-extensions.json"), JSON.stringify({ extensions: ["webhooks"], mcp: ["https://a.test/mcp"] }));
+    await fs.writeFile(path.join(tmpDir, ".mage", "top-extensions.json"), JSON.stringify({ extensions: ["webhooks"], mcp: ["https://a.test/mcp"] }));
     const response = await fetch(`http://127.0.0.1:${port}/api/top-extensions`, { headers: authHeader("alice") });
     expect(await response.json()).toEqual({ extensions: ["webhooks"], mcp: ["https://a.test/mcp"], system: { extensions: [], mcp: [] } });
   });
@@ -594,7 +594,7 @@ describe("REST per-agent access gating (multi-user)", () => {
 
 describe("access for migrated and plain agents", () => {
   let tmpDir: string;
-  let previousEnv: Pick<NodeJS.ProcessEnv, "YOPLAI_HOME" | "HOME" | "USERPROFILE">;
+  let previousEnv: Pick<NodeJS.ProcessEnv, "MAGE_HOME" | "HOME" | "USERPROFILE">;
   let server: ReturnType<typeof import("./index.js").startServer>;
   let baseUrl: string;
   let clearRuntime: (() => void) | undefined;
@@ -603,12 +603,12 @@ describe("access for migrated and plain agents", () => {
   const runAgent = vi.fn<typeof import("../agents/index.js").runAgent>();
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-no-pool-access-"));
-    previousEnv = { YOPLAI_HOME: process.env.YOPLAI_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-no-pool-access-"));
+    previousEnv = { MAGE_HOME: process.env.MAGE_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
-    await writeTestV3Config(process.env.YOPLAI_HOME, {
+    await writeTestV3Config(process.env.MAGE_HOME, {
       agents: ["plain-agent", "legacy-agent"].map((id) => ({ id, extraYaml: "avatar: avatar.svg" })),
       extensions: { multiUser: {
         enabled: true, autoApprove: false,
@@ -616,10 +616,10 @@ describe("access for migrated and plain agents", () => {
       } },
     });
     for (const id of ["plain-agent", "legacy-agent"]) {
-      await fs.writeFile(path.join(process.env.YOPLAI_HOME, "agents", id, "avatar.svg"), avatar);
+      await fs.writeFile(path.join(process.env.MAGE_HOME, "agents", id, "avatar.svg"), avatar);
     }
     vi.resetModules();
-    vi.doUnmock("@yoplai/extension-multi-user");
+    vi.doUnmock("@mage/extension-multi-user");
     vi.doMock("../agents/index.js", async () => ({
       ...await vi.importActual<typeof import("../agents/index.js")>("../agents/index.js"),
       runAgent,
@@ -633,8 +633,8 @@ describe("access for migrated and plain agents", () => {
     clearConfigCacheForTests();
     const config = loadConfig();
     const dbMod = await import("../../../../packages/extensions/multi-user/src/db.js");
-    const { createMultiUserAuth } = await import("@yoplai/extension-multi-user");
-    const db = dbMod.initializeMultiUserDatabase(path.join(process.env.YOPLAI_HOME, "auth.db"));
+    const { createMultiUserAuth } = await import("@mage/extension-multi-user");
+    const db = dbMod.initializeMultiUserDatabase(path.join(process.env.MAGE_HOME, "auth.db"));
     const multiUser = config.extensions?.multiUser;
     if (!multiUser?.enabled) throw new Error("Missing multi-user fixture config");
     const auth = await createMultiUserAuth(config, multiUser, db);
@@ -679,7 +679,7 @@ describe("access for migrated and plain agents", () => {
     clearRuntime?.();
     vi.doUnmock("../agents/index.js");
     vi.doUnmock("../extensions/registry.js");
-    for (const key of ["YOPLAI_HOME", "HOME", "USERPROFILE"] as const) {
+    for (const key of ["MAGE_HOME", "HOME", "USERPROFILE"] as const) {
       if (previousEnv[key] === undefined) delete process.env[key];
       else process.env[key] = previousEnv[key];
     }
@@ -769,7 +769,7 @@ describe("access for migrated and plain agents", () => {
   });
 
   it("requires login for shared chats and lets a logged-in colleague read without agent access", async () => {
-    const historyDir = path.join(tmpDir, ".yoplai", "sessions", "users", users.get("alice")!.id, "history");
+    const historyDir = path.join(tmpDir, ".mage", "sessions", "users", users.get("alice")!.id, "history");
     await fs.mkdir(historyDir, { recursive: true });
     await fs.writeFile(path.join(historyDir, "legacy-agent-share-fixture.jsonl"), JSON.stringify({
       type: "history", agentId: "legacy-agent", sessionId: "share-fixture", role: "user", timestamp: 1,

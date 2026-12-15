@@ -7,7 +7,7 @@ import type { SkillActor } from "./types.js";
 
 async function eligibleAccount(userId: string) {
   if (!isExtensionLoaded("multiUser")) return undefined;
-  const { getMultiUserRuntime, getEligibleAccount } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime, getEligibleAccount } = await import("@mage/extension-multi-user");
   const runtime = getMultiUserRuntime();
   return runtime ? getEligibleAccount(runtime.db, userId) : undefined;
 }

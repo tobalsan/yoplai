@@ -3,7 +3,7 @@
  * Dev orchestrator: spawns gateway + web UI (if ui.enabled !== false)
  *
  * - Ensures only one Vite process (won't respawn on gateway restart)
- * - Uses YOPLAI_SKIP_WEB env var to prevent double-spawn
+ * - Uses MAGE_SKIP_WEB env var to prevent double-spawn
  * - Stops the full child process tree on SIGINT/SIGTERM (pnpm shims do not
  *   forward signals, so stopping only direct children leaves orphans)
  * - Auto-discovers free ports for gateway and web UI
@@ -162,17 +162,17 @@ async function main() {
   // Start web UI (unless disabled or already spawned)
   if (uiEnabled && !readEnv("SKIP_WEB") && uiPort) {
     console.log("[dev] Starting web UI...");
-    spawn("pnpm", ["--filter", "@yoplai/web", "dev"], {
+    spawn("pnpm", ["--filter", "@mage/web", "dev"], {
       stdio: "inherit",
       cwd: rootDir,
       env: {
         ...process.env,
-        YOPLAI_DEV: "1",
-        YOPLAI_GATEWAY_PORT: String(gatewayPort),
-        YOPLAI_UI_PORT: String(uiPort),
+        MAGE_DEV: "1",
+        MAGE_GATEWAY_PORT: String(gatewayPort),
+        MAGE_UI_PORT: String(uiPort),
         // VITE_ prefixed vars are exposed to browser via import.meta.env
-        VITE_YOPLAI_DEV: "true",
-        VITE_YOPLAI_UI_PORT: String(uiPort),
+        VITE_MAGE_DEV: "true",
+        VITE_MAGE_UI_PORT: String(uiPort),
       },
     });
   } else if (!uiEnabled) {
@@ -184,11 +184,11 @@ async function main() {
   const gatewayNodeOptions = [process.env.NODE_OPTIONS, "--conditions=development"].filter(Boolean).join(" ");
   const gateway = spawn(
     "pnpm",
-    ["--filter", "@yoplai/gateway", "exec", "tsx", "watch", ...extensionWatchExcludes, "src/cli/index.ts", "gateway", "--dev", "--port", String(gatewayPort)],
+    ["--filter", "@mage/gateway", "exec", "tsx", "watch", ...extensionWatchExcludes, "src/cli/index.ts", "gateway", "--dev", "--port", String(gatewayPort)],
     {
       stdio: "inherit",
       cwd: rootDir,
-      env: { ...process.env, YOPLAI_HOME: homeDir, YOPLAI_SKIP_WEB: "1", YOPLAI_DEV: "1", YOPLAI_WORKSPACE_ROOT: rootDir, YOPLAI_GATEWAY_PORT: String(gatewayPort), NODE_OPTIONS: gatewayNodeOptions, ...(uiPort ? { YOPLAI_UI_PORT: String(uiPort) } : {}) },
+      env: { ...process.env, MAGE_HOME: homeDir, MAGE_SKIP_WEB: "1", MAGE_DEV: "1", MAGE_WORKSPACE_ROOT: rootDir, MAGE_GATEWAY_PORT: String(gatewayPort), NODE_OPTIONS: gatewayNodeOptions, ...(uiPort ? { MAGE_UI_PORT: String(uiPort) } : {}) },
     }
   );
 

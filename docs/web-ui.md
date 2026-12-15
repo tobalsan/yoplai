@@ -34,7 +34,7 @@ chat. Escape or clicking outside closes search.
 
 ## Theming
 
-The gateway serves `$YOPLAI_HOME/theme.css` at `/api/theme.css`. The web UI
+The gateway serves `$MAGE_HOME/theme.css` at `/api/theme.css`. The web UI
 loads it after the inline theme defaults in `apps/web/index.html`.
 
 Set `--accent` on `:root` to use the same accent in both modes. Add a
@@ -175,7 +175,7 @@ name it in your message when asking about it.
 
 ## MCP App views
 
-`send_file` uses the built-in `yoplai` file viewer without requiring `mcp.json`.
+`send_file` uses the built-in `mage` file viewer without requiring `mcp.json`.
 It displays HTML, sanitized Markdown, images (including SVG as an image), text
 and code, PDF pages, pretty JSON and CSV (first 500 rows). Unsupported formats and files
 over 10 MB show name, type and size. An optional `title` accepts up to 200 characters.

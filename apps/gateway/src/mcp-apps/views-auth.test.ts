@@ -6,7 +6,7 @@ import net, { type AddressInfo } from "node:net";
 import { request as httpRequest, type ClientRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import type { Extension, McpAppsContext } from "@yoplai/shared";
+import type { Extension, McpAppsContext } from "@mage/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 // Keep the sandboxed agent ineligible for Durable without provisioning Docker.
@@ -31,9 +31,9 @@ describe("MCP Apps authenticated ownership", () => {
   const calls: Array<{ ctx: McpAppsContext; server: string; tool: string; args: Record<string, unknown> }> = [];
 
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-app-auth-"));
-    previousHome = process.env.YOPLAI_HOME;
-    process.env.YOPLAI_HOME = home;
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-app-auth-"));
+    previousHome = process.env.MAGE_HOME;
+    process.env.MAGE_HOME = home;
     const probe = net.createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const appsPort = (probe.address() as AddressInfo).port;
@@ -45,7 +45,7 @@ describe("MCP Apps authenticated ownership", () => {
     });
     vi.resetModules();
     const { loadConfig } = await import("../config/index.js");
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const { createExtensionContext } = await import("../extensions/context.js");
     await multiUserExtension.start(createExtensionContext(loadConfig()));
     stopAuth = () => multiUserExtension.stop();
@@ -102,8 +102,8 @@ describe("MCP Apps authenticated ownership", () => {
   afterAll(async () => {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
     await stopAuth?.();
-    if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = previousHome;
     await fs.rm(home, { recursive: true, force: true });
     vi.resetModules();
   });
@@ -191,7 +191,7 @@ describe("MCP Apps authenticated ownership", () => {
     expect((await fetch(issued.url)).status).toBe(404);
   });
   it("fails closed if the auth runtime declares any Domain-scoped cookie policy", async () => {
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     const options = (getMultiUserRuntime()!.auth as unknown as { options: Record<string, unknown> }).options;
     const original = options.advanced;
     try {
@@ -226,7 +226,7 @@ describe("MCP Apps authenticated ownership", () => {
     expect(await fs.readFile(path.join(home, "sessions", "users", alice.id, "history", "2026-10-24T12-00-00-000Z_main-owned-chat.jsonl"), "utf8")).toBe("");
   });
 
-  it("refuses model context from a yoplai file view and audits the refusal", async () => {
+  it("refuses model context from a mage file view and audits the refusal", async () => {
     const sessionId = "file-chat";
     await seed(alice.id, sessionId, alice.id);
     const filename = path.join(home, "sessions", "users", alice.id, "history", "mcp-apps", "main", sessionId, "abcdef0123456789abcdef0123456789.json");

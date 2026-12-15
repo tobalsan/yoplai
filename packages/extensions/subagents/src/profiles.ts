@@ -1,4 +1,4 @@
-import type { CliSubagentProfile, GatewayConfig } from "@yoplai/shared";
+import type { CliSubagentProfile, GatewayConfig } from "@mage/shared";
 
 function mergeProfiles(
   extension: CliSubagentProfile[],

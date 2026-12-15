@@ -7,8 +7,8 @@ import {
   GatewayConfigSchema,
   type HistoryEvent,
   type StreamEvent,
-} from "@yoplai/shared";
-import { createToolDeferralFixture } from "@yoplai/shared/testing/tool-deferral-fixture";
+} from "@mage/shared";
+import { createToolDeferralFixture } from "@mage/shared/testing/tool-deferral-fixture";
 import { getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import {
   fauxAssistantMessage,
@@ -371,7 +371,7 @@ describe("Pi gateway deferred tools", () => {
   });
   it("restores activation from each fork point and drops removed tools while newly available stubs stay deferred", async () => {
     const run = fixture();
-    const sessionDir = path.join(setup.home, ".yoplai", "sessions");
+    const sessionDir = path.join(setup.home, ".mage", "sessions");
     setup.faux.setResponses([fauxAssistantMessage("Before load")]);
     await piAdapter.run(run.params);
     const filename = (await fs.readdir(sessionDir)).find((name) =>

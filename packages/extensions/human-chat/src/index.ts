@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { REASON_TYPES, lint, listOpenPlans, nudgeText, resolveLimits, rulesText, type Limits, type LintResult, type ReplyMode } from "human-chat";
-import { DURABLE_MAIN_SESSION_ID, isNoReply, type AgentConfig, type Extension, type ExtensionReplyReviewer, type ExtensionReplyReviewVerdict, type ExtensionRunInfo } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, isNoReply, type AgentConfig, type Extension, type ExtensionReplyReviewer, type ExtensionReplyReviewVerdict, type ExtensionRunInfo } from "@mage/shared";
 
 const HUMAN_SOURCES = new Set(["web", "telegram", "discord", "slack", "mattermost", "irc"]);
 const key = (agentId: string, sessionId: string, userId?: string) =>

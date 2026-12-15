@@ -29,7 +29,7 @@ async function startDiscordGateway(multiUser: boolean, dmSettings = "", onDelive
     extraYaml: agents + dmSettings,
     deliveryFixture: onDelivery ? { async beforeSend() { onDelivery(); } } : undefined,
     async startChannels(ctx) {
-      const { discordExtension } = await import("@yoplai/extension-discord");
+      const { discordExtension } = await import("@mage/extension-discord");
       await discordExtension.start(ctx);
       await discord.ready();
       return () => discordExtension.stop();
@@ -49,7 +49,7 @@ it("isolates verified unpaired DMs and digests each into its linked Main only on
   const gateway = await startDiscordGateway(true, "", () => {
     if (awaitOldDelivery) oldDelivery();
   });
-  const { getSurfaceLinkService, registerSurfaceIdentityProvider } = await import("@yoplai/shared");
+  const { getSurfaceLinkService, registerSurfaceIdentityProvider } = await import("@mage/shared");
   const alice = { id: "409", username: "morgan" };
   const bob = { id: "408", username: "reid" };
   const identities = new Map([[alice.id, { ...alice, email: "alice@example.test" }], [bob.id, { ...bob, email: "bob@example.test" }]]);

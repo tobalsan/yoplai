@@ -43,7 +43,7 @@ const TERMINAL: LinkAttemptView["status"][] = ["linked", "denied", "cancelled", 
 
 type PendingSetupLink = { attemptId: string; controlToken: string; expiresAt: string };
 type Pending = PendingSetupLink & { consentUrl?: string };
-const pendingSetupKey = "yoplai:desktop-setup-link";
+const pendingSetupKey = "mage:desktop-setup-link";
 const clearPendingSetupLink = () => sessionStorage.removeItem(pendingSetupKey);
 
 export function readPendingSetupLink(): PendingSetupLink | undefined {

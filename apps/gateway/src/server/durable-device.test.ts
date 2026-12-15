@@ -1,4 +1,4 @@
-import { parseDeviceLinkMessage, type DeviceCall, type ExtensionContext } from "@yoplai/shared";
+import { parseDeviceLinkMessage, type DeviceCall, type ExtensionContext } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 

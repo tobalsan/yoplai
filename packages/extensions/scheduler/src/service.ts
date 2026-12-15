@@ -10,8 +10,8 @@ import type {
   RunAgentParams,
   StreamEvent,
   CredentialConnectHints,
-} from "@yoplai/shared";
-import { DEVICE_OFFLINE_CALL_TEXT, resolveWebBaseUrl } from "@yoplai/shared";
+} from "@mage/shared";
+import { DEVICE_OFFLINE_CALL_TEXT, resolveWebBaseUrl } from "@mage/shared";
 import { deliverRunResult, deliveryText, withDeliveryTimeout, type DeliveryOutcome } from "./deliver.js";
 import { PerAgentScheduleStore, type ScheduleStore } from "./store.js";
 import { computeNextRunAtMs } from "./schedule.js";
@@ -762,7 +762,7 @@ export class SchedulerService {
       if (!ownerUserId) {
         authorityError = "Scheduled job owner is missing; assign an owner before running it.";
       } else if (config.extensions?.multiUser?.enabled) {
-        const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+        const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@mage/extension-multi-user");
         const runtime = getMultiUserRuntime();
         const account = runtime && getEligibleAccount(runtime.db, ownerUserId, { approvalBypass: "superadmin" });
         if (!account || !(await hasAgentAccess({ user: { id: account.id, email: account.email, role: account.role, approved: true }, session: { id: "scheduler-owner", userId: account.id } }, agent.id))) authorityError = "Agent access denied";
@@ -818,12 +818,12 @@ export class SchedulerService {
             script: payload.script,
             timeoutMs,
             ...(toolToken && { env: {
-              YOPLAI_TOOL_URL: toolToken.gatewayUrl,
-              YOPLAI_TOOL_TOKEN: toolToken.token,
-              YOPLAI_AGENT_ID: agent.id,
-              YOPLAI_SESSION_ID: scriptSessionId,
-              YOPLAI_RUN_ID: runId,
-              ...(toolToken.socketPath && { YOPLAI_TOOL_SOCKET: toolToken.socketPath }),
+              MAGE_TOOL_URL: toolToken.gatewayUrl,
+              MAGE_TOOL_TOKEN: toolToken.token,
+              MAGE_AGENT_ID: agent.id,
+              MAGE_SESSION_ID: scriptSessionId,
+              MAGE_RUN_ID: runId,
+              ...(toolToken.socketPath && { MAGE_TOOL_SOCKET: toolToken.socketPath }),
             } }),
           };
           if (ctx.runAgentScript) {
@@ -975,7 +975,7 @@ export class SchedulerService {
       source: "scheduler",
       requiresDevice,
       // Without an explicit surface the tracer falls back to "chat", so
-      // scheduled runs would show up as yoplai:chat:<agent> in Langfuse.
+      // scheduled runs would show up as mage:chat:<agent> in Langfuse.
       trace: {
         surface: "scheduler",
         metadata: { jobId: job.id, jobName: job.name },

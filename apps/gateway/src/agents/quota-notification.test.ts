@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, NotifyOptions, NotifySummary } from "@yoplai/shared";
+import type { AgentConfig, NotifyOptions, NotifySummary } from "@mage/shared";
 
 const { notify, loadConfig, resolveAgentEnv } = vi.hoisted(() => ({
   notify: vi.fn<(options: NotifyOptions) => Promise<NotifySummary>>(async () => ({ ok: true, results: [] })),
   loadConfig: vi.fn(),
   resolveAgentEnv: vi.fn((): Record<string, string> => ({ DUMMY_SLACK_TOKEN: "dummy-test-token" })),
 }));
-vi.mock("@yoplai/shared", async (original) => ({
-  ...await original<typeof import("@yoplai/shared")>(), notify,
+vi.mock("@mage/shared", async (original) => ({
+  ...await original<typeof import("@mage/shared")>(), notify,
 }));
 vi.mock("../config/index.js", () => ({ loadConfig, resolveAgentEnv }));
 vi.mock("../logging.js", () => ({ logError: vi.fn() }));

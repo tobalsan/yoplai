@@ -1,6 +1,6 @@
 import { A, useSearchParams } from "@solidjs/router";
 import { Match, Show, Switch, createResource, createSignal } from "solid-js";
-import type { GatewayLinkConsentView } from "@yoplai/shared";
+import type { GatewayLinkConsentView } from "@mage/shared";
 import {
   GatewayLinkApiError,
   approveGatewayLink,

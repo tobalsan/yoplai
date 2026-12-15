@@ -1,4 +1,4 @@
-import type { SubagentRun, SubagentRunStatus } from "@yoplai/shared/types";
+import type { SubagentRun, SubagentRunStatus } from "@mage/shared/types";
 import type {
   RuntimeSubagentListResponse,
   SubagentLogsResponse,

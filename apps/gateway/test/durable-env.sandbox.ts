@@ -7,7 +7,7 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import { getOrThrow } from "@earendil-works/pi-durable/env";
 import { registerEnvConformance } from "@earendil-works/pi-durable/testing";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { AgentConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema } from "@mage/shared";
 import { describe, expect, it, vi } from "vitest";
 import { setLoadedConfig } from "../src/config/index.js";
 import { DurableSandboxPool } from "../src/durable/sandbox/pool.js";
@@ -17,7 +17,7 @@ import { dockerEnvPipes } from "../src/durable/sandbox/transport.js";
 import { updateAgentExtensionConfig } from "../src/extensions/agent-config-writer.js";
 
 const context = BACKGROUND_CONTEXT;
-const sandbox = { enabled: true, durable: true, image: "yoplai-agent:durable-env-test", network: "none" };
+const sandbox = { enabled: true, durable: true, image: "mage-agent:durable-env-test", network: "none" };
 
 function agent(workspace: string, workspaceWritable = false) {
   return AgentConfigSchema.parse({
@@ -80,7 +80,7 @@ describe("production workspace", () => {
   it.each([false, true])("isolates room data from another user's owner-job prompt and the gateway environment (writable=%s)", async (writable) => {
     await fixture(async ({ home, workspace, aliceFiles, roomFiles, projectFiles }) => {
       vi.stubEnv("OPENAI_API_KEY", "gateway-env-sentinel-fixture");
-      vi.stubEnv("YOPLAI_AGENT_TOKEN", "gateway-token-sentinel-fixture");
+      vi.stubEnv("MAGE_AGENT_TOKEN", "gateway-token-sentinel-fixture");
       const config = { env: { ANTHROPIC_API_KEY: "config-env-sentinel-fixture" } };
       const pilot = agent(workspace, writable);
       const mainPlan = buildDurableSandboxMounts(pilot, config, home, { conversationFiles: aliceFiles, userId: "alice" });
@@ -113,10 +113,10 @@ describe("production workspace", () => {
             "test ! -e /workspace/uploads/bob-session/secret.txt",
             "test ! -e /workspace/dreams/sessions/bob.md",
             "test ! -e /workspace/data/human-chat/long-mode.jsonl",
-            "test ! -e /run/yoplai/gateway.sock",
+            "test ! -e /run/mage/gateway.sock",
             "test ! -e /sessions/models.json",
             "test ! -e /sessions/models-store.json",
-            "! env | cut -d= -f1 | rg -q '^(GATEWAY_URL|ONECLI_URL|OPENAI_API_KEY|ANTHROPIC_API_KEY|YOPLAI_AGENT_TOKEN)$' || exit 1",
+            "! env | cut -d= -f1 | rg -q '^(GATEWAY_URL|ONECLI_URL|OPENAI_API_KEY|ANTHROPIC_API_KEY|MAGE_AGENT_TOKEN)$' || exit 1",
             "! env | rg -q 'gateway-env-sentinel-fixture|gateway-token-sentinel-fixture|config-env-sentinel-fixture' || exit 1",
             "! rg -a --hidden --no-ignore -ql 'model-auth-sentinel-fixture|bob-owner-job-prompt-fixture' /workspace /project-files || exit 1",
             "printf isolated",

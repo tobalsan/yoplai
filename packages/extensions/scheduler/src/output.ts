@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Schedule } from "@yoplai/shared";
+import type { Schedule } from "@mage/shared";
 import { formatSchedule } from "./schedule.js";
 import type { DeliveryOutcome } from "./deliver.js";
 

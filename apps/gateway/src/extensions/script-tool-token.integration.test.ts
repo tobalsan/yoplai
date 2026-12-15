@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Hono } from "hono";
-import type { Extension } from "@yoplai/shared";
+import type { Extension } from "@mage/shared";
 
 let home: string;
 let previousHome: string | undefined;
@@ -12,8 +12,8 @@ const revokers: Array<() => void> = [];
 
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "script-tool-token-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   vi.resetModules();
   const { writeTestV3Config } = await import("../test-utils/v3-config.js");
   await writeTestV3Config(home, {
@@ -35,8 +35,8 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const revoke of revokers.splice(0)) revoke();
   vi.restoreAllMocks();
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 

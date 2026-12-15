@@ -15,9 +15,9 @@ import type {
   SlackComponentChannelConfig,
   SlackComponentConfig,
   SlackComponentDmConfig,
-} from "@yoplai/shared";
-import { classifyRunFailure, durableChannelCommandReply, parseDurableChannelCommand, runFailureMessage, DEFAULT_MAIN_KEY } from "@yoplai/shared";
-import { platformName } from "@yoplai/shared/branding";
+} from "@mage/shared";
+import { classifyRunFailure, durableChannelCommandReply, parseDurableChannelCommand, runFailureMessage, DEFAULT_MAIN_KEY } from "@mage/shared";
+import { platformName } from "@mage/shared/branding";
 import { getSlackContext } from "./context.js";
 import { readChannelHistory, slackChannelMembers, verifyChannel } from "./channel-access.js";
 import { resolveSlackDmOwner, verifySlackPlace } from "./bot-registry.js";
@@ -1066,7 +1066,7 @@ async function handleSlackMessage(
 
   let thinkingDisplay: ThinkingStreamDisplay | null = null;
   let progressDisplay: SlackProgressDisplay | null = null;
-  let failureKind: import("@yoplai/shared").RunFailureKind | undefined;
+  let failureKind: import("@mage/shared").RunFailureKind | undefined;
   let runAborted = false;
   let resultSessionId: string | undefined;
   try {

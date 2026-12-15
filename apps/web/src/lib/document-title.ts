@@ -1,4 +1,4 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { stripBase } from "./path";
 
 const sectionRoutes: Array<[RegExp, string]> = [
@@ -47,7 +47,7 @@ export function documentTitle(options: {
     options.roomName,
     sectionForPath(path),
   ], options.brandingName);
-  const devPrefix = import.meta.env.VITE_YOPLAI_DEV === "true" || import.meta.env.VITE_AIHUB_DEV === "true"
-    ? `[DEV :${import.meta.env.VITE_YOPLAI_UI_PORT ?? import.meta.env.VITE_AIHUB_UI_PORT ?? "?"}] ` : "";
+  const devPrefix = import.meta.env.VITE_MAGE_DEV === "true"
+    ? `[DEV :${import.meta.env.VITE_MAGE_UI_PORT ?? "?"}] ` : "";
   return `${options.devPrefix ?? devPrefix}${title}`;
 }

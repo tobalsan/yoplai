@@ -1,4 +1,4 @@
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 
 const SELF_IMPROVEMENT_PROMPT = `## Self-improvement
 

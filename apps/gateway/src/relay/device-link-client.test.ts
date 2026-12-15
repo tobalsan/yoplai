@@ -4,7 +4,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentEventBus, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION, type AgentConfig, type ExtensionAgentToolContext } from "@yoplai/shared";
+import { AgentEventBus, DEVICE_OFFLINE_CALL_TEXT, DEVICE_PROTOCOL_VERSION, type AgentConfig, type ExtensionAgentToolContext } from "@mage/shared";
 import { deviceToolsExtension } from "./device-extension.js";
 import { DeviceApprovals } from "./device-approvals.js";
 import { AMS, issueTestTurn } from "./device-turn.fixture.js";
@@ -59,7 +59,7 @@ async function deviceTool(name: string) {
 const online = () => getDeviceRegistry().has("local");
 
 beforeEach(async () => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-link-")));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-link-")));
   settings = createFileDeviceSettingsStore(path.join(dir, "device-settings.json"));
   approvals = new DeviceApprovals();
   resetDeviceRegistry();

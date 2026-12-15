@@ -1,7 +1,7 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import type { FeedWindow } from "@yoplai/shared";
+import type { FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { writeTestAgent } from "../test-utils/v3-config.js";
@@ -376,7 +376,7 @@ it("retries after a host restart and keeps a colliding local agent out of borrow
       await send("before-restart");
       await vi.waitFor(async () => expect((await feed()).roomRuns).toMatchObject([{ agentId, messageId: "r_1" }]));
       const local = await writeTestAgent(hub.home, { id: agentId, name: "Host duplicate", model: { provider: "faux", model: "fixture" } });
-      const configFile = path.join(hub.home, "yoplai.json");
+      const configFile = path.join(hub.home, "mage.json");
       const config = JSON.parse(await fs.readFile(configFile, "utf8")) as { agents: string[] };
       config.agents.push(local);
       await fs.writeFile(configFile, JSON.stringify(config));

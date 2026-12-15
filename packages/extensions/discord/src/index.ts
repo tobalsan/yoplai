@@ -7,7 +7,7 @@ import {
   type Extension,
   type ExtensionContext,
   type DiscordComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   createDiscordBot,
   createDiscordComponentBot,

@@ -1,4 +1,4 @@
-import type { SettingsAuditEntry } from "@yoplai/shared";
+import type { SettingsAuditEntry } from "@mage/shared";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {

@@ -4,7 +4,7 @@ export type SavedAppViews = {
 };
 
 function storageKey(agentId: string, sessionId: string) {
-  return `yoplai.chat-panel-tabs.v1:${encodeURIComponent(agentId)}:${encodeURIComponent(sessionId)}`;
+  return `mage.chat-panel-tabs.v1:${encodeURIComponent(agentId)}:${encodeURIComponent(sessionId)}`;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

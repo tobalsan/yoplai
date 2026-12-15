@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   loadWebhookSecrets,
   saveWebhookSecrets,
-} from "@yoplai/extension-webhooks";
+} from "@mage/extension-webhooks";
 import { rotateWebhookSecret } from "./webhooks.js";
 
 describe("webhooks CLI", () => {
   it("rotates an existing webhook secret and returns the new URL", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-webhooks-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-webhooks-"));
     saveWebhookSecrets(dataDir, {
       "sales:notion": "old-secret",
       "sales:github": "unchanged",
@@ -36,7 +36,7 @@ describe("webhooks CLI", () => {
   });
 
   it("errors when the webhook secret does not exist", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-webhooks-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-webhooks-"));
     saveWebhookSecrets(dataDir, { "sales:notion": "secret" });
 
     expect(() =>

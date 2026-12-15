@@ -16,7 +16,7 @@ import { Modal } from "./ui/Modal";
 import { searchSessions } from "../api/chat";
 import { API_BASE, apiFetch } from "../api/core";
 import { searchFeed } from "../api/feed";
-import type { FeedHit } from "@yoplai/shared/types";
+import type { FeedHit } from "@mage/shared/types";
 import type { Agent, SessionSearchResult } from "../api/types";
 import { AgentAvatarFill } from "./AgentAvatarFill";
 

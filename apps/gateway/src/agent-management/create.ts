@@ -1,9 +1,9 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { AgentYamlConfigSchema } from "@yoplai/shared";
+import { AgentYamlConfigSchema } from "@mage/shared";
 import yaml from "js-yaml";
 import { z } from "zod";
 import { allowsDesktopAgentDiscovery, DEFAULT_AGENT_DISCOVERY, desktopDiscoveryCaseAliases, getActiveAgents, getAgents, getConfigPath, isAgentActive, loadConfig } from "../config/index.js";

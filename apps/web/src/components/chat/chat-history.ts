@@ -1,8 +1,8 @@
 import type { Message, FullHistoryMessage, FullToolResultMessage, ContentBlock, FileBlock, ModelMeta } from "../../api/types";
-import { isNoReply } from "@yoplai/shared/no-reply";
+import { isNoReply } from "@mage/shared/no-reply";
 import { extractBlockText } from "../../lib/history";
 import type { ActivityItem } from "./ChatBlocks";
-import type { McpAppView } from "@yoplai/shared/types";
+import type { McpAppView } from "@mage/shared/types";
 
 export function isExtensionFrameView(view?: McpAppView): boolean {
   return view?.server === "yoplai" && view.resourceUri === "ui://yoplai/extension-frame";

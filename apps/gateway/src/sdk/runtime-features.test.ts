@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AgentConfigSchema, type AgentRuntime } from "@yoplai/shared";
+import { AgentConfigSchema, type AgentRuntime } from "@mage/shared";
 import { inactiveAgentSettings, validateAgentRuntime } from "./runtime-features.js";
 
 const agent = AgentConfigSchema.parse({ id: "local", name: "Local Echo", workspace: "/echo", sdk: "echo" });

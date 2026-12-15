@@ -5,7 +5,7 @@ import { stripBase } from "../lib/path";
 import { setupRepairHref } from "./repair";
 import { useSetup } from "./SetupGate";
 
-const dismissedKey = "yoplai:desktop-missing-dismissed";
+const dismissedKey = "mage:desktop-missing-dismissed";
 
 export function MissingItems() {
   const location = useLocation();

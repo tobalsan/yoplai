@@ -1,6 +1,6 @@
 import { useGatewayModes } from "../lib/account-teams";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { THIS_COMPUTER_GATEWAY } from "@yoplai/shared/types";
+import { THIS_COMPUTER_GATEWAY } from "@mage/shared/types";
 import { For, Show, createMemo, onMount } from "solid-js";
 import { useDashboardList } from "../lib/dashboard-list";
 import { dashboardGatewayValue, dashboardHref, dashboardScope, dashboardView, scopeForGateway } from "../lib/dashboard-scope";

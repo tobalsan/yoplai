@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
-import { readEnv } from "@yoplai/shared";
+import { readEnv } from "@mage/shared";
 
 const { execSync, execFileSync, spawn } = vi.hoisted(() => ({
   execSync: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock("../config/index.js", () => ({
   loadConfig: vi.fn(),
   getAgents: vi.fn(() => []),
   getAgent: vi.fn(),
-  CONFIG_DIR: "/tmp/yoplai-test-config",
+  CONFIG_DIR: "/tmp/mage-test-config",
   setLoadedConfig: vi.fn(),
 }));
 
@@ -51,15 +51,15 @@ vi.mock("../config/validate.js", () => ({
   prepareStartupConfig: vi.fn(),
   resolveStartupConfig: vi.fn(),
 }));
-vi.mock("@yoplai/shared", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@yoplai/shared")>()),
+vi.mock("@mage/shared", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mage/shared")>()),
   readEnv: vi.fn(() => undefined),
   resolveBindHost: vi.fn(() => "127.0.0.1"),
 }));
-vi.mock("@yoplai/extension-scheduler", () => ({
+vi.mock("@mage/extension-scheduler", () => ({
   registerSchedulerCommands: vi.fn(),
 }));
-vi.mock("@yoplai/extension-orchestrator", () => ({
+vi.mock("@mage/extension-orchestrator", () => ({
   registerOrchestratorCommands: vi.fn(),
 }));
 // index.ts calls program.parseAsync() at module load and registers a top-level
@@ -98,7 +98,7 @@ describe("gateway web UI process management", () => {
     execFileSync.mockReset();
     execFileSync.mockReturnValue("");
     spawn.mockReset();
-    process.argv = ["node", "yoplai"];
+    process.argv = ["node", "mage"];
     vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -124,7 +124,7 @@ describe("gateway web UI process management", () => {
     const actual = await vi.importActual<typeof import("./subagent.js")>("./subagent.js");
     vi.mocked(registerSubagentCommands).mockImplementationOnce(actual.registerSubagentCommands);
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    process.argv = ["node", "yoplai", "--help"];
+    process.argv = ["node", "mage", "--help"];
 
     await import("./index.js");
 
@@ -140,7 +140,7 @@ describe("gateway web UI process management", () => {
     vi.mocked(getAgent).mockReturnValue({ id: "alpha", name: "Alpha" } as never);
     vi.mocked(prepareStartupConfig).mockResolvedValue({ resolvedConfig: {} } as never);
     vi.mocked(runAgent).mockResolvedValue({ meta: { durationMs: 1 } } as never);
-    process.argv = ["node", "yoplai", "send", "-a", "alpha", "-m", "hi"];
+    process.argv = ["node", "mage", "send", "-a", "alpha", "-m", "hi"];
     await import("./index.js");
 
     await vi.waitFor(() => expect(runAgent).toHaveBeenCalledOnce());
@@ -153,7 +153,7 @@ describe("gateway web UI process management", () => {
     vi.mocked(registerSubagentCommands).mockImplementation(() => {
       throw new Error("subagent CLI failed to load");
     });
-    process.argv = ["node", "yoplai", "subagents", "list"];
+    process.argv = ["node", "mage", "subagents", "list"];
     await import("./index.js");
     const { logError } = await import("../logging.js");
 
@@ -164,7 +164,7 @@ describe("gateway web UI process management", () => {
   it("exits with a failure status when the invoked command's action rejects", async () => {
     const { runDream } = await import("../dream/service.js");
     vi.mocked(runDream).mockRejectedValue(new Error("dream failed"));
-    process.argv = ["node", "yoplai", "dream", "alpha"];
+    process.argv = ["node", "mage", "dream", "alpha"];
     await import("./index.js");
     const { logError } = await import("../logging.js");
 
@@ -589,7 +589,7 @@ describe("refreshTailscaleServe", () => {
     execSync.mockReset();
     spawn.mockReset();
     execSync.mockReturnValue("");
-    process.argv = ["node", "yoplai"];
+    process.argv = ["node", "mage"];
     vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
     // With an empty argv, commander's program.parse() treats the missing
     // subcommand as an error: it prints help to stderr and calls
@@ -603,7 +603,7 @@ describe("refreshTailscaleServe", () => {
     vi.restoreAllMocks();
   });
 
-  it("clears the legacy /aihub serve path exactly once before enabling the new paths", async () => {
+  it("clears the legacy /yoplai serve path exactly once before enabling the new paths", async () => {
     const mod = await import("./index.js");
     execSync.mockClear();
 
@@ -611,10 +611,10 @@ describe("refreshTailscaleServe", () => {
 
     const firstRoundCalls = execSync.mock.calls.map((call) => String(call[0]));
     expect(
-      firstRoundCalls.some((cmd) => cmd.includes("--set-path=/aihub off"))
+      firstRoundCalls.some((cmd) => cmd.includes("--set-path=/yoplai off"))
     ).toBe(true);
     expect(
-      firstRoundCalls.some((cmd) => cmd.includes("--set-path=/yoplai "))
+      firstRoundCalls.some((cmd) => cmd.includes("--set-path=/mage "))
     ).toBe(true);
     expect(
       firstRoundCalls.some((cmd) => cmd.includes("--set-path=/api "))
@@ -623,7 +623,7 @@ describe("refreshTailscaleServe", () => {
       firstRoundCalls.some((cmd) => cmd.includes("--set-path=/ws "))
     ).toBe(true);
     const legacyCleanupCall = execSync.mock.calls.find((call) =>
-      String(call[0]).includes("--set-path=/aihub off")
+      String(call[0]).includes("--set-path=/yoplai off")
     );
     expect(legacyCleanupCall?.[1]).toMatchObject({
       stdio: ["ignore", "ignore", "pipe"],
@@ -634,7 +634,7 @@ describe("refreshTailscaleServe", () => {
 
     const secondRoundCalls = execSync.mock.calls.map((call) => String(call[0]));
     expect(
-      secondRoundCalls.some((cmd) => cmd.includes("--set-path=/aihub off"))
+      secondRoundCalls.some((cmd) => cmd.includes("--set-path=/yoplai off"))
     ).toBe(false);
   });
 
@@ -642,7 +642,7 @@ describe("refreshTailscaleServe", () => {
     const mod = await import("./index.js");
     execSync.mockClear();
     execSync.mockImplementation((cmd: string) => {
-      if (String(cmd).includes("--set-path=/aihub off")) {
+      if (String(cmd).includes("--set-path=/yoplai off")) {
         throw new Error("tailscale exited with code 1");
       }
       return "";
@@ -651,7 +651,7 @@ describe("refreshTailscaleServe", () => {
     expect(() => mod.refreshTailscaleServe(3000, 4000)).not.toThrow();
 
     const calls = execSync.mock.calls.map((call) => String(call[0]));
-    expect(calls.some((cmd) => cmd.includes("--set-path=/yoplai "))).toBe(
+    expect(calls.some((cmd) => cmd.includes("--set-path=/mage "))).toBe(
       true
     );
   });

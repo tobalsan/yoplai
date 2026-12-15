@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readEnv, type Extension, type GatewayConfig } from "@yoplai/shared";
+import { readEnv, withLegacyEnv, type Extension, type GatewayConfig } from "@mage/shared";
 import {
   loadConfig,
   getAgent,
@@ -59,6 +59,8 @@ export async function startGatewayCommand(
 
 async function startLockedGateway(opts: GatewayCommandOptions, homeLock: HomeLock): Promise<StartedGateway> {
   const rawConfig = loadConfig();
+  if (opts.dev) process.env.MAGE_DEV = "1";
+  Object.assign(process.env, withLegacyEnv(process.env));
   const resolvedStartupConfig = await resolveStartupConfig(rawConfig);
   const extensions = await loadExtensions(resolvedStartupConfig);
   const extensionRuntime = getExtensionRuntime();
@@ -79,10 +81,6 @@ async function startLockedGateway(opts: GatewayCommandOptions, homeLock: HomeLoc
     }
     setSingleAgentMode(opts.agentId);
     console.log(`Single-agent mode: ${agent.name} (${agent.id})`);
-  }
-
-  if (opts.dev) {
-    process.env.YOPLAI_DEV = "1";
   }
 
   const innerApi = buildInnerApi(extensions);

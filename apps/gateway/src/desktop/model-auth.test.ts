@@ -9,7 +9,7 @@ let root: string;
 beforeEach(async () => {
   vi.resetModules();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-model-auth-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   await fs.mkdir(home);
   stubDesktopTestEnv(root, home);
   const { configureRelay } = await import("../relay/state.js");
@@ -34,7 +34,7 @@ it.each([
   // The environment key must not be used as a stand-in either.
   const request = { provider: "opencode-go", model: "glm-5.3-flash", env: { OPENCODE_API_KEY: "fake-env-go" } };
   await expect(resolveGatewayModelCredentials({ ...request, source })).rejects.toThrow(message);
-  vi.stubEnv("YOPLAI_DESKTOP", undefined);
+  vi.stubEnv("MAGE_DESKTOP", undefined);
   await expect(resolveGatewayModelCredentials({ ...request, source })).rejects.toThrow(message);
   expect(await resolveGatewayModelCredentials(request)).toMatchObject({ apiKey: "fake-env-go" });
 });
@@ -47,7 +47,7 @@ it("keeps the owned and environment pins working", async () => {
   await fs.unlink(path.join(home, "auth.json"));
   expect(await resolveGatewayModelCredentials({ ...request, source: "environment", env: { OPENCODE_API_KEY: "fake-env-go" } })).toMatchObject({ apiKey: "fake-env-go" });
   await expect(resolveGatewayModelCredentials({ ...request, source: "owned" })).rejects.toThrow(
-    "Yoplai credential is not available. Sign in again or pick another source.",
+    "Mage credential is not available. Sign in again or pick another source.",
   );
 });
 
@@ -76,8 +76,8 @@ it.each([
   { source: "owned", stopReason: "error", status: 403, reason: "Billing access denied", kind: "quota", retry: false, fallback: false },
   { source: "owned", stopReason: "error", status: 429, reason: "Quota exceeded", kind: "quota", retry: true, fallback: true },
 ] as const)("sanitizes $source provider results with HTTP $status ($kind)", async ({ source, stopReason, status, reason, kind, retry, fallback }) => {
-  const { isRetryableProviderError, isFallbackEligibleError } = await import("@yoplai/shared");
-  const { classifyRunFailure } = await import("@yoplai/shared/run-failure");
+  const { isRetryableProviderError, isFallbackEligibleError } = await import("@mage/shared");
+  const { classifyRunFailure } = await import("@mage/shared/run-failure");
   const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai");
   const { createModelAuth } = await import("./model-auth.js");
   if (source === "owned") await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "fake-owned" } }));

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FileAttachment, SlackComponentConfig } from "@yoplai/shared";
+import type { FileAttachment, SlackComponentConfig } from "@mage/shared";
 import type { SdkAdapter, SdkRunParams } from "../sdk/types.js";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
@@ -55,7 +55,7 @@ describe("Slack thread routing through gateway persistence", () => {
   let home: string;
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), "slack-gateway-"));
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     vi.resetModules();
     slack.messages.length = 0;
     slack.postMessage.mockReset().mockResolvedValue({ ts: "agent-reply" });
@@ -78,7 +78,7 @@ describe("Slack thread routing through gateway persistence", () => {
   });
   afterEach(async () => {
     const { stopSlackBots, getSlackPairingService } =
-      await import("@yoplai/extension-slack");
+      await import("@mage/extension-slack");
     await stopSlackBots();
     getSlackPairingService()?.close();
     vi.unstubAllEnvs();
@@ -92,7 +92,7 @@ describe("Slack thread routing through gateway persistence", () => {
       const { loadConfig, getAgent } = await import("../config/index.js");
       const { createExtensionContext } =
         await import("../extensions/context.js");
-      const { startSlackBots } = await import("@yoplai/extension-slack");
+      const { startSlackBots } = await import("@mage/extension-slack");
       await startSlackBots(createExtensionContext(loadConfig()), {
         agents: [getAgent("connie")!],
         componentConfig: {
@@ -171,7 +171,7 @@ describe("Slack thread routing through gateway persistence", () => {
         stopSlackBots,
         SlackPairingService,
         createSlackThreadSessionBindingStore,
-      } = await import("@yoplai/extension-slack");
+      } = await import("@mage/extension-slack");
       const { setSlackPairingService } =
         await import("../../../../packages/extensions/slack/src/pairing.js");
       const { getFullHistory } = await import("../history/store.js");
@@ -180,7 +180,7 @@ describe("Slack thread routing through gateway persistence", () => {
       const { getMediaFileMetadata, resolveMediaFilePath } =
         await import("../media/metadata.js");
       const { getUserHistoryDir } =
-        await import("@yoplai/extension-multi-user/isolation");
+        await import("@mage/extension-multi-user/isolation");
       const config = loadConfig();
       const ctx = createExtensionContext(config);
       const pairing = new SlackPairingService(home, "http://localhost:4000");
@@ -310,7 +310,7 @@ describe("Slack thread routing through gateway persistence", () => {
       ).toBe(false);
       const freshContext = await import("../extensions/context.js");
       const freshConfig = await import("../config/index.js");
-      const freshSlack = await import("@yoplai/extension-slack");
+      const freshSlack = await import("@mage/extension-slack");
       const freshPairing =
         await import("../../../../packages/extensions/slack/src/pairing.js");
       freshPairing.setSlackPairingService(pairing);

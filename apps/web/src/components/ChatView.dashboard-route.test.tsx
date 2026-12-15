@@ -75,7 +75,7 @@ it("keeps a linked dashboard active beside saved frames through the real reload 
   vi.stubGlobal("innerWidth", 1280);
   const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1000, right: 1000 } as DOMRect);
   history.replaceState({}, "", "/chat/sage?session=saved-session&dashboard=garden");
-  sessionStorage.setItem("yoplai.chat-panel-tabs.v1:sage:saved-session", JSON.stringify({
+  sessionStorage.setItem("mage.chat-panel-tabs.v1:sage:saved-session", JSON.stringify({
     tabs: [
       { key: "yoplai\nui://yoplai/dashboard\nweather", frame: { id: "weather", title: "Weather" } },
       { key: "yoplai\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } },
@@ -95,7 +95,7 @@ it("keeps a linked dashboard active beside saved frames through the real reload 
 it("restores Main with a rotated classic key and admits one rapid composer submission", async () => {
   setCapabilitiesForTests({ multiUser: true, user: { id: "main-router" } });
   history.replaceState({}, "", "/chat/sage");
-  localStorage.setItem("yoplai:sessionKey:sage", "web-greenhouse");
+  localStorage.setItem("mage:sessionKey:sage", "web-greenhouse");
   const fetchStub = vi.mocked(fetch);
   const fallback = fetchStub.getMockImplementation()!;
   fetchStub.mockImplementation(async (input, init) => {

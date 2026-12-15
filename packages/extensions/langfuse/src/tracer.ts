@@ -20,7 +20,7 @@ import {
   type AgentContext,
   type AgentHistoryEvent,
   type AgentStreamEvent,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { GenerationState, TraceState } from "./types.js";
 
 const IDLE_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
@@ -294,11 +294,11 @@ export class LangfuseTracer {
     }
 
     const surface = toSurface(event);
-    const traceName = event.trace?.name ?? `yoplai:${surface}:${event.agentId}`;
+    const traceName = event.trace?.name ?? `mage:${surface}:${event.agentId}`;
     const rawSessionId = event.sessionId.startsWith(`${surface}:`)
       ? event.sessionId.slice(surface.length + 1)
       : event.sessionId;
-    const sessionId = `yoplai:${surface}:${event.agentId}:${rawSessionId}`;
+    const sessionId = `mage:${surface}:${event.agentId}:${rawSessionId}`;
 
     const state: Omit<TraceState, "trace"> = {
       traceName,

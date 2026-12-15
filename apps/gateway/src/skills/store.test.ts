@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SkillStore } from "./store.js";
 
 let home: string;
-beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-skills-")); });
+beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-skills-")); });
 afterEach(async () => { await fs.rm(home, { recursive: true, force: true }); });
 const input = (body = "Use a friendly greeting.") => ({ files: [{ path: "SKILL.md", content: `---\nname: greetings\ndescription: Friendly greetings\n---\n${body}` }] });
 
@@ -107,14 +107,25 @@ it("rejects oversized decoded base64 content with the documented size error", as
   expect(await fs.readdir(home)).toEqual([]);
 });
 
+it("restricts a curated skill using the Yoplai sidecar until a Mage sidecar exists", async () => {
+  const directory = path.join(home, "skill-library/default/greetings");
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, "SKILL.md"), input().files[0].content);
+  await fs.writeFile(path.join(directory, ".yoplai.json"), '{"agents":["legacy-agent"]}');
+  const store = new SkillStore(home);
+  expect(await store.defaults()).toMatchObject([{ name: "greetings", agents: ["legacy-agent"] }]);
+  await fs.writeFile(path.join(directory, ".mage.json"), '{"agents":["current-agent"]}');
+  expect(await store.defaults()).toMatchObject([{ name: "greetings", agents: ["current-agent"] }]);
+});
+
 it("skips a curated skill when its present agent-restriction sidecar is null", async () => {
   const directory = path.join(home, "skill-library/default/greetings");
   await fs.mkdir(directory, { recursive: true });
   await fs.writeFile(path.join(directory, "SKILL.md"), input().files[0].content);
-  await fs.writeFile(path.join(directory, ".yoplai.json"), "null");
+  await fs.writeFile(path.join(directory, ".mage.json"), "null");
   const store = new SkillStore(home);
   expect(await store.defaults()).toEqual([]);
-  await fs.rm(path.join(directory, ".yoplai.json"));
+  await fs.rm(path.join(directory, ".mage.json"));
   expect((await store.defaults()).map((skill) => skill.name)).toEqual(["greetings"]);
 });
 

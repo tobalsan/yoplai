@@ -8,7 +8,7 @@ describe("shared script runner inputs", () => {
   let workspaceDir: string;
 
   beforeEach(async () => {
-    workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-shared-script-"));
+    workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-shared-script-"));
   });
 
   afterEach(async () => {
@@ -40,20 +40,20 @@ describe("shared script runner inputs", () => {
 
   it("merges supplied environment over inherited environment", async () => {
     await fs.writeFile(path.join(workspaceDir, "env.sh"),
-      'printf "%s\\n%s\\n" "$YOPLAI_SCRIPT_TEST_VALUE" "$YOPLAI_SCRIPT_TEST_INHERITED"\n');
-    process.env.YOPLAI_SCRIPT_TEST_VALUE = "inherited";
-    process.env.YOPLAI_SCRIPT_TEST_INHERITED = "retained";
+      'printf "%s\\n%s\\n" "$MAGE_SCRIPT_TEST_VALUE" "$MAGE_SCRIPT_TEST_INHERITED"\n');
+    process.env.MAGE_SCRIPT_TEST_VALUE = "inherited";
+    process.env.MAGE_SCRIPT_TEST_INHERITED = "retained";
     try {
       const result = await runScript({
         workspaceDir,
         script: "env.sh",
         timeoutMs: 5000,
-        env: { YOPLAI_SCRIPT_TEST_VALUE: "overridden" },
+        env: { MAGE_SCRIPT_TEST_VALUE: "overridden" },
       });
       expect(result.stdout).toBe("overridden\nretained\n");
     } finally {
-      delete process.env.YOPLAI_SCRIPT_TEST_VALUE;
-      delete process.env.YOPLAI_SCRIPT_TEST_INHERITED;
+      delete process.env.MAGE_SCRIPT_TEST_VALUE;
+      delete process.env.MAGE_SCRIPT_TEST_INHERITED;
     }
   });
 

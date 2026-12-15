@@ -9,7 +9,7 @@ import { expect } from "vitest";
 const entry = fileURLToPath(new URL("./durable-crash-child.ts", import.meta.url));
 
 export async function crashFixture(multiUser = false) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-durable-crash-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-durable-crash-"));
   const children = new Map<ChildProcess, Promise<unknown[]>>();
 
   async function kill(child: ChildProcess) {
@@ -26,7 +26,7 @@ export async function crashFixture(multiUser = false) {
       const args = ["--import", "tsx", "--conditions=development", entry, phase, multiUser ? "multi-user" : "single-user"];
       if (activeAgent) args.push(activeAgent);
       const child = spawn(process.execPath, args, {
-        env: { ...process.env, YOPLAI_HOME: home },
+        env: { ...process.env, MAGE_HOME: home },
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       });
       const exit = once(child, "exit");

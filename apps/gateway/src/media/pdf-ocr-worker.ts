@@ -11,7 +11,7 @@ const fra = require("@tesseract.js-data/fra") as { langPath: string; gzip: boole
 
 type Input = { data: Uint8Array; pages: number[]; maxPages: number; maxOutput: number };
 export const MAX_RENDER_PIXELS = 16_000_000;
-const tessdataDir = path.join(os.tmpdir(), "yoplai-tessdata-v1");
+const tessdataDir = path.join(os.tmpdir(), "mage-tessdata-v1");
 const tessdataLock = `${tessdataDir}.lock`;
 
 export function bundledTessdataAssets(): string[] {
@@ -129,8 +129,8 @@ export async function ocrPdfPages(input: Input): Promise<Array<{ number: number;
   }
 }
 
-if (process.send && process.env.YOPLAI_PDF_OCR_WORKER === "1") {
-  if (process.env.YOPLAI_PDF_OCR_OFFLINE === "1") {
+if (process.send && process.env.MAGE_PDF_OCR_WORKER === "1") {
+  if (process.env.MAGE_PDF_OCR_OFFLINE === "1") {
     globalThis.fetch = async () => { throw new Error("OCR must not download runtime assets"); };
   }
   const usage = () => {

@@ -4,20 +4,22 @@ import path from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const LABEL = "com.yoplai.gateway";
-const LEGACY_LABEL = "com.aihub.gateway";
+const LABEL = "com.mage.gateway";
+const LEGACY_LABEL = "com.yoplai.gateway";
 
 const launchd = vi.hoisted(() => ({
   loaded: new Set<string>(),
   calls: [] as string[][],
   failBootstrapFor: null as string | null,
+  plistHome: undefined as string | undefined,
 }));
 
 // No real launchctl ever runs: every invocation is served from `launchd`.
 vi.mock("node:child_process", () => ({
-  execSync: vi.fn(() => "/usr/local/bin/yoplai\n"),
+  execSync: vi.fn(() => "/usr/local/bin/mage\n"),
   execFileSync: vi.fn((file: string, args: string[]) => {
     launchd.calls.push([file, ...args]);
+    if (file === "/usr/bin/plutil") return launchd.plistHome ?? "";
     const [cmd, target, plistPath] = args;
     if (cmd === "print") {
       if (!launchd.loaded.has(target)) {
@@ -45,7 +47,7 @@ vi.mock("node:child_process", () => ({
 
 const originalPlatform = process.platform;
 const originalHome = process.env.HOME;
-const originalConfigHome = process.env.YOPLAI_HOME;
+const originalConfigHome = process.env.MAGE_HOME;
 
 let homeDir: string;
 let logs: string[];
@@ -88,14 +90,15 @@ async function run(command: string): Promise<void> {
 
 describe("gateway service launchd label", () => {
   beforeEach(() => {
-    homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-service-"));
+    homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-service-"));
     process.env.HOME = homeDir;
-    process.env.YOPLAI_HOME = path.join(homeDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(homeDir, ".mage");
     Object.defineProperty(process, "platform", { value: "darwin" });
 
     launchd.loaded.clear();
     launchd.calls.length = 0;
     launchd.failBootstrapFor = null;
+    launchd.plistHome = undefined;
 
     logs = [];
     warnings = [];
@@ -119,8 +122,8 @@ describe("gateway service launchd label", () => {
     Object.defineProperty(process, "platform", { value: originalPlatform });
     if (originalHome === undefined) delete process.env.HOME;
     else process.env.HOME = originalHome;
-    if (originalConfigHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = originalConfigHome;
+    if (originalConfigHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = originalConfigHome;
     fs.rmSync(homeDir, { recursive: true, force: true });
   });
 
@@ -202,6 +205,18 @@ describe("gateway service launchd label", () => {
       expect(fs.readFileSync(plistPathFor(LABEL), "utf-8")).toContain(
         `<string>${LABEL}</string>`
       );
+    });
+
+    it("keeps a custom home from the existing plist when no shell override is set", async () => {
+      installPlist(LEGACY_LABEL, true);
+      delete process.env.MAGE_HOME;
+      launchd.plistHome = path.join(homeDir, "my agents");
+
+      await run("install");
+
+      const plist = fs.readFileSync(plistPathFor(LABEL), "utf8");
+      expect(plist).toContain(`<key>MAGE_HOME</key>\n    <string>${launchd.plistHome}</string>`);
+      expect(fs.existsSync(path.join(launchd.plistHome, "logs"))).toBe(true);
     });
 
     it("rolls back to the legacy install when the new bootstrap fails", async () => {
@@ -298,8 +313,8 @@ describe("gateway service launchd label", () => {
   });
 
   describe("restart gate", () => {
-    function writeState(pid: number, turns: object[]): void {
-      const file = path.join(homeDir, ".yoplai", "run", "active-turns.json");
+    function writeState(pid: number, turns: object[], serviceHome = path.join(homeDir, ".mage")): void {
+      const file = path.join(serviceHome, "run", "active-turns.json");
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(
         file,
@@ -319,7 +334,7 @@ describe("gateway service launchd label", () => {
     });
 
     it("idle exits 0 when the state file is unparseable", async () => {
-      const file = path.join(homeDir, ".yoplai", "run", "active-turns.json");
+      const file = path.join(homeDir, ".mage", "run", "active-turns.json");
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, "{not json");
       await run("idle");
@@ -357,6 +372,17 @@ describe("gateway service launchd label", () => {
       installPlist(LABEL, true);
       writeState(process.pid, [busyTurn]);
       await expect(run("restart")).rejects.toThrow("process.exit(1)");
+      expect(callIndex("kickstart")).toBe(-1);
+    });
+
+    it.each([LABEL, LEGACY_LABEL])("refuses to restart %s while its configured home is busy", async (label) => {
+      installPlist(label, true);
+      launchd.plistHome = path.join(homeDir, "service-home");
+      writeState(process.pid, [busyTurn], launchd.plistHome);
+
+      await expect(run("restart")).rejects.toThrow("process.exit(1)");
+
+      expect(logs.join("\n")).toContain("Gateway is busy");
       expect(callIndex("kickstart")).toBe(-1);
     });
 

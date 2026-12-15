@@ -3,7 +3,7 @@ import type {
   Extension,
   ExtensionAgentToolContext,
   GatewayConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { resolveStartupConfig } from "../config/validate.js";
 import { updateAgentExtensionConfig } from "../extensions/agent-config-writer.js";
@@ -162,7 +162,7 @@ async function canConfigureAgent(
   const registry = await import("../extensions/registry.js");
   if (!registry.isExtensionLoaded("multiUser")) return true;
   if (!userId) return false;
-  const { canUserUseAgent, getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+  const { canUserUseAgent, getMultiUserRuntime } = await import("@mage/extension-multi-user");
   const runtime = getMultiUserRuntime();
   if (!runtime) return false;
   const user = runtime.db

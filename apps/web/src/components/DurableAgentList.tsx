@@ -30,8 +30,8 @@ export type SidebarMenuProps = {
 };
 
 type AgentDeletion = { id: string; phase: "confirm" | "deleting" | "leaving" | "failed"; message?: string };
-const collapsedGroupsKey = "yoplai:collapsed-agent-groups";
-const roomsCollapsedKey = "yoplai:collapsed-rooms";
+const collapsedGroupsKey = "mage:collapsed-agent-groups";
+const roomsCollapsedKey = "mage:collapsed-rooms";
 
 function readCollapsedGroups(): Set<string> {
   try {

@@ -8,7 +8,7 @@ import {
   validateChannelFields,
   type AgentConfig,
   type Extension,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 export function readAgentChannelConfig(agent: AgentConfig) {
   const block = agent.extensions?.mattermost;

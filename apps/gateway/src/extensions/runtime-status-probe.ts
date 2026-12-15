@@ -1,4 +1,4 @@
-import type { AgentRuntime, RuntimeStatus } from "@yoplai/shared";
+import type { AgentRuntime, RuntimeStatus } from "@mage/shared";
 
 export async function probeStatus(runtime: AgentRuntime): Promise<RuntimeStatus | null> {
   if (!runtime.status) return null;

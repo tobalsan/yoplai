@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { listReleaseCatalog } from "./release-catalog.js";
 import { fetchReleaseCatalog } from "./release-catalog-fetch.js";
 import { fixtureRelease, packFixture } from "./release-bundle.fixture.js";
@@ -21,6 +21,21 @@ afterEach(async () => {
 });
 
 describe("release catalog", () => {
+  it("honors the legacy minimum version and prefers the Mage field when supplied", async () => {
+    const { minMage, ...entry } = fixture.entry;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      ...fixture.catalog, extensions: [
+        { ...entry, id: "legacy", minYoplai: "999.0.0" },
+        { ...entry, id: "current", minMage, minYoplai: "999.0.0" },
+      ],
+    })));
+    const { entries } = await listReleaseCatalog(listConfig());
+    expect(entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "legacy", minMage: "999.0.0", state: "incompatible" }),
+      expect.objectContaining({ id: "current", minMage: "0.11.0", state: "available" }),
+    ]));
+  });
+
   it("inlines SVG bytes even when the asset is served as application/octet-stream", async () => {
     const iconUrl = "https://assets.example.test/v1/sample.svg";
     const svg = '<?xml version="1.0"?><?icon fixture?><!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1H0z"/></svg>';

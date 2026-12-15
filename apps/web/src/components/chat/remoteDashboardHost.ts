@@ -1,4 +1,4 @@
-import { addGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import { addGatewaySuffix } from "@mage/shared/agent-id-wire";
 import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import {
   DashboardViewError,

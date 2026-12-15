@@ -40,18 +40,18 @@ path. Script-only runs and gates that skip the agent produce their usual output.
 ## CLI
 
 ```bash
-yoplai scheduler add my-agent --cron "0 * * * *" --tz UTC \
+mage scheduler add my-agent --cron "0 * * * *" --tz UTC \
   -m "Run hourly check"
 
-yoplai scheduler add my-agent --cron "0 9 * * *" \
+mage scheduler add my-agent --cron "0 9 * * *" \
   --tz America/New_York \
   -m "Generate standup" \
   --provider anthropic --model claude-sonnet-4
 
-yoplai scheduler list --agent my-agent
-yoplai scheduler run my-agent <job-id>
-yoplai scheduler tail my-agent <job-id>
-yoplai scheduler rm my-agent <job-id> -y
+mage scheduler list --agent my-agent
+mage scheduler run my-agent <job-id>
+mage scheduler tail my-agent <job-id>
+mage scheduler rm my-agent <job-id> -y
 ```
 
 Manual run uses same execution/output path, works for disabled jobs, and does not shift next cron fire. Concurrent execution of same job is rejected/skipped.
@@ -117,6 +117,6 @@ Global overrides:
 Run now or inspect without mutation:
 
 ```bash
-yoplai dream my-agent
-yoplai dream my-agent --dry-run
+mage dream my-agent
+mage dream my-agent --dry-run
 ```

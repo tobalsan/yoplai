@@ -1,4 +1,4 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs/promises";
@@ -6,7 +6,7 @@ import path from "node:path";
 import {
   discoverExternalExtensions, extensionIdSchema, readInstallRecord,
   type GatewayConfig, type InstallRecord, type ReleaseCatalogEntry, type ReleaseCatalogRow, type ReleaseCatalogView,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   getExternalExtensionsPath, getLoadedExtensions, reconcileExternal, reservedExtensionIds, withExtensionMutation,
 } from "./registry.js";
@@ -89,7 +89,7 @@ async function checkCollision(root: string, id: string) {
 function row(config: GatewayConfig, id: string, entry?: ReleaseCatalogEntry, installed?: InstallRecord, manual = false): ReleaseCatalogRow {
   const usedByAgents = config.agents.filter((agent) => agent.extensions && Object.hasOwn(agent.extensions, id)).length;
   const state = manual ? "manual" : installed && (!entry || installed.sha256 === entry.sha256) ? "installed"
-    : entry && compareVersions(entry.minYoplai, gatewayVersion) > 0 ? "incompatible"
+    : entry && compareVersions(entry.minMage, gatewayVersion) > 0 ? "incompatible"
     : installed ? "update" : "available";
   const runtime = installed && !manual && getLoadedExtensions().some((extension) => extension.id === id && isRuntimeExtension(extension));
   return { ...entry, id, state, installedVersion: installed?.version, usedByAgents, ...(runtime ? { runtime: true } : {}) };
@@ -217,8 +217,8 @@ export function installFromCatalog(config: GatewayConfig, id: string, actor: str
     const entry = result.catalog?.extensions.find((item) => item.id === id);
     if (!result.catalog) throw new CatalogOperationError(502, "Catalog not reachable.");
     if (!entry) throw new CatalogOperationError(404, "Extension not found in the catalog.");
-    if (compareVersions(entry.minYoplai, gatewayVersion) > 0) {
-      throw new CatalogOperationError(409, `This extension needs ${platformName(config.branding)} ${entry.minYoplai}.`);
+    if (compareVersions(entry.minMage, gatewayVersion) > 0) {
+      throw new CatalogOperationError(409, `This extension needs ${platformName(config.branding)} ${entry.minMage}.`);
     }
     const target = path.join(root, id);
     await checkTarget(target);

@@ -1,11 +1,11 @@
 {
-  "name": "@yoplai/gateway",
+  "name": "@mage/gateway",
   "version": "0.30.0",
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
-    "yoplai": "./dist/cli/index.js",
-    "aihub": "./dist/cli/index.js"
+    "mage": "./dist/cli/index.js",
+    "yoplai": "./dist/cli/index.js"
   },
   "scripts": {
     "build": "tsc && mkdir -p dist/canvas/assets dist/skills dist/agent-management/avatars && cp -R src/canvas/assets/. dist/canvas/assets/ && cp -R src/skills/. dist/skills/ && cp -R ../web/public/avatars/. dist/agent-management/avatars/",
@@ -13,20 +13,20 @@
     "start": "node dist/cli/index.js gateway"
   },
   "dependencies": {
-    "@yoplai/extension-human-chat": "workspace:*",
-    "@yoplai/extension-discord": "workspace:*",
-    "@yoplai/extension-irc": "workspace:*",
-    "@yoplai/extension-heartbeat": "workspace:*",
-    "@yoplai/extension-langfuse": "workspace:*",
-    "@yoplai/extension-mattermost": "workspace:*",
-    "@yoplai/extension-multi-user": "workspace:*",
-    "@yoplai/extension-orchestrator": "workspace:*",
-    "@yoplai/extension-scheduler": "workspace:*",
-    "@yoplai/extension-slack": "workspace:*",
-    "@yoplai/extension-subagents": "workspace:*",
-    "@yoplai/extension-telegram": "workspace:*",
-    "@yoplai/extension-webhooks": "workspace:*",
-    "@yoplai/shared": "workspace:*",
+    "@mage/extension-human-chat": "workspace:*",
+    "@mage/extension-discord": "workspace:*",
+    "@mage/extension-irc": "workspace:*",
+    "@mage/extension-heartbeat": "workspace:*",
+    "@mage/extension-langfuse": "workspace:*",
+    "@mage/extension-mattermost": "workspace:*",
+    "@mage/extension-multi-user": "workspace:*",
+    "@mage/extension-orchestrator": "workspace:*",
+    "@mage/extension-scheduler": "workspace:*",
+    "@mage/extension-slack": "workspace:*",
+    "@mage/extension-subagents": "workspace:*",
+    "@mage/extension-telegram": "workspace:*",
+    "@mage/extension-webhooks": "workspace:*",
+    "@mage/shared": "workspace:*",
     "@earendil-works/chord": "1.9.1",
     "@earendil-works/pi-agent-core": "^1.9.1",
     "@earendil-works/pi-ai": "^1.9.1",
@@ -53,6 +53,7 @@
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/fra": "1.0.0",
     "ws": "^8.19.0",
+    "typebox": "1.3.27",
     "xlsx": "^0.18.5",
     "yaml": "^2.9.1",
     "zod": "^3.25.76"
@@ -66,7 +67,6 @@
     "@types/jsdom": "^21.1.7",
     "@types/proper-lockfile": "^4.1.4",
     "@types/ws": "^8.18.1",
-    "tsx": "^4.21.0",
-    "typebox": "1.3.27"
+    "tsx": "^4.21.0"
   }
 }

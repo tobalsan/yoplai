@@ -177,10 +177,10 @@ export class ClaudeRpcRunner implements WorkerRunner {
     const child = spawn(cmd, args, {
       cwd: input.workspace,
       env: sanitizedWorkerEnv({
-        YOPLAI_RUN_ID: input.runId,
-        YOPLAI_PROJECT_ID: input.project.id,
-        YOPLAI_ISSUE_ID: input.issue.id,
-        YOPLAI_ISSUE_IDENTIFIER: input.issue.identifier,
+        MAGE_RUN_ID: input.runId,
+        MAGE_PROJECT_ID: input.project.id,
+        MAGE_ISSUE_ID: input.issue.id,
+        MAGE_ISSUE_IDENTIFIER: input.issue.identifier,
       }),
       stdio: ["pipe", "pipe", "pipe"],
       detached: false,

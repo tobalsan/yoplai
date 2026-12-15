@@ -423,7 +423,7 @@ it("toggles the sidebar with ⌘B on a Chats screen and does nothing on a screen
   history.replaceState({}, "", "/chat/demo");
   dispose = render(() => <App />, root);
   await findByRole(root, "region", { name: "Chat transcript" });
-  const stored = () => localStorage.getItem("yoplai:sidebar-collapsed");
+  const stored = () => localStorage.getItem("mage:sidebar-collapsed");
   pressCmdB();
   expect(stored()).toBe("true");
   pressCmdB();

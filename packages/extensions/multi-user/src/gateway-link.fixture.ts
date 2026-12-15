@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type Database from "better-sqlite3";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { createMultiUserAuth, type MultiUserAuth } from "./auth.js";
 import { ensureManagedKeyPrefixIndex, initializeMultiUserDatabase } from "./db.js";
 import { randomBase64Url, s256Challenge } from "./gateway-link-codec.js";
@@ -26,7 +26,7 @@ export type LinkFixture = {
 };
 
 export async function createLinkFixture(options: Partial<GatewayLinkServiceOptions> = {}): Promise<LinkFixture> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-gateway-link-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-gateway-link-"));
   const db = initializeMultiUserDatabase(path.join(dir, "auth.db"));
   const config = GatewayConfigSchema.parse({
     version: 2,

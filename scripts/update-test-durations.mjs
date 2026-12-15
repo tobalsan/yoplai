@@ -2,7 +2,7 @@
 // reports, one per shard or one for a whole run: pnpm exec vitest run --shard=i/n --reporter=json --outputFile=<file>
 // Durations should come from a CI runner: a fast local machine ranks subprocess-heavy files lower than CI does.
 // Usage: node scripts/update-test-durations.mjs [--root <checkout root the reports came from>] <report.json> [more-report.json ...]
-// A report from another machine or checkout needs --root, for instance /home/runner/work/yoplai/yoplai on GitHub Actions.
+// A report from another machine or checkout needs --root, for instance /home/runner/work/mage/mage on GitHub Actions.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Hono, type Context } from "hono";
-import { getUserHistoryDir } from "@yoplai/extension-multi-user/isolation";
+import { getUserHistoryDir } from "@mage/extension-multi-user/isolation";
 import { CONFIG_DIR } from "../config/index.js";
 import { appendSessionMeta } from "../history/store.js";
 import { isSafeSessionId, parseSessionFileName } from "../history/sessions.js";

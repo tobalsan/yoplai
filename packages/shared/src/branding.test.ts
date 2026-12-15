@@ -5,10 +5,10 @@ describe("platformName", () => {
   it.each([
     [{ name: "Acme" }, "Acme"],
     [{ name: "  Acme  " }, "Acme"],
-    [{ name: "" }, "Yoplai"],
-    [{ name: "  \t" }, "Yoplai"],
-    [{ name: null }, "Yoplai"],
-    [undefined, "Yoplai"],
+    [{ name: "" }, "Mage"],
+    [{ name: "  \t" }, "Mage"],
+    [{ name: null }, "Mage"],
+    [undefined, "Mage"],
   ])("resolves %j to %s", (branding, expected) => {
     expect(platformName(branding)).toBe(expected);
   });

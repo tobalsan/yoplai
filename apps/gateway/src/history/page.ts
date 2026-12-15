@@ -1,4 +1,4 @@
-import type { FullHistoryMessage, SimpleHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage, SimpleHistoryMessage } from "@mage/shared";
 
 type Message = FullHistoryMessage | SimpleHistoryMessage;
 export function historyPage<T extends Message>(messages: T[], limit: number, before?: string): { messages: T[]; nextCursor?: string; historyOffset: number } {

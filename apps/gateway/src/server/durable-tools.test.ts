@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Extension, ExtensionAgentTool, ExtensionContext, ExtensionInput } from "@yoplai/shared";
+import type { Extension, ExtensionAgentTool, ExtensionContext, ExtensionInput } from "@mage/shared";
 import { beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -221,7 +221,7 @@ it("assembles the host prompt with owner-specific contributions", async () => {
     gateway.script("Hello Alice.", "Hello Bob.");
     expect((await gateway.send("alice", "Hello.", { clientSendId: "alice-prompt" })).status).toBe(202);
     expect((await gateway.send("bob", "Hello.", { clientSendId: "bob-prompt" })).status).toBe(202);
-    expect(gateway.prompt(0)).toContain("You are an AI agent running inside Yoplai");
+    expect(gateway.prompt(0)).toContain("You are an AI agent running inside Mage");
     expect(gateway.prompt(0)).toContain("Read `USER.md`");
     expect(gateway.prompt(0)).toContain("This appears to be your first launch in this workspace.");
     expect(gateway.prompt(0)).toContain("## Self-improvement");
@@ -632,7 +632,7 @@ it("refreshes the model when a final-response steer starts a separate run", asyn
 it("keeps active bookkeeping hidden and projects completed file calls behind a reply reviewer", async () => {
   const entered = latch();
   const release = latch();
-  const { humanChatExtension } = await import("@yoplai/extension-human-chat");
+  const { humanChatExtension } = await import("@mage/extension-human-chat");
   const gateway = await startDurableTestGateway({
     extraYaml: "extensions: { human-chat: { enabled: true } }",
     fixtureExtensions: [

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, Extension, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, Extension, GatewayConfig } from "@mage/shared";
 import {
   buildCapabilityCatalog,
   listReachableMcpTools,

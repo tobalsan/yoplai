@@ -16,7 +16,7 @@ export async function runCatalogRuntimeFixture(mode: string | string[], timeout 
   try {
     for (const step of [mode].flat()) {
       await run(process.execPath, ["--conditions=development", "--import", "tsx", fixture, step], {
-        env: { ...process.env, ...env, YOPLAI_HOME: home }, timeout,
+        env: { ...process.env, ...env, MAGE_HOME: home }, timeout,
       });
     }
   } finally {

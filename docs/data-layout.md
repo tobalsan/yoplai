@@ -1,10 +1,10 @@
 # Data layout
 
-`YOPLAI_HOME` defaults to `~/.yoplai`. Keep runtime data outside repository and protect backups.
+`MAGE_HOME` defaults to `~/.mage`. Keep runtime data outside repository and protect backups.
 
 | Path                         | Purpose                                         |
 | ---------------------------- | ----------------------------------------------- |
-| `yoplai.json`                | Required v3 instance config                     |
+| `mage.json`                | Required v3 instance config                     |
 | `.env`                       | Instance environment aliases/secrets            |
 | `auth.json`                  | Pi OAuth/API credentials                        |
 | `models.json`                | Optional custom provider definitions            |
@@ -99,4 +99,4 @@ Back up config, agent workspaces, canonical history, and databases. Decide wheth
 
 ## Repo-local development data
 
-`pnpm init-dev-config` creates `./.yoplai` for repository fixtures only. Export `YOPLAI_HOME="$PWD/.yoplai"` to use it; default resolver otherwise uses `~/.yoplai`.
+`pnpm init-dev-config` creates `./.mage` for repository fixtures only. Export `MAGE_HOME="$PWD/.mage"` to use it; default resolver otherwise uses `~/.mage`.

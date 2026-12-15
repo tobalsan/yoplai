@@ -9,12 +9,12 @@ import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 const home = process.env.FIXTURE_HOME ?? "";
 const label = process.env.FIXTURE_LABEL ?? "gateway";
-process.env.YOPLAI_HOME = path.join(home, ".yoplai");
+process.env.MAGE_HOME = path.join(home, ".mage");
 process.env.HOME = home;
 const roomLending = process.env.FIXTURE_LEND_ROOMS === "1";
 if (roomLending) os.hostname = () => "orchard-desktop";
 
-await writeTestV3Config(process.env.YOPLAI_HOME, {
+await writeTestV3Config(process.env.MAGE_HOME, {
   agents: (process.env.FIXTURE_AGENTS ?? "").split(",").map((id) => ({ id, model: { provider: "faux", model: "fixture" } })),
   ...(roomLending && { extraConfig: { rooms: { lendAgents: true } } }),
 });

@@ -1,5 +1,5 @@
-import type { AgentConfig, ChannelConversationType, FileAttachment } from "@yoplai/shared";
-import { DEFAULT_MAIN_KEY, buildTelegramContext } from "@yoplai/shared";
+import type { AgentConfig, ChannelConversationType, FileAttachment } from "@mage/shared";
+import { DEFAULT_MAIN_KEY, buildTelegramContext } from "@mage/shared";
 import { getTelegramContext } from "../context.js";
 import {
   matchesChatAllowlist,

@@ -2,7 +2,7 @@ import {
   NO_REPLY_TOKEN,
   isNoReply,
   type StreamEvent,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 export { NO_REPLY_TOKEN, isNoReply };
 

@@ -16,7 +16,7 @@ import {
   resolveHomeDir,
   type Extension,
   type UiConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { logError } from "../logging.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -73,7 +73,7 @@ function resetTailscaleServe(): void {
 // Pre-rename tailscale serve path. `tailscale serve` writes into tailscaled's
 // persistent serve config, which lives outside this repo and survives
 // restarts/reboots, so upgrading the binary alone does not remove it.
-const LEGACY_SERVE_PATH = "/aihub";
+const LEGACY_SERVE_PATH = "/yoplai";
 let clearedLegacyServePath = false;
 
 function clearLegacyTailscaleServePath(): void {
@@ -96,7 +96,7 @@ export function refreshTailscaleServe(port: number, gatewayPort: number): void {
     clearedLegacyServePath = true;
     clearLegacyTailscaleServePath();
   }
-  enableTailscaleServe(port, "/yoplai");
+  enableTailscaleServe(port, "/mage");
   enableTailscaleServe(gatewayPort, "/api");
   enableTailscaleServe(gatewayPort, "/ws");
 }
@@ -347,7 +347,7 @@ export async function startWebUI(
   const viteCmd = useDevServer ? "dev" : "preview";
   const args = [
     "--filter",
-    "@yoplai/web",
+    "@mage/web",
     "exec",
     "vite",
     viteCmd,
@@ -360,7 +360,7 @@ export async function startWebUI(
   const child = spawn("pnpm", args, {
     cwd: monorepoRoot,
     stdio: "inherit",
-    env: { ...process.env, YOPLAI_SKIP_WEB: "1" },
+    env: { ...process.env, MAGE_SKIP_WEB: "1" },
     ...(process.platform !== "win32" ? { detached: true } : {}),
   });
 
@@ -397,7 +397,7 @@ export async function startWebUI(
 
   // Log URL
   if (useTailscaleServe && tailscaleReady) {
-    console.log(`Web UI: https://<tailnet>/yoplai (via tailscale serve)`);
+    console.log(`Web UI: https://<tailnet>/mage (via tailscale serve)`);
   } else {
     const displayHost = host === "0.0.0.0" ? "localhost" : host;
     console.log(`Web UI: http://${displayHost}:${port}/`);
@@ -408,7 +408,7 @@ export async function startWebUI(
 
 const program = new Command();
 
-program.name("yoplai").description("Yoplai multi-agent gateway").version("0.1.0");
+program.name("mage").description("Mage multi-agent gateway").version("0.1.0");
 
 function printDevBanner(
   gatewayPort: number,
@@ -688,23 +688,23 @@ async function loadModelRoutingCli(program: Command): Promise<void> {
 }
 
 async function loadSchedulerCli(program: Command): Promise<void> {
-  const { registerSchedulerCommands } = await import("@yoplai/extension-scheduler");
+  const { registerSchedulerCommands } = await import("@mage/extension-scheduler");
   registerSchedulerCommands(
     program
       .command("scheduler")
-      .description("Manage Yoplai schedules")
+      .description("Manage Mage schedules")
       .version("0.1.0")
   );
 }
 
 async function loadOrchestratorCli(program: Command): Promise<void> {
   const { registerOrchestratorCommands } = await import(
-    "@yoplai/extension-orchestrator"
+    "@mage/extension-orchestrator"
   );
   registerOrchestratorCommands(
     program
       .command("orchestrator")
-      .description("Manage Yoplai orchestrator")
+      .description("Manage Mage orchestrator")
       .version("0.1.0")
   );
 }
@@ -848,7 +848,7 @@ function registerAuthCommands(program: Command): void {
 
         if (providers.length === 0) {
           console.log(
-            "No providers authenticated. Run 'yoplai auth login' to authenticate."
+            "No providers authenticated. Run 'mage auth login' to authenticate."
           );
         } else {
           console.log("Authenticated providers:");

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { ExtensionRuntime } from "../extensions/runtime.js";
-import type { AgentConfig, Extension, StreamEvent } from "@yoplai/shared";
+import type { AgentConfig, Extension, StreamEvent } from "@mage/shared";
 import type { SdkRunParams } from "../sdk/types.js";
 
 const { getAgent, getSdkAdapter, emitHistoryEvent } = vi.hoisted(() => ({
@@ -12,7 +12,7 @@ const { getAgent, getSdkAdapter, emitHistoryEvent } = vi.hoisted(() => ({
 }));
 
 vi.mock("../config/index.js", () => ({
-  CONFIG_DIR: "/tmp/yoplai-human-chat-test",
+  CONFIG_DIR: "/tmp/mage-human-chat-test",
   getAgent,
   loadConfig: vi.fn(() => ({ agents: [], extensions: {}, sessions: {} })),
   resolveWorkspaceDir: (workspace: string) => workspace,

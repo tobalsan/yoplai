@@ -1,4 +1,4 @@
-// Run from repository root: env -u YOPLAI_HOME node apps/gateway/src/__tests__/fixtures/build-mcp-apps-view.mjs
+// Run from repository root: env -u MAGE_HOME node apps/gateway/src/__tests__/fixtures/build-mcp-apps-view.mjs
 import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";

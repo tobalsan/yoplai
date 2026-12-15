@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
-import { DURABLE_MAIN_SESSION_ID } from "@yoplai/shared";
-import { splitGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import { DURABLE_MAIN_SESSION_ID } from "@mage/shared";
+import { splitGatewaySuffix } from "@mage/shared/agent-id-wire";
 import { WebSocket } from "ws";
 import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent } from "../config/index.js";

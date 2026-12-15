@@ -14,7 +14,7 @@ import {
   ContainerInputSchema,
   GatewayConfigSchema,
   ToolNamespaceSchema,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { afterAll, expect, it, vi } from "vitest";
 import { ContainerInputBuilder } from "../../../apps/gateway/src/sdk/container/input-builder.js";
 import { ExtensionRuntime } from "../../../apps/gateway/src/extensions/runtime.js";

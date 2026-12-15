@@ -15,8 +15,8 @@ import { startUiListener } from "./ui-listener.js";
 import { logError } from "../logging.js";
 import { OpsMetrics } from "./ops-metrics.js";
 import { cors } from "hono/cors";
-import { readEnv, resolveBindHost, resolveHomeDir } from "@yoplai/shared";
-import type { GatewayBindMode, GatewayConfig } from "@yoplai/shared";
+import { readEnv, resolveBindHost, resolveHomeDir, withLegacyEnv } from "@mage/shared";
+import type { GatewayBindMode, GatewayConfig } from "@mage/shared";
 import { api, dashboardSessionExists, modelAccess } from "./api.core.js";
 import { internalTools } from "./internal-tools.js";
 import { startConfiguredInternalSocket } from "./internal-socket.js";
@@ -40,10 +40,10 @@ import { relayDeviceApi } from "../relay/device-routes.js";
 import { dashboardViewHttp, ownsDashboardViewPath } from "../relay/dashboard-views.js";
 import { extensionViewHttp, ownsExtensionViewRequest } from "../relay/extension-views.js";
 import { relayLinkApi } from "../relay/link-routes.js";
-import { ownsLinkPath } from "@yoplai/shared/secret-paths";
+import { ownsLinkPath } from "@mage/shared/secret-paths";
 import { startDeviceLinks } from "../relay/device-links.js";
 import { configureRelay, setGatewayListener } from "../relay/state.js";
-import { SKILL_IMPORT_TOKEN_PREFIX } from "../skills/import-tokens.js";
+import { isSkillImportToken } from "../skills/import-tokens.js";
 import { getAgent, CONFIG_DIR } from "../config/index.js";
 import { createDashboardAssetRoutes, createDashboardRoutes } from "../canvas/routes.js";
 import { getDashboardRegistry } from "../canvas/store.js";
@@ -51,7 +51,7 @@ import { resolveDashboardHttpActor, listDashboardRecipients, dashboardOwnerName,
 import { createExtensionPageRoutes } from "../extensions/page-routes.js";
 
 type RequestAuthContext =
-  import("@yoplai/extension-multi-user").RequestAuthContext;
+  import("@mage/extension-multi-user").RequestAuthContext;
 
 const app = new Hono();
 // Refuse this namespace before CORS or authentication can answer a normalized alias.
@@ -62,7 +62,7 @@ app.use("*", async (c, next) => {
 });
 app.use("/api/*", async (c, next) => {
   const bearer = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
-  if (bearer?.startsWith(SKILL_IMPORT_TOKEN_PREFIX) && !(c.req.method === "POST" && c.req.path === "/api/skills/import")) return c.json({ error: "unauthorized" }, 401);
+  if (bearer && isSkillImportToken(bearer) && !(c.req.method === "POST" && c.req.path === "/api/skills/import")) return c.json({ error: "unauthorized" }, 401);
   await next();
 });
 let activeExtensionRuntime: ExtensionRuntime | undefined;
@@ -71,13 +71,13 @@ function currentExtensionRuntime(): ExtensionRuntime {
   return activeExtensionRuntime ?? getExtensionRuntime();
 }
 
-type MultiUserMiddlewareModule = typeof import("@yoplai/extension-multi-user");
+type MultiUserMiddlewareModule = typeof import("@mage/extension-multi-user");
 
 let multiUserMiddlewareModulePromise: Promise<MultiUserMiddlewareModule> | null =
   null;
 
 function loadMultiUserMiddlewareModule(): Promise<MultiUserMiddlewareModule> {
-  multiUserMiddlewareModulePromise ??= import("@yoplai/extension-multi-user");
+  multiUserMiddlewareModulePromise ??= import("@mage/extension-multi-user");
   return multiUserMiddlewareModulePromise;
 }
 
@@ -421,7 +421,7 @@ function startLockedServer(
     (agent) => agent.sandbox?.enabled
   );
   if (hasSandboxAgents) {
-    const networkName = config.sandbox?.network?.name ?? "yoplai-agents";
+    const networkName = config.sandbox?.network?.name ?? "mage-agents";
     const internal = config.sandbox?.network?.internal ?? true;
     try {
       ensureNetwork(networkName, internal);
@@ -429,7 +429,7 @@ function startLockedServer(
       const images = new Set(
         config.agents
           .filter((a) => a.sandbox?.enabled)
-          .map((a) => a.sandbox?.image ?? "yoplai-agent:latest")
+          .map((a) => a.sandbox?.image ?? "mage-agent:latest")
       );
       for (const image of images) {
         ensureAgentImage(image);
@@ -459,7 +459,7 @@ function startLockedServer(
 
   console.log(`Starting gateway server on ${resolvedHost}:${resolvedPort}`);
   // Port 0 (tests) means "any free port". It is not a valid env port, and loadConfig refuses it.
-  if (resolvedPort !== 0) process.env.YOPLAI_GATEWAY_PORT = String(resolvedPort);
+  if (resolvedPort !== 0) Object.assign(process.env, withLegacyEnv({ MAGE_GATEWAY_PORT: String(resolvedPort) }));
 
   const opsMetrics = new OpsMetrics(CONFIG_DIR);
   const rooms = durableOptions?.channelContext?.roomStore ?? new RoomStore(CONFIG_DIR);

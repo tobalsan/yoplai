@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentConfigSchema, GatewayConfigSchema, type AgentRuntime, type Extension } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type AgentRuntime, type Extension } from "@mage/shared";
 import { setLoadedConfig } from "../config/index.js";
 import { ExtensionRuntime } from "../extensions/runtime.js";
 import { getSdkAdapter, listAgentRuntimes } from "./registry.js";
@@ -77,7 +77,7 @@ it("passes through attributed input and nudge and builds the runtime prompt in h
       reflect: true, skills: { disabled: ["disabled"] },
     });
     setLoadedConfig(GatewayConfigSchema.parse({ agents: [agent] }));
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     const message = "[from Alex via web]\nFirst input\n\n[from Bea via web]\nSecond input";
     const nudge = "Review the draft before sending.";
     const observed: unknown[] = [];
@@ -102,7 +102,7 @@ it("passes through attributed input and nudge and builds the runtime prompt in h
     const [first, second] = prompts;
     const rendered = "[USER CONTEXT]\ncontext: web UI\nname: Alex\n[END USER CONTEXT]";
     expect(first.renderedContext).toBe(rendered);
-    expect(first.text).toMatch(/^You are Scout, a Yoplai agent\.\nRole: Reader\nExplains local files\./);
+    expect(first.text).toMatch(/^You are Scout, a Mage agent\.\nRole: Reader\nExplains local files\./);
     expect(first.text).toContain(`Workspace: ${workspaceDir}\nRuntime: Local Echo`);
     const sections = ["Runtime: Local Echo", "Persona from system files.", rendered, "This appears to be your first launch", "Extension-only marker", "## Self-improvement", "Conversation files: ", `- visible: Visible fixture skill (${visible})`];
     const positions = sections.map((section) => first.text.indexOf(section));

@@ -13,8 +13,8 @@ import { saveDurableMode } from "../api/durable-mode";
 import { setDetailLevel } from "../lib/detail-level";
 import { startAgentActivity } from "../lib/agent-activity";
 import type { FullHistoryMessage } from "../api/types";
-import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from "@yoplai/shared/types";
-import type { WsDeviceApprovalRequest, WsSubagentChangedEvent } from "@yoplai/shared";
+import type { FeedDetail, FeedItem, FeedWindow, McpAppFile, WsFeedMessage } from "@mage/shared/types";
+import type { WsDeviceApprovalRequest, WsSubagentChangedEvent } from "@mage/shared";
 import { ToastHost } from "../lib/toast";
 import { formatFeedDay } from "./chat/FeedTranscript";
 import { defaultAvatarUrl } from "../lib/default-avatar";
@@ -175,7 +175,7 @@ class NotificationSocket {
 
 function mountNotifications() {
   NotificationSocket.instances = [];
-  localStorage.setItem("yoplai:chat-read-init:local", "1");
+  localStorage.setItem("mage:chat-read-init:local", "1");
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   vi.stubGlobal("WebSocket", NotificationSocket);
@@ -770,11 +770,11 @@ describe("ChatView abort handling", () => {
     expect(item()?.getAttribute("title")).toBe("A sound plays when an agent finishes a reply.");
 
     item()!.click();
-    expect(localStorage.getItem("yoplai:notify-sound")).toBe("off");
+    expect(localStorage.getItem("mage:notify-sound")).toBe("off");
     expect(item()?.getAttribute("aria-checked")).toBe("false");
 
-    localStorage.setItem("yoplai:notify-sound", "on");
-    window.dispatchEvent(new StorageEvent("storage", { key: "yoplai:notify-sound", newValue: "on" }));
+    localStorage.setItem("mage:notify-sound", "on");
+    window.dispatchEvent(new StorageEvent("storage", { key: "mage:notify-sound", newValue: "on" }));
     expect(item()?.getAttribute("aria-checked")).toBe("true");
     view.dispose();
   });
@@ -828,13 +828,13 @@ describe("ChatView abort handling", () => {
     await tick();
     const socket = NotificationSocket.instances[0];
     socket.complete("viewed-answer-1", 101);
-    expect(localStorage.getItem("yoplai:chat-read:local:agent-1:session-main")).toBe("viewed-answer-1");
+    expect(localStorage.getItem("mage:chat-read:local:agent-1:session-main")).toBe("viewed-answer-1");
 
     fetchFullHistoryMock.mockImplementationOnce(() => new Promise(() => {}));
     routeState.session = "session-other";
     setRouteVersion((value) => value + 1);
     socket.complete("viewed-answer-2", 102);
-    expect(localStorage.getItem("yoplai:chat-read:local:agent-1:session-main")).toBe("viewed-answer-1");
+    expect(localStorage.getItem("mage:chat-read:local:agent-1:session-main")).toBe("viewed-answer-1");
     view.dispose();
     disposeNotifier();
   });
@@ -856,7 +856,7 @@ describe("ChatView abort handling", () => {
     finish!();
     await tick();
     NotificationSocket.instances[0].complete("first-answer", 2001);
-    expect(localStorage.getItem("yoplai:chat-read:local:agent-1:session-main")).toBe("first-answer");
+    expect(localStorage.getItem("mage:chat-read:local:agent-1:session-main")).toBe("first-answer");
     view.dispose();
     disposeNotifier();
   });
@@ -879,7 +879,7 @@ describe("ChatView abort handling", () => {
     routeState.session = "session-other";
     setRouteVersion((value) => value + 1);
     NotificationSocket.instances[0].complete("reset-answer", 3001, "session-other");
-    expect(localStorage.getItem("yoplai:chat-read:local:agent-1:session-other")).toBe("reset-answer");
+    expect(localStorage.getItem("mage:chat-read:local:agent-1:session-other")).toBe("reset-answer");
     view.dispose();
     disposeNotifier();
   });
@@ -4874,7 +4874,7 @@ describe("ChatView abort handling", () => {
     observeFeedRows();
     const measure = measureChatSpace();
     const key = "orchard\nui://orchard/inventory";
-    const storage = "yoplai.chat-panel-tabs.v1:agent-1:durable-main";
+    const storage = "mage.chat-panel-tabs.v1:agent-1:durable-main";
     sessionStorage.setItem(storage, JSON.stringify({ tabs: [{ key }], active: key }));
     const answer: FeedItem = { id: "m_2", role: "assistant", text: "Inventory chart", timestamp: 2, toolCallCount: 1 };
     let releaseDetail!: (value: Response) => void;
@@ -6365,7 +6365,7 @@ describe("ChatView abort handling", () => {
       { role: "toolResult", timestamp: 3, toolCallId: "notes-call", toolName: "send_file", content: [{ type: "text", text: "Sent notes" }], view: file },
     ] });
     loadMcpAppDataMock.mockResolvedValue({ args: {}, result: { content: [], structuredContent: { id: "garden", title: "Garden overview" } } });
-    sessionStorage.setItem("yoplai.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({
+    sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({
       tabs: [{ key: "yoplai\nui://yoplai/file-viewer\nnotes.md" }, { key: "yoplai\nui://yoplai/dashboard\ngarden" }],
       active: "yoplai\nui://yoplai/file-viewer\nnotes.md",
     }));
@@ -6391,7 +6391,7 @@ describe("ChatView abort handling", () => {
     try {
       await waitFor(() => expect(queryAllByRole(view.container, "tab")).toHaveLength(2));
       queryByRole(view.container, "button", { name: "Close notes.md" })!.click();
-      sessionStorage.setItem("yoplai.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/file-viewer\nnotes.md" }] }));
+      sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/file-viewer\nnotes.md" }] }));
       const reconnect = subscribeToRealtimeMock.mock.calls.map(([options]) => options).find((options) => options.onReconnect)!.onReconnect;
       const before = fetchFullHistoryMock.mock.calls.length;
       reconnect();
@@ -6411,12 +6411,12 @@ describe("ChatView abort handling", () => {
     const measure = measureChatSpace(viewport, row);
     enableAppViews();
     seedPanelHistory();
-    const saved = sessionStorage.getItem("yoplai.chat-panel-tabs.v1:agent-1:session-main");
+    const saved = sessionStorage.getItem("mage.chat-panel-tabs.v1:agent-1:session-main");
     const view = renderView();
     try {
       await waitFor(() => expect(queryByTitle(view.container, "Garden overview dashboard")).not.toBeNull());
       expect(queryByRole(view.container, "complementary")).toBeNull();
-      expect(sessionStorage.getItem("yoplai.chat-panel-tabs.v1:agent-1:session-main")).toBe(saved);
+      expect(sessionStorage.getItem("mage.chat-panel-tabs.v1:agent-1:session-main")).toBe(saved);
     } finally { view.dispose(); measure.mockRestore(); }
   });
 
@@ -6424,7 +6424,7 @@ describe("ChatView abort handling", () => {
     const measure = measureChatSpace();
     seedPanelHistory();
     fetchCapabilitiesMock.mockReturnValue(new Promise(() => {}));
-    sessionStorage.setItem("yoplai.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\ngarden" }] }));
+    sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\ngarden" }] }));
     const view = renderView();
     try {
       await waitFor(() => expect(queryByRole(view.container, "tabpanel", { name: "Garden overview" })).not.toBeNull());
@@ -6437,18 +6437,18 @@ describe("ChatView abort handling", () => {
     enableAppViews();
     seedPanelHistory();
     const savedOther = JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\nweather", frame: { id: "weather", title: "Weather" } }] });
-    sessionStorage.setItem("yoplai.chat-panel-tabs.v1:agent-1:other-session", savedOther);
+    sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:other-session", savedOther);
     const view = renderView();
     try {
       await waitFor(() => expect(queryAllByRole(view.container, "tab")).toHaveLength(2));
-      const savedMain = sessionStorage.getItem("yoplai.chat-panel-tabs.v1:agent-1:session-main");
+      const savedMain = sessionStorage.getItem("mage.chat-panel-tabs.v1:agent-1:session-main");
       routeState.session = "other-session";
       setRouteVersion((version) => version + 1);
       await tick();
       await tick();
       expect(queryByRole(view.container, "complementary")).toBeNull();
-      expect(sessionStorage.getItem("yoplai.chat-panel-tabs.v1:agent-1:other-session")).toBe(savedOther);
-      expect(sessionStorage.getItem("yoplai.chat-panel-tabs.v1:agent-1:session-main")).toBe(savedMain);
+      expect(sessionStorage.getItem("mage.chat-panel-tabs.v1:agent-1:other-session")).toBe(savedOther);
+      expect(sessionStorage.getItem("mage.chat-panel-tabs.v1:agent-1:session-main")).toBe(savedMain);
       routeState.session = undefined;
       setRouteVersion((version) => version + 1);
       await tick();
@@ -7212,7 +7212,7 @@ describe("ChatView abort handling", () => {
       queryByRole(panel, "tab", { name: "Plan" })!.click();
       initializeApp(second);
       queryByRole(queryByRole(container, "complementary")!, "button", { name: "Collapse" })!.click();
-      appMessage(second, { jsonrpc: "2.0", id: "yoplai-resource-teardown", result: {} });
+      appMessage(second, { jsonrpc: "2.0", id: "mage-resource-teardown", result: {} });
       await waitFor(() => expect(second.isConnected).toBe(false));
       expect(queryByRole(container, "complementary")).toBe(panel);
       expect(queryByTitle(panel, "Report file view")).toBe(first);
@@ -7368,7 +7368,7 @@ describe("ChatView abort handling", () => {
       expect(copper.isConnected).toBe(false);
       initializeApp(cedar);
       queryByRole(queryByRole(panel, "tabpanel")!, "button", { name: "Collapse" })!.click();
-      appMessage(cedar, { jsonrpc: "2.0", id: "yoplai-resource-teardown", result: {} });
+      appMessage(cedar, { jsonrpc: "2.0", id: "mage-resource-teardown", result: {} });
       await waitFor(() => expect(queryByRole(container, "complementary")).toBeNull());
     } finally { dispose(); measure.mockRestore(); }
   });
@@ -7747,7 +7747,7 @@ describe("ChatView abort handling", () => {
     const previousPanelFrame = queryByRole(container, "tabpanel") && queryByTitle(queryByRole(container, "tabpanel")!, frame.title);
     initializeApp(frame);
     queryByRole(frame.closest(".mcp-app-view")!, "button", { name: "Expand" })!.click();
-    appMessage(frame, { jsonrpc: "2.0", id: "yoplai-resource-teardown", result: {} });
+    appMessage(frame, { jsonrpc: "2.0", id: "mage-resource-teardown", result: {} });
     await waitFor(() => {
       const panel = queryByRole(container, "complementary");
       expect(panel).not.toBeNull();
@@ -8053,7 +8053,7 @@ describe("ChatView abort handling", () => {
     initializeApp(inline);
     queryByRole(container, "button", { name: "Expand" })!.click();
     expect(queryByText(container, "report.md", { exact: true })).toBeNull();
-    appMessage(inline, { jsonrpc: "2.0", id: "yoplai-resource-teardown", result: {} });
+    appMessage(inline, { jsonrpc: "2.0", id: "mage-resource-teardown", result: {} });
     await waitFor(() => expect(queryByRole(container, "complementary")).not.toBeNull());
     const panel = queryByRole(container, "complementary")!;
     expect(queryByText(container, "Report · shown in the side panel", { exact: true })).not.toBeNull();
@@ -8066,7 +8066,7 @@ describe("ChatView abort handling", () => {
     initializeApp(expanded);
     queryByRole(panel, "button", { name: "Collapse" })!.click();
     expect(queryByText(container, "report.md", { exact: true })).toBeNull();
-    appMessage(expanded, { jsonrpc: "2.0", id: "yoplai-resource-teardown", result: {} });
+    appMessage(expanded, { jsonrpc: "2.0", id: "mage-resource-teardown", result: {} });
     await waitFor(() => expect(queryByRole(container, "complementary")).toBeNull());
     await waitFor(() => expect(queryByTitle(container, "Report file view")).not.toBeNull());
     expect(queryByText(container, "report.md", { exact: true })).toBeNull();
@@ -8109,7 +8109,7 @@ describe("ChatView abort handling", () => {
     send({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
     send({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
     queryByRole(container, "button", { name: "Expand" })!.click();
-    send({ jsonrpc: "2.0", id: "yoplai-resource-teardown", result: {} });
+    send({ jsonrpc: "2.0", id: "mage-resource-teardown", result: {} });
     await waitFor(() => expect(queryByRole(container, "complementary")?.querySelector("iframe")).not.toBeNull());
     expect(container.querySelector(".chat-main textarea")).not.toBeNull();
     expect(container.textContent).toContain("fixture · shown in the side panel");
@@ -8254,7 +8254,7 @@ describe("ChatView abort handling", () => {
     expect(link().textContent).toMatch(/updated\. Displayed in side panel$/);
     initializeApp(panelFrame);
     queryByRole(queryByRole(container, "complementary")!, "button", { name: "Collapse" })!.click();
-    appMessage(panelFrame, { jsonrpc: "2.0", id: "yoplai-resource-teardown", result: {} });
+    appMessage(panelFrame, { jsonrpc: "2.0", id: "mage-resource-teardown", result: {} });
     await waitFor(() => expect(queryByRole(container, "complementary")).toBeNull());
     expect(link().disabled).toBe(false);
     expect(link().textContent).toMatch(/updated\. Click to see it$/);

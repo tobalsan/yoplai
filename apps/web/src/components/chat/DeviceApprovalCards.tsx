@@ -1,5 +1,5 @@
 import { For, Show, type JSX } from "solid-js";
-import type { WsDeviceApprovalRequest } from "@yoplai/shared";
+import type { WsDeviceApprovalRequest } from "@mage/shared";
 import type { DeviceApprovalItem } from "./createChatSession";
 
 type ApprovalArguments = { command?: unknown; path?: unknown; content?: unknown; edits?: unknown };

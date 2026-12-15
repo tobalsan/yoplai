@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
-import { GatewayConfigSchema, type Extension } from "@yoplai/shared";
+import { GatewayConfigSchema, type Extension } from "@mage/shared";
 import { ExtensionRuntime } from "../extensions/runtime.js";
 import { registerContainerToken, removeContainerToken } from "../sdk/container/tokens.js";
 import { createInternalTools } from "./internal-tools.js";

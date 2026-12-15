@@ -1,19 +1,19 @@
 # Vendor-neutral base image every Harbor task FROMs.
-# Bakes the yoplai CLI so `yoplai eval run` works headlessly inside the
-# trial container.  Agent config (yoplai.json, models.json, agents/,
+# Bakes the mage CLI so `mage eval run` works headlessly inside the
+# trial container.  Agent config (mage.json, models.json, agents/,
 # connectors/) is NOT included — consuming repos provide it via
 # bind-mount or COPY in their task Dockerfile.
 #
 # Built once per dev loop from the repo root (context must be the
 # monorepo root so the builder stage can access packages/ + apps/):
 #
-#   docker build -t yoplai-eval-base:local \
-#     -f examples/harbor/base/yoplai-eval/Dockerfile .
+#   docker build -t mage-eval-base:local \
+#     -f examples/harbor/base/mage-eval/Dockerfile .
 #
-# Task images then: FROM yoplai-eval-base:local
+# Task images then: FROM mage-eval-base:local
 
 # ---------- builder stage ----------
-# Build yoplai CLI from source. Produces a self-contained /out via
+# Build mage CLI from source. Produces a self-contained /out via
 # `pnpm deploy --prod` (resolves workspace:* deps into real node_modules).
 FROM node:24-slim AS builder
 
@@ -34,8 +34,8 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm build
 
 # pnpm deploy flattens workspace:* deps into /out/node_modules,
-# producing a self-contained production tree for @yoplai/gateway.
-RUN pnpm --filter @yoplai/gateway deploy --prod --legacy /out
+# producing a self-contained production tree for @mage/gateway.
+RUN pnpm --filter @mage/gateway deploy --prod --legacy /out
 
 # ---------- runtime stage ----------
 FROM node:24-slim
@@ -61,28 +61,28 @@ RUN mkdir -p /opt/uv && uv tool install pytest==8.4.1
 # Create the non-root user Harbor expects (task.toml [agent].user = "agent")
 RUN useradd --create-home --shell /bin/bash agent
 
-# Install the baked yoplai CLI from the builder stage.
-COPY --from=builder /out /opt/yoplai
+# Install the baked mage CLI from the builder stage.
+COPY --from=builder /out /opt/mage
 # pnpm deploy preserves source file modes (often 0600 for workspace
 # packages), so the non-root `agent` user cannot read package.json /
 # dist files.  Make the whole tree world-readable.
-RUN chmod -R a+rX /opt/yoplai \
-    && chmod +x /opt/yoplai/dist/cli/index.js \
-    && ln -s /opt/yoplai/dist/cli/index.js /usr/local/bin/yoplai
+RUN chmod -R a+rX /opt/mage \
+    && chmod +x /opt/mage/dist/cli/index.js \
+    && ln -s /opt/mage/dist/cli/index.js /usr/local/bin/mage
 
-# YOPLAI_HOME for the eval container. Consuming repos bind-mount or
-# COPY their own yoplai.json, models.json, agents/, connectors/ into
+# MAGE_HOME for the eval container. Consuming repos bind-mount or
+# COPY their own mage.json, models.json, agents/, connectors/ into
 # /eval at task-image build time or via docker-compose volumes.
-ENV YOPLAI_HOME=/eval
+ENV MAGE_HOME=/eval
 RUN mkdir -p /eval /logs/agent /logs/verifier /app/out
 
-# Placeholder yoplai.json — consuming repos override this.
-COPY examples/harbor/base/yoplai-eval/yoplai.json /eval/yoplai.json
+# Placeholder mage.json — consuming repos override this.
+COPY examples/harbor/base/mage-eval/mage.json /eval/mage.json
 
 # External connectors loaded from /eval/connectors/*/index.js walk up
 # looking for node_modules. Point them at the gateway's flat deps tree
 # so they resolve zod (and anything else) without a separate install.
-RUN ln -s /opt/yoplai/node_modules /eval/node_modules
+RUN ln -s /opt/mage/node_modules /eval/node_modules
 
 RUN chown -R agent:agent /eval /logs /app
 

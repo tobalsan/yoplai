@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import type { SubagentRun, WsSubagentChangedEvent } from "@yoplai/shared/types";
+import type { SubagentRun, WsSubagentChangedEvent } from "@mage/shared/types";
 import { fetchChatSubagents, interruptChatSubagent } from "../../api/subagents";
 
 export const subagentIsRunning = (run: SubagentRun) => run.status === "starting" || run.status === "running";

@@ -18,8 +18,8 @@ type Mode = { multiUser: boolean };
 const modes = vi.hoisted(() => ({ store: undefined as unknown as AsyncLocalStorage<{ multiUser: boolean }> }));
 modes.store = new AsyncLocalStorage();
 
-vi.mock("@yoplai/extension-multi-user", async (original) => {
-  const actual = await original<typeof import("@yoplai/extension-multi-user")>();
+vi.mock("@mage/extension-multi-user", async (original) => {
+  const actual = await original<typeof import("@mage/extension-multi-user")>();
   return { ...actual, getMultiUserRuntime: () => (modes.store.getStore()?.multiUser ? actual.getMultiUserRuntime() : null) };
 });
 
@@ -78,8 +78,8 @@ function serveWithMode(multiUser: boolean, app: { fetch: (request: Request, env?
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "slack-pairing-relay-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   const secret = "synthetic-session-secret-with-32-chars!";
   await writeTestV3Config(home, { agents: [], extensions: { multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: secret } } });
   vi.resetModules();
@@ -88,7 +88,7 @@ beforeAll(async () => {
     const enabled = (id: string) => id === "multiUser" && modes.store.getStore()?.multiUser === true;
     return { ...actual, getLoadedExtensions: () => (modes.store.getStore()?.multiUser ? [{ id: "multiUser" }] : []), isMultiUserLoaded: () => modes.store.getStore()?.multiUser === true, isExtensionLoaded: enabled, getExtensionRuntime: () => ({ isEnabled: enabled, getRouteMatchers: () => [] }) };
   });
-  const { GatewayConfigSchema } = await import("@yoplai/shared");
+  const { GatewayConfigSchema } = await import("@mage/shared");
   const { createMultiUserAuth } = await import("../../../../packages/extensions/multi-user/src/auth.js");
   const { initializeMultiUserDatabase } = await import("../../../../packages/extensions/multi-user/src/db.js");
   const { setMultiUserRuntime } = await import("../../../../packages/extensions/multi-user/src/runtime-state.js");
@@ -103,7 +103,7 @@ beforeAll(async () => {
 
   const { SlackPairingService, setSlackPairingService } = await import("../../../../packages/extensions/slack/src/pairing.js");
   const { registerSlackPairingRoutes } = await import("../../../../packages/extensions/slack/src/pairing-routes.js");
-  service = new SlackPairingService(path.join(home, "slack"), "https://yoplai.test");
+  service = new SlackPairingService(path.join(home, "slack"), "https://mage.test");
   setSlackPairingService(service);
   closers.push(async () => { setSlackPairingService(undefined); service.close(); });
   const { clearConfigCacheForTests } = await import("../config/index.js");
@@ -137,8 +137,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const closer of closers.reverse()) await closer();
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 
@@ -187,7 +187,7 @@ describe("the remote: outer Better Auth and inner dispatch", () => {
 
   it("sets no authority from a caller header, a session string, or a forged context", async () => {
     const claim = Buffer.from(JSON.stringify({ user: { id: accounts.alice.id, role: "superadmin" }, session: { id: `apikey:${accounts.alice.keyId}`, userId: accounts.alice.id } })).toString("base64url");
-    const headers = { "x-yoplai-auth-context": claim, "x-aihub-auth-context": claim, "x-multi-user-bearer-verified": "true", multiUserBearerVerified: "true" };
+    const headers = { "x-mage-auth-context": claim, "x-aihub-auth-context": claim, "x-multi-user-bearer-verified": "true", multiUserBearerVerified: "true" };
     expect((await call(remoteBase, "GET", "/api/slack/pairings", headers)).status).toBe(401);
     expect((await call(remoteBase, "DELETE", "/api/slack/pairings/T1/UALICE", headers)).status).toBe(401);
     // A real cookie of another account with the forged claim still acts as that cookie account.

@@ -1,12 +1,12 @@
 import { Command } from "commander";
-import { readEnv, resolveBindHost, SubagentRuntimeCliSchema } from "@yoplai/shared";
+import { readEnv, resolveBindHost, SubagentRuntimeCliSchema } from "@mage/shared";
 import { logError } from "../logging.js";
 
-// Agent shells spawn `yoplai subagents` for every call, so the token cache and
+// Agent shells spawn `mage subagents` for every call, so the token cache and
 // the config loader (fast-glob, js-yaml, Zod schemas) load only when the
 // environment does not already answer.
 async function resolveBearerToken(): Promise<string | undefined> {
-  const envToken = readEnv("YOPLAI_TOKEN");
+  const envToken = readEnv("MAGE_TOKEN");
   if (envToken) return envToken;
   const { loadCachedToken } = await import("./user-token.js");
   return loadCachedToken()?.token ?? undefined;
@@ -197,9 +197,9 @@ function readReportOptions(
   }
   if (!explicit && !useCallingConversation) return {};
 
-  const agentId = process.env.YOPLAI_CONVERSATION_AGENT_ID;
-  const owner = process.env.YOPLAI_CONVERSATION_OWNER_ID;
-  const origin = process.env.YOPLAI_CONVERSATION_REF;
+  const agentId = readEnv("CONVERSATION_AGENT_ID");
+  const owner = readEnv("CONVERSATION_OWNER_ID");
+  const origin = readEnv("CONVERSATION_REF");
   if (!agentId || !owner || !origin) {
     if (explicit) {
       command.error("error: subagent report-back requires Durable Main or a private thread");
@@ -247,7 +247,7 @@ export function registerSubagentCommands(program: Command): void {
     .action(async (opts, command: Command) => {
       const { reportBack } = readReportOptions(opts, command);
       const res = await createRuntimeSubagentHandlers().start({
-        agentId: process.env.YOPLAI_CONVERSATION_AGENT_ID,
+        agentId: readEnv("CONVERSATION_AGENT_ID"),
         cli: opts.cli,
         profile: opts.profile,
         cwd: opts.cwd,

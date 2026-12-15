@@ -160,16 +160,16 @@ it("notes which Pi-only settings pause on a CLI model, and only for CLI models",
     onClose={() => {}} onDirty={() => {}} onSaving={() => {}} onAgentChanged={() => {}} onSaved={() => {}} />, root);
   try {
     const picker = await findByRole(root, "button", { name: /Model: Tulip/ });
-    expect(queryByText(root, /on Yoplai's built-in runtime/)).toBeNull();
+    expect(queryByText(root, /on Mage's built-in runtime/)).toBeNull();
     fireEvent.click(picker);
     fireEvent.click(getByRole(root, "tab", { name: /CLI/ }));
     fireEvent.click(getByRole(root, "option", { name: /Marigold CLI/ }));
-    expect(getByText(root, /^Code mode only applies on Yoplai's built-in runtime\. It's kept/)).toBeTruthy();
+    expect(getByText(root, /^Code mode only applies on Mage's built-in runtime\. It's kept/)).toBeTruthy();
     expect(queryByText(root, /Tool deferral/)).toBeNull();
     fireEvent.click(getByRole(root, "button", { name: /Model: Marigold CLI/ }));
     fireEvent.click(getByRole(root, "tab", { name: /owned|API|Your/i }));
     fireEvent.click(getByRole(root, "option", { name: /Tulip/ }));
-    expect(queryByText(root, /on Yoplai's built-in runtime/)).toBeNull();
+    expect(queryByText(root, /on Mage's built-in runtime/)).toBeNull();
   } finally {
     dispose();
     root.remove();

@@ -5,7 +5,7 @@ import { bindCredentialConnect, confirmCredentialConnect, inspectCredentialConne
 import { escapeHtml, isTrustedOrigin, page } from "./pairing-routes.js";
 
 export function registerCredentialConnectRoutes(app: Hono): void {
-  let multiUser: Promise<typeof import("@yoplai/extension-multi-user")> | undefined;
+  let multiUser: Promise<typeof import("@mage/extension-multi-user")> | undefined;
   app.on(["GET", "POST"], "/slack/connect/:token", async (c) => {
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "same-origin");
@@ -18,7 +18,7 @@ export function registerCredentialConnectRoutes(app: Hono): void {
       const ctx = getSlackContext();
       const pairing = getSlackPairingService();
       if (!ctx.credentialConnect || !pairing) throw new Error("Connection unavailable");
-      const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, hasActiveImpersonation, getRequestAuthContext, getForwardedAuthContext } = await (multiUser ??= import("@yoplai/extension-multi-user"));
+      const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, hasActiveImpersonation, getRequestAuthContext, getForwardedAuthContext } = await (multiUser ??= import("@mage/extension-multi-user"));
       if (hasActiveImpersonation(getRequestAuthContext(c) ?? getForwardedAuthContext(c.req.raw.headers))) {
         return c.html(page("<p>Exit read-only impersonation before connecting credentials.</p>"), 403);
       }

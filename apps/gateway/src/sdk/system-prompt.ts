@@ -1,8 +1,8 @@
 import os from "node:os";
 import path from "node:path";
-import { renderAgentContext, type AgentConfig, type AgentContext } from "@yoplai/shared";
-import { filterDisabledWorkspaceSkills } from "@yoplai/shared/node/skills";
-import { resolveSystemFiles } from "@yoplai/shared/node/system-files";
+import { renderAgentContext, type AgentConfig, type AgentContext } from "@mage/shared";
+import { filterDisabledWorkspaceSkills } from "@mage/shared/node/skills";
+import { resolveSystemFiles } from "@mage/shared/node/system-files";
 import { selfImprovementPrompt } from "../agents/self-improvement.js";
 import { FIRST_RUN_BOOTSTRAP_PROMPT } from "../agents/workspace.js";
 import { logWarn } from "../logging.js";

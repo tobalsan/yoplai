@@ -8,7 +8,7 @@
  * can tighten field-by-field then.
  */
 
-import type { StreamEvent } from "@yoplai/shared";
+import type { StreamEvent } from "@mage/shared";
 
 export type AtifStep =
   | { type: "system_prompt"; content: string }

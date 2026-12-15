@@ -1,6 +1,6 @@
 import { AssistantEntry, CompactionEntry, ToolResultEntry, type ConversationId, type EntryId, type EntryRecord, type LiveState, type TaskId } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai-durable/providers/faux";
-import type { FeedItem } from "@yoplai/shared";
+import type { FeedItem } from "@mage/shared";
 import { expect, it } from "vitest";
 import { feedDelta } from "./feed-delta.js";
 import { answerEndedAt, feedBoundary, feedDetail, feedItems, feedSearch, projectLive, projectRecords, projectReplyRounds, projectRunRounds } from "./feed-projection.js";
@@ -282,9 +282,9 @@ it("projects stored event data and old model text without indexing the outcomes"
 
 it("shows saved legacy reports as events and leaves other subagent messages as user items", () => {
   const saved = [
-    "Subagent Survey (sar_1) finished with status done.\n\nDONE is in this sentence.\n  DoNe  \n\nSee yoplai subagents status sar_1 or yoplai subagents logs sar_1.",
-    "Thread orchard:\nSubagent Survey (sar_2) finished with status error.\nError: The gate jammed.\nTry the other gate.\nInstruction: Review the partial survey.\nUse the map.\n\nPartial report.\n\nSee yoplai subagents status sar_2 or yoplai subagents logs sar_2.",
-    "Subagent Survey (sar_3) finished with status interrupted.\nInstruction: Retry later.\n\nDONE\n\nSee yoplai subagents status sar_3 or yoplai subagents logs sar_3.",
+    "Subagent Survey (sar_1) finished with status done.\n\nDONE is in this sentence.\n  DoNe  \n\nSee mage subagents status sar_1 or mage subagents logs sar_1.",
+    "Thread orchard:\nSubagent Survey (sar_2) finished with status error.\nError: The gate jammed.\nTry the other gate.\nInstruction: Review the partial survey.\nUse the map.\n\nPartial report.\n\nSee mage subagents status sar_2 or mage subagents logs sar_2.",
+    "Subagent Survey (sar_3) finished with status interrupted.\nInstruction: Retry later.\n\nDONE\n\nSee mage subagents status sar_3 or mage subagents logs sar_3.",
     "An ordinary message from Subagent Survey.",
   ];
   const records = projectRecords(saved.map((text, index) => entry(index + 50, InputEntry.kind, {

@@ -13,7 +13,7 @@ describe("webhook prompts", () => {
 
   it("reads md and txt prompts relative to workspace", async () => {
     const workspace = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-webhook-prompt-")
+      path.join(os.tmpdir(), "mage-webhook-prompt-")
     );
     await fs.mkdir(path.join(workspace, "webhooks"));
     await fs.writeFile(
@@ -29,7 +29,7 @@ describe("webhook prompts", () => {
 
   it("rejects prompt files outside the workspace", async () => {
     const parent = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-webhook-prompt-")
+      path.join(os.tmpdir(), "mage-webhook-prompt-")
     );
     const workspace = path.join(parent, "workspace");
     await fs.mkdir(workspace);
@@ -70,7 +70,7 @@ describe("webhook prompts", () => {
     "resolves %s in a prompt file",
     async (_name, content, prompt, options) => {
       const workspace = await fs.mkdtemp(
-        path.join(os.tmpdir(), "yoplai-webhook-prompt-")
+        path.join(os.tmpdir(), "mage-webhook-prompt-")
       );
       try {
         await fs.writeFile(path.join(workspace, "hook.txt"), content);

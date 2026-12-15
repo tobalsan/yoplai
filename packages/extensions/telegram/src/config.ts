@@ -5,7 +5,7 @@ import {
   validateChannelFields,
   type AgentConfig,
   type Extension,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 function allowlist(value: unknown): unknown {
   return typeof value === "string" ? commaSeparatedIds(value) : value;

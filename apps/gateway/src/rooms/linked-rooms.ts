@@ -1,5 +1,5 @@
 import { omitRemoteRoomFilePaths } from "./file-tools.js";
-import { roomMentionId, type DurableStopResult, type FeedDetail, type RoomRunTrace } from "@yoplai/shared";
+import { roomMentionId, type DurableStopResult, type FeedDetail, type RoomRunTrace } from "@mage/shared";
 import { z } from "zod";
 import { getAgent } from "../config/index.js";
 import { readPortableAvatar } from "../server/agent-avatar.js";

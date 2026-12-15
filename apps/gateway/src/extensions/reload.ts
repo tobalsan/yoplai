@@ -1,4 +1,4 @@
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { loadConfig, reloadConfig, setLoadedConfig } from "../config/index.js";
 import { resolveStartupConfig } from "../config/validate.js";
 import { reconcileExternal, withExtensionMutation } from "./registry.js";

@@ -3,7 +3,7 @@ import {
   GatewayConfigSchema,
   type DeliverySink,
   type ExtensionContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 const start = vi.fn(async () => undefined);
 const stop = vi.fn(async () => undefined);

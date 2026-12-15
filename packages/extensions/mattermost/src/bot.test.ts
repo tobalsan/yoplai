@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { GatewayConfigSchema, registerSurfaceLinkService, type RunAgentResult } from "@yoplai/shared";
+import { GatewayConfigSchema, registerSurfaceLinkService, type RunAgentResult } from "@mage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createMattermostAgentBot,
@@ -60,7 +60,7 @@ describe("Mattermost bot", () => {
 
   beforeEach(async () => {
     dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-mattermost-bot-")
+      path.join(os.tmpdir(), "mage-mattermost-bot-")
     );
     server = new FakeMattermost();
     sockets = new FakeSocketFactory();
@@ -136,7 +136,7 @@ describe("Mattermost bot", () => {
     ctx.submitChannelInput = submit;
     ctx.isChannelBound = ({ channelId }) => channelId === CHANNEL;
     const root = userPost("Check the orchard", { create_at: 1795910401000 });
-    const text = userPost("@yoplai Water the pears", { root_id: root.id, create_at: 1795910402000 });
+    const text = userPost("@mage Water the pears", { root_id: root.id, create_at: 1795910402000 });
     sockets.last().posted(root, 1);
     await flush();
     expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -148,11 +148,11 @@ describe("Mattermost bot", () => {
       agentId: "support", text: "Water the pears", mentioned: true,
       route: expect.objectContaining({ ingress: expect.objectContaining({ thread: root.id }) }),
     }));
-    sockets.last().posted(userPost("@yoplai !new"), 3);
+    sockets.last().posted(userPost("@mage !new"), 3);
     await flush();
     expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ mentioned: false, text: "!new" }));
     sockets.last().posted(userPost("Unknown event type"), 4, { channel_type: "" });
-    sockets.last().posted(userPost("@yoplai !pair", { user_id: "other-bot", props: { from_bot: "true" } }), 5);
+    sockets.last().posted(userPost("@mage !pair", { user_id: "other-bot", props: { from_bot: "true" } }), 5);
     await flush();
     expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ mentioned: false, text: "!pair" }));
     expect(ctx.runs).toHaveLength(0);
@@ -164,7 +164,7 @@ describe("Mattermost bot", () => {
     const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
     ctx.submitChannelInput = submit;
     const botRoot = userPost("Nightly backup failed. Retry it?", { user_id: BOT.id, create_at: 1795910401000 });
-    sockets.last().posted(userPost("@yoplai yes go", { root_id: botRoot.id, create_at: 1795910402000 }), 1);
+    sockets.last().posted(userPost("@mage yes go", { root_id: botRoot.id, create_at: 1795910402000 }), 1);
     await flush();
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -172,13 +172,13 @@ describe("Mattermost bot", () => {
     }));
 
     const aliceRoot = userPost("Check the orchard", { create_at: 1795910403000 });
-    sockets.last().posted(userPost("@yoplai water the pears", { root_id: aliceRoot.id, create_at: 1795910404000 }), 2);
+    sockets.last().posted(userPost("@mage water the pears", { root_id: aliceRoot.id, create_at: 1795910404000 }), 2);
     await flush();
     expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
       text: "water the pears", threadRoot: `${ALICE.username}: Check the orchard`,
     }));
 
-    sockets.last().posted(userPost("@yoplai top level", { create_at: 1795910405000 }), 3);
+    sockets.last().posted(userPost("@mage top level", { create_at: 1795910405000 }), 3);
     await flush();
     expect(submit.mock.lastCall?.[0]).not.toHaveProperty("threadRoot");
   });
@@ -226,7 +226,7 @@ describe("Mattermost bot", () => {
       userPost("Before binding", { create_at: notBefore - 1, update_at: notBefore + 2 });
       userPost("The bot's post", { create_at: notBefore + 2, user_id: BOT.id });
       userPost("Excluded sender", { create_at: notBefore + 2, user_id: "stranger" });
-      const trigger = userPost("@yoplai Get the plan", { create_at: notBefore + 9 });
+      const trigger = userPost("@mage Get the plan", { create_at: notBefore + 9 });
       const read = {
         agentId: "support", ingress: { surface: "mattermost", server: URL_, channel: CHANNEL, botKey: "component" } as const,
         notBefore, before: { id: trigger.id, timestamp: trigger.create_at }, limit: 2,
@@ -253,7 +253,7 @@ describe("Mattermost bot", () => {
 
   it("answers a mention in a configured channel, in a thread under the post", async () => {
     const ctx = await startComponent();
-    const post = userPost("@yoplai summarize the week");
+    const post = userPost("@mage summarize the week");
     sockets.last().posted(post, 1, { mentions: JSON.stringify([BOT.id]) });
     await flush();
 
@@ -293,7 +293,7 @@ describe("Mattermost bot", () => {
         server.addPost({
           channel_id: OTHER_CHANNEL,
           user_id: ALICE.id,
-          message: "@yoplai hi",
+          message: "@mage hi",
         }),
         1
       );
@@ -301,13 +301,13 @@ describe("Mattermost bot", () => {
     sockets
       .last()
       .posted(
-        userPost("@yoplai from a bot", {
+        userPost("@mage from a bot", {
           user_id: "otherbot000000000000000001",
           props: { from_bot: "true" },
         }),
         3
       );
-    sockets.last().posted(userPost("@yoplai my own", { user_id: BOT.id }), 4);
+    sockets.last().posted(userPost("@mage my own", { user_id: BOT.id }), 4);
     sockets.last().message({ event: "typing", seq: 5, data: {} });
     await flush();
     expect(ctx.runs).toHaveLength(0);
@@ -325,10 +325,10 @@ describe("Mattermost bot", () => {
 
   it("keeps one durable session per thread", async () => {
     const ctx = await startComponent();
-    const root = userPost("@yoplai start");
+    const root = userPost("@mage start");
     sockets.last().posted(root, 1);
     await flush();
-    const reply = userPost("@yoplai and then?", { root_id: root.id });
+    const reply = userPost("@mage and then?", { root_id: root.id });
     sockets.last().posted(reply, 2);
     await flush();
 
@@ -360,7 +360,7 @@ describe("Mattermost bot", () => {
     sockets
       .last()
       .posted(
-        userPost("@yoplai again", { root_id: "gone0000000000000000000001" }),
+        userPost("@mage again", { root_id: "gone0000000000000000000001" }),
         1
       );
     await flush();
@@ -376,7 +376,7 @@ describe("Mattermost bot", () => {
     const ctx = await startComponent({
       [CHANNEL]: { agent: "support", threadUnlock: true },
     });
-    const root = userPost("@yoplai start");
+    const root = userPost("@mage start");
     sockets.last().posted(root, 1);
     await flush();
     sockets
@@ -435,7 +435,7 @@ describe("Mattermost bot", () => {
       blocks: expect.arrayContaining([
         {
           type: "thread_starter",
-          author: "@yoplai",
+          author: "@mage",
           content: "Scheduled report: seven requests resolved.",
           timestamp: 1_700_000_000_000,
         },
@@ -515,11 +515,11 @@ describe("Mattermost bot", () => {
     it("treats an untagged reply as a mention after a mention was admitted in the thread", async () => {
       const submit = await durable(true);
       const root = userPost("Question for nobody");
-      await post(userPost("@yoplai look at this", { root_id: root.id }));
+      await post(userPost("@mage look at this", { root_id: root.id }));
       await post(userPost("and this", { root_id: root.id }));
       expect(submit.mock.lastCall?.[0].text).toBe("and this");
       expect(lastMentioned(submit)).toBe(true);
-      const top = userPost("@yoplai top level");
+      const top = userPost("@mage top level");
       await post(top);
       await post(userPost("reply to the top-level mention", { root_id: top.id }));
       expect(submit.mock.lastCall?.[0].text).toBe("reply to the top-level mention");
@@ -551,7 +551,7 @@ describe("Mattermost bot", () => {
       const submit = await durable(true);
       submit.mockResolvedValueOnce({ status: "ignored" });
       const root = userPost("Human post");
-      await post(userPost("@yoplai", { root_id: root.id }));
+      await post(userPost("@mage", { root_id: root.id }));
       await post(userPost("Follow-up", { root_id: root.id }));
       expect(lastMentioned(submit)).toBe(false);
     });
@@ -626,7 +626,7 @@ describe("Mattermost bot", () => {
 
       sockets
         .last()
-        .posted(userPost("@yoplai try again", { root_id: root.id }), 2);
+        .posted(userPost("@mage try again", { root_id: root.id }), 2);
       await flush();
       expect(ctx.runs.map((run) => run.message)).toEqual(["try again"]);
       expect(server.created()).toEqual([
@@ -661,7 +661,7 @@ describe("Mattermost bot", () => {
       payloads: [{ text: long }],
       meta: { durationMs: 1, sessionId: "s" },
     }));
-    const post = userPost("@yoplai long please");
+    const post = userPost("@mage long please");
     sockets.last().posted(post, 1);
     await flush();
     const created = server.created();
@@ -675,7 +675,7 @@ describe("Mattermost bot", () => {
     await startComponent(undefined, {}, () => {
       throw new Error("provider exploded");
     });
-    const post = userPost("@yoplai fail");
+    const post = userPost("@mage fail");
     sockets.last().posted(post, 1);
     await flush();
     expect(server.created()).toHaveLength(1);
@@ -697,7 +697,7 @@ describe("Mattermost bot", () => {
         meta: { durationMs: 0, sessionId: "s", queued: true },
       };
     });
-    sockets.last().posted(userPost("@yoplai busy?"), 1);
+    sockets.last().posted(userPost("@mage busy?"), 1);
     await flush();
     expect(ctx.runs).toHaveLength(1);
     expect(server.created()).toHaveLength(0);
@@ -712,10 +712,10 @@ describe("Mattermost bot", () => {
 
   it("clears the thread's session on !new", async () => {
     const ctx = await startComponent();
-    const root = userPost("@yoplai start");
+    const root = userPost("@mage start");
     sockets.last().posted(root, 1);
     await flush();
-    sockets.last().posted(userPost("@yoplai !new", { root_id: root.id }), 2);
+    sockets.last().posted(userPost("@mage !new", { root_id: root.id }), 2);
     await flush();
     expect(ctx.runs).toHaveLength(1);
     expect(server.created().at(-1)?.message).toBe(
@@ -743,7 +743,7 @@ describe("Mattermost bot", () => {
         meta: { durationMs: 1, sessionId: "s" },
       };
     });
-    const post = userPost("@yoplai read this", {
+    const post = userPost("@mage read this", {
       file_ids: ["file00000000000000000000001", "file00000000000000000000002"],
       metadata: {
         files: [
@@ -789,7 +789,7 @@ describe("Mattermost bot", () => {
 
   it("runs a post replayed after a resume only once", async () => {
     const ctx = await startComponent();
-    const post = userPost("@yoplai once");
+    const post = userPost("@mage once");
     sockets.last().posted(post, 1);
     sockets.last().posted(post, 1);
     await flush();
@@ -867,7 +867,7 @@ describe("Mattermost bot", () => {
       const command = vi.fn().mockResolvedValue({ status: "stopped" });
       ctx.submitChannelInput = submit;
       ctx.submitChannelCommand = command;
-      const first = userPost("@yoplai first group mention");
+      const first = userPost("@mage first group mention");
       sockets.last().posted(first, 1, { channel_type: "G" });
       await vi.advanceTimersByTimeAsync(0);
       expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -877,9 +877,9 @@ describe("Mattermost bot", () => {
       sockets.last().drop();
       const denied = userPost("Do not import my message", { user_id: "unlisted-user", create_at: Date.now() + 100 });
       const allowed = userPost("Use the blue canopy", { create_at: denied.create_at + 1 });
-      const missed = userPost("@yoplai recovered group mention", { create_at: denied.create_at + 2 });
+      const missed = userPost("@mage recovered group mention", { create_at: denied.create_at + 2 });
       await reconnect();
-      const live = userPost("@yoplai next live group mention", { create_at: missed.create_at + 1 });
+      const live = userPost("@mage next live group mention", { create_at: missed.create_at + 1 });
       sockets.last().posted(live, 2, { channel_type: "G" });
       await vi.advanceTimersByTimeAsync(0);
       const inputs = submit.mock.calls.map(([input]) => input);
@@ -902,7 +902,7 @@ describe("Mattermost bot", () => {
       expect(server.created()).toEqual([{ channel_id: CHANNEL, root_id: first.id, message: "Stopped." }]);
 
       submit.mockResolvedValueOnce({ status: "not_durable" });
-      sockets.last().posted(userPost("@yoplai no legacy fallback"), 4, { channel_type: "G" });
+      sockets.last().posted(userPost("@mage no legacy fallback"), 4, { channel_type: "G" });
       await vi.advanceTimersByTimeAsync(0);
       expect(ctx.runs).toHaveLength(0);
     } finally {
@@ -917,12 +917,12 @@ describe("Mattermost bot", () => {
     server.users.set(reid.id, reid);
     ctx.submitChannelInput = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
     registerComponentBot(bot!);
-    const first = userPost("@yoplai start the group", { create_at: 1000 });
+    const first = userPost("@mage start the group", { create_at: 1000 });
     await bot!.handleEvent({ event: "posted", data: { post: JSON.stringify(first), sender_name: "@alice", channel_type: "G" } });
     server.users.set(ALICE.id, { ...ALICE, username: "renamed" });
     userPost("No longer allowed", { create_at: 1001 });
     const missed = userPost("Reid's missed update", { create_at: 1002, user_id: reid.id });
-    const trigger = userPost("@yoplai catch me up", { create_at: 1003, user_id: reid.id });
+    const trigger = userPost("@mage catch me up", { create_at: 1003, user_id: reid.id });
     expect(await readMattermostChannelHistory({
       kind: "group", agentId: "sales", ingress: { surface: "mattermost", server: URL_, botKey: "component", channel: CHANNEL },
       after: { id: first.id, timestamp: first.create_at }, notBefore: first.create_at,
@@ -938,7 +938,7 @@ describe("Mattermost bot", () => {
       const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
       ctx.submitChannelInput = submit;
       sockets.last().drop();
-      userPost("@yoplai found in catch-up");
+      userPost("@mage found in catch-up");
       await reconnect();
       expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: "group", agentId: "support", text: "found in catch-up" }));
       expect(ctx.runs).toHaveLength(0);
@@ -951,13 +951,13 @@ describe("Mattermost bot", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
     try {
       const ctx = await startComponent();
-      const seenBefore = userPost("@yoplai before the drop");
+      const seenBefore = userPost("@mage before the drop");
       sockets.last().posted(seenBefore, 1);
       await vi.advanceTimersByTimeAsync(0);
       sockets.last().drop();
 
       // Posted while disconnected: only REST can see it.
-      const missed = userPost("@yoplai while you were away", {
+      const missed = userPost("@mage while you were away", {
         create_at: Date.now() + 500,
       });
       await reconnect();
@@ -985,7 +985,7 @@ describe("Mattermost bot", () => {
         [CHANNEL]: { agent: "support", users: ["alice"] },
       });
       sockets.last().drop();
-      userPost("@yoplai recovered by username");
+      userPost("@mage recovered by username");
       await reconnect();
       expect(ctx.runs.map((run) => run.message)).toEqual([
         "recovered by username",
@@ -1025,7 +1025,7 @@ describe("Mattermost bot", () => {
         [CHANNEL]: { agent: "support", users: ["alice"] },
       });
       sockets.last().drop();
-      userPost("@yoplai retry the sender lookup");
+      userPost("@mage retry the sender lookup");
       server.overrides.push({
         match: (method, path) => method === "GET" && path === `/users/${ALICE.id}`,
         reply: { status: 404 },
@@ -1054,7 +1054,7 @@ describe("Mattermost bot", () => {
         [CHANNEL]: { agent: "support", users: [ALICE.id] },
       });
       sockets.last().drop();
-      userPost("@yoplai allowed by id");
+      userPost("@mage allowed by id");
       server.overrides.push({
         match: (method, path) => method === "GET" && path === `/users/${ALICE.id}`,
         reply: { status: 404 },
@@ -1073,7 +1073,7 @@ describe("Mattermost bot", () => {
         [CHANNEL]: { agent: "support", users: ["bob"] },
       });
       sockets.last().drop();
-      userPost("@yoplai Alice is not Bob");
+      userPost("@mage Alice is not Bob");
       await reconnect();
       expect(ctx.runs).toHaveLength(0);
       expect(server.created()).toHaveLength(0);
@@ -1089,7 +1089,7 @@ describe("Mattermost bot", () => {
         [CHANNEL]: { agent: "support", users: ["alice"] },
       });
       sockets.last().drop();
-      const missed = userPost("@yoplai delivered both ways");
+      const missed = userPost("@mage delivered both ways");
       await vi.advanceTimersByTimeAsync(1_200);
       sockets.last().open();
       sockets.last().hello("conn-2");
@@ -1109,7 +1109,7 @@ describe("Mattermost bot", () => {
       const ctx = await startComponent();
       await vi.advanceTimersByTimeAsync(5_000);
       sockets.last().message({ event: "typing", seq: 1, data: {} });
-      const missed = userPost("@yoplai during the silent gap", {
+      const missed = userPost("@mage during the silent gap", {
         create_at: 1_010_000,
       });
       await vi.advanceTimersByTimeAsync(85_000);
@@ -1143,8 +1143,8 @@ describe("Mattermost bot", () => {
       const ctx = await startComponent();
       await vi.advanceTimersByTimeAsync(5_000);
       sockets.last().message({ event: "typing", seq: 1, data: {} });
-      userPost("@yoplai too old", { create_at: 1_010_000 });
-      userPost("@yoplai still fresh", { create_at: 1_704_000 });
+      userPost("@mage too old", { create_at: 1_010_000 });
+      userPost("@mage still fresh", { create_at: 1_704_000 });
       await vi.advanceTimersByTimeAsync(700_000);
       sockets.last().open();
       sockets.last().hello("conn-2");
@@ -1166,7 +1166,7 @@ describe("Mattermost bot", () => {
     try {
       const ctx = await startComponent();
       sockets.last().drop();
-      const missed = userPost("@yoplai replayed by the server");
+      const missed = userPost("@mage replayed by the server");
       await reconnect("conn-1");
       expect(
         server.requests.some((request) => request.path.includes("/posts?since="))
@@ -1235,7 +1235,7 @@ describe("Mattermost bot", () => {
       throw new Error("upstream said no");
     });
     sockets.last().fail("Unexpected server response: 401");
-    sockets.last().posted(userPost("@yoplai x"), 1);
+    sockets.last().posted(userPost("@mage x"), 1);
     await flush();
     expect(ctx.runs.length).toBeLessThanOrEqual(1);
     expect(logs.length).toBeGreaterThan(0);
@@ -1309,7 +1309,7 @@ describe("Mattermost bot", () => {
         server.addPost({
           channel_id: OTHER_CHANNEL,
           user_id: ALICE.id,
-          message: "@yoplai elsewhere",
+          message: "@mage elsewhere",
         }),
         2
       );
@@ -1345,7 +1345,7 @@ describe("Mattermost bot", () => {
         const ctx = await startComponent({ [CHANNEL]: { agent: "support" } });
         const { settle, admission } = turn();
         ctx.submitChannelInput = vi.fn().mockResolvedValue(admission);
-        sockets.last().posted(userPost("@yoplai summarize the week"), 1);
+        sockets.last().posted(userPost("@mage summarize the week"), 1);
         await flush();
         expect(reactionCalls()).toEqual(["POST eyes"]);
         settle(outcome);
@@ -1361,7 +1361,7 @@ describe("Mattermost bot", () => {
         .mockResolvedValueOnce({ status: "admitted", duplicate: false });
       ctx.submitChannelInput = submit;
       for (const id of [1, 2, 3]) {
-        sockets.last().posted(userPost("@yoplai post " + id), id);
+        sockets.last().posted(userPost("@mage post " + id), id);
         await flush();
       }
       expect(submit).toHaveBeenCalledTimes(3);
@@ -1372,7 +1372,7 @@ describe("Mattermost bot", () => {
       const ctx = await startComponent({ [CHANNEL]: { agent: "support" } }, { acknowledgeMessages: false });
       const { settle, admission } = turn();
       ctx.submitChannelInput = vi.fn().mockResolvedValue(admission);
-      sockets.last().posted(userPost("@yoplai summarize the week"), 1);
+      sockets.last().posted(userPost("@mage summarize the week"), 1);
       await flush();
       settle("done");
       await flush();

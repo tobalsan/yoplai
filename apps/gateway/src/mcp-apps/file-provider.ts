@@ -1,4 +1,4 @@
-import type { Extension } from "@yoplai/shared";
+import type { Extension } from "@mage/shared";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getMediaFileMetadata, resolveMediaFilePath } from "../media/metadata.js";
@@ -12,6 +12,7 @@ function unavailable(): never {
   throw Object.assign(new Error("File unavailable"), { name: "McpAppsError", reason: "not_app_visible" });
 }
 
+// File URIs are stored in existing chat history.
 export function createFileAppProvider(record: McpAppRecord): NonNullable<Extension["mcpApps"]> {
   return {
     async readResource(context, _server, uri) {

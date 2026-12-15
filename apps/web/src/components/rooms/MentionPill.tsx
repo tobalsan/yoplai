@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show, untrack } from "solid-js";
 import { insert } from "solid-js/web";
-import { roomMentionId, roomMentionTokens } from "@yoplai/shared/room-mentions";
-import type { FeedItem, FeedWindow, RoomMention, RoomRunStatus, RoomRunTrace } from "@yoplai/shared/types";
+import { roomMentionId, roomMentionTokens } from "@mage/shared/room-mentions";
+import type { FeedItem, FeedWindow, RoomMention, RoomRunStatus, RoomRunTrace } from "@mage/shared/types";
 import { cancelRoomMention, fetchRoomFeed, fetchRoomMessage, fetchRoomRun, stopRoomRun, type RoomScope } from "../../api/rooms";
 import { registerNova } from "../../lib/nova";
 import type { RoomAgentProfile } from "../../lib/room-agents";

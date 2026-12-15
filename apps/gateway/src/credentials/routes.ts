@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { listOAuthProviders, type AgentConfig, type GatewayConfig } from "@yoplai/shared";
+import { listOAuthProviders, type AgentConfig, type GatewayConfig } from "@mage/shared";
 import { loadConfig, resolveAgentEnv } from "../config/index.js";
 import { isEnvRef, resolveEnvRefSync } from "../config/secrets.js";
 import { buildExtensionCatalog } from "../extensions/catalog.js";
@@ -7,7 +7,7 @@ import { getOAuthService } from "../oauth/service.js";
 import { CredentialStore } from "./store.js";
 import { deletePersonalExtensionTokens, extensionSecretFields, getPersonalExtensionTokens } from "./extension-tokens.js";
 import { getAuditActor, recordSettingsChange } from "../audit/store.js";
-import type { SettingsAuditChange } from "@yoplai/shared";
+import type { SettingsAuditChange } from "@mage/shared";
 
 export function createConnectionRoutes(options: {
   canAccessAgent: (c: Context, agentId: string) => Promise<boolean>;

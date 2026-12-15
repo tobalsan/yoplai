@@ -19,7 +19,7 @@ import type {
   ThinkingBlock,
   ToolCallBlock,
   WebCompletion,
-} from "@yoplai/shared/types";
+} from "@mage/shared/types";
 export type {
   ContextEstimate,
   ContentBlock,

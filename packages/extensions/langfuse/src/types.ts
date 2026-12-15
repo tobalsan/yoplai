@@ -1,4 +1,4 @@
-import type { ModelUsage } from "@yoplai/shared";
+import type { ModelUsage } from "@mage/shared";
 import type {
   LangfuseGeneration,
   LangfuseSpan,
@@ -32,7 +32,7 @@ export type TraceState = {
   /** Root observation; represents the Langfuse trace. */
   trace: LangfuseSpan;
   traceName: string;
-  /** `yoplai:<surface>:<agentId>:<rawSessionId>`; propagated to every observation. */
+  /** `mage:<surface>:<agentId>:<rawSessionId>`; propagated to every observation. */
   sessionId: string;
   userId?: string;
   tags?: string[];

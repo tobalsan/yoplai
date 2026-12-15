@@ -5,7 +5,7 @@ import {
   type AgentConfig,
   type Extension,
   type ExtensionContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { Hono } from "hono";
 import { ensureManagedKeyPrefixIndex, initializeMultiUserDatabase } from "./db.js";
 import { createMultiUserAuth, getTrustedOrigins } from "./auth.js";

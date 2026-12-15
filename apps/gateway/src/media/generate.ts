@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { AssistantImages, ImageApi, ImageModel } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { logWarn } from "../logging.js";
 import { extractCodexAccountId } from "../model-quota/identity.js";

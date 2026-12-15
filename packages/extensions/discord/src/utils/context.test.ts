@@ -1,4 +1,4 @@
-import type { AgentContext } from "@yoplai/shared";
+import type { AgentContext } from "@mage/shared";
 import { describe, it, expect } from "vitest";
 import { renderDiscordContext, buildDiscordContext, renderAgentContext } from "./context.js";
 

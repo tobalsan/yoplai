@@ -2,4 +2,4 @@ export {
   renderDiscordContext,
   renderAgentContext,
   buildDiscordContext,
-} from "@yoplai/shared";
+} from "@mage/shared";

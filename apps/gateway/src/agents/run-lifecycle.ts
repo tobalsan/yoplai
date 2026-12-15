@@ -8,7 +8,7 @@ import {
   type StreamEvent,
   type RunFailureKind,
   type WebCompletion,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   bufferPendingMessage,
   clearSessionHandle,

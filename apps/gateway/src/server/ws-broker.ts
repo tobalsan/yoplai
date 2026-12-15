@@ -1,14 +1,14 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer, type VerifyClientCallbackAsync } from "ws";
-import { DURABLE_MAIN_SESSION_ID } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID } from "@mage/shared";
 import type {
   AgentStatusChangeEvent,
   AgentStreamEvent,
   SubagentChangedEvent,
   WsClientMessage,
   WsServerMessage,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { CONFIG_DIR, getAgent, isAgentActive, loadConfig } from "../config/index.js";
 import { agentEventBus, runAgent } from "../agents/index.js";
 import { getSessionEntry } from "../sessions/index.js";
@@ -28,7 +28,7 @@ import { RelayWsBridge } from "../relay/ws.js";
 import { DEVICE_MAX_MESSAGE_BYTES, getDeviceRegistry, LOCAL_DEVICE_USER } from "../relay/device-registry.js";
 
 type RequestAuthContext =
-  import("@yoplai/extension-multi-user").RequestAuthContext;
+  import("@mage/extension-multi-user").RequestAuthContext;
 
 type WsRequest = IncomingMessage & {
   authContext?: RequestAuthContext | null;

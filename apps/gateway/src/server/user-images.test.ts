@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, type GatewayConfig } from "@yoplai/shared";
+import { GatewayConfigSchema, type GatewayConfig } from "@mage/shared";
 import { createMultiUserAuth } from "../../../../packages/extensions/multi-user/src/auth.js";
 import { initializeMultiUserDatabase } from "../../../../packages/extensions/multi-user/src/db.js";
 import { createMembershipStore } from "../../../../packages/extensions/multi-user/src/membership.js";

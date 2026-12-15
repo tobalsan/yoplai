@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ThinkLevelSchema } from "@yoplai/shared";
+import { ThinkLevelSchema } from "@mage/shared";
 import { load } from "js-yaml";
 import { z } from "zod";
 

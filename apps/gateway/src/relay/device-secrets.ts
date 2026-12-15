@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveHomeDir } from "@yoplai/shared";
+import { resolveHomeDir } from "@mage/shared";
 
 /** A path segment anywhere in a path makes it secret. */
 const SECRET_SEGMENTS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".password-store"]);
@@ -28,8 +28,8 @@ const ENV_TEMPLATE_SUFFIXES = new Set([".env.example", ".env.sample", ".env.temp
 const SECRET_FILE_PREFIXES = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
 const SECRET_EXTENSIONS = [".pem", ".key", ".p12", ".pfx", ".keychain-db", ".kdbx"];
 
-/** Files of the Yoplai home that hold links, settings, tokens, and accounts. */
-const YOPLAI_HOME_FILES = ["remote-gateways.json", "device-settings.json", "user-token.json", "auth.db"];
+/** Files of the Mage home that hold links, settings, tokens, and accounts. */
+const MAGE_HOME_FILES = ["remote-gateways.json", "device-settings.json", "user-token.json", "auth.db"];
 
 /** The text that a refused read of a secret file gives to the agent. */
 export function secretReadRefusal(filePath: string): string {
@@ -70,5 +70,5 @@ export function isSecretPath(filePath: string): boolean {
     // Fail closed: when the real path of the home directory is unknown, the path counts as secret.
     return true;
   }
-  return homes.some((home) => YOPLAI_HOME_FILES.some((file) => normalized === path.join(home, file)));
+  return homes.some((home) => MAGE_HOME_FILES.some((file) => normalized === path.join(home, file)));
 }

@@ -15,8 +15,8 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type {
   ContainerInput,
   ContainerRunnerProtocolEvent,
-} from "@yoplai/shared";
-import { createToolDeferralFixture } from "@yoplai/shared/testing/tool-deferral-fixture";
+} from "@mage/shared";
+import { createToolDeferralFixture } from "@mage/shared/testing/tool-deferral-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { abortActiveAgent, runAgent } from "../runner.js";
 

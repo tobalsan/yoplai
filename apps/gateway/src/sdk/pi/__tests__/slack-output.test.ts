@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateToolArguments, type JsonObject, type Tool } from "@earendil-works/pi-ai";
-import { slackExtension } from "@yoplai/extension-slack";
-import { AgentConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
+import { slackExtension } from "@mage/extension-slack";
+import { AgentConfigSchema, GatewayConfigSchema } from "@mage/shared";
 
 // ALG-507 seam 1 approved by Thinh (c404cd21): public registration + Pi's
 // schema consumer catches success shapes and optional fields; misses Slack HTTP.

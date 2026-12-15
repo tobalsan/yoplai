@@ -7,17 +7,17 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { runtimeFixture } from "./durable-runtime.js";
 import { writeTestV3Config } from "./v3-config.js";
 
-const home = process.env.YOPLAI_HOME;
+const home = process.env.MAGE_HOME;
 const [, , phase, auth, activeAgent] = process.argv;
 if (!home || !["stream", "tool", "stop", "tool-pair", "resume", "settled", "pi-no-output", "runtime-hold", "runtime-hold-switch", "runtime-resume", "pi-after-runtime", "sandbox-tool", "sandbox-resume"].includes(phase)) {
-  throw new Error("Set YOPLAI_HOME and pass a Durable crash fixture phase.");
+  throw new Error("Set MAGE_HOME and pass a Durable crash fixture phase.");
 }
 const multiUser = auth === "multi-user";
 const useRuntime = phase.startsWith("runtime-");
 const sandboxed = phase.startsWith("sandbox-");
 const runtimeId = phase === "runtime-hold-switch" ? "faux" : "echo";
 const pilotSettings = useRuntime ? "sdk: " + runtimeId : "toolDeferral: { enabled: false }";
-const sandboxSettings = sandboxed ? '\nsandbox: { enabled: true, durable: true, image: "yoplai-agent:durable-env-test", workspaceWritable: true }' : "";
+const sandboxSettings = sandboxed ? '\nsandbox: { enabled: true, durable: true, image: "mage-agent:durable-env-test", workspaceWritable: true }' : "";
 await writeTestV3Config(home, {
   agents: [
     {
@@ -98,7 +98,7 @@ if (phase === "stream") {
 
 const runtime = getExtensionRuntime();
 if (multiUser) {
-  const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+  const { multiUserExtension } = await import("@mage/extension-multi-user");
   const { createExtensionContext } = await import("../extensions/context.js");
   const { api } = await import("../server/api.core.js");
   runtime.load([multiUserExtension]);

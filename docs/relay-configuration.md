@@ -77,7 +77,7 @@ Existing chat and media routes keep their contracts.
 | POST, DELETE | `/skills/import-token`, `/skills/import-token/:tokenId`, `/skills/:id/default`, `/skills/:id/versions/:versionId/restore`, `DELETE /skills/:id` | Gateway prefix. No body. |
 
 The relay uses only the linked bearer. The remote gateway checks agent access and permissions.
-The relay removes caller cookies, authorization, Origin, Host, forwarded headers, and `x-yoplai-*` identity headers.
+The relay removes caller cookies, authorization, Origin, Host, forwarded headers, and `x-mage-*` identity headers.
 The relay refuses encoded separators, traversal, double encoding, and unsafe paths before a remote fetch.
 Remote fetches use manual redirects and a 30-second deadline for response headers.
 Streams can continue after that deadline.
@@ -116,7 +116,7 @@ space. Room downloads preserve attachment bytes and MIME type, including JSON.
 
 ### Borrow agents for a room
 
-Set `"rooms": { "lendAgents": true }` in `yoplai.json` on each gateway
+Set `"rooms": { "lendAgents": true }` in `mage.json` on each gateway
 whose agents you want to offer. The setting defaults to off. The room owner
 can pick eligible Pi agents available to their linked account when creating a
 room or adding agents. The same device link supports borrowing in either
@@ -337,7 +337,7 @@ The pages in `apps/web` use the routes above. They add no new transport route.
 
 Local agents keep the redirect flow, except the OAuth app step of **Add custom extension** (a server without dynamic client registration), which uses the same popup flow on local gateways so the dialog keeps what the user typed. A remote agent uses `lib/oauth-popup-flow.ts`:
 
-1. The click opens a blank popup (`window.open("", "yoplai-oauth-<n>")`) before any asynchronous work. A blocked popup shows a message and starts no grant.
+1. The click opens a blank popup (`window.open("", "mage-oauth-<n>")`) before any asynchronous work. A blocked popup shows a message and starts no grant.
 2. The flow reads the status through the relay (the baseline), then starts the grant with `POST /api/relay/oauth/start` (`api/oauth.ts` `startRemoteOAuth`). The request holds the gateway, the qualified agent, the kind, the provider or server, the explicit scope, and the provider scopes. It holds no return path.
    A custom MCP add (`POST /mcp/servers`) opens the popup first and uses the `authorizationUrl` of the add result. It does not start a second grant. Without an URL it closes the popup and refreshes the list. After an add error it reads the remote list again.
 3. The popup navigates to the returned web address. The whole flow has one budget of 5 minutes that starts at the click. The baseline read, the start request, each pause, and each poll share it, and each wait ends at the remaining time. The flow polls the remote status every 2 seconds. The baseline read and the start request each have a 30 second limit inside that budget (the add has 50 seconds). An answer that arrives after the budget ends never reports success.
@@ -371,7 +371,7 @@ Local agents keep the redirect flow, except the OAuth app step of **Add custom e
 ### Skill ID alias
 
 - Every remote object helper of the web app uses `/api/skill-ids/:wireId` on a linked gateway. The local gateway and the legacy `/api/skills/:id` routes stay as they were. Browser links, stored IDs, and returned IDs stay canonical. A page link is `/skills/<encodeURIComponent(id)>?gateway=<name>`.
-- `wireId` is `v1_` and the canonical unpadded base64url of the complete UTF-8 skill ID. The codec is `packages/shared/src/skill-id-wire.ts` (`@yoplai/shared/skill-id-wire`). It rejects padding, percent escapes, other versions, malformed UTF-8, an empty ID, and any form that is not the canonical encoding. It keeps case, Unicode (also a leading or embedded U+FEFF), slash, percent, colon, and `@` exactly. It never decodes an ID again, and it never reads a gateway from an ID.
+- `wireId` is `v1_` and the canonical unpadded base64url of the complete UTF-8 skill ID. The codec is `packages/shared/src/skill-id-wire.ts` (`@mage/shared/skill-id-wire`). It rejects padding, percent escapes, other versions, malformed UTF-8, an empty ID, and any form that is not the canonical encoding. It keeps case, Unicode (also a leading or embedded U+FEFF), slash, percent, colon, and `@` exactly. It never decodes an ID again, and it never reads a gateway from an ID.
 - The alias routes are `GET` and `DELETE /skill-ids/:wireId`, `PUT /skill-ids/:wireId/content` (multipart), `PUT /skill-ids/:wireId/{shares,system,owner,admin}` (JSON), `GET` and `POST /skill-ids/:wireId/default`, `GET /skill-ids/:wireId/versions`, and `POST /skill-ids/:wireId/versions/:versionId/restore`. Version IDs are not skill IDs and keep their wire form. The alias has no collection route, no import route, no import-token route, and no other action.
 - The relay checks the wire ID before it reads a body or forwards. A bad ID gives 400 `invalid_skill_id`. The relay body rules of the legacy routes (Origin, 1 MiB JSON, 25 MiB multipart envelope, bodyless writes) apply to the alias. The generic separator guard and the upstream origin checks do not change.
 - The remote checks the raw wire segment of the request path before any URL decoding, so a percent escape in the prefix or the payload gives 400 `invalid_skill_id`. The legacy `:id` route keeps its own decoding.
@@ -408,7 +408,7 @@ Local agents keep the redirect flow, except the OAuth app step of **Add custom e
 
 ## Browser link
 
-`yoplai connect <url>` and the page `/settings/linked-gateways` link a remote gateway with a browser sign-in. The user copies no key. The remote gateway side is in [the multi-user README](../packages/extensions/multi-user/README.md#gateway-link-remote-side). This section is the local gateway side.
+`mage connect <url>` and the page `/settings/linked-gateways` link a remote gateway with a browser sign-in. The user copies no key. The remote gateway side is in [the multi-user README](../packages/extensions/multi-user/README.md#gateway-link-remote-side). This section is the local gateway side.
 
 ### Flow
 
@@ -460,7 +460,7 @@ If the answer to the first exchange is lost (network error, timeout, 5xx, redire
 
 ### Saved links
 
-The file is a JSON array, mode 0600. A row of a changed name has a `mutations` count. A removed link leaves the row `{ "removedName": "<name>", "mutations": <count> }`, so the count survives the removal. A file from an older version has neither field. It reads with counts of zero, and the next write adds them. An older version of Yoplai reads a count row as a link with no name, so do not run an older version on the same home. `remote-gateways.json` entries of a browser link have a `managed` field: `linkId`, `account`, `deviceLabel`, `expiresAt`, `linkedAt`. `saveIfGeneration(gateway, expected, expectedVersion)` and `removeIfGeneration(name, expected)` write only while the stored generation (and, for a save, the `mutationVersion` of the name) is the one the caller saw. Manual links (`--token`) and open links have no `managed` field, and the metadata route shows their unknown fields as `null`. `yoplai connect` never adopts, migrates, or rotates a manual link, and a name that a manual link uses is refused. `yoplai connect --token` also refuses the name of a browser link, and the store enforces this while it holds the lock (`save` of a gateway with no `managed` field returns false over a browser link). Run `yoplai disconnect <name>` first, which revokes the key.
+The file is a JSON array, mode 0600. A row of a changed name has a `mutations` count. A removed link leaves the row `{ "removedName": "<name>", "mutations": <count> }`, so the count survives the removal. A file from an older version has neither field. It reads with counts of zero, and the next write adds them. An older version of Mage reads a count row as a link with no name, so do not run an older version on the same home. `remote-gateways.json` entries of a browser link have a `managed` field: `linkId`, `account`, `deviceLabel`, `expiresAt`, `linkedAt`. `saveIfGeneration(gateway, expected, expectedVersion)` and `removeIfGeneration(name, expected)` write only while the stored generation (and, for a save, the `mutationVersion` of the name) is the one the caller saw. Manual links (`--token`) and open links have no `managed` field, and the metadata route shows their unknown fields as `null`. `mage connect` never adopts, migrates, or rotates a manual link, and a name that a manual link uses is refused. `mage connect --token` also refuses the name of a browser link, and the store enforces this while it holds the lock (`save` of a gateway with no `managed` field returns false over a browser link). Run `mage disconnect <name>` first, which revokes the key.
 
 The metadata route keeps key state and connection state apart. `keyState` is `active`, `expired` (by the stored expiry), `rejected` (the remote refused the key at the device upgrade), `none` (open gateway), or `unknown` (manual token). `connection` is `connected`, `connecting`, `replaced` (another device of the same account took the one device connection of the remote user), `unauthorized`, or `offline`. An offline device does not prove that the remote revoked the key.
 
@@ -472,9 +472,9 @@ The remote closes the chat socket and the device socket of a key when the key st
 
 ### CLI
 
-- `yoplai connect <url> [--name <name>] [--no-browser]` needs the running local gateway at `127.0.0.1:<gateway port>` (config `gateway.port`, or `YOPLAI_GATEWAY_PORT`). It prints the consent address, opens a browser unless `--no-browser`, and waits. The browser must run on the same computer.
-- `yoplai connect <url> --token <token>` is the explicit older path.
-- `yoplai disconnect <name> [--local-only]` goes through the gateway for a browser link. While the gateway is down, only a link with no key goes away, or a link removed with `--local-only`.
+- `mage connect <url> [--name <name>] [--no-browser]` needs the running local gateway at `127.0.0.1:<gateway port>` (config `gateway.port`, or `MAGE_GATEWAY_PORT`). It prints the consent address, opens a browser unless `--no-browser`, and waits. The browser must run on the same computer.
+- `mage connect <url> --token <token>` is the explicit older path.
+- `mage disconnect <name> [--local-only]` goes through the gateway for a browser link. While the gateway is down, only a link with no key goes away, or a link removed with `--local-only`.
 
 ## Dashboard viewer transport
 
@@ -524,7 +524,7 @@ No route returns a redirect. The global CORS middleware skips this prefix.
 
 Link lifetime: the link store saves a random `generation` with each new link in `remote-gateways.json`.
 The gateway checks the link name, URL, bearer, and generation each time a snapshot is used.
-Another process can remove a link and create it again with equal values, for example `yoplai disconnect` and then `yoplai connect`.
+Another process can remove a link and create it again with equal values, for example `mage disconnect` and then `mage connect`.
 The new link gets a new generation, so its old snapshots end with `410`, and the gateway makes no remote call.
 A save with equal values keeps the generation and the snapshots. A link file from an older version has no generation. It gets one on the next save.
 The link that a snapshot was read through owns the snapshot, also when the link changes during the read.
@@ -754,7 +754,7 @@ The web app builds the host contract above in `apps/web`. Remote HTML never ente
 ### Not forwarded
 
 The relay forwards none of these: user and quota administration, agent creation, `POST /api/skills/import`, Slack token redemption and credential connection, and OAuth callbacks.
-Node tests use synthetic agents, fake bearers, disposable `YOPLAI_HOME` directories, and ephemeral loopback ports. They do not prove browser behavior: that the shell policy confines the renderer, opaque-origin loading, `Sec-Fetch-*` values, Vite proxy headers, history and cached restoration, CSV download, popups, and annotation need a real browser.
+Node tests use synthetic agents, fake bearers, disposable `MAGE_HOME` directories, and ephemeral loopback ports. They do not prove browser behavior: that the shell policy confines the renderer, opaque-origin loading, `Sec-Fetch-*` values, Vite proxy headers, history and cached restoration, CSV download, popups, and annotation need a real browser.
 
 ## Extension view proxy
 

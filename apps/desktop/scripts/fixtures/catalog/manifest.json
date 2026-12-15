@@ -5,7 +5,7 @@
   "tagline": "Check the desktop catalog",
   "category": "developer",
   "version": "1.0.0",
-  "minYoplai": "0.0.0",
+  "minMage": "0.0.0",
   "entry": "index.js",
   "icon": null
 }

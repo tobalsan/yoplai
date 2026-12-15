@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai-durable/models";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { ChannelActor, ChannelPlaceKind, ChannelRoute, DeliverySink } from "@yoplai/shared";
+import type { ChannelActor, ChannelPlaceKind, ChannelRoute, DeliverySink } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 import type { DeliveryRoute } from "./delivery.js";
@@ -21,8 +21,8 @@ async function fixture(
   sink: DeliverySink,
   allowed: () => boolean = () => true,
 ) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-delivery-queue-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-delivery-queue-"));
+  vi.stubEnv("MAGE_HOME", home);
   await writeTestV3Config(home, { agents: [{ id: "pilot" }] });
   vi.resetModules();
   const { loadConfig } = await import("../config/index.js");

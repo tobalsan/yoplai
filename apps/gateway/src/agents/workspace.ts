@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { readEnv } from "@mage/shared";
 import { fileURLToPath } from "node:url";
 
 // Core files that define an agent workspace and are injected as context.
@@ -62,9 +63,9 @@ const REPO_TEMPLATE_DIR = path.resolve(
   "../../../../docs/templates"
 );
 
-/** The packaged app ships the templates outside the repo and points here with YOPLAI_TEMPLATES_DIR. */
+/** The packaged app ships the templates outside the repo and points here with MAGE_TEMPLATES_DIR. */
 function templateDir(): string {
-  return process.env.YOPLAI_TEMPLATES_DIR?.trim() || REPO_TEMPLATE_DIR;
+  return readEnv("TEMPLATES_DIR") || REPO_TEMPLATE_DIR;
 }
 
 function stripFrontMatter(content: string): string {

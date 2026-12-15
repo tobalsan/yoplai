@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
-import type { FullHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage } from "@mage/shared";
 
 type AuthContext = { user: { id: string; role: string }; session: { id: string; userId: string } } | null;
 const state = vi.hoisted(() => ({ auth: null as AuthContext, multiUser: true }));
@@ -14,15 +14,15 @@ vi.mock("../extensions/registry.js", () => ({
   getHomeExtension: () => undefined,
   getExtensionRuntime: () => ({ getCapabilities: () => ({}), getRouteMatchers: () => [], isEnabled: () => state.multiUser }),
 }));
-vi.mock("@yoplai/extension-multi-user", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@yoplai/extension-multi-user")>(),
+vi.mock("@mage/extension-multi-user", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@mage/extension-multi-user")>(),
   getForwardedAuthContext: () => state.auth,
   hasAgentAccess: async () => true,
 }));
 
 describe("chat share links", () => {
   let home: string;
-  let previousEnv: Pick<NodeJS.ProcessEnv, "YOPLAI_HOME" | "HOME" | "USERPROFILE">;
+  let previousEnv: Pick<NodeJS.ProcessEnv, "MAGE_HOME" | "HOME" | "USERPROFILE">;
   let api: typeof import("./api.core.js").api;
   let historyFile: string;
   const ownerRoute = "/agents/sales/sessions/chat-one/share";
@@ -36,9 +36,9 @@ describe("chat share links", () => {
     state.auth = { user: { id, role: "user" }, session: { id: `auth-${id}`, userId: id } };
   }
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-chat-share-api-"));
-    previousEnv = { YOPLAI_HOME: process.env.YOPLAI_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    process.env.YOPLAI_HOME = home;
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-chat-share-api-"));
+    previousEnv = { MAGE_HOME: process.env.MAGE_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    process.env.MAGE_HOME = home;
     process.env.HOME = home;
     process.env.USERPROFILE = home;
     await writeTestV3Config(home, { agents: [{ id: "sales", name: "Sales" }] });
@@ -54,7 +54,7 @@ describe("chat share links", () => {
     await fs.rm(path.join(home, "chat-shares.json"), { force: true });
   });
   afterAll(async () => {
-    for (const key of ["YOPLAI_HOME", "HOME", "USERPROFILE"] as const) {
+    for (const key of ["MAGE_HOME", "HOME", "USERPROFILE"] as const) {
       if (previousEnv[key] === undefined) delete process.env[key];
       else process.env[key] = previousEnv[key];
     }

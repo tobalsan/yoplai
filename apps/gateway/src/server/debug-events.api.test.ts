@@ -16,17 +16,17 @@ describe("/api/debug/events", () => {
   let prevDev: string | undefined;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-debug-events-"));
-    prevHomeDir = process.env.YOPLAI_HOME;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-debug-events-"));
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    prevDev = process.env.YOPLAI_DEV;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    prevDev = process.env.MAGE_DEV;
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
-    process.env.YOPLAI_DEV = "1";
+    process.env.MAGE_DEV = "1";
 
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [
         {
           id: "test-agent",
@@ -53,14 +53,14 @@ describe("/api/debug/events", () => {
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
     else process.env.USERPROFILE = prevUserProfile;
-    if (prevDev === undefined) delete process.env.YOPLAI_DEV;
-    else process.env.YOPLAI_DEV = prevDev;
+    if (prevDev === undefined) delete process.env.MAGE_DEV;
+    else process.env.MAGE_DEV = prevDev;
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 

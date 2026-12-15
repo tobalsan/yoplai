@@ -1,7 +1,7 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { Extension } from "@yoplai/shared";
+import type { Extension } from "@mage/shared";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 type Gateway = Awaited<ReturnType<typeof startDurableTestGateway>>;
@@ -49,7 +49,7 @@ function userInputs(gateway: Gateway, index: number) {
 }
 
 async function startGateway(options: Parameters<typeof startDurableTestGateway>[0] = {}) {
-  const { humanChatExtension } = await import("@yoplai/extension-human-chat");
+  const { humanChatExtension } = await import("@mage/extension-human-chat");
   return startDurableTestGateway({ enableDurableMode: false, fixtureExtensions: [humanChatExtension], ...options });
 }
 
@@ -387,7 +387,7 @@ it("steers a running room agent with each member's message while another agent's
       async review() { judging.resolve(); await verdict.promise; return { ok: true }; },
     },
   };
-  const { humanChatExtension } = await import("@yoplai/extension-human-chat");
+  const { humanChatExtension } = await import("@mage/extension-human-chat");
   const gateway = await startGateway({
     multiUser: true, fixture: tool.fixture,
     fixtureExtensions: [humanChatExtension, slowPilot],

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { AgentConfig, ExtensionContext, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, ExtensionContext, GatewayConfig } from "@mage/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearSlackContext, setSlackContext } from "../../../../packages/extensions/slack/src/context.js";
 import { createSlackThreadSessionBindingStore } from "../../../../packages/extensions/slack/src/thread-session-bindings.js";
@@ -42,8 +42,8 @@ describe("Slack terminal failure logs", () => {
 
   beforeAll(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), "slack-logging-"));
-    previousHome = process.env.YOPLAI_HOME;
-    process.env.YOPLAI_HOME = home;
+    previousHome = process.env.MAGE_HOME;
+    process.env.MAGE_HOME = home;
     await writeTestV3Config(home, { agents: [{ id: agent.id }] });
   });
 
@@ -77,8 +77,8 @@ describe("Slack terminal failure logs", () => {
   });
 
   afterAll(async () => {
-    if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = previousHome;
     await fs.rm(home, { recursive: true, force: true });
   });
 

@@ -1,5 +1,5 @@
 import { Show, createSignal, createUniqueId } from "solid-js";
-import type { SubagentRuntimeCli, SubagentRuntimeProfile } from "@yoplai/shared/types";
+import type { SubagentRuntimeCli, SubagentRuntimeProfile } from "@mage/shared/types";
 import type { ModelChoice } from "../api/agent-management";
 import type { GatewayName } from "../api/gateway";
 import { InvalidSubagentProfile, saveSubagentProfile, type ProfileFields } from "../api/subagents-settings";

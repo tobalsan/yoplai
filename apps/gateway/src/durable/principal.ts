@@ -1,4 +1,4 @@
-import { DURABLE_MAIN_SESSION_ID, type GatewayConfig } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, type GatewayConfig } from "@mage/shared";
 import { resolveRunActor } from "../extensions/runtime.js";
 import { getConversationFiles } from "../media/conversation-files.js";
 

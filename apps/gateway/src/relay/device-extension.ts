@@ -5,7 +5,7 @@ import {
   type Extension,
   type ExtensionAgentToolContext,
   type ExtensionRunInfo,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { getDeviceRegistry, LOCAL_DEVICE_USER } from "./device-registry.js";
 import { DEVICE_TOOL_DEFINITIONS, deviceToolParameters } from "./device-tools.js";
 

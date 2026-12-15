@@ -1,4 +1,4 @@
-import { DiscordConfigSchema, channelSetting, validateChannelFields, type AgentConfig, type Extension } from "@yoplai/shared";
+import { DiscordConfigSchema, channelSetting, validateChannelFields, type AgentConfig, type Extension } from "@mage/shared";
 
 export function readAgentChannelConfig(agent: AgentConfig) {
   const block = agent.extensions?.discord;

@@ -87,7 +87,7 @@ function shouldPrune(phase, pkg, parts) {
       && !documentFile(parts);
   }
   if (name.endsWith(".map")) return true;
-  if (pkg.name.startsWith("@yoplai/") || pkg.name.startsWith("@earendil-works/")) return false;
+  if (pkg.name.startsWith("@mage/") || pkg.name.startsWith("@earendil-works/")) return false;
   if (documentFile(parts)) return false;
   if (pkg.name === "echarts") return relative !== "dist/echarts.min.js" && !typeScript.test(name);
   if (pkg.name === "better-sqlite3" && !sqliteBinaries.includes(relative)) {

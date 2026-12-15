@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import type { Context } from "hono";
-import type { SettingsAuditEntry } from "@yoplai/shared";
+import type { SettingsAuditEntry } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { isExtensionLoaded } from "../extensions/registry.js";
 
@@ -109,7 +109,7 @@ export const listSettingsChanges = (filters: SettingsAuditFilters = {}) => store
 
 export async function getAuditActor(c: Context): Promise<Pick<SettingsAuditEntry, "actorUserId" | "actorEmail" | "impersonatorUserId">> {
   if (!isExtensionLoaded("multiUser")) return {};
-  const { getForwardedAuthContext } = await import("@yoplai/extension-multi-user");
-  const auth = (c.get("multiUserAuthContext") as import("@yoplai/extension-multi-user").RequestAuthContext | undefined) ?? getForwardedAuthContext(c.req.raw.headers);
+  const { getForwardedAuthContext } = await import("@mage/extension-multi-user");
+  const auth = (c.get("multiUserAuthContext") as import("@mage/extension-multi-user").RequestAuthContext | undefined) ?? getForwardedAuthContext(c.req.raw.headers);
   return auth ? { actorUserId: auth.user.id, actorEmail: auth.user.email, impersonatorUserId: auth.impersonator?.id } : {};
 }

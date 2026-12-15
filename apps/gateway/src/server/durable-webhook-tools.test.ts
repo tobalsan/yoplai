@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { webhooksExtension } from "@yoplai/extension-webhooks";
+import { webhooksExtension } from "@mage/extension-webhooks";
 import { Hono } from "hono";
 import { beforeAll, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";

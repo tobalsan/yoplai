@@ -1,4 +1,4 @@
-import type { ModelSource, ThinkLevel } from "@yoplai/shared/types";
+import type { ModelSource, ThinkLevel } from "@mage/shared/types";
 import { withRuntimeIcons, type Model, type ModelList } from "../desktop-setup/api";
 import { apiFetch } from "./core";
 import { fetchGatewayList, gatewayApiPath, type GatewayName } from "./gateway";

@@ -21,16 +21,16 @@ describe("gateway status websocket", () => {
   ) => void;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-status-ws-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-status-ws-"));
 
-    prevHomeDir = process.env.YOPLAI_HOME;
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [
         {
           id: "status-agent",
@@ -60,8 +60,8 @@ describe("gateway status websocket", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
 
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
@@ -457,16 +457,16 @@ describe("gateway status websocket in multi-user mode", () => {
   ) => void;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-status-ws-mu-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-status-ws-mu-"));
 
-    prevHomeDir = process.env.YOPLAI_HOME;
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [
         {
           id: "allowed-agent",
@@ -497,7 +497,7 @@ describe("gateway status websocket in multi-user mode", () => {
         }),
       };
     });
-    vi.doMock("@yoplai/extension-multi-user", () => ({
+    vi.doMock("@mage/extension-multi-user", () => ({
       createAuthMiddleware:
         () => async (_c: unknown, next: () => Promise<void>) => {
           await next();
@@ -551,8 +551,8 @@ describe("gateway status websocket in multi-user mode", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
 
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;

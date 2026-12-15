@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FullHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage } from "@mage/shared";
 
 const isStreaming = vi.fn(() => false);
 const getAgent = vi.fn();
@@ -15,7 +15,7 @@ const readFile = vi.fn(async () => "original runtime bytes\n");
 const unlink = vi.fn(async () => undefined);
 
 vi.mock("../config/index.js", () => ({
-  CONFIG_DIR: "/tmp/yoplai-test",
+  CONFIG_DIR: "/tmp/mage-test",
   getAgent,
   getDefaultSdkId: () => "pi",
 }));
@@ -266,7 +266,7 @@ describe("compactAgentSession single-flight coordination", () => {
     const { compactAgentSession } = await import("./compact.js");
     runAgent.mockResolvedValue({ payloads: [{ text: "summary" }] });
     await compactAgentSession({ agentId: "alpha", sessionId: "s1", sessionKey: "main", userId: "u1" });
-    expect(resolveSessionDataFile).toHaveBeenCalledWith(expect.objectContaining({ dir: "/tmp/yoplai-test/sessions/users/u1/sessions" }));
+    expect(resolveSessionDataFile).toHaveBeenCalledWith(expect.objectContaining({ dir: "/tmp/mage-test/sessions/users/u1/sessions" }));
     expect(getSessionCreatedAt).toHaveBeenCalledWith("s1", "u1");
   });
 
@@ -275,7 +275,7 @@ describe("compactAgentSession single-flight coordination", () => {
     getAgent.mockReturnValue({ id: "alpha", sandbox: { enabled: true }, model: { provider: "anthropic", model: "claude" } });
     runAgent.mockResolvedValue({ payloads: [{ text: "summary" }] });
     await compactAgentSession({ agentId: "alpha", sessionId: "s1", sessionKey: "main" });
-    expect(rename).toHaveBeenCalledWith(expect.any(String), "/tmp/yoplai-test/sessions/alpha/s1.jsonl");
+    expect(rename).toHaveBeenCalledWith(expect.any(String), "/tmp/mage-test/sessions/alpha/s1.jsonl");
   });
 
   it("clears the in-flight entry after a failure so the session is not wedged", async () => {

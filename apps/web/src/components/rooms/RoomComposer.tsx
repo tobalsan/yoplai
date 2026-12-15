@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, Show } from "solid-js";
-import { roomMentionId, roomMentions, roomMentionTokens } from "@yoplai/shared/room-mentions";
+import { roomMentionId, roomMentions, roomMentionTokens } from "@mage/shared/room-mentions";
 import { roomAgentMention } from "../../api/rooms";
 import type { RoomAgentProfile } from "../../lib/room-agents";
 import { Button } from "../ui/Button";

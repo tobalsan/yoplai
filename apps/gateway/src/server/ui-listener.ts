@@ -3,8 +3,8 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { getMimeType } from "hono/utils/mime";
-import { redactedTarget, redactedWebhookTarget } from "@yoplai/shared/secret-paths";
-import { webUiHeaders } from "@yoplai/shared/web-ui-headers";
+import { redactedTarget, redactedWebhookTarget } from "@mage/shared/secret-paths";
+import { webUiHeaders } from "@mage/shared/web-ui-headers";
 import { logWarn } from "../logging.js";
 import { loopbackGatewayHosts } from "./loopback-request.js";
 

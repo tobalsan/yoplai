@@ -9,7 +9,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { ContainerInput, ContainerRunnerProtocolEvent } from "@yoplai/shared";
+import type { ContainerInput, ContainerRunnerProtocolEvent } from "@mage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { abortActiveAgent, runAgent } from "../runner.js";
 

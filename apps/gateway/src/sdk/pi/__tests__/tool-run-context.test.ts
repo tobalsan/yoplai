@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentToolContext, type HistoryEvent, type StreamEvent } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentToolContext, type HistoryEvent, type StreamEvent } from "@mage/shared";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { ExtensionRuntime } from "../../../extensions/runtime.js";
 import { setLoadedConfig } from "../../../config/index.js";

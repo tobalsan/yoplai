@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OAuthConnection } from "@yoplai/shared";
+import type { OAuthConnection } from "@mage/shared";
 import { TokenCipher } from "../oauth/crypto.js";
 import { OAuthConnectionStore } from "../oauth/store.js";
 import { CredentialStore } from "./store.js";

@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { createContainerName } from "../../agents/container.js";
 import { onAgentEnvChanged } from "../../config/agent-env-changes.js";
 import { onLoadedConfig, resolveWorkspaceDir } from "../../config/index.js";

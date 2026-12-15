@@ -126,7 +126,7 @@ describe("SchedulesPanel", () => {
       .toEqual(role === "superadmin" ? ["My digest", "Team digest", "Legacy digest"] : ["Bob private", "My digest", "Team digest", "Legacy digest"]);
   });
   it.each(["superadmin", "admin", "user"])("labels foreign Mine jobs and locks management independently of viewer role: %s", async (role) => {
-    localStorage.setItem("yoplai:show-private-items", "true");
+    localStorage.setItem("mage:show-private-items", "true");
     sessionUser.role = role;
     setCapabilitiesForTests({ multiUser: true, enableCronMonitoring: true });
     const job = { agentId: "scribe", schedule: { cron: "0 8 * * *" }, payload: {} };

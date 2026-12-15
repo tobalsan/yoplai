@@ -1,9 +1,9 @@
 import fs from "node:fs/promises";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, AgentStatusChangeEvent } from "@yoplai/shared";
+import type { AgentConfig, AgentStatusChangeEvent } from "@mage/shared";
 import type { SdkAdapter, SdkRunParams } from "../sdk/types.js";
 
-const tmpHome = vi.hoisted(() => `/tmp/yoplai-web-completion-${process.pid}-${Math.random().toString(36).slice(2)}`);
+const tmpHome = vi.hoisted(() => `/tmp/mage-web-completion-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const getSdkAdapter = vi.hoisted(() => vi.fn());
 const agent = {
   id: "alpha", name: "Alpha", workspace: tmpHome, sdk: "pi",

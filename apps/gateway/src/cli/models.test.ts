@@ -13,7 +13,7 @@ import { registerModelCommands, runModelRefreshCommand } from "./models.js";
 const temporaryDirs: string[] = [];
 
 async function makeTemporaryDir(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-models-test-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-models-test-"));
   temporaryDirs.push(dir);
   return dir;
 }
@@ -102,7 +102,7 @@ describe("models CLI", () => {
     });
     vi.spyOn(console, "log").mockImplementation(() => undefined);
 
-    await program.parseAsync(["node", "yoplai", "models", "refresh"]);
+    await program.parseAsync(["node", "mage", "models", "refresh"]);
 
     expect(logError).toHaveBeenCalledWith(
       "Model catalog refresh failed",

@@ -1,5 +1,5 @@
 import { readAgentChannelConfig } from "./config.js";
-import { limitChannelReply } from "@yoplai/shared";
+import { limitChannelReply } from "@mage/shared";
 import type {
   AgentConfig,
   DeliveryDestination,
@@ -9,7 +9,7 @@ import type {
   ExtensionContext,
   GatewayConfig,
   MattermostComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { z } from "zod";
 import type { MattermostBot } from "./bot.js";
 import { getActiveBot, getComponentBot, getMattermostIngressBot } from "./bot-registry.js";

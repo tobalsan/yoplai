@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { Extension, GatewayConfig } from "@yoplai/shared";
+import type { Extension, GatewayConfig } from "@mage/shared";
 
 const loaded = vi.hoisted(() => ({ extensions: [] as Extension[] }));
 vi.mock("./registry.js", async (original) => ({

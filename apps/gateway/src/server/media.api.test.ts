@@ -17,12 +17,12 @@ describe("media upload API", () => {
   let prevUserProfile: string | undefined;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-media-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-media-"));
 
-    prevHomeDir = process.env.YOPLAI_HOME;
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
@@ -33,8 +33,8 @@ describe("media upload API", () => {
   });
 
   afterAll(async () => {
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
@@ -60,7 +60,7 @@ describe("media upload API", () => {
     const json = await res.json();
     expect(json.mimeType).toBe("image/png");
     expect(json.size).toBe(data.length);
-    expect(json.path).toContain(path.join(".yoplai", "media", "inbound"));
+    expect(json.path).toContain(path.join(".mage", "media", "inbound"));
 
     const saved = await fs.readFile(json.path);
     expect(saved.length).toBe(data.length);
@@ -163,7 +163,7 @@ describe("media upload API", () => {
   });
 
   it("accepts every shared Slack file type through the real gateway upload validator", async () => {
-    const { EXTENSION_TO_MIME_TYPES } = await import("@yoplai/shared/media-types");
+    const { EXTENSION_TO_MIME_TYPES } = await import("@mage/shared/media-types");
     const { isSupportedSlackFile } = await import("../../../../packages/extensions/slack/src/utils/attachments.js");
     for (const [extension, [mimeType]] of Object.entries(EXTENSION_TO_MIME_TYPES)) {
       const filename = `attachment.${extension}`;

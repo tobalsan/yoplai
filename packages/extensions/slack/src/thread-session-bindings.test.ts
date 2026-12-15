@@ -13,7 +13,7 @@ describe("Slack thread session bindings", () => {
   let store: SlackThreadSessionBindingStore;
 
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-bindings-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-bindings-"));
     store = createSlackThreadSessionBindingStore(dataDir);
   });
 

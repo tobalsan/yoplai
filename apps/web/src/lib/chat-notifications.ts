@@ -16,8 +16,8 @@ const user = () =>
   capabilities.multiUser ? (capabilities.user?.id ?? "") : "local";
 const chatKey = (agentId: string, sessionId: string) =>
   `${user()}:${agentId}:${sessionId}`;
-const readKey = (key: string) => `yoplai:chat-read:${key}`;
-const initKey = () => `yoplai:chat-read-init:${user()}`;
+const readKey = (key: string) => `mage:chat-read:${key}`;
+const initKey = () => `mage:chat-read-init:${user()}`;
 const read = (key: string) => {
   if (failedWrites.has(key)) return failedWrites.get(key)!;
   try {
@@ -66,10 +66,10 @@ document.addEventListener("visibilitychange", readViewed);
 
 export function notificationSoundEnabled() {
   revision();
-  return read("yoplai:notify-sound") !== "off";
+  return read("mage:notify-sound") !== "off";
 }
 export function toggleNotificationSound() {
-  write("yoplai:notify-sound", notificationSoundEnabled() ? "off" : "on");
+  write("mage:notify-sound", notificationSoundEnabled() ? "off" : "on");
 }
 export function registerViewedChat(agentId: string, sessionId: string) {
   const token = Symbol();
@@ -85,7 +85,7 @@ export function captureChatReads() {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key?.startsWith(`yoplai:chat-read:${user()}:`))
+      if (key?.startsWith(`mage:chat-read:${user()}:`))
         snapshot.set(key, read(key));
     }
   } catch {
@@ -170,7 +170,7 @@ export function playCompletionSound(
   completionId: string,
   active: () => boolean
 ) {
-  const key = `yoplai:notify-claim:${completionId}`;
+  const key = `mage:notify-claim:${completionId}`;
   const play = () => {
     if (!active() || !notificationSoundEnabled()) return;
     try {
@@ -186,7 +186,7 @@ export function playCompletionSound(
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const candidate = localStorage.key(i);
-        if (!candidate?.startsWith("yoplai:notify-claim:")) continue;
+        if (!candidate?.startsWith("mage:notify-claim:")) continue;
         const value = read(candidate);
         const at = value ? Number(JSON.parse(value).at) : 0;
         if (!Number.isFinite(at) || at < Date.now() - 300_000)

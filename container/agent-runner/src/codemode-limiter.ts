@@ -1,4 +1,4 @@
-import type { CodemodeLimits } from "@yoplai/shared";
+import type { CodemodeLimits } from "@mage/shared";
 
 type Script = { count: number; active: number; queue: Array<() => void> };
 

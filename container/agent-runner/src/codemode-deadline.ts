@@ -1,6 +1,6 @@
 import { CODEMODE_OPTIONS_PREFIX, parseCodemodeSource } from "@earendil-works/pi-codemode/source";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { codemodeScriptBudget } from "@yoplai/shared";
+import { codemodeScriptBudget } from "@mage/shared";
 
 const SCRIPT_MARGIN_SECONDS = 0.1;
 

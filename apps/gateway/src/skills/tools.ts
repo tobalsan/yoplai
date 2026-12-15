@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ContainerExtensionTool } from "@yoplai/shared";
+import type { ContainerExtensionTool } from "@mage/shared";
 import { getSkillContext, resolveSkillActor } from "./context.js";
 import { SkillError } from "./types.js";
 

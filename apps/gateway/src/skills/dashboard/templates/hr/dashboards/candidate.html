@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta name="yoplai:params" content="id" />
+    <meta name="mage:params" content="id" />
     <meta name="viewport" content="width=device-width" />
     <title>Candidate</title>
     <link rel="stylesheet" href="/d-assets/v3/kit.css" />
@@ -18,7 +18,7 @@
       SELECT id,name,role,stage,source,score,next_step,owner_email,updated_at FROM candidates WHERE id=:id LIMIT 1
     </script>
     <script type="module">
-      const row = YOPLAI.data.candidate[0];
+      const row = MAGE.data.candidate[0];
       if (row) {
         document.querySelector("#name").textContent = row.name;
         document.querySelector("#cards").innerHTML =

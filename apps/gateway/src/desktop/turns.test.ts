@@ -31,10 +31,10 @@ beforeEach(async () => {
   run.mockReset();
   queueMessage.mockReset();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-turns-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   stubDesktopTestEnv(root, home);
   await fs.mkdir(path.join(home, "agents", "alpha"), { recursive: true });
-  await fs.writeFile(path.join(home, "yoplai.json"), '{"version":3,"agents":["agents/*"]}');
+  await fs.writeFile(path.join(home, "mage.json"), '{"version":3,"agents":["agents/*"]}');
   await fs.writeFile(path.join(home, "agents", "alpha", "agent.yaml"), "id: alpha\nname: Alpha\nmodel:\n  provider: openai\n  model: gpt-4.1-mini\nauth:\n  mode: oauth\n");
 });
 
@@ -79,7 +79,7 @@ async function boot() {
   await new Promise<void>((resolve) => ui.once("listening", resolve));
   const uiPort = (ui.address() as AddressInfo).port;
   const origin = `http://127.0.0.1:${uiPort}`;
-  vi.stubEnv("YOPLAI_UI_PORT", String(uiPort));
+  vi.stubEnv("MAGE_UI_PORT", String(uiPort));
   const setupPath = `${origin}/api/desktop-setup`;
   return {
     setup: async () => (await fetch(setupPath)).json(),

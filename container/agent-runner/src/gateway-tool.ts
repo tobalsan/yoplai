@@ -1,5 +1,5 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { claimAgentToolName, type ContainerInput } from "@yoplai/shared";
+import { claimAgentToolName, type ContainerInput } from "@mage/shared";
 import { callGatewayTool, RunCancelledError } from "./gateway-client.js";
 import type { CodemodeLimiter } from "./codemode-limiter.js";
 

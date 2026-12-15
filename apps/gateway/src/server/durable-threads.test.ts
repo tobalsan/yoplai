@@ -5,7 +5,7 @@ import { setTimeout } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createSession, defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { DmChannelInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { DmChannelInput, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { ThreadMap, ThreadNoteEntry } from "../durable/state.js";
 import { durableStorePath } from "../durable/store-path.js";
@@ -1361,7 +1361,7 @@ it("keeps a reused tool call ID from attaching Main's file view to a thread", as
 
 it("leaves kept inputs archived at startup and runs them when reopened", async () => {
   // The run stays busy on purpose, so the rollback drain would otherwise wait its full 30 seconds.
-  vi.stubEnv("YOPLAI_FLIP_DRAIN_MS", "100");
+  vi.stubEnv("MAGE_FLIP_DRAIN_MS", "100");
   const aborting = deferred<void>();
   const release = deferred<void>();
   const gateway = await startDurableTestGateway({

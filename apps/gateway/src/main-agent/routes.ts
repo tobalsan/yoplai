@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import type { MainAgentState } from "@yoplai/shared/main-agent";
+import type { MainAgentState } from "@mage/shared/main-agent";
 import { MainAgentPreferenceStore } from "./store.js";
 
 type MainAgentRouteDeps = {

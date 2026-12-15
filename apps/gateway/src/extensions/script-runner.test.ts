@@ -19,7 +19,7 @@ beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "script-runner-"));
   workspace = path.join(home, "workspaces", "alpha");
   await fs.mkdir(workspace, { recursive: true });
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   vi.stubEnv("PATH", `${home}${path.delimiter}${process.env.PATH}`);
   vi.stubEnv("SCHEDULER_FIXTURE_CANARY", "invented-value");
   vi.resetModules();
@@ -84,7 +84,7 @@ if (action === 'create') {
 });
 
 afterEach(async () => {
-  const { terminateRunningScripts } = await import("@yoplai/shared/node/script");
+  const { terminateRunningScripts } = await import("@mage/shared/node/script");
   await terminateRunningScripts();
   vi.unstubAllEnvs();
   await fs.rm(home, { recursive: true, force: true });
@@ -97,7 +97,7 @@ async function context() {
 }
 
 async function enableExtraNetwork() {
-  const filename = path.join(home, "yoplai.json");
+  const filename = path.join(home, "mage.json");
   const config = JSON.parse(await fs.readFile(filename, "utf8"));
   config.onecli = { enabled: false, gatewayUrl: "http://proxy.example.test", sandbox: { network: "fixture-network" } };
   await fs.writeFile(filename, JSON.stringify(config));
@@ -114,7 +114,7 @@ async function dockerActions() {
 }
 
 async function containers() {
-  return (await fs.readdir(home)).filter((file) => /^yoplai-script-.*\.json$/.test(file));
+  return (await fs.readdir(home)).filter((file) => /^mage-script-.*\.json$/.test(file));
 }
 
 it("runs the mounted data script with stdin and an explicit environment", async () => {
@@ -191,7 +191,7 @@ it.each([false, true])("mounts only the script runtime paths with workspaceWrita
     `type=bind,source=${shared},target=/shared`,
     `type=bind,source=${shared},target=/workspace/mounted,readonly`,
     `type=bind,source=${ca},target=/usr/local/share/ca-certificates/onecli-ca.pem,readonly`,
-    `type=bind,source=${path.join(home, "run/sandbox-gateway")},target=/run/yoplai,readonly`,
+    `type=bind,source=${path.join(home, "run/sandbox-gateway")},target=/run/mage,readonly`,
     "type=bind,source=/dev/null,target=/workspace/.env,readonly",
   ].sort());
 });
@@ -223,7 +223,7 @@ it("terminates only webhook containers during an owner-scoped stop", async () =>
   await writeDataScript("job.sh", "exec /bin/sleep 30\n");
   await writeDataScript("hook.sh", "exec /bin/sleep 30\n");
   const ctx = await context();
-  const { terminateRunningScripts } = await import("@yoplai/shared/node/script");
+  const { terminateRunningScripts } = await import("@mage/shared/node/script");
   const params = { agentId: "alpha", workspaceDir: workspace, timeoutMs: 30_000 };
   const job = ctx.runAgentScript!({ ...params, script: "data/job.sh" }).catch((error: unknown) => error);
   const hook = ctx.runAgentScript!({ ...params, script: "data/hook.sh", owner: "webhooks" }).catch((error: unknown) => error);

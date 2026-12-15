@@ -2,7 +2,7 @@
 import { within } from "@testing-library/dom";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import type { RoomRunStatus } from "@yoplai/shared/types";
+import type { RoomRunStatus } from "@mage/shared/types";
 import { expect, it, vi } from "vitest";
 import { RoomRunPanel } from "./RoomRunPanel";
 

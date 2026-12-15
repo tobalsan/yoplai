@@ -6,8 +6,8 @@ import type {
   AgentConfig,
   ExtensionAgentTool,
   GatewayConfig,
-} from "@yoplai/shared";
-import { registerSlackPairingLinkProvider } from "@yoplai/shared";
+} from "@mage/shared";
+import { registerSlackPairingLinkProvider } from "@mage/shared";
 import { canvasExtension } from "./index.js";
 import { getDashboardRegistry } from "./store.js";
 

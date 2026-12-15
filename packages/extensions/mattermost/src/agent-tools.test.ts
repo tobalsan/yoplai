@@ -6,7 +6,7 @@ import {
   type AgentConfig,
   type GatewayConfig,
   type RunAgentResult,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkTarget,
@@ -149,7 +149,7 @@ describe("Mattermost agent tools and delivery sink", () => {
 
   beforeEach(async () => {
     dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-mattermost-tools-")
+      path.join(os.tmpdir(), "mage-mattermost-tools-")
     );
     server = new FakeMattermost();
     vi.spyOn(console, "log").mockImplementation(() => undefined);

@@ -106,7 +106,7 @@ export async function ingestSkill(input: SkillInput): Promise<{ name: string; de
     if (seen.has(file.path)) throw new SkillError("duplicate_path");
     seen.add(file.path);
     const basename = file.path.split("/").at(-1)!;
-    return !basename.startsWith(".") || basename === ".yoplai.json";
+    return !basename.startsWith(".") || basename === ".mage.json";
   });
   const root = files.find((file) => file.path === "SKILL.md");
   if (!root) throw new SkillError("missing_skill_md");

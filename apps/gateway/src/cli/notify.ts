@@ -1,8 +1,8 @@
-import { readAgentChannelConfig as readMattermost } from "@yoplai/extension-mattermost";
-import { readAgentChannelConfig as readDiscord } from "@yoplai/extension-discord";
-import { readAgentChannelConfig as readSlack } from "@yoplai/extension-slack";
+import { readAgentChannelConfig as readMattermost } from "@mage/extension-mattermost";
+import { readAgentChannelConfig as readDiscord } from "@mage/extension-discord";
+import { readAgentChannelConfig as readSlack } from "@mage/extension-slack";
 import { Command } from "commander";
-import { notify, readEnv, type GatewayConfig, type NotifySummary } from "@yoplai/shared";
+import { notify, readEnv, type GatewayConfig, type NotifySummary } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 import { resolveStartupConfig } from "../config/validate.js";
 import { logError } from "../logging.js";

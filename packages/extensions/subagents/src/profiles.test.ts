@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
-import type { GatewayConfig, SubagentRuntimeProfile } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
+import type { GatewayConfig, SubagentRuntimeProfile } from "@mage/shared";
 import { runtimeProfiles } from "./profiles.js";
 
 function configWithProfiles(

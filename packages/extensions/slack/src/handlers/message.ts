@@ -1,7 +1,7 @@
 import type {
   SlackComponentChannelConfig,
   SlackComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { SlackFile } from "../utils/attachments.js";
 import { matchesUserAllowlist } from "../utils/allowlist.js";
 

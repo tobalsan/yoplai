@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseDeviceLinkMessage } from "@yoplai/shared";
+import { parseDeviceLinkMessage } from "@mage/shared";
 import { afterEach, expect, it, vi } from "vitest";
 import { LinkedRooms } from "./linked-rooms.js";
 import { RoomPeerHub, type RoomPeer } from "./peer-hub.js";
@@ -23,7 +23,7 @@ function linkedPair() {
     roomRun: async () => undefined, roomDetail: async () => undefined,
   };
   const side = () => {
-    const dir = mkdtempSync(join(tmpdir(), "yoplai-thread-replication-"));
+    const dir = mkdtempSync(join(tmpdir(), "mage-thread-replication-"));
     const store = new RoomStore(dir);
     const hub = new RoomPeerHub();
     const rooms = new LinkedRooms(store, hub, controls);

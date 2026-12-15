@@ -13,7 +13,7 @@ let home: string;
 beforeEach(async () => {
   vi.resetModules();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "describe-request-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   await fs.mkdir(home);
   stubDesktopTestEnv(root, home);
 });

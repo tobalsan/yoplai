@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { parseDocument, type Document } from "yaml";
-import { AgentYamlConfigSchema, isAgentChannel } from "@yoplai/shared";
-import type { ExtensionConfigPatch } from "@yoplai/shared";
+import { AgentYamlConfigSchema, isAgentChannel } from "@mage/shared";
+import type { ExtensionConfigPatch } from "@mage/shared";
 import { emitAgentEnvChanged } from "../config/agent-env-changes.js";
 
 /**
@@ -121,8 +121,8 @@ function formatEnvValue(value: string): string {
   const delimiters = /[\s"'`#\\]/.test(value) || value === "" ? ['"', "'", "`", ""] : [""];
   for (const delimiter of delimiters) {
     const encoded = delimiter + value + delimiter;
-    const parsed = parseEnv(`YOPLAI_CREDENTIAL=${encoded}\n`);
-    if (Object.keys(parsed).length === 1 && parsed.YOPLAI_CREDENTIAL === value) return encoded;
+    const parsed = parseEnv(`MAGE_CREDENTIAL=${encoded}\n`);
+    if (Object.keys(parsed).length === 1 && parsed.MAGE_CREDENTIAL === value) return encoded;
   }
   throw new Error("Credential cannot be represented in the agent .env file.");
 }

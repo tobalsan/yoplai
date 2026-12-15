@@ -1,11 +1,11 @@
-import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@yoplai/shared/types";
+import { DURABLE_MAIN_SESSION_ID, isDurableChatId, targetsDurableMain } from "@mage/shared/types";
 import { AgentSettingsSidebar } from "./agent-management/AgentSettingsSidebar";
 import { createDiscardPrompt } from "./agent-management/discard";
 import { stripBase } from "../lib/path";
 import { createFirstChat } from "../desktop-setup/first-chat";
 import { setupRepairHref } from "../desktop-setup/repair";
 import { useOptionalSetup } from "../desktop-setup/SetupGate";
-import type { FileAttachment, McpAppViewReference, SubagentRun } from "@yoplai/shared/types";
+import type { FileAttachment, McpAppViewReference, SubagentRun } from "@mage/shared/types";
 import { decodeRouteParam } from "../lib/path";
 import { createChatSession } from "./chat/createChatSession";
 import { RemoteAgentMark } from "./RemoteAgentMark";

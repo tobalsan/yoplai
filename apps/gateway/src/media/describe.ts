@@ -3,7 +3,7 @@ import path from "node:path";
 import { getOpenCodeSessionHeaders, type Api, type Context, type Model } from "@earendil-works/pi-ai";
 import { completeSimple as completeWithAmbientAuth } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { modelSupportsImages, type GatewayConfig } from "@yoplai/shared";
+import { modelSupportsImages, type GatewayConfig } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 
 const SYSTEM_PROMPT = `Describe this image for another model. Transcribe every visible string verbatim. Preserve tables with explicit rows and columns. Describe charts as data and relationships. Mark any unreadable text or detail as [illegible]; never guess.`;

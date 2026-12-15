@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GatewayConfigSchema, registerSurfaceLinkService } from "@yoplai/shared";
-import { createSurfaceLinkService, initializeMultiUserDatabase } from "@yoplai/extension-multi-user";
+import { GatewayConfigSchema, registerSurfaceLinkService } from "@mage/shared";
+import { createSurfaceLinkService, initializeMultiUserDatabase } from "@mage/extension-multi-user";
 import { MattermostRestClient, type MattermostPost } from "../client.js";
 import { setMattermostContext, clearMattermostContext } from "../context.js";
 import { createMattermostBot, type MattermostBot } from "../bot.js";
@@ -59,7 +59,7 @@ function inbound(
 describe("processPost", () => {
   it("ignores the bot's own posts and system posts", () => {
     expect(
-      processPost(inbound("@yoplai hi", { user_id: BOT.id }), route, BOT).reason
+      processPost(inbound("@mage hi", { user_id: BOT.id }), route, BOT).reason
     ).toBe("own_post");
     expect(
       processPost(
@@ -72,13 +72,13 @@ describe("processPost", () => {
 
   it("ignores other bots, webhooks and plugins unless allowed", () => {
     for (const flag of ["from_bot", "from_webhook", "from_plugin"]) {
-      const post = inbound("@yoplai hi", {
+      const post = inbound("@mage hi", {
         user_id: "otherbot",
         props: { [flag]: "true" },
       });
       expect(processPost(post, route, BOT).reason).toBe("author_is_bot");
     }
-    const fromBot = inbound("@yoplai hi", {
+    const fromBot = inbound("@mage hi", {
       user_id: "otherbot",
       props: { from_bot: "true" },
     });
@@ -105,7 +105,7 @@ describe("processPost", () => {
       shouldReply: false,
       reason: "mention_required",
     });
-    expect(processPost(inbound("@yoplai hello"), route, BOT)).toEqual({
+    expect(processPost(inbound("@mage hello"), route, BOT)).toEqual({
       shouldReply: true,
       text: "hello",
     });
@@ -116,14 +116,14 @@ describe("processPost", () => {
   });
 
   it("does not take a longer username for a mention", () => {
-    expect(processPost(inbound("@yoplai-dev hello"), route, BOT).reason).toBe(
+    expect(processPost(inbound("@mage-dev hello"), route, BOT).reason).toBe(
       "mention_required"
     );
-    expect(processPost(inbound("mail me@yoplai.fr"), route, BOT).reason).toBe(
+    expect(processPost(inbound("mail me@mage.fr"), route, BOT).reason).toBe(
       "mention_required"
     );
     expect(
-      processPost(inbound("thanks @yoplai."), route, BOT).shouldReply
+      processPost(inbound("thanks @mage."), route, BOT).shouldReply
     ).toBe(true);
   });
 
@@ -160,21 +160,21 @@ describe("processPost", () => {
 
   it("applies a channel's user allowlist", () => {
     expect(
-      processPost(inbound("@yoplai hi"), { ...route, users: ["bob"] }, BOT)
+      processPost(inbound("@mage hi"), { ...route, users: ["bob"] }, BOT)
         .reason
     ).toBe("user_not_allowed");
     expect(
-      processPost(inbound("@yoplai hi"), { ...route, users: ["alice"] }, BOT)
+      processPost(inbound("@mage hi"), { ...route, users: ["alice"] }, BOT)
         .shouldReply
     ).toBe(true);
   });
 
   it("drops a bare mention but keeps a file-only post", () => {
-    expect(processPost(inbound("@yoplai"), route, BOT).reason).toBe(
+    expect(processPost(inbound("@mage"), route, BOT).reason).toBe(
       "empty_message"
     );
     expect(
-      processPost(inbound("@yoplai", { file_ids: ["f1"] }), route, BOT)
+      processPost(inbound("@mage", { file_ids: ["f1"] }), route, BOT)
         .shouldReply
     ).toBe(true);
   });
@@ -200,10 +200,10 @@ describe("thread and session helpers", () => {
 
   it("recognizes mentions, resets and bot posts", () => {
     expect(mentionsBot(post, [BOT.id], BOT)).toBe(true);
-    expect(stripBotMention("@yoplai  summarize  this", BOT)).toBe(
+    expect(stripBotMention("@mage  summarize  this", BOT)).toBe(
       "summarize this"
     );
-    expect(stripBotMention("please @YOPLAI do it", BOT)).toBe("please do it");
+    expect(stripBotMention("please @MAGE do it", BOT)).toBe("please do it");
     expect(isResetCommand("!new")).toBe(true);
     expect(isResetCommand("!reset now")).toBe(true);
     expect(isResetCommand("/new")).toBe(false);
@@ -257,7 +257,7 @@ describe("Mattermost account linking", () => {
     sockets.last().open();
     sockets.last().hello("pairing-connection");
     await started;
-    await handleMattermostPost(inbound("@yoplai !pair"), route, deps, "!pair");
+    await handleMattermostPost(inbound("@mage !pair"), route, deps, "!pair");
     const link = server.created()[0].message.match(/https:\/\/gateway\.example\.test\/api\/surface-links\/pair\/[A-Za-z0-9_-]+/)![0];
     await links!.redeem(new URL(link).pathname.split("/").at(-1)!, { id: "gateway-alice", email: "alice@example.test" });
     await handleMattermostPost(inbound("hello", { id: "next-post" }), route, deps, "hello");
@@ -267,7 +267,7 @@ describe("Mattermost account linking", () => {
       origin: { sink: "mattermost", destination: { channel: `${CHANNEL}:next-post` } },
     });
     for (const flag of ["from_bot", "from_webhook", "from_plugin"]) {
-      const item = inbound("@yoplai !pair", { id: flag, props: { [flag]: true } });
+      const item = inbound("@mage !pair", { id: flag, props: { [flag]: true } });
       const botRoute = { ...route, allowBots: true };
       const gate = processPost(item, botRoute, BOT);
       expect(gate.shouldReply).toBe(true);
@@ -287,7 +287,7 @@ describe("Mattermost account linking", () => {
 
   it("sends a pairing link privately and confirms its delivery in the channel thread", async () => {
     const { ctx, server, deps, links } = setup();
-    const item = inbound("@yoplai !pair");
+    const item = inbound("@mage !pair");
     await handleMattermostPost(item, route, deps, "!pair");
     expect(ctx.runs).toHaveLength(0);
     const sent = server.created();
@@ -314,7 +314,7 @@ describe("Mattermost account linking", () => {
   it("explains when the server does not expose the human's email", async () => {
     const { ctx, server, deps } = setup();
     server.users.set(ALICE.id, ALICE);
-    const item = inbound("@yoplai !pair");
+    const item = inbound("@mage !pair");
     await handleMattermostPost(item, route, deps, "!pair");
     expect(ctx.runs).toHaveLength(0);
     expect(server.created()).toEqual([{ channel_id: CHANNEL, root_id: item.post.id, message: "Mattermost email is unavailable. Ask your administrator." }]);
@@ -323,7 +323,7 @@ describe("Mattermost account linking", () => {
 
   it("explains that linking needs sign-in while ordinary unlinked messages still run", async () => {
     const { ctx, server, deps } = setup(false);
-    const item = inbound("@yoplai !pair");
+    const item = inbound("@mage !pair");
     await handleMattermostPost(item, route, deps, "!pair");
     expect(ctx.runs).toHaveLength(0);
     expect(server.created()).toEqual([{ channel_id: CHANNEL, root_id: item.post.id, message: "Account linking needs multi-user sign-in." }]);

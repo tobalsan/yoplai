@@ -3,13 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Hono, type Context } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { AgentSandboxConfigSchema, type AgentConfig, type ExtensionContext, type GatewayConfig, type SubagentReportInput, SubagentsExtensionConfigSchema } from "@yoplai/shared";
+import { AgentSandboxConfigSchema, type AgentConfig, type ExtensionContext, type GatewayConfig, type SubagentReportInput, SubagentsExtensionConfigSchema } from "@mage/shared";
 import { subagentsExtension } from "./index.js";
 
 import { interruptSubagentRun, setSubagentArchived, startSubagentRun, waitForSubagentBackgroundWork } from "./runtime.js";
 
 it("scopes chat runs, logs, and interrupt by agent, owner, and conversation", async () => {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-chat-subagents-"));
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-chat-subagents-"));
   const app = new Hono();
   app.use("*", async (c: Context, next) => {
     c.set("multiUserAuthContext", { session: { userId: c.req.header("X-Test-User") ?? "alice" } });
@@ -83,7 +83,7 @@ exec sleep 30
 
 function context(
   config: GatewayConfig,
-  dataDir = "/tmp/yoplai-subagents-test"
+  dataDir = "/tmp/mage-subagents-test"
 ): ExtensionContext {
   return {
     getConfig: () => config,
@@ -421,7 +421,7 @@ describe("subagents extension profile resolution", () => {
   });
 
   it("validates report destinations and lets only the authenticated report owner retarget a run", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagents-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-subagents-"));
     const app = new Hono();
     app.use("*", async (c: Context, next) => {
       const userId = c.req.header("X-Test-User");
@@ -573,7 +573,7 @@ describe("subagents extension profile resolution", () => {
 
   it("filters listed runs by canonical cwd query", async () => {
     const dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-subagents-")
+      path.join(os.tmpdir(), "mage-subagents-")
     );
     const realDir = await fs.mkdtemp(path.join(dataDir, "real-"));
     const linkDir = path.join(dataDir, "link");
@@ -601,7 +601,7 @@ describe("subagents extension profile resolution", () => {
   });
 
   it("lists standalone runs and returns 404 for retired project run IDs", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagents-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-subagents-"));
     const projectsRoot = path.join(dataDir, "projects");
     const app = new Hono();
     try {
@@ -644,17 +644,17 @@ describe("subagents extension profile resolution", () => {
 
   it("supports cwd home expansion and includeArchived=1", async () => {
     const dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-subagents-")
+      path.join(os.tmpdir(), "mage-subagents-")
     );
     const homeRoot = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-subagents-home-root-")
+      path.join(os.tmpdir(), "mage-subagents-home-root-")
     );
     const previousHome = process.env.HOME;
     const previousUserProfile = process.env.USERPROFILE;
     process.env.HOME = homeRoot;
     process.env.USERPROFILE = homeRoot;
     const homeDir = await fs.mkdtemp(
-      path.join(os.homedir(), ".yoplai-subagents-home-")
+      path.join(os.homedir(), ".mage-subagents-home-")
     );
     const app = new Hono();
     try {

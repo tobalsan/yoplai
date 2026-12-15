@@ -1,4 +1,4 @@
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 
 type SubagentProfileRow = {

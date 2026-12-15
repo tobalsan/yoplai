@@ -73,7 +73,7 @@ describe("startGatewayCommand", () => {
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), "gateway-startup-"));
     vi.clearAllMocks();
-    delete process.env.YOPLAI_UI_PORT;
+    delete process.env.MAGE_UI_PORT;
   });
 
   afterEach(async () => { await fs.rm(home, { recursive: true, force: true }); });

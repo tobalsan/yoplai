@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig, SlackAgentConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig, SlackAgentConfig } from "@mage/shared";
 import { clearSlackClientCache, slackAgentTools } from "./agent-tools.js";
 import { clearActiveBots, registerActiveBot, registerComponentBot } from "./bot-registry.js";
 import { clearSlackContext, setSlackContext } from "./context.js";
@@ -338,7 +338,7 @@ describe("slack agent tools", () => {
   });
 
   it.each([undefined, null, "opener"])("create_thread records effective session owner %s rather than the caller", async (sessionOwnerId) => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-tools-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     const postMessage = vi.fn().mockResolvedValue({ channel: "D123", ts: "1.2" });
     registerMockBot("alpha", { chat: { postMessage } as never });
     setSlackContext({ getDataDir: () => dataDir } as never);
@@ -364,7 +364,7 @@ describe("slack agent tools", () => {
   });
 
   it("create_thread does not bind when no token is configured", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-tools-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     setSlackContext({ getDataDir: () => dataDir } as never);
 
     const result = await tool("slack.create_thread").execute(
@@ -383,7 +383,7 @@ describe("slack agent tools", () => {
   });
 
   it("create_thread does not bind when Slack rejects the post", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-tools-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     const postMessage = vi.fn().mockRejectedValue(new Error("channel_not_found"));
     registerMockBot("alpha", { chat: { postMessage } as never });
     setSlackContext({ getDataDir: () => dataDir } as never);
@@ -419,7 +419,7 @@ describe("slack agent tools", () => {
   });
 
   it("send_message does not create a thread binding", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-tools-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     const postMessage = vi.fn().mockResolvedValue({ ts: "1.2" });
     registerMockBot("alpha", { chat: { postMessage } as never });
     setSlackContext({ getDataDir: () => dataDir } as never);
@@ -436,7 +436,7 @@ describe("slack agent tools", () => {
   });
 
   it("send_message tracks top-level DM sends under the resolved DM channel", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-tools-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     const postMessage = vi.fn().mockResolvedValue({ ts: "3.3", channel: "D777" });
     registerMockBot("alpha", { chat: { postMessage } as never });
     setSlackContext({ getDataDir: () => dataDir, logger: { warn: vi.fn() } } as never);
@@ -453,7 +453,7 @@ describe("slack agent tools", () => {
   });
 
   it("send_message returns an error when the DM-note store cannot be opened", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-tools-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     const dataDir = path.join(dir, "not-a-dir");
     await fs.writeFile(dataDir, "x");
     const postMessage = vi.fn().mockResolvedValue({ ts: "1.2" });
@@ -472,7 +472,7 @@ describe("slack agent tools", () => {
   });
 
   it("send_message stays ok with a warning when the note write fails", async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-tools-"));
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     const postMessage = vi.fn().mockResolvedValue({ ts: "1.2" });
     registerMockBot("alpha", { chat: { postMessage } as never });
     const warn = vi.fn();

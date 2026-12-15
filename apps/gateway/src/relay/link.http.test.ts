@@ -1,4 +1,4 @@
-import type { SubagentRun, WsSubagentChangedEvent } from "@yoplai/shared";
+import type { SubagentRun, WsSubagentChangedEvent } from "@mage/shared";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs/promises";
@@ -61,7 +61,7 @@ async function startGateway(name: string, mode: "remote" | "local", restartPort?
     cwd: gatewayDir,
     detached: true,
     stdio: ["ignore", "pipe", "pipe", "ipc"],
-    env: { ...process.env, FIXTURE_HOME: home, FIXTURE_PORT: String(port), FIXTURE_MODE: mode, FIXTURE_CATALOG_URL: mode === "remote" ? `${catalog.base}/catalog.json` : "", YOPLAI_HOME: "", NODE_ENV: "test" },
+    env: { ...process.env, FIXTURE_HOME: home, FIXTURE_PORT: String(port), FIXTURE_MODE: mode, FIXTURE_CATALOG_URL: mode === "remote" ? `${catalog.base}/catalog.json` : "", MAGE_HOME: "", NODE_ENV: "test" },
   });
   let output = "";
   child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -184,11 +184,11 @@ const toggleDurable = (base: string, enabled: boolean, sessionCookie?: string) =
 
 beforeAll(async () => {
   // Real gateways reconnect and re-read their links sooner, so an outage costs milliseconds rather than seconds.
-  vi.stubEnv("YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS", "100");
-  vi.stubEnv("YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS", "500");
-  vi.stubEnv("YOPLAI_DEVICE_LINK_CHECK_MS", "250");
-  vi.stubEnv("YOPLAI_RELAY_LIST_TIMEOUT_MS", "1000");
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-link-http-"));
+  vi.stubEnv("MAGE_DEVICE_LINK_RECONNECT_MIN_MS", "100");
+  vi.stubEnv("MAGE_DEVICE_LINK_RECONNECT_MAX_MS", "500");
+  vi.stubEnv("MAGE_DEVICE_LINK_CHECK_MS", "250");
+  vi.stubEnv("MAGE_RELAY_LIST_TIMEOUT_MS", "1000");
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-link-http-"));
   catalog = await startCatalog();
   const gateways = [
     startGateway("remote", "remote"),
@@ -200,8 +200,8 @@ beforeAll(async () => {
   [remote, local, plain] = await Promise.all(gateways);
   remoteBase = `http://127.0.0.1:${remote.port}`;
   localBase = `http://127.0.0.1:${local.port}`;
-  localStorePath = path.join(local.home, ".yoplai", "remote-gateways.json");
-  vi.stubEnv("YOPLAI_HOME", path.dirname(localStorePath));
+  localStorePath = path.join(local.home, ".mage", "remote-gateways.json");
+  vi.stubEnv("MAGE_HOME", path.dirname(localStorePath));
   connectCli = await import("../cli/connect.js");
   forwarder = await startForwarder();
   linkedRemote = forwarder.base;
@@ -802,8 +802,8 @@ describe("browser link between two real gateways", () => {
     await owner("PUT", cliRuntimes, 200, { level: "off" });
 
     await member("GET", users + "?role=superadmin", 403, undefined, {
-      "x-yoplai-auth-context": Buffer.from(JSON.stringify({ user: { id: staffId, role: "superadmin" }, session: { id: "fixture", userId: staffId } })).toString("base64url"),
-      "x-yoplai-role": "superadmin",
+      "x-mage-auth-context": Buffer.from(JSON.stringify({ user: { id: staffId, role: "superadmin" }, session: { id: "fixture", userId: staffId } })).toString("base64url"),
+      "x-mage-role": "superadmin",
     });
     await member("PATCH", users + "/" + memberId, 403, { role: "superadmin" });
     await member("GET", users + "/no-team", 403);
@@ -846,7 +846,7 @@ describe("browser link between two real gateways", () => {
         method, headers: origin ? { Origin: origin } : undefined,
       });
     const admin = (method: string, suffix?: string, origin?: string) => request("catalog-admin", method, suffix, origin);
-    const installed = path.join(remote.home, ".yoplai", "extensions", "sample");
+    const installed = path.join(remote.home, ".mage", "extensions", "sample");
     const readRecord = () => fs.readFile(path.join(installed, ".install.json"), "utf8");
     const liveRoute = () => fetch(`${remoteBase}/api/sample`, { headers: { Cookie: cookie } });
 

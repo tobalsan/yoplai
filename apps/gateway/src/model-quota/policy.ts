@@ -1,4 +1,4 @@
-import type { QuotaSnapshot } from "@yoplai/shared";
+import type { QuotaSnapshot } from "@mage/shared";
 import { QUOTA_MAX_AGE_SECONDS, QUOTA_PACE_FLOOR } from "./constants.js";
 
 function unknown(snapshot: QuotaSnapshot, now: number): boolean {

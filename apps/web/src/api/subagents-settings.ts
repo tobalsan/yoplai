@@ -1,5 +1,5 @@
 import { withRuntimeIcons, type ModelList } from "../desktop-setup/api";
-import type { SubagentRuntimeCli, SubagentRuntimeProfile } from "@yoplai/shared/types";
+import type { SubagentRuntimeCli, SubagentRuntimeProfile } from "@mage/shared/types";
 import { apiFetch } from "./core";
 import { gatewayApiPath, type GatewayName } from "./gateway";
 

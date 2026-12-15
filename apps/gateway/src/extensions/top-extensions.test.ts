@@ -14,7 +14,7 @@ const { aggregateMcpCandidates, readMcpIconCache, readSharedMcpServerSources, re
 
 describe("top-extensions store", () => {
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-top-"));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-top-"));
   });
 
   it("returns empty lists when file missing", () => {

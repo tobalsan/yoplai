@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getUserSessionsPath } from "@yoplai/extension-multi-user/isolation";
-import type { MainAgentPreference } from "@yoplai/shared/main-agent";
+import { getUserSessionsPath } from "@mage/extension-multi-user/isolation";
+import type { MainAgentPreference } from "@mage/shared/main-agent";
 import { writeJsonAtomic } from "../util/atomic-write.js";
 import { serializeByKey } from "../util/serialize.js";
 

@@ -33,7 +33,7 @@ describe("tool extensions", () => {
   });
 
   it("merges root and agent config, resolves env refs, and prefixes tools", async () => {
-    process.env.YOPLAI_TEST_TOKEN = "secret";
+    process.env.MAGE_TEST_TOKEN = "secret";
     let receivedConfig: unknown;
     const extension = defineToolExtension({
       id: "sample",
@@ -77,7 +77,7 @@ describe("tool extensions", () => {
         },
       ],
       extensions: {
-        sample: { token: "$env:YOPLAI_TEST_TOKEN", region: "us" },
+        sample: { token: "$env:MAGE_TEST_TOKEN", region: "us" },
       },
     });
 
@@ -101,7 +101,7 @@ describe("tool extensions", () => {
     expect(extension.advancedConfigFields).toEqual(["region"]);
     expect(prompt).toEqual(["Use Sample when needed."]);
 
-    delete process.env.YOPLAI_TEST_TOKEN;
+    delete process.env.MAGE_TEST_TOKEN;
   });
 
   it("does not enable tools from root config alone", async () => {

@@ -11,7 +11,7 @@ import {
   type DashboardEmbedMeta,
 } from "../canvas/embed-contract.js";
 import { allowedCorsOrigins } from "../server/origins.js";
-import { DASHBOARD_VIEW_NAMESPACE, ownsDashboardViewPath } from "@yoplai/shared/secret-paths";
+import { DASHBOARD_VIEW_NAMESPACE, ownsDashboardViewPath } from "@mage/shared/secret-paths";
 import { shellCsp, shellHtml } from "./dashboard-view-shell.js";
 import {
   claimDashboardViewBytes,

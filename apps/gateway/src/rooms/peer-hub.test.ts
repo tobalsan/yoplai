@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseDeviceLinkMessage } from "@yoplai/shared";
+import { parseDeviceLinkMessage } from "@mage/shared";
 import { clearConfigCacheForTests } from "../config/index.js";
 import { lendingHome } from "../test-utils/lending-home.js";
 import { PeerOfflineError, RoomPeerHub, roomCapabilities } from "./peer-hub.js";
@@ -71,12 +71,12 @@ describe("what a borrowing gateway offers", () => {
 });
 
 describe("what a lending gateway advertises", () => {
-  const prevHome = process.env.YOPLAI_HOME;
+  const prevHome = process.env.MAGE_HOME;
   const homes: string[] = [];
   afterEach(async () => {
     clearConfigCacheForTests();
-    if (prevHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHome;
+    if (prevHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHome;
     await Promise.all(homes.splice(0).map((home) => fs.rm(home, { recursive: true, force: true })));
   });
   const lend = async (agents: Parameters<typeof lendingHome>[0]) => {
@@ -122,7 +122,7 @@ describe("what a lending gateway advertises", () => {
   it("advertises a new version when the file changes", async () => {
     homes.push(await lendingHome([{ id: "iris", extraYaml: "avatar: face.png", files: { "face.png": "one" } }]));
     const [before] = (await roomCapabilities(() => true)).agents!;
-    await fs.writeFile(path.join(process.env.YOPLAI_HOME!, "agents", "iris", "face.png"), "second image");
+    await fs.writeFile(path.join(process.env.MAGE_HOME!, "agents", "iris", "face.png"), "second image");
     const [after] = (await roomCapabilities(() => true)).agents!;
     expect(before?.avatarVersion).toBeTruthy();
     expect(after?.avatarVersion).toBeTruthy();
@@ -136,11 +136,11 @@ describe("what a lending gateway advertises", () => {
   });
 
   it("sends no avatar for a link that leaves the workspace", async () => {
-    const outside = path.join(os.tmpdir(), `yoplai-outside-${process.pid}.png`);
+    const outside = path.join(os.tmpdir(), `mage-outside-${process.pid}.png`);
     await fs.writeFile(outside, "secret");
     try {
       homes.push(await lendingHome([{ id: "iris", extraYaml: "avatar: face.png" }]));
-      await fs.symlink(outside, path.join(process.env.YOPLAI_HOME!, "agents", "iris", "face.png"));
+      await fs.symlink(outside, path.join(process.env.MAGE_HOME!, "agents", "iris", "face.png"));
       const [agent] = (await roomCapabilities(() => true)).agents!;
       expect(agent).toEqual({ id: "iris", name: "iris" });
     } finally { await fs.rm(outside, { force: true }); }

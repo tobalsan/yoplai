@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import type { ValidateFunction } from "ajv";
-import type { DeviceCall, DeviceToolName } from "@yoplai/shared";
+import type { DeviceCall, DeviceToolName } from "@mage/shared";
 import { addGatewaySuffix } from "./agent-id.js";
 import { APPROVAL_TIMEOUT_MS, MAX_APPROVAL_COMMAND_CHARS, type DeviceApprovals } from "./device-approvals.js";
 import {

@@ -1,5 +1,5 @@
 import { createComputed, createMemo, createSignal, on, untrack, type Accessor } from "solid-js";
-import type { McpAppView, McpAppViewReference } from "@yoplai/shared/types";
+import type { McpAppView, McpAppViewReference } from "@mage/shared/types";
 import type { HistoryViewMode, FullToolResultMessage } from "../../api/types";
 import type { ChatTranscriptSession } from "./ChatTranscript";
 import { isExtensionFrameView, type ChatToolCall } from "./chat-history";
@@ -66,6 +66,7 @@ export function viewKey(view: Pick<McpAppViewReference, "server" | "resourceUri"
   return view.server + "\n" + view.resourceUri + (key !== undefined ? "\n" + key : "");
 }
 
+// Dashboard IDs are read from stored history and linked gateway responses.
 const DASHBOARD_VIEW = { server: "yoplai", resourceUri: "ui://yoplai/dashboard" };
 
 /** The tab key of a dashboard. A remote one is qualified by its gateway, so it never meets a local one with the same ID. */

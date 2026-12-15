@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { discoverExternalExtensions, GatewayConfigSchema, type AgentConfig } from "@yoplai/shared";
+import { discoverExternalExtensions, GatewayConfigSchema, type AgentConfig } from "@mage/shared";
 import {
   buildExtensionCatalog,
   resolveExtensionDefinition,
@@ -111,7 +111,7 @@ describe("buildExtensionCatalog", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "yoplai-catalog-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "mage-catalog-"));
   });
 
   afterEach(async () => {
@@ -684,12 +684,12 @@ describe("buildExtensionCatalog", () => {
     // `url`/`env`/`filename`/`dirname` and has no `resolve`, so calling
     // `resolveBuiltInExtensionDir` in-process would always see
     // `import.meta.resolve` as undefined regardless of the implementation. The development condition resolves
-    // `@yoplai/shared` to its source, so this needs no build; the resolver walks up to the package root from `src/`
+    // `@mage/shared` to its source, so this needs no build; the resolver walks up to the package root from `src/`
     // exactly as it does from `dist/` in a packaged app.
     const catalogUrl = new URL("./catalog.ts", import.meta.url).href;
     const script = [
       `import { resolveBuiltInExtensionDir, resolveIconDataUri } from ${JSON.stringify(catalogUrl)};`,
-      'const dir = resolveBuiltInExtensionDir("@yoplai/extension-discord");',
+      'const dir = resolveBuiltInExtensionDir("@mage/extension-discord");',
       "process.stdout.write(JSON.stringify({ dir, iconDataUri: resolveIconDataUri(dir) }));",
     ].join("\n");
     const output = execFileSync(

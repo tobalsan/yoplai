@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, getOAuthProvider, registerOAuthProvider, resetOAuthProviders, type Extension } from "@yoplai/shared";
+import { GatewayConfigSchema, getOAuthProvider, registerOAuthProvider, resetOAuthProviders, type Extension } from "@mage/shared";
 import {
   getBuiltInExtensionRegistrations,
   getLoadedExtensions,
@@ -23,7 +23,7 @@ const require = createRequire(import.meta.url);
 
 describe("extension registry", () => {
   it("warns once per unknown agent-extension pair across loads and reloads", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "yoplai-unknown-extension-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "mage-unknown-extension-"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const config = (agentId: string, extensionId: string) => GatewayConfigSchema.parse({
       version: 3, extensionsPath: root,
@@ -528,17 +528,17 @@ describe("extension registry", () => {
       getBuiltInExtensionRegistrations().map((r) => [r.id, r])
     );
 
-    expect(byId.discord?.packageName).toBe("@yoplai/extension-discord");
-    expect(byId.slack?.packageName).toBe("@yoplai/extension-slack");
-    expect(byId.telegram?.packageName).toBe("@yoplai/extension-telegram");
-    expect(byId.mattermost?.packageName).toBe("@yoplai/extension-mattermost");
-    expect(byId.webhooks?.packageName).toBe("@yoplai/extension-webhooks");
+    expect(byId.discord?.packageName).toBe("@mage/extension-discord");
+    expect(byId.slack?.packageName).toBe("@mage/extension-slack");
+    expect(byId.telegram?.packageName).toBe("@mage/extension-telegram");
+    expect(byId.mattermost?.packageName).toBe("@mage/extension-mattermost");
+    expect(byId.webhooks?.packageName).toBe("@mage/extension-webhooks");
   });
 
   it("loads external extensions from symlinked directories for agent config", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "yoplai-extensions-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "mage-extensions-"));
     const target = await mkdtemp(
-      path.join(os.tmpdir(), "yoplai-extension-target-")
+      path.join(os.tmpdir(), "mage-extension-target-")
     );
     const zodUrl = pathToFileURL(require.resolve("zod")).href;
 
@@ -603,7 +603,7 @@ describe("extension registry", () => {
   });
 
   it("always loads the external MCP extension without agent config, even when disabled at root", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "yoplai-mcp-extension-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "mage-mcp-extension-"));
     const zodUrl = pathToFileURL(require.resolve("zod")).href;
 
     try {
@@ -656,8 +656,8 @@ describe("extension registry", () => {
       tokenUrl: string,
       run: (config: ReturnType<typeof GatewayConfigSchema.parse>) => Promise<void>
     ) {
-      const root = await mkdtemp(path.join(os.tmpdir(), "yoplai-extensions-"));
-      const target = await mkdtemp(path.join(os.tmpdir(), "yoplai-extension-target-"));
+      const root = await mkdtemp(path.join(os.tmpdir(), "mage-extensions-"));
+      const target = await mkdtemp(path.join(os.tmpdir(), "mage-extension-target-"));
       const zodUrl = pathToFileURL(require.resolve("zod")).href;
       try {
         await writeFile(path.join(target, "package.json"), JSON.stringify({ type: "module" }));

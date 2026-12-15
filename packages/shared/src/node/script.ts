@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
-import { getAgentDataDir } from "../config-path.js";
+import { getAgentDataDir, withLegacyEnv } from "../config-path.js";
 import type { AgentConfig } from "../types.js";
 
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -189,7 +189,7 @@ async function executeScript(input: RunScriptInput): Promise<RunScriptResult> {
   const { command, args } = await resolveScriptLaunch(workspaceDir, script);
   return runScriptProcess(command, args, input, {
     cwd: workspaceDir,
-    env: input.env === undefined ? undefined : { ...process.env, ...input.env },
+    env: withLegacyEnv({ ...process.env, ...input.env }),
     track: true,
   });
 }

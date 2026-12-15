@@ -1,6 +1,6 @@
 import { localUserName } from "../local-user/profile.js";
-import { FileAttachmentSchema, SendMessageRequestSchema, type FileAttachment } from "@yoplai/shared";
-export { isDurableChatId, targetsDurableMain } from "@yoplai/shared";
+import { FileAttachmentSchema, SendMessageRequestSchema, type FileAttachment } from "@mage/shared";
+export { isDurableChatId, targetsDurableMain } from "@mage/shared";
 
 export type WebSender = { id: string; name: string };
 export type DurableWebInput = { message: string; clientSendId: string; attachments?: FileAttachment[] };

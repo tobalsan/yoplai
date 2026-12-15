@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 import { injectDashboardRuntime } from "../canvas/routes.js";
 import {
   executeDashboardQueries,
@@ -434,7 +434,7 @@ function renderTemplate(
   });
   const dom = new JSDOM(page, {
     runScripts: "outside-only",
-    url: "https://yoplai.test/d/source",
+    url: "https://mage.test/d/source",
   });
   // jsdom has no canvas; Kit falls back to parsing computed colors.
   dom.window.HTMLCanvasElement.prototype.getContext = () => null;
@@ -488,7 +488,7 @@ function expectDrillDowns(
     const links = hrefs.filter((href) => href.startsWith("/d/id-okr-me?"));
     expect(links.length).toBeGreaterThan(0);
     for (const href of links) {
-      const query = new URL(href, "https://yoplai.test").searchParams;
+      const query = new URL(href, "https://mage.test").searchParams;
       expect(query.get("owner")).toMatch(/@/);
       expect(query.get("period")).toBe("2026-Q4");
     }

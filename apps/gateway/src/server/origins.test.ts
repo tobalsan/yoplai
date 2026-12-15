@@ -18,8 +18,8 @@ afterEach(() => {
 
 describe("allowedCorsOrigins", () => {
   it("accepts the UI and gateway ports chosen by the launcher", () => {
-    vi.stubEnv("YOPLAI_UI_PORT", "3777");
-    vi.stubEnv("YOPLAI_GATEWAY_PORT", "4777");
+    vi.stubEnv("MAGE_UI_PORT", "3777");
+    vi.stubEnv("MAGE_GATEWAY_PORT", "4777");
     const origins = allowedCorsOrigins();
     expect(origins).toContain("http://localhost:3777");
     expect(origins).toContain("http://127.0.0.1:3777");
@@ -27,7 +27,7 @@ describe("allowedCorsOrigins", () => {
   });
 
   it("lets a relay link write from the chosen UI port pass and refuses a foreign origin", async () => {
-    vi.stubEnv("YOPLAI_UI_PORT", "3777");
+    vi.stubEnv("MAGE_UI_PORT", "3777");
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "origins-"));
     const store = createFileRemoteGatewayStore(path.join(dir, "remote-gateways.json"));
     vi.spyOn(console, "warn").mockImplementation(() => undefined);

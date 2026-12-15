@@ -13,28 +13,28 @@ async function writeAgent(dir: string, id = path.basename(dir)) {
 }
 
 describe("agent discovery through an explicit glob", () => {
-  const prevHome = process.env.YOPLAI_HOME;
+  const prevHome = process.env.MAGE_HOME;
 
   let tmpDir: string;
   afterEach(async () => {
     if (tmpDir) await fs.rm(tmpDir, { recursive: true, force: true });
     clearConfigCacheForTests();
-    if (prevHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHome;
+    if (prevHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHome;
   });
 
   it("picks up a new plain agent on reload even with a legacy pool key", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-agent-glob-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-agent-glob-"));
     await writeAgent(path.join(tmpDir, "pool", "retired"));
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({
         version: 3,
         agents: "./agents/*",
         pool: "./pool/*",
       })
     );
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
 
     expect(loadConfig().agents).toEqual([]);
     await writeAgent(path.join(tmpDir, "agents", "scribe"));

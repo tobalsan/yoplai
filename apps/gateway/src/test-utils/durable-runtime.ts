@@ -1,4 +1,4 @@
-import type { AgentRuntime, Extension } from "@yoplai/shared";
+import type { AgentRuntime, Extension } from "@mage/shared";
 import { z } from "zod";
 
 export function runtimeFixture(run: AgentRuntime["run"], overrides: Partial<AgentRuntime> = {}): Extension {

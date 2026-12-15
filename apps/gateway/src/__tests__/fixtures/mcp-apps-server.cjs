@@ -10,7 +10,7 @@ async function main() {
     { name: "edit_in_view", description: "Edit the drawing in its view", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["app"] } } },
     { name: "model_report", description: "Report to the model", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["model"] } } },
   ];
-  const counterFile = process.env.MCP_APPS_COUNTER_FILE || (process.env.YOPLAI_HOME && path.join(process.env.YOPLAI_HOME, "mcp-apps-fixture-counters.json"));
+  const counterFile = process.env.MCP_APPS_COUNTER_FILE || (process.env.MAGE_HOME && path.join(process.env.MAGE_HOME, "mcp-apps-fixture-counters.json"));
   const counts = counterFile && fs.existsSync(counterFile)
     ? JSON.parse(fs.readFileSync(counterFile, "utf8"))
     : { model: 0, app: 0 };

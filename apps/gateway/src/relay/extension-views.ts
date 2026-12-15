@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { isExtensionPageUrl } from "@yoplai/shared";
-import { EXTENSION_VIEW_NAMESPACE as NS, ownsExtensionViewPath } from "@yoplai/shared/secret-paths";
+import { isExtensionPageUrl } from "@mage/shared";
+import { EXTENSION_VIEW_NAMESPACE as NS, ownsExtensionViewPath } from "@mage/shared/secret-paths";
 import { originalRequestPath } from "../server/request-target.js";
 import { linkFingerprint } from "./dashboard-view-snapshots.js";
 import {

@@ -1,5 +1,5 @@
-import type { FullHistoryMessage } from "@yoplai/shared";
-import { toolLabel, type ToolLabelTemplates } from "@yoplai/shared/tool-labels";
+import type { FullHistoryMessage } from "@mage/shared";
+import { toolLabel, type ToolLabelTemplates } from "@mage/shared/tool-labels";
 
 export const DEFAULT_TEXT_LIMIT = 300;
 export const DEFAULT_OUTPUT_BUDGET = 4000;

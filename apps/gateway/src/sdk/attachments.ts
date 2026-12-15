@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { FileAttachment } from "@yoplai/shared";
+import type { FileAttachment } from "@mage/shared";
 import { extractText, PDF_OCR_LIMITS } from "../media/extract.js";
 import { getMediaInboundDir } from "../media/metadata.js";
 import { logWarn } from "../logging.js";

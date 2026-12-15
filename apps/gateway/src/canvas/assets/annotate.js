@@ -7,6 +7,7 @@
   const { document, Node, Element, CSS, setTimeout } = window;
   if (window.top === window) return;
   const ctx = JSON.parse(document.currentScript.dataset.annotation);
+  // Keep the channel understood by linked gateways across upgrades.
   const CHANNEL = "yoplai-annotate";
   const post = (type, body) => window.parent.postMessage({ channel: CHANNEL, type, ...body }, "*");
   const clip = (value, max) => (value.length > max ? value.slice(0, max - 1) + "…" : value);
@@ -66,7 +67,7 @@
   const markers = new Map();
   const mount = () => {
     if (host) return;
-    host = document.createElement("yoplai-annotations");
+    host = document.createElement("mage-annotations");
     host.style.cssText = "all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:2147483647";
     ui = host.attachShadow({ mode: "open" });
     ui.innerHTML = `<style>

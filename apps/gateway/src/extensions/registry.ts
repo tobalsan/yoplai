@@ -1,9 +1,9 @@
-import { isAgentChannel } from "@yoplai/shared";
+import { isAgentChannel } from "@mage/shared";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Hono } from "hono";
 import path from "node:path";
-import type { AgentConfig, Extension, GatewayConfig } from "@yoplai/shared";
-import { buildOAuthProviderState, discoverExternalExtensions, readEnv, replaceOAuthProviderState } from "@yoplai/shared";
+import type { AgentConfig, Extension, GatewayConfig } from "@mage/shared";
+import { buildOAuthProviderState, discoverExternalExtensions, readEnv, replaceOAuthProviderState } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { logError, logWarn } from "../logging.js";
 import { collectAgentRuntimes, ExtensionRuntime, isRuntimeExtension } from "./runtime.js";
@@ -29,7 +29,7 @@ type ExtensionModule = Record<string, unknown>;
 const warnedUnknownExtensions = new Set<string>();
 
 const MONOREPO_DEV_EXTENSION_IMPORTS: Record<string, string> = {
-  "@yoplai/extension-orchestrator": new URL(
+  "@mage/extension-orchestrator": new URL(
     "../../../../packages/extensions/orchestrator/src/index.ts",
     import.meta.url
   ).href,
@@ -112,9 +112,9 @@ const EXTENSION_LOAD_PRIORITY: Record<string, number> = {
 
 const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
   "human-chat": {
-    packageName: "@yoplai/extension-human-chat",
+    packageName: "@mage/extension-human-chat",
     load: () =>
-      import("@yoplai/extension-human-chat").then(
+      import("@mage/extension-human-chat").then(
         (module) => module.humanChatExtension
       ),
     // Always loaded: rooms apply it to every agent. Outside rooms it stays per-agent opt-in.
@@ -123,9 +123,9 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     optional: true,
   },
   irc: {
-    packageName: "@yoplai/extension-irc",
+    packageName: "@mage/extension-irc",
     load: () =>
-      import("@yoplai/extension-irc").then((module) => module.ircExtension),
+      import("@mage/extension-irc").then((module) => module.ircExtension),
     getConfig: (config) => {
       const hasPerAgent = config.agents?.some((agent) => agent.extensions?.irc?.enabled !== false && !!agent.extensions?.irc?.host);
       const rootConfig = config.extensions?.irc;
@@ -137,9 +137,9 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     routePrefixes: [],
   },
   discord: {
-    packageName: "@yoplai/extension-discord",
+    packageName: "@mage/extension-discord",
     load: () =>
-      import("@yoplai/extension-discord").then(
+      import("@mage/extension-discord").then(
         (module) => module.discordExtension
       ),
     getConfig: (config) => {
@@ -152,9 +152,9 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     routePrefixes: [],
   },
   slack: {
-    packageName: "@yoplai/extension-slack",
+    packageName: "@mage/extension-slack",
     load: () =>
-      import("@yoplai/extension-slack").then((module) => module.slackExtension),
+      import("@mage/extension-slack").then((module) => module.slackExtension),
     getConfig: (config) => {
       const hasPerAgent = config.agents?.some((a) => a.extensions?.slack?.enabled !== false && !!a.extensions?.slack?.token);
       if (config.extensions?.slack) {
@@ -165,9 +165,9 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     routePrefixes: ["/api/slack"],
   },
   telegram: {
-    packageName: "@yoplai/extension-telegram",
+    packageName: "@mage/extension-telegram",
     load: () =>
-      import("@yoplai/extension-telegram").then(
+      import("@mage/extension-telegram").then(
         (module) => module.telegramExtension
       ),
     getConfig: (config) => {
@@ -183,9 +183,9 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     routePrefixes: [],
   },
   mattermost: {
-    packageName: "@yoplai/extension-mattermost",
+    packageName: "@mage/extension-mattermost",
     load: () =>
-      import("@yoplai/extension-mattermost").then(
+      import("@mage/extension-mattermost").then(
         (module) => module.mattermostExtension
       ),
     getConfig: (config) => {
@@ -202,7 +202,7 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
   },
   scheduler: {
     load: () =>
-      import("@yoplai/extension-scheduler").then(
+      import("@mage/extension-scheduler").then(
         (module) => module.schedulerExtension
       ),
     getConfig: (config) => config.extensions?.scheduler,
@@ -212,7 +212,7 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
   },
   heartbeat: {
     load: () =>
-      import("@yoplai/extension-heartbeat").then(
+      import("@mage/extension-heartbeat").then(
         (module) => module.heartbeatExtension
       ),
     getConfig: (config) => {
@@ -229,7 +229,7 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
   },
   subagents: {
     load: () =>
-      import("@yoplai/extension-subagents").then(
+      import("@mage/extension-subagents").then(
         (module) => module.subagentsExtension
       ),
     getConfig: (config) => config.extensions?.subagents ??
@@ -242,7 +242,7 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
     ],
   },
   orchestrator: builtInExtension(
-    "@yoplai/extension-orchestrator",
+    "@mage/extension-orchestrator",
     "orchestratorExtension",
     {
       getConfig: (config) => config.extensions?.orchestrator,
@@ -251,16 +251,16 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
   ),
   langfuse: {
     load: () =>
-      import("@yoplai/extension-langfuse").then(
+      import("@mage/extension-langfuse").then(
         (module) => module.langfuseExtension
       ),
     getConfig: (config) => config.extensions?.langfuse,
     routePrefixes: [],
   },
   webhooks: {
-    packageName: "@yoplai/extension-webhooks",
+    packageName: "@mage/extension-webhooks",
     load: () =>
-      import("@yoplai/extension-webhooks").then(
+      import("@mage/extension-webhooks").then(
         (module) => module.webhooksExtension
       ),
     // Webhooks load on every gateway, so an agent's Webhooks page opens before its first webhook exists.
@@ -270,7 +270,7 @@ const EXTENSION_REGISTRY: Record<string, ExtensionRegistration> = {
   },
   multiUser: {
     load: () =>
-      import("@yoplai/extension-multi-user").then(
+      import("@mage/extension-multi-user").then(
         (module) => module.multiUserExtension
       ),
     getConfig: (config) => config.extensions?.multiUser,

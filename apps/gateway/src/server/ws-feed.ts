@@ -1,5 +1,5 @@
 import { WebSocket } from "ws";
-import type { FeedWindow, WsFeedMessage } from "@yoplai/shared";
+import type { FeedWindow, WsFeedMessage } from "@mage/shared";
 import { feedDelta } from "../durable/feed-delta.js";
 
 type FeedScope = { agentId: string } | { roomId: string; threadId?: string };

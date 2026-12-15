@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { GatewayConfig, OAuthConnection } from "@yoplai/shared";
+import type { GatewayConfig, OAuthConnection } from "@mage/shared";
 import { CredentialStore } from "./store.js";
 import { createConnectionRoutes } from "./routes.js";
 import { getPersonalExtensionTokens, storePersonalExtensionTokens } from "./extension-tokens.js";

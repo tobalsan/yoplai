@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import * as config from "../config/index.js";
 import { RelayLinkService } from "./link.js";
 import { relayLinkApi } from "./link-routes.js";
@@ -73,7 +73,7 @@ beforeEach(() => {
       service: () => service,
       isEnabled: () => enabled,
       listener: () => listener,
-      configuredOrigins: () => [UI_ORIGIN, "http://127.0.0.1:3000", GATEWAY_ORIGIN, `http://localhost:${PORT}`, "https://yoplai.example.test"],
+      configuredOrigins: () => [UI_ORIGIN, "http://127.0.0.1:3000", GATEWAY_ORIGIN, `http://localhost:${PORT}`, "https://mage.example.test"],
       peerAddress: (c) => (c.env as Env | undefined)?.incoming?.socket?.remoteAddress,
     })
   );
@@ -350,9 +350,9 @@ describe("callback page", () => {
   it("displays updated branding with an identical CSP-authorized script", async () => {
     const scripts = [];
     for (const [branding, name] of [
-      [undefined, "Yoplai"],
+      [undefined, "Mage"],
       [{ name: '  Acme "Cloud" & Co  ' }, 'Acme "Cloud" & Co'],
-      [{ name: "  " }, "Yoplai"],
+      [{ name: "  " }, "Mage"],
     ] as const) {
       vi.mocked(config.loadConfig).mockReturnValue(GatewayConfigSchema.parse({ version: 3, agents: [], branding }));
       const response = await call("/api/relay/link/callback");

@@ -1,6 +1,6 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { TranscriptContext } from "@earendil-works/pi-ai-durable";
-import type { FeedWindow } from "@yoplai/shared";
+import type { FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { json, latch, linkedGateways, offered, threadRoom } from "../test-utils/linked-rooms.js";
 

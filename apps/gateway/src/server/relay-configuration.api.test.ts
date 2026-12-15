@@ -6,12 +6,12 @@ import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 let home: string;
 let previousHome: string | undefined;
-let scheduler: typeof import("@yoplai/extension-scheduler").schedulerExtension;
+let scheduler: typeof import("@mage/extension-scheduler").schedulerExtension;
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "relay-local-schedule-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   await writeTestV3Config(home, { agents: [{ id: "local" }], extensions: { scheduler: {} } });
   vi.resetModules();
   const { loadConfig } = await import("../config/index.js");
@@ -32,8 +32,8 @@ afterAll(async () => {
   const state = await import("../relay/state.js");
   state.configureRelay("127.0.0.1", true);
   vi.unstubAllGlobals();
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 

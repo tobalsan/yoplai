@@ -48,14 +48,14 @@
       ORDER BY s.week,e.team
     </script>
     <script type="module">
-      const teams = YOPLAI.data.teams;
+      const teams = MAGE.data.teams;
       const period = teams[0] ? teams[0].period : "";
       document.querySelector("#subtitle").textContent = period
         ? "Period " + period
         : "No data yet";
       document.querySelector("#summary").innerHTML =
         '<div id="company-avg"></div><div id="team-count"></div>';
-      const company = YOPLAI.data.company[0];
+      const company = MAGE.data.company[0];
       DashboardKit.kpi("#company-avg", {
         label: "Company average",
         value: (company ? company.avg_contribution : 0) + "%",
@@ -66,7 +66,7 @@
         yAxis: { type: "category", data: teams.map((r) => r.team) },
         series: [{ type: "bar", data: teams.map((r) => r.contribution) }],
       });
-      const trend = YOPLAI.data.trend;
+      const trend = MAGE.data.trend;
       const weeks = [...new Set(trend.map((r) => r.week))];
       const trendTeams = [...new Set(trend.map((r) => r.team))];
       DashboardKit.chart("#trend-chart", {

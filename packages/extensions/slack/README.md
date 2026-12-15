@@ -1,6 +1,6 @@
 # Slack Extension
 
-Connects Yoplai agents to Slack over Socket Mode. Routes channel messages,
+Connects Mage agents to Slack over Socket Mode. Routes channel messages,
 direct messages, app mentions, and reactions to agents, and exposes agent tools
 for proactively sending Slack messages.
 
@@ -10,7 +10,7 @@ The extension runs in two modes; both can be active at once.
 
 ### Component bot (shared)
 
-One bot shared across agents, configured under `extensions.slack` in `yoplai.json`:
+One bot shared across agents, configured under `extensions.slack` in `mage.json`:
 
 ```json
 {
@@ -177,7 +177,7 @@ Flow:
 4. Top-level DMs, replies under non-proactive messages, and slash commands from
    non-allowlisted users stay rejected. `!` text in an admitted proactive thread
    reply is processed as an ordinary message, without executing a command.
-5. An admitted reply or reaction runs as the person's paired Yoplai account only
+5. An admitted reply or reaction runs as the person's paired Mage account only
    if that account has access to the agent. Otherwise it runs with team
    credentials, like an unpaired person's, and a warning is logged.
 
@@ -199,7 +199,7 @@ reactions mean (e.g. ✅ = confirmed), otherwise it usually stays silent.
 Notes:
 
 - Only messages sent **after** enabling the feature are tracked
-  (`$YOPLAI_HOME/slack-proactive-dm-notes.db`, table `proactive_dm_messages`).
+  (`$MAGE_HOME/slack-proactive-dm-notes.db`, table `proactive_dm_messages`).
   Only top-level sends are tracked; `slack.send_message` with `threadTs` is not.
 - Replies must be in the thread; use `dm.threadPolicy` as usual for how the
   agent's own answers are threaded.
@@ -305,13 +305,13 @@ function via the token fallback.
 
 With multi-user web sign-in enabled, send `!pair` to the bot in an allowed channel,
 thread, or DM. The bot replies privately with a single-use link that expires after
-ten minutes. Open it, sign in to your **existing** Yoplai account, check the Slack
-identity shown, and select **Connect Slack**. Pairing never creates a Yoplai account.
+ten minutes. Open it, sign in to your **existing** Mage account, check the Slack
+identity shown, and select **Connect Slack**. Pairing never creates a Mage account.
 Subsequent requests resolve your personal credentials first, then team credentials;
 unpaired Slack users only use team credentials. Every sender in a shared thread
 is resolved independently, including reactions and control commands.
 
-Your Slack and Yoplai emails must be the same (comparison ignores case and outer
+Your Slack and Mage emails must be the same (comparison ignores case and outer
 whitespace). Different emails intentionally cannot pair. A forwarded link cannot
 pair to a recipient with a different email: the server fetches the original
 Slack user's email again at redemption and refuses mismatches. Hidden/missing
@@ -321,10 +321,10 @@ Administrators: enable web login, configure the public UI URL (`server.baseUrl`,
 or `web.baseUrl` when the former is unset),
 and grant the bot `users:read` and **`users:read.email`**, reinstalling the Slack
 app after changing scopes. Pairing records and hashed expiring tokens live in
-`$YOPLAI_HOME/slack-pairing.db`; no Slack token is stored there.
+`$MAGE_HOME/slack-pairing.db`; no Slack token is stored there.
 
 A future alternative is **Sign in with Slack** (Slack OpenID Connect): redirect
-from Yoplai to Slack, then pair only when Slack's verified user ID equals the
+from Mage to Slack, then pair only when Slack's verified user ID equals the
 link's original user ID. This supports differing emails, but needs Slack sign-in
 scopes, a redirect URL, and one extra first-use consent click; it is not implemented.
 
@@ -360,6 +360,6 @@ can require multiple API calls.
 
 ## Connect a personal credential from Slack
 
-When a requested tool lacks credentials, the bot shares one ten-minute link to pair (if necessary) and connect Google/Gmail or an extension API token with **Just me** scope. Already-paired users go directly to Google; token connections show only their token fields. Pairing requires matching Slack/Yoplai emails and is refused before connecting when verification fails. Completion posts “You're connected, try again” in the original thread; retry the request yourself. Reconnect uses the same flow. Links are single-use and lost on gateway restart; request a new link after expiry or a failed provider authorization.
+When a requested tool lacks credentials, the bot shares one ten-minute link to pair (if necessary) and connect Google/Gmail or an extension API token with **Just me** scope. Already-paired users go directly to Google; token connections show only their token fields. Pairing requires matching Slack/Mage emails and is refused before connecting when verification fails. Completion posts “You're connected, try again” in the original thread; retry the request yourself. Reconnect uses the same flow. Links are single-use and lost on gateway restart; request a new link after expiry or a failed provider authorization.
 
 See [flow and extension hook](../../../docs/slack-credential-connect.md).

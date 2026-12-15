@@ -80,8 +80,8 @@ async function expectJsonError(response: Response, status: number, error: string
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "relay-global-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   await writeTestV3Config(home, { agents: [{ id: "local" }] });
   vi.resetModules();
   remoteServer = startRemote();
@@ -110,8 +110,8 @@ afterAll(async () => {
   state.configureRelay("127.0.0.1", true);
   Object.defineProperty(globalThis, "Request", { value: originalRequest });
   Object.defineProperty(globalThis, "Response", { value: originalResponse });
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 

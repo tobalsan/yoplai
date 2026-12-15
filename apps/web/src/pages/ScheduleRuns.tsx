@@ -1,6 +1,6 @@
 import { A, useParams } from "@solidjs/router";
 import { createMemo, createResource, For, onCleanup, Show } from "solid-js";
-import type { ScheduleRun } from "@yoplai/shared/types";
+import type { ScheduleRun } from "@mage/shared/types";
 import { fetchScheduleRuns } from "../api/schedules";
 import { decodeRouteParam } from "../lib/path";
 import { useAgentTarget } from "../lib/agent-target";

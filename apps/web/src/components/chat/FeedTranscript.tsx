@@ -1,8 +1,8 @@
 import { UserImageThumbnails, createUserImages } from "./UserImageThumbnails";
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
-import { isNoReply } from "@yoplai/shared/no-reply";
-import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall, InTurnMode, TurnPlan } from "@yoplai/shared/types";
+import { isNoReply } from "@mage/shared/no-reply";
+import type { FeedDetail, FeedItem, FeedLive, FeedPart, FeedToolCall, InTurnMode, TurnPlan } from "@mage/shared/types";
 import type { FullToolResultMessage, HistoryViewMode } from "../../api/types";
 import { writeReplyClipboard } from "../../lib/clipboard";
 import { formatReplyClipboard } from "../../lib/reply-clipboard";
@@ -13,7 +13,7 @@ import type { createFeedWindow } from "./feed-window";
 import { subagentGist } from "./subagent-gist";
 import { SubagentDispatchRow, subagentDispatchArgs, subagentStatuses } from "./SubagentDispatchRow";
 import type { ChatSubagents } from "./chat-subagents";
-import type { SubagentRun } from "@yoplai/shared/types";
+import type { SubagentRun } from "@mage/shared/types";
 
 type Assistant = Extract<FeedItem, { role: "assistant" }>;
 

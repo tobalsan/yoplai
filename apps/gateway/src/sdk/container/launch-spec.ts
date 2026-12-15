@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveHomeDir, type AgentContext, type FileAttachment, type GatewayConfig } from "@yoplai/shared";
+import { resolveHomeDir, type AgentContext, type FileAttachment, type GatewayConfig } from "@mage/shared";
 import type { SdkRunParams } from "../types.js";
 import {
   buildContainerArgs,

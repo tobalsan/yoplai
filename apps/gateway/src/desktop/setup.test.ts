@@ -13,9 +13,9 @@ const stop: (() => void)[] = [];
 beforeEach(async () => {
   vi.resetModules();
   home = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-setup-"));
-  configHome = path.join(home, "yoplai");
+  configHome = path.join(home, "mage");
   await fs.mkdir(configHome);
-  await fs.writeFile(path.join(configHome, "yoplai.json"), '{"version":3,"agents":[]}');
+  await fs.writeFile(path.join(configHome, "mage.json"), '{"version":3,"agents":[]}');
   stubDesktopTestEnv(home, configHome);
 });
 
@@ -27,7 +27,7 @@ afterEach(async () => {
 
 it.each([false, true])("serves setup through the loopback UI proxy with completed=%s", async (completed) => {
   const config = '{\n  "version":3, "agents":"agents/*", "gateway":{"bind":"loopback"}, "ui":{"bind":"loopback"}\n}';
-  const configFile = path.join(configHome, "yoplai.json");
+  const configFile = path.join(configHome, "mage.json");
   await fs.writeFile(configFile, config);
   const setupFile = path.join(configHome, "desktop-setup.json");
   const saved = '{"version":1,"wizardExited":true,"completed":true,"completedAt":"2026-01-01T00:00:00.000Z","firstChat":{"agentId":"sample","sessionId":"old","turnId":"9d250352-07af-4204-a50c-53c4bb3bebef"}}';
@@ -60,7 +60,7 @@ it.each([false, true])("serves setup through the loopback UI proxy with complete
   await new Promise<void>((resolve) => ui.once("listening", resolve));
   const uiPort = (ui.address() as AddressInfo).port;
   const base = `http://127.0.0.1:${uiPort}`;
-  vi.stubEnv("YOPLAI_UI_PORT", String(uiPort));
+  vi.stubEnv("MAGE_UI_PORT", String(uiPort));
   expect(await (await fetch(`${base}/api/capabilities`)).json()).toMatchObject({ desktopSetup: true });
   const url = `${base}/api/desktop-setup`;
   const response = await fetch(url);
@@ -106,9 +106,9 @@ it("refuses untrusted requests and keeps state when version one lacks fields", a
     expect((await read()).status).toBe(403);
   }
   state.configureRelay("127.0.0.1", false);
-  vi.stubEnv("YOPLAI_DESKTOP", undefined);
+  vi.stubEnv("MAGE_DESKTOP", undefined);
   expect((await read()).status).toBe(403);
-  vi.stubEnv("YOPLAI_DESKTOP", "1");
+  vi.stubEnv("MAGE_DESKTOP", "1");
   await fs.writeFile(path.join(configHome, "desktop-setup.json"), '{"version":1,"wizardExited":true}');
   expect(await (await read({ "x-forwarded-for": "127.0.0.1, ::1" })).json()).toMatchObject({ wizardExited: true, completed: false, completedAt: null });
   const put = (body: unknown, type = "application/json") => read({ "content-type": type }, undefined, { method: "PUT", body: JSON.stringify(body) });
@@ -147,7 +147,7 @@ it("applies every refusal to every desktop route before it reads state", async (
   const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
   try {
     for (const variant of variants) {
-      vi.stubEnv("YOPLAI_DESKTOP", variant.flag ?? "1");
+      vi.stubEnv("MAGE_DESKTOP", variant.flag ?? "1");
       state.configureRelay(...(variant.relay ?? ["127.0.0.1", false, false, "127.0.0.1"]));
       for (const [method, route] of paths) {
         const url = `http://127.0.0.1:4000/api/${route}?secret=fake-secret-for-log-test`;
@@ -155,7 +155,7 @@ it("applies every refusal to every desktop route before it reads state", async (
         expect(response.status, `${method} ${route}`).toBe(403);
       }
     }
-    vi.stubEnv("YOPLAI_DESKTOP", "1");
+    vi.stubEnv("MAGE_DESKTOP", "1");
     state.configureRelay("127.0.0.1", false);
     const allowed = await app.request("http://127.0.0.1:4000/api/desktop-setup", {
       headers: { host: "127.0.0.1:4000", "x-forwarded-for": "127.0.0.1, ::ffff:127.0.0.1", forwarded: 'for="[::ffff:127.0.0.1]:4000", for="[::1]:4000"' },

@@ -2,7 +2,7 @@ import { fireEvent, getByRole, getByText, queryByRole } from "@testing-library/d
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, expect, it, vi } from "vitest";
-import type { AgentMemory } from "@yoplai/shared/types";
+import type { AgentMemory } from "@mage/shared/types";
 import { dropMemoryTopic } from "../../api/durable";
 import { MemoryPanel } from "./MemoryPanel";
 

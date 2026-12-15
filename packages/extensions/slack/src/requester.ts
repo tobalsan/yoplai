@@ -57,7 +57,7 @@ export async function resolveProactiveSlackRequester(
 ): Promise<string | undefined> {
   const requesterId = await resolveSlackRequester(client, slackUserId);
   if (!requesterId) return undefined;
-  const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@mage/extension-multi-user");
   const runtime = getMultiUserRuntime();
   if (!runtime) return requesterId;
   // Same check as the gateway's requireActorExecution, so the two cannot disagree.

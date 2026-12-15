@@ -131,7 +131,7 @@ it("refreshes live cards without fetching configuration again and ignores late c
   expect(document.body.textContent).not.toContain("Unreachable");
   expect(requests.filter((request) => request.includes("&live=0"))).toHaveLength(1);
 
-  window.dispatchEvent(new MessageEvent("message", { data: { type: "yoplai-oauth", extension: "mcp" } }));
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "mage-oauth", extension: "mcp" } }));
   route[1]("agentId", "other");
   await tick(); await tick();
   previousAgent.resolve(json({ servers: [server("docs", { title: "Old agent", state: "connected", status: undefined })] }));

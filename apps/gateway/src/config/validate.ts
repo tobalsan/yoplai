@@ -4,7 +4,7 @@ import type {
   Extension,
   GatewayConfig,
   ValidationResult,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { resolveAgentEnv } from "./index.js";
 import { retiredExtensionIds } from "./retired-extensions.js";
 import { isEnvRef, resolveConfigSecrets, resolveEnvRefSync } from "./secrets.js";

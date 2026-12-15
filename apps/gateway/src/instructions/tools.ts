@@ -3,8 +3,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTwoFilesPatch } from "diff";
 import { z } from "zod";
-import { resolveHomeDir, type ContainerExtensionTool, type GatewayConfig } from "@yoplai/shared";
-import { resolveSystemFilePath } from "@yoplai/shared/node/system-files";
+import { resolveHomeDir, type ContainerExtensionTool, type GatewayConfig } from "@mage/shared";
+import { resolveSystemFilePath } from "@mage/shared/node/system-files";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { requireInstructionRequester } from "./requester.js";
 
@@ -29,7 +29,7 @@ export const instructionTools: ContainerExtensionTool[] = [
   },
   {
     extensionId: "gateway", name: "shared_update_system_file",
-    description: "Replace an existing .md system file directly in $YOPLAI_HOME/shared on the host, only on explicit user ask. file is a bare filename; expected is its full current text and content the full replacement. Requires a human superadmin (the local operator in single-user mode). Returns a diff and affected agent ids; changes apply next turn. Never edit shared system files directly. After success, tell the user in one short line which file changed and which agents it affects.",
+    description: "Replace an existing .md system file directly in $MAGE_HOME/shared on the host, only on explicit user ask. file is a bare filename; expected is its full current text and content the full replacement. Requires a human superadmin (the local operator in single-user mode). Returns a diff and affected agent ids; changes apply next turn. Never edit shared system files directly. After success, tell the user in one short line which file changed and which agents it affects.",
     parameters: { type: "object", properties: { file: { type: "string" }, expected: { type: "string" }, content: { type: "string" } }, required: ["file", "expected", "content"] },
   },
 ];

@@ -1,4 +1,4 @@
-import type { CliSubagentProfile, SubagentRuntimeProfile } from "@yoplai/shared";
+import type { CliSubagentProfile, SubagentRuntimeProfile } from "@mage/shared";
 import type { WorkflowFrontmatter } from "../types.js";
 
 export type ProfileResolution =

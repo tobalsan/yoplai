@@ -7,7 +7,7 @@ import path from "node:path";
 import { clearActiveBots, registerComponentBot, verifySlackChannel, readSlackChannelHistory } from "./bot-registry.js";
 import { SlackPairingService, setSlackPairingService } from "./pairing.js";
 import { afterEach, expect, it, vi } from "vitest";
-import type { AgentConfig, ExtensionContext } from "@yoplai/shared";
+import type { AgentConfig, ExtensionContext } from "@mage/shared";
 import { getMessageHandler, type MockSlackApp } from "./test-fakes.js";
 import { createSlackBot } from "./bot.js";
 import { clearSlackContext, setSlackContext } from "./context.js";

@@ -1,4 +1,4 @@
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildFakeContext } from "./test-fakes.js";
 

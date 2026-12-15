@@ -1,4 +1,4 @@
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { isLoopbackAddress } from "../relay/state.js";
 import type { SkillActor } from "../skills/types.js";
 

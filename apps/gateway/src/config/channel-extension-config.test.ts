@@ -23,7 +23,7 @@ describe("channel extension config loading", () => {
     fields: Record<string, unknown>,
     options: { includeHealthyAgent?: boolean; agentEnv?: string; root?: Record<string, unknown> } = {}
   ) {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-channel-config-"));
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-channel-config-"));
     const workspace = path.join(home, "agents", "assistant");
     await fs.mkdir(workspace, { recursive: true });
     await fs.writeFile(
@@ -49,14 +49,14 @@ describe("channel extension config loading", () => {
       );
     }
     await fs.writeFile(
-      path.join(home, "yoplai.json"),
+      path.join(home, "mage.json"),
       JSON.stringify({
         version: 3,
         agents: "agents/*",
         ...options.root,
       })
     );
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     const { loadConfig } = await import("./index.js");
     return loadConfig().agents[0];
   }
@@ -344,13 +344,13 @@ describe("channel extension config loading", () => {
 });
 
 it("loads a deprecated channel as an extension and preserves a home env reference", async () => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-legacy-channel-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-legacy-channel-"));
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     const workspace = path.join(home, "agents", "chat");
     await fs.mkdir(workspace, { recursive: true });
-    await fs.writeFile(path.join(home, "yoplai.json"), JSON.stringify({ version: 3, agents: "agents/*" }));
+    await fs.writeFile(path.join(home, "mage.json"), JSON.stringify({ version: 3, agents: "agents/*" }));
     await fs.writeFile(path.join(home, ".env"), "LEGACY_CHAT_TOKEN=fixture-home-token\n");
     await fs.writeFile(path.join(workspace, "agent.yaml"), JSON.stringify({
       id: "chat",

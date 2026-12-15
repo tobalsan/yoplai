@@ -7,7 +7,7 @@ import { resolveSessionDir } from "./session-dir.js";
 let workspace: string;
 
 beforeEach(async () => {
-  workspace = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-session-dir-test-"));
+  workspace = await fs.mkdtemp(path.join(os.tmpdir(), "mage-session-dir-test-"));
 });
 
 afterEach(async () => {
@@ -17,14 +17,14 @@ afterEach(async () => {
 describe("resolveSessionDir", () => {
   it("returns the new location when neither directory exists yet", () => {
     const resolved = resolveSessionDir(workspace, "claude-sessions");
-    expect(resolved).toBe(path.join(workspace, ".yoplai", "claude-sessions"));
+    expect(resolved).toBe(path.join(workspace, ".mage", "claude-sessions"));
   });
 
   it("returns the new location unchanged when it already has state", async () => {
-    const newDir = path.join(workspace, ".yoplai", "claude-sessions");
+    const newDir = path.join(workspace, ".mage", "claude-sessions");
     await fs.mkdir(newDir, { recursive: true });
     await fs.writeFile(path.join(newDir, "new-session.jsonl"), "{}\n");
-    const legacyDir = path.join(workspace, ".aihub", "claude-sessions");
+    const legacyDir = path.join(workspace, ".yoplai", "claude-sessions");
     await fs.mkdir(legacyDir, { recursive: true });
     await fs.writeFile(path.join(legacyDir, "legacy-session.jsonl"), "{}\n");
 
@@ -36,11 +36,11 @@ describe("resolveSessionDir", () => {
   });
 
   it("migrates a legacy directory into the new location, and future resolutions stay on the new one", async () => {
-    const legacyDir = path.join(workspace, ".aihub", "claude-sessions");
+    const legacyDir = path.join(workspace, ".yoplai", "claude-sessions");
     await fs.mkdir(legacyDir, { recursive: true });
     await fs.writeFile(path.join(legacyDir, "pre-rename.jsonl"), '{"event":"resumed"}\n');
 
-    const newDir = path.join(workspace, ".yoplai", "claude-sessions");
+    const newDir = path.join(workspace, ".mage", "claude-sessions");
     const first = resolveSessionDir(workspace, "claude-sessions");
     expect(first).toBe(newDir);
     await expect(fs.readdir(newDir)).resolves.toEqual(["pre-rename.jsonl"]);

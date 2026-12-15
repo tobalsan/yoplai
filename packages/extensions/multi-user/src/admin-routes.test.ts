@@ -1184,7 +1184,7 @@ describe("multi-user api core", () => {
     const response = await api.request(
       new Request("http://localhost/agents", {
         headers: {
-          "x-yoplai-auth-context": encodeAuthHeader({
+          "x-mage-auth-context": encodeAuthHeader({
             user: {
               id: "user-1",
               role: "user",
@@ -1215,7 +1215,7 @@ describe("multi-user api core", () => {
     const response = await api.request(
       new Request("http://localhost/agents", {
         headers: {
-          "x-yoplai-auth-context": encodeAuthHeader({
+          "x-mage-auth-context": encodeAuthHeader({
             user: {
               id: "admin-1",
               role: "admin",
@@ -1247,7 +1247,7 @@ describe("multi-user api core", () => {
     const response = await api.request(
       new Request("http://localhost/agents/status", {
         headers: {
-          "x-yoplai-auth-context": encodeAuthHeader({
+          "x-mage-auth-context": encodeAuthHeader({
             user: {
               id: "user-1",
               role: "user",
@@ -1280,7 +1280,7 @@ describe("multi-user api core", () => {
     const response = await api.request(
       new Request("http://localhost/capabilities", {
         headers: {
-          "x-yoplai-auth-context": encodeAuthHeader({
+          "x-mage-auth-context": encodeAuthHeader({
             user: {
               id: "user-1",
               name: "User One",

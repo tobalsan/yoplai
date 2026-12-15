@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai-durable";
-import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RoomRunTrace, type RuntimeMcp } from "@yoplai/shared";
+import { UserFacingError, type AgentRuntime, type DeliverySink, type ExtensionContext, type FeedDetail, type FeedWindow, type RoomRunTrace, type RuntimeMcp } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import type { DurableModelsFactory } from "../durable/models.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -41,6 +41,9 @@ it("streams a runtime agent's answer into Durable Main using its SDK and the gat
       model: { provider: "faux", model: "fixture" },
     });
     expect(params.env).toStrictEqual({
+      MAGE_CONVERSATION_AGENT_ID: "pilot",
+      MAGE_CONVERSATION_OWNER_ID: "local",
+      MAGE_CONVERSATION_REF: "main",
       YOPLAI_CONVERSATION_AGENT_ID: "pilot",
       YOPLAI_CONVERSATION_OWNER_ID: "local",
       YOPLAI_CONVERSATION_REF: "main",
@@ -1012,6 +1015,9 @@ it("answers a room mention through the runtime using the agent workspace", async
       message: expect.stringContaining("[from Local user via web]\n@pilot What should we plant?"),
     });
     expect(run.mock.calls[0][0].env).toStrictEqual({
+      MAGE_CONVERSATION_AGENT_ID: undefined,
+      MAGE_CONVERSATION_OWNER_ID: undefined,
+      MAGE_CONVERSATION_REF: undefined,
       YOPLAI_CONVERSATION_AGENT_ID: undefined,
       YOPLAI_CONVERSATION_OWNER_ID: undefined,
       YOPLAI_CONVERSATION_REF: undefined,
@@ -1066,7 +1072,7 @@ it.each(["chat", "room"])("streams the held runtime trace without draft text in 
         onEvent({ type: "thinking", data: "Look at the beds." });
         onEvent({ type: "tool_call", id: "plan-private", name: "turn_plan", arguments: { note: "hidden plan" } });
         onEvent({ type: "tool_call", id: "bookkeeping-private", name: "hold_bookkeeping", arguments: { note: "hidden-bookkeeping-arg" } });
-        onEvent({ type: "tool_call", id: "dispatcher-private", name: "yoplai_tool_call", arguments: {
+        onEvent({ type: "tool_call", id: "dispatcher-private", name: "mage_tool_call", arguments: {
           name: "hold_bookkeeping", arguments: { note: "hidden-dispatch-arg" },
         } });
         onEvent({ type: "tool_call", id: "beds-1", name: "list_beds", arguments: { garden: "north" } });
@@ -1112,7 +1118,7 @@ it.each(["chat", "room"])("streams the held runtime trace without draft text in 
         return window.json() as Promise<FeedWindow>;
       };
     }
-    const hidden = /turn_plan|hidden plan|hold_bookkeeping|bookkeeping-private|hidden-bookkeeping-arg|yoplai_tool_call|dispatcher-private|hidden-dispatch-arg/;
+    const hidden = /turn_plan|hidden plan|hold_bookkeeping|bookkeeping-private|hidden-bookkeeping-arg|mage_tool_call|dispatcher-private|hidden-dispatch-arg/;
     const call = { id: "beds-1", name: "list_beds", arguments: { garden: "north" }, status: "done", isError: false };
     await vi.waitFor(async () => {
       const frame = await read();
@@ -1288,6 +1294,9 @@ it("uses the configured maintenance model to keep memory and seeds a private thr
     expect((await gateway.send("local", "Open thread", { clientSendId: "lantern-thread", sessionId })).status).toBe(202);
     expect((await gateway.send("local", "Continue thread", { clientSendId: "lantern-next", sessionId })).status).toBe(202);
     expect(run.mock.calls[1][0].env).toStrictEqual({
+      MAGE_CONVERSATION_AGENT_ID: "pilot",
+      MAGE_CONVERSATION_OWNER_ID: "local",
+      MAGE_CONVERSATION_REF: sessionId,
       YOPLAI_CONVERSATION_AGENT_ID: "pilot",
       YOPLAI_CONVERSATION_OWNER_ID: "local",
       YOPLAI_CONVERSATION_REF: sessionId,
@@ -1655,6 +1664,9 @@ it.each(["disabled tool", "ineligible agent", "revoked account access", "revoked
 
 it("clears inherited report-back env for legacy CLI runtime turns", async () => {
   const clearedEnv = {
+    MAGE_CONVERSATION_AGENT_ID: undefined,
+    MAGE_CONVERSATION_OWNER_ID: undefined,
+    MAGE_CONVERSATION_REF: undefined,
     YOPLAI_CONVERSATION_AGENT_ID: undefined,
     YOPLAI_CONVERSATION_OWNER_ID: undefined,
     YOPLAI_CONVERSATION_REF: undefined,

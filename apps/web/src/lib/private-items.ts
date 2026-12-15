@@ -2,7 +2,7 @@ import type { AgentDashboard } from "../api/agents";
 import type { ScheduleJob } from "../api/schedules";
 import { createSignal } from "solid-js";
 
-const STORAGE_KEY = "yoplai:show-private-items";
+const STORAGE_KEY = "mage:show-private-items";
 const [showPrivateItems, setShowPrivateItems] = createSignal(false);
 let storageWriteFailed = false;
 

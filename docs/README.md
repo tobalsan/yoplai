@@ -1,8 +1,8 @@
-# Yoplai documentation
+# Mage documentation
 
 `README.md` covers simplest local installation. This index links advanced configuration and operations.
 
-## Operate Yoplai
+## Operate Mage
 
 - [Configuration](configuration.md) — v3 instance and agent settings, environment, networking
 - [Session model routing](model-routing.md) — locks, quota ownership, shadow rollout, enforcement and rollback

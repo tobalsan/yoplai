@@ -1,6 +1,6 @@
 import type { JSX } from "solid-js";
 import { For, Show, createMemo, createSignal, useContext } from "solid-js";
-import type { FileBlock } from "@yoplai/shared";
+import type { FileBlock } from "@mage/shared";
 import { ChatReadOnlyContext, FileAttachmentList, UserText } from "./ChatBlocks";
 import { Viewer, type ViewerItem } from "../viewer/Viewer";
 import "./UserImageThumbnails.css";

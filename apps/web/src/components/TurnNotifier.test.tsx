@@ -77,7 +77,7 @@ beforeEach(() => {
   Socket.instances = [];
   audioSources = [];
   localStorage.clear();
-  localStorage.setItem("yoplai:chat-read-init:local", "1");
+  localStorage.setItem("mage:chat-read-init:local", "1");
   setCapabilitiesForTests({ multiUser: false });
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
@@ -130,13 +130,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.each(["/", "/yoplai", "/yoplai/"])("loads the chime beneath UI base %s", async (base) => {
+it.each(["/", "/mage", "/mage/"])("loads the chime beneath UI base %s", async (base) => {
   vi.stubEnv("BASE_URL", base);
   mount();
   await flush();
   Socket.instances.at(-1)!.emit(completion(`base-${base}`, 150));
   await vi.advanceTimersByTimeAsync(200);
-  expect(audioSources).toEqual([base === "/" ? "/notify.mp3" : "/yoplai/notify.mp3"]);
+  expect(audioSources).toEqual([base === "/" ? "/notify.mp3" : "/mage/notify.mp3"]);
 });
 
 it("chimes and shows an unread dot for a live answer elsewhere", async () => {
@@ -175,7 +175,7 @@ it("retains every unknown-session completion through one ownership refetch", asy
 });
 
 it("baselines old history but keeps a live answer received during the baseline unread", async () => {
-  localStorage.removeItem("yoplai:chat-read-init:local");
+  localStorage.removeItem("mage:chat-read-init:local");
   let respond!: (value: Response) => void;
   const response = new Promise<Response>((resolve) => {
     respond = resolve;
@@ -201,7 +201,7 @@ it("baselines old history but keeps a live answer received during the baseline u
     1
   );
   expect(
-    localStorage.getItem("yoplai:chat-read:local:assistant:old-session")
+    localStorage.getItem("mage:chat-read:local:assistant:old-session")
   ).toBe("old-answer");
   expect(play).toHaveBeenCalledTimes(1);
 });
@@ -209,7 +209,7 @@ it("baselines old history but keeps a live answer received during the baseline u
 it("does not undo another tab's newer read with a delayed completion or stale list", async () => {
   sessions[0].lastWebCompletion = { id: "stale-answer", endedAt: 500 };
   localStorage.setItem(
-    `yoplai:chat-read:local:assistant:${sessionId}`,
+    `mage:chat-read:local:assistant:${sessionId}`,
     "stale-answer"
   );
   const host = mount();
@@ -222,7 +222,7 @@ it("does not undo another tab's newer read with a delayed completion or stale li
   const originalFetch = vi.mocked(fetch).getMockImplementation()!;
   vi.mocked(fetch).mockImplementationOnce(() => stale);
   window.dispatchEvent(new Event("chat-projects-changed"));
-  const key = `yoplai:chat-read:local:assistant:${sessionId}`;
+  const key = `mage:chat-read:local:assistant:${sessionId}`;
   localStorage.setItem(key, "read-in-other-tab");
   window.dispatchEvent(
     new StorageEvent("storage", { key, newValue: "read-in-other-tab" })
@@ -240,7 +240,7 @@ it("does not undo another tab's newer read with a delayed completion or stale li
 
 it("deduplicates live deliveries across tabs, expires claims, and never waits for playback", async () => {
   localStorage.setItem(
-    "yoplai:notify-claim:expired",
+    "mage:notify-claim:expired",
     JSON.stringify({ at: Date.now() - 600_000, owner: "closed-tab" })
   );
   const host = mount();
@@ -260,7 +260,7 @@ it("deduplicates live deliveries across tabs, expires claims, and never waits fo
     socket.emit(completion("sound-one", 700));
   await vi.advanceTimersByTimeAsync(200);
   expect(play).toHaveBeenCalledTimes(2);
-  expect(localStorage.getItem("yoplai:notify-claim:expired")).toBeNull();
+  expect(localStorage.getItem("mage:notify-claim:expired")).toBeNull();
   stopOther();
 });
 
@@ -289,7 +289,7 @@ it("refetches after an unknown completion outlives an in-flight list that does n
 it("shows a new completion with a different id even when its server millisecond matches the read answer", async () => {
   sessions[0].lastWebCompletion = { id: "same-millisecond-old", endedAt: 900 };
   localStorage.setItem(
-    `yoplai:chat-read:local:assistant:${sessionId}`,
+    `mage:chat-read:local:assistant:${sessionId}`,
     "same-millisecond-old"
   );
   const host = mount();
@@ -317,7 +317,7 @@ it("keeps a read answer ahead of an unseen stale marker from the same millisecon
   sessions[0].lastWebCompletion = { id: "tie-read", endedAt: 950 };
   Socket.instances.at(-1)!.emit(completion("tie-read", 950));
   await flush();
-  const key = `yoplai:chat-read:local:assistant:${sessionId}`;
+  const key = `mage:chat-read:local:assistant:${sessionId}`;
   localStorage.setItem(key, "tie-read");
   window.dispatchEvent(
     new StorageEvent("storage", { key, newValue: "tie-read" })
@@ -333,13 +333,13 @@ it.each(["idle", "muted", "hidden", "catch-up", "first-run"])(
   async (scenario) => {
     const marker = { id: `case-${scenario}`, endedAt: 1000 };
     if (scenario === "muted")
-      localStorage.setItem("yoplai:notify-sound", "off");
+      localStorage.setItem("mage:notify-sound", "off");
     if (scenario === "hidden")
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     if (scenario === "catch-up" || scenario === "first-run")
       sessions[0].lastWebCompletion = marker;
     if (scenario === "first-run")
-      localStorage.removeItem("yoplai:chat-read-init:local");
+      localStorage.removeItem("mage:chat-read-init:local");
     const host = mount();
     await flush();
     const socket = Socket.instances.at(-1)!;
@@ -363,7 +363,7 @@ it.each(["idle", "muted", "hidden", "catch-up", "first-run"])(
 it.each(["failed", "empty"])(
   "initializes first-run history only after a successful %s list response",
   async (scenario) => {
-    localStorage.removeItem("yoplai:chat-read-init:local");
+    localStorage.removeItem("mage:chat-read-init:local");
     sessions = [];
     if (scenario === "failed")
       vi.mocked(fetch).mockResolvedValue(
@@ -371,7 +371,7 @@ it.each(["failed", "empty"])(
       );
     mount();
     await flush();
-    expect(localStorage.getItem("yoplai:chat-read-init:local")).toBe(
+    expect(localStorage.getItem("mage:chat-read-init:local")).toBe(
       scenario === "empty" ? "1" : null
     );
     expect(play).not.toHaveBeenCalled();
@@ -437,7 +437,7 @@ it("a rejected autoplay attempt never blocks a later answer", async () => {
 });
 
 it("keeps live dots and sound working when browser storage writes fail", async () => {
-  localStorage.removeItem("yoplai:chat-read-init:local");
+  localStorage.removeItem("mage:chat-read-init:local");
   vi.spyOn(localStorage, "setItem").mockImplementation(() => {
     throw new Error("Quota exceeded");
   });
@@ -480,7 +480,7 @@ it.each(["logout", "user-switch", "401", "disabled"])(
     expect(oldSocket.readyState).toBe(3);
     expect(play).not.toHaveBeenCalled();
     expect(
-      localStorage.getItem(`yoplai:notify-claim:late-${scenario}`)
+      localStorage.getItem(`mage:notify-claim:late-${scenario}`)
     ).toBeNull();
   }
 );

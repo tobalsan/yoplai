@@ -223,7 +223,7 @@ describe("ConnectToolsPrompt", () => {
     ]);
     m.fetchOAuthScopeState.mockImplementation(async (_a: string, _p: string, scope: string) => (scope === "personal" ? "connected" : "disconnected"));
     m.patchAgentExtension.mockResolvedValue([]);
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "yoplai-oauth" } }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "mage-oauth" } }));
     await flush();
     expect(m.patchAgentExtension).toHaveBeenCalledWith("scribe", "gmail", { credentialScope: "personal", config: {} });
   });

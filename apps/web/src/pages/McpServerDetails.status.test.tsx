@@ -101,7 +101,7 @@ it("leaves a disabled shared server available for managers to enable without che
   expect(getByRole(document.body, "button", { name: "Enable" })).toBeTruthy();
   expect(document.body.textContent).not.toContain("Checking…");
   window.dispatchEvent(new Event("focus"));
-  window.dispatchEvent(new MessageEvent("message", { data: { type: "yoplai-oauth", extension: "mcp" } }));
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "mage-oauth", extension: "mcp" } }));
   await tick();
   expect(requests).toEqual(["/api/mcp/servers?agent=fast-details&live=0&server=docs"]);
   expect(document.body.textContent).not.toContain("Checking…");

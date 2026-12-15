@@ -5,7 +5,7 @@ import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createSession, defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { AgentMemory, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { AgentMemory, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { MemoryDoc } from "../durable/memory.js";
 import { durableStorePath } from "../durable/store-path.js";
@@ -113,7 +113,7 @@ it("keeps the loop dropped when an in-flight keeper batch tries to edit it", asy
 
 it("commits and serves keeper topics for an agent on an owned Claude key", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "durable-keeper-owned-"));
-  stubDesktopTestEnv(root, path.join(root, ".yoplai"));
+  stubDesktopTestEnv(root, path.join(root, ".mage"));
   const onBatch = vi.fn();
   const observeTurnKey = vi.fn();
   let gateway: Gateway | undefined;
@@ -1001,7 +1001,7 @@ it("keeps subagent reports readable in the keeper transcript and memory refs", a
   let channels!: ExtensionContext;
   const gateway = await startDurableTestGateway({ keeper: { turns: 1 }, startChannels: (ctx) => { channels = ctx; } });
   const { MaintenanceCompletion } = await import("../maintenance/completion.js");
-  const text = "Subagent Survey (sar_cedar) finished with status done.\n\nCedar rack is ready.\nDONE\n\nSee yoplai subagents status sar_cedar or yoplai subagents logs sar_cedar.";
+  const text = "Subagent Survey (sar_cedar) finished with status done.\n\nCedar rack is ready.\nDONE\n\nSee mage subagents status sar_cedar or mage subagents logs sar_cedar.";
   const complete = vi.spyOn(MaintenanceCompletion, "complete").mockImplementation(async ({ prompt }) => {
     const { messages } = JSON.parse(prompt) as { messages: { id: string; role: string; text: string }[] };
     const report = messages.find((message) => message.role === "user" && message.text === text);

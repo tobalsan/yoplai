@@ -3,14 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { filterDisabledWorkspaceSkills } from "@yoplai/shared/node/skills";
+import { filterDisabledWorkspaceSkills } from "@mage/shared/node/skills";
 import { createManagedSkillsStaging, getBuiltInSkillsDir } from "./skills.js";
 import { SkillStore } from "../../skills/store.js";
 import { SkillAccessPolicy } from "../../skills/access.js";
 import { resolveRunSkills } from "../../skills/resolver.js";
 
 let home: string;
-beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-skill-loader-")); });
+beforeEach(async () => { home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-skill-loader-")); });
 afterEach(async () => { await fs.rm(home, { recursive: true, force: true }); });
 
 async function loadedSkills(paths: string[], disabled?: string[]) {
@@ -86,7 +86,7 @@ describe("Pi managed skills loading", () => {
     const directory = path.join(home, "skill-library/default/hr-writing");
     await fs.mkdir(directory, { recursive: true });
     await fs.writeFile(path.join(directory, "SKILL.md"), "---\nname: hr-writing\ndescription: HR guidance\n---\nHR only.");
-    await fs.writeFile(path.join(directory, ".yoplai.json"), JSON.stringify({ agents: ["hr"] }));
+    await fs.writeFile(path.join(directory, ".mage.json"), JSON.stringify({ agents: ["hr"] }));
     let eligible = true;
     const policy = new SkillAccessPolicy({ multiUser: true, getEligibleAccount: (id) => eligible ? { id, role: "user" } : undefined });
     async function names(agentId: string) {

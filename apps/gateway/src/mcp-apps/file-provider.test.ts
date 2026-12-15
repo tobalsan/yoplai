@@ -9,7 +9,7 @@ import { writeTestV3Config } from "../test-utils/v3-config.js";
 // Exercises real ownership, protocol and policy; browser enforcement is validated separately.
 describe("built-in file app over authenticated HTTP without an MCP extension", () => {
   let home: string;
-  const previousHome = process.env.YOPLAI_HOME;
+  const previousHome = process.env.MAGE_HOME;
   let server: ReturnType<typeof import("../server/index.js").startServer>;
   let stopAuth: (() => Promise<void>) | undefined;
   let gatewayUrl: string;
@@ -18,8 +18,8 @@ describe("built-in file app over authenticated HTTP without an MCP extension", (
   const fileId = "33333333-3333-4333-8333-333333333333";
 
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-file-app-"));
-    process.env.YOPLAI_HOME = home;
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-file-app-"));
+    process.env.MAGE_HOME = home;
     const probe = net.createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const appsPort = (probe.address() as AddressInfo).port;
@@ -31,7 +31,7 @@ describe("built-in file app over authenticated HTTP without an MCP extension", (
     });
     vi.resetModules();
     const { loadConfig } = await import("../config/index.js");
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const { createExtensionContext } = await import("../extensions/context.js");
     await multiUserExtension.start(createExtensionContext(loadConfig()));
     stopAuth = () => multiUserExtension.stop();
@@ -66,8 +66,8 @@ describe("built-in file app over authenticated HTTP without an MCP extension", (
   afterAll(async () => {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
     await stopAuth?.();
-    if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = previousHome;
     await fs.rm(home, { recursive: true, force: true });
     vi.resetModules();
   });

@@ -11,7 +11,7 @@ import {
   type FileAttachment,
   type FileOutputEvent,
   type RunAgentResult,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type {
   MattermostFileInfo,
   MattermostPost,

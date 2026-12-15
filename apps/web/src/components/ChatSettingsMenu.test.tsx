@@ -166,7 +166,7 @@ it("keeps Arrow, Home, End, Escape and Tab navigation working in the regrouped m
 });
 
 it("toggles the reply sound from the menu and reaches it by keyboard", async () => {
-  localStorage.removeItem("yoplai:notify-sound");
+  localStorage.removeItem("mage:notify-sound");
   const container = document.createElement("div");
   document.body.appendChild(container);
   dispose = render(() => <Router>
@@ -180,7 +180,7 @@ it("toggles the reply sound from the menu and reaches it by keyboard", async () 
   expect(item().getAttribute("aria-checked")).toBe("true");
   item().click();
   expect(item().getAttribute("aria-checked")).toBe("false");
-  expect(localStorage.getItem("yoplai:notify-sound")).toBe("off");
+  expect(localStorage.getItem("mage:notify-sound")).toBe("off");
   expect(getByRole(container, "menu")).toBeTruthy();
   item().click();
   expect(item().getAttribute("aria-checked")).toBe("true");

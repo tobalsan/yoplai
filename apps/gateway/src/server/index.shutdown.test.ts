@@ -11,16 +11,16 @@ describe("gateway graceful shutdown", () => {
   });
 
   it("closes the server without preempting the CLI shutdown handler", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-shutdown-"));
-    const prevHomeDir = process.env.YOPLAI_HOME;
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-shutdown-"));
+    const prevHomeDir = process.env.MAGE_HOME;
     const prevHome = process.env.HOME;
     const prevUserProfile = process.env.USERPROFILE;
 
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [{ id: "test-agent", name: "Test Agent" }],
     });
 
@@ -59,8 +59,8 @@ describe("gateway graceful shutdown", () => {
     if (sigtermCall) process.off("SIGTERM", sigtermCall[1]);
     if (sigintCall) process.off("SIGINT", sigintCall[1]);
 
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;

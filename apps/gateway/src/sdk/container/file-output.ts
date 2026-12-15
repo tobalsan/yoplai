@@ -6,8 +6,8 @@ import { pipeline } from "node:stream/promises";
 import type {
   ContainerFileOutputRequest,
   ExtensionAgentToolContext,
-} from "@yoplai/shared";
-import { EXTENSION_TO_MIME_TYPES } from "@yoplai/shared/media-types";
+} from "@mage/shared";
+import { EXTENSION_TO_MIME_TYPES } from "@mage/shared/media-types";
 import { CONTAINER_DATA_DIR } from "../../agents/container.js";
 import { ChatProjectStore } from "../../chat-projects/store.js";
 import { extractProjectFile } from "../../chat-projects/extraction.js";

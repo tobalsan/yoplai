@@ -96,13 +96,13 @@ async function choiceScreen() {
   await heading("Where do your agents run?");
 }
 async function modelScreen() { await choiceScreen(); await click("Continue"); await heading("Choose a model provider"); await findByRole(root, "region", { name: "API key" }); }
-async function linkScreen() { await choiceScreen(); await click("Connect to a Yoplai server"); await click("Continue"); }
+async function linkScreen() { await choiceScreen(); await click("Connect to a Mage server"); await click("Continue"); }
 
 it("redirects to setup, shows Back after welcome, and saves a skipped screen", async () => {
   boot("/agents");
   await heading("All your agents. One app.");
   expect(location.pathname).toBe("/setup");
-  expect(getByRole(root, "img", { name: /^Yoplai$/i })).toBeTruthy();
+  expect(getByRole(root, "img", { name: /^Mage$/i })).toBeTruthy();
   expect(queryByRole(root, "button", { name: "Back" })).toBeNull();
   await click("Get started");
   await heading("What should your agents call you?");
@@ -411,7 +411,7 @@ it("resumes the link in the same tab without opening consent twice", async () =>
   await findByRole(root, "link", { name: "Open the sign-in page" });
   dispose?.();
   boot("/setup");
-  await heading("Connect to a Yoplai server");
+  await heading("Connect to a Mage server");
   expect(queryByRole(root, "link", { name: "Open the sign-in page" })).toBeNull();
   await waitFor(() => expect(location.pathname).toBe("/agents"), { timeout: 2500 });
   expect(window.open).toHaveBeenCalledTimes(1);
@@ -453,7 +453,7 @@ it.each(["Cancel", "Edit key", "Edit provider", "Edit provider before reply", "E
 it.each(["/setup", "/agents"])("blocks %s until setup read succeeds", async (path) => {
   overrides = (url) => url === "/api/desktop-setup" ? response({ message: "Internal error detail." }, 500) : undefined;
   boot(path);
-  expect((await findByRole(root, "alert")).textContent).toBe("Yoplai could not read the setup state.");
+  expect((await findByRole(root, "alert")).textContent).toBe("Mage could not read the setup state.");
   expect(queryByRole(root, "heading", { name: "All your agents. One app." })).toBeNull();
   expect(queryByRole(root, "navigation")).toBeNull();
   overrides = () => undefined;
@@ -587,7 +587,7 @@ it.each(["Back", "Skip"])("sends a new cancellation after a timeout on %s", asyn
     expect(requests).toHaveLength(2);
     requests[0].reply(linked());
     await vi.advanceTimersByTimeAsync(0);
-    expect(getByRole(root, "heading", { name: "Connect to a Yoplai server" })).toBeTruthy();
+    expect(getByRole(root, "heading", { name: "Connect to a Mage server" })).toBeTruthy();
     expect(setupWrites).toHaveLength(0);
     requests[1].reply(response({ status: "cancelled" }));
     await vi.advanceTimersByTimeAsync(0);
@@ -657,7 +657,7 @@ function enableGreetingSocket() {
 it("starts again, saves new chat IDs, and sends one greeting after a reload before the send", async () => {
   enableGreetingSocket();
   wizardExited = true; completed = true; firstChat = oldChat;
-  sessionStorage.setItem("yoplai:desktop-setup-step", "agent");
+  sessionStorage.setItem("mage:desktop-setup-step", "agent");
   let checks = 0;
   overrides = (path, method) => {
     if (path === "/api/agents" && method === "POST") return response({ id: "alpha" });
@@ -749,14 +749,14 @@ it.each([false, true])("stops the old turn after a completion conflict (refresh 
     refresh.reply(refreshFails ? response({}, 500) : response({ wizardExited: true, firstChat: nextChat, completed: false }));
     await vi.advanceTimersByTimeAsync(1500);
     if (refreshFails) {
-      expect(within(root).getAllByRole("alert").map((alert) => alert.textContent)).toContain("Yoplai could not refresh the setup state.");
+      expect(within(root).getAllByRole("alert").map((alert) => alert.textContent)).toContain("Mage could not refresh the setup state.");
       fireEvent.click(getByRole(root, "button", { name: "Retry setup refresh" }));
       await vi.advanceTimersByTimeAsync(1500);
       expect(setupReads).toBe(3);
-      expect(root.textContent).not.toContain("Yoplai could not refresh the setup state.");
+      expect(root.textContent).not.toContain("Mage could not refresh the setup state.");
     }
     expect(transcript().getByText(answer)).toBeDefined();
-    expect(root.textContent).not.toContain("Yoplai could not check the first turn.");
+    expect(root.textContent).not.toContain("Mage could not check the first turn.");
     expect(oldChecks).toBe(1);
     expect(writes).toHaveLength(1);
     expect(GreetingSocket.wires).toHaveLength(0);
@@ -778,7 +778,7 @@ it("does not show a raw error from the tagged socket", async () => {
   failed = true;
   GreetingSocket.wires[0].socket.receive({ type: "error", message: "Private provider error fixture" });
   await button("Fix model access");
-  expect(root.textContent).toContain("Yoplai could not complete the first turn.");
+  expect(root.textContent).toContain("Mage could not complete the first turn.");
   expect(root.textContent).not.toContain("Private provider error fixture");
   expect(transcript().getAllByText(FIRST_GREETING)).toHaveLength(1);
   expect(completed).toBe(false);
@@ -921,7 +921,7 @@ it("lists missing local items, and keeps the bar closed until a new app start", 
 });
 
 it("keeps the desktop setup links on a page without a sidebar", async () => {
-  document.documentElement.setAttribute("data-yoplai-desktop", "");
+  document.documentElement.setAttribute("data-mage-desktop", "");
   try {
     wizardExited = true;
     overrides = (path) => path === "/api/model-access/models" ? response({ models: [] }) : undefined;
@@ -939,7 +939,7 @@ it("keeps the desktop setup links on a page without a sidebar", async () => {
     await heading("Link a device");
     expect(queryByRole(root, "complementary", { name: "Missing setup items" })).toBeNull();
   } finally {
-    document.documentElement.removeAttribute("data-yoplai-desktop");
+    document.documentElement.removeAttribute("data-mage-desktop");
   }
 });
 

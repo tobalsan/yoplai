@@ -1,5 +1,5 @@
 import { Show, createEffect, createSignal, onCleanup } from "solid-js";
-import { isProfileEmail, profileFieldErrors } from "@yoplai/shared/local-profile";
+import { isProfileEmail, profileFieldErrors } from "@mage/shared/local-profile";
 import { useLocalProfile } from "../api/local-profile";
 import { UserAvatar } from "../components/UserAvatar";
 

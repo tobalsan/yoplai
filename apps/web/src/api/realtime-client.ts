@@ -1,4 +1,4 @@
-import type { WebCompletion, WsFeedMessage, WsRoomFeedMessage, WsSubagentChangedEvent } from "@yoplai/shared/types";
+import type { WebCompletion, WsFeedMessage, WsRoomFeedMessage, WsSubagentChangedEvent } from "@mage/shared/types";
 import { getWsUrl, type WsStreamEvent } from "./ws";
 
 export type RealtimeInterest =

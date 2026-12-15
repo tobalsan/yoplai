@@ -1,4 +1,4 @@
-import type { ChannelAdmission } from "@yoplai/shared";
+import type { ChannelAdmission } from "@mage/shared";
 import type { SlackWebClient } from "../types.js";
 import { getSlackContext } from "../context.js";
 

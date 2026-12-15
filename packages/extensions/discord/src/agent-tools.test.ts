@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig, DiscordConfig } from "@yoplai/shared";
-import { DiscordConfigSchema } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig, DiscordConfig } from "@mage/shared";
+import { DiscordConfigSchema } from "@mage/shared";
 import {
   clearDiscordClientCache,
   discordAgentTools,
@@ -98,7 +98,7 @@ describe("discord agent tools", () => {
 
   it("create_forum_thread creates the thread and binds it to the current session", async () => {
     const dataDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-discord-tool-")
+      path.join(os.tmpdir(), "mage-discord-tool-")
     );
     const rest = {
       get: vi.fn(),

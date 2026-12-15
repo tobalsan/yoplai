@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { formatProgressLine } from "./progress.js";
-import { expandPath } from "@yoplai/shared";
+import { expandPath } from "@mage/shared";
 import type {
   ActiveWorkItem,
   PreparePiSubagent,
@@ -18,7 +18,7 @@ import type {
   SubagentRun,
   SubagentRunStatus,
   SubagentRuntimeCli,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 export const SUPPORTED_SUBAGENT_CLIS = ["claude", "codex", "pi", "opencode", "antigravity", "grok"] as const;
 

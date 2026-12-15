@@ -10,11 +10,11 @@ import type {
   RunAgentParams,
   RunAgentResult,
   SessionEntry,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { MattermostPost } from "./client.js";
 import type { SocketLike } from "./websocket.js";
 
-export const BOT = { id: "botuser00000000000000000001", username: "yoplai" };
+export const BOT = { id: "botuser00000000000000000001", username: "mage" };
 export const ALICE = { id: "alice0000000000000000000001", username: "alice" };
 export const CHANNEL = "chan00000000000000000000001";
 export const OTHER_CHANNEL = "chan00000000000000000000002";
@@ -59,8 +59,8 @@ export class FakeMattermost {
       {
         id: CHANNEL,
         type: "O",
-        name: "yoplai-test",
-        display_name: "Yoplai test",
+        name: "mage-test",
+        display_name: "Mage test",
         header: "Testing",
       },
     ],
@@ -311,7 +311,7 @@ export class FakeSocket implements SocketLike {
       data: {
         post: JSON.stringify(post),
         channel_type: "O",
-        channel_display_name: "Yoplai test",
+        channel_display_name: "Mage test",
         sender_name: "@alice",
         ...extra,
       },

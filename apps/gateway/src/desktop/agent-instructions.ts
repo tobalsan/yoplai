@@ -1,6 +1,6 @@
 import { completeModelOnce, type createModelAuth } from "./model-auth.js";
 import { completeInstructionBlocks } from "../maintenance/instruction-blocks.js";
-import type { ModelSource } from "@yoplai/shared";
+import type { ModelSource } from "@mage/shared";
 
 type AgentDraft = { name: string; purpose?: string; model: { provider: string; model: string; source?: ModelSource; runtime?: string } };
 type Instructions = { text: string; source: "model" | "template" };

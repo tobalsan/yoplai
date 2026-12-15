@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { FeedItem, FeedWindow } from "@yoplai/shared/types";
+import type { FeedItem, FeedWindow } from "@mage/shared/types";
 import { createFeedWindow } from "./feed-window";
 
 const user = (id: string): FeedItem => ({

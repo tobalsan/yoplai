@@ -10,12 +10,12 @@ describe("vite dev proxy", () => {
   const closers: Array<() => Promise<void>> = [];
   let home: string;
   beforeEach(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-vite-proxy-"));
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-vite-proxy-"));
     for (const name of Object.keys(process.env)) {
       if (!/^(?:PATH|TMPDIR|TMP|TEMP|LANG|LC_[A-Z_]+|TZ|CI|NODE_ENV|VITEST(?:_.*)?)$/.test(name)) vi.stubEnv(name, undefined);
     }
     vi.stubEnv("HOME", home);
-    vi.stubEnv("YOPLAI_HOME", path.join(home, "yoplai"));
+    vi.stubEnv("MAGE_HOME", path.join(home, "mage"));
   });
   afterEach(async () => {
     try {
@@ -41,7 +41,7 @@ describe("vite dev proxy", () => {
     await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
     closers.push(() => new Promise((resolve) => { gateway.closeAllConnections(); gateway.close(() => resolve()); }));
     const gatewayPort = (gateway.address() as AddressInfo).port;
-    vi.stubEnv("YOPLAI_GATEWAY_PORT", String(gatewayPort));
+    vi.stubEnv("MAGE_GATEWAY_PORT", String(gatewayPort));
     const ui = await createServer({
       configFile: new URL("../vite.config.ts", import.meta.url).pathname,
       logLevel: "silent",
@@ -81,7 +81,7 @@ describe("vite dev proxy", () => {
     // An ephemeral port with no listener stands for a gateway that is down.
     const closed = http.createServer();
     await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
-    vi.stubEnv("YOPLAI_GATEWAY_PORT", String((closed.address() as AddressInfo).port));
+    vi.stubEnv("MAGE_GATEWAY_PORT", String((closed.address() as AddressInfo).port));
     await new Promise<void>((resolve) => closed.close(() => resolve()));
     const errors: string[] = [];
     const customLogger: Logger = {

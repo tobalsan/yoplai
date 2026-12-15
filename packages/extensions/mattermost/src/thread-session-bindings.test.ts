@@ -13,7 +13,7 @@ describe("Mattermost thread session bindings", () => {
 
   beforeEach(async () => {
     dir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-mattermost-bindings-")
+      path.join(os.tmpdir(), "mage-mattermost-bindings-")
     );
   });
 

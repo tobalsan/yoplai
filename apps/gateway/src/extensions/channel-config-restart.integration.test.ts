@@ -17,7 +17,7 @@ afterEach(async () => {
 // ALG-663's published Testing Decisions, approved by Thinh's Groom: GO,
 // cover writer -> disk -> loader -> registry, without bot networking.
 it("loads Mattermost after saving agent settings and resolves its agent-local token at startup", async () => {
-  home = await mkdtemp(path.join(os.tmpdir(), "yoplai-channel-restart-"));
+  home = await mkdtemp(path.join(os.tmpdir(), "mage-channel-restart-"));
   const workspace = path.join(home, "agents", "sales");
   await mkdir(workspace, { recursive: true });
   await writeFile(path.join(workspace, "agent.yaml"), [
@@ -26,10 +26,10 @@ it("loads Mattermost after saving agent settings and resolves its agent-local to
     "model: { provider: test, model: test }",
     "",
   ].join("\n"));
-  await writeFile(path.join(home, "yoplai.json"), JSON.stringify({
+  await writeFile(path.join(home, "mage.json"), JSON.stringify({
     version: 3, agents: "agents/*", extensionsPath: "extensions",
   }));
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
   await updateAgentExtensionConfig(workspace, "mattermost", {
@@ -61,7 +61,7 @@ it("loads Mattermost after saving agent settings and resolves its agent-local to
 });
 
 it("still loads Mattermost for an existing top-level-only agent", async () => {
-  home = await mkdtemp(path.join(os.tmpdir(), "yoplai-channel-legacy-"));
+  home = await mkdtemp(path.join(os.tmpdir(), "mage-channel-legacy-"));
   const workspace = path.join(home, "agents", "legacy");
   await mkdir(workspace, { recursive: true });
   await writeFile(path.join(workspace, "agent.yaml"), [
@@ -73,10 +73,10 @@ it("still loads Mattermost for an existing top-level-only agent", async () => {
     "  token: invented-legacy-token",
     "",
   ].join("\n"));
-  await writeFile(path.join(home, "yoplai.json"), JSON.stringify({
+  await writeFile(path.join(home, "mage.json"), JSON.stringify({
     version: 3, agents: "agents/*", extensionsPath: "extensions",
   }));
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   const { loadConfig } = await import("../config/index.js");
   const { loadExtensions } = await import("./registry.js");
 

@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { expect, it } from "vitest";
-import { getEligibleAccount } from "@yoplai/extension-multi-user";
+import { getEligibleAccount } from "@mage/extension-multi-user";
 import { SkillAccessPolicy } from "./access.js";
 import type { SkillRow } from "./types.js";
 

@@ -3,14 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { Hono, type Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, ExtensionContext, FullHistoryMessage, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, ExtensionContext, FullHistoryMessage, GatewayConfig } from "@mage/shared";
 import { schedulerExtension } from "./index.js";
 import { ScheduleNotFoundError, SchedulerService, clearSchedulerContext, getScheduler, setSchedulerContext, stopScheduler } from "./service.js";
 
 const creatorLookup = vi.hoisted(() => vi.fn());
 const agentAccess = vi.hoisted(() => vi.fn(async () => true));
-vi.mock("@yoplai/extension-multi-user", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@yoplai/extension-multi-user")>(),
+vi.mock("@mage/extension-multi-user", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@mage/extension-multi-user")>(),
   getMultiUserRuntime: () => ({ db: { prepare: () => ({ get: creatorLookup }) } }),
   getRequestAuthContext: (c: Context) => c.get("multiUserAuthContext"),
   hasAgentAccess: agentAccess,
@@ -77,7 +77,7 @@ describe("scheduler routes", () => {
 
   it("gates history and authorizes past runs against the job's current Mine/Team mode", async () => {
     creatorLookup.mockReturnValue({ id: "alice", name: "Alice", email: "alice@example.test", approved: 1, role: "user", banned: 0 });
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-runs-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-runs-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       agents: [alpha], extensions: { scheduler: { enabled: true }, multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "test-session-secret-at-least-32-characters" } },
@@ -141,7 +141,7 @@ describe("scheduler routes", () => {
   });
 
   it("shares a private job on Mine → Team and makes it private to the Team → Mine switcher", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-owner-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-owner-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     creatorLookup.mockReturnValue({ name: "Alice Example" });
@@ -182,7 +182,7 @@ describe("scheduler routes", () => {
   });
 
   it("reports a refused userless owner mode with a typed safe answer, and keeps 404 and 500 apart", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-owner-refusal-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-owner-refusal-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -232,7 +232,7 @@ describe("scheduler routes", () => {
   });
 
   it("lists signed-in Team creations for another member with the server-resolved creator name", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-team-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-team-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -262,7 +262,7 @@ describe("scheduler routes", () => {
   });
 
   it("keeps legacy creator-less Team jobs unlabeled when multi-user lookup is unavailable", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-legacy-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-legacy-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -279,7 +279,7 @@ describe("scheduler routes", () => {
 
   it("POST /schedules/:agentId/:id/run starts one immediate run", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const runAgent = vi.fn().mockResolvedValue({
       payloads: [{ text: "route output" }],
@@ -326,7 +326,7 @@ describe("scheduler routes", () => {
   });
 
   it("POST /schedules creates a script-only job without a message", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3,
@@ -358,7 +358,7 @@ describe("scheduler routes", () => {
   });
 
   it("POST /schedules rejects an invalid script/message combination with a readable error", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3,
@@ -387,7 +387,7 @@ describe("scheduler routes", () => {
   });
 
   it("POST /schedules creates a job with deliver targets", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3,
@@ -417,7 +417,7 @@ describe("scheduler routes", () => {
   });
 
   it("POST /schedules rejects a deliver entry with neither channel nor user", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-routes-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-routes-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = {
       version: 3,

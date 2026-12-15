@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
 import { z } from "zod";
-import type { McpAppView, McpAppViewReference, RuntimeMcp, RuntimeToolDisplay } from "@yoplai/shared";
+import type { McpAppView, McpAppViewReference, RuntimeMcp, RuntimeToolDisplay } from "@mage/shared";
 
 type ToolResult = { content: unknown[]; isError?: boolean };
 
@@ -82,7 +82,7 @@ const listBytes = (entry: ListedTool) => Buffer.byteLength(JSON.stringify(listEn
 function metaName(base: string, taken: Set<string>) {
   if (!taken.has(base)) return base;
   for (let n = 0; ; n++) {
-    const candidate = n === 0 ? `yoplai_${base}` : `yoplai_${base}_${n}`;
+    const candidate = n === 0 ? `mage_${base}` : `mage_${base}_${n}`;
     if (!taken.has(candidate)) return candidate;
   }
 }
@@ -335,7 +335,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       return result({
         protocolVersion: typeof version === "string" && supportedVersions.includes(version) ? version : supportedVersions[0],
         capabilities: { tools: {} },
-        serverInfo: { name: "yoplai", version: "1.0.0" },
+        serverInfo: { name: "mage", version: "1.0.0" },
       });
     }
     case "ping": return result({});

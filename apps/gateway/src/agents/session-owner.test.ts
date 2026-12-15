@@ -1,12 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, RunAgentParams } from "@yoplai/shared";
+import type { AgentConfig, RunAgentParams } from "@mage/shared";
 import type { SdkAdapter, SdkRunParams } from "../sdk/types.js";
 
 const home = vi.hoisted(
   () =>
-    `/tmp/yoplai-session-owner-${process.pid}-${Math.random().toString(36).slice(2)}`
+    `/tmp/mage-session-owner-${process.pid}-${Math.random().toString(36).slice(2)}`
 );
 const { getAgent, getAdapter } = vi.hoisted(() => ({
   getAgent: vi.fn(),

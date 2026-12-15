@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { fork } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 import { dashboardDatabasePath } from "./dashboard-files.js";
 import type {
   DashboardEditRequest,
@@ -94,18 +94,19 @@ export type DashboardEdit = {
 export const DASHBOARD_TEXT_EDIT_MAX = 2000;
 const SQL_IDENTIFIER = /^[A-Za-z_]\w*$/;
 
-/** Parses `<script type="application/json" data-yoplai-edit="name">` blocks. */
+/** Parses `<script type="application/json" data-mage-edit="name">` blocks. */
 export function parseDashboardEdits(html: string): DashboardEdit[] {
   const edits: DashboardEdit[] = [];
   for (const match of html.matchAll(
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
   )) {
     const attrs = attributes(match[1]);
-    if (!attrs.has("data-yoplai-edit")) continue;
-    const name = attrs.get("data-yoplai-edit")!.trim();
+    const edit = attrs.get("data-mage-edit") ?? attrs.get("data-yoplai-edit");
+    if (edit === undefined) continue;
+    const name = edit.trim();
     if (!/^[A-Za-z_][\w-]*$/.test(name)) {
       throw new Error(
-        "data-yoplai-edit needs a name made of letters, digits, _ or -"
+        "data-mage-edit needs a name made of letters, digits, _ or -"
       );
     }
     if (edits.some((edit) => edit.name === name)) {
@@ -270,7 +271,7 @@ export function runDashboardQuery(
       const snapshotParent = await fs.realpath(path.dirname(trustedRoot));
       const snapshotParentStat = await fs.stat(snapshotParent);
       const snapshotDirectory = await fs.mkdtemp(
-        path.join(snapshotParent, ".yoplai-sql-")
+        path.join(snapshotParent, ".mage-sql-")
       );
       await fs.chmod(snapshotDirectory, 0o700);
       const snapshotStat = await fs.stat(snapshotDirectory);

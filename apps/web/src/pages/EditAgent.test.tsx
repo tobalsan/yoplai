@@ -375,7 +375,7 @@ describe("EditAgent", () => {
     fetchSchedulesMock.mockResolvedValue([{
       id: "private", agentId: "scribe", name: "Bob private job", credentialMode: "owner", ownerUserId: "bob", schedule: {}, payload: {},
     }]);
-    localStorage.setItem("yoplai:show-private-items", "true");
+    localStorage.setItem("mage:show-private-items", "true");
     await mountEdit("scribe");
     expect(container.querySelector('[aria-label="Show other users’ private items"]')).toBeNull();
     openTab("Dashboards");
@@ -483,7 +483,7 @@ describe("EditAgent", () => {
     fetchAgentsMock.mockResolvedValue([agent({ id: "scribe" })]);
     fetchAgentDashboardsMock.mockResolvedValue([{
       title: "Writing Report", slug: "report.html",
-      updatedAt: "2026-09-25T10:00:00.000Z", link: "https://yoplai.test/d/stable-link",
+      updatedAt: "2026-09-25T10:00:00.000Z", link: "https://mage.test/d/stable-link",
       params: [], linksTo: [],
     }]);
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -495,10 +495,10 @@ describe("EditAgent", () => {
     expect(fetchAgentDashboardsMock).toHaveBeenCalledWith("scribe", undefined);
     expect(container.textContent).toContain("Writing Report");
     expect(container.textContent).not.toContain("report.html");
-        expect(byText<HTMLAnchorElement>("a", "Open").getAttribute("href")).toBe("https://yoplai.test/d/stable-link");
+        expect(byText<HTMLAnchorElement>("a", "Open").getAttribute("href")).toBe("https://mage.test/d/stable-link");
     byText<HTMLButtonElement>("button", "Copy link").click();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(writeText).toHaveBeenCalledWith("https://yoplai.test/d/stable-link");
+    expect(writeText).toHaveBeenCalledWith("https://mage.test/d/stable-link");
   });
 
   it("lists top dashboards once and parameter pages once with their top-page parents", async () => {

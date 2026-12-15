@@ -399,7 +399,7 @@ describe("sandbox config schemas", () => {
     expect(result.sandbox).toMatchObject({
       enabled: false,
       durable: false,
-      image: "yoplai-agent:latest",
+      image: "mage-agent:latest",
       memory: "2g",
       cpus: 1,
       idleTimeout: 300,
@@ -443,7 +443,7 @@ describe("sandbox config schemas", () => {
     });
 
     expect(result.sandbox?.network).toEqual({
-      name: "yoplai-agents",
+      name: "mage-agents",
       internal: true,
     });
     expect(result.sandbox?.mountAllowlist?.blockedPatterns).toEqual([

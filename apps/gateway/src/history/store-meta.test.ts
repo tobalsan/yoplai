@@ -9,7 +9,7 @@ vi.mock("../sessions/store.js", () => ({ getSessionCreatedAt: async () => 1 }));
 
 describe("session metadata values", () => {
   beforeEach(async () => {
-    state.home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-meta-"));
+    state.home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-meta-"));
     vi.resetModules();
   });
 

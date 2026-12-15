@@ -91,7 +91,7 @@ export async function createRuntimeSessionFile(persistentFile: string): Promise<
   persist: () => Promise<void>;
   discard: () => Promise<void>;
 }> {
-  const runtimeDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-pi-"));
+  const runtimeDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-pi-"));
   const file = path.join(runtimeDir, path.basename(persistentFile));
   try {
     await fs.copyFile(persistentFile, file);

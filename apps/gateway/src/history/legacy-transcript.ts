@@ -1,4 +1,4 @@
-import type { FullHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage } from "@mage/shared";
 import { messageText, messageToolCalls } from "./condense.js";
 import { legacySessionRef } from "./legacy-session-ref.js";
 import type { ToolStep, TranscriptEntry } from "./transcript.js";

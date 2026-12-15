@@ -9,7 +9,7 @@ import {
   parseDeviceLinkMessage,
   type DeviceCall,
   type DeviceResult,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { roomCapabilities, roomDeviceName, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
 /** Deadline of one device call. It is shorter than the 300 s default of a sandbox tool call. */

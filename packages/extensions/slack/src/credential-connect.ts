@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { CredentialConnectTarget, ExtensionAgentToolContext } from "@yoplai/shared";
+import type { CredentialConnectTarget, ExtensionAgentToolContext } from "@mage/shared";
 import { getSlackContext } from "./context.js";
 import { getSlackPairingService, SlackPairingError } from "./pairing.js";
 import { findSlackSender, getSlackWorkspace, SLACK_PAIR_LINK_PLACEHOLDER, type ActiveSlackSender } from "./requester.js";

@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import { createConnection, createServer, type AddressInfo, type Socket } from "node:net";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import { DEVICE_PROTOCOL_VERSION, parseDeviceLinkMessage, type DeviceLinkMessage, type FeedWindow } from "@yoplai/shared";
+import { DEVICE_PROTOCOL_VERSION, parseDeviceLinkMessage, type DeviceLinkMessage, type FeedWindow } from "@mage/shared";
 import { expect, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createFileRemoteGatewayStore } from "../relay/store.js";
@@ -21,9 +21,9 @@ type Steps = Parameters<Gateway["script"]>;
  * from the environment it inherits.
  */
 function fastDeviceLinks() {
-  vi.stubEnv("YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS", "100");
-  vi.stubEnv("YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS", "500");
-  vi.stubEnv("YOPLAI_DEVICE_LINK_CHECK_MS", "250");
+  vi.stubEnv("MAGE_DEVICE_LINK_RECONNECT_MIN_MS", "100");
+  vi.stubEnv("MAGE_DEVICE_LINK_RECONNECT_MAX_MS", "500");
+  vi.stubEnv("MAGE_DEVICE_LINK_CHECK_MS", "250");
 }
 
 export function latch<T = void>() {
@@ -34,9 +34,9 @@ export function latch<T = void>() {
 
 export async function startDesktop(origin: string, key: string, linkName: string) {
   fastDeviceLinks();
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-room-desktop-"));
-  await fs.mkdir(path.join(home, ".yoplai"));
-  const links = createFileRemoteGatewayStore(path.join(home, ".yoplai", "remote-gateways.json"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-room-desktop-"));
+  await fs.mkdir(path.join(home, ".mage"));
+  const links = createFileRemoteGatewayStore(path.join(home, ".mage", "remote-gateways.json"));
   links.save({ name: linkName, url: origin, token: key });
   const child = spawn(process.execPath, ["--conditions=development", "--import", "tsx",
     fileURLToPath(new URL("../relay/remote-gateway.fixture.ts", import.meta.url))], {

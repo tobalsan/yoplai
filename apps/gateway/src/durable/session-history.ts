@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { FeedDetail, FeedItem } from "@yoplai/shared";
+import type { FeedDetail, FeedItem } from "@mage/shared";
 import { DEFAULT_OUTPUT_BUDGET, DEFAULT_TEXT_LIMIT, formatTime, FULL_MESSAGE_CAP, truncateMessageText } from "../history/condense.js";
 import { day, invalidResult, parseDate, SessionHistoryArgsSchema } from "../session-history/arguments.js";
 import { isFeedMessage, searchFeedMessages } from "./feed-projection.js";

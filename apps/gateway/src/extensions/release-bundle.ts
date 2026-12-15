@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { Worker } from "node:worker_threads";
-import type { ReleaseCatalogEntry } from "@yoplai/shared";
+import type { ReleaseCatalogEntry } from "@mage/shared";
 import { fetchCatalogAsset, readCatalogBytes } from "./release-catalog-fetch.js";
 import { envLimit } from "../config/limits.js";
 
@@ -56,7 +56,7 @@ async function readStagedExtensionId(indexPath: string, key: string): Promise<st
   try {
     return await new Promise<string>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error("The extension check timed out.")),
-        envLimit("YOPLAI_EXTENSION_CHECK_TIMEOUT_MS", EXTENSION_CHECK_TIMEOUT_MS));
+        envLimit("MAGE_EXTENSION_CHECK_TIMEOUT_MS", EXTENSION_CHECK_TIMEOUT_MS));
       worker.once("message", resolve);
       worker.once("error", reject);
       worker.once("exit", () => reject(new Error("The extension check stopped without a result.")));

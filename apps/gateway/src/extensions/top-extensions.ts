@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { normalizeMcpServerUrl } from "@yoplai/shared";
+import { normalizeMcpServerUrl } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 
 type ExtensionFlags = { extensions: string[]; mcp: string[] };

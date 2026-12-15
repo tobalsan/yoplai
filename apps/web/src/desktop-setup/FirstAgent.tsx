@@ -4,7 +4,7 @@ import { ManagedModelPicker } from "./ManagedModelPicker";
 import type { ModelChoice } from "../api/agent-management";
 import { errorText, modelKey, request, resolveModelChoice, type Model } from "./api";
 
-const names = ["Jarvis", "Samantha", "YoplaiBot", "AI Chief of Staff"];
+const names = ["Jarvis", "Samantha", "MageBot", "AI Chief of Staff"];
 const randomName = () => names[Math.floor(Math.random() * names.length)];
 const suggestions = [
   ["Inbox helper", "Sort my inbox and draft my replies."],
@@ -18,7 +18,7 @@ const rank = (source: string) => source === "owned" ? 0 : source === "environmen
 
 type Draft = { sessionId?: string; turnId?: string; requestId: string; name: string; purpose: string; avatar: number; model: ModelChoice };
 
-const draftKey = "yoplai:desktop-setup-draft";
+const draftKey = "mage:desktop-setup-draft";
 export const clearAgentDraft = () => sessionStorage.removeItem(draftKey);
 export function readAgentDraft(): Draft | undefined {
   try {

@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema, McpAppViewReferenceSchema } from "@yoplai/shared";
-import type { ExtensionAgentToolContext } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, McpAppViewReferenceSchema } from "@mage/shared";
+import type { ExtensionAgentToolContext } from "@mage/shared";
 
 // Pom approved tools.execute + registry/record reads in ALG-657 comment ab217d93.
 // Catches provenance and durable capture; misses runner transport and browser UI.
@@ -12,7 +12,7 @@ let home: string;
 let db: Database.Database | undefined;
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "dashboard-views-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   vi.resetModules();
 });
 afterEach(async () => {
@@ -166,7 +166,7 @@ it("keeps a single-user conversation when the runner represents its history owne
 
 it("does not capture a Slack pairing return or a thrown dashboard error", async () => {
   const { tools, registry, context } = await fixture(true);
-  const { registerSlackPairingLinkProvider } = await import("@yoplai/shared");
+  const { registerSlackPairingLinkProvider } = await import("@mage/shared");
   const unregister = registerSlackPairingLinkProvider(async () => "https://chat.example.test/pair");
   const create = tools.find(tool => tool.name === "dashboard_create")!;
   const { getMcpAppView, readMcpAppRecord } = await import("../mcp-apps/capture.js");

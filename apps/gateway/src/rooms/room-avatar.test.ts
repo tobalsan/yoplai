@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseDeviceLinkMessage } from "@yoplai/shared";
+import { parseDeviceLinkMessage } from "@mage/shared";
 import { afterEach, expect, it } from "vitest";
 import { clearConfigCacheForTests } from "../config/index.js";
 import { lendingHome } from "../test-utils/lending-home.js";
@@ -10,13 +10,13 @@ import { LinkedRooms } from "./linked-rooms.js";
 import { RoomPeerHub } from "./peer-hub.js";
 import { RoomStore } from "./store.js";
 
-const prevHome = process.env.YOPLAI_HOME;
+const prevHome = process.env.MAGE_HOME;
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
   clearConfigCacheForTests();
-  if (prevHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = prevHome;
+  if (prevHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = prevHome;
 });
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -24,7 +24,7 @@ const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 /** The lending gateway, with a borrowing peer that may use the agents `allowed` names. Asks it for `agent`'s avatar. */
 async function askForAvatar(agents: Parameters<typeof lendingHome>[0], agent: string, allowed = new Set(agents.map(({ id }) => id))) {
   const home = await lendingHome(agents);
-  const dir = mkdtempSync(path.join(tmpdir(), "yoplai-room-avatar-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "mage-room-avatar-"));
   const store = new RoomStore(dir);
   const hub = new RoomPeerHub();
   const rooms = new LinkedRooms(store, hub, {

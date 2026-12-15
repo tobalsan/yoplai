@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ActiveWorkItem } from "@yoplai/shared";
+import type { ActiveWorkItem } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { logWarn } from "../logging.js";
 
@@ -19,8 +19,8 @@ export type ActiveTurnsFile = {
   turns: ActiveTurnEntry[];
 };
 
-export function activeTurnsPath(): string {
-  return path.join(CONFIG_DIR, "run", "active-turns.json");
+export function activeTurnsPath(homeDir = CONFIG_DIR): string {
+  return path.join(homeDir, "run", "active-turns.json");
 }
 
 let sessionTurns: ActiveTurnEntry[] = [];

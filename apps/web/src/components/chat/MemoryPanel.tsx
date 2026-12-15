@@ -1,5 +1,5 @@
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import type { AgentMemory } from "@yoplai/shared/types";
+import type { AgentMemory } from "@mage/shared/types";
 import { formatTimestamp } from "../../lib/format";
 
 const groups = [

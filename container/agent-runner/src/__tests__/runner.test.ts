@@ -4,7 +4,7 @@ import path from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { ModelsError } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ContainerInput, ContainerRunnerProtocolEvent } from "@yoplai/shared";
+import type { ContainerInput, ContainerRunnerProtocolEvent } from "@mage/shared";
 import { abortActiveAgent, runAgent, sendFollowUpMessage } from "../runner.js";
 
 const proxyFetchMock = vi.hoisted(() => vi.fn());
@@ -224,7 +224,7 @@ describe("Pi runner", () => {
     },
   );
   it("loads global custom model definitions while keeping user runtime state scoped", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-scoped-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-scoped-"));
     try {
       const workspaceDir = path.join(tempDir, "workspace");
       const sessionDir = path.join(tempDir, "users", "user-1", "sessions", "agent-1");
@@ -244,7 +244,7 @@ describe("Pi runner", () => {
   });
 
   it("retries a zero-output retryable provider failure in the active session", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -283,7 +283,7 @@ describe("Pi runner", () => {
   });
 
   it("retries a retryable error stop reason without re-sending the user prompt", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -321,7 +321,7 @@ describe("Pi runner", () => {
   });
 
   it("uses the fallback model after primary retries exhaust without output or tools", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -383,7 +383,7 @@ describe("Pi runner", () => {
 
   // ALG-700: runAgent seam with fake Pi session, approved in the issue spec.
   it("fails the run when Pi's overflow compaction fails and no reply was produced", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -444,7 +444,7 @@ describe("Pi runner", () => {
   });
 
   it("fails the run when Pi drops a failed overflow answer with nothing to compact", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -473,7 +473,7 @@ describe("Pi runner", () => {
   });
 
   it("reports a user abort during overflow compaction as aborted, not failed", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -506,7 +506,7 @@ describe("Pi runner", () => {
   });
 
   it("keeps the reply when Pi's overflow compaction succeeds and the turn is retried", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -536,7 +536,7 @@ describe("Pi runner", () => {
   });
 
   it("falls back once without retrying a tagged 400 invalid request", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -593,7 +593,7 @@ describe("Pi runner", () => {
     [{ type: "text", text: "partial" }],
     [{ type: "toolCall", id: "tool-1" }],
   ])("does not replay a tagged 400 after visible output: %j", async (...content) => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -619,7 +619,7 @@ describe("Pi runner", () => {
   });
 
   it("uses the fallback when only an earlier completed turn ran a tool", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -689,7 +689,7 @@ describe("Pi runner", () => {
   });
 
   it("does not use the fallback when the failed turn itself called a tool", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -723,7 +723,7 @@ describe("Pi runner", () => {
   });
 
   it("does not use the fallback when the failed turn showed partial text", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -757,7 +757,7 @@ describe("Pi runner", () => {
   });
 
   it("retries a failed turn that follows earlier tool activity", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -818,7 +818,7 @@ describe("Pi runner", () => {
   });
 
   it("publishes and cleans up the runtime session when setup fails", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -836,7 +836,7 @@ describe("Pi runner", () => {
   });
 
   it("runs the Pi session, returns history events, and streams events", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -923,7 +923,7 @@ describe("Pi runner", () => {
   });
 
   it("seeds oauth credentials and skips the api-key placeholder for that provider", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -955,7 +955,7 @@ describe("Pi runner", () => {
   });
 
   it("renews a near-expiry seeded token via the gateway before the retry-entry prompt", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1010,7 +1010,7 @@ describe("Pi runner", () => {
   });
 
   it("renews the fallback provider's token before the fallback prompt, independent of the primary entry check, and skips its api-key placeholder", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1099,7 +1099,7 @@ describe("Pi runner", () => {
   });
 
   it("recovers via resumeAfterFailedTurn, not a second prompt, when the initial prompt's oauth self-refresh fails mid-turn", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1170,7 +1170,7 @@ describe("Pi runner", () => {
   });
 
   it("does not retry the prompt when the forced renewal itself fails", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1209,7 +1209,7 @@ describe("Pi runner", () => {
   });
 
   it("renews before delivering a follow-up to an already-active session, independent of the entry check", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1276,7 +1276,7 @@ describe("Pi runner", () => {
   });
 
   it("registers extension tools from extensionTools", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1401,21 +1401,21 @@ describe("Pi runner", () => {
       createAgentSessionArgs.resourceLoader.options?.appendSystemPrompt
     ).toEqual(
       expect.arrayContaining([
-        expect.stringContaining("isolated Yoplai container"),
+        expect.stringContaining("isolated Mage container"),
         "Use extension tools first.",
       ])
     );
     expect(
       createAgentSessionArgs.resourceLoader.options?.systemPromptOverride?.()
     ).toContain(
-      "You are an AI agent running inside Yoplai, a self-hosted multi-agent gateway."
+      "You are an AI agent running inside Mage, a self-hosted multi-agent gateway."
     );
 
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
   it("writes large extension tool results to workspace data", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1483,7 +1483,7 @@ describe("Pi runner", () => {
   });
 
   it("awaits gateway registration from send_file and propagates failures", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1602,7 +1602,7 @@ describe("Pi runner", () => {
   });
 
   it("steers follow-up IPC messages into the active session", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1627,7 +1627,7 @@ describe("Pi runner", () => {
   });
 
   it("delivers a matching envelope and suppresses ones addressed elsewhere", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1680,7 +1680,7 @@ describe("Pi runner", () => {
   });
 
   it("still delivers legacy identity-free IPC messages", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1709,7 +1709,7 @@ describe("Pi runner", () => {
   });
 
   it("delivers to a container launched without a runId but still rejects other sessions", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1762,7 +1762,7 @@ describe("Pi runner", () => {
   });
 
   it("queues IPC messages received before the Pi session is ready", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1814,7 +1814,7 @@ describe("Pi runner", () => {
       },
     ],
   ])("keeps the published session unchanged after a safety refusal (%s)", async (_label, fail) => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1850,7 +1850,7 @@ describe("Pi runner", () => {
   });
 
   it("publishes the Pi session under sessionDir after the runtime ends", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1877,7 +1877,7 @@ describe("Pi runner", () => {
   });
 
   it("includes non-image attachment paths in the prompt", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1920,7 +1920,7 @@ describe("Pi runner", () => {
   });
 
   it("does not load image pixels when the gateway supplied image descriptions", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -1952,7 +1952,7 @@ describe("Pi runner", () => {
   });
 
   it("appends channel context to the system prompt and emits full/system context history", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");
     await fs.mkdir(workspaceDir, { recursive: true });
@@ -2046,7 +2046,7 @@ describe("Pi runner: upstream 401 on a seeded OAuth token", () => {
   });
 
   async function makeDirs() {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-"));
     tempDirs.push(tempDir);
     const workspaceDir = path.join(tempDir, "workspace");
     const sessionDir = path.join(tempDir, "sessions");

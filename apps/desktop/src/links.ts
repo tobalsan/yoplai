@@ -1,8 +1,8 @@
 export type WindowOpenDecision = "child-window" | "system-browser" | "deny";
 export type NavigationDecision = "allow" | "system-browser" | "restart" | "deny";
 
-export const RESTART_URL = "yoplai-desktop://restart";
-const OAUTH_FRAME_PREFIX = "yoplai-oauth";
+export const RESTART_URL = "mage-desktop://restart";
+const OAUTH_FRAME_PREFIX = "mage-oauth";
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
 /** Strip Electron's product tokens while retaining the Chromium and platform details. */
@@ -11,7 +11,7 @@ export function chromeUserAgent(userAgent: string, appName: string): string {
 }
 
 export function isOAuthFrame(frameName: string): boolean {
-  return frameName.startsWith(OAUTH_FRAME_PREFIX);
+  return frameName.startsWith(OAUTH_FRAME_PREFIX) || frameName.startsWith("yoplai-oauth");
 }
 
 /** True for URLs the system browser may open. */

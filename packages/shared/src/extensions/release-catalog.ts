@@ -7,20 +7,26 @@ export const extensionCategories = [
 ] as const;
 export const maxExtensionBundleBytes = 50_000_000;
 export const extensionVersionSchema = z.string().regex(/^\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)?$/);
-export const releaseCatalogEntrySchema = z.object({
+// The independently released extensions catalog still publishes minYoplai.
+export const releaseCatalogEntrySchema = z.preprocess((entry) => {
+  if (entry && typeof entry === "object" && !("minMage" in entry) && "minYoplai" in entry) {
+    return { ...entry, minMage: entry.minYoplai };
+  }
+  return entry;
+}, z.object({
   id: extensionIdSchema,
   name: z.string().min(1),
   tagline: z.string(),
   description: z.string(),
   category: z.enum(extensionCategories),
   version: extensionVersionSchema,
-  minYoplai: extensionVersionSchema,
+  minMage: extensionVersionSchema,
   url: z.string().url(),
   size: z.number().int().positive().max(maxExtensionBundleBytes),
   sha256: extensionDigestSchema.transform((value) => value.toLowerCase()),
   iconUrl: z.string().url().optional(),
   docsUrl: z.string().url().optional(),
-});
+}));
 
 export type ReleaseCatalogEntry = z.infer<typeof releaseCatalogEntrySchema>;
 export type ReleaseCatalogRow = Partial<Omit<ReleaseCatalogEntry, "id">> & {

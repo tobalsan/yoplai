@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { CliSubagentProfile } from "@yoplai/shared";
+import type { CliSubagentProfile } from "@mage/shared";
 import type { LinearIssue, ProjectDescriptor, WorkflowConfig } from "../types.js";
 import { ClaudeRpcRunner } from "./claude-rpc.js";
 import { CodexAppServerRunner } from "./codex-app-server.js";
@@ -76,12 +76,12 @@ export class CliWorkerRunner implements WorkerRunner {
     const child = spawn(cmd, args, {
       cwd: input.workspace,
       env: sanitizedWorkerEnv({
-        YOPLAI_RUN_ID: input.runId,
-        YOPLAI_PROJECT_ID: input.project.id,
-        YOPLAI_ISSUE_ID: input.issue.id,
-        YOPLAI_ISSUE_IDENTIFIER: input.issue.identifier,
-        YOPLAI_WORKER_PROMPT: input.prompt,
-        YOPLAI_WORKER_MODEL: input.workflow.agent.model,
+        MAGE_RUN_ID: input.runId,
+        MAGE_PROJECT_ID: input.project.id,
+        MAGE_ISSUE_ID: input.issue.id,
+        MAGE_ISSUE_IDENTIFIER: input.issue.identifier,
+        MAGE_WORKER_PROMPT: input.prompt,
+        MAGE_WORKER_MODEL: input.workflow.agent.model,
       }),
       stdio: "ignore",
       detached: false,

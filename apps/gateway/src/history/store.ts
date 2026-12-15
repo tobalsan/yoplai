@@ -11,11 +11,11 @@ import type {
   RunFailureKind,
   McpAppView,
   McpAppViewReference,
-} from "@yoplai/shared";
-import { sanitizeForStorage } from "@yoplai/shared";
+} from "@mage/shared";
+import { sanitizeForStorage } from "@mage/shared";
 import type { HistoryEvent } from "../sdk/types.js";
 import { CONFIG_DIR } from "../config/index.js";
-import { getUserHistoryDir } from "@yoplai/extension-multi-user/isolation";
+import { getUserHistoryDir } from "@mage/extension-multi-user/isolation";
 import { getSessionCreatedAt } from "../sessions/store.js";
 import { resolveSessionDataFile } from "../sessions/files.js";
 import { getMediaFileMetadata } from "../media/metadata.js";

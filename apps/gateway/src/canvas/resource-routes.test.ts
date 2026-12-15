@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { JSDOM, type DOMWindow } from "jsdom";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { createDashboardResourceRoutes, createDashboardRoutes } from "./routes.js";
 import { DashboardRegistry } from "./store.js";
 import { DashboardPinStore } from "./pins.js";
@@ -125,7 +125,7 @@ it("single-user local actors pin dashboards and retain their preferences", async
 });
 
 it("a non-member recipient sees published HTML and filtered published metadata, while a writer sees drafts", async () => {
-  const entry = await registry.createOwned("agent", "parent.html", "alice", '<title>Published</title><script>YOPLAI.link("private.html")</script><h1>PUBLISHED</h1>');
+  const entry = await registry.createOwned("agent", "parent.html", "alice", '<title>Published</title><script>MAGE.link("private.html")</script><h1>PUBLISHED</h1>');
   await registry.createOwned("agent", "private.html", "alice", "PRIVATE");
   await registry.replaceShares(entry.id, [{ kind: "user", id: "bob", mode: "read" }]);
   await fs.writeFile(path.join(root, "data", "dashboards", "parent.html"), "<title>Draft</title><h1>DRAFT</h1>");
@@ -155,9 +155,9 @@ it("a non-member recipient sees published HTML and filtered published metadata, 
 it("a page linking to a dashboard the viewer cannot read still loads, with that link disabled", async () => {
   const handbook = await registry.createOwned("agent", "handbook.html", "harry",
     '<!doctype html><html><head><title>People Handbook</title></head><body><nav></nav><a id="space">Personal space</a><h1 id="done"></h1><script>'
-    + 'document.getElementById("space").href = YOPLAI.link("my-space.html");'
-    + 'if (YOPLAI.canLink("okr.html")) { const a = document.createElement("a"); a.id = "okr"; a.href = YOPLAI.link("okr.html"); document.querySelector("nav").append(a); }'
-    + 'if (YOPLAI.canLink("my-space.html")) { const a = document.createElement("a"); a.id = "nav-space"; document.querySelector("nav").append(a); }'
+    + 'document.getElementById("space").href = MAGE.link("my-space.html");'
+    + 'if (MAGE.canLink("okr.html")) { const a = document.createElement("a"); a.id = "okr"; a.href = MAGE.link("okr.html"); document.querySelector("nav").append(a); }'
+    + 'if (MAGE.canLink("my-space.html")) { const a = document.createElement("a"); a.id = "nav-space"; document.querySelector("nav").append(a); }'
     + 'document.getElementById("done").textContent = "rendered";</script></body></html>');
   const okr = await registry.createOwned("agent", "okr.html", "harry", "OKR");
   await registry.createOwned("agent", "my-space.html", "phuong", "SPACE");
@@ -314,7 +314,7 @@ it("non-member readers query live data with authenticated bindings, fail closed 
 });
 
 it("reader listing fails when published metadata is missing instead of offering a broken parameterized page", async () => {
-  const entry = await registry.createOwned("agent", "detail.html", "alice", '<title>Published detail</title><meta name="yoplai:params" content="id">');
+  const entry = await registry.createOwned("agent", "detail.html", "alice", '<title>Published detail</title><meta name="mage:params" content="id">');
   await registry.replaceShares(entry.id, [{ kind: "user", id: "bob", mode: "read" }]);
   const resources = createDashboardResourceRoutes({
     getConfig: () => config, getAgent: () => agent, registry, pins,
@@ -518,7 +518,7 @@ it("a dashboard opened at top level stays a plain page even for its owner", asyn
 });
 
 const tick = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
-const annotationUi = (page: DOMWindow) => page.document.querySelector("yoplai-annotations")!.shadowRoot!;
+const annotationUi = (page: DOMWindow) => page.document.querySelector("mage-annotations")!.shadowRoot!;
 async function writeNote(page: DOMWindow, text: string) {
   const ui = annotationUi(page);
   const field = ui.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!;

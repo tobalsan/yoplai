@@ -1,11 +1,11 @@
 import type { RemoteGateway } from "./store.js";
-import { isCarriedPathSegment } from "@yoplai/shared/agent-id-wire";
+import { isCarriedPathSegment } from "@mage/shared/agent-id-wire";
 import { addGatewaySuffix } from "./agent-id.js";
 import { envLimit } from "../config/limits.js";
 
 export const LIST_TIMEOUT_MS = 3000;
-/** The list deadline in use; `YOPLAI_RELAY_LIST_TIMEOUT_MS` overrides the starting value for tests and operators. */
-export const listTimeoutMs = () => envLimit("YOPLAI_RELAY_LIST_TIMEOUT_MS", LIST_TIMEOUT_MS);
+/** The list deadline in use; `MAGE_RELAY_LIST_TIMEOUT_MS` overrides the starting value for tests and operators. */
+export const listTimeoutMs = () => envLimit("MAGE_RELAY_LIST_TIMEOUT_MS", LIST_TIMEOUT_MS);
 
 function withBearer(gateway: RemoteGateway, headers?: HeadersInit): Headers {
   const result = new Headers(headers);
@@ -16,7 +16,8 @@ function withBearer(gateway: RemoteGateway, headers?: HeadersInit): Headers {
   result.delete("origin");
   result.delete("referer");
   for (const name of [...result.keys()]) {
-    if (name.startsWith("x-yoplai-") || name.startsWith("x-forwarded-") || name === "forwarded") result.delete(name);
+    // Strip both sets of local identity headers before contacting a linked gateway.
+    if (name.startsWith("x-mage-") || name.startsWith("x-yoplai-") || name.startsWith("x-forwarded-") || name === "forwarded") result.delete(name);
   }
   if (gateway.token) result.set("authorization", `Bearer ${gateway.token}`);
   return result;

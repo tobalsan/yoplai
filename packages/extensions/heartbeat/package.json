@@ -1,5 +1,5 @@
 {
-  "name": "@yoplai/extension-heartbeat",
+  "name": "@mage/extension-heartbeat",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -15,8 +15,8 @@
     "build": "tsc"
   },
   "dependencies": {
-    "@yoplai/extension-scheduler": "workspace:*",
-    "@yoplai/shared": "workspace:*",
+    "@mage/extension-scheduler": "workspace:*",
+    "@mage/shared": "workspace:*",
     "hono": "^4.11.4"
   }
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import { withLegacyEnv, type AgentConfig, type GatewayConfig } from "@mage/shared";
 import {
   getScriptMounts,
   resolveScriptLaunch,
@@ -11,7 +11,7 @@ import {
   trackRunningScript,
   type RunScriptInput,
   type RunScriptResult,
-} from "@yoplai/shared/node/script";
+} from "@mage/shared/node/script";
 import { buildContainerArgs, buildVolumeMounts, resolveSandboxNetwork } from "../agents/container.js";
 import { logWarn } from "../logging.js";
 
@@ -23,7 +23,7 @@ export async function runSandboxedScript(
   homeDir: string,
   input: RunScriptInput
 ): Promise<RunScriptResult> {
-  const name = `yoplai-script-${agent.id}-${randomUUID()}`;
+  const name = `mage-script-${agent.id}-${randomUUID()}`;
   const abort = new AbortController();
   let finish!: (cleanupFailed: boolean) => void;
   const finished = new Promise<boolean>((resolve) => { finish = resolve; });
@@ -49,18 +49,19 @@ export async function runSandboxedScript(
     }
     const containerPath = launch.containerPath!;
     const shellScript = launch.command === "bash";
+    const scriptEnv = input.env && withLegacyEnv(input.env);
     const createArgs = buildContainerArgs(agent, sandbox, mounts, homeDir, undefined, config.onecli, undefined, {
       name,
       command: shellScript ? "bash" : containerPath,
       args: shellScript ? [containerPath] : [],
-      env: input.env,
+      env: scriptEnv,
       keepStdin: input.stdin !== undefined,
     });
     if (abort.signal.aborted) throw new ScriptExecutionError("script failed (exit signal)", "signal", "");
     deadline = setTimeout(() => abort.abort(new DOMException("Script deadline exceeded", "TimeoutError")), input.timeoutMs);
     const setup = { timeoutMs: input.timeoutMs };
     const options = { signal: abort.signal };
-    const createOptions = input.env === undefined ? options : { ...options, env: { ...process.env, ...input.env } };
+    const createOptions = scriptEnv ? { ...options, env: { ...process.env, ...scriptEnv } } : options;
 
     createAttempted = true;
     await runScriptProcess("docker", createArgs, setup, createOptions).catch((error: unknown) => {
