@@ -324,6 +324,7 @@ export async function resolveGatewayModelCredentials(options: {
     primaryProvider: options.provider, primaryModel: options.model, primarySource: options.source,
     mode: options.mode, refreshOnCreate: false,
   });
+  await runtime.refresh({ allowNetwork: false, providers: [options.provider] });
   const model = runtime.getModel(options.provider, options.model);
   const auth = await resolveModelAuth(model ?? options.provider, {
     env: options.env, signal: options.signal,

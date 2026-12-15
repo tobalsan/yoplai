@@ -20,6 +20,7 @@ export const createDurableModels: DurableModelsFactory = async (agent, requestPo
     modelsPath: path.join(CONFIG_DIR, "models.json"),
     refreshOnCreate: false,
   });
+  await runtime.refresh({ allowNetwork: false });
   const models = createModels();
   for (const provider of runtime.getProviders()) models.setProvider(provider);
   return withDurableRequestPolicy(models, requestPolicy, { agentId: agent.id, runtime: runtimeConversation && { agentId: agent.id, conversation: runtimeConversation } });

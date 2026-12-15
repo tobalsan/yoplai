@@ -26,30 +26,39 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-async function codexAgent(source: "owned" | "codex" | "pi" | "claude-code" | "opencode") {
+async function codexAgent(source: "owned" | "codex" | "pi" | "claude-code" | "opencode", selectedModel = modelId) {
   await fs.writeFile(path.join(home, "agents/test/agent.yaml"), [
     "id: test", "name: Test", "model:", "  provider: openai-codex",
-    `  model: ${modelId}`, `  source: ${source}`, "system: Reply briefly.",
+    `  model: ${selectedModel}`, `  source: ${source}`, "system: Reply briefly.",
   ].join("\n"));
   const { getAgent } = await import("../config/index.js");
   const { createDurableModels } = await import("./models.js");
   const models = await createDurableModels(getAgent("test")!, async () => undefined);
-  return { models, model: models.getModel("openai-codex", modelId)! };
+  return { models, model: models.getModel("openai-codex", selectedModel)! };
 }
 
-it("streams a reply with the owned ChatGPT sign-in", async () => {
+async function writeOwnedCodexSignIn() {
   const accountId = "fixture-account";
   const payload = { exp: Math.floor(Date.now() / 1000) + 3600, "https://api.openai.com/auth": { chatgpt_account_id: accountId } };
   const token = `fake.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
   await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({
     "openai-codex": { type: "oauth", access: token, refresh: "invented-refresh", expires: Date.now() + 3_600_000, accountId },
   }));
-  const { models, model } = await codexAgent("owned");
-  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response([
+  return token;
+}
+
+function codexReply() {
+  return new Response([
     'data: {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_fixture","role":"assistant","content":[]}}',
     'data: {"type":"response.output_text.delta","output_index":0,"delta":"Owned reply"}',
     'data: {"type":"response.completed","response":{"id":"resp_fixture","status":"completed"}}',
-  ].join("\n\n") + "\n\n", { headers: { "content-type": "text/event-stream" } }));
+  ].join("\n\n") + "\n\n", { headers: { "content-type": "text/event-stream" } });
+}
+
+it("streams a reply with the owned ChatGPT sign-in", async () => {
+  const token = await writeOwnedCodexSignIn();
+  const { models, model } = await codexAgent("owned");
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => codexReply());
   const result = await models.streamSimple(model, {
     messages: [{ role: "user", content: "Hello", timestamp: Date.now() }],
   }, { fetch, transport: "websocket" }).result();
@@ -57,6 +66,36 @@ it("streams a reply with the owned ChatGPT sign-in", async () => {
   expect(result.content).toMatchObject([{ type: "text", text: "Owned reply" }]);
   expect(fetch.mock.calls[0]?.[0]).toBe("https://chatgpt.com/backend-api/codex/responses");
   expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(`Bearer ${token}`);
+});
+
+it("loads a refreshed Codex model offline and streams a reply with it", async () => {
+  await writeOwnedCodexSignIn();
+  const refreshedModel = "gpt-fixture-99";
+  const now = Date.now();
+  await fs.writeFile(path.join(home, "models-store.json"), JSON.stringify({
+    "openai-codex": {
+      checkedAt: now,
+      lastModified: now,
+      models: [{
+        id: refreshedModel, name: "Fixture Codex", api: "openai-codex-responses",
+        provider: "openai-codex", baseUrl: "https://chatgpt.com/backend-api", type: "chat",
+        reasoning: true, input: ["text"], contextWindow: 128_000, maxTokens: 16_384,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      }],
+    },
+  }));
+  const startupFetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected startup fetch"));
+  const { models, model } = await codexAgent("owned", refreshedModel).then((catalog) => {
+    expect(startupFetch).not.toHaveBeenCalled();
+    return catalog;
+  }).finally(() => startupFetch.mockRestore());
+  expect(model?.id).toBe(refreshedModel);
+
+  const result = await models.streamSimple(model, {
+    messages: [{ role: "user", content: "Hello", timestamp: Date.now() }],
+  }, { fetch: async () => codexReply() }).result();
+  expect(result.stopReason, result.errorMessage).toBe("stop");
+  expect(result.content).toMatchObject([{ type: "text", text: "Owned reply" }]);
 });
 
 it.each([

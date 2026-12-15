@@ -20,7 +20,7 @@ Pi ships a built-in model catalog and can merge newer provider catalogs from a l
 yoplai models refresh
 ```
 
-The command writes `$YOPLAI_HOME/models-store.json`. Gateway runs then use the refreshed catalog; restart a running gateway before retrying a model that was previously unavailable.
+The command writes `$YOPLAI_HOME/models-store.json`. Restart the gateway after refreshing so Durable Main loads the cached catalog when its host opens.
 
 ## Custom providers
 
