@@ -42,6 +42,9 @@
   white-space: nowrap;
 }
 .profile-photo-control .profile-photo-button:hover:not(:disabled) { background: var(--bg-raised); }
+@media (width > 768px) {
+  .account-settings-row.profile-row { column-gap: 16px; }
+}
 @media (max-width: 720px) {
   .account-settings-row:is(.profile-row, .profile-photo-row) > div:first-child,
   .profile-field { flex-basis: 100%; }
