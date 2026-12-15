@@ -121,7 +121,7 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
                   <ActionMenu label={`Actions for ${name() || "unnamed profile"}`} class="subagents-profile-menu-trigger"
                     trigger={<i class="fa-solid fa-ellipsis" aria-hidden="true" />} items={[
                       { label: "Edit", icon: "fa-solid fa-pen", onSelect: () => setEditing(name()) },
-                      { label: "Remove", icon: "fa-solid fa-trash", danger: true, onSelect: () => { setRemoveError(""); setRemoving(name()); } },
+                      { label: "Remove", icon: "fa-solid fa-trash-can", danger: true, onSelect: () => { setRemoveError(""); setRemoving(name()); } },
                     ]} />
                 </div>
                 <Show when={broken()}><p class="subagents-profile-problem">

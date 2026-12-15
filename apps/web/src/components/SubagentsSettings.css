@@ -200,7 +200,20 @@
 .subagents-profile-menu-trigger:hover,
 .subagents-profile-menu-trigger[aria-expanded="true"] { color: var(--text-primary); background: var(--bg-raised); }
 .subagents-profile-menu-trigger:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
-.subagents-profile-actions .action-menu button { height: auto; min-height: 36px; }
+.subagents-profile-actions .action-menu {
+  min-width: 168px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+}
+.subagents-profile-actions .action-menu button {
+  gap: 10px;
+  height: auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+.subagents-profile-actions .action-menu button i { font-size: 13px; }
+.subagents-profile-actions .action-menu button:not(.action-menu-danger-item) i { color: var(--text-secondary); }
 
 .subagent-profile-dialog .search-picker { gap: 6px; }
 .subagent-profile-dialog .model-picker-panel { height: 316px; }
