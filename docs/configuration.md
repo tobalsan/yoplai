@@ -51,7 +51,7 @@ A runtime that sets `singleUserOnly` (every CLI runtime) is refused on a multi-u
 by default. `cliRuntimes.multiUser` sets who may use them. It takes `false`, `"superadmin"`,
 `"admin"` or `"anyone"` (`admin` includes superadmins, `anyone` is any approved user). `true`
 is rejected. A value in `yoplai.json` wins and locks the form. Otherwise a superadmin sets it
-in **Admin → Agent management** under **Who can use local CLI runtimes**, saved in
+in **Admin → Agent management** under **Who can use local CLIs**, saved in
 `cli-runtimes.json` in `$YOPLAI_HOME` and applied at once. Unset and unsaved means Off.
 
 Saving a level that lets more people in asks the superadmin to accept a warning: the CLIs run
