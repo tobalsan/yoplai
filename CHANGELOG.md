@@ -24,6 +24,7 @@ Breaking changes are marked **⚠ BREAKING**.
 - Durable agents can use models added by `yoplai models refresh` after a gateway restart.
 - Subagent prompts on CLI runtimes point agents to gateway models. Invalid targets include guidance for the next call.
 - Adding an OpenCode Go API key no longer fails its check with a valid key. Model readiness checks, instruction drafting and image description with OpenCode Go models work again too.
+- The Grok usage ring shows again when Grok CLI signs in through Cursor. The gateway reads the plan limit with `grok usage --json` and uses the billing endpoint only as a fallback for an xAI login.
 - Image description now uses keys saved in Model access or `models.json`, not only API keys set as environment variables.
 
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes

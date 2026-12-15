@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export type LoginIdentity = { provider: string; accountRef: string };
-export type QuotaSource = "headers" | "usage-endpoint" | "wham-usage" | "opencode-go-usage" | "grok-billing" | "agy-usage";
+export type QuotaSource = "headers" | "usage-endpoint" | "wham-usage" | "opencode-go-usage" | "grok-billing" | "grok-usage" | "agy-usage";
 export const QuotaWindowSchema = z
   .object({
     kind: z.enum(["five-hour", "weekly", "monthly", "other"]),

@@ -9,13 +9,14 @@ import { CONFIG_DIR, getLoadedConfig, onLoadedConfig } from "../config/index.js"
 import { logError, logInfo, logWarn } from "../logging.js";
 import { resolveOAuthToken } from "../sdk/container/oauth-tokens.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
-import { loadedRuntime, runtimeCliDetected } from "../extensions/runtime-status.js";
+import { loadedRuntime, runtimeCliBinary, runtimeCliDetected } from "../extensions/runtime-status.js";
 import { createApiKeyLister } from "./api-keys.js";
 import { resolveLoginIdentity } from "./identity.js";
 import { readGrokCliLogin } from "./grok-cli-login.js";
+import { runGrokUsage } from "./grok-cli-usage.js";
 import { createClaudeCodeCliLoginReader, readCodexCliLogin } from "./cli-oauth-login.js";
 import { readOpenCodeCliKey } from "./opencode-cli-key.js";
-import { createQuotaPollers } from "./pollers.js";
+import { CliUsageRevoked, createQuotaPollers } from "./pollers.js";
 import { QuotaStore } from "./store.js";
 
 export function readQuotaCredential(provider: string) {
@@ -115,6 +116,25 @@ export function startModelQuotaPollers(enabled: boolean): void {
       provider === "grok" && cliLoginAllowed("grok")
         ? readGrokCliLogin({ now: Date.now() / 1000 })
         : undefined,
+    readCliUsage: async (provider, signal) => {
+      if (provider !== "grok" || !cliLoginAllowed("grok")) return undefined;
+      const runtime = loadedRuntime("grok");
+      // The probe and the run can outlive a switch to multi-user or a reinstall of the runtime:
+      // that cycle then ends with no reading and no billing fallback.
+      const unchanged = () => cliLoginAllowed("grok") && loadedRuntime("grok") === runtime;
+      const binary = await runtimeCliBinary("grok");
+      if (!unchanged()) throw new CliUsageRevoked();
+      if (!binary) return undefined;
+      let usage: unknown;
+      try {
+        usage = await runGrokUsage(binary, signal);
+      } catch (error) {
+        // A failure or timeout is only worth a billing fallback if nothing changed meanwhile.
+        throw unchanged() ? error : new CliUsageRevoked();
+      }
+      if (!unchanged()) throw new CliUsageRevoked();
+      return usage;
+    },
     resolveToken: resolveOAuthToken,
     agentRuntime: (id) => getExtensionRuntime().getAgentRuntimes().get(id)?.runtime,
     fetch: globalThis.fetch,

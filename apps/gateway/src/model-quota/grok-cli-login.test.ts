@@ -27,7 +27,7 @@ const entry = (key: string, expiresIn: number, userId: string | null = "user-1")
 describe("Grok CLI login", () => {
   it("reads a flat auth.json", () => {
     write(entry("dummy-key-a", 3600));
-    expect(read()).toEqual({ key: "dummy-key-a", userId: "user-1", expired: false });
+    expect(read()).toEqual({ key: "dummy-key-a", userId: "user-1", expired: false, billing: true });
   });
 
   it("reads a map keyed issuer::client and takes the latest expires_at", () => {
@@ -35,7 +35,26 @@ describe("Grok CLI login", () => {
       "https://issuer.invalid::client-1": entry("dummy-old", 100, "user-1"),
       "https://issuer.invalid::client-2": entry("dummy-new", 9000, "user-2"),
     });
-    expect(read()).toEqual({ key: "dummy-new", userId: "user-2", expired: false });
+    expect(read()).toEqual({ key: "dummy-new", userId: "user-2", expired: false, billing: true });
+  });
+
+  it.each([
+    ["https://auth.x.ai", true],
+    ["https://x.ai", true],
+    ["https://cursor.com", false],
+    ["https://auth.x.ai.evil.invalid", false],
+    ["not a url", false],
+  ])("marks a login from issuer %s as billing=%s", (issuer, billing) => {
+    write({ ...entry("dummy-key-a", 3600), oidc_issuer: issuer });
+    expect(read()).toMatchObject({ billing });
+  });
+
+  it("takes the Cursor sign-in when it expires last, as the CLI now does", () => {
+    write({
+      "https://auth.x.ai::client": { ...entry("dummy-xai", -100), oidc_issuer: "https://auth.x.ai" },
+      "cursor::session": { ...entry("dummy-cursor", 9000), oidc_issuer: "https://cursor.com" },
+    });
+    expect(read()).toEqual({ key: "dummy-cursor", userId: "user-1", expired: false, billing: false });
   });
 
   it("flags an expired login", () => {

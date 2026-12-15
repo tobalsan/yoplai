@@ -243,3 +243,39 @@ export function parseGrokBilling(
     ],
   };
 }
+
+const GROK_CLI_PERIOD_SECONDS: Readonly<Record<string, number>> = { weekly: 604800, monthly: 2592000 };
+
+/**
+ * The plan limit printed by `grok usage --json` (Grok CLI 2.0.21+), which works for every
+ * Grok CLI sign-in, including the Cursor one: `{ status: "ok", plan, period, usedPercent,
+ * resetsAt }`. Any other status, or a period other than weekly or monthly, is unreadable.
+ */
+export function parseGrokCliUsage(
+  payload: unknown,
+  _observedAt: number
+): UsageParseResult {
+  const invalid = { ok: false as const, error: "invalid_payload" as const, issues: [] };
+  if (!isObject(payload) || payload.status !== "ok") return invalid;
+  const windowSeconds = typeof payload.period === "string" && Object.hasOwn(GROK_CLI_PERIOD_SECONDS, payload.period)
+    ? GROK_CLI_PERIOD_SECONDS[payload.period]
+    : undefined;
+  const used = typeof payload.usedPercent === "number" && Number.isFinite(payload.usedPercent)
+    ? payload.usedPercent
+    : undefined;
+  const resetAt = typeof payload.resetsAt === "string" ? toEpochSeconds(payload.resetsAt) : undefined;
+  if (windowSeconds === undefined || used === undefined || resetAt === undefined) return invalid;
+  const plan = typeof payload.plan === "string" ? payload.plan.trim() : "";
+  return {
+    ok: true,
+    windows: [
+      {
+        kind: payload.period === "weekly" ? "weekly" : "monthly",
+        usedPercent: Math.min(100, Math.max(0, used)),
+        resetAt,
+        windowSeconds,
+      },
+    ],
+    ...(plan ? { planLabel: plan.slice(0, 40) } : {}),
+  };
+}

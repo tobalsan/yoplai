@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { GatewayConfigSchema } from "@yoplai/shared";
 import { getExtensionRuntime, loadExtensions } from "./registry.js";
-import { readRuntimeStatuses, runtimeCliDetected } from "./runtime-status.js";
+import { readRuntimeStatuses, runtimeCliBinary, runtimeCliDetected } from "./runtime-status.js";
 
 const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
 
@@ -71,6 +71,21 @@ it("detects a CLI only when it is installed and not signed out", async () => {
   expect(await runtimeCliDetected("signed-out-cli")).toBe(false);
   expect(await runtimeCliDetected("missing-cli")).toBe(false);
   expect(await runtimeCliDetected("unregistered-cli")).toBe(false);
+});
+
+it("gives a CLI's path only when it is installed and not signed out", async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), "yoplai-runtime-binary-"));
+  await writeRuntimeExtension(root, "a", "a", "path-cli", false, { installed: true, signedIn: true, binaryPath: "/opt/a/bin/cli" });
+  await writeRuntimeExtension(root, "b", "b", "path-signed-out-cli", false, { installed: true, signedIn: false, binaryPath: "/opt/b/bin/cli" });
+  await writeRuntimeExtension(root, "c", "c", "pathless-cli", false, { installed: true });
+  await writeRuntimeExtension(root, "d", "d", "path-missing-cli", false, { installed: false, binaryPath: "/opt/d/bin/cli" });
+  await loadExtensions(GatewayConfigSchema.parse({ version: 3, extensionsPath: root, agents: [] }));
+
+  expect(await runtimeCliBinary("path-cli")).toBe("/opt/a/bin/cli");
+  expect(await runtimeCliBinary("path-signed-out-cli")).toBeUndefined();
+  expect(await runtimeCliBinary("pathless-cli")).toBeUndefined();
+  expect(await runtimeCliBinary("path-missing-cli")).toBeUndefined();
+  expect(await runtimeCliBinary("unregistered-cli")).toBeUndefined();
 });
 
 it("does not reuse a replaced runtime's probe for the same id", async () => {

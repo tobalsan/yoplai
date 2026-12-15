@@ -64,6 +64,15 @@ export async function runtimeCliDetected(runtimeId: string): Promise<boolean> {
   return status?.installed === true && status.signedIn !== false;
 }
 
+/** The path of a loaded runtime's CLI when it is installed and not reported as signed out. */
+export async function runtimeCliBinary(runtimeId: string): Promise<string | undefined> {
+  const runtime = loadedRuntime(runtimeId);
+  if (!runtime) return undefined;
+  const status = await readStatus(runtime, false);
+  if (loadedRuntime(runtimeId) !== runtime) return undefined;
+  return status?.installed === true && status.signedIn !== false ? status.binaryPath : undefined;
+}
+
 /** The runtime object currently loaded under an id; a reinstall loads a new one. */
 export function loadedRuntime(runtimeId: string): AgentRuntime | undefined {
   return getExtensionRuntime().getAgentRuntimes().get(runtimeId)?.runtime;

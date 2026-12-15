@@ -11,8 +11,10 @@ vi.mock("../extensions/registry.js", () => ({
   }),
 }));
 const cliDetected = vi.hoisted(() => ({ value: true }));
+const cliBinary = vi.hoisted(() => ({ value: undefined as string | undefined }));
 vi.mock("../extensions/runtime-status.js", () => ({
   runtimeCliDetected: async () => cliDetected.value,
+  runtimeCliBinary: async () => cliBinary.value,
   loadedRuntime: (id: string) => runtime.runtimes.get(id)?.runtime,
 }));
 const keychain = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<unknown>) }));
@@ -27,6 +29,8 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readStoredCredential: () => undefined,
 }));
+const grokUsage = vi.hoisted(() => ({ run: vi.fn<(binary: string, signal: AbortSignal) => Promise<unknown>>() }));
+vi.mock("./grok-cli-usage.js", () => ({ runGrokUsage: grokUsage.run }));
 vi.mock("../logging.js", () => ({ logError: vi.fn(), logInfo: vi.fn(), logWarn: vi.fn() }));
 
 const T0 = 1790000000000;
@@ -55,6 +59,8 @@ describe("Grok quota runtime wiring", () => {
     vi.stubEnv("GROK_HOME", home);
     runtime.multiUser = false;
     runtime.runtimes = new Map([["grok", { runtime: {} }]]);
+    cliBinary.value = undefined;
+    grokUsage.run.mockReset();
     fetcher = vi.fn(async () => new Response(JSON.stringify(billing)));
     vi.stubGlobal("fetch", fetcher);
     writeLogin("user-1");
@@ -76,6 +82,81 @@ describe("Grok quota runtime wiring", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(grokCalls()).toHaveLength(1);
     expect(mod.modelQuotaStore.list()).toMatchObject([{ provider: "grok", source: "grok-billing" }]);
+  });
+
+  it("reads the Grok ring from `grok usage --json` when the grok CLI is detected", async () => {
+    cliBinary.value = "/opt/grok/bin/grok";
+    grokUsage.run.mockResolvedValue({ status: "ok", plan: "Premium", period: "weekly", usedPercent: 6.6, resetsAt: new Date(T0 + 3 * day).toISOString() });
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokUsage.run).toHaveBeenCalledWith("/opt/grok/bin/grok", expect.any(AbortSignal));
+    expect(grokCalls()).toHaveLength(0);
+    expect(mod.modelQuotaStore.list()).toMatchObject([{ provider: "grok", source: "grok-usage", planLabel: "Premium" }]);
+  });
+
+  it("drops a CLI reading when the grok runtime is replaced while the CLI runs", async () => {
+    cliBinary.value = "/opt/grok/bin/grok";
+    grokUsage.run.mockImplementation(async () => {
+      runtime.runtimes = new Map([["grok", { runtime: {} }]]); // reinstalled: a new runtime object
+      return { status: "ok", plan: "Premium", period: "weekly", usedPercent: 6.6, resetsAt: new Date(T0 + 3 * day).toISOString() };
+    });
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokUsage.run).toHaveBeenCalledTimes(1);
+    expect(mod.modelQuotaStore.list()).toEqual([]);
+    expect(grokCalls()).toHaveLength(0); // no billing fallback either
+  });
+
+  it("sends no billing request when the grok runtime is replaced and then the CLI fails", async () => {
+    cliBinary.value = "/opt/grok/bin/grok";
+    grokUsage.run.mockImplementation(async () => {
+      runtime.runtimes = new Map([["grok", { runtime: {} }]]);
+      throw new Error("cli_error");
+    });
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokCalls()).toHaveLength(0);
+    expect(mod.modelQuotaStore.list()).toEqual([]);
+  });
+
+  it("still falls back to billing when the CLI fails with nothing changed", async () => {
+    cliBinary.value = "/opt/grok/bin/grok";
+    grokUsage.run.mockRejectedValue(new Error("cli_error"));
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokCalls()).toHaveLength(1);
+    expect(mod.modelQuotaStore.list()).toMatchObject([{ source: "grok-billing" }]);
+  });
+
+  it("sends no billing request when the grok runtime is replaced during the CLI probe", async () => {
+    cliBinary.value = undefined;
+    const runtimeStatus = await import("../extensions/runtime-status.js");
+    vi.spyOn(runtimeStatus, "runtimeCliBinary").mockImplementationOnce(async () => {
+      runtime.runtimes = new Map([["grok", { runtime: {} }]]);
+      return undefined;
+    });
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokCalls()).toHaveLength(0);
+    expect(mod.modelQuotaStore.list()).toEqual([]);
+  });
+
+  it.each([
+    ["multi-user gateway", () => { runtime.multiUser = true; }],
+    ["grok runtime not registered", () => { runtime.runtimes = new Map(); }],
+  ])("never runs the grok CLI on a %s", async (_name, close) => {
+    cliBinary.value = "/opt/grok/bin/grok";
+    grokUsage.run.mockResolvedValue({});
+    close();
+    const mod = await import("./runtime.js");
+    mod.startModelQuotaPollers(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grokUsage.run).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseClaudeUsage, parseGrokBilling, parseOpenCodeGoUsage } from "./parsers.js";
+import { parseClaudeUsage, parseGrokBilling, parseGrokCliUsage, parseOpenCodeGoUsage } from "./parsers.js";
 
 it.each([
   { utilization: 0, resets_at: null },
@@ -454,5 +454,45 @@ describe("parseGrokBilling", () => {
         NOW
       )
     ).toMatchObject({ ok: true, windows: [{ kind: "monthly", windowSeconds: 2592000 }] });
+  });
+});
+
+describe("parseGrokCliUsage", () => {
+  const NOW = 1_800_000_000; // invented observation time (epoch seconds)
+  const invalid = { ok: false, error: "invalid_payload", issues: [] };
+  const report = { status: "ok", plan: "Premium", period: "weekly", usedPercent: 6.63, resetsAt: "2027-01-15T17:05:53Z", payAsYouGo: { mode: "unlimited", usedCents: 0 }, partialFailure: null };
+  const reset = Date.parse("2027-01-15T17:05:53Z") / 1000;
+
+  it("reads the weekly plan limit and plan name", () => {
+    expect(parseGrokCliUsage(report, NOW)).toEqual({
+      ok: true,
+      windows: [{ kind: "weekly", usedPercent: 6.63, resetAt: reset, windowSeconds: 604800 }],
+      planLabel: "Premium",
+    });
+  });
+
+  it("reads a monthly period", () => {
+    expect(parseGrokCliUsage({ ...report, period: "monthly" }, NOW)).toMatchObject({
+      ok: true, windows: [{ kind: "monthly", windowSeconds: 2592000 }],
+    });
+  });
+
+  it("clamps the percent and omits a blank plan", () => {
+    const parsed = parseGrokCliUsage({ ...report, usedPercent: 140, plan: " " }, NOW);
+    expect(parsed).toMatchObject({ ok: true, windows: [{ usedPercent: 100 }] });
+    expect(parsed).not.toHaveProperty("planLabel");
+  });
+
+  it.each([
+    ["a non-ok status", { ...report, status: "error" }],
+    ["an unknown period", { ...report, period: "daily" }],
+    ["a missing percent", { ...report, usedPercent: undefined }],
+    ["a non-finite percent", { ...report, usedPercent: Number.NaN }],
+    ["a bad reset date", { ...report, resetsAt: "soon" }],
+    ["a numeric reset", { ...report, resetsAt: 1 }],
+    ["an inherited period name", { ...report, period: "constructor" }],
+    ["a non-object", "ok"],
+  ])("rejects %s", (_name, payload) => {
+    expect(parseGrokCliUsage(payload, NOW)).toEqual(invalid);
   });
 });

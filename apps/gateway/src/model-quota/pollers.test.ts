@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createQuotaPollers } from "./pollers.js";
+import { CliUsageRevoked, createQuotaPollers } from "./pollers.js";
 import { QuotaStore } from "./store.js";
 
 const access = `e30.${Buffer.from(
@@ -743,18 +743,25 @@ describe("CLI-login provider polling (Grok)", () => {
   const billing = (percent: number) => ({
     config: { creditUsagePercent: percent, currentPeriod: { start: new Date(T0 - 5 * 86400000).toISOString(), end: new Date(T0 + 2 * 86400000).toISOString() } },
   });
-  function grokSetup(initial: { key: string; userId: string; expired: boolean } | null = { key: KEY_A, userId: "user-1", expired: false }) {
+  type Login = { key: string; userId: string; expired: boolean; billing: boolean };
+  function grokSetup(
+    initial: Partial<Login> | null = {},
+    readCliUsage?: (provider: "grok", signal: AbortSignal) => Promise<unknown>
+  ) {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
     const now = () => Date.now() / 1000;
     const store = new QuotaStore({ now, isLoginActive: () => true });
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(billing(30))));
     const log = vi.fn();
-    const state: { login: { key: string; userId: string; expired: boolean } | undefined } = { login: initial ?? undefined };
+    const state: { login: Login | undefined } = {
+      login: initial ? { key: KEY_A, userId: "user-1", expired: false, billing: true, ...initial } : undefined,
+    };
     const pollers = createQuotaPollers({
       store,
       readCredential: () => undefined,
       readCliLogin: () => state.login,
+      ...(readCliUsage ? { readCliUsage } : {}),
       resolveToken: vi.fn(),
       fetch: fetcher,
       now,
@@ -781,14 +788,14 @@ describe("CLI-login provider polling (Grok)", () => {
   it("keeps one ring across a key rotation for the same user", async () => {
     const { store, state, pollers } = grokSetup();
     await pollers.start(true);
-    state.login = { key: KEY_B, userId: "user-1", expired: false };
+    state.login = { key: KEY_B, userId: "user-1", expired: false, billing: true };
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(store.list()).toHaveLength(1);
     pollers.stop();
   });
 
   it("makes no request and shows no ring for an expired login without a reading", async () => {
-    const { store, fetcher, log, pollers } = grokSetup({ key: KEY_A, userId: "user-1", expired: true });
+    const { store, fetcher, log, pollers } = grokSetup({ expired: true });
     await pollers.start(true);
     expect(fetcher).not.toHaveBeenCalled();
     expect(store.list()).toEqual([]);
@@ -799,7 +806,7 @@ describe("CLI-login provider polling (Grok)", () => {
   it("marks token_error, keeps the ring and makes no request once the login expires", async () => {
     const { store, fetcher, state, pollers } = grokSetup();
     await pollers.start(true);
-    state.login = { key: KEY_A, userId: "user-1", expired: true };
+    state.login = { key: KEY_A, userId: "user-1", expired: true, billing: true };
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(store.list()[0]).toMatchObject({ errorKind: "token_error" });
@@ -869,7 +876,7 @@ describe("CLI-login provider polling (Grok)", () => {
     await pollers.start(true);
     const ref = { provider: "grok", accountRef: REF };
     expect(pollers.loginActive(ref)).toBe(true);
-    state.login = { key: KEY_B, userId: "user-2", expired: false };
+    state.login = { key: KEY_B, userId: "user-2", expired: false, billing: true };
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(pollers.loginActive(ref)).toBe(false);
     state.login = undefined;
@@ -886,6 +893,286 @@ describe("CLI-login provider polling (Grok)", () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain(KEY_A);
     expect(log.mock.calls[0][0]).not.toHaveProperty("error");
     pollers.stop();
+  });
+});
+
+describe("Grok polling with grok usage --json", () => {
+  const T0 = 1790000000000;
+  const REF = "c6c289e49e9c05b2"; // sha256("user-1")[:16]
+  const RESET = "2026-12-18T17:05:53Z";
+  const usage = (usedPercent: number) => ({
+    status: "ok", plan: "Premium", period: "weekly", usedPercent, resetsAt: RESET,
+    payAsYouGo: { mode: "unlimited", usedCents: 0 }, partialFailure: null,
+  });
+  type Login = { key: string; userId: string; expired: boolean; billing: boolean };
+  const CURSOR: Login = { key: "dummy-cursor-key", userId: "user-1", expired: false, billing: false };
+  const XAI: Login = { key: "dummy-xai-key", userId: "user-1", expired: false, billing: true };
+  const billing = { config: { creditUsagePercent: 30, currentPeriod: { start: new Date(T0 - 5 * 86400000).toISOString(), end: new Date(T0 + 2 * 86400000).toISOString() } } };
+  function setup(login: Login, cli: (signal: AbortSignal) => Promise<unknown>) {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const now = () => Date.now() / 1000;
+    const store = new QuotaStore({ now, isLoginActive: () => true });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(billing)));
+    const log = vi.fn();
+    const state = { login: login as Login | undefined };
+    const readCliUsage = vi.fn(async (_provider: "grok", signal: AbortSignal) => cli(signal));
+    const pollers = createQuotaPollers({
+      store, readCredential: () => undefined, readCliLogin: () => state.login, readCliUsage,
+      resolveToken: vi.fn(), fetch: fetcher, now, log,
+    });
+    return { store, fetcher, log, pollers, state, readCliUsage };
+  }
+
+  it("shows the ring for a Cursor sign-in from the CLI's weekly limit, with no billing request", async () => {
+    const { store, fetcher, log, pollers, readCliUsage } = setup(CURSOR, async () => usage(6.63));
+    await pollers.start(true);
+    expect(readCliUsage).toHaveBeenCalledWith("grok", expect.any(AbortSignal));
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.list()).toMatchObject([{
+      provider: "grok", accountRef: REF, status: "known", source: "grok-usage", planLabel: "Premium",
+      windows: [{ kind: "weekly", usedPercent: 6.63, resetAt: Date.parse(RESET) / 1000, windowSeconds: 604800 }],
+    }]);
+    expect(log).toHaveBeenCalledWith({ provider: "grok", source: "grok-usage", outcome: "success" });
+    expect(JSON.stringify([log.mock.calls, store.list()])).not.toContain(CURSOR.key);
+    pollers.stop();
+  });
+
+  it("still reads the CLI's limit when the saved login has expired, since the CLI refreshes it", async () => {
+    const { store, fetcher, pollers } = setup({ ...XAI, expired: true }, async () => usage(10));
+    await pollers.start(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.list()).toMatchObject([{ status: "known", source: "grok-usage" }]);
+    pollers.stop();
+  });
+
+  it("falls back to the billing endpoint for an xAI login when the CLI fails, and logs the CLI failure once", async () => {
+    const { store, fetcher, log, pollers } = setup(XAI, async () => { throw new Error("cli_error"); });
+    await pollers.start(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(store.list()).toMatchObject([{ status: "known", source: "grok-billing" }]);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.filter(([event]) => event.source === "grok-usage")).toEqual([
+      [{ provider: "grok", source: "grok-usage", outcome: "error", errorKind: "cli_error" }],
+    ]);
+    pollers.stop();
+  });
+
+  it("falls back to the billing endpoint when the CLI is not available", async () => {
+    const { store, fetcher, log, pollers } = setup(XAI, async () => undefined);
+    await pollers.start(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(store.list()).toMatchObject([{ source: "grok-billing" }]);
+    expect(log).not.toHaveBeenCalledWith(expect.objectContaining({ source: "grok-usage" }));
+    pollers.stop();
+  });
+
+  it("never sends a Cursor key to the billing endpoint: no ring before a reading, an error after one", async () => {
+    let fail = true;
+    const { store, fetcher, pollers } = setup(CURSOR, async () => {
+      if (fail) throw new Error("cli_error");
+      return usage(20);
+    });
+    await pollers.start(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.list()).toEqual([]);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(store.list()).toMatchObject([{ status: "known" }]);
+    fail = true;
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.list()).toMatchObject([{ status: "unknown", errorKind: "cli_error", source: "grok-usage" }]);
+    pollers.stop();
+  });
+
+  it("logs an unreadable CLI report with its shape and falls back for an xAI login", async () => {
+    const { fetcher, log, pollers } = setup(XAI, async () => ({ status: "error", detail: "x" }));
+    await pollers.start(true);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({
+      source: "grok-usage", outcome: "error", errorKind: "invalid_payload", reason: "shape",
+      shape: expect.objectContaining({ keys: { status: "string", detail: "string" } }),
+    }));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    pollers.stop();
+  });
+
+  it("times out a hung CLI after 30 seconds, plus a 5 second grace for one that ignores its signal", async () => {
+    const { log, pollers, readCliUsage } = setup(CURSOR, () => new Promise(() => {}));
+    const started = pollers.start(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(readCliUsage.mock.calls[0][1].aborted).toBe(true);
+    expect(log).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await started;
+    expect(readCliUsage.mock.calls[0][1].aborted).toBe(true);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ source: "grok-usage", errorKind: "timeout" }));
+    pollers.stop();
+  });
+
+  it("drops the CLI result and sends nothing when the login stops being allowed during the run", async () => {
+    let state: { login: Login | undefined } = { login: XAI };
+    const t = setup(XAI, async () => {
+      state.login = undefined; // multi-user switch or runtime removal: no CLI login any more
+      return usage(10);
+    });
+    state = t.state;
+    await t.pollers.start(true);
+    expect(t.fetcher).not.toHaveBeenCalled();
+    expect(t.store.list()).toEqual([]);
+    t.pollers.stop();
+  });
+
+  it("does not fall back with the old key when the login stops being allowed during a failed run", async () => {
+    let state: { login: Login | undefined } = { login: XAI };
+    const t = setup(XAI, async () => {
+      state.login = undefined;
+      throw new Error("cli_error");
+    });
+    state = t.state;
+    await t.pollers.start(true);
+    expect(t.fetcher).not.toHaveBeenCalled();
+    t.pollers.stop();
+  });
+
+  it("drops the CLI result when the account changes during the run", async () => {
+    let state: { login: Login | undefined } = { login: XAI };
+    const t = setup(XAI, async () => {
+      state.login = { ...XAI, userId: "user-2", key: "dummy-other-key" };
+      return usage(10);
+    });
+    state = t.state;
+    await t.pollers.start(true);
+    expect(t.store.list()).toEqual([]);
+    expect(t.fetcher).not.toHaveBeenCalled();
+    t.pollers.stop();
+  });
+
+  it("falls back with the current key when the same account's key rotates during the run", async () => {
+    let state: { login: Login | undefined } = { login: XAI };
+    const t = setup(XAI, async () => {
+      state.login = { ...XAI, key: "dummy-rotated-key" };
+      throw new Error("cli_error");
+    });
+    state = t.state;
+    await t.pollers.start(true);
+    expect(t.fetcher).toHaveBeenCalledTimes(1);
+    expect(new Headers(t.fetcher.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer dummy-rotated-key");
+    t.pollers.stop();
+  });
+
+  it("does not keep showing an old CLI reading when both the CLI and the billing fallback fail", async () => {
+    let fail = false;
+    const t = setup(XAI, async () => {
+      if (fail) throw new Error("cli_error");
+      return usage(20);
+    });
+    await t.pollers.start(true);
+    expect(t.store.list()).toMatchObject([{ status: "known", source: "grok-usage" }]);
+    fail = true;
+    t.fetcher.mockImplementation(async () => new Response("", { status: 401 }));
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(t.store.list()).toMatchObject([{ status: "unknown", errorKind: "token_error" }]);
+    t.pollers.stop();
+  });
+
+  it("shows the billing reading when the CLI fails after an earlier CLI reading", async () => {
+    let fail = false;
+    const t = setup(XAI, async () => {
+      if (fail) throw new Error("cli_error");
+      return usage(20);
+    });
+    await t.pollers.start(true);
+    fail = true;
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(t.store.list()).toMatchObject([{ status: "known", source: "grok-billing" }]);
+    t.pollers.stop();
+  });
+
+  it("runs the CLI again right after a stop and start, and the stopped run sends nothing", async () => {
+    const pending: Array<(value: unknown) => void> = [];
+    const t = setup(XAI, (signal) => new Promise((resolve, reject) => {
+      pending.push(resolve);
+      signal.addEventListener("abort", () => reject(new Error("aborted")));
+    }));
+    void t.pollers.start(true);
+    await vi.advanceTimersByTimeAsync(0);
+    t.pollers.stop();
+    void t.pollers.start(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.readCliUsage).toHaveBeenCalledTimes(2);
+    expect(t.fetcher).not.toHaveBeenCalled();
+    pending[1](usage(5));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.store.list()).toMatchObject([{ status: "known", source: "grok-usage" }]);
+    expect(t.fetcher).not.toHaveBeenCalled();
+    t.pollers.stop();
+  });
+
+  it("raises no stale alert after a polling gap when the billing fallback succeeds", async () => {
+    const t = setup(XAI, async () => undefined);
+    await t.pollers.start(true);
+    expect(t.store.list()).toMatchObject([{ status: "known", source: "grok-billing" }]);
+    vi.setSystemTime(Date.now() + 40 * 60 * 1000); // the Mac slept
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(t.log).not.toHaveBeenCalledWith(expect.objectContaining({ outcome: "stale" }));
+    t.pollers.stop();
+  });
+
+  it("ends the cycle with no reading and no fallback when the CLI run is revoked", async () => {
+    const t = setup(XAI, async () => { throw new CliUsageRevoked(); });
+    await t.pollers.start(true);
+    expect(t.fetcher).not.toHaveBeenCalled();
+    expect(t.store.list()).toEqual([]);
+    expect(t.log).not.toHaveBeenCalled();
+    t.pollers.stop();
+  });
+
+  it("does not fall back when a timed-out run reports it was revoked", async () => {
+    const t = setup(XAI, (signal) => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => setTimeout(() => reject(new CliUsageRevoked()), 100));
+    }));
+    const started = t.pollers.start(true);
+    await vi.advanceTimersByTimeAsync(30_100);
+    await started;
+    expect(t.fetcher).not.toHaveBeenCalled();
+    expect(t.log).not.toHaveBeenCalled();
+    t.pollers.stop();
+  });
+
+  it("falls back after a plain timeout of an xAI login's CLI run", async () => {
+    const t = setup(XAI, (signal) => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("aborted")));
+    }));
+    const started = t.pollers.start(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await started;
+    expect(t.fetcher).toHaveBeenCalledTimes(1);
+    expect(t.log).toHaveBeenCalledWith(expect.objectContaining({ source: "grok-usage", errorKind: "timeout" }));
+    t.pollers.stop();
+  });
+
+  it("ignores a value that arrives after the timeout", async () => {
+    const t = setup(CURSOR, (signal) => new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve(usage(5)));
+    }));
+    const started = t.pollers.start(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await started;
+    expect(t.store.list()).toEqual([]);
+    expect(t.log).toHaveBeenCalledWith(expect.objectContaining({ source: "grok-usage", errorKind: "timeout" }));
+    t.pollers.stop();
+  });
+
+  it("aborts the CLI run on stop", async () => {
+    const { readCliUsage, pollers, store } = setup(CURSOR, () => new Promise(() => {}));
+    void pollers.start(true);
+    await vi.advanceTimersByTimeAsync(0);
+    pollers.stop();
+    expect(readCliUsage.mock.calls[0][1].aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.list()).toEqual([]);
   });
 });
 

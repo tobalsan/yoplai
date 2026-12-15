@@ -1,4 +1,4 @@
-import type { LoginIdentity, QuotaSource, RuntimeQuota } from "@yoplai/shared";
+import type { LoginIdentity, QuotaSource, QuotaWindow, RuntimeQuota } from "@yoplai/shared";
 import {
   describeRefreshError,
   type OAuthTokenLookup,
@@ -6,6 +6,8 @@ import {
 import {
   CLAUDE_HEADER_IDLE_SECONDS,
   QUOTA_AGY_TIMEOUT_MS,
+  QUOTA_CLI_USAGE_ABORT_GRACE_MS,
+  QUOTA_CLI_USAGE_TIMEOUT_MS,
   QUOTA_MAX_BACKOFF_SECONDS,
   QUOTA_POLL_INTERVAL_SECONDS,
   QUOTA_REQUEST_TIMEOUT_MS,
@@ -24,6 +26,7 @@ import type { CliOAuthLogin } from "./cli-oauth-login.js";
 import {
   parseClaudeUsage,
   parseGrokBilling,
+  parseGrokCliUsage,
   parseOpenCodeGoUsage,
   parseWhamUsage,
   type UsageValidationIssue,
@@ -144,6 +147,12 @@ type PollerDeps = {
   listApiKeys?: (provider: string) => Promise<string[]>;
   /** The saved CLI login of a CLI-login provider; `undefined` when absent or not allowed. */
   readCliLogin?: (provider: string) => GrokLogin | undefined;
+  /**
+   * The JSON printed by `grok usage --json`; `undefined` when the CLI is not available
+   * (not installed, signed out, or not allowed). Rejects when the command fails, and with
+   * `CliUsageRevoked` when the runtime was replaced or disallowed during the call.
+   */
+  readCliUsage?: (provider: "grok", signal: AbortSignal) => Promise<unknown>;
   /** The Codex or Claude Code CLI login, used only while Yoplai has no OAuth login for the provider. */
   readCliOAuthLogin?: (provider: string) => Promise<CliOAuthLogin | undefined>;
   resolveToken: (
@@ -156,6 +165,16 @@ type PollerDeps = {
   now: () => number;
   log: (event: QuotaLogEvent) => void;
 };
+
+/**
+ * Thrown by `readCliUsage` when the CLI's runtime was replaced or disallowed during the run:
+ * the poller ends the cycle with no reading and no fallback.
+ */
+export class CliUsageRevoked extends Error {
+  constructor() {
+    super("cli_usage_revoked");
+  }
+}
 
 export function createQuotaPollers(deps: PollerDeps) {
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -269,23 +288,7 @@ export function createQuotaPollers(deps: PollerDeps) {
       pollAntigravity(),
       ...PROVIDERS.map(async (entry) => {
         if (entry.auth === "oauth") return pollOAuth(entry);
-        if (entry.auth === "cli-login") {
-          let login: GrokLogin | undefined;
-          try {
-            login = deps.readCliLogin?.(entry.provider);
-          } catch {
-            login = undefined;
-          }
-          const identity = login && grokIdentity(login.userId);
-          activeRefs.set(entry.provider, new Set(identity ? [identity.accountRef] : []));
-          if (!login || !identity) return;
-          // An expired login makes no request; the CLI refreshes its own login.
-          if (login.expired) {
-            if (hasReading(identity)) deps.store.markError(identity, entry.source, "token_error");
-            return;
-          }
-          return poll(entry, login.key, identity);
-        }
+        if (entry.auth === "cli-login") return pollCliLogin(entry);
         const started = run;
         let keys: string[] = [];
         try {
@@ -301,6 +304,125 @@ export function createQuotaPollers(deps: PollerDeps) {
         await Promise.all(keys.map((key) => poll(entry, key)));
       }),
     ]);
+  }
+  function readCliLogin(provider: Provider): { login: GrokLogin; identity: LoginIdentity } | undefined {
+    let login: GrokLogin | undefined;
+    try {
+      login = deps.readCliLogin?.(provider);
+    } catch {
+      login = undefined;
+    }
+    const identity = login && grokIdentity(login.userId);
+    return login && identity ? { login, identity } : undefined;
+  }
+  /**
+   * One Grok cycle: the CLI's own `grok usage --json` first, which works for every sign-in
+   * (the Cursor one included), then the billing endpoint for an xAI login only.
+   */
+  async function pollCliLogin(entry: (typeof PROVIDERS)[number]): Promise<void> {
+    const started = run;
+    const first = readCliLogin(entry.provider);
+    activeRefs.set(entry.provider, new Set(first ? [first.identity.accountRef] : []));
+    if (!first) return;
+    const { identity } = first;
+    const cliSource = "grok-usage";
+    const cli = await readGrokCliUsage(identity);
+    if (started !== run || !timer || cli.kind === "skip") return;
+    // The login can change, or stop being allowed, while the CLI runs: discard the result.
+    const current = readCliLogin(entry.provider);
+    if (!current || current.identity.accountRef !== identity.accountRef) return;
+    const { login } = current;
+    if (cli.kind === "ok") {
+      deps.store.record(identity, cliSource, cli.windows, cli.observedAt, cli.planLabel);
+      failureLogged.delete(JSON.stringify([entry.provider, identity.accountRef, cliSource]));
+      deps.log({ provider: entry.provider, source: cliSource, outcome: "success" });
+      checkStale(identity, entry.provider, cliSource);
+      return;
+    }
+    if (cli.kind === "error") logCliFailure(entry.provider, identity, cli);
+    // The CLI reading is now out of date, so a failed fallback cannot leave it showing.
+    const seen = hasReading(identity);
+    if (seen) deps.store.markError(identity, cliSource, cli.errorKind);
+    // An expired login makes no request; the CLI refreshes its own login.
+    if (login.expired) {
+      if (seen) deps.store.markError(identity, entry.source, "token_error");
+    } else if (login.billing) {
+      // Only an xAI login is accepted by the billing endpoint; a Cursor key gets a 401.
+      return poll(entry, login.key, identity); // runs its own stale check
+    }
+    if (seen) checkStale(identity, entry.provider, cliSource);
+  }
+  type CliUsageResult =
+    | { kind: "skip" } // a run in flight, or the runtime changed under it
+    | { kind: "ok"; windows: QuotaWindow[]; planLabel?: string; observedAt: number }
+    | { kind: "unavailable"; errorKind: "no_cli" }
+    | { kind: "error"; errorKind: string; shape?: QuotaLogEvent["shape"] };
+  /** Runs `grok usage --json` under a 30 s timeout; aborted by stop(). */
+  async function readGrokCliUsage(identity: LoginIdentity): Promise<CliUsageResult> {
+    if (!deps.readCliUsage) return { kind: "unavailable", errorKind: "no_cli" };
+    const key = JSON.stringify(["grok", identity.accountRef, "grok-usage"]);
+    if (controllers.has(key)) return { kind: "skip" };
+    const controller = new AbortController();
+    controllers.set(key, controller);
+    const timeout = setTimeout(() => controller.abort(), QUOTA_CLI_USAGE_TIMEOUT_MS);
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const observedAt = deps.now();
+      type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
+      const settled: Promise<Settled> = deps.readCliUsage("grok", controller.signal).then(
+        (value) => ({ ok: true, value }),
+        (error: unknown) => ({ ok: false, error })
+      );
+      const aborted = new Promise<void>((resolve) =>
+        controller.signal.addEventListener("abort", () => resolve(), { once: true })
+      );
+      let outcome = await Promise.race([settled, aborted.then(() => undefined)]);
+      // After an abort, give the call a moment to say how it ended (CliUsageRevoked, say),
+      // without waiting forever on one that ignores its signal.
+      outcome ??= await Promise.race([
+        settled,
+        new Promise<Settled>((resolve) => {
+          grace = setTimeout(() => resolve({ ok: false, error: new Error("timeout") }), QUOTA_CLI_USAGE_ABORT_GRACE_MS);
+        }),
+      ]);
+      if (!outcome.ok && outcome.error instanceof CliUsageRevoked) return { kind: "skip" };
+      if (!outcome.ok || controller.signal.aborted)
+        return { kind: "error", errorKind: controller.signal.aborted ? "timeout" : "cli_error" };
+      const payload = outcome.value;
+      if (payload === undefined) return { kind: "unavailable", errorKind: "no_cli" };
+      const parsed = parseGrokCliUsage(payload, observedAt);
+      if (!parsed.ok)
+        return { kind: "error", errorKind: "invalid_payload", shape: payloadShape(payload, parsed.issues ?? []) };
+      return {
+        kind: "ok",
+        windows: parsed.windows,
+        observedAt,
+        ...(parsed.planLabel === undefined ? {} : { planLabel: parsed.planLabel }),
+      };
+    } finally {
+      clearTimeout(timeout);
+      if (grace) clearTimeout(grace);
+      if (controllers.get(key) === controller) controllers.delete(key);
+    }
+  }
+  /** One log line per failure streak; the billing fallback logs its own outcome. */
+  function logCliFailure(
+    provider: Provider,
+    identity: LoginIdentity,
+    failure: Extract<CliUsageResult, { kind: "error" }>
+  ) {
+    const key = JSON.stringify([provider, identity.accountRef, "grok-usage"]);
+    if (failureLogged.has(key)) return;
+    failureLogged.add(key);
+    deps.log({
+      provider,
+      source: "grok-usage",
+      outcome: "error",
+      errorKind: failure.errorKind,
+      ...(failure.errorKind === "invalid_payload"
+        ? { reason: "shape" as const, ...(failure.shape ? { shape: failure.shape } : {}) }
+        : {}),
+    });
   }
   /** Yoplai's own OAuth login first; the provider's CLI login only when Yoplai has none. */
   async function pollOAuth(entry: ProviderEntry): Promise<void> {
@@ -518,7 +640,7 @@ export function createQuotaPollers(deps: PollerDeps) {
       });
     } finally {
       if (timeout) clearTimeout(timeout);
-      controllers.delete(loginKey);
+      if (controllers.get(loginKey) === controller) controllers.delete(loginKey);
       if (identity && (!direct || hasReading(identity)))
         checkStale(identity, provider, source);
     }
@@ -553,6 +675,8 @@ export function createQuotaPollers(deps: PollerDeps) {
       timer = undefined;
       run += 1;
       for (const controller of controllers.values()) controller.abort();
+      // A restart must not wait on the runs it just aborted.
+      controllers.clear();
       agyController?.abort();
     },
   };
