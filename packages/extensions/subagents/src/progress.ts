@@ -88,6 +88,8 @@ export function formatProgressLine(event: unknown): { kind: "text" | "tool"; tex
     text = prose(item.text);
   } else if (raw?.type === "event_msg" && payload?.type === "agent_message") {
     text = prose(payload.message);
+  } else if (raw?.type === "text" && record(raw.part)?.type === "text") {
+    text = prose(record(raw.part)?.text);
   } else if (raw?.type === "assistant" || (raw?.type === "message_end" && message?.role === "assistant")) {
     const blocks = Array.isArray(message?.content) ? message.content.map(record) : [];
     text = prose(blocks.filter((block) => block?.type === "text").map((block) => block?.text).join("\n"));

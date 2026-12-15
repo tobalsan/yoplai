@@ -243,6 +243,43 @@ async function writeResumableProjectSubagentRun(
 }
 
 describe("subagents extension profile resolution", () => {
+  it.each(["opencode", "antigravity", "grok"] as const)("hides and refuses a %s profile in a sandbox", async (cli) => {
+    const config: GatewayConfig = {
+      agents: [], sessions: { idleMinutes: 360 },
+      extensions: { subagents: { profiles: [{ name: "Scout", cli }] } },
+    };
+    const agent = {
+      id: "scout", model: { provider: "orchard", model: "small" },
+      sandbox: AgentSandboxConfigSchema.parse({ enabled: true }),
+    } as AgentConfig;
+    await subagentsExtension.start(context(config));
+    try {
+      expect(await subagentsExtension.getSystemPromptContributions?.(agent)).not.toContain("Profile Scout");
+      const [tool] = (await subagentsExtension.getAgentTools?.(agent)) ?? [];
+      expect(await tool!.execute({
+        action: "start", label: "Canopy", profile: "Scout", prompt: "Check the canopy.",
+      }, { agent, config, subagent: { sandboxed: true } })).toMatchObject({
+        isError: true, error: expect.stringContaining("runs a host CLI and is not available to sandboxed agents"),
+      });
+    } finally {
+      await subagentsExtension.stop();
+    }
+  });
+
+  it("names all supported CLIs when an HTTP start supplies an unknown CLI", async () => {
+    const app = new Hono();
+    subagentsExtension.registerRoutes(app);
+    const response = await app.request("/subagents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cli: "gemini" }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "cli must be one of: claude, codex, pi, opencode, antigravity, grok",
+    });
+  });
+
   it("only advertises the calling agent's model on Pi", async () => {
     const pi = { id: "scout", sdk: "pi", model: { provider: "orchard", model: "small" } } as AgentConfig;
     const cli = { ...pi, sdk: "codex", model: { provider: "codex", model: "sample-cli" } };

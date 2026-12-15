@@ -1201,7 +1201,7 @@ export type ProjectsExtensionConfig = z.infer<
   typeof ProjectsExtensionConfigSchema
 >;
 
-export const SubagentRuntimeCliSchema = z.enum(["codex", "claude", "pi"]);
+export const SubagentRuntimeCliSchema = z.enum(["codex", "claude", "pi", "opencode", "antigravity", "grok"]);
 export type SubagentRuntimeCli = z.infer<typeof SubagentRuntimeCliSchema>;
 
 const CliSubagentProfileSchema = z.object({

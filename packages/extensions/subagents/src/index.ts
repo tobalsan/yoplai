@@ -11,7 +11,6 @@ import type {
   OrchestratorSource,
   SubagentModelInfo,
   SubagentReportInput,
-  SubagentRuntimeCli,
   SubagentRuntimeProfile,
 } from "@yoplai/shared";
 import { isPiSdk, SubagentsExtensionConfigSchema, SubagentRunStatusSchema } from "@yoplai/shared";
@@ -30,6 +29,7 @@ import {
   deleteSubagentRun,
   awaitSubagentResult,
   PI_TOOL_ONLY,
+  SUPPORTED_SUBAGENT_CLIS,
   getLiveSubagentRunsByCwd,
   getSubagentLogs,
   getSubagentToolLogs,
@@ -301,7 +301,7 @@ function registerSubagentRoutes(app: Hono): void {
     const sliceId = readOptionalString(body.sliceId);
 
     if (!cli || !isSupportedSubagentCli(cli)) {
-      return c.json({ error: "cli must be codex, claude, or pi" }, 400);
+      return c.json({ error: `cli must be one of: ${SUPPORTED_SUBAGENT_CLIS.join(", ")}` }, 400);
     }
     if (!cwd || !prompt || !label) {
       return c.json({ error: "cwd, prompt, and label are required" }, 400);
@@ -309,7 +309,7 @@ function registerSubagentRoutes(app: Hono): void {
 
     try {
       const run = await startSubagentRun(runtimeOptions(), {
-        cli: cli as SubagentRuntimeCli,
+        cli,
         cwd,
         prompt,
         label,

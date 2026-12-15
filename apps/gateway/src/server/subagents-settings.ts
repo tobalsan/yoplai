@@ -18,7 +18,14 @@ type Settings = { enabled?: boolean; builtinModels?: boolean; profiles?: Profile
 type RawConfig = { extensions?: { subagents?: Settings } };
 type InstallState = "installed" | "not-installed" | "unknown";
 
-const cliRuntimes = { codex: "codex", claude: "claude-code", pi: "pi-cli" } satisfies Record<SubagentRuntimeCli, string>;
+const cliRuntimes = {
+  codex: "codex",
+  claude: "claude-code",
+  pi: "pi-cli",
+  opencode: "opencode",
+  antigravity: "antigravity",
+  grok: "grok",
+} satisfies Record<SubagentRuntimeCli, string>;
 
 async function cliInstallStates() {
   const statuses = await readRuntimeStatuses({ refresh: false });
@@ -28,7 +35,7 @@ async function cliInstallStates() {
     if (!current || current === "unknown") return "unknown";
     return "installed";
   };
-  return { codex: state(cliRuntimes.codex), claude: state(cliRuntimes.claude), pi: state(cliRuntimes.pi) };
+  return Object.fromEntries(SubagentRuntimeCliSchema.options.map((cli) => [cli, state(cliRuntimes[cli])]));
 }
 
 async function builtInModels() {
@@ -179,9 +186,9 @@ export function createSubagentsSettingsRoutes(deps: {
   routes.get("/models", async (c) => {
     const singleUserOnly = await deps.showsLocalClis(c);
     const [models, clis] = await Promise.all([deps.listModels({ singleUserOnly }), cliInstallStates()]);
-    const installed = new Set<string>(Object.entries(cliRuntimes)
-      .filter(([cli]) => clis[cli as SubagentRuntimeCli] === "installed")
-      .map(([, runtime]) => runtime));
+    const installed = new Set<string>(SubagentRuntimeCliSchema.options
+      .filter((cli) => clis[cli] === "installed")
+      .map((cli) => cliRuntimes[cli]));
     return c.json(modelListResponse(models.filter(({ runtime }) => !runtime || singleUserOnly && installed.has(runtime))));
   });
   routes.put("/builtin-models", async (c) => {

@@ -10,7 +10,12 @@ import { normalizeRunMode, resolveProfile } from "../profiles/resolver.js";
 import { ensureProjectIntegrationBranch } from "../projects/branches.js";
 import type { ProjectListItem } from "../projects/store.js";
 import type { SubagentListItem } from "../subagents/index.js";
-import type { SpawnSubagentInput } from "../subagents/runner.js";
+import {
+  getUnsupportedSubagentCliError,
+  isSupportedSubagentCli,
+  type SpawnSubagentInput,
+  type SubagentCli,
+} from "../subagents/runner.js";
 import { getProjectsWorktreeRoot } from "../util/paths.js";
 import type { OrchestratorConfig } from "./config.js";
 import {
@@ -200,6 +205,11 @@ async function recentThreadBlock(projectDir: string): Promise<string> {
   }
 }
 
+function projectCli(cli: CliSubagentProfile["cli"]): SubagentCli {
+  if (!isSupportedSubagentCli(cli)) throw new Error(getUnsupportedSubagentCliError(cli));
+  return cli;
+}
+
 export class OrchestratorRunPlanner {
   constructor(
     private readonly config: GatewayConfig,
@@ -266,11 +276,12 @@ export class OrchestratorRunPlanner {
     profile: CliSubagentProfile,
     slug: string
   ): Promise<SpawnSubagentInput> {
+    const cli = projectCli(profile.cli);
     const promptTemplate = await readPromptTemplate(profile.name);
     return {
       projectId: project.id,
       slug,
-      cli: profile.cli,
+      cli,
       name: profile.name,
       prompt: this.promptFactory.buildShaperPrompt(
         {
@@ -298,6 +309,7 @@ export class OrchestratorRunPlanner {
     profile: CliSubagentProfile,
     slug: string
   ): Promise<SpawnSubagentInput> {
+    const cli = projectCli(profile.cli);
     const { slice, project } = item;
     const repo =
       typeof project.frontmatter.repo === "string"
@@ -313,7 +325,7 @@ export class OrchestratorRunPlanner {
       projectId: project.id,
       sliceId: slice.id,
       slug,
-      cli: profile.cli,
+      cli,
       name: profile.name,
       prompt: this.promptFactory.buildWorkerPrompt({
         sliceId: slice.id,
@@ -335,12 +347,13 @@ export class OrchestratorRunPlanner {
     slug: string,
     workerWorkspaces: Array<{ name: string; cli?: string; path: string }>
   ): SpawnSubagentInput {
+    const cli = projectCli(profile.cli);
     const { slice, project } = item;
     return {
       projectId: project.id,
       sliceId: slice.id,
       slug,
-      cli: profile.cli,
+      cli,
       name: profile.name,
       prompt: this.promptFactory.buildReviewerPrompt({
         sliceId: slice.id,
@@ -362,6 +375,7 @@ export class OrchestratorRunPlanner {
     slug: string,
     runs: SubagentListItem[]
   ): Promise<SpawnSubagentInput> {
+    const cli = projectCli(profile.cli);
     const { slice, project } = item;
     const repo =
       typeof project.frontmatter.repo === "string"
@@ -386,7 +400,7 @@ export class OrchestratorRunPlanner {
       projectId: project.id,
       sliceId: slice.id,
       slug,
-      cli: profile.cli,
+      cli,
       name: profile.name,
       prompt: this.promptFactory.buildMergerPrompt({
         sliceId: slice.id,

@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type { SubagentChangedEvent } from "@yoplai/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  awaitSubagentResult,
   buildArgs,
   getSubagentLogs,
   getSubagentRun,
@@ -15,6 +16,11 @@ import {
   waitForSubagentBackgroundWork,
   __subagentTestHooks,
 } from "./runtime.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  return { ...actual, stat: vi.fn(actual.stat) };
+});
 
 let tempDir: string;
 const pendingRuns = new Set<string>();
@@ -128,6 +134,90 @@ describe("subagent runtime logs", () => {
         updates: [{ kind: "text", text: "Checking the draft" }],
       });
     } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    { cli: "opencode", binary: "opencode", fixture: "opencode-2.5.1", sessionId: "ses_example", flag: "-s", tool: "shell", progress: "The canopy is ready." },
+    { cli: "grok", binary: "grok", fixture: "grok-2.0.15", sessionId: "session-example", flag: "-r", tool: "shell", progress: "The canopy check is complete." },
+    { cli: "antigravity", binary: "agy", fixture: "agy-1.5.31", sessionId: "00000000-0000-4000-8000-000000000001", flag: "--conversation", tool: "run_command", progress: null },
+  ] as const)("reads $cli answers and resumes the same session for an async report", async ({
+    cli, binary, fixture, sessionId, flag, tool, progress,
+  }) => {
+    const readFixture = (suffix = "") =>
+      fs.readFile(new URL(`./fixtures/${fixture}${suffix}.jsonl`, import.meta.url), "utf8");
+    const plain = (await readFixture()).trimEnd();
+    const withTool = await readFixture("-tool");
+    const bin = path.join(tempDir, "bin");
+    await fs.mkdir(bin);
+    await fs.writeFile(path.join(bin, binary), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.includes("Check the marker.")) {
+  const index = args.indexOf(${JSON.stringify(flag)});
+  if (index < 0 || args[index + 1] !== ${JSON.stringify(sessionId)}) process.exit(2);
+  process.stdout.write(${JSON.stringify(withTool)});
+} else {
+  process.stdout.write(${JSON.stringify(plain.slice(0, 15))});
+  setTimeout(() => process.stdout.write(${JSON.stringify(plain.slice(15))}), 30);
+}
+`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH ?? ""}`);
+    const report = vi.fn();
+    const options = { ...runtimeOptions(), report };
+    try {
+      const run = await startSubagentRun(options, {
+        cli, cwd: tempDir, label: "Scout", prompt: "Check the canopy.",
+        mode: "sync", sessionId: "parent-session", agentId: "scout",
+      });
+      await expect(awaitSubagentResult(options, run)).resolves.toMatchObject({
+        status: "done", output: "The canopy is ready.",
+      });
+      const done = await getSubagentRun(options, run.id);
+      expect(done).toMatchObject({ cliSessionId: sessionId, latestOutput: "The canopy is ready." });
+      expect(done?.updates?.map(({ kind, text }) => ({ kind, text }))).toEqual(
+        progress ? [{ kind: "text", text: progress }] : [],
+      );
+
+      const resumed = await resumeSubagentRun(options, run.id, {
+        prompt: "Check the marker.",
+        native: { mode: "async", sessionId: "parent-session", agentId: "scout" },
+        reportBack: { agentId: "scout", owner: "local", target: "main" },
+      });
+      await waitForSubagentAttempt(run.id, resumed.startedAt);
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        status: "done", output: "The marker is present.", target: "main",
+      }));
+      const { events } = await getSubagentLogs(options, run.id, 0);
+      expect(events).toContainEqual({ type: "user", text: "Check the marker." });
+      expect(events).toContainEqual(expect.objectContaining({
+        type: "tool_output", text: expect.stringContaining("sample-marker"),
+        tool: expect.objectContaining({ name: tool }),
+      }));
+      expect(events.every(({ type }) =>
+        ["user", "assistant", "result", "tool_call", "tool_output"].includes(type)
+      )).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("names the missing Antigravity binary", async () => {
+    vi.stubEnv("PATH", "");
+    const stat = (await vi.importActual<typeof fs>("node:fs/promises")).stat;
+    const statMock = vi.mocked(fs.stat).mockImplementation((...args) => {
+      if (typeof args[0] === "string" && path.basename(args[0]) === "agy") {
+        return Promise.reject(Object.assign(new Error("Fixture binary is absent"), { code: "ENOENT" }));
+      }
+      return stat(...args);
+    });
+    try {
+      await expect(startSubagentRun(runtimeOptions(), {
+        cli: "antigravity", cwd: tempDir, label: "Scout", prompt: "Check the canopy.",
+      })).rejects.toThrow("antigravity CLI not found (looked for `agy`)");
+    } finally {
+      statMock.mockImplementation(stat);
       vi.unstubAllEnvs();
     }
   });
@@ -1360,6 +1450,30 @@ exec sleep 4
 });
 
 describe("subagent harness args", () => {
+  it.each([
+    {
+      cli: "opencode",
+      start: ["run", "--format", "json", "--auto", "hi"],
+      resume: ["run", "--format", "json", "--auto", "-m", "example/model", "-s", "test-session", "hi"],
+    },
+    {
+      cli: "grok",
+      start: ["-p", "hi", "--output-format", "stream-json", "--always-approve"],
+      resume: ["-p", "hi", "--output-format", "stream-json", "--always-approve", "-m", "example/model", "--reasoning-effort", "high", "-r", "test-session"],
+    },
+    {
+      cli: "antigravity",
+      start: ["-p", "hi", "--output-format", "stream-json", "--dangerously-skip-permissions"],
+      resume: ["-p", "hi", "--output-format", "stream-json", "--dangerously-skip-permissions", "--model", "example/model", "--effort", "high", "--conversation", "test-session"],
+    },
+  ] as const)("builds $cli start and resume arguments", ({ cli, start, resume }) => {
+    expect(buildArgs(cli, "hi", {})).toEqual(start);
+    expect(buildArgs(cli, "hi", { model: "default" })).toEqual(start);
+    expect(buildArgs(cli, "hi", {
+      model: "example/model", reasoningEffort: "high", sessionId: "test-session",
+    })).toEqual(resume);
+  });
+
   it("passes reasoning effort to codex via model_reasoning_effort", () => {
     const args = buildArgs("codex", "hi", { model: "m", reasoningEffort: "high" });
     expect(args).toContain("model_reasoning_effort=high");

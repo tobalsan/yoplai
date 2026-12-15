@@ -180,7 +180,7 @@ Enable optional features in root `extensions`:
 
 Agent-specific tool extensions also require an entry in `agent.yaml`. See [Configuration](docs/configuration.md) and [Extensions](docs/extensions.md).
 
-Use **Settings → Configuration → Subagents** to edit named delegation profiles and built-in model suggestions. On a multi-user gateway, superadmins find the same controls under **Settings → Administration → Agent management**. Saves apply to the next subagent run.
+Use **Settings → Configuration → Subagents** to edit named delegation profiles and built-in model suggestions. On a multi-user gateway, superadmins find the same controls under **Settings → Administration → Agent management**. Saves apply to the next subagent run. The Device picker offers installed Codex, Claude Code, Pi, OpenCode, Antigravity, and Grok models.
 
 In Settings, **Extensions** opens the Catalog and **MCP servers** manages shared servers. On a multi-user gateway, a superadmin can use each page's **Visibility** tab to feature or hide entries on agent pages. Use **Add server** on the MCP servers page to add a shared server.
 

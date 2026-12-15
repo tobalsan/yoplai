@@ -1,0 +1,6 @@
+{"type":"system","session_id":"session-example","subtype":"init"}
+{"type":"assistant","session_id":"session-example","message":{"content":[{"type":"text","text":"The marker check is complete."}]}}
+{"type":"tool_call","session_id":"session-example","subtype":"started","call_id":"call-example","tool_call":{"shellToolCall":{"args":{"command":"printf sample-marker"}}}}
+{"type":"tool_call","session_id":"session-example","subtype":"completed","call_id":"call-example","tool_call":{"shellToolCall":{"args":{"command":"printf sample-marker"},"result":{"success":{"command":"printf sample-marker","stdout":"sample-marker"},"isBackground":false}}}}
+{"type":"assistant","session_id":"session-example","message":{"content":[{"type":"text","text":"I saw the sample marker."}]}}
+{"type":"result","session_id":"session-example","subtype":"success","result":"The marker is present."}

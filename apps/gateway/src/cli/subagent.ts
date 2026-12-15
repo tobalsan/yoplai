@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { readEnv, resolveBindHost } from "@yoplai/shared";
+import { readEnv, resolveBindHost, SubagentRuntimeCliSchema } from "@yoplai/shared";
 import { logError } from "../logging.js";
 
 // Agent shells spawn `yoplai subagents` for every call, so the token cache and
@@ -329,7 +329,7 @@ export function registerSubagentCommands(program: Command): void {
 
   runtime
     .command("start")
-    .option("--cli <cli>", "CLI harness (codex|claude|pi)")
+    .option("--cli <cli>", `CLI harness (${SubagentRuntimeCliSchema.options.join("|")})`)
     .option("--profile <name>", "Subagent profile name")
     .requiredOption("--cwd <path>", "Run working directory")
     .requiredOption("--prompt <text>", "Prompt")

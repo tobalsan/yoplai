@@ -12,6 +12,9 @@ export const cliTargets = {
   pi: { runtime: "pi-cli", icon: "pi", label: "Pi CLI" },
   codex: { runtime: "codex", icon: "chatgpt", label: "Codex CLI" },
   claude: { runtime: "claude-code", icon: "claude", label: "Claude Code" },
+  opencode: { runtime: "opencode", icon: "opencode", label: "OpenCode CLI" },
+  antigravity: { runtime: "antigravity", icon: "cli", label: "Antigravity" },
+  grok: { runtime: "grok", icon: "cli", label: "Grok" },
 } satisfies Record<SubagentRuntimeCli, { runtime: string; icon: string; label: string }>;
 
 function cliFor(runtime?: string) {
