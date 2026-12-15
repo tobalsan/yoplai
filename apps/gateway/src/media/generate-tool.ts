@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ContainerExtensionTool, ExtensionAgentToolContext, GatewayConfig } from "@yoplai/shared";
+import type { ContainerExtensionTool, ExtensionAgentToolContext, GatewayConfig } from "@mage/shared";
 import { ensurePathWithinDir, sanitizeFilename } from "../sdk/container/launch-spec.js";
 import { generateImage } from "./generate.js";
 

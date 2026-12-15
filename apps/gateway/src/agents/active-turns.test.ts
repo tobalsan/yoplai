@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let home: string;
-const original = process.env.YOPLAI_HOME;
+const original = process.env.MAGE_HOME;
 
 async function load() {
   vi.resetModules();
@@ -20,13 +20,13 @@ function readState() {
 
 describe("active turns state file", () => {
   beforeEach(() => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-turns-"));
-    process.env.YOPLAI_HOME = home;
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "mage-turns-"));
+    process.env.MAGE_HOME = home;
   });
   afterEach(() => {
     vi.restoreAllMocks();
-    if (original === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = original;
+    if (original === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = original;
     fs.rmSync(home, { recursive: true, force: true });
   });
 

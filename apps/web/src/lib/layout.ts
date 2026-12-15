@@ -1,9 +1,9 @@
 import { createSignal } from "solid-js";
 import { readMigratedLocal } from "./local-storage";
 
-export const SIDEBAR_COLLAPSED_STORAGE_KEY = "yoplai:sidebar-collapsed";
-export const RIGHT_PANEL_COLLAPSED_STORAGE_KEY = "yoplai:right-panel-collapsed";
-export const ZEN_MODE_STORAGE_KEY = "yoplai:zen-mode";
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = "mage:sidebar-collapsed";
+export const RIGHT_PANEL_COLLAPSED_STORAGE_KEY = "mage:right-panel-collapsed";
+export const ZEN_MODE_STORAGE_KEY = "mage:zen-mode";
 
 function readStoredBoolean(key: string): boolean {
   return readMigratedLocal(key) === "true";

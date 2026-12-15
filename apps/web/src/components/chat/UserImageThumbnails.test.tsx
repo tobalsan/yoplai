@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { getByRole, queryByRole } from "@testing-library/dom";
 import { render } from "solid-js/web";
-import type { FileBlock } from "@yoplai/shared";
+import type { FileBlock } from "@mage/shared";
 import { ChatReadOnlyContext } from "./ChatBlocks";
 import { LegacyUserMessage } from "./UserImageThumbnails";
 

@@ -191,7 +191,7 @@ describe("Archived rooms section", () => {
 it("lets an eligible user choose Conversation detail with arrow keys and keeps the saved value for members", () => {
   setCapabilitiesForTests({ multiUser: false });
   setDetailLevel("simple");
-  localStorage.removeItem("yoplai:detail-level");
+  localStorage.removeItem("mage:detail-level");
   serve();
   const page = mount();
   try {
@@ -204,11 +204,11 @@ it("lets an eligible user choose Conversation detail with arrow keys and keeps t
     simple.focus();
     fireEvent.keyDown(simple, { key: "ArrowRight" });
     expect(group.getByRole("radio", { name: "Full", checked: true })).toBe(document.activeElement);
-    expect(localStorage.getItem("yoplai:detail-level")).toBe("full");
+    expect(localStorage.getItem("mage:detail-level")).toBe("full");
 
     setCapabilitiesForTests({ multiUser: true, user: { id: "reader", role: "user" } });
     expect(page.queryByRole("radiogroup", { name: "Conversation detail" })).toBeNull();
-    expect(localStorage.getItem("yoplai:detail-level")).toBe("full");
+    expect(localStorage.getItem("mage:detail-level")).toBe("full");
     setCapabilitiesForTests({ multiUser: true, user: { id: "owner", role: "superadmin" } });
     expect(page.getByRole("radio", { name: "Full", checked: true })).toBeTruthy();
   } finally {

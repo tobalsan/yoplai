@@ -126,7 +126,7 @@ afterEach(() => {
 it("summarizes a collapsed group and keeps the agent being read in view", async () => {
   window.history.replaceState(null, "", "/chat/local");
   groups = [{ id: "research", name: "Research", agentIds: ["local", "linked@studio", "new"] }];
-  localStorage.setItem("yoplai:collapsed-agent-groups", '["research"]');
+  localStorage.setItem("mage:collapsed-agent-groups", '["research"]');
   entries = {
     local: idle,
     "linked@studio": { ...idle, unread: true, lastResponseAt: responseAt },
@@ -143,7 +143,7 @@ it("summarizes a collapsed group and keeps the agent being read in view", async 
 it("shows pinned members in their group's summary while keeping their links on the shelf", async () => {
   groups = [{ id: "research", name: "Research", agentIds: ["linked@studio", "new"] }];
   pinned = ["linked@studio", "new"];
-  localStorage.setItem("yoplai:collapsed-agent-groups", '["research"]');
+  localStorage.setItem("mage:collapsed-agent-groups", '["research"]');
   entries = {
     "linked@studio": { ...idle, unread: true, lastResponseAt: responseAt },
     new: { ...idle, running: true },
@@ -233,7 +233,7 @@ it("holds the working subtitle until the finale releases unread and read rows", 
 
 it("waits for Nova to release unread when a group expands during the fade", async () => {
   groups = [{ id: "research", name: "Research", agentIds: ["local"] }];
-  localStorage.setItem("yoplai:collapsed-agent-groups", '["research"]');
+  localStorage.setItem("mage:collapsed-agent-groups", '["research"]');
   entries = { local: { ...idle, running: true } };
   const view = mount();
   await flush();
@@ -340,7 +340,7 @@ it("starts quietly, rings on an idle reply found by the poll, and ignores older 
   await vi.advanceTimersByTimeAsync(250);
   await vi.advanceTimersByTimeAsync(150);
   expect(play).toHaveBeenCalledTimes(1);
-  localStorage.setItem("yoplai:notify-sound", "off");
+  localStorage.setItem("mage:notify-sound", "off");
   entries = { "linked@studio": { ...idle, lastResponseAt: responseAt + 2000 } };
   Socket.instances[0].nudge("linked@studio");
   await flush();

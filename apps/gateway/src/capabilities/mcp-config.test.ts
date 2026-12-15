@@ -18,7 +18,7 @@ afterEach(async () => {
 
 describe("mergeMcpServerConfig", () => {
   it("preserves existing servers while attaching the selected server", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "yoplai-mcp-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "mage-mcp-"));
     dirs.push(dir);
     await writeFile(
       path.join(dir, "mcp.json"),

@@ -1,5 +1,5 @@
 {
-  "name": "@yoplai/extension-multi-user",
+  "name": "@mage/extension-multi-user",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -30,7 +30,7 @@
     "build": "tsc"
   },
   "dependencies": {
-    "@yoplai/shared": "workspace:*",
+    "@mage/shared": "workspace:*",
     "@better-auth/api-key": "1.6.30",
     "better-auth": "1.6.30",
     "better-sqlite3": "^13.2.0",

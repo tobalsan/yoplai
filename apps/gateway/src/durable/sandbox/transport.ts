@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
-import { encodeEnvBytes, encodeEnvFrame, ENV_BINARY_CHUNK_BYTES, type EnvError, type EnvRequest, type EnvResponse } from "@yoplai/shared/execution-env-wire";
+import { encodeEnvBytes, encodeEnvFrame, ENV_BINARY_CHUNK_BYTES, type EnvError, type EnvRequest, type EnvResponse } from "@mage/shared/execution-env-wire";
 
 export type EnvPipes = {
   input: Writable;

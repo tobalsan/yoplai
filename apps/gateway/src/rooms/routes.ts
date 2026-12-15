@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { roomMentions, UserFacingError } from "@yoplai/shared";
+import { roomMentions, UserFacingError } from "@mage/shared";
 import { assertCliRuntimeRun } from "../agent-management/cli-runtimes.js";
 import { z } from "zod";
 import { listDashboardRecipients } from "../canvas/http-auth.js";

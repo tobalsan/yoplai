@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import type { ToolLabelTemplates } from "@yoplai/shared/tool-labels";
+import type { ToolLabelTemplates } from "@mage/shared/tool-labels";
 import { fetchToolLabels } from "../api/tool-labels";
 
 const [toolLabelTemplates, setToolLabelTemplates] =

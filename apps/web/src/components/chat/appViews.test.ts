@@ -21,16 +21,16 @@ describe("app views", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "session", () => [fileCall("a", "a.md"), fileCall("b", "b.md")]);
       views.restore({ tabs: [
-        { key: "yoplai\nui://yoplai/file-viewer\nb.md" },
+        { key: "mage\nui://yoplai/file-viewer\nb.md" },
         { key: "missing" },
-        { key: "yoplai\nui://yoplai/file-viewer\na.md" },
-        { key: "yoplai\nui://yoplai/file-viewer\nb.md" },
-      ], active: "yoplai\nui://yoplai/file-viewer\na.md" });
+        { key: "mage\nui://yoplai/file-viewer\na.md" },
+        { key: "mage\nui://yoplai/file-viewer\nb.md" },
+      ], active: "mage\nui://yoplai/file-viewer\na.md" });
       expect(views.tabs().map((tab) => tab.key)).toEqual([
-        "yoplai\nui://yoplai/file-viewer\nb.md",
-        "yoplai\nui://yoplai/file-viewer\na.md",
+        "mage\nui://yoplai/file-viewer\nb.md",
+        "mage\nui://yoplai/file-viewer\na.md",
       ]);
-      expect(views.activeKey()).toBe("yoplai\nui://yoplai/file-viewer\na.md");
+      expect(views.activeKey()).toBe("mage\nui://yoplai/file-viewer\na.md");
       expect(views.panel()?.latest.id).toBe("a");
       dispose();
     });
@@ -41,9 +41,9 @@ describe("app views", () => {
       const [calls, setCalls] = createSignal<AppViewCall[]>([]);
       const [scope, setScope] = createSignal("maple:chat");
       const views = createAppViews(() => "session", calls, scope);
-      views.restore({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } }], active: "missing" });
+      views.restore({ tabs: [{ key: "mage\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } }], active: "missing" });
       expect(views.frame()).toEqual({ kind: "dashboard", id: "garden", title: "Garden" });
-      expect(views.activeKey()).toBe("yoplai\nui://yoplai/dashboard\ngarden");
+      expect(views.activeKey()).toBe("mage\nui://yoplai/dashboard\ngarden");
       const view = { server: "yoplai", tool: "dashboard", resourceUri: "ui://yoplai/dashboard", key: "garden" };
       setCalls([{ id: "garden-result", timestamp: 1, result: { view: { ...view, recordId: "garden-record" } } }]);
       expect(views.frame()).toBeUndefined();
@@ -60,8 +60,8 @@ describe("app views", () => {
       views.openFrame({ kind: "dashboard", id: "garden", title: "Dashboard" });
       views.openFrame({ kind: "dashboard", id: "garden", title: "Dashboard", gateway: "east", query: "week=3" });
       expect(views.tabs().map((tab) => tab.key)).toEqual([
-        "yoplai\nui://yoplai/dashboard\ngarden",
-        "yoplai\nui://yoplai/dashboard\neast\ngarden",
+        "mage\nui://yoplai/dashboard\ngarden",
+        "mage\nui://yoplai/dashboard\neast\ngarden",
       ]);
       const saved = load("maple@east", "session");
       expect(saved?.tabs.map((tab) => tab.frame)).toEqual([
@@ -83,7 +83,7 @@ describe("app views", () => {
       const [calls, setCalls] = createSignal<AppViewCall[]>([]);
       const views = createAppViews(() => "session", calls, undefined, undefined, () => "east");
       views.openFrame({ kind: "dashboard", id: "garden", title: "Garden", gateway: "east" });
-      const key = "yoplai\nui://yoplai/dashboard\neast\ngarden";
+      const key = "mage\nui://yoplai/dashboard\neast\ngarden";
       expect(views.tabs().map((tab) => tab.key)).toEqual([key]);
       const view = { server: "yoplai", tool: "dashboard", resourceUri: "ui://yoplai/dashboard", key: "garden" };
       setCalls([{ id: "garden-result", timestamp: 1, result: { view: { ...view, recordId: "garden-record" } } }]);
@@ -108,10 +108,10 @@ describe("app views", () => {
       const calls = [{ id: "r", timestamp: 1, result: { view: { ...view, recordId: "x" } } }];
       const remote = createAppViews(() => "session", () => calls, undefined, undefined, () => "east");
       const local = createAppViews(() => "session", () => calls);
-      remote.open("yoplai\nui://yoplai/dashboard\neast\ngarden");
-      local.open("yoplai\nui://yoplai/dashboard\ngarden");
-      expect(remote.panel()?.key).toBe("yoplai\nui://yoplai/dashboard\neast\ngarden");
-      expect(local.panel()?.key).toBe("yoplai\nui://yoplai/dashboard\ngarden");
+      remote.open("mage\nui://yoplai/dashboard\neast\ngarden");
+      local.open("mage\nui://yoplai/dashboard\ngarden");
+      expect(remote.panel()?.key).toBe("mage\nui://yoplai/dashboard\neast\ngarden");
+      expect(local.panel()?.key).toBe("mage\nui://yoplai/dashboard\ngarden");
       dispose();
     });
   });
@@ -120,10 +120,10 @@ describe("app views", () => {
     createRoot((dispose) => {
       const [calls, setCalls] = createSignal([fileCall("a", "a.md"), fileCall("b", "b.md"), fileCall("c", "c.md")]);
       const views = createAppViews(() => "session", calls);
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
-      const c = "yoplai\nui://yoplai/file-viewer\nc.md";
-      const garden = "yoplai\nui://yoplai/dashboard\ngarden";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
+      const c = "mage\nui://yoplai/file-viewer\nc.md";
+      const garden = "mage\nui://yoplai/dashboard\ngarden";
       views.open(c);
       views.open(a);
       views.openFrame({ kind: "dashboard", id: "garden", title: "Linked garden" });
@@ -139,8 +139,8 @@ describe("app views", () => {
   it("saves opened views under the concrete agent and session", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "morning", () => [fileCall("a", "a.md")], undefined, { agentId: () => "maple", ready: () => true });
-      views.open("yoplai\nui://yoplai/file-viewer\na.md");
-      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "yoplai\nui://yoplai/file-viewer\na.md" }], active: "yoplai\nui://yoplai/file-viewer\na.md" });
+      views.open("mage\nui://yoplai/file-viewer\na.md");
+      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "mage\nui://yoplai/file-viewer\na.md" }], active: "mage\nui://yoplai/file-viewer\na.md" });
       expect(load("birch", "morning")).toBeUndefined();
       expect(load("maple", "evening")).toBeUndefined();
       dispose();
@@ -151,7 +151,7 @@ describe("app views", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "morning", () => [], undefined, { agentId: () => "maple", ready: () => true });
       views.openFrame({ kind: "dashboard", id: "garden", title: "Garden" });
-      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } }], active: "yoplai\nui://yoplai/dashboard\ngarden" });
+      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "mage\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } }], active: "mage\nui://yoplai/dashboard\ngarden" });
       dispose();
     });
   });
@@ -159,8 +159,8 @@ describe("app views", () => {
   it("saves activation of another open tab, including opening it again", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "morning", () => [fileCall("a", "a.md"), fileCall("b", "b.md")], undefined, { agentId: () => "maple", ready: () => true });
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
       views.open(a);
       views.open(b);
       views.activate(a);
@@ -174,8 +174,8 @@ describe("app views", () => {
   it("saves the user's reordered tabs while keeping the same active tab", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "morning", () => [fileCall("a", "a.md"), fileCall("b", "b.md")], undefined, { agentId: () => "maple", ready: () => true });
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
       views.open(a);
       views.open(b);
       views.move(b, 0);
@@ -187,25 +187,25 @@ describe("app views", () => {
   it("saves closed tabs and removes the saved entry when the user closes the last tab", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "morning", () => [fileCall("a", "a.md"), fileCall("b", "b.md")], undefined, { agentId: () => "maple", ready: () => true });
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
       views.open(a);
       views.open(b);
       views.closeTab(b);
       expect(load("maple", "morning")).toEqual({ tabs: [{ key: a }], active: a });
       views.closeTab(a);
       expect(load("maple", "morning")).toBeUndefined();
-      expect(sessionStorage.getItem("yoplai.chat-panel-tabs.v1:maple:morning")).toBeNull();
+      expect(sessionStorage.getItem("mage.chat-panel-tabs.v1:maple:morning")).toBeNull();
       dispose();
     });
   });
 
   it("saves the restored state after missing history tabs are dropped", () => {
     createRoot((dispose) => {
-      save("maple", "morning", { tabs: [{ key: "missing" }, { key: "yoplai\nui://yoplai/file-viewer\na.md" }], active: "missing" });
+      save("maple", "morning", { tabs: [{ key: "missing" }, { key: "mage\nui://yoplai/file-viewer\na.md" }], active: "missing" });
       const views = createAppViews(() => "morning", () => [fileCall("a", "a.md")], undefined, { agentId: () => "maple", ready: () => true });
       views.restore(load("maple", "morning"));
-      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "yoplai\nui://yoplai/file-viewer\na.md" }], active: "yoplai\nui://yoplai/file-viewer\na.md" });
+      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "mage\nui://yoplai/file-viewer\na.md" }], active: "mage\nui://yoplai/file-viewer\na.md" });
       views.restore({ tabs: [{ key: "missing" }] });
       expect(views.tabs()).toHaveLength(1);
       dispose();
@@ -214,8 +214,8 @@ describe("app views", () => {
 
   it("holds frame and restored-tab writes until the mount finishes restoring", () => {
     createRoot((dispose) => {
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const garden = "yoplai\nui://yoplai/dashboard\ngarden";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const garden = "mage\nui://yoplai/dashboard\ngarden";
       save("maple", "morning", { tabs: [{ key: a }], active: a });
       const [ready, setReady] = createSignal(false);
       const views = createAppViews(() => "morning", () => [fileCall("a", "a.md")], undefined, { agentId: () => "maple", ready });
@@ -239,7 +239,7 @@ describe("app views", () => {
       setSession("morning");
       if (!initialReady) expect(load("maple", "morning")).toBeUndefined();
       setReady(true);
-      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } }], active: "yoplai\nui://yoplai/dashboard\ngarden" });
+      expect(load("maple", "morning")).toEqual({ tabs: [{ key: "mage\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } }], active: "mage\nui://yoplai/dashboard\ngarden" });
       dispose();
     });
   });
@@ -250,7 +250,7 @@ describe("app views", () => {
       const [scope, setScope] = createSignal("maple:morning");
       const [ready, setReady] = createSignal(true);
       const views = createAppViews(session, () => [fileCall("a", "a.md")], scope, { agentId: () => "maple", ready });
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
       views.open(a);
       views.close();
       expect(load("maple", "morning")).toEqual({ tabs: [{ key: a }], active: a });
@@ -276,8 +276,8 @@ describe("app views", () => {
     createRoot((dispose) => {
       const [calls, setCalls] = createSignal([fileCall("a-first", "a.md"), fileCall("a-newest", "a.md"), fileCall("b", "b.md")]);
       const views = createAppViews(() => "session", calls);
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
       views.open(a);
       views.open(b);
       setCalls([]);
@@ -299,8 +299,8 @@ describe("app views", () => {
     createRoot((dispose) => {
       const [calls, setCalls] = createSignal([fileCall("a", "a.md"), fileCall("b", "b.md")]);
       const views = createAppViews(() => "session", calls);
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
       views.open(a);
       views.open(b);
       setCalls([]);
@@ -318,9 +318,9 @@ describe("app views", () => {
   it("reorders tabs without switching the active view and closes to the neighbour in the new order", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "session", () => [fileCall("a", "a.md"), fileCall("b", "b.md"), fileCall("c", "c.md")]);
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
-      const c = "yoplai\nui://yoplai/file-viewer\nc.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
+      const c = "mage\nui://yoplai/file-viewer\nc.md";
       views.open(a);
       views.open(b);
       views.open(c);
@@ -339,9 +339,9 @@ describe("app views", () => {
   it("closes an active tab to its right neighbour, then left neighbour, then closes the panel", () => {
     createRoot((dispose) => {
       const views = createAppViews(() => "session", () => [fileCall("a", "a.md"), fileCall("b", "b.md"), fileCall("c", "c.md")]);
-      const a = "yoplai\nui://yoplai/file-viewer\na.md";
-      const b = "yoplai\nui://yoplai/file-viewer\nb.md";
-      const c = "yoplai\nui://yoplai/file-viewer\nc.md";
+      const a = "mage\nui://yoplai/file-viewer\na.md";
+      const b = "mage\nui://yoplai/file-viewer\nb.md";
+      const c = "mage\nui://yoplai/file-viewer\nc.md";
       views.open(a);
       views.open(b);
       views.open(c);
@@ -363,7 +363,7 @@ describe("app views", () => {
     createRoot((dispose) => {
       const [scope, setScope] = createSignal("agent-a:chat");
       const views = createAppViews(() => "same-session-id", () => [fileCall("file", "report.md")], scope);
-      views.reportShown("yoplai\nui://yoplai/file-viewer\nreport.md", "file");
+      views.reportShown("mage\nui://yoplai/file-viewer\nreport.md", "file");
       expect(views.hidesFileCard("file")).toBe(true);
       setScope("agent-b:chat");
       expect(views.hidesFileCard("file")).toBe(false);
@@ -376,10 +376,10 @@ describe("app views", () => {
       const [scope, setScope] = createSignal("agent-a:fresh");
       const [calls, setCalls] = createSignal<AppViewCall[]>([fileCall("notes", "notes.md")]);
       const views = createAppViews(session, calls, scope);
-      views.open("yoplai\nui://yoplai/file-viewer\nnotes.md");
+      views.open("mage\nui://yoplai/file-viewer\nnotes.md");
       views.openFrame({ kind: "dashboard", id: "garden", title: "Dashboard" });
       expect(views.frame()).toEqual({ kind: "dashboard", id: "garden", title: "Dashboard" });
-      expect(views.tabs().map((tab) => tab.key)).toEqual(["yoplai\nui://yoplai/file-viewer\nnotes.md", "yoplai\nui://yoplai/dashboard\ngarden"]);
+      expect(views.tabs().map((tab) => tab.key)).toEqual(["mage\nui://yoplai/file-viewer\nnotes.md", "mage\nui://yoplai/dashboard\ngarden"]);
       setSession("first-session");
       expect(views.frame()?.id).toBe("garden");
       expect(views.tabs()).toHaveLength(2);
@@ -408,8 +408,8 @@ describe("app views", () => {
       const dashboardCall = (id: string, key: string): AppViewCall => ({ id, timestamp: 1, view: dashboard, result: { view: { ...dashboard, recordId: id, key } } });
       const [calls, setCalls] = createSignal([dashboardCall("first", "garden"), dashboardCall("other", "weather")]);
       const views = createAppViews(() => "session", calls);
-      expect(viewKey(calls()[0].result!.view!)).toBe("yoplai\nui://yoplai/dashboard\ngarden");
-      views.open("yoplai\nui://yoplai/dashboard\ngarden");
+      expect(viewKey(calls()[0].result!.view!)).toBe("mage\nui://yoplai/dashboard\ngarden");
+      views.open("mage\nui://yoplai/dashboard\ngarden");
       setCalls((current) => [...current, dashboardCall("revised", "garden")]);
       expect(views.panel()?.latest.id).toBe("revised");
       expect([views.roleOf("first"), views.roleOf("other"), views.roleOf("revised")]).toEqual(["link", "host", "panel-card"]);
@@ -423,12 +423,12 @@ describe("app views", () => {
       const b = fileCall("b-v1", "b.md");
       const aAgain = fileCall("a-v2", "a.md");
       const views = createAppViews(() => "session", () => [a, b, aAgain]);
-      expect(viewKey(a.result!.view!)).toBe("yoplai\nui://yoplai/file-viewer\na.md");
-      expect(viewKey(b.result!.view!)).toBe("yoplai\nui://yoplai/file-viewer\nb.md");
+      expect(viewKey(a.result!.view!)).toBe("mage\nui://yoplai/file-viewer\na.md");
+      expect(viewKey(b.result!.view!)).toBe("mage\nui://yoplai/file-viewer\nb.md");
       expect(viewKey(drawing)).toBe("fixture\nui://drawing");
       expect([views.roleOf("a-v1"), views.roleOf("b-v1"), views.roleOf("a-v2")]).toEqual(["link", "host", "host"]);
       expect(views.viewOf("a-v1")?.latest.id).toBe("a-v2");
-      views.open("yoplai\nui://yoplai/file-viewer\nb.md");
+      views.open("mage\nui://yoplai/file-viewer\nb.md");
       expect(views.panel()?.latest.id).toBe("b-v1");
       expect(views.roleOf("a-v2")).toBe("host");
       dispose();
@@ -451,7 +451,7 @@ describe("app views", () => {
       const first = fileCall("a-v1", "a.md");
       const [calls, setCalls] = createSignal([first]);
       const views = createAppViews(() => "session", calls);
-      const key = "yoplai\nui://yoplai/file-viewer\na.md";
+      const key = "mage\nui://yoplai/file-viewer\na.md";
       expect(views.hidesFileCard("a-v1")).toBe(false);
       expect(views.shownFileOf(key)).toBeUndefined();
       expect(views.fileOf("a-v1")).toEqual({ fileId: "a-v1", filename: "a.md", mimeType: "text/markdown", size: 957 });
@@ -476,7 +476,7 @@ describe("app views", () => {
     createRoot((dispose) => {
       const [session, setSession] = createSignal("one");
       const views = createAppViews(session, () => [fileCall("report", "report.md")]);
-      const key = "yoplai\nui://yoplai/file-viewer\nreport.md";
+      const key = "mage\nui://yoplai/file-viewer\nreport.md";
       views.reportShown(key, "report");
       expect(views.hidesFileCard("report")).toBe(true);
       setSession("two");
@@ -493,7 +493,7 @@ describe("app views", () => {
       const second = fileCall("a-v2", "a.md");
       const [calls, setCalls] = createSignal([first, second]);
       const views = createAppViews(() => "session", calls);
-      const key = "yoplai\nui://yoplai/file-viewer\na.md";
+      const key = "mage\nui://yoplai/file-viewer\na.md";
       views.open(key);
       views.reportShown(key, "a-v1");
       setCalls([]);
@@ -517,7 +517,7 @@ describe("app views", () => {
     createRoot((dispose) => {
       const [calls, setCalls] = createSignal([fileCall("a-v1", "a.md")]);
       const views = createAppViews(() => "session", calls);
-      const key = "yoplai\nui://yoplai/file-viewer\na.md";
+      const key = "mage\nui://yoplai/file-viewer\na.md";
       views.reportShown(key, "a-v1");
       setCalls([fileCall("a-v2", "a.md")]);
       views.reportShown(key, "a-v1");
@@ -542,10 +542,10 @@ describe("app views", () => {
       expect(views.viewOf("a-v1")?.calls.map((item) => item.id)).toEqual(["a-v1", "a-v2"]);
       expect([views.roleOf("pending"), views.roleOf("failed")]).toEqual(["none", "none"]);
       expect(views.fileOf("a-v1")?.fileId).toBe("a-v1");
-      views.open("yoplai\nui://yoplai/file-viewer");
+      views.open("mage\nui://yoplai/file-viewer");
       expect(views.panel()).toBeUndefined();
-      const aKey = "yoplai\nui://yoplai/file-viewer\na.md";
-      const bKey = "yoplai\nui://yoplai/file-viewer\nb.md";
+      const aKey = "mage\nui://yoplai/file-viewer\na.md";
+      const bKey = "mage\nui://yoplai/file-viewer\nb.md";
       views.reportShown(aKey, "a-v1");
       views.reportShown(bKey, "b-v1");
       expect(views.hidesFileCard("a-v1")).toBe(true);
@@ -564,7 +564,7 @@ describe("app views", () => {
     createRoot((dispose) => {
       const [session, setSession] = createSignal("one");
       const views = createAppViews(session, () => [call("a"), fileCall("notes", "notes.md")]);
-      views.open("yoplai\nui://yoplai/file-viewer\nnotes.md");
+      views.open("mage\nui://yoplai/file-viewer\nnotes.md");
       views.open("fixture\nui://drawing");
       expect(views.panel()?.latest.id).toBe("a");
       expect(views.tabs()).toHaveLength(2);

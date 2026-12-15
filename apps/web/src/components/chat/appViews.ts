@@ -1,5 +1,5 @@
 import { createComputed, createMemo, createSignal, on, untrack, type Accessor } from "solid-js";
-import type { McpAppView, McpAppViewReference } from "@yoplai/shared/types";
+import type { McpAppView, McpAppViewReference } from "@mage/shared/types";
 import type { HistoryViewMode, FullToolResultMessage } from "../../api/types";
 import type { ChatTranscriptSession } from "./ChatTranscript";
 import { isExtensionFrameView, type ChatToolCall } from "./chat-history";

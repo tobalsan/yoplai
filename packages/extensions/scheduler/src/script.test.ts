@@ -41,7 +41,7 @@ describe("runScript", () => {
   });
 
   it("exit 0 runs an executable script directly and captures stdout", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(tmpDir, "run", "#!/bin/sh\necho hello world\n", {
       executable: true,
     });
@@ -57,17 +57,17 @@ describe("runScript", () => {
   });
 
   it("passes the documented tool env names to a real subprocess", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
-    await writeScript(tmpDir, "env.sh", "env | cut -d= -f1 | sort | awk '/^YOPLAI_(TOOL_|AGENT_ID$|SESSION_ID$|RUN_ID$)/'\n");
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
+    await writeScript(tmpDir, "env.sh", "env | cut -d= -f1 | sort | awk '/^MAGE_(TOOL_|AGENT_ID$|SESSION_ID$|RUN_ID$)/'\n");
     const result = await runScript({ workspaceDir: tmpDir, script: "env.sh", timeoutMs: 5000, env: {
-      YOPLAI_TOOL_URL: "http://127.0.0.1:4010", YOPLAI_TOOL_TOKEN: "dummy-token",
-      YOPLAI_AGENT_ID: "alpha", YOPLAI_SESSION_ID: "scheduler:job:run", YOPLAI_RUN_ID: "run",
+      MAGE_TOOL_URL: "http://127.0.0.1:4010", MAGE_TOOL_TOKEN: "dummy-token",
+      MAGE_AGENT_ID: "alpha", MAGE_SESSION_ID: "scheduler:job:run", MAGE_RUN_ID: "run",
     } });
-    expect(result.stdout).toBe("YOPLAI_AGENT_ID\nYOPLAI_RUN_ID\nYOPLAI_SESSION_ID\nYOPLAI_TOOL_TOKEN\nYOPLAI_TOOL_URL\n");
+    expect(result.stdout).toBe("MAGE_AGENT_ID\nMAGE_RUN_ID\nMAGE_SESSION_ID\nMAGE_TOOL_TOKEN\nMAGE_TOOL_URL\n");
   });
 
   it("non-zero exit throws an error message with the exit code", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(
       tmpDir,
       "fail",
@@ -81,7 +81,7 @@ describe("runScript", () => {
   });
 
   it("classifies a directory script path as a prelaunch failure", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await fs.mkdir(path.join(tmpDir, "directory.sh"));
 
     await expect(runScript({ workspaceDir: tmpDir, script: "directory.sh", timeoutMs: 5000 }))
@@ -89,7 +89,7 @@ describe("runScript", () => {
   });
 
   it("caps the rolling stderr tail at two KiB without splitting a UTF-8 character", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(tmpDir, "fail.sh", "printf '漢%.0s' {1..1000} >&2\nexit 9\n");
 
     await expect(runScript({ workspaceDir: tmpDir, script: "fail.sh", timeoutMs: 5000 }))
@@ -97,7 +97,7 @@ describe("runScript", () => {
   });
 
   it("keeps a four-byte stderr suffix within two KiB at an uneven byte boundary", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(tmpDir, "fail.sh", "printf '😀%.0s' {1..1000} >&2\nprintf '!\\n' >&2\nexit 9\n");
 
     await expect(runScript({ workspaceDir: tmpDir, script: "fail.sh", timeoutMs: 5000 }))
@@ -105,7 +105,7 @@ describe("runScript", () => {
   });
 
   it("kills the child (and its foreground grandchild) on timeout, no orphan left", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const pidFile = path.join(tmpDir, "sleep.pid");
     await writeScript(
       tmpDir,
@@ -129,7 +129,7 @@ describe("runScript", () => {
   }, 10_000);
 
   it("finishes when the script exits after backgrounding a process that holds stdout", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(tmpDir, "background.sh", "sleep 3 &\necho rotated\nexit 0\n");
 
     const result = await runScript({
@@ -142,7 +142,7 @@ describe("runScript", () => {
   });
 
   it("terminates still-running scripts on scheduler stop", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const pidFile = path.join(tmpDir, "child.pid");
     await writeScript(
       tmpDir,
@@ -173,7 +173,7 @@ describe("runScript", () => {
   });
 
   it("keeps the wakeAgent gate line when stdout is truncated", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(
       tmpDir,
       "chatty-gate.sh",
@@ -192,7 +192,7 @@ describe("runScript", () => {
   });
 
   it("caps captured output while streaming and marks truncation", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(
       tmpDir,
       "chatty.sh",
@@ -210,7 +210,7 @@ describe("runScript", () => {
   });
 
   it("runs .sh scripts under bash even without the executable bit", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(tmpDir, "run.sh", "echo from bash\n");
 
     const result = await runScript({
@@ -223,7 +223,7 @@ describe("runScript", () => {
   });
 
   it("rejects a non-.sh script that is not executable", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     await writeScript(tmpDir, "run", "#!/bin/sh\necho hi\n");
 
     await expect(
@@ -241,7 +241,7 @@ describe("resolveScriptPath containment", () => {
   });
 
   it("launches a normalized data path from the mounted agent data directory", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const workspace = path.join(tmpDir, "workspace");
     const dataDir = path.join(tmpDir, "agent-data");
     await fs.mkdir(path.join(workspace, "data"), { recursive: true });
@@ -255,7 +255,7 @@ describe("resolveScriptPath containment", () => {
   });
 
   it("rejects a script under a shadowing mount even when only the mount contains it", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const mounted = path.join(tmpDir, "mounted");
     await fs.mkdir(mounted);
     await writeScript(mounted, "gate.sh", "echo mounted-file\n");
@@ -266,7 +266,7 @@ describe("resolveScriptPath containment", () => {
   });
 
   it("rejects a workspace alias into data when the container mounts a different data directory", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const workspace = path.join(tmpDir, "workspace");
     const dataDir = path.join(tmpDir, "mounted-data");
     await fs.mkdir(path.join(workspace, "data"), { recursive: true });
@@ -279,7 +279,7 @@ describe("resolveScriptPath containment", () => {
   });
 
   it("rejects a '..' escape", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const workspaceDir = path.join(tmpDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
     await writeScript(tmpDir, "secret.sh", "echo nope\n");
@@ -290,7 +290,7 @@ describe("resolveScriptPath containment", () => {
   });
 
   it("rejects an absolute path", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const workspaceDir = path.join(tmpDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
 
@@ -300,7 +300,7 @@ describe("resolveScriptPath containment", () => {
   });
 
   it("rejects a symlink escape", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-script-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-script-"));
     const workspaceDir = path.join(tmpDir, "workspace");
     const outsideDir = path.join(tmpDir, "outside");
     await fs.mkdir(workspaceDir, { recursive: true });

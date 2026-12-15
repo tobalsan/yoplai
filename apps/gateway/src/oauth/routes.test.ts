@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JSDOM } from "jsdom";
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import * as config from "../config/index.js";
 import { createOAuthRoutes } from "./routes.js";
 import { OAuthService } from "./service.js";
@@ -156,7 +156,7 @@ describe("oauth routes", () => {
     const state = new URL(authorization.headers.get("location")!).searchParams.get("state");
     const callback = await app.request(`/oauth/google/callback?error=access_denied&state=${state}`);
     expect(callback.status).toBe(302);
-    const location = new URL(callback.headers.get("location")!, "https://yoplai.invalid");
+    const location = new URL(callback.headers.get("location")!, "https://mage.invalid");
     expect(location.pathname).toBe("/connections");
     expect(location.searchParams.get("agent")).toBe("a1");
     expect(location.searchParams.get("oauth")).toBe("error");
@@ -187,7 +187,7 @@ describe("oauth routes", () => {
     const state = new URL(authorization.headers.get("location")!).searchParams.get("state");
     const callback = await app.request(`/oauth/google/callback?code=expired&state=${state}`);
     expect(callback.status).toBe(302);
-    const location = new URL(callback.headers.get("location")!, "https://yoplai.invalid");
+    const location = new URL(callback.headers.get("location")!, "https://mage.invalid");
     expect(location.pathname).toBe("/agents/a1/edit");
     expect(location.searchParams.get("oauth")).toBe("error");
     expect(location.searchParams.get("oauth_scope")).toBe("team");
@@ -220,11 +220,11 @@ describe("oauth routes", () => {
     const callback = await app.request(`/oauth/google/callback?error=access_denied&state=${state}`);
     expect(callback.status).toBe(400);
     expect(callback.headers.get("location")).toBeNull();
-    expect(await callback.text()).toContain("You can close this window and return to Yoplai.");
+    expect(await callback.text()).toContain("You can close this window and return to Mage.");
   });
 
   it.each([
-    [undefined, "Yoplai"],
+    [undefined, "Mage"],
     [{ name: "  Acme <Cloud>  " }, "Acme <Cloud>"],
   ])("names the platform on the scope and result pages with branding %j", async (branding, name) => {
     vi.spyOn(config, "loadConfig").mockReturnValue({ ...makeConfig(), branding });
@@ -275,7 +275,7 @@ describe("oauth routes", () => {
       const state = new URL(authorization.headers.get("location")!).searchParams.get("state");
       const callback = await app.request(`/oauth/google/callback?error=access_denied&state=${state}`);
       expect(callback.status).toBe(302);
-      const location = new URL(callback.headers.get("location")!, "https://yoplai.invalid");
+      const location = new URL(callback.headers.get("location")!, "https://mage.invalid");
       expect(location.pathname).toBe("/connections");
       expect(location.searchParams.get("agent")).toBe("a1");
       expect(location.searchParams.get("oauth_scope")).toBe(label === "Just me" ? "personal" : "team");

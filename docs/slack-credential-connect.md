@@ -14,11 +14,11 @@ Counted after clicking the Slack link, with an existing web session:
 | Paired / Google or reconnect | 0 | 0 | Google account/consent screens and clicks |
 | Unpaired or paired / token | 1 token form | 1 submit | Enter token |
 
-Without a web session, the link redirects directly to sign-in with the original flow as its return path; no intermediate sign-in landing click is added. Sign-in is additionally required. Actual provider screens depend on existing provider sessions and consent. Pairing still requires equal Slack/Yoplai emails; Sign in with Slack remains future work.
+Without a web session, the link redirects directly to sign-in with the original flow as its return path; no intermediate sign-in landing click is added. Sign-in is additionally required. Actual provider screens depend on existing provider sessions and consent. Pairing still requires equal Slack/Mage emails; Sign in with Slack remains future work.
 
 ## Extension-owned OAuth hook
 
-MCP OAuth is implemented by the extensions repository, not this platform slice. External extensions use the host service received in `start(ctx)`, so independently installed copies of `@yoplai/shared` do not split connector/link registries. Capture `ctx.credentialConnect` and register your start step:
+MCP OAuth is implemented by the extensions repository, not this platform slice. External extensions use the host service received in `start(ctx)`, so independently installed copies of `@mage/shared` do not split connector/link registries. Capture `ctx.credentialConnect` and register your start step:
 
 ```ts
 const connect = ctx.credentialConnect;

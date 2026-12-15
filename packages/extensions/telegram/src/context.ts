@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@yoplai/shared";
+import type { ExtensionContext } from "@mage/shared";
 
 let telegramCtx: ExtensionContext | null = null;
 

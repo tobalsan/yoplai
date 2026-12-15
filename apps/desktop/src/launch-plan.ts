@@ -34,7 +34,7 @@ const LOOPBACK_HOST = "127.0.0.1";
 /**
  * Dev-mode plan: run the gateway and the Vite dev server from repo source.
  * Mirrors scripts/dev.ts. Vite runs as a separate child and the gateway gets
- * YOPLAI_SKIP_WEB=1, so the UI port is the port chosen by the shell.
+ * MAGE_SKIP_WEB=1, so the UI port is the port chosen by the shell.
  * This is the only module that knows about pnpm, tsx, and Vite.
  */
 export function createDevLaunchPlan(
@@ -43,8 +43,8 @@ export function createDevLaunchPlan(
   parentEnv: NodeJS.ProcessEnv,
   oauthKeyName?: string,
 ): LaunchPlan {
-  const env: NodeJS.ProcessEnv = { ...parentEnv, HOME: userHome, YOPLAI_HOME: home };
-  delete env.YOPLAI_CONFIG;
+  const env: NodeJS.ProcessEnv = { ...parentEnv, HOME: userHome, MAGE_HOME: home };
+  delete env.MAGE_CONFIG;
   delete env.AIHUB_CONFIG;
   const webEnv = { ...env };
   delete webEnv.OAUTH_ENCRYPTION_KEY;
@@ -60,38 +60,38 @@ export function createDevLaunchPlan(
       {
         name: "web",
         command: "pnpm",
-        args: ["--filter", "@yoplai/web", "dev"],
+        args: ["--filter", "@mage/web", "dev"],
         cwd: REPO_ROOT,
         env: {
           ...webEnv,
-          YOPLAI_DEV: "1",
-          YOPLAI_GATEWAY_PORT: String(gatewayPort),
-          YOPLAI_UI_PORT: String(uiPort),
-          YOPLAI_UI_HOST: LOOPBACK_HOST,
-          YOPLAI_GATEWAY_HOST: LOOPBACK_HOST,
-          VITE_YOPLAI_DEV: "true",
-          VITE_YOPLAI_UI_PORT: String(uiPort),
+          MAGE_DEV: "1",
+          MAGE_GATEWAY_PORT: String(gatewayPort),
+          MAGE_UI_PORT: String(uiPort),
+          MAGE_UI_HOST: LOOPBACK_HOST,
+          MAGE_GATEWAY_HOST: LOOPBACK_HOST,
+          VITE_MAGE_DEV: "true",
+          VITE_MAGE_UI_PORT: String(uiPort),
         },
       },
       {
         name: "gateway",
         command: "pnpm",
         args: [
-          "--filter", "@yoplai/gateway", "exec", "tsx", "src/cli/index.ts",
+          "--filter", "@mage/gateway", "exec", "tsx", "src/cli/index.ts",
           "gateway", "--dev", "--host", LOOPBACK_HOST, "--port", String(gatewayPort),
         ],
         cwd: REPO_ROOT,
         env: {
           ...env,
-          YOPLAI_SKIP_WEB: "1",
-          YOPLAI_DESKTOP: "1",
-          YOPLAI_DEV: "1",
-          YOPLAI_WORKSPACE_ROOT: REPO_ROOT,
-          YOPLAI_GATEWAY_PORT: String(gatewayPort),
-          YOPLAI_UI_PORT: String(uiPort),
-          YOPLAI_UI_HOST: LOOPBACK_HOST,
-          YOPLAI_GATEWAY_HOST: LOOPBACK_HOST,
-          YOPLAI_APPS_PORT: String(appsPort),
+          MAGE_SKIP_WEB: "1",
+          MAGE_DESKTOP: "1",
+          MAGE_DEV: "1",
+          MAGE_WORKSPACE_ROOT: REPO_ROOT,
+          MAGE_GATEWAY_PORT: String(gatewayPort),
+          MAGE_UI_PORT: String(uiPort),
+          MAGE_UI_HOST: LOOPBACK_HOST,
+          MAGE_GATEWAY_HOST: LOOPBACK_HOST,
+          MAGE_APPS_PORT: String(appsPort),
           NODE_OPTIONS: gatewayNodeOptions,
         },
       },

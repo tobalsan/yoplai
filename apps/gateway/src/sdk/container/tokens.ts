@@ -1,4 +1,4 @@
-import type { ContainerExtensionTool, ContainerFileOutputRequest, ExtensionAgentToolContext, McpAppFile } from "@yoplai/shared";
+import type { ContainerExtensionTool, ContainerFileOutputRequest, ExtensionAgentToolContext, McpAppFile } from "@mage/shared";
 import type { FileOutputResult } from "./file-output.js";
 
 const activeTokens = new Map<

@@ -5,11 +5,11 @@ import type {
   Extension,
   ExtensionAgentTool,
   GatewayConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   discoverExternalExtensions,
   resolveAgentConfigRoute,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   getBuiltInExtensionRegistrations,
   getExternalExtensionsPath,
@@ -317,7 +317,7 @@ export async function listReachableMcpTools(
           "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
         },
       },
-      clientInfo: { name: "yoplai-capability-discovery", version: "1" },
+      clientInfo: { name: "mage-capability-discovery", version: "1" },
     });
     await request(
       "notifications/initialized",

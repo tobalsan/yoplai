@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getOrThrow, type ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { AgentConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema } from "@mage/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { updateAgentExtensionConfig } from "../../extensions/agent-config-writer.js";
 import { DurableSandboxPool } from "./pool.js";

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerSurfaceIdentityProvider } from "@yoplai/shared";
+import { registerSurfaceIdentityProvider } from "@mage/shared";
 import { createSurfaceLinkService } from "./surface-links.js";
 
 describe("surface account linking", () => {
@@ -17,7 +17,7 @@ describe("surface account linking", () => {
   const tokenFrom = (url: string) => new URL(url).pathname.split("/").at(-1)!;
 
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-surface-links-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-surface-links-"));
     db = new Database(path.join(dataDir, "auth.db"));
     db.pragma("foreign_keys = ON");
     db.exec("CREATE TABLE user (id TEXT PRIMARY KEY); INSERT INTO user VALUES ('alice'), ('bob')");

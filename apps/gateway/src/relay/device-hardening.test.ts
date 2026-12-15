@@ -5,7 +5,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentEventBus, DEVICE_PROTOCOL_VERSION } from "@yoplai/shared";
+import { AgentEventBus, DEVICE_PROTOCOL_VERSION } from "@mage/shared";
 import { DeviceApprovals } from "./device-approvals.js";
 import { AMS, issueTestTurn } from "./device-turn.fixture.js";
 import { DeviceExecutor } from "./device-exec.js";
@@ -34,7 +34,7 @@ const sockets: WebSocket[] = [];
 const fakes: WebSocketServer[] = [];
 
 beforeEach(async () => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-hardening-")));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-hardening-")));
   settings = createFileDeviceSettingsStore(path.join(dir, "device-settings.json"));
   resetDeviceRegistry();
   remote = await startRemoteServer(false);

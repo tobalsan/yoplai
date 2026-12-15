@@ -5,7 +5,7 @@ import {
   parseDurableChannelCommand,
   type ChannelMessageInput,
   type DiscordConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { CarbonClient } from "./client.js";
 import { getDiscordContext } from "./context.js";
 import { containsMention, processMessage, type MessageData } from "./handlers/message.js";

@@ -1,7 +1,7 @@
 import { fireEvent, getByRole, getByText, queryByRole, waitFor, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
-import type { SubagentRun } from "@yoplai/shared/types";
+import type { SubagentRun } from "@mage/shared/types";
 import { fetchChatSubagents } from "../../api/subagents";
 import { createChatSubagents } from "./chat-subagents";
 import { SubagentRunningStrip } from "./SubagentRunningStrip";

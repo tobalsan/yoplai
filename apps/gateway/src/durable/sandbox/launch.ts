@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import {
   buildContainerArgs, buildVolumeMounts, CONTAINER_DATA_DIR, CONTAINER_PROJECT_FILES_DIR, getAgentDataDir, getDurableSandboxSnapshotsDir, getSessionUploadsDir,
   type ContainerVolumeMount,

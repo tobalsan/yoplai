@@ -2,15 +2,15 @@ import { createHash } from "node:crypto";
 import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from "@earendil-works/chord/context";
 import { AgentDoc, defineExtension, hook, ToolTask, type ConversationId, type HookApi, type Registry, type TaskId, type ToolNamespace } from "@earendil-works/pi-durable";
 import { renderToolSignature } from "@earendil-works/pi-codemode";
-import { createToolDeferralCatalog } from "@yoplai/shared/tool-deferral";
-import { DURABLE_MAIN_SESSION_ID, type ExtensionAgentTool, type ExtensionAgentToolContext, type McpAppViewReference } from "@yoplai/shared";
+import { createToolDeferralCatalog } from "@mage/shared/tool-deferral";
+import { DURABLE_MAIN_SESSION_ID, type ExtensionAgentTool, type ExtensionAgentToolContext, type McpAppViewReference } from "@mage/shared";
 import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent, loadConfig } from "../config/index.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { requireActorExecution, type ExtensionRuntime } from "../extensions/runtime.js";
 import { createSubagentToolScope } from "../extensions/subagent-tool-scope.js";
 import { executeExtensionAgentTool, getExtensionAgentTools } from "../extensions/tools.js";
-import { getMcpAppView, yoplaiFileView } from "../mcp-apps/capture.js";
+import { getMcpAppView, mageFileView } from "../mcp-apps/capture.js";
 import { roomFileTools, roomNotesTool } from "../rooms/file-tools.js";
 import type { RuntimeTool } from "../runtime-tools/server.js";
 import type { RoomStore } from "../rooms/store.js";
@@ -210,7 +210,7 @@ export function createDurableTools(
           group: meta?.namespace?.aliases?.[0] ?? tool.extensionId,
           aliases: meta?.namespace && [meta.namespace.name, ...meta.namespace.aliases ?? []],
           hidden: tool.extensionId === "taskLifecycle",
-          view: tool.kind === "core" && tool.canonicalName === "send_file" ? yoplaiFileView
+          view: tool.kind === "core" && tool.canonicalName === "send_file" ? mageFileView
             : tool.mcp?.ui?.resourceUri ? { server: tool.mcp.server, tool: tool.mcp.tool, resourceUri: tool.mcp.ui.resourceUri } : undefined,
           async call(args, callId, signal) {
             const { block } = await checkCall(id, tool);
@@ -245,7 +245,7 @@ export function createDurableTools(
     }
     const installed = [...groups.values()].map(({ namespace, tools: descriptors }) => {
       // A change to a descriptor must leave other conversations' selections intact.
-      const name = "yoplai-tools-" + createHash("sha256").update(JSON.stringify({ namespace, descriptors })).digest("hex");
+      const name = "mage-tools-" + createHash("sha256").update(JSON.stringify({ namespace, descriptors })).digest("hex");
       const existing = registry.snapshot().extension(name);
       if (existing) return existing;
       const extension = defineExtension({
@@ -272,7 +272,7 @@ export function createDurableTools(
   // for the top-level call until its result can carry them into the transcript.
   const nestedViews = new Map<TaskId, Map<string, { id: string; name: string; view: McpAppViewReference }>>();
   const gate = defineExtension({
-    name: "yoplai-tool-permission",
+    name: "mage-tool-permission",
     hooks: [hook(ToolTask, {
       async beforeTool(call, api, context) {
         const descriptor = (await selectedDescriptors(api, context)).find(({ name }) => name === call.name);

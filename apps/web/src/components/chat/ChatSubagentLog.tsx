@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
-import type { SubagentRun } from "@yoplai/shared/types";
+import type { SubagentRun } from "@mage/shared/types";
 import type { SubagentLogEvent } from "../../api/types";
 import { fetchChatSubagentLogs } from "../../api/subagents";
 import { SubagentLogEntries } from "../SubagentLogEntries";

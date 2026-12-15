@@ -1,4 +1,4 @@
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { InvalidArgumentError, type Command } from "commander";
 import fs from "node:fs/promises";
 import { createInterface } from "node:readline/promises";

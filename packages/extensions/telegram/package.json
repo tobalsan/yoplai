@@ -1,5 +1,5 @@
 {
-  "name": "@yoplai/extension-telegram",
+  "name": "@mage/extension-telegram",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -15,7 +15,7 @@
     "build": "tsc"
   },
   "dependencies": {
-    "@yoplai/shared": "workspace:*",
+    "@mage/shared": "workspace:*",
     "abort-controller": "^3.0.0",
     "grammy": "^1.30.0",
     "zod": "^3.23.8"

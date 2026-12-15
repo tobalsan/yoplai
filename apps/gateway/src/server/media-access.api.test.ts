@@ -43,8 +43,8 @@ function hasStaffRole(role: unknown): boolean {
   return typeof role === "string" && staff.includes(role);
 }
 
-vi.mock("@yoplai/extension-multi-user", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@yoplai/extension-multi-user")>(),
+vi.mock("@mage/extension-multi-user", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@mage/extension-multi-user")>(),
   getForwardedAuthContext: vi.fn(() => state.authContext),
   getAgentFilter: vi.fn(() => (agents: unknown[]) => agents),
   hasAgentAccess: vi.fn(
@@ -78,11 +78,11 @@ describe("media access gating (multi-user)", () => {
   const UNAUTHORIZED_USER = "mallory";
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-media-access-"));
-    prevHomeDir = process.env.YOPLAI_HOME;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-media-access-"));
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
@@ -100,8 +100,8 @@ describe("media access gating (multi-user)", () => {
   });
 
   afterAll(async () => {
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;

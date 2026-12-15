@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveHomeDir } from "@yoplai/shared";
+import { resolveHomeDir } from "@mage/shared";
 
 /** Facts about a link that the browser sign-in made. A link with no `managed` field is a manual link or an open link. */
 export type ManagedLink = {

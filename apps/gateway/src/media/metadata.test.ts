@@ -8,15 +8,15 @@ describe("media metadata", () => {
   let prevHomeDir: string | undefined;
 
   beforeEach(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-media-meta-"));
-    prevHomeDir = process.env.YOPLAI_HOME;
-    process.env.YOPLAI_HOME = tmpDir;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-media-meta-"));
+    prevHomeDir = process.env.MAGE_HOME;
+    process.env.MAGE_HOME = tmpDir;
     vi.resetModules();
   });
 
   afterEach(async () => {
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
 
     await fs.rm(tmpDir, { recursive: true, force: true });
   });

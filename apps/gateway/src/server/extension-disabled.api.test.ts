@@ -12,15 +12,15 @@ describe("extension-disabled API responses", () => {
   let prevUserProfile: string | undefined;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-component-404-"));
-    prevHomeDir = process.env.YOPLAI_HOME;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-component-404-"));
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [{ id: "main", name: "Main" }],
       extensions: { probe: { enabled: false }, subagents: { enabled: false } },
     });
@@ -31,8 +31,8 @@ describe("extension-disabled API responses", () => {
   });
 
   afterAll(async () => {
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
@@ -208,7 +208,7 @@ describe("extension-disabled API responses", () => {
       expect(unrelated.status).toBe(404);
       expect(await unrelated.json()).toEqual({ error: "extension_disabled", extension: "subagents" });
       expect(remote).not.toHaveBeenCalled();
-      await expect(fs.access(path.join(tmpDir, ".yoplai/agents/main/cron/jobs.json"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(fs.access(path.join(tmpDir, ".mage/agents/main/cron/jobs.json"))).rejects.toMatchObject({ code: "ENOENT" });
       state.configureRelay("127.0.0.1", true);
       expect((await app.request("/api/relay/gateways/east/api/schedules?agent=agent")).status).toBe(403);
       expect((await app.request("/api/schedules?agent=agent@east")).status).toBe(404);

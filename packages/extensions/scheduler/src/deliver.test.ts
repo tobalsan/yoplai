@@ -3,7 +3,7 @@ import type {
   AgentConfig,
   DeliverySink,
   ExtensionContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   DELIVERY_TIMEOUT_MS,
   MAX_DELIVERY_CHARS,

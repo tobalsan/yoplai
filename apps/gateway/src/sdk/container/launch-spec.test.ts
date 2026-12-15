@@ -6,7 +6,7 @@ import {
   AgentConfigSchema,
   type AgentConfig,
   type GatewayConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   buildContainerLaunchSpec,
   cleanupLaunchFilesystem,
@@ -27,7 +27,7 @@ vi.mock("../../media/metadata.js", () => ({
 }));
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-launch-spec-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-launch-spec-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -65,7 +65,7 @@ function mountSource(args: string[], target: string): string | undefined {
 }
 
 afterEach(() => {
-  delete process.env.YOPLAI_HOME;
+  delete process.env.MAGE_HOME;
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -74,7 +74,7 @@ afterEach(() => {
 describe("container launch spec", () => {
   it("mounts selected managed skills read-only under their canonical names", () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = root;
+    process.env.MAGE_HOME = root;
     const agent = createAgent(root);
     const directory = path.join(root, "skill-library", "users", "alice", "writing");
     fs.mkdirSync(directory, { recursive: true });
@@ -85,7 +85,7 @@ describe("container launch spec", () => {
   });
   it.each(["opener", null])("mounts only the current session when owner %s differs from requester", (sessionOwnerId) => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = root;
+    process.env.MAGE_HOME = root;
     const agent = createAgent(root);
     const params = { ...createParams(agent, "thread"), userId: "requester", sessionOwnerId };
     const spec = buildContainerLaunchSpec(params, { agents: [agent], extensions: {} } as GatewayConfig);
@@ -104,7 +104,7 @@ describe("container launch spec", () => {
 
   it("mounts project originals read-only and remaps their prompt location", () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const filesPath = path.join(root, "project", "files");
     fs.mkdirSync(filesPath, { recursive: true });
     fs.writeFileSync(path.join(filesPath, "note.txt"), "project source");
@@ -164,7 +164,7 @@ describe("container launch spec", () => {
 describe("per-run ipc namespaces", () => {
   it("gives concurrent runs of the same agent separate ipc namespaces", () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     const config = { agents: [agent], extensions: {} } as GatewayConfig;
 
@@ -189,7 +189,7 @@ describe("per-run ipc namespaces", () => {
 
   it("mounts the same ipc namespace it reports on the spec", () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     const config = { agents: [agent], extensions: {} } as GatewayConfig;
 
@@ -203,7 +203,7 @@ describe("per-run ipc namespaces", () => {
 
   it("does not wipe another live run's queued messages on launch", () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     const config = { agents: [agent], extensions: {} } as GatewayConfig;
 
@@ -223,7 +223,7 @@ describe("per-run ipc namespaces", () => {
 
   it("cleans up only its own namespace when a run finishes", () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     const config = { agents: [agent], extensions: {} } as GatewayConfig;
 

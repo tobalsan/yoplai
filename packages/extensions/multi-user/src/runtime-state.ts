@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import type { ExtensionContext, ExtensionLogger } from "@yoplai/shared";
+import type { ExtensionContext, ExtensionLogger } from "@mage/shared";
 import type { AccessResolver } from "./access.js";
 import type { AgentAssignmentStore } from "./assignments.js";
 import type { MultiUserAuth } from "./auth.js";

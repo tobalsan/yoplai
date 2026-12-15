@@ -2,7 +2,7 @@ import { ChannelType, OverwriteType, PermissionFlagsBits } from "discord-api-typ
 import {
   getSurfaceLinkService, limitChannelReply, type ChannelHistoryReader, type ChannelOwnerResolver,
   type ChannelPlaceVerifier, type ChannelVerifier, type DeliverySink, type DiscordConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { getDiscordContext } from "./context.js";
 import { DISCORD_DM_GUILD, DISCORD_SCOPE, discordDmOwner, discordTimestamp } from "./durable-channel.js";
 import { discordGuildPolicy, isDiscordUserMessage, type MessageData } from "./handlers/message.js";

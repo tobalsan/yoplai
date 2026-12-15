@@ -58,7 +58,7 @@ Pick the shape from what the reader will do with the page, not from the nearest 
 ```
 
 ```js
-const r = YOPLAI.data.account[0];
+const r = MAGE.data.account[0];
 K.md(
   "#summary",
   `**${r.name}** renews ${K.format(r.renewal, "date")}; ARR ${K.format(r.arr, "compact:EUR")}.`
@@ -74,7 +74,7 @@ K.md(
 
 ```js
 const groups = new Map();
-for (const r of YOPLAI.data.renewals) {
+for (const r of MAGE.data.renewals) {
   const owner = r.owner || "Unassigned";
   groups.set(owner, [...(groups.get(owner) ?? []), r]);
 }
@@ -95,7 +95,7 @@ for (const [owner, rows] of groups) {
 - **Use when:** one entity (account, candidate, person) looked up by URL parameter.
 - **Structure:** header with name + status pill → `dk-grid` of `dk-card` fact blocks (owner, dates, amounts) → timeline or related items as `table`/`list`, with links onward.
 - **Kit:** `dk-grid`, `dk-card` (`dk-emphasis` on one), `pill`, `list`, `table`.
-- **Skip:** KPI strip unless the entity has genuine headline metrics; declare `yoplai:params` in the head.
+- **Skip:** KPI strip unless the entity has genuine headline metrics; declare `mage:params` in the head.
 
 ```html
 <div class="dk-grid" id="facts"></div>
@@ -131,20 +131,20 @@ K.table("#matrix", {
     { key: "q3", label: "Q3", format: "compact:EUR" },
     { key: "change", label: "Change", format: "percent" },
   ],
-  rows: YOPLAI.data.by_account,
+  rows: MAGE.data.by_account,
 });
 ```
 
 ## Guide / explore
 
 - **Use when:** a hub that tells people where to start, or one open-ended exploration.
-- **Structure (guide):** header → short `md` intro → `dk-grid` of `dk-card`s, each a capability with one line and a link (`YOPLAI.link("page.html", {…})` for dashboards) → optional `list` of links.
+- **Structure (guide):** header → short `md` intro → `dk-grid` of `dk-card`s, each a capability with one line and a link (`MAGE.link("page.html", {…})` for dashboards) → optional `list` of links.
 - **Structure (explore):** `filters` or `segmented` above one large chart (`style="height:480px"`) and a table underneath.
 - **Kit:** `dk-grid`, `dk-card`, `md`, `list` (`label`, `href`, `value`), `filters`, `chart`.
 - **Skip:** KPI strip, attention callout, numbers that are not queried.
 
 ```js
 K.list("#start", {
-  items: pages.map((p) => ({ label: p.title, href: YOPLAI.link(p.file) })),
+  items: pages.map((p) => ({ label: p.title, href: MAGE.link(p.file) })),
 });
 ```

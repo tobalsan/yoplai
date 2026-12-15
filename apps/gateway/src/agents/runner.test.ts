@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig } from "@yoplai/shared";
+import type { AgentConfig } from "@mage/shared";
 import type { SdkAdapter } from "../sdk/types.js";
 
 const getAgent = vi.fn();
@@ -18,7 +18,7 @@ const maybeAutoTitleSession = vi.fn();
 const loadConfig = vi.fn(() => ({ agents: [], extensions: {}, sessions: {} }));
 
 vi.mock("../config/index.js", () => ({
-  CONFIG_DIR: "/tmp/yoplai-runner-test",
+  CONFIG_DIR: "/tmp/mage-runner-test",
   getAgent,
   loadConfig,
   resolveWorkspaceDir,

@@ -3,7 +3,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import yaml from "js-yaml";
-import { expandHomePlaceholder, readEnv } from "@yoplai/shared";
+import { expandHomePlaceholder, readEnv } from "@mage/shared";
 import type { PlaneAuthKind, TrackerConfig, TrackerIssue, TrackerStatesConfig, WorkflowConfig, WorkflowFrontmatter, WorkflowSnapshot } from "../types.js";
 import { planeAuthEnvRef, resolvePlaneEnvAuth } from "../plane/auth.js";
 import { validateWorkflowThinkingForRunner } from "../worker-runner/thinking.js";

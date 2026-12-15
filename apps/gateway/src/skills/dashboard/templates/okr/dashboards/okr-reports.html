@@ -36,7 +36,7 @@
       GROUP BY owner_email
     </script>
     <script type="module">
-      const rows = YOPLAI.data.reports;
+      const rows = MAGE.data.reports;
       const period = rows[0] ? rows[0].period : "";
       document.querySelector("#subtitle").textContent = period
         ? "Period " + period
@@ -45,7 +45,7 @@
         document.querySelector("#empty").hidden = false;
       } else {
         const atRiskByOwner = new Map(
-          YOPLAI.data.at_risk.map((r) => [r.owner_email, r.at_risk])
+          MAGE.data.at_risk.map((r) => [r.owner_email, r.at_risk])
         );
         DashboardKit.list("#reports", {
           items: rows.map((r) => ({
@@ -59,8 +59,8 @@
               (atRiskByOwner.get(r.owner_email) || 0) +
               " at risk",
             href: period
-              ? YOPLAI.link("okr-me.html", { owner: r.owner_email, period })
-              : YOPLAI.link("okr-me.html", { owner: r.owner_email }),
+              ? MAGE.link("okr-me.html", { owner: r.owner_email, period })
+              : MAGE.link("okr-me.html", { owner: r.owner_email }),
           })),
         });
       }

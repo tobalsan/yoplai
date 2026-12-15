@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createResource, createSignal } from "solid-js";
-import type { GatewayLinkStatus, GatewayLinkSummary } from "@yoplai/shared";
+import type { GatewayLinkStatus, GatewayLinkSummary } from "@mage/shared";
 import { GatewayLinkApiError, describeGatewayLinkError, fetchGatewayLinks, revokeGatewayLink } from "../api/gateway-link";
 import { capabilities } from "../lib/capabilities";
 import "./AccountPage.css";

@@ -4,8 +4,8 @@ import {
   getAgentJobsPath,
   getScheduler,
   hasSchedulerContext,
-} from "@yoplai/extension-scheduler";
-import type { GatewayConfig } from "@yoplai/shared";
+} from "@mage/extension-scheduler";
+import type { GatewayConfig } from "@mage/shared";
 import { getConfigPath, reloadConfig, setLoadedConfig } from "./index.js";
 import { reconcileExternal, withExtensionMutation } from "../extensions/registry.js";
 import { resolveStartupConfig } from "./validate.js";

@@ -1,4 +1,4 @@
-import { EXTENSION_TO_MIME_TYPES } from "@yoplai/shared/media-types";
+import { EXTENSION_TO_MIME_TYPES } from "@mage/shared/media-types";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

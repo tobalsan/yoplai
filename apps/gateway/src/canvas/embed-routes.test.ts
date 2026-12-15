@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { createDashboardRoutes, dashboardCsp } from "./routes.js";
 import { DashboardRegistry } from "./store.js";
 import type { DashboardActor } from "./policy.js";
@@ -60,7 +60,7 @@ function routesFor(viewer: Viewer) {
   });
 }
 
-const guardedEdit = `<script type="application/json" data-yoplai-edit="actions">${JSON.stringify({
+const guardedEdit = `<script type="application/json" data-mage-edit="actions">${JSON.stringify({
   db: "data/hr.db", table: "actions", key: "id", fields: { done: { type: "bool" } }, guard: "SELECT 1",
 })}</script>`;
 
@@ -86,7 +86,7 @@ async function embed(id: string, viewer: Viewer, init: RequestInit & { query?: s
 
 /** Runs the page bootstrap as a browser would, inside a document that lives at `documentUrl`. */
 function boot(html: string, documentUrl: string, framed = false) {
-  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]).find((code) => code.includes("window.YOPLAI"));
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]).find((code) => code.includes("window.MAGE"));
   if (!script) throw new Error("No bootstrap script");
   const fetches: Array<{ url: string; body: { token?: string } }> = [];
   const appended: object[] = [];
@@ -134,7 +134,7 @@ function boot(html: string, documentUrl: string, framed = false) {
     });
     return prevented;
   };
-  return { appended, posted, listeners, scrolled, clickLink, yoplai: sandbox.YOPLAI as { link(slug: string, params?: Record<string, unknown>): string; edit(o: object): Promise<unknown>; canEdit: boolean; canWrite: boolean }, fetches };
+  return { appended, posted, listeners, scrolled, clickLink, mage: sandbox.MAGE as { link(slug: string, params?: Record<string, unknown>): string; edit(o: object): Promise<unknown>; canEdit: boolean; canWrite: boolean }, fetches };
 }
 
 const viewerUrl = (_id: string, query = "") => `http://127.0.0.1:3000/api/relay/dashboard-views/${"G".repeat(43)}/frame${query}`;
@@ -164,8 +164,8 @@ it("leaves the ordinary page route compatible: absolute links, absolute edit bas
   expect(response.headers.get("x-yoplai-dashboard-embed")).toBeNull();
   const html = await response.text();
   const page = boot(html, `https://remote.example.test/d/${id}`);
-  expect(page.yoplai.link("detail.html", { a: "1" })).toBe(`/d/${sibling}?a=1`);
-  await page.yoplai.edit({ edit: "x", key: 1, field: "f", value: 1 });
+  expect(page.mage.link("detail.html", { a: "1" })).toBe(`/d/${sibling}?a=1`);
+  await page.mage.edit({ edit: "x", key: 1, field: "f", value: 1 });
   expect(page.fetches[0].url).toBe(`https://remote.example.test/d/${id}/edit`);
   // The ordinary top-level page still shows its own Chat button.
   expect(page.appended).toHaveLength(1);
@@ -177,17 +177,17 @@ it("resolves sibling links and edits against the viewer document URL and keeps d
   const sibling = await ownedPage("detail", "<h1>Detail</h1>");
   const { text } = await embed(id, { user: alice });
   const page = boot(text, viewerUrl(id, "?region=emea"));
-  const link = page.yoplai.link("detail.html", { region: "emea", "q & more": "a b" });
+  const link = page.mage.link("detail.html", { region: "emea", "q & more": "a b" });
   // The target names the sibling. The trusted shell treats a click on it as a request, never as a navigation.
   expect(link).toBe(`/api/relay/dashboard-views/${sibling}/?region=emea&q+%26+more=a+b`);
-  await page.yoplai.edit({ edit: "actions", key: 1, field: "done", value: true });
+  await page.mage.edit({ edit: "actions", key: 1, field: "done", value: true });
   // The edit URL is relative, so it resolves against the document and keeps the viewer prefix.
   expect(page.fetches[0].url).toBe("./edit");
   expect(new URL(page.fetches[0].url, viewerUrl(id, "?region=emea")).pathname).toBe(`/api/relay/dashboard-views/${"G".repeat(43)}/edit`);
   expect(page.fetches[0].body.token).toBe(/"editToken":"([^"]+)"/.exec(text)![1]);
   // Served straight from the remote, the same links stay on the remote.
   const direct = boot(text, `https://remote.example.test/d/${id}/embed`);
-  expect(direct.yoplai.link("detail.html")).toBe(`/d/${sibling}/`);
+  expect(direct.mage.link("detail.html")).toBe(`/d/${sibling}/`);
 });
 
 it("tells the parent when the embed page runs and turns a link click into a request instead of a navigation", async () => {
@@ -206,7 +206,7 @@ it("tells the parent when the embed page runs and turns a link click into a requ
   // The page keeps its own behavior for the same document, other schemes, and modified clicks.
   const before = framed.posted.length;
   expect(clickOn(viewerUrl(id))).toBe(false);
-  expect(clickOn("#yoplai-no-access")).toBe(true);
+  expect(clickOn("#mage-no-access")).toBe(true);
   expect(framed.scrolled).toEqual([]);
   expect(clickOn("mailto:a@example.test")).toBe(false);
   expect(clickOn("javascript:void(0)")).toBe(false);
@@ -252,8 +252,8 @@ it("keeps links to dashboards the viewer cannot read disabled and refuses unknow
   await registry.replaceShares(id, [{ kind: "user", id: "bob", mode: "read" }]);
   const { text } = await embed(id, { user: bob });
   const page = boot(text, viewerUrl(id));
-  expect(page.yoplai.link("secret.html")).toBe("#yoplai-no-access");
-  expect(() => page.yoplai.link("missing.html")).toThrow("Unknown dashboard");
+  expect(page.mage.link("secret.html")).toBe("#mage-no-access");
+  expect(() => page.mage.link("missing.html")).toThrow("Unknown dashboard");
 });
 
 it("reports each viewer role: owner and writer edit, readers keep the token and a read-only page", async () => {
@@ -263,7 +263,7 @@ it("reports each viewer role: owner and writer edit, readers keep the token and 
   await registry.replaceShares(id, [{ kind: "user", id: "bob", mode: "read" }]);
   const reader = await embed(id, { user: bob });
   expect(reader.meta).toMatchObject({ canWrite: false, canEdit: true, annotation: false });
-  expect(boot(reader.text, viewerUrl(id)).yoplai).toMatchObject({ canWrite: false, canEdit: true });
+  expect(boot(reader.text, viewerUrl(id)).mage).toMatchObject({ canWrite: false, canEdit: true });
 });
 
 it("gives a guarded reader the edit token, with adds still refused for writers only", async () => {
@@ -388,7 +388,7 @@ it("applies only a checked theme value from the host and defaults to the system 
   const id = await ownedPage("overview", "<html><body>Hello</body></html>");
   expect((await embed(id, { user: alice }, { headers: { [DASHBOARD_EMBED_HEADERS.theme]: "light" } })).text).toContain('data-theme="light"');
   expect((await embed(id, { user: alice }, { headers: { [DASHBOARD_EMBED_HEADERS.theme]: "dark" } })).text).toContain('data-theme="dark"');
-  const unchecked = await embed(id, { user: alice }, { headers: { [DASHBOARD_EMBED_HEADERS.theme]: "<script>" , Cookie: "yoplai-theme=dark" } });
+  const unchecked = await embed(id, { user: alice }, { headers: { [DASHBOARD_EMBED_HEADERS.theme]: "<script>" , Cookie: "mage-theme=dark" } });
   expect(unchecked.text).not.toContain('data-theme="dark"');
   expect(unchecked.text).toContain("prefers-color-scheme");
   // An explicit theme in the dashboard stays.

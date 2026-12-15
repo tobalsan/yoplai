@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema, McpAppViewReferenceSchema } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, McpAppViewReferenceSchema } from "@mage/shared";
 import { z } from "zod";
 
 // ALG-708 Testing Decisions + Groom GO f321c105 approve tool execution/captured
@@ -10,7 +10,7 @@ import { z } from "zod";
 let home: string;
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "extension-frame-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   vi.resetModules();
 });
 afterEach(async () => {

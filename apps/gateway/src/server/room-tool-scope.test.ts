@@ -4,7 +4,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getCurrentTools } from "@earendil-works/pi-ai-durable";
 import { createSession } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { ChannelMessageInput, Extension, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { ChannelMessageInput, Extension, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ThreadMap } from "../durable/state.js";

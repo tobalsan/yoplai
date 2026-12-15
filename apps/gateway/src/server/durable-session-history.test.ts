@@ -1,5 +1,5 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { FeedWindow } from "@yoplai/shared";
+import type { FeedWindow } from "@mage/shared";
 import { expect, it } from "vitest";
 import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";

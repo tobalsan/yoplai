@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineToolExtension, GatewayConfigSchema, GatewayRootConfigSchema, type Extension } from "@yoplai/shared";
+import { defineToolExtension, GatewayConfigSchema, GatewayRootConfigSchema, type Extension } from "@mage/shared";
 import { loadExtensions } from "../../extensions/registry.js";
 import {
   logComponentSummary,
@@ -95,7 +95,7 @@ describe("startup validation", () => {
     try {
       const config = GatewayConfigSchema.parse({
         version: 2,
-        extensionsPath: await mkdtemp(path.join(tmpdir(), "yoplai-empty-extensions-")),
+        extensionsPath: await mkdtemp(path.join(tmpdir(), "mage-empty-extensions-")),
         agents: [
           {
             id: "main",
@@ -269,7 +269,7 @@ describe("startup validation", () => {
   it("returns loaded and skipped component summary", async () => {
     const config = GatewayConfigSchema.parse({
       version: 2,
-      extensionsPath: await mkdtemp(path.join(tmpdir(), "yoplai-empty-extensions-")),
+      extensionsPath: await mkdtemp(path.join(tmpdir(), "mage-empty-extensions-")),
       agents: [
         {
           id: "main",
@@ -308,7 +308,7 @@ describe("startup validation", () => {
   });
 
   it("resolves agent $env: references from agent-local .env", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "yoplai-agent-env-"));
+    const dir = await mkdtemp(path.join(tmpdir(), "mage-agent-env-"));
     await writeFile(
       path.join(dir, ".env"),
       "ONECLI_TOKEN=agent-onecli\nSLACK_BOT_TOKEN=agent-slack\nSLACK_APP_TOKEN=agent-app\nIRC_PASSWORD=agent-irc\nIRC_NICKSERV_PASSWORD=agent-nickserv\n"

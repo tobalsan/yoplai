@@ -1037,7 +1037,7 @@
     toastTimer = global.setTimeout(() => (toast.hidden = true), 6000);
   }
   async function saveControl(control) {
-    const yoplai = global.YOPLAI || {};
+    const mage = global.MAGE || {};
     const previous = savedValues.has(control)
       ? savedValues.get(control)
       : control.type === "checkbox"
@@ -1056,9 +1056,9 @@
     control.removeAttribute("aria-invalid");
     control.setAttribute("aria-busy", "true");
     try {
-      if (typeof yoplai.edit !== "function")
+      if (typeof mage.edit !== "function")
         throw new Error("Editing is not available here");
-      const saved = await yoplai.edit(request);
+      const saved = await mage.edit(request);
       writeControl(control, saved.value);
       savedValues.set(control, saved.value);
       control.dataset.editState = "saved";
@@ -1095,13 +1095,13 @@
     // Without an edit token (expired session, read-only impersonation) the
     // controls stay visible but cannot be used.
     const lock = () => {
-      if ((global.YOPLAI || {}).canEdit) return;
+      if ((global.MAGE || {}).canEdit) return;
       for (const control of document.querySelectorAll(EDITABLE))
         control.disabled = true;
     };
     const watch = () => {
       lock();
-      if (!(global.YOPLAI || {}).canEdit && global.MutationObserver)
+      if (!(global.MAGE || {}).canEdit && global.MutationObserver)
         new global.MutationObserver(lock).observe(document.body, {
           childList: true,
           subtree: true,

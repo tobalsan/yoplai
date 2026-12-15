@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema } from "@mage/shared";
 import { fauxAssistantMessage, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { setLoadedConfig } from "../config/index.js";
 import { appendSessionMeta } from "../history/store.js";

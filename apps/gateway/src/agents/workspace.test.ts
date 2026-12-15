@@ -2,11 +2,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveSystemFiles } from "@yoplai/shared/node/system-files";
+import { resolveSystemFiles } from "@mage/shared/node/system-files";
 import { ensureWorkspaceFiles } from "./workspace.js";
 
 async function makeTempDir(): Promise<string> {
-  return fs.mkdtemp(path.join(os.tmpdir(), "yoplai-workspace-"));
+  return fs.mkdtemp(path.join(os.tmpdir(), "mage-workspace-"));
 }
 
 describe("agent workspace files", () => {
@@ -30,12 +30,12 @@ describe("agent workspace files", () => {
     expect(entries.sort()).toEqual(["AGENTS.md", "USER.md"]);
   });
 
-  it("reads templates from YOPLAI_TEMPLATES_DIR when it is set", async () => {
+  it("reads templates from MAGE_TEMPLATES_DIR when it is set", async () => {
     tmpDir = await makeTempDir();
     const templatesDir = await makeTempDir();
     await fs.writeFile(path.join(templatesDir, "AGENTS.md"), "---\nsummary: x\n---\ncustom agents text");
     await fs.writeFile(path.join(templatesDir, "USER.md"), "custom user text");
-    vi.stubEnv("YOPLAI_TEMPLATES_DIR", templatesDir);
+    vi.stubEnv("MAGE_TEMPLATES_DIR", templatesDir);
     try {
       await ensureWorkspaceFiles(tmpDir);
 
@@ -46,9 +46,9 @@ describe("agent workspace files", () => {
     }
   });
 
-  it("uses the repo templates when YOPLAI_TEMPLATES_DIR is not set", async () => {
+  it("uses the repo templates when MAGE_TEMPLATES_DIR is not set", async () => {
     tmpDir = await makeTempDir();
-    vi.stubEnv("YOPLAI_TEMPLATES_DIR", "");
+    vi.stubEnv("MAGE_TEMPLATES_DIR", "");
 
     await ensureWorkspaceFiles(tmpDir);
     const repoAgents = await fs.readFile(path.resolve(import.meta.dirname, "../../../../docs/templates/AGENTS.md"), "utf-8");

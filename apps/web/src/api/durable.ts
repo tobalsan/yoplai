@@ -1,4 +1,4 @@
-import type { AgentMemory, FileAttachment, InTurnMode } from "@yoplai/shared/types";
+import type { AgentMemory, FileAttachment, InTurnMode } from "@mage/shared/types";
 import { API_BASE, apiFetch } from "./core";
 
 export type DurableThread = {

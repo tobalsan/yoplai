@@ -1,16 +1,16 @@
-# Harbor eval engine for Yoplai
+# Harbor eval engine for Mage
 
-Vendor-neutral [Harbor](https://www.harborframework.com/) eval infrastructure for Yoplai agents.
+Vendor-neutral [Harbor](https://www.harborframework.com/) eval infrastructure for Mage agents.
 
-See `base/yoplai-eval/README.md` for the eval image.
+See `base/mage-eval/README.md` for the eval image.
 
 ## What lives here
 
 ```
 base/
-  yoplai-eval/          # base Docker image every task FROMs (runtime only, no agent config)
+  mage-eval/          # base Docker image every task FROMs (runtime only, no agent config)
 agents/
-  yoplai_installed.py   # generic Harbor BaseInstalledAgent reference wrapper
+  mage_installed.py   # generic Harbor BaseInstalledAgent reference wrapper
 tasks/
   smoke/               # minimal contract test for the eval CLI
 ```
@@ -23,20 +23,20 @@ Prerequisites: [Harbor](https://www.harborframework.com/docs/getting-started) in
 
 ```bash
 # Build the base image (from repo root)
-docker build -t yoplai-eval-base:local \
-  -f examples/harbor/base/yoplai-eval/Dockerfile .
+docker build -t mage-eval-base:local \
+  -f examples/harbor/base/mage-eval/Dockerfile .
 
 # Run the smoke task
 harbor run \
   -p examples/harbor/tasks/smoke \
-  --agent-import-path examples.harbor.agents.yoplai_installed:InstalledAgent \
+  --agent-import-path examples.harbor.agents.mage_installed:InstalledAgent \
   --env docker
 ```
 
 ## For blueprint repos
 
 Blueprint repos (e.g. cloudihub) consume the base image and provide their own:
-- Agent config (`yoplai.json`, `models.json`, `agents/`, `connectors/`)
+- Agent config (`mage.json`, `models.json`, `agents/`, `connectors/`)
 - Fake HTTP sidecars for connector stubbing
 - Harbor tasks, datasets, and verifiers
 - Product-specific agent wrapper with a default agent id

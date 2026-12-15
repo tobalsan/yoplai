@@ -4,7 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GatewayConfigSchema, type ExtensionContext } from "@yoplai/shared";
+import { GatewayConfigSchema, type ExtensionContext } from "@mage/shared";
 import { getAuthDbPath, multiUserExtension } from "./index.js";
 import { createAuthMiddleware } from "./middleware.js";
 
@@ -49,7 +49,7 @@ describe("Better Auth admin HTTP namespace", () => {
   }
 
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-auth-admin-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-auth-admin-"));
     const config = GatewayConfigSchema.parse({
       agents: [],
       server: { baseUrl: origin },
@@ -170,7 +170,7 @@ describe("Better Auth admin HTTP namespace", () => {
     })).status).toBe(403);
   });
 
-  it("denies both staff roles while preserving Yoplai administration and ordinary authentication", async () => {
+  it("denies both staff roles while preserving Mage administration and ordinary authentication", async () => {
     const owner = await createAccount("operator", "superadmin");
     const staff = await createAccount("staff", "admin");
     const member = await createAccount("member", "user");

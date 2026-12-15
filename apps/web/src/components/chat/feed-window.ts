@@ -1,5 +1,5 @@
 import { batch, createSignal } from "solid-js";
-import type { FeedItem, FeedWindow, InTurnMode, WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared/types";
+import type { FeedItem, FeedWindow, InTurnMode, WsFeedMessage, WsRoomFeedMessage } from "@mage/shared/types";
 
 import type { FeedSelector } from "../../api/feed";
 export const FEED_PAGE_SIZE = 50;

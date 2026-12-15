@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import fs from "node:fs/promises";
-import { GatewayConfigSchema, type Extension } from "@yoplai/shared";
+import { GatewayConfigSchema, type Extension } from "@mage/shared";
 import { ExtensionRuntime } from "../extensions/runtime.js";
 import { canvasExtension } from "../canvas/index.js";
 import { sessionHistoryExtension } from "../session-history/index.js";
@@ -11,7 +11,7 @@ import { createInternalTools } from "./internal-tools.js";
 
 const fixtureHome = vi.hoisted(() => {
   const home = `${process.cwd()}/.alg-522-tool-home`;
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   return home;
 });
 const config = GatewayConfigSchema.parse({
@@ -67,7 +67,7 @@ function captureLogs() {
 }
 
 beforeEach(() => {
-  vi.stubEnv("YOPLAI_HOME", fixtureHome);
+  vi.stubEnv("MAGE_HOME", fixtureHome);
 });
 
 afterEach(async () => {

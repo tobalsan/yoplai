@@ -1,5 +1,5 @@
 import { defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
-import type { FeedWindow } from "@yoplai/shared";
+import type { FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 

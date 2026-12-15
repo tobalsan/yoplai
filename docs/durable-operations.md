@@ -63,14 +63,14 @@ Call `POST /api/admin/durable/backup` on the gateway with an empty body. In mult
 curl --fail-with-body --request POST http://127.0.0.1:4000/api/admin/durable/backup
 ```
 
-The response gives the folder under `$YOPLAI_HOME/backups/` and its manifest. The gateway pauses new submissions, room delivery and publication, and channel sends for the SQLite snapshots. Running turns continue. The SQLite backup includes committed WAL data. The gateway resumes traffic on success, error or a 30-second timeout, then copies the attachment directories on success. Run the backup during a quiet period if exact attachment versions matter. Concurrent edits can leave a file missing or newer than the snapshots.
+The response gives the folder under `$MAGE_HOME/backups/` and its manifest. The gateway pauses new submissions, room delivery and publication, and channel sends for the SQLite snapshots. Running turns continue. The SQLite backup includes committed WAL data. The gateway resumes traffic on success, error or a 30-second timeout, then copies the attachment directories on success. Run the backup during a quiet period if exact attachment versions matter. Concurrent edits can leave a file missing or newer than the snapshots.
 
 Keep the entire folder, including `manifest.json`, with access restricted to operators. The manifest is the final file written and records the gateway and Pi Durable versions, agent stores, attachment paths and room watermarks. See [Self-hosting backups](self-hosting.md#backups) for config, auth, legacy history and other data to back up separately.
 
 ## Restore Durable
 
 1. Stop the gateway or its supervisor and select a completed backup.
-2. With the gateway's data home selected, run `yoplai durable restore /path/to/backup-folder`. The command checks the installed Pi Durable version and restores every agent store, the room database and attachments together.
+2. With the gateway's data home selected, run `mage durable restore /path/to/backup-folder`. The command checks the installed Pi Durable version and restores every agent store, the room database and attachments together.
 3. Check `restore-report.json` or the command output for an `ok` outcome. Start the gateway and check restored rooms and agent feeds. Room events still waiting at the saved watermarks replay in order.
 
 Current files, including stores created after the backup, are kept beside the live paths with a common `.pre-restore-…` suffix. Keep that set together if you need to undo the restore. If the command is interrupted during replacement, rerun it while the gateway is stopped. It rolls back the interrupted replacement before starting again.
@@ -89,6 +89,6 @@ Both bounds are starting values, not sourced limits. Override them in the gatewa
 
 | Setting | Default | Variable |
 |---|---|---|
-| Wait for events being admitted | 30 s | `YOPLAI_FLIP_HOLD_MS` |
-| Wait for the old backend | 30 s | `YOPLAI_FLIP_DRAIN_MS` |
+| Wait for events being admitted | 30 s | `MAGE_FLIP_HOLD_MS` |
+| Wait for the old backend | 30 s | `MAGE_FLIP_DRAIN_MS` |
 | Producer pin window | 1 hour | none |

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { initializeMultiUserDatabase } from "./db.js";
 import { createTeamStore } from "./teams.js";
 import { createMembershipStore } from "./membership.js";
@@ -41,7 +41,7 @@ describe("bootstrap user fields", () => {
 
 describe("multi-user auth", () => {
   it("creates auth instance and runs Better Auth migrations", async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-auth-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-auth-"));
     tempDirs.push(tempDir);
 
     const config = GatewayConfigSchema.parse({
@@ -100,7 +100,7 @@ describe("multi-user auth", () => {
   });
 
   it("treats empty server.baseUrl / web.baseUrl as missing", async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-auth-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-auth-"));
     tempDirs.push(tempDir);
 
     const config = GatewayConfigSchema.parse({
@@ -147,7 +147,7 @@ describe("multi-user auth", () => {
   });
 
   it("limits the Better Auth admin role to user reads", async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-auth-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-auth-"));
     tempDirs.push(tempDir);
 
     const config = GatewayConfigSchema.parse({
@@ -224,7 +224,7 @@ describe("email/password auth", () => {
     methods: Record<string, unknown>,
     allowedDomains?: string[]
   ) {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-auth-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-auth-"));
     tempDirs.push(tempDir);
     const config = GatewayConfigSchema.parse({
       version: 2,

@@ -6,7 +6,7 @@ import { preflight, run, type Drive } from "./runner.js";
 import { CHEAP_CEILING, FULL, HAIKU } from "./scenario.js";
 
 export function requirePaid(optIn: string | undefined) {
-  if (optIn !== "1") throw new Error("Paid eval refused: set YOPLAI_EVAL_PAID=1 only after approving the projection.");
+  if (optIn !== "1") throw new Error("Paid eval refused: set MAGE_EVAL_PAID=1 only after approving the projection.");
 }
 
 export function settings(args: string[]) {

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
 import { describe, expect, it, vi } from "vitest";
-import { AgentEventBus, type StreamEvent } from "@yoplai/shared";
+import { AgentEventBus, type StreamEvent } from "@mage/shared";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 
 const { runAgent } = vi.hoisted(() => ({ runAgent: vi.fn() }));

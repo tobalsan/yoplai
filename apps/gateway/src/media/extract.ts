@@ -179,7 +179,7 @@ export function runPdfOcr(data: Buffer, pages: number[], signal?: AbortSignal): 
           // The source worker uses erasable TypeScript; avoid loading tsx in the RSS budget.
           ? ["--experimental-strip-types", "--max-old-space-size=256"]
           : ["--max-old-space-size=256"],
-        env: { ...process.env, YOPLAI_PDF_OCR_WORKER: "1" },
+        env: { ...process.env, MAGE_PDF_OCR_WORKER: "1" },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
       });
     } catch (error) {

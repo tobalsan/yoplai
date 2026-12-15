@@ -1,1 +1,1 @@
-export { resolveWebBaseUrl } from "@yoplai/shared";
+export { resolveWebBaseUrl } from "@mage/shared";

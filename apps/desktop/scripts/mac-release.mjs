@@ -13,9 +13,9 @@ export function checkBuilderEnv(builderDir) {
 }
 
 export function releaseOptions(sourceEnv) {
-  const fingerprint = sourceEnv.YOPLAI_MAC_IDENTITY?.trim().toUpperCase();
+  const fingerprint = sourceEnv.MAGE_MAC_IDENTITY?.trim().toUpperCase();
   const profile = sourceEnv.APPLE_KEYCHAIN_PROFILE?.trim();
-  if (!fingerprint) throw new Error("Set YOPLAI_MAC_IDENTITY to the certificate fingerprint.");
+  if (!fingerprint) throw new Error("Set MAGE_MAC_IDENTITY to the certificate fingerprint.");
   if (!/^[0-9A-F]{40}$/.test(fingerprint)) throw new Error("Use a 40-digit SHA-1 certificate fingerprint.");
   if (!profile) throw new Error("Set APPLE_KEYCHAIN_PROFILE to the notarytool profile name.");
 
@@ -23,7 +23,7 @@ export function releaseOptions(sourceEnv) {
   const identity = identities.match(new RegExp(`^\\s*\\d+\\) ${fingerprint} "Developer ID Application: .+ \\(([A-Z0-9]{10})\\)"`, "m"));
   if (!identity) throw new Error("Install the Developer ID Application identity in the keychain.");
 
-  const env = { ...sourceEnv, APPLE_KEYCHAIN_PROFILE: profile, YOPLAI_SIGNING_TEAM: identity[1] };
+  const env = { ...sourceEnv, APPLE_KEYCHAIN_PROFILE: profile, MAGE_SIGNING_TEAM: identity[1] };
   for (const name of Object.keys(env)) {
     if (["APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_API_ISSUER", "APPLE_TEAM_ID", "APPLE_KEYCHAIN"].includes(name)
       || name.startsWith("APPLE_API_KEY") || name.startsWith("CSC_")) delete env[name];
@@ -52,10 +52,10 @@ export function developerIdRequirement(team) {
 }
 
 export function stapleRelease(releaseDir, version, env) {
-  const app = path.join(releaseDir, "mac-arm64", "Yoplai.app");
-  const dmg = path.join(releaseDir, `Yoplai-${version}-arm64.dmg`);
+  const app = path.join(releaseDir, "mac-arm64", "Mage.app");
+  const dmg = path.join(releaseDir, `Mage-${version}-arm64.dmg`);
   execFileSync("xcrun", ["stapler", "validate", app], { stdio: "inherit", env });
-  execFileSync("codesign", ["--verify", "--strict", "-R", developerIdRequirement(env.YOPLAI_SIGNING_TEAM), dmg], { env });
+  execFileSync("codesign", ["--verify", "--strict", "-R", developerIdRequirement(env.MAGE_SIGNING_TEAM), dmg], { env });
   fs.rmSync(`${dmg}.blockmap`, { force: true });
   const result = JSON.parse(execFileSync("xcrun", ["notarytool", "submit", dmg,
     "--keychain-profile", env.APPLE_KEYCHAIN_PROFILE, "--wait", "--output-format", "json"], { encoding: "utf8", env }));

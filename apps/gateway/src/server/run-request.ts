@@ -14,8 +14,8 @@ import {
   type StreamEvent,
   type ThinkLevel,
   type WsSessionResetEvent,
-} from "@yoplai/shared";
-import type { AgentConfig } from "@yoplai/shared";
+} from "@mage/shared";
+import type { AgentConfig } from "@mage/shared";
 import type { InternalRunAgentParams } from "../agents/runner.js";
 import { invalidateResolvedHistoryFile } from "../history/store.js";
 import { normalizeInboundAttachments } from "../sdk/attachments.js";

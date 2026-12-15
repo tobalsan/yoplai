@@ -1,8 +1,8 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { readCliRuntimesMode } from "./cli-runtimes.js";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { isPiSdk, ThinkLevelSchema, type AgentConfig } from "@yoplai/shared";
+import { isPiSdk, ThinkLevelSchema, type AgentConfig } from "@mage/shared";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -177,7 +177,7 @@ export function createAgentSettingsRoutes(deps: Deps) {
     const directory = resolveWorkspaceDir(agent.workspaceDir ?? agent.workspace);
     const owner = readAgentOwner(directory);
     const canEditAgent = requester.canEditAgent(owner);
-    const runtime = requester.multiUser ? (await import("@yoplai/extension-multi-user")).getMultiUserRuntime() : undefined;
+    const runtime = requester.multiUser ? (await import("@mage/extension-multi-user")).getMultiUserRuntime() : undefined;
     const canSetPublic = !!runtime && canEditAgent && (requester.actor.userId === owner || await deps.canManageVisibility(c, agent.id));
     return { agent, actor: requester.actor, multiUser: requester.multiUser, cliRuntimes: requester.cliRuntimes, canEditAgent, canSetPublic, directory, runtime };
   }

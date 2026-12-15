@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, type GatewayConfig } from "@yoplai/shared";
+import { GatewayConfigSchema, type GatewayConfig } from "@mage/shared";
 import { executeAgentUpdateInstructions, executeSharedUpdateSystemFile } from "./tools.js";
 
 let home: string;
@@ -17,8 +17,8 @@ vi.mock("../config/index.js", async (original) => ({
 vi.mock("../extensions/registry.js", async (original) => ({
   ...await original<typeof import("../extensions/registry.js")>(), isExtensionLoaded: () => fixture.multiUser,
 }));
-vi.mock("@yoplai/extension-multi-user", async (original) => ({
-  ...await original<typeof import("@yoplai/extension-multi-user")>(),
+vi.mock("@mage/extension-multi-user", async (original) => ({
+  ...await original<typeof import("@mage/extension-multi-user")>(),
   getMultiUserRuntime: () => fixture.db ? { db: fixture.db } : undefined,
 }));
 
@@ -27,11 +27,11 @@ beforeEach(async () => {
   fixture.db = new Database(":memory:");
   fixture.db.exec("CREATE TABLE user (id TEXT PRIMARY KEY, email TEXT, approved INTEGER, role TEXT, banned INTEGER)");
   fixture.db.prepare("INSERT INTO user VALUES ('casey', 'casey@example.test', 1, 'user', 0)").run();
-  home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-instructions-"));
+  home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-instructions-"));
   workspace = path.join(home, "agents", "assistant");
   await fs.mkdir(workspace, { recursive: true });
   await fs.writeFile(path.join(workspace, "AGENTS.md"), "Answer in English.\n");
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   config = GatewayConfigSchema.parse({ agents: [{
     id: "assistant", name: "Assistant", workspace,
     model: { provider: "test", model: "test" },
@@ -42,7 +42,7 @@ describe("shared_update_system_file", () => {
   it("does not report ignored AGENTS.md system_files entries as affected", async () => {
     await fs.mkdir(path.join(home, "shared"));
     await fs.writeFile(path.join(home, "shared", "AGENTS.md"), "Shared.\n");
-    config.agents[0].system_files = ["$YOPLAI_HOME/shared/AGENTS.md"];
+    config.agents[0].system_files = ["$MAGE_HOME/shared/AGENTS.md"];
     const result = await executeSharedUpdateSystemFile({ file: "AGENTS.md", expected: "Shared.\n", content: "Changed.\n" }, {
       agentId: "assistant", source: "web", config,
     });
@@ -99,7 +99,7 @@ describe("shared_update_system_file", () => {
   it("updates an existing shared file and lists agents loading its real path", async () => {
     await fs.mkdir(path.join(home, "shared"));
     await fs.writeFile(path.join(home, "shared", "company.md"), "Acme.\n");
-    config.agents[0].system_files = ["$YOPLAI_HOME/shared/company.md"];
+    config.agents[0].system_files = ["$MAGE_HOME/shared/company.md"];
     config.agents.push({ ...config.agents[0], id: "reader", name: "Reader", system_files: ["../../shared/company.md"] });
     config.agents.push({ ...config.agents[0], id: "other", name: "Other", system_files: ["missing.md"] });
     const result = await executeSharedUpdateSystemFile({ file: "company.md", expected: "Acme.\n", content: "Acme France.\n" }, {

@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import { Readable } from "node:stream";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
-import { DURABLE_MAIN_SESSION_ID, type GatewayConfig } from "@yoplai/shared";
+import { DURABLE_MAIN_SESSION_ID, type GatewayConfig } from "@mage/shared";
 import { durableModeFor } from "../durable-mode/resolve.js";
 import { isSafeSessionId } from "../history/sessions.js";
 import { readMcpAppRecord } from "./capture.js";
@@ -190,7 +190,7 @@ function appsOrigin(config: GatewayConfig, chatOrigin: string): string | undefin
 
 async function ticketOrigin(config: GatewayConfig, c: Context): Promise<{ chatOrigin: string; origin: string } | { reason: string; status: 200 | 403 }> {
   const chatOrigin = c.req.header("Origin");
-  const { getTrustedOrigins, getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+  const { getTrustedOrigins, getMultiUserRuntime } = await import("@mage/extension-multi-user");
   if (!chatOrigin || !getTrustedOrigins(config).includes(chatOrigin)) return { reason: "untrusted_origin", status: 403 };
   const cookiePolicy = getMultiUserRuntime()?.auth.options?.advanced;
   if (cookiePolicy?.crossSubDomainCookies?.enabled || cookiePolicy?.defaultCookieAttributes?.domain || Object.values(cookiePolicy?.cookies ?? {}).some((cookie) => cookie.attributes?.domain)) return { reason: "unsafe_cookie_domain", status: 200 };

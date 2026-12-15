@@ -570,7 +570,7 @@ export function DurableThreadTabs(props: {
   }));
   const menuItems = () => threads.items().filter((thread) => menuAll() || thread.closed)
     .sort((a, b) => Number(a.closed) - Number(b.closed) || b.lastActivityAt - a.lastActivityAt);
-  const dragType = "application/x-yoplai-thread-tab";
+  const dragType = "application/x-mage-thread-tab";
   const [dragged, setDragged] = createSignal<string>();
   const [dropIndex, setDropIndex] = createSignal<number>();
   const [renaming, setRenaming] = createSignal<string>();

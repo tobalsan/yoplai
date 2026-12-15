@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeviceCall } from "@yoplai/shared";
+import type { DeviceCall } from "@mage/shared";
 import { DeviceApprovals } from "./device-approvals.js";
 import { AMS, issueTestTurn } from "./device-turn.fixture.js";
 import { DeviceExecutor } from "./device-exec.js";
@@ -45,7 +45,7 @@ const run = (tool: string, args: unknown, overrides: Partial<DeviceCall> = {}, s
   executor.execute(call(tool, args, overrides), AMS, signal);
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-device-")));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-device-")));
   folder = path.join(dir, "workspace");
   outside = path.join(dir, "outside");
   fs.mkdirSync(folder);

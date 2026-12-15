@@ -6,7 +6,7 @@ import {
   type AgentConfig,
   getOAuthProvider,
   type Extension,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { ExtensionRuntime } from "./runtime.js";
 import { getOAuthService } from "../oauth/service.js";
 

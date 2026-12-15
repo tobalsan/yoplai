@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
 import { describe, expect, it, vi } from "vitest";
-import { AgentEventBus } from "@yoplai/shared";
+import { AgentEventBus } from "@mage/shared";
 import type { ExtensionRuntime } from "../extensions/runtime.js";
 
 const remote = vi.hoisted(() => ({ url: "" }));

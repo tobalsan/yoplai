@@ -10,24 +10,24 @@
     <link rel="icon" href="/api/branding/icon" />
     <link rel="apple-touch-icon" href="/api/branding/icon" />
     <link rel="manifest" href="/api/manifest.webmanifest" />
-    <title>Yoplai</title>
+    <title>Mage</title>
     <script>
-      // The Yoplai window is the one with the theme bridge of the main-window preload, not any Electron host.
-      var desktop = !!window.yoplaiDesktopTheme;
+      // The Mage window is the one with the theme bridge of the main-window preload, not any Electron host.
+      var desktop = !!window.mageDesktopTheme;
       if (desktop) {
-        document.documentElement.setAttribute('data-yoplai-desktop', '');
+        document.documentElement.setAttribute('data-mage-desktop', '');
         var firstDesktopScreen = true;
-        try { firstDesktopScreen = !sessionStorage.getItem('yoplai:desktop-first-screen'); } catch {}
-        if (window.yoplaiDesktopTheme.takeWaitFirstScreen?.() || firstDesktopScreen) document.documentElement.setAttribute('data-desktop-first-screen', '');
+        try { firstDesktopScreen = !sessionStorage.getItem('mage:desktop-first-screen'); } catch {}
+        if (window.mageDesktopTheme.takeWaitFirstScreen?.() || firstDesktopScreen) document.documentElement.setAttribute('data-desktop-first-screen', '');
       }
       var t;
-      try { t = localStorage.getItem('yoplai-theme') ?? localStorage.getItem('aihub-theme'); } catch {}
+      try { t = localStorage.getItem('mage-theme') ?? localStorage.getItem('aihub-theme'); } catch {}
       if (desktop) {
         var choice = t === 'light' || t === 'dark' ? t : 'system';
-        var saved = window.yoplaiDesktopTheme.load(choice);
+        var saved = window.mageDesktopTheme.load(choice);
         if (saved === 'light' || saved === 'dark' || saved === 'system') {
           if (saved !== choice) {
-            try { localStorage.setItem('yoplai-theme', saved); } catch {}
+            try { localStorage.setItem('mage-theme', saved); } catch {}
           }
           document.documentElement.dataset.desktopThemeChoice = saved;
           t = saved;
@@ -37,7 +37,7 @@
         t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       }
       document.documentElement.setAttribute('data-theme', t);
-      document.cookie = 'yoplai-theme=' + t + '; Path=/; SameSite=Lax; Max-Age=31536000';
+      document.cookie = 'mage-theme=' + t + '; Path=/; SameSite=Lax; Max-Age=31536000';
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -132,11 +132,11 @@
         background: var(--bg-base);
         color: var(--text-primary);
       }
-      html[data-yoplai-desktop][data-desktop-first-screen], html[data-yoplai-desktop][data-desktop-first-screen] body {
+      html[data-mage-desktop][data-desktop-first-screen], html[data-mage-desktop][data-desktop-first-screen] body {
         --desktop-first-screen: #000;
         background: #000;
       }
-      html[data-yoplai-desktop][data-desktop-first-screen][data-theme="light"], html[data-yoplai-desktop][data-desktop-first-screen][data-theme="light"] body {
+      html[data-mage-desktop][data-desktop-first-screen][data-theme="light"], html[data-mage-desktop][data-desktop-first-screen][data-theme="light"] body {
         --desktop-first-screen: #fff;
         background: #fff;
       }

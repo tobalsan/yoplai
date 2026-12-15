@@ -6,7 +6,7 @@ import {
   type ExtensionContext,
   type IrcAgentConfig,
   type IrcExtensionConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { IrcRouter } from "./router.js";
 import { IrcService } from "./service.js";
 

@@ -10,10 +10,10 @@ import {
   type ExtensionContext,
   type ScheduleAlert,
   type DeliveryOffer,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { z } from "zod";
 import type { Context, Hono } from "hono";
-import { getScriptMounts } from "@yoplai/shared/node/script";
+import { getScriptMounts } from "@mage/shared/node/script";
 import {
   ScheduleAlreadyRunningError,
   ScheduleNotFoundError,
@@ -105,9 +105,9 @@ const SCRIPT_RUNTIME_GUIDANCE =
   "/workspace/data, and /shared and custom mounts when configured. Non-.sh/.bash scripts need a shebang and chmod +x.";
 
 const SCRIPT_TOOL_GUIDANCE =
-  "Scripts can POST {tool,args,agentId,agentToken,sessionId,runId} to YOPLAI_TOOL_URL/internal/tools using " +
-  "YOPLAI_TOOL_TOKEN, YOPLAI_AGENT_ID, YOPLAI_SESSION_ID and YOPLAI_RUN_ID from env. " +
-  "When YOPLAI_TOOL_SOCKET is set, send HTTP over that Unix socket, for example with curl --unix-socket.";
+  "Scripts can POST {tool,args,agentId,agentToken,sessionId,runId} to MAGE_TOOL_URL/internal/tools using " +
+  "MAGE_TOOL_TOKEN, MAGE_AGENT_ID, MAGE_SESSION_ID and MAGE_RUN_ID from env. " +
+  "When MAGE_TOOL_SOCKET is set, send HTTP over that Unix socket, for example with curl --unix-socket.";
 
 /** Checks a job script now, so a bad path fails at save time, not at the first run. */
 async function scriptValidationError(
@@ -132,7 +132,7 @@ function requestUserId(c: Context): string | undefined {
 
 async function canAccessAgent(c: Context, agentId: string): Promise<boolean> {
   if (!getSchedulerContext().getConfig().extensions?.multiUser?.enabled) return true;
-  const { getRequestAuthContext, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+  const { getRequestAuthContext, hasAgentAccess } = await import("@mage/extension-multi-user");
   const auth = getRequestAuthContext(c);
   return !!auth && hasAgentAccess(auth, agentId);
 }
@@ -175,7 +175,7 @@ export function buildDeliveryGuidance(offers: DeliveryOffer[], multiUser = true)
 
 async function creatorDisplayName(userId: string): Promise<string | undefined> {
   try {
-    const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
     return (getMultiUserRuntime()?.db.prepare("SELECT name FROM user WHERE id = ?").get(userId) as { name: string } | undefined)?.name;
   } catch {
     return undefined;
@@ -186,7 +186,7 @@ async function creatorDisplayName(userId: string): Promise<string | undefined> {
 async function canManageJob(job: { ownerUserId?: string; agentId: string }, userId?: string): Promise<boolean> {
   if (job.ownerUserId || !userId) return true;
   try {
-    const { getMultiUserRuntime, canManageAgent } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime, canManageAgent } = await import("@mage/extension-multi-user");
     const runtime = getMultiUserRuntime();
     if (!runtime) return true;
     const role = (runtime.db.prepare("SELECT role FROM user WHERE id = ?").get(userId) as { role?: string | null } | undefined)?.role;
@@ -199,7 +199,7 @@ async function canManageJob(job: { ownerUserId?: string; agentId: string }, user
 async function isSuperadmin(userId?: string): Promise<boolean> {
   if (!userId || !getSchedulerContext().getConfig().extensions?.multiUser?.enabled) return false;
   try {
-    const { getMultiUserRuntime, getEligibleAccount } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime, getEligibleAccount } = await import("@mage/extension-multi-user");
     const runtime = getMultiUserRuntime();
     return !!runtime && getEligibleAccount(runtime.db, userId, { approvalBypass: "superadmin" })?.role === "superadmin";
   } catch {

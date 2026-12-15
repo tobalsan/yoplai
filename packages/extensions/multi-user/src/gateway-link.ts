@@ -9,7 +9,7 @@ import {
   type GatewayLinkSummary,
   type GatewayLinkTokenInput,
   type GatewayLinkTokenResponse,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { MultiUserAuth } from "./auth.js";
 import {
   constantTimeEqual,

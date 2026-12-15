@@ -1,5 +1,5 @@
 // Smoke test of the packaged runtime. Run it with the app binary as Node:
-//   ELECTRON_RUN_AS_NODE=1 <Yoplai.app>/Contents/MacOS/Yoplai apps/desktop/scripts/smoke.mjs [<Resources dir>]
+//   ELECTRON_RUN_AS_NODE=1 <Mage.app>/Contents/MacOS/Mage apps/desktop/scripts/smoke.mjs [<Resources dir>]
 // It opens SQLite, runs a canvas SQL worker query, reads a scanned PDF with OCR, runs one codemode call,
 // and prints the runtime versions. Exit code 0 means every check passed.
 import fs from "node:fs";
@@ -62,7 +62,7 @@ await check("sqlite", () => {
 
 await check("canvas sql worker", async () => {
   const { runDashboardQuery } = await gatewayImport("dist/canvas/sql.js");
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-smoke-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mage-smoke-"));
   try {
     const databasePath = path.join(root, "data.db");
     const Database = gatewayRequire("better-sqlite3");

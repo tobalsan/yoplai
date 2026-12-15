@@ -13,9 +13,9 @@ const modelId = "gpt-6.2-sol";
 beforeEach(async () => {
   vi.resetModules();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "durable-model-auth-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   await fs.mkdir(path.join(home, "agents", "test"), { recursive: true });
-  await fs.writeFile(path.join(home, "yoplai.json"), JSON.stringify({ version: 3, agents: "agents/*" }));
+  await fs.writeFile(path.join(home, "mage.json"), JSON.stringify({ version: 3, agents: "agents/*" }));
   stubDesktopTestEnv(root, home);
   const { configureRelay } = await import("../relay/state.js");
   configureRelay("127.0.0.1", false);

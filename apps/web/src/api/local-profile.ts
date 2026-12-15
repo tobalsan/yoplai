@@ -1,5 +1,5 @@
 import { createEffect, createSignal } from "solid-js";
-import type { LocalProfile } from "@yoplai/shared/local-profile";
+import type { LocalProfile } from "@mage/shared/local-profile";
 import { capabilities, capabilitiesFailed, capabilitiesReady } from "../lib/capabilities";
 import { API_BASE, apiFetch } from "./core";
 

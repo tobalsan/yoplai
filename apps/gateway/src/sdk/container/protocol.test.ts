@@ -3,7 +3,7 @@ import {
   CONTAINER_EVENT_PREFIX,
   CONTAINER_OUTPUT_END,
   CONTAINER_OUTPUT_START,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   ContainerProtocolDecoder,
   getMeaningfulStderr,

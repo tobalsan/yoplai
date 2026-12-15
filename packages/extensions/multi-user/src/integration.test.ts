@@ -58,16 +58,16 @@ async function createTempHome(): Promise<{
   dir: string;
   previousEnv: EnvSnapshot;
 }> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-multi-user-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-multi-user-"));
   tempDirs.push(dir);
 
   const previousEnv: EnvSnapshot = {
-    configHome: process.env.YOPLAI_HOME,
+    configHome: process.env.MAGE_HOME,
     home: process.env.HOME,
     userProfile: process.env.USERPROFILE,
   };
 
-  process.env.YOPLAI_HOME = dir;
+  process.env.MAGE_HOME = dir;
   process.env.HOME = dir;
   process.env.USERPROFILE = dir;
 
@@ -82,8 +82,8 @@ async function createTempHome(): Promise<{
 }
 
 function restoreEnv(previousEnv: EnvSnapshot) {
-  if (previousEnv.configHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousEnv.configHome;
+  if (previousEnv.configHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousEnv.configHome;
 
   if (previousEnv.home === undefined) delete process.env.HOME;
   else process.env.HOME = previousEnv.home;
@@ -98,7 +98,7 @@ describe("multi-user integration", () => {
 
     try {
       await fs.writeFile(
-        path.join(dir, "yoplai.json"),
+        path.join(dir, "mage.json"),
         JSON.stringify({
           version: 3,
           agents: ["agents/main"],
@@ -222,7 +222,7 @@ describe("multi-user integration", () => {
 
     try {
       await fs.writeFile(
-        path.join(dir, "yoplai.json"),
+        path.join(dir, "mage.json"),
         JSON.stringify({
           version: 3,
           agents: ["agents/main"],
@@ -407,7 +407,7 @@ describe("multi-user integration", () => {
 
     try {
       await fs.writeFile(
-        path.join(dir, "yoplai.json"),
+        path.join(dir, "mage.json"),
         JSON.stringify({
           version: 3,
           agents: ["agents/main"],
@@ -476,7 +476,7 @@ describe("multi-user integration", () => {
 
     try {
       await fs.writeFile(
-        path.join(dir, "yoplai.json"),
+        path.join(dir, "mage.json"),
         JSON.stringify({
           version: 3,
           agents: ["agents/main"],

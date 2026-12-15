@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getUserHistoryDir } from "@yoplai/extension-multi-user/isolation";
+import { getUserHistoryDir } from "@mage/extension-multi-user/isolation";
 import { expect, it } from "vitest";
 import { sessionHistoryExtension } from "../session-history/index.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";

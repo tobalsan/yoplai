@@ -117,7 +117,7 @@ function PermissionRow(props: {
       <Show when={props.setting.locked}>
         <p class="permission-lock" id={`${id}-lock`}>
           <i class="fa-solid fa-lock" aria-hidden="true" />
-          <span>Set in <code>yoplai.json</code>. Remove <code>{props.configKey}</code> there to change it here.</span>
+          <span>Set in <code>mage.json</code>. Remove <code>{props.configKey}</code> there to change it here.</span>
         </p>
       </Show>
     </div>

@@ -3,7 +3,7 @@ import {
   type DeliverySink,
   type UserNotifier,
   type ExtensionContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const componentStart = vi.fn().mockResolvedValue(undefined);

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { writeJsonAtomic } from "../util/atomic-write.js";
 import { listDashboardSlugs, openDashboardFile } from "./dashboard-files.js";
 import { getDashboardRegistry } from "./store.js";

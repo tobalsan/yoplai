@@ -61,9 +61,9 @@ describe("team extension settings over HTTP", () => {
   }
 
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-team-settings-"));
-    vi.stubEnv("YOPLAI_HOME", home);
-    vi.stubEnv("YOPLAI_GATEWAY_PORT", process.env.YOPLAI_GATEWAY_PORT);
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-team-settings-"));
+    vi.stubEnv("MAGE_HOME", home);
+    vi.stubEnv("MAGE_GATEWAY_PORT", process.env.MAGE_GATEWAY_PORT);
     await writeTestV3Config(home, {
       agents: [{ id: agentId, extraYaml: `
 extensions:
@@ -84,7 +84,7 @@ extensions:
     const { loadConfig } = await import("../config/index.js");
     const { createExtensionContext } = await import("../extensions/context.js");
     const { getExtensionRuntime } = await import("../extensions/registry.js");
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const { api } = await import("./api.core.js");
     const { startServer } = await import("./index.js");
     await multiUserExtension.start(createExtensionContext(loadConfig()));

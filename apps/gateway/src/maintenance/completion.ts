@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { completeSimple as defaultCompleteSimple } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { isPiSdk, type AgentConfig, type GatewayConfig, type RequiredModelConfig } from "@yoplai/shared";
+import { isPiSdk, type AgentConfig, type GatewayConfig, type RequiredModelConfig } from "@mage/shared";
 import { getAgent, loadConfig, CONFIG_DIR } from "../config/index.js";
 import { createModelAuth, isLegacyLoginSource, type LegacyLoginSource } from "../desktop/model-auth.js";
 import { durableExtensionEnv } from "../durable/env.js";
@@ -115,7 +115,7 @@ export function sessionHeaders(
     model.provider === "opencode-go" ||
     model.baseUrl.includes("opencode.ai");
   return opencode
-    ? { "x-opencode-session": sessionId, "x-opencode-client": "yoplai" }
+    ? { "x-opencode-session": sessionId, "x-opencode-client": "mage" }
     : undefined;
 }
 

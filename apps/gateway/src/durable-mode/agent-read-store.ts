@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getUserSessionsPath } from "@yoplai/extension-multi-user/isolation";
+import { getUserSessionsPath } from "@mage/extension-multi-user/isolation";
 import { z } from "zod";
 import { writeJsonAtomic } from "../util/atomic-write.js";
 import { serializeByKey } from "../util/serialize.js";

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import type { ExtensionContext, SubagentRuntimeProfile } from "@yoplai/shared";
-import { notify } from "@yoplai/shared";
+import type { ExtensionContext, SubagentRuntimeProfile } from "@mage/shared";
+import { notify } from "@mage/shared";
 import type { StateStore } from "../state/store.js";
 import type {
   TrackerConfig,
@@ -634,10 +634,10 @@ export class OrchestratorDaemon {
     projectId: string
   ): Record<string, string | undefined> {
     return {
-      YOPLAI_PROJECT_ID: projectId,
-      YOPLAI_ISSUE_ID: issue.id,
-      YOPLAI_ISSUE_IDENTIFIER: issue.identifier,
-      YOPLAI_WORKSPACE: workspace,
+      MAGE_PROJECT_ID: projectId,
+      MAGE_ISSUE_ID: issue.id,
+      MAGE_ISSUE_IDENTIFIER: issue.identifier,
+      MAGE_WORKSPACE: workspace,
       LINEAR_API_KEY: undefined,
       PLANE_API_KEY: undefined,
       PLANE_OAUTH_TOKEN: undefined,

@@ -1,4 +1,4 @@
-import type { ExtensionAgentTool, ExtensionAgentToolContext, ExtensionContext, WebhookAdminRequest } from "@yoplai/shared";
+import type { ExtensionAgentTool, ExtensionAgentToolContext, ExtensionContext, WebhookAdminRequest } from "@mage/shared";
 
 // Sources where a person types the message that starts the turn.
 const HUMAN_SOURCES = new Set(["web", "telegram", "discord", "slack", "mattermost", "irc"]);

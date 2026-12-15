@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FullHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage } from "@mage/shared";
 import { condense, matchSnippet } from "./condense.js";
 
 const text = (t: string) => [{ type: "text" as const, text: t }];

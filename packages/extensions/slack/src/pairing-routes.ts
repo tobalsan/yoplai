@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { getSlackContextIfInitialized } from "./context.js";
 import { getSlackPairingService, SlackPairingError } from "./pairing.js";
 
@@ -42,7 +42,7 @@ export function registerSlackPairingRoutes(app: Hono): void {
     c.header("Cache-Control", "no-store");
     const service = getSlackPairingService();
     if (!service) return c.json({ error: "slack_unavailable" }, 503);
-    const { getMultiUserRuntime, getEligibleAccount, getRequestAuthContext, isVerifiedBearerRequest } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime, getEligibleAccount, getRequestAuthContext, isVerifiedBearerRequest } = await import("@mage/extension-multi-user");
     const runtime = getMultiUserRuntime();
     // A gateway with no multi-user identity cannot own a pairing. Say so, so a remote page can show the cause.
     if (!runtime) return c.json({ error: "multi_user_required" }, 409);
@@ -78,7 +78,7 @@ export function registerSlackPairingRoutes(app: Hono): void {
     try {
       const token = c.req.param("token");
       const identity = service.inspect(token);
-      const { getMultiUserRuntime, getEligibleAccount } = await import("@yoplai/extension-multi-user");
+      const { getMultiUserRuntime, getEligibleAccount } = await import("@mage/extension-multi-user");
       const runtime = getMultiUserRuntime();
       if (!runtime) return c.html(page("<p>Slack pairing requires multi-user sign-in.</p>"), 503);
       const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });

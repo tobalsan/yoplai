@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { loopbackForwarding, loopbackGatewayHosts, requestPeerAddress } from "../server/loopback-request.js";
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { loadConfig } from "../config/index.js";
 import { escapeHtml } from "../server/escape-html.js";
 import { allowedCorsOrigins } from "../server/origins.js";
-import { LINK_NAMESPACE, ownsLinkPath } from "@yoplai/shared/secret-paths";
+import { LINK_NAMESPACE, ownsLinkPath } from "@mage/shared/secret-paths";
 import { RelayLinkService, defaultDeviceLabel, type LinkResult } from "./link.js";
 import { getDeviceLinkStates } from "./device-links.js";
 import { getGatewayListener, getLinkCallbackPort, getRemoteGatewayStore, isLoopbackAddress, isRelayEnabled } from "./state.js";

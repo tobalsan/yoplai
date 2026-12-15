@@ -203,16 +203,16 @@ it("opens an old Full link in the saved mode and reloads chat history when anoth
   await waitFor(() => expect(queryByRole(container, "button", { name: /Device: Ask/ })).toBeTruthy());
   expect(container.textContent).not.toContain("NO_REPLY");
   expect(queryByRole(container, "button", { name: /^(Simple|Full)$/ })).toBeNull();
-  expect(localStorage.getItem("yoplai:detail-level")).toBeNull();
+  expect(localStorage.getItem("mage:detail-level")).toBeNull();
   expect(window.location.href.endsWith(path)).toBe(true);
 
   const historyRequests = api.fetchFullHistory.mock.calls.length;
-  localStorage.setItem("yoplai:detail-level", "full");
-  window.dispatchEvent(new StorageEvent("storage", { key: "yoplai:detail-level", newValue: "full" }));
+  localStorage.setItem("mage:detail-level", "full");
+  window.dispatchEvent(new StorageEvent("storage", { key: "mage:detail-level", newValue: "full" }));
   await waitFor(() => expect(container.textContent).toContain("NO_REPLY"));
   expect(api.fetchFullHistory.mock.calls.length).toBeGreaterThan(historyRequests);
   expect(window.location.href.endsWith(path)).toBe(true);
   expect(window.history.length).toBe(historyLength);
-  localStorage.removeItem("yoplai:detail-level");
+  localStorage.removeItem("mage:detail-level");
   window.dispatchEvent(new StorageEvent("storage", { key: null }));
 });

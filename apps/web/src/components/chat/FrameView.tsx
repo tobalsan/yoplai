@@ -3,7 +3,7 @@ import { Button } from "../ui/Button";
 import { loadMcpAppData } from "../../api/mcp-apps";
 import type { DashboardFrame } from "./appViews";
 import { DashboardAnnotationsContext } from "./dashboardAnnotations";
-import { ExtensionFrameViewSchema, isExtensionPageUrl, type ExtensionFrameView } from "@yoplai/shared/types";
+import { ExtensionFrameViewSchema, isExtensionPageUrl, type ExtensionFrameView } from "@mage/shared/types";
 import frameViewStyles from "./FrameView.css?inline";
 import { RemoteFrameView } from "./RemoteFrameView";
 import { RemoteExtensionFrameView } from "./RemoteExtensionFrameView";

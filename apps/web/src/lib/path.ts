@@ -1,4 +1,4 @@
-import { DURABLE_MAIN_SESSION_ID } from "@yoplai/shared/types";
+import { DURABLE_MAIN_SESSION_ID } from "@mage/shared/types";
 
 const basePath = import.meta.env.BASE_URL?.replace(/\/+$/, "") ?? "";
 

@@ -9,13 +9,13 @@ import { SkillStore } from "./store.js";
 const fixture = vi.hoisted(() => ({ home: "", multiUser: false, db: undefined as Database.Database | undefined }));
 vi.mock("../config/index.js", () => ({ get CONFIG_DIR() { return fixture.home; }, loadConfig: () => ({ extensions: { multiUser: { enabled: fixture.multiUser } } }) }));
 vi.mock("../extensions/registry.js", async (original) => ({ ...await original<typeof import("../extensions/registry.js")>(), isExtensionLoaded: () => fixture.multiUser }));
-vi.mock("@yoplai/extension-multi-user", async (original) => ({
-  ...await original<typeof import("@yoplai/extension-multi-user")>(),
+vi.mock("@mage/extension-multi-user", async (original) => ({
+  ...await original<typeof import("@mage/extension-multi-user")>(),
   getMultiUserRuntime: () => fixture.db ? { db: fixture.db } : undefined,
 }));
 
 beforeEach(async () => {
-  fixture.home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-skill-save-"));
+  fixture.home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-skill-save-"));
   fixture.multiUser = false;
   fixture.db = new Database(":memory:");
   fixture.db.exec("CREATE TABLE user (id TEXT PRIMARY KEY, email TEXT, approved INTEGER, role TEXT, banned INTEGER)");

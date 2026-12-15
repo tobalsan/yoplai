@@ -1,8 +1,8 @@
-FROM yoplai-eval-base:local
+FROM mage-eval-base:local
 
 # Smoke task provides its own minimal agent config.
 USER root
-COPY environment/yoplai.json /eval/yoplai.json
+COPY environment/mage.json /eval/mage.json
 
 # Minimal agent workspace with just an identity file.
 RUN mkdir -p /eval/agents/smoke && \

@@ -1,5 +1,5 @@
 import { createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import type { FeedWindow } from "@yoplai/shared/types";
+import type { FeedWindow } from "@mage/shared/types";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import type { DashboardShare } from "../../api/dashboards";
 import {

@@ -1,5 +1,5 @@
 import { Show, createSignal, createUniqueId, onCleanup } from "solid-js";
-import { isProfileEmail, profileFieldErrors, profilePhotoError, profilePhotoLimit, profilePhotoTypes } from "@yoplai/shared/local-profile";
+import { isProfileEmail, profileFieldErrors, profilePhotoError, profilePhotoLimit, profilePhotoTypes } from "@mage/shared/local-profile";
 import { loadLocalProfile, profileLoadFailed, saveLocalPhoto, saveLocalProfile, useLocalProfile } from "../api/local-profile";
 import { UserAvatar } from "../components/UserAvatar";
 import { Button } from "../components/ui/Button";

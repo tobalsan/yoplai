@@ -43,7 +43,7 @@
       "id": 5,
       "name": "guide-agent-capabilities",
       "prompt": "Build a dashboard page showing what this agent can do and where to start.",
-      "expected_output": "Uses a Guide/hub layout: md intro plus dk-grid of cards or a list linking to the agent's existing dashboards via YOPLAI.link only when available to the requester (or an honest navigation/empty state if none exist). No KPI strip, no attention callout, no invented numbers. If the page declares SQL, validates it with sqlite3 using real bindings and formats every number. Calls dashboard_create with no problems or queryErrors and replies with the exact returned link.",
+      "expected_output": "Uses a Guide/hub layout: md intro plus dk-grid of cards or a list linking to the agent's existing dashboards via MAGE.link only when available to the requester (or an honest navigation/empty state if none exist). No KPI strip, no attention callout, no invented numbers. If the page declares SQL, validates it with sqlite3 using real bindings and formats every number. Calls dashboard_create with no problems or queryErrors and replies with the exact returned link.",
       "files": []
     },
     {

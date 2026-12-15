@@ -5,7 +5,7 @@ Exposes secret URLs that start an agent run from an inbound HTTP request
 
 ## Enable
 
-No `yoplai.json` config. The extension loads as soon as any agent declares a
+No `mage.json` config. The extension loads as soon as any agent declares a
 `webhooks` block in its `agent.yaml`:
 
 ```yaml
@@ -58,18 +58,18 @@ webhooks:
 ## URL
 
 On gateway start, each webhook gets a random secret stored in
-`$YOPLAI_HOME/webhook-secrets.json` (mode `0600`). Startup, reload, access and
+`$MAGE_HOME/webhook-secrets.json` (mode `0600`). Startup, reload, access and
 proxy error logs redact the URL secret:
 
 ```text
-[webhooks] sales/github -> https://yoplai.example.com/hooks/sales/github/[redacted]
+[webhooks] sales/github -> https://mage.example.com/hooks/sales/github/[redacted]
 ```
 
 Base URL comes from `server.baseUrl`, else `gateway.host`/`gateway.port`. Paste
 the full URL into the provider. Treat it as a credential; serve it over TLS.
 
 ```bash
-curl -X POST "https://yoplai.example.com/hooks/sales/ping/<secret>" \
+curl -X POST "https://mage.example.com/hooks/sales/ping/<secret>" \
   -H "Content-Type: application/json" \
   -d '{"hello":"world"}'
 # {"ok":true,"requestId":"3f1c..."}
@@ -138,7 +138,7 @@ signature admission.
 ## Verification handshake
 
 Some providers send a setup request before real events. If the request carries
-the configured field, Yoplai logs that field’s value (not the other headers or
+the configured field, Mage logs that field’s value (not the other headers or
 payload fields), returns `{"ok":true,"verification":true}`,
 and does not run the agent. Notion example:
 
@@ -157,8 +157,8 @@ Grab the token from the gateway log and paste it back into Notion.
 ## Rotate a URL secret
 
 ```bash
-yoplai webhooks rotate sales github
-# New URL: https://yoplai.example.com/hooks/sales/github/<new-secret>
+mage webhooks rotate sales github
+# New URL: https://mage.example.com/hooks/sales/github/<new-secret>
 # Old URL is immediately invalid.
 ```
 

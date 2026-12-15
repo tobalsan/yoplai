@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai-durable";
 import type { Models } from "@earendil-works/pi-ai-durable/models";
 import { defineDoc, InboxDoc, LiveDoc, type Conversation, type ConversationId, type EntryId, type Harness, type TaskId } from "@earendil-works/pi-durable";
-import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeImage, type RuntimeSteerImage, type StreamEvent } from "@yoplai/shared";
+import { getUserFacingErrorMessage, UserFacingError, type AgentConfig, type RuntimeImage, type RuntimeSteerImage, type StreamEvent } from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import { oneLine } from "../history/condense.js";

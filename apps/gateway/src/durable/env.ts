@@ -1,5 +1,5 @@
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { resolveAgentEnv, resolveWorkspaceDir } from "../config/index.js";
 import { buildOnecliEnv, type OnecliEnv } from "../config/onecli.js";
 
@@ -13,9 +13,9 @@ export function durableExtensionEnv(agent: AgentConfig, config: GatewayConfig) {
 
 export function durableReportEnv(agentId: string, origin?: { owner: string; ref: string }): Record<string, string | undefined> {
   return {
-    YOPLAI_CONVERSATION_AGENT_ID: origin ? agentId : undefined,
-    YOPLAI_CONVERSATION_OWNER_ID: origin?.owner,
-    YOPLAI_CONVERSATION_REF: origin?.ref,
+    MAGE_CONVERSATION_AGENT_ID: origin ? agentId : undefined,
+    MAGE_CONVERSATION_OWNER_ID: origin?.owner,
+    MAGE_CONVERSATION_REF: origin?.ref,
   };
 }
 

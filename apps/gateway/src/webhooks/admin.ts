@@ -10,8 +10,8 @@ import {
   resolveWebhookBaseUrl,
   saveWebhookSecrets,
   webhookSecretKey,
-} from "@yoplai/extension-webhooks";
-import { WebhookConfigSchema, type AgentConfig, type WebhookAdminActor, type WebhookAdminRequest, type WebhookSettings } from "@yoplai/shared";
+} from "@mage/extension-webhooks";
+import { WebhookConfigSchema, type AgentConfig, type WebhookAdminActor, type WebhookAdminRequest, type WebhookSettings } from "@mage/shared";
 import { CONFIG_DIR, loadConfig, resolveWorkspaceDir } from "../config/index.js";
 import { secretEnvName, updateAgentConfig, withAgentConfigLock } from "../extensions/agent-config-writer.js";
 import { isExtensionLoaded } from "../extensions/registry.js";
@@ -152,7 +152,7 @@ function readRawWebhooks(agent: AgentConfig): Record<string, Raw> {
 
 async function ownerName(id: string): Promise<string | undefined> {
   if (!isExtensionLoaded("multiUser")) return undefined;
-  const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
   const owner = getMultiUserRuntime()?.db.prepare("SELECT name FROM user WHERE id = ?").get(id) as { name?: string } | undefined;
   return owner?.name || "Unknown user";
 }

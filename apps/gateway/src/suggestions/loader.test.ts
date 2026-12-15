@@ -7,7 +7,7 @@ import { loadSuggestions } from "./loader.js";
 const dirs: string[] = [];
 
 async function workspace() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-suggestions-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-suggestions-"));
   dirs.push(dir);
   return dir;
 }

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
-import type { AgentConfig, ExtensionContext, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, ExtensionContext, GatewayConfig } from "@mage/shared";
 import { ensureAgentForksTable, ensureTeamMembersTable, ensureTeamsTable } from "../../../../packages/extensions/multi-user/src/db.js";
 import { createForkStore } from "../../../../packages/extensions/multi-user/src/forks.js";
 import { createMembershipStore } from "../../../../packages/extensions/multi-user/src/membership.js";

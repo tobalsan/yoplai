@@ -14,38 +14,38 @@ describe("cli config", () => {
 
   beforeEach(async () => {
     prevHome = process.env.HOME;
-    prevHomeDir = process.env.YOPLAI_HOME;
-    prevApiUrl = process.env.YOPLAI_API_URL;
-    prevUrl = process.env.YOPLAI_URL;
-    prevToken = process.env.YOPLAI_TOKEN;
+    prevHomeDir = process.env.MAGE_HOME;
+    prevApiUrl = process.env.MAGE_API_URL;
+    prevUrl = process.env.MAGE_URL;
+    prevToken = process.env.MAGE_TOKEN;
 
-    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-cli-test-"));
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), "mage-cli-test-"));
     process.env.HOME = tmpHome;
-    process.env.YOPLAI_HOME = path.join(tmpHome, ".yoplai");
-    delete process.env.YOPLAI_API_URL;
-    delete process.env.YOPLAI_URL;
-    delete process.env.YOPLAI_TOKEN;
+    process.env.MAGE_HOME = path.join(tmpHome, ".mage");
+    delete process.env.MAGE_API_URL;
+    delete process.env.MAGE_URL;
+    delete process.env.MAGE_TOKEN;
   });
 
   afterEach(async () => {
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
-    if (prevApiUrl === undefined) delete process.env.YOPLAI_API_URL;
-    else process.env.YOPLAI_API_URL = prevApiUrl;
-    if (prevUrl === undefined) delete process.env.YOPLAI_URL;
-    else process.env.YOPLAI_URL = prevUrl;
-    if (prevToken === undefined) delete process.env.YOPLAI_TOKEN;
-    else process.env.YOPLAI_TOKEN = prevToken;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
+    if (prevApiUrl === undefined) delete process.env.MAGE_API_URL;
+    else process.env.MAGE_API_URL = prevApiUrl;
+    if (prevUrl === undefined) delete process.env.MAGE_URL;
+    else process.env.MAGE_URL = prevUrl;
+    if (prevToken === undefined) delete process.env.MAGE_TOKEN;
+    else process.env.MAGE_TOKEN = prevToken;
 
     await fs.rm(tmpHome, { recursive: true, force: true });
   });
 
   it("uses config file when env is missing", async () => {
-    await fs.mkdir(process.env.YOPLAI_HOME!, { recursive: true });
+    await fs.mkdir(process.env.MAGE_HOME!, { recursive: true });
     await fs.writeFile(
-      path.join(process.env.YOPLAI_HOME!, "yoplai.json"),
+      path.join(process.env.MAGE_HOME!, "mage.json"),
       JSON.stringify({ apiUrl: "http://from-file", token: "file-token" })
     );
 
@@ -56,13 +56,13 @@ describe("cli config", () => {
   });
 
   it("throws when no API URL is configured", () => {
-    expect(() => resolveConfig()).toThrow(/Missing Yoplai API URL/);
+    expect(() => resolveConfig()).toThrow(/Missing Mage API URL/);
   });
 
-  it("falls back to legacy aihub.json when yoplai.json is absent", async () => {
-    await fs.mkdir(process.env.YOPLAI_HOME!, { recursive: true });
+  it("falls back to legacy aihub.json when mage.json is absent", async () => {
+    await fs.mkdir(process.env.MAGE_HOME!, { recursive: true });
     await fs.writeFile(
-      path.join(process.env.YOPLAI_HOME!, "aihub.json"),
+      path.join(process.env.MAGE_HOME!, "aihub.json"),
       JSON.stringify({ apiUrl: "http://legacy-file-url", token: "legacy-file-token" })
     );
 

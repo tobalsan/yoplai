@@ -4,7 +4,7 @@ import {
   isBuiltinTool,
   validateToolLabelTemplate,
   type ToolLabelTemplates,
-} from "@yoplai/shared/tool-labels";
+} from "@mage/shared/tool-labels";
 import { CONFIG_DIR, loadConfig } from "../config/index.js";
 import { logWarn } from "../logging.js";
 import { MaintenanceCompletion } from "./completion.js";

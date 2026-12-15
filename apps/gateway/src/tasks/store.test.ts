@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 
-vi.mock("../config/index.js", () => ({ CONFIG_DIR: "/tmp/yoplai-test" }));
+vi.mock("../config/index.js", () => ({ CONFIG_DIR: "/tmp/mage-test" }));
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
   return {

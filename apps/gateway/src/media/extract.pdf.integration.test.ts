@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import mupdf from "mupdf";
 import { afterEach, describe, expect, it } from "vitest";
-import type { GatewayConfig } from "@yoplai/shared";
+import type { GatewayConfig } from "@mage/shared";
 import { extractPdfBuffer } from "./extract.js";
 import { registerContainerToken, removeContainerToken } from "../sdk/container/tokens.js";
 import { createInternalTools } from "../server/internal-tools.js";
@@ -61,16 +61,16 @@ describe("PDF OCR gateway integration", () => {
   }, 60_000);
 
   it("OCRs with runtime network access disabled", async () => {
-    process.env.YOPLAI_PDF_OCR_OFFLINE = "1";
+    process.env.MAGE_PDF_OCR_OFFLINE = "1";
     try {
       await expect(extractPdfBuffer(await fs.readFile(englishFixture))).resolves.toContain("HELLO OCR ENGLISH");
     } finally {
-      delete process.env.YOPLAI_PDF_OCR_OFFLINE;
+      delete process.env.MAGE_PDF_OCR_OFFLINE;
     }
   }, 30_000);
 
   it("extracts a scanned PDF through the authenticated container callback", async () => {
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ocr-workspace-"));
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ocr-workspace-"));
     const token = "ocr-integration-token";
     tokens.push(token);
     await fs.copyFile(englishFixture, path.join(workspace, "scan.pdf"));

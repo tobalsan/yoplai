@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNoReplyHoldback, isNoReply } from "./no-reply.js";
-import type { StreamEvent } from "@yoplai/shared";
+import type { StreamEvent } from "@mage/shared";
 
 describe("no reply", () => {
   it.each(["NO_REPLY", " NO_REPLY. ", "*NO_REPLY*", "**NO_REPLY**", "`NO_REPLY`"])(

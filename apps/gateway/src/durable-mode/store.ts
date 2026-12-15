@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getUserSessionsPath } from "@yoplai/extension-multi-user/isolation";
+import { getUserSessionsPath } from "@mage/extension-multi-user/isolation";
 
 export type DurableMode = { enabled: boolean; updatedAt?: string };
 

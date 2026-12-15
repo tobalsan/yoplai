@@ -1,7 +1,7 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { DesktopSetupStateSchema, type DesktopSetupState } from "@yoplai/shared";
+import { DesktopSetupStateSchema, type DesktopSetupState } from "@mage/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getAgent, loadConfig } from "../config/index.js";

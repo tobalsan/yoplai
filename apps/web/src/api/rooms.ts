@@ -1,5 +1,5 @@
-import type { FeedDetail, FeedItem, FeedWindow, RoomRunTrace } from "@yoplai/shared/types";
-import { roomMentionId } from "@yoplai/shared/room-mentions";
+import type { FeedDetail, FeedItem, FeedWindow, RoomRunTrace } from "@mage/shared/types";
+import { roomMentionId } from "@mage/shared/room-mentions";
 import type { ChatProjectFile } from "./chat-projects";
 import type { DashboardRecipient, DashboardShare } from "./dashboards";
 import type { FeedSelector } from "./feed";

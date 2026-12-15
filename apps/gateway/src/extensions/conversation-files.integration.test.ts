@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { GatewayConfigSchema, type Extension } from "@yoplai/shared";
+import { GatewayConfigSchema, type Extension } from "@mage/shared";
 import { ExtensionRuntime } from "./runtime.js";
 
 const homes: string[] = [];
@@ -16,10 +16,10 @@ afterEach(async () => {
 
 it("lets an extension edit a persistent conversation file without exposing it to another user or conversation", async () => {
   const home = await fs.mkdtemp(
-    path.join(os.tmpdir(), "yoplai-conversation-files-")
+    path.join(os.tmpdir(), "mage-conversation-files-")
   );
   homes.push(home);
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   const agent = {
     id: "files",
     name: "Files",
@@ -84,10 +84,10 @@ it("binds container tool execution to the token's conversation folder and reques
   const { registerContainerToken, removeContainerToken } =
     await import("../sdk/container/tokens.js");
   const home = await fs.mkdtemp(
-    path.join(os.tmpdir(), "yoplai-container-files-")
+    path.join(os.tmpdir(), "mage-container-files-")
   );
   homes.push(home);
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   const hostPath = path.join(home, "bound-files");
   await fs.mkdir(hostPath);
   const agent = {
@@ -188,9 +188,9 @@ it("sends a container conversation file and refuses a symlink to another convers
   const { ContainerFileOutputAdapter } =
     await import("../sdk/container/file-output.js");
   const { getMediaFileMetadata } = await import("../media/metadata.js");
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-send-files-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-send-files-"));
   homes.push(home);
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   const hostPath = path.join(home, "alice");
   await fs.mkdir(hostPath);
   await fs.mkdir(path.join(home, "bob"));
@@ -288,10 +288,10 @@ it("refuses download of a conversation output without its owning user's identity
   const { ensureMediaDirectories, getMediaOutboundDir, registerMediaFile } =
     await import("../media/metadata.js");
   const home = await fs.mkdtemp(
-    path.join(os.tmpdir(), "yoplai-private-media-")
+    path.join(os.tmpdir(), "mage-private-media-")
   );
   homes.push(home);
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   await ensureMediaDirectories();
   const file = path.join(
     getMediaOutboundDir(),

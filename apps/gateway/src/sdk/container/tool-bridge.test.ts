@@ -1,4 +1,4 @@
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { describe, expect, it, vi } from "vitest";
 import { ContainerToolBridge } from "./tool-bridge.js";
 

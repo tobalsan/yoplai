@@ -4,7 +4,7 @@ import {
   AgentConfigSchema,
   ContainerExtensionToolSchema,
   GatewayConfigSchema,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { ExtensionRuntime } from "../../extensions/runtime.js";
 import { ContainerToolBridge } from "./tool-bridge.js";
 

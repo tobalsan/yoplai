@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeviceCall } from "@yoplai/shared";
+import type { DeviceCall } from "@mage/shared";
 import { DeviceApprovals } from "./device-approvals.js";
 import { DeviceExecutor } from "./device-exec.js";
 import { AMS } from "./device-turn.fixture.js";
@@ -33,7 +33,7 @@ const write = (turnToken: string | undefined, extra: Record<string, unknown> = {
   );
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-turns-")));
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-turns-")));
   target = path.join(dir, "out.txt");
   settings = createFileDeviceSettingsStore(path.join(dir, "device-settings.json"));
   approvals = new DeviceApprovals();

@@ -9,7 +9,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   document.body.replaceChildren();
-  document.documentElement.removeAttribute("data-yoplai-desktop");
+  document.documentElement.removeAttribute("data-mage-desktop");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -17,7 +17,7 @@ afterEach(() => {
 // ALG-815 Testing Decisions, approved in Thinh's Groom GO, cover the form and its create request.
 it("protects the draft and creates with the selected gateway's model and optional folder", async () => {
   history.replaceState(null, "", "/agents/new");
-  document.documentElement.setAttribute("data-yoplai-desktop", "");
+  document.documentElement.setAttribute("data-mage-desktop", "");
   vi.stubGlobal("scrollTo", vi.fn());
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   const writes: Array<{ path: string; body: unknown }> = [];

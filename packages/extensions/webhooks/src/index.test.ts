@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { AgentConfigSchema, type ExtensionContext } from "@yoplai/shared";
+import { AgentConfigSchema, type ExtensionContext } from "@mage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getGatewayBaseUrl, saveWebhookSecrets, webhooksExtension } from "./index.js";
 
@@ -12,14 +12,14 @@ function context(config: unknown): ExtensionContext {
 }
 
 describe("webhooks extension", () => {
-  const originalDev = process.env.YOPLAI_DEV;
-  const originalGatewayPort = process.env.YOPLAI_GATEWAY_PORT;
+  const originalDev = process.env.MAGE_DEV;
+  const originalGatewayPort = process.env.MAGE_GATEWAY_PORT;
 
   afterEach(() => {
-    if (originalDev === undefined) delete process.env.YOPLAI_DEV;
-    else process.env.YOPLAI_DEV = originalDev;
-    if (originalGatewayPort === undefined) delete process.env.YOPLAI_GATEWAY_PORT;
-    else process.env.YOPLAI_GATEWAY_PORT = originalGatewayPort;
+    if (originalDev === undefined) delete process.env.MAGE_DEV;
+    else process.env.MAGE_DEV = originalDev;
+    if (originalGatewayPort === undefined) delete process.env.MAGE_GATEWAY_PORT;
+    else process.env.MAGE_GATEWAY_PORT = originalGatewayPort;
   });
 
   it("redacts webhook URLs at startup and after rotation", async () => {
@@ -47,8 +47,8 @@ describe("webhooks extension", () => {
   });
 
   it("prefers configured server baseUrl even in dev", () => {
-    process.env.YOPLAI_DEV = "1";
-    process.env.YOPLAI_GATEWAY_PORT = "4003";
+    process.env.MAGE_DEV = "1";
+    process.env.MAGE_GATEWAY_PORT = "4003";
 
     expect(
       getGatewayBaseUrl(
@@ -61,8 +61,8 @@ describe("webhooks extension", () => {
   });
 
   it("falls back to the dev gateway URL in dev without server baseUrl", () => {
-    process.env.YOPLAI_DEV = "1";
-    process.env.YOPLAI_GATEWAY_PORT = "4003";
+    process.env.MAGE_DEV = "1";
+    process.env.MAGE_GATEWAY_PORT = "4003";
 
     expect(
       getGatewayBaseUrl(context({ gateway: { host: "0.0.0.0", port: 4000 } }))
@@ -70,8 +70,8 @@ describe("webhooks extension", () => {
   });
 
   it("falls back to gateway host and port outside dev without server baseUrl", () => {
-    delete process.env.YOPLAI_DEV;
-    delete process.env.YOPLAI_GATEWAY_PORT;
+    delete process.env.MAGE_DEV;
+    delete process.env.MAGE_GATEWAY_PORT;
 
     expect(
       getGatewayBaseUrl(context({ gateway: { host: "10.0.0.5", port: 4003 } }))
@@ -79,8 +79,8 @@ describe("webhooks extension", () => {
   });
 
   it("uses configured server baseUrl outside dev", () => {
-    delete process.env.YOPLAI_DEV;
-    delete process.env.YOPLAI_GATEWAY_PORT;
+    delete process.env.MAGE_DEV;
+    delete process.env.MAGE_GATEWAY_PORT;
 
     expect(
       getGatewayBaseUrl(

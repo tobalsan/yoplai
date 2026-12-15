@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ExtensionContext, ExtensionInput, ExtensionInputResult } from "@yoplai/shared";
+import type { ExtensionContext, ExtensionInput, ExtensionInputResult } from "@mage/shared";
 import { expect, it } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 

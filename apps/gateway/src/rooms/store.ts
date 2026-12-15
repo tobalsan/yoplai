@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { roomMentionId, roomMentions, type ChannelAddress, type ChannelMessage, type ChannelSurface, type FeedDetail, type FeedWindow, type RoomMention, type RoomRunStatus } from "@yoplai/shared";
+import { roomMentionId, roomMentions, type ChannelAddress, type ChannelMessage, type ChannelSurface, type FeedDetail, type FeedWindow, type RoomMention, type RoomRunStatus } from "@mage/shared";
 import type { FeedSelector } from "../durable/feed.js";
 import type { RoomDeliveryRoute } from "../durable/delivery.js";
 import { snapshotDatabase } from "../durable-mode/backup.js";

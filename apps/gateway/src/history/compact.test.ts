@@ -2,10 +2,10 @@ import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FullHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage } from "@mage/shared";
 let tmpDir = "";
 vi.mock("../config/index.js", () => ({ get CONFIG_DIR() { return tmpDir; } }));
-vi.mock("@yoplai/extension-multi-user/isolation", () => ({
+vi.mock("@mage/extension-multi-user/isolation", () => ({
   getUserHistoryDir: (userId: string | undefined, configDir: string) => userId ? path.join(configDir, "users", userId, "history") : path.join(configDir, "history"),
 }));
 vi.mock("../sessions/store.js", () => ({ getSessionCreatedAt: vi.fn(() => 1) }));
@@ -19,7 +19,7 @@ async function seed(messages: FullHistoryMessage[]) {
 }
 
 describe("durable compaction history", () => {
-  beforeEach(async () => { tmpDir = await mkdtemp(path.join(os.tmpdir(), "yoplai-compact-")); });
+  beforeEach(async () => { tmpDir = await mkdtemp(path.join(os.tmpdir(), "mage-compact-")); });
   afterEach(async () => { await rm(tmpDir, { recursive: true, force: true }); vi.resetModules(); });
 
   it("preserves original records byte-for-byte including tools, thinking, attachments and usage", async () => {

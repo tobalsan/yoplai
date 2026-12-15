@@ -9,7 +9,7 @@ import type { buildRoutingReport } from "../../../apps/gateway/src/model-routing
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterAll, expect, vi } from "vitest";
-import { AgentConfigSchema, type ContainerInput, type RunAgentResult, type ThinkLevel, type ModelRoutingConfig, type FullHistoryMessage } from "@yoplai/shared";
+import { AgentConfigSchema, type ContainerInput, type RunAgentResult, type ThinkLevel, type ModelRoutingConfig, type FullHistoryMessage } from "@mage/shared";
 import type { ClassifierModel, ClassifierResult, Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import type { ClassifierRuntime } from "../../../apps/gateway/src/model-routing/classifier.js";
@@ -30,9 +30,9 @@ const setup = await vi.hoisted(async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
   const home = fs.mkdtempSync(path.join(process.cwd(), ".routing-e2e-"));
-  const previous = { HOME: process.env.HOME, YOPLAI_HOME: process.env.YOPLAI_HOME, OPENAI_API_KEY: process.env.OPENAI_API_KEY, PI_OFFLINE: process.env.PI_OFFLINE };
+  const previous = { HOME: process.env.HOME, MAGE_HOME: process.env.MAGE_HOME, OPENAI_API_KEY: process.env.OPENAI_API_KEY, PI_OFFLINE: process.env.PI_OFFLINE };
   process.env.HOME = home;
-  process.env.YOPLAI_HOME = path.join(home, "config");
+  process.env.MAGE_HOME = path.join(home, "config");
   process.env.PI_OFFLINE = "1";
   const { fauxProvider } = await import("@earendil-works/pi-ai/providers/faux");
   return {
@@ -210,7 +210,7 @@ export async function createRoutingHarness(runtime: RoutingRuntime) {
       })),
     },
   };
-  await fs.writeFile(path.join(CONFIG_DIR, "yoplai.json"), JSON.stringify(config));
+  await fs.writeFile(path.join(CONFIG_DIR, "mage.json"), JSON.stringify(config));
   reloadConfig();
   process.env.OPENAI_API_KEY = "fixture-classifier";
   const now = Date.now;
@@ -311,7 +311,7 @@ export async function createRoutingHarness(runtime: RoutingRuntime) {
       write(chunk, _encoding, callback) { raw += chunk.toString(); callback(); },
       final(callback) {
         state.done = runnerTail.then(async () => {
-          const keys = ["YOPLAI_GATEWAY_URL", "YOPLAI_AGENT_TOKEN", "YOPLAI_DASHBOARD_URL_PREFIX", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"];
+          const keys = ["MAGE_GATEWAY_URL", "MAGE_AGENT_TOKEN", "MAGE_DASHBOARD_URL_PREFIX", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"];
           const previous = keys.map((key) => [key, process.env[key]] as const);
           try {
             const input = JSON.parse(raw) as ContainerInput;
@@ -407,7 +407,7 @@ export async function createRoutingHarness(runtime: RoutingRuntime) {
     restoreQuotaRead() { quotaReadFailure?.mockRestore(); quotaReadFailure = undefined; },
     async changePool(pool: "either" | "prefer_chatgpt") {
       config = { ...config, modelRouting: { ...config.modelRouting, table: config.modelRouting.table.map((row) => ({ ...row, pool })) } };
-      await fs.writeFile(path.join(CONFIG_DIR, "yoplai.json"), JSON.stringify(config));
+      await fs.writeFile(path.join(CONFIG_DIR, "mage.json"), JSON.stringify(config));
       reloadConfig();
     },
     get config() { return config; },
@@ -441,7 +441,7 @@ export async function createRoutingHarness(runtime: RoutingRuntime) {
         onError: (error) => { pendingReload?.reject(error); pendingReload = undefined; },
       });
       config = { ...config, modelRouting: { ...config.modelRouting, mode } };
-      const file = path.join(CONFIG_DIR, "yoplai.json");
+      const file = path.join(CONFIG_DIR, "mage.json");
       // Publish a complete config: the real watcher can tick during file I/O.
       const replacement = `${file}.next`;
       await fs.writeFile(replacement, JSON.stringify(config));

@@ -13,7 +13,7 @@ let home: string;
 
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "repo-auth-status-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   await fs.mkdir(home);
 });
 
@@ -24,7 +24,7 @@ afterEach(async () => {
 async function status() {
   const { stdout } = await exec(process.execPath, ["--conditions=development", "--import", "tsx", "apps/gateway/src/cli/index.ts", "auth", "status"], {
     cwd: repo,
-    env: { PATH: process.env.PATH, HOME: root, YOPLAI_HOME: home, PI_OFFLINE: "1" },
+    env: { PATH: process.env.PATH, HOME: root, MAGE_HOME: home, PI_OFFLINE: "1" },
     // tsx compiles the whole CLI from source on each spawn: seconds on a laptop,
     // but past 8 s on a loaded 2-vCPU CI runner (seen on main and PR #417).
     timeout: 30_000,
@@ -33,7 +33,7 @@ async function status() {
 }
 
 async function configure(settings: Record<string, unknown> = {}) {
-  await fs.writeFile(path.join(home, "yoplai.json"), JSON.stringify({ version: 3, agents: [], ...settings }));
+  await fs.writeFile(path.join(home, "mage.json"), JSON.stringify({ version: 3, agents: [], ...settings }));
 }
 
 async function piCredentials(credentials: Record<string, unknown>) {

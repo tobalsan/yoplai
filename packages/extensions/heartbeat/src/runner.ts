@@ -3,7 +3,7 @@ import path from "node:path";
 import {
   latestAssistantText,
   writeCronRunOutput,
-} from "@yoplai/extension-scheduler";
+} from "@mage/extension-scheduler";
 import {
   DEFAULT_MAIN_KEY,
   DiscordConfigSchema,
@@ -11,7 +11,7 @@ import {
   type ExtensionContext,
   type HeartbeatEventPayload,
   type HeartbeatStatus,
-} from "@yoplai/shared";
+} from "@mage/shared";
 
 // Default heartbeat interval (30 minutes)
 // Default ackMaxChars threshold

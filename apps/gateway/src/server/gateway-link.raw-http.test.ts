@@ -169,8 +169,8 @@ const enabled = (keyId: string) => (db.prepare("SELECT enabled FROM apikey WHERE
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "gateway-link-raw-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   await writeTestV3Config(home, { agents: [], extensions: { multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: SECRET } } });
   vi.resetModules();
   vi.doMock("../extensions/registry.js", async () => {
@@ -184,7 +184,7 @@ beforeAll(async () => {
       getExtensionRuntime: () => ({ isEnabled: enabledNow, getRouteMatchers: () => [] }),
     };
   });
-  const { GatewayConfigSchema } = await import("@yoplai/shared");
+  const { GatewayConfigSchema } = await import("@mage/shared");
   const authMod = await import("../../../../packages/extensions/multi-user/src/auth.js");
   const dbMod = await import("../../../../packages/extensions/multi-user/src/db.js");
   const { createGatewayLinkService } = await import("../../../../packages/extensions/multi-user/src/gateway-link.js");
@@ -219,8 +219,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const closer of closers.reverse()) await closer();
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 
@@ -332,7 +332,7 @@ describe("request target, header, and forged-context rules", () => {
   it("gives a forged auth context, a session string, or a verified marker no authority", async () => {
     const device = await linkDevice(accounts.alice);
     const claim = Buffer.from(JSON.stringify({ user: { id: accounts.alice.id, role: "superadmin" }, session: { id: `apikey:${device.keyId}`, userId: accounts.alice.id } })).toString("base64url");
-    const forged: Array<[string, string]> = [["X-Yoplai-Auth-Context", claim], ["X-Aihub-Auth-Context", claim], ["X-Multi-User-Bearer-Verified", "true"]];
+    const forged: Array<[string, string]> = [["X-Mage-Auth-Context", claim], ["X-Aihub-Auth-Context", claim], ["X-Multi-User-Bearer-Verified", "true"]];
     expect((await rawRequest("GET", "/api/auth/gateway-link/links", forged)).status).toBe(401);
     // No Origin fails the write check first. With the Origin, the missing session fails.
     expect([401, 403]).toContain((await rawRequest("POST", "/api/auth/gateway-link/revoke", forged, { linkId: device.linkId })).status);

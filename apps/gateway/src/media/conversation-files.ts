@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveHomeDir, type ExtensionAgentToolContext } from "@yoplai/shared";
+import { resolveHomeDir, type ExtensionAgentToolContext } from "@mage/shared";
 
 export const CONTAINER_FILES_DIR = "/workspace/files";
 

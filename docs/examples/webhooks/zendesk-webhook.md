@@ -1,6 +1,6 @@
 # Zendesk Webhook Handler
 
-You are handling an inbound Zendesk webhook for Yoplai.
+You are handling an inbound Zendesk webhook for Mage.
 
 Raw headers:
 $WEBHOOK_HEADERS

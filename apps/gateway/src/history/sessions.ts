@@ -1,8 +1,8 @@
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { WebCompletion } from "@yoplai/shared";
-import { getUserHistoryDir } from "@yoplai/extension-multi-user/isolation";
+import type { WebCompletion } from "@mage/shared";
+import { getUserHistoryDir } from "@mage/extension-multi-user/isolation";
 import { CONFIG_DIR } from "../config/index.js";
 import { getSessionEntry } from "../sessions/index.js";
 import { parseHistoryJsonl } from "./legacy-transcript.js";

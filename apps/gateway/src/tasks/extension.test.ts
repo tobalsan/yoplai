@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-vi.mock("../config/index.js", () => ({ CONFIG_DIR: "/tmp/yoplai-task-tools" }));
+vi.mock("../config/index.js", () => ({ CONFIG_DIR: "/tmp/mage-task-tools" }));
 
 afterEach(async () => {
   const { resetTaskStoreForTests } = await import("./store.js");

@@ -38,7 +38,7 @@ const XLSX_MIME =
 
 describe("extractText", () => {
   it("extracts complete JSON as raw UTF-8 without parsing or truncating", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-json-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-json-"));
     const filePath = path.join(dir, "data.json");
     const content = '{\n  "message": "café",\n  "tail": "' + "x".repeat(12_000) + '"\n}\n';
     try {
@@ -332,7 +332,7 @@ describe("extractText", () => {
     ["xlsx", XLSX_MIME],
     ["xls", XLS_MIME],
   ])("extracts %s sheets as CSV text", async (extension, mimeType) => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sheet-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sheet-"));
     const filePath = path.join(dir, `sheet.${extension}`);
     const workbook = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([

@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { defineExtension, defineTask, GenerationTask, hook, hookTask } from "@earendil-works/pi-durable";
-import type { ExtensionContext } from "@yoplai/shared";
+import type { ExtensionContext } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 

@@ -1,4 +1,4 @@
-import type { InTurnMode, McpAppView, McpAppViewReference } from "@yoplai/shared/types";
+import type { InTurnMode, McpAppView, McpAppViewReference } from "@mage/shared/types";
 import type {
   FileAttachment,
   SessionSummary,
@@ -7,10 +7,10 @@ import type {
 } from "./types";
 import { API_BASE, apiFetch as fetch } from "./core";
 import { dispatchWsEvent, getWsUrl, type WsStreamEvent } from "./ws";
-import type { DurableStopResult, WsDeviceApprovalRequest, WsDeviceApprovalResolved } from "@yoplai/shared";
+import type { DurableStopResult, WsDeviceApprovalRequest, WsDeviceApprovalResolved } from "@mage/shared";
 import { readMigratedLocal } from "../lib/local-storage";
 
-const SESSION_KEY_PREFIX = "yoplai:sessionKey:";
+const SESSION_KEY_PREFIX = "mage:sessionKey:";
 const DEFAULT_SESSION_KEY = "main";
 const COMPACT_TIMEOUT_MS = 60_000;
 

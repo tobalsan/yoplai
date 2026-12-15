@@ -113,7 +113,7 @@ export function createOAuthPopupFlow() {
     abort = controller;
     flowCounter += 1;
     // The blank window opens inside the click event. Later steps only navigate it.
-    const opened = window.open("", `yoplai-oauth-${flowCounter}`, POPUP_FEATURES);
+    const opened = window.open("", `mage-oauth-${flowCounter}`, POPUP_FEATURES);
     if (!opened) return finish({ phase: "failed", reason: "popup_blocked", message: MESSAGES.popup_blocked });
     popup = opened;
     setState({ phase: "preparing" });

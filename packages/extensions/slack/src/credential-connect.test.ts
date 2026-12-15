@@ -4,7 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerCredentialOAuthConnector, startExtensionCredentialOAuth } from "@yoplai/shared";
+import { registerCredentialOAuthConnector, startExtensionCredentialOAuth } from "@mage/shared";
 import { clearSlackContext, setSlackContext } from "./context.js";
 import { SlackPairingService, setSlackPairingService } from "./pairing.js";
 import { trackSlackSender, SLACK_PAIR_LINK_PLACEHOLDER, type ActiveSlackSender } from "./requester.js";
@@ -12,7 +12,7 @@ import { clearCredentialConnectRequests, createCredentialConnectLink, inspectCre
 import { registerCredentialConnectRoutes } from "./credential-connect-routes.js";
 
 const state = vi.hoisted(() => ({ runtime: null as unknown, access: true, impersonating: false }));
-vi.mock("@yoplai/extension-multi-user", async () => ({
+vi.mock("@mage/extension-multi-user", async () => ({
   ...(await vi.importActual<object>("../../multi-user/src/users.js")),
   getMultiUserRuntime: () => state.runtime,
   getRequestAuthContext: async () => ({ user: { id: "owner" } }),
@@ -43,7 +43,7 @@ describe("single-pass Slack credential connection", () => {
     state.runtime = { db, auth: { api: { getSession: session } } };
     state.access = true;
     state.impersonating = false;
-    pairing = new SlackPairingService(dataDir, "https://yoplai.test");
+    pairing = new SlackPairingService(dataDir, "https://mage.test");
     setSlackPairingService(pairing);
     info.mockReset().mockResolvedValue({ ok: true, user: { id: "U1", profile: { email: "person@example.com" } } });
     start.mockReset().mockResolvedValue("https://accounts.google.com/authorize");
@@ -71,7 +71,7 @@ describe("single-pass Slack credential connection", () => {
     expect(await createCredentialConnectLink({ agent: { id: "connie" }, sessionId: "session" } as never, kind === "oauth" ? { kind, provider: "google", scopes: ["gmail.send"] } : { kind, extensionId: "probe" })).toBe(SLACK_PAIR_LINK_PLACEHOLDER);
     return sender.pairingLink!;
   }
-  const submit = { method: "POST", headers: { origin: "https://yoplai.test" } };
+  const submit = { method: "POST", headers: { origin: "https://mage.test" } };
   it("refuses an ambiguous shared-thread caller even after the queued sender exits", async () => {
     const untrackSecond = trackSlackSender({ ...sender, user: "U2" });
     untrackSecond();

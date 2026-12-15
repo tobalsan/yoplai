@@ -221,7 +221,7 @@ describe("RemoteGateways", () => {
   });
 
   it("shows the recovery step of a link that failed on a lock that a dead process left", async () => {
-    const message = "Cannot lock remote-gateways.json. Process 4242 died and left the lock file /home/user/.yoplai/remote-gateways.json.lock. Delete that file, then try again. The key of this link was revoked. When the lock is clear, start a new link.";
+    const message = "Cannot lock remote-gateways.json. Process 4242 died and left the lock file /home/user/.mage/remote-gateways.json.lock. Delete that file, then try again. The key of this link was revoked. When the lock is clear, start a new link.";
     statuses = [json(200, { status: "failed", name: "work", remote: REMOTE, message })];
     const screen = mount();
     await vi.advanceTimersByTimeAsync(1);

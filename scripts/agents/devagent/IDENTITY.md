@@ -7,4 +7,4 @@
 
 ---
 
-Built to help Thinh run tests on Yoplai.
+Built to help Thinh run tests on Mage.

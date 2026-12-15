@@ -44,9 +44,9 @@ describe("CLI runtimes on a multi-user gateway", () => {
   }
 
   beforeAll(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-cli-runtimes-"));
-    vi.stubEnv("YOPLAI_HOME", home);
-    vi.stubEnv("YOPLAI_DESKTOP", undefined);
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-cli-runtimes-"));
+    vi.stubEnv("MAGE_HOME", home);
+    vi.stubEnv("MAGE_DESKTOP", undefined);
     await writeTestV3Config(home, {
       agents: [{ id: "plain" }, { id: cliAgent, extraYaml: "sdk: cli-fake" }],
       extensions: { multiUser: { enabled: true, autoApprove: true, emailAndPassword: { enabled: true }, sessionSecret: "cli-runtimes-fixture-session-secret" } },
@@ -57,7 +57,7 @@ describe("CLI runtimes on a multi-user gateway", () => {
     const { createExtensionContext } = await import("../extensions/context.js");
     const { getExtensionRuntime } = await import("../extensions/registry.js");
     const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
-    const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+    const { multiUserExtension } = await import("@mage/extension-multi-user");
     const fake = runtimeFixture(async ({ message, host }) => {
       runs.push(message);
       if (message.startsWith("hold")) await holdFirst;
@@ -132,8 +132,8 @@ describe("CLI runtimes on a multi-user gateway", () => {
       expect((await saved()).acceptances).toHaveLength(1);
     });
 
-    it("locks when yoplai.json sets a value, and that value wins", async () => {
-      const configFile = path.join(home, "yoplai.json");
+    it("locks when mage.json sets a value, and that value wins", async () => {
+      const configFile = path.join(home, "mage.json");
       const before = await fs.readFile(configFile, "utf8");
       const { reloadConfig } = await import("../config/index.js");
       try {
@@ -159,7 +159,7 @@ describe("CLI runtimes on a multi-user gateway", () => {
 
   it("limits Subagents settings to superadmins and cannot enable the extension through a write", async () => {
     const settings = "/api/admin/subagents";
-    const config = path.join(home, "yoplai.json");
+    const config = path.join(home, "mage.json");
     const before = await fs.readFile(config, "utf8");
     expect(await (await get(settings, superadmin)).json()).toMatchObject({ available: false, profiles: [] });
     const mutation = { profile: { name: "scout", cli: "codex" } };

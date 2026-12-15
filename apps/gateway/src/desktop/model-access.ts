@@ -1,8 +1,8 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { defaultModel, freeModel, modelReadiness, pickerModel } from "./model-picker.js";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ModelSourceSchema, type ModelSource } from "@yoplai/shared";
+import { ModelSourceSchema, type ModelSource } from "@mage/shared";
 import { isAnthropicOAuthToken } from "./literal-key.js";
 import { checkLiteralModelKey, completeModelOnce, createModelAuth, credentialedModels, isLiteralKey, isSafeModelAccessError, readModelConfig } from "./model-auth.js";
 import { getAuditActor, recordSettingsChange } from "../audit/store.js";

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { CredentialScope } from "@yoplai/shared";
+import type { CredentialScope } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { TokenCipher, isEncrypted } from "../oauth/crypto.js";
 import { resolveTokenCipher } from "../oauth/encryption.js";

@@ -7,7 +7,7 @@ import {
   type Extension,
   type ExtensionContext,
   type SlackComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   createSlackAgentBot,
   createSlackBot,
@@ -40,7 +40,7 @@ import {
 import { getSlackPairingService, setSlackPairingService, SlackPairingService } from "./pairing.js";
 import { registerCredentialConnectRoutes } from "./credential-connect-routes.js";
 import { createCredentialConnectLink, clearCredentialConnectRequests } from "./credential-connect.js";
-import { registerCredentialConnectLinkProvider, registerSlackPairingLinkProvider } from "@yoplai/shared";
+import { registerCredentialConnectLinkProvider, registerSlackPairingLinkProvider } from "@mage/shared";
 import { registerSlackPairingRoutes } from "./pairing-routes.js";
 
 export { getSlackPairingService, SlackPairingService } from "./pairing.js";

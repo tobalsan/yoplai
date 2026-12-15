@@ -205,46 +205,46 @@ importers:
       '@tesseract.js-data/fra':
         specifier: 1.0.0
         version: 1.0.0
-      '@yoplai/extension-discord':
+      '@mage/extension-discord':
         specifier: workspace:*
         version: link:../../packages/extensions/discord
-      '@yoplai/extension-heartbeat':
+      '@mage/extension-heartbeat':
         specifier: workspace:*
         version: link:../../packages/extensions/heartbeat
-      '@yoplai/extension-human-chat':
+      '@mage/extension-human-chat':
         specifier: workspace:*
         version: link:../../packages/extensions/human-chat
-      '@yoplai/extension-irc':
+      '@mage/extension-irc':
         specifier: workspace:*
         version: link:../../packages/extensions/irc
-      '@yoplai/extension-langfuse':
+      '@mage/extension-langfuse':
         specifier: workspace:*
         version: link:../../packages/extensions/langfuse
-      '@yoplai/extension-mattermost':
+      '@mage/extension-mattermost':
         specifier: workspace:*
         version: link:../../packages/extensions/mattermost
-      '@yoplai/extension-multi-user':
+      '@mage/extension-multi-user':
         specifier: workspace:*
         version: link:../../packages/extensions/multi-user
-      '@yoplai/extension-orchestrator':
+      '@mage/extension-orchestrator':
         specifier: workspace:*
         version: link:../../packages/extensions/orchestrator
-      '@yoplai/extension-scheduler':
+      '@mage/extension-scheduler':
         specifier: workspace:*
         version: link:../../packages/extensions/scheduler
-      '@yoplai/extension-slack':
+      '@mage/extension-slack':
         specifier: workspace:*
         version: link:../../packages/extensions/slack
-      '@yoplai/extension-subagents':
+      '@mage/extension-subagents':
         specifier: workspace:*
         version: link:../../packages/extensions/subagents
-      '@yoplai/extension-telegram':
+      '@mage/extension-telegram':
         specifier: workspace:*
         version: link:../../packages/extensions/telegram
-      '@yoplai/extension-webhooks':
+      '@mage/extension-webhooks':
         specifier: workspace:*
         version: link:../../packages/extensions/webhooks
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       ajv:
@@ -336,7 +336,7 @@ importers:
       '@solidjs/router':
         specifier: ^0.15.4
         version: 0.15.4(solid-js@1.9.10)
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       better-auth:
@@ -394,7 +394,7 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.9.1
         version: 1.9.1(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.3.6))(@smithy/signature-v4@5.7.3)(google-auth-library@10.7.0(supports-color@7.2.0))(supports-color@7.2.0)(undici@7.20.0)(zod@4.3.6)
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       undici:
@@ -413,7 +413,7 @@ importers:
       '@buape/carbon':
         specifier: ^0.16.0
         version: 0.16.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       better-sqlite3:
@@ -432,10 +432,10 @@ importers:
 
   packages/extensions/heartbeat:
     dependencies:
-      '@yoplai/extension-scheduler':
+      '@mage/extension-scheduler':
         specifier: workspace:*
         version: link:../scheduler
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       hono:
@@ -444,7 +444,7 @@ importers:
 
   packages/extensions/human-chat:
     dependencies:
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       zod:
@@ -457,7 +457,7 @@ importers:
 
   packages/extensions/irc:
     dependencies:
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
 
@@ -484,13 +484,13 @@ importers:
       '@opentelemetry/sdk-trace-node':
         specifier: ^2.11.0
         version: 2.11.0(@opentelemetry/api@1.9.1)
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
 
   packages/extensions/mattermost:
     dependencies:
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       better-sqlite3:
@@ -509,7 +509,7 @@ importers:
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.1
-      '@yoplai/extension-multi-user':
+      '@mage/extension-multi-user':
         specifier: workspace:*
         version: link:../multi-user
 
@@ -518,7 +518,7 @@ importers:
       '@better-auth/api-key':
         specifier: 1.6.30
         version: 1.6.30(@better-auth/core@1.6.30(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.1)(@cloudflare/workers-types@4.20260405.1)(@opentelemetry/api@1.9.1)(better-call@1.4.0(zod@3.25.76))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.4.2)(better-auth@1.6.30(@cloudflare/workers-types@4.20260405.1)(@opentelemetry/api@1.9.1)(better-sqlite3@13.2.0)(solid-js@1.9.10)(vitest@2.1.9(@types/node@22.19.6)(jsdom@28.0.0(@noble/hashes@2.4.0)(supports-color@7.2.0))(supports-color@7.2.0)))(better-call@1.4.0(zod@3.25.76))
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       better-auth:
@@ -540,7 +540,7 @@ importers:
 
   packages/extensions/orchestrator:
     dependencies:
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       better-sqlite3:
@@ -568,10 +568,10 @@ importers:
 
   packages/extensions/scheduler:
     dependencies:
-      '@yoplai/extension-multi-user':
+      '@mage/extension-multi-user':
         specifier: workspace:*
         version: link:../multi-user
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       commander:
@@ -602,10 +602,10 @@ importers:
       '@slack/web-api':
         specifier: ^7.15.1
         version: 7.15.1(debug@4.4.3(supports-color@7.2.0))
-      '@yoplai/extension-multi-user':
+      '@mage/extension-multi-user':
         specifier: workspace:*
         version: link:../multi-user
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       better-sqlite3:
@@ -624,7 +624,7 @@ importers:
 
   packages/extensions/subagents:
     dependencies:
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       hono:
@@ -636,7 +636,7 @@ importers:
 
   packages/extensions/telegram:
     dependencies:
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       abort-controller:
@@ -651,7 +651,7 @@ importers:
 
   packages/extensions/webhooks:
     dependencies:
-      '@yoplai/shared':
+      '@mage/shared':
         specifier: workspace:*
         version: link:../../shared
       hono:

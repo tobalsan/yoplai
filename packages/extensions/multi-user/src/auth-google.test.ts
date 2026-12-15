@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { createMultiUserAuth, type MultiUserAuth } from "./auth.js";
 import { initializeMultiUserDatabase } from "./db.js";
 
@@ -52,7 +52,7 @@ async function googleSignIn(auth: MultiUserAuth, expectedError?: string) {
 }
 
 it.each(["https://lh3.googleusercontent.com/old-photo", null])("refreshes an existing Google user's picture (%s) without replacing their edited identity", async (storedImage) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-google-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mage-google-"));
   cleanups.push(() => fs.rmSync(directory, { recursive: true, force: true }));
   const db = initializeMultiUserDatabase(path.join(directory, "auth.db"));
   cleanups.push(() => db.close());

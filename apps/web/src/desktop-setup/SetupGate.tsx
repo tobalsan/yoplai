@@ -1,6 +1,6 @@
 import { Show, createContext, createEffect, createResource, createSignal, onCleanup, useContext, type JSX } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
-import type { DesktopSetupState } from "@yoplai/shared/types";
+import type { DesktopSetupState } from "@mage/shared/types";
 import { releaseCatalogChanged } from "../api/release-catalog";
 import { capabilities, configuredPlatformName } from "../lib/capabilities";
 import { chatRouteSession, stripBase } from "../lib/path";

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { listReleaseCatalog } from "./release-catalog.js";
 import { fetchReleaseCatalog } from "./release-catalog-fetch.js";
 import { fixtureRelease, packFixture } from "./release-bundle.fixture.js";

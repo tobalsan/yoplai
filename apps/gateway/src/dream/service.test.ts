@@ -34,7 +34,7 @@ describe("runDream", () => {
   });
 
   it("records files deleted by a dream in the journal", async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-dream-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "mage-dream-"));
     configDir = path.join(root, "config");
     const workspace = path.join(root, "workspace");
     const history = path.join(configDir, "history", "session.jsonl");
@@ -57,7 +57,7 @@ describe("runDream", () => {
   });
 
   it("does not re-consolidate prior dream sessions", async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-dream-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "mage-dream-"));
     configDir = path.join(root, "config");
     const workspace = path.join(root, "workspace");
     await fs.mkdir(path.join(configDir, "history"), { recursive: true });
@@ -71,7 +71,7 @@ describe("runDream", () => {
   });
 
   it("redacts fallback journal output", async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-dream-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "mage-dream-"));
     configDir = path.join(root, "config");
     const workspace = path.join(root, "workspace");
     const history = path.join(configDir, "history", "session.jsonl");

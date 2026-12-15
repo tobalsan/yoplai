@@ -6,7 +6,7 @@ import type { RoomMessage } from "./projection.js";
 import { RoomStore } from "./store.js";
 
 it("applies host rows in sequence and ignores a repeated row", () => {
-  const directory = mkdtempSync(join(tmpdir(), "yoplai-mirror-"));
+  const directory = mkdtempSync(join(tmpdir(), "mage-mirror-"));
   const store = new RoomStore(directory);
   const roomId = "44b72d06-5079-4583-a48b-b6df072843be";
   const first: RoomMessage = {
@@ -49,7 +49,7 @@ function threadRow(roomId: string, seq: number, detail: Partial<RoomMessage> = {
 }
 
 function withMirror(run: (store: RoomStore) => void) {
-  const directory = mkdtempSync(join(tmpdir(), "yoplai-mirror-"));
+  const directory = mkdtempSync(join(tmpdir(), "mage-mirror-"));
   const store = new RoomStore(directory);
   try {
     expect(store.ensureMirror(roomA, "local", "ridge#1")).toBe(true);

@@ -23,7 +23,7 @@ export function packFixture(files: Record<string, string>, types: Record<string,
 
 export function fixtureRelease(base: string, version: string, options: { id?: string; dependencies?: string[]; failStart?: boolean; failSecondStart?: boolean; readOnStop?: boolean; reportPagePrefix?: boolean; failConfig?: boolean; failStop?: boolean; failReload?: boolean; failRoutesOnMarker?: boolean; writeOnStart?: boolean; oauthTokenUrl?: string; providerId?: string; runtimeId?: string; runtimeStatus?: boolean } = {}) {
   const id = options.id ?? "sample";
-  const metadata = { id, name: "Sample Extension", description: "A local fixture.", tagline: "Read a sample", category: "developer", version, minYoplai: "0.11.0" };
+  const metadata = { id, name: "Sample Extension", description: "A local fixture.", tagline: "Read a sample", category: "developer", version, minMage: "0.11.0" };
   const bundle = packFixture({
     "manifest.json": JSON.stringify({ ...metadata, entry: "index.js", icon: null }),
     "LICENSE": version,

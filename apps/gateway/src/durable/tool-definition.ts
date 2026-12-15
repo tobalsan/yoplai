@@ -1,7 +1,7 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
-import { claimAgentToolName } from "@yoplai/shared";
+import { claimAgentToolName } from "@mage/shared";
 
 type Descriptor = {
   name: string;

@@ -45,7 +45,7 @@ type AgentSidebarProps = {
 
 function readCollapsedProjects(): string[] {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem("yoplai:collapsed-chat-projects") ?? "[]");
+    const stored: unknown = JSON.parse(localStorage.getItem("mage:collapsed-chat-projects") ?? "[]");
     return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
   } catch { return []; }
 }
@@ -484,7 +484,7 @@ export function AgentSidebar(props: AgentSidebarProps) {
                       <button type="button" class="chat-project-header" classList={{ active: isActive() }} aria-label={project.name} aria-current={isActive() ? "page" : undefined} aria-expanded={!collapsedProjects().includes(project.id)} onClick={() => {
                           const next = collapsedProjects().includes(project.id) ? collapsedProjects().filter((id) => id !== project.id) : [...collapsedProjects(), project.id];
                           setCollapsedProjects(next);
-                          localStorage.setItem("yoplai:collapsed-chat-projects", JSON.stringify(next));
+                          localStorage.setItem("mage:collapsed-chat-projects", JSON.stringify(next));
                         }}>
                         <i class="fa-solid fa-folder project-icon" aria-hidden="true" />
                         <Show when={collapsedProjects().includes(project.id) && sessions().some((session) => session.projectId === project.id && isChatUnread(session))}>

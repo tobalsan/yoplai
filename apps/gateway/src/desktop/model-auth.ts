@@ -1,12 +1,12 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { getOpenCodeSessionHeaders, type AnyModel, type Api, type AssistantMessage, type AuthResult, type Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime, ModelRuntimeAuthOverrides } from "@earendil-works/pi-coding-agent";
-import { getProviderErrorCategory, isRetryableProviderError, type ModelSource } from "@yoplai/shared";
-import { classifyRunFailure } from "@yoplai/shared/run-failure";
+import { getProviderErrorCategory, isRetryableProviderError, type ModelSource } from "@mage/shared";
+import { classifyRunFailure } from "@mage/shared/run-failure";
 import { CONFIG_DIR, getLoadedConfig } from "../config/index.js";
 import { badRequestReason, isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";
 import { desktopEnabled } from "./guard.js";
@@ -165,7 +165,7 @@ export async function createModelAuth(options: {
           // Pi labels ambient Cloudflare keys as stored when a stored key expression fails.
           const mask = owned.type === "api_key" && !isLiteralKey(owned.key) &&
             (provider === "cloudflare-workers-ai" || provider === "cloudflare-ai-gateway");
-          const missingKey = "yoplai-unavailable-cloudflare-key";
+          const missingKey = "mage-unavailable-cloudflare-key";
           auth = await native(undefined, mask ? { ...overrides?.env, CLOUDFLARE_API_KEY: missingKey } : undefined);
           if (mask && (auth?.auth.apiKey === missingKey || auth?.auth.headers?.["cf-aig-authorization"] === `Bearer ${missingKey}`)) auth = undefined;
           // Some Pi API-key methods consult ambient auth when a stored key resolves to nothing.
@@ -254,7 +254,7 @@ export async function createModelAuth(options: {
       }
     }
     if (mode === "oauth" && readStoredCredential(provider, authPath)?.type !== "oauth") {
-      throw new Error(`No OAuth credentials for provider: ${provider}. Run 'yoplai auth login ${provider}' first.`);
+      throw new Error(`No OAuth credentials for provider: ${provider}. Run 'mage auth login ${provider}' first.`);
     }
     if (mode === "api_key") {
       const envVar = providerApiKeyEnv[provider] ?? `${provider.toUpperCase().replace(/-/g, "_")}_API_KEY`;

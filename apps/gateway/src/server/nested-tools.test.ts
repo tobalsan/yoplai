@@ -17,13 +17,13 @@ afterEach(async () => {
 });
 
 it("preserves nested calls through history, the event bus, HTTP and reconnect", async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-nested-history-"));
+  home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-nested-history-"));
   const workspace = path.join(home, "agents", "test");
   await fs.mkdir(workspace, { recursive: true });
   await fs.writeFile(path.join(workspace, "agent.yaml"), "id: test\nname: Test\nmodel:\n  provider: test\n  model: test\n");
-  await fs.writeFile(path.join(home, "yoplai.json"), JSON.stringify({ version: 3 }));
-  vi.stubEnv("YOPLAI_HOME", home);
-  const { HistoryEventSchema, agentEventBus } = await import("@yoplai/shared");
+  await fs.writeFile(path.join(home, "mage.json"), JSON.stringify({ version: 3 }));
+  vi.stubEnv("MAGE_HOME", home);
+  const { HistoryEventSchema, agentEventBus } = await import("@mage/shared");
   const { SessionRunLifecycle } = await import("../agents/run-lifecycle.js");
   const { getSessionCurrentTurn } = await import("../agents/sessions.js");
   const { snapshotTurnBuffer, getFullHistory, invalidateResolvedHistoryFile } = await import("../history/store.js");

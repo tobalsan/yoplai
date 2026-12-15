@@ -6,4 +6,4 @@ export {
   type AgentHistoryEvent,
   type AgentStatusChangeEvent,
   type ProjectAgentChangedEvent,
-} from "@yoplai/shared";
+} from "@mage/shared";

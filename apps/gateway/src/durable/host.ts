@@ -1,4 +1,4 @@
-import { platformName } from "@yoplai/shared/branding";
+import { platformName } from "@mage/shared/branding";
 import { assertCliRuntimeRun } from "../agent-management/cli-runtimes.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -18,7 +18,7 @@ import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS, DEFAULT_RETRY_MAX_ATTEMPTS, DURABLE_MAIN_SESSION_ID, channelWorkspace, isPiSdk, resolveQueueMode, runFailureMessage, type AgentConfig, type AgentMemory, type FeedItem, type FeedWindow, type FileAttachment, type FullHistoryMessage,
   type ChannelAdmission, type TurnOutcome, type ChannelCommand, type ChannelCommandResult, type ChannelIngress, type DmChannelInput, type ChannelMessageInput, type ChannelMessage, type ChannelHistoryResult, type JobTickInput, type JobTickResult, type WebhookAdmission, type WebhookInput, type DurableStopResult, type HistoryViewMode, type RunAgentResult, type SimpleHistoryMessage, type StreamEvent, type WsActiveTurnSnapshot, type WsServerMessage,
   type InTurnMode, type ExtensionInput, type ExtensionInputResult, type SubagentReportInput, type SubagentReportResult,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { getAgent, loadConfig, resolveWorkspaceDir } from "../config/index.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";
 import { isSafeModelAccessError } from "../desktop/model-auth.js";
@@ -394,7 +394,7 @@ export class DurableHost {
     const codemode = createCodemodeExtension({ sandbox, models: false });
     registry.install(codemode);
     const boundary = defineExtension({
-      name: "yoplai-run-boundary",
+      name: "mage-run-boundary",
       hooks: [hook(GenerationTask, {
         async afterRun(run, api, context) {
           host?.noteTurn(api.conversationId, run.last);

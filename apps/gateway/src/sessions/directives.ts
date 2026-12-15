@@ -1,4 +1,4 @@
-import type { ThinkLevel } from "@yoplai/shared";
+import type { ThinkLevel } from "@mage/shared";
 
 // Aliases for think levels
 const THINK_ALIASES: Record<string, ThinkLevel> = {

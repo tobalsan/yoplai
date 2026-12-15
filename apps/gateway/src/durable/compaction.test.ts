@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AssistantEntry, CompactionEntry, LiveDoc, ToolResultEntry, type ConversationId, type EntryId, type EntryRecord, type HookApi, type TaskId } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai-durable/providers/faux";
-import type { TurnPlan } from "@yoplai/shared";
+import type { TurnPlan } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { keptLoadedTools, summarizeCompaction } from "./compaction.js";
 import { emptyMemory, renderMemory } from "./memory.js";
@@ -95,7 +95,7 @@ it("builds the running turn from before the active slice using only public input
 it("keeps subagent reports as both running inputs and indexed requests", async () => {
   const report = entry(23, InputEntry.kind, { data: {
     timestamp: date, surface: "web", sender: { id: "local", name: "Subagent Survey" },
-    text: "Subagent Survey (sar_pear) finished with status done.\n\nThree pears.\nDONE\n\nSee yoplai subagents status sar_pear or yoplai subagents logs sar_pear.",
+    text: "Subagent Survey (sar_pear) finished with status done.\n\nThree pears.\nDONE\n\nSee mage subagents status sar_pear or mage subagents logs sar_pear.",
     subagent: { label: "Survey", runId: "sar_pear", status: "done", output: "Three pears.\nDONE" },
   } });
   const background = entry(24, ChildDigestEntry.kind, { data: {
@@ -105,7 +105,7 @@ it("keeps subagent reports as both running inputs and indexed requests", async (
   const { summary } = await summarizeCompaction({ entries, firstKept: 25 as EntryId },
     history(entries, 20), BACKGROUND_CONTEXT, async () => new Set());
   const [running, index] = summary.split("\n\nOlder requests\n");
-  const reportText = "Subagent Survey (sar_pear) finished with status done. Three pears. DONE See yoplai subagents status sar_pear or yoplai subagents logs sar_pear.";
+  const reportText = "Subagent Survey (sar_pear) finished with status done. Three pears. DONE See mage subagents status sar_pear or mage subagents logs sar_pear.";
   expect(running).toContain("\n- " + reportText);
   expect(running).not.toContain("Ten seeds.");
   expect(index?.split("\n")).toEqual([

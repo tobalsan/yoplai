@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, type Extension } from "@yoplai/shared";
+import { GatewayConfigSchema, type Extension } from "@mage/shared";
 import { z } from "zod";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
@@ -40,7 +40,7 @@ async function listen(fetch: (request: Request) => Response | Promise<Response>)
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "extension-views-http-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  vi.stubEnv("MAGE_HOME", home);
   await writeTestV3Config(home, { agents: [{ id: "local" }] });
   vi.resetModules();
 

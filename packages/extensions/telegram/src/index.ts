@@ -8,7 +8,7 @@ import {
   type Extension,
   type ExtensionContext,
   type TelegramComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   createTelegramAgentBot,
   createTelegramBot,

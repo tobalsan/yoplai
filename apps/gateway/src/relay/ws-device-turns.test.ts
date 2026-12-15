@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { DEVICE_PROTOCOL_VERSION } from "@yoplai/shared";
+import { DEVICE_PROTOCOL_VERSION } from "@mage/shared";
 import type { DeviceExecutor } from "./device-exec.js";
 type Socket = { sent: Array<Record<string, unknown>>; emit(event: string, ...args: unknown[]): boolean; readyState: number };
 const state = vi.hoisted(() => ({ sockets: [] as Socket[], generation: "remote-1", enabled: true }));

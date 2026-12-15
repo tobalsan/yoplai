@@ -1,12 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ChannelMessageInput, ExtensionContext } from "@yoplai/shared";
+import type { ChannelMessageInput, ExtensionContext } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
 // ALG-928 Further Notes (accepted by Thinh, 2026-12-06): an interactive channel or DM author with no
-// verified Yoplai account gets no CLI turn, even when the level is "anyone".
+// verified Mage account gets no CLI turn, even when the level is "anyone".
 const channel = { surface: "slack", workspace: "T-orchard", channelId: "C-planning" } as const;
 const json = (method: "POST" | "PUT", body: object) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, ScheduleJob, ScheduleRun } from "@yoplai/shared";
+import type { AgentConfig, ScheduleJob, ScheduleRun } from "@mage/shared";
 import { PerAgentScheduleStore } from "./store.js";
 
 function agent(id: string, workspace: string): AgentConfig {
@@ -33,7 +33,7 @@ describe("PerAgentScheduleStore", () => {
   }
 
   it("atomically replaces each run without losing concurrent sibling runs", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-runs-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-runs-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     const store = new PerAgentScheduleStore([a], (candidate) => candidate.workspace);
     const first = run("first");
@@ -50,7 +50,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("reconciles running records even for deleted jobs and preserves terminal records", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-runs-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-runs-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     const store = new PerAgentScheduleStore([a], (candidate) => candidate.workspace);
     const finished = { ...run("finished"), status: "ok" as const, finishedAt: "2026-10-15T10:01:00.000Z" };
@@ -64,7 +64,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it.each(["agent", "job", "run"])("continues reconciliation after an unreadable or unwritable %s", async (failure) => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-runs-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-runs-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     const b = agent("beta", path.join(tmpDir, "beta"));
     const warn = vi.fn();
@@ -82,7 +82,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("loads union and synthesizes agentId", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     const b = agent("beta", path.join(tmpDir, "beta"));
     await fs.mkdir(path.join(a.workspace, "cron"), { recursive: true });
@@ -113,7 +113,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("warns and treats malformed jobs file as empty", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(a.workspace, "cron"), { recursive: true });
     await fs.writeFile(path.join(a.workspace, "cron/jobs.json"), "not json");
@@ -127,7 +127,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("skips only the invalid job and keeps its siblings", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(a.workspace, "cron"), { recursive: true });
     await fs.writeFile(
@@ -161,7 +161,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("loads job model overrides", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(a.workspace, "cron"), { recursive: true });
     await fs.writeFile(
@@ -191,7 +191,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("loads job reasoning overrides", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(a.workspace, "cron"), { recursive: true });
     await fs.writeFile(
@@ -218,7 +218,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("rejects partial job model overrides", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(path.join(a.workspace, "cron"), { recursive: true });
     await fs.writeFile(
@@ -247,7 +247,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("roundtrips refusal counts without runtime state and loads legacy jobs", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     const store = new PerAgentScheduleStore([a], (candidate) => candidate.workspace);
     const job: ScheduleJob & { state: { lastError: string } } = {
@@ -267,7 +267,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("writes only target agent jobs", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     const b = agent("beta", path.join(tmpDir, "beta"));
     const store = new PerAgentScheduleStore([a, b], (candidate) => candidate.workspace, tmpDir);
@@ -288,7 +288,7 @@ describe("PerAgentScheduleStore", () => {
   });
 
   it("preserves reasoning across an unrelated save", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-store-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-store-"));
     const a = agent("alpha", path.join(tmpDir, "alpha"));
     const store = new PerAgentScheduleStore([a], (candidate) => candidate.workspace, tmpDir);
     const job: ScheduleJob = {

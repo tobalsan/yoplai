@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, Extension, ExtensionAgentToolContext, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, Extension, ExtensionAgentToolContext, GatewayConfig } from "@mage/shared";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { SdkRunParams } from "../../types.js";
 import { getConversationFiles } from "../../../media/conversation-files.js";
@@ -36,7 +36,7 @@ vi.mock("../../sessions/store.js", () => ({
 
 vi.mock("../../sessions/files.js", () => ({
   resolveSessionDataFile: vi.fn(
-    async () => "/tmp/yoplai-test/sessions/session-1.jsonl"
+    async () => "/tmp/mage-test/sessions/session-1.jsonl"
   ),
 }));
 
@@ -182,9 +182,9 @@ describe("pi adapter onecli env wiring", () => {
   });
 
   it("registers generate_image only when enabled and saves the model output in conversation files", async () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-pi-generate-image-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "mage-pi-generate-image-"));
     tempDirs.push(home);
-    process.env.YOPLAI_HOME = home;
+    process.env.MAGE_HOME = home;
     const agent = makeAgent();
     const params = makeRunParams(agent);
     const setting = { provider: "openrouter", model: "fixture/image" };
@@ -237,9 +237,9 @@ describe("pi adapter onecli env wiring", () => {
   });
 
   it("describes sub-folder support and sends a nested conversation file", async () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-pi-send-file-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "mage-pi-send-file-"));
     tempDirs.push(home);
-    process.env.YOPLAI_HOME = home;
+    process.env.MAGE_HOME = home;
     const agent = makeAgent();
     setLoadedConfig({ agents: [agent] } as GatewayConfig);
     const params = makeRunParams(agent);
@@ -411,14 +411,14 @@ describe("pi adapter onecli env wiring", () => {
   });
 
   it("keeps agent env out of process.env while passing it to extension tools", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-pi-agent-env-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mage-pi-agent-env-"));
     tempDirs.push(root);
     const workspace = path.join(root, "agents", "pi-agent");
     fs.mkdirSync(workspace, { recursive: true });
     fs.writeFileSync(path.join(root, ".env"), "SLACK_TOKEN=home\n");
     fs.writeFileSync(path.join(workspace, ".env"), "SLACK_TOKEN=agent\n");
     fs.writeFileSync(
-      path.join(root, "yoplai.json"),
+      path.join(root, "mage.json"),
       JSON.stringify({ version: 3, agents: [] })
     );
     const agent = { ...makeAgent(), workspace } as AgentConfig;
@@ -438,7 +438,7 @@ describe("pi adapter onecli env wiring", () => {
     const captured: Array<string | undefined> = [];
     const execute = vi.fn(async () => ({ ok: true }));
 
-    process.env.YOPLAI_HOME = root;
+    process.env.MAGE_HOME = root;
     process.env.SLACK_TOKEN = "process";
     setLoadedConfig(config);
     vi.spyOn(console, "log").mockImplementation(() => {});

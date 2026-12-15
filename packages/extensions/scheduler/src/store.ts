@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import lockfile from "proper-lockfile";
-import type { AgentConfig, ScheduleJob, ScheduleRun } from "@yoplai/shared";
-import { ScheduleJobFileSchema } from "@yoplai/shared";
+import type { AgentConfig, ScheduleJob, ScheduleRun } from "@mage/shared";
+import { ScheduleJobFileSchema } from "@mage/shared";
 import { z } from "zod";
 
 export type ScheduleStore = {
@@ -129,7 +129,7 @@ export class PerAgentScheduleStore {
     const legacyPath = path.join(this.dataDir, "schedules.json");
     if (fsSync.existsSync(legacyPath)) {
       this.warn(
-        `[scheduler] Found legacy schedules.json at ${legacyPath}; run \`yoplai agents migrate\` to split schedules into agent cron/jobs.json files.`
+        `[scheduler] Found legacy schedules.json at ${legacyPath}; run \`mage agents migrate\` to split schedules into agent cron/jobs.json files.`
       );
     }
 

@@ -11,8 +11,8 @@ import type {
   GatewayConfig,
   OAuthRequirement,
   ResolvedOAuth,
-} from "@yoplai/shared";
-import { oauthConnectionRefusal, requestCredentialConnectLink, resolveExtensionOAuth, extensionConfigFieldNames, registerOAuthProviders, SdkIdSchema, isPiSdk } from "@yoplai/shared";
+} from "@mage/shared";
+import { oauthConnectionRefusal, requestCredentialConnectLink, resolveExtensionOAuth, extensionConfigFieldNames, registerOAuthProviders, SdkIdSchema, isPiSdk } from "@mage/shared";
 import { resolveAgentEnv } from "../config/index.js";
 import { getOAuthService } from "../oauth/service.js";
 import { extensionSecretFields, resolveExtensionTokenConfig } from "../credentials/extension-tokens.js";
@@ -37,7 +37,7 @@ export function resolveRunActor(config: GatewayConfig, userId?: string, identity
 export async function requireActorExecution(agentId: string, config: GatewayConfig, userId?: string, identity?: RunIdentity): Promise<void> {
   const actor = resolveRunActor(config, userId, identity);
   if (actor.actorKind !== "user") return;
-  const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@mage/extension-multi-user");
   const runtime = getMultiUserRuntime();
   const account = runtime && actor.actorUserId && getEligibleAccount(runtime.db, actor.actorUserId, { approvalBypass: "superadmin" });
   if (!account || !(await hasAgentAccess({ user: { id: account.id, email: account.email, role: account.role, approved: true }, session: { id: "agent-execution", userId: account.id } }, agentId))) {
@@ -56,7 +56,7 @@ export function hasAdminRole(role: unknown): boolean {
 /** User-id variant of the team-run gate: live account, staff role, agent access. Errors mean "no". */
 export async function userMayReadTeamRuns(agentId: string, userId: string): Promise<boolean> {
   try {
-    const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+    const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@mage/extension-multi-user");
     const runtime = getMultiUserRuntime();
     const account = runtime && getEligibleAccount(runtime.db, userId);
     if (!account || !hasAdminRole(account.role)) return false;
@@ -457,7 +457,7 @@ export class ExtensionRuntime {
     config: GatewayConfig,
     sessionId?: string,
     userId?: string,
-    emitProgress?: import("@yoplai/shared").ExtensionAgentToolContext["emitProgress"],
+    emitProgress?: import("@mage/shared").ExtensionAgentToolContext["emitProgress"],
     signal?: AbortSignal,
     identity?: RunIdentity,
   ): Promise<{ found: boolean; result?: unknown }> {

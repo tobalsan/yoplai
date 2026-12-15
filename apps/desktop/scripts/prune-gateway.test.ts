@@ -9,7 +9,7 @@ let stage: string;
 let modules: string;
 
 beforeEach(() => {
-  stage = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-prune-"));
+  stage = fs.mkdtempSync(path.join(os.tmpdir(), "mage-prune-"));
   modules = path.join(stage, "node_modules");
   fs.mkdirSync(modules);
 });
@@ -112,7 +112,7 @@ it("keeps SQLite loader files and removes build files only after the rebuild", (
 
 it("keeps documents, licenses, manifests, and TypeScript", () => {
   pkg("isarray", "isarray", "1.0.0");
-  pkg("local-alias", "@yoplai/extension-sample");
+  pkg("local-alias", "@mage/extension-sample");
   pkg("pi-alias", "@earendil-works/pi-coding-agent");
   const keep = [
     "isarray/README.md", "isarray/LICENSE.map", "isarray/licenses/sample.map",

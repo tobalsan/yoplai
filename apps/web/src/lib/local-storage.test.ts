@@ -5,17 +5,17 @@ import { readMigratedLocal } from "./local-storage";
 // Every renamed key that persists browser state, with the legacy spelling it
 // must adopt on upgrade. Parameterised keys are listed with a concrete id.
 const RENAMED_KEYS: Array<[newKey: string, legacyKey: string]> = [
-  ["yoplai-theme", "aihub-theme"],
-  ["yoplai:context-panel:mode", "aihub:context-panel:mode"],
-  ["yoplai:recent-project-views", "aihub:recent-project-views"],
-  ["yoplai:projects:expanded-columns", "aihub:projects:expanded-columns"],
-  ["yoplai:projects:create-form", "aihub:projects:create-form"],
-  ["yoplai:projects:delete-success", "aihub:projects:delete-success"],
-  ["yoplai:sidebar-collapsed", "aihub:sidebar-collapsed"],
-  ["yoplai:right-panel-collapsed", "aihub:right-panel-collapsed"],
-  ["yoplai:zen-mode", "aihub:zen-mode"],
-  ["yoplai:sessionKey:agent-1", "aihub:sessionKey:agent-1"],
-  ["yoplai:project:PRO-1:center-view", "aihub:project:PRO-1:center-view"],
+  ["mage-theme", "aihub-theme"],
+  ["mage:context-panel:mode", "aihub:context-panel:mode"],
+  ["mage:recent-project-views", "aihub:recent-project-views"],
+  ["mage:projects:expanded-columns", "aihub:projects:expanded-columns"],
+  ["mage:projects:create-form", "aihub:projects:create-form"],
+  ["mage:projects:delete-success", "aihub:projects:delete-success"],
+  ["mage:sidebar-collapsed", "aihub:sidebar-collapsed"],
+  ["mage:right-panel-collapsed", "aihub:right-panel-collapsed"],
+  ["mage:zen-mode", "aihub:zen-mode"],
+  ["mage:sessionKey:agent-1", "aihub:sessionKey:agent-1"],
+  ["mage:project:PRO-1:center-view", "aihub:project:PRO-1:center-view"],
 ];
 
 describe("readMigratedLocal", () => {
@@ -52,30 +52,30 @@ describe("readMigratedLocal", () => {
       '{"tab":"changes"}'
     );
 
-    expect(readMigratedLocal("yoplai:sessionKey:agent-b")).toBeNull();
-    expect(readMigratedLocal("yoplai:project:PRO-1:center-view")).toBeNull();
-    expect(readMigratedLocal("yoplai:sessionKey:agent-a")).toBe("session-a");
-    expect(readMigratedLocal("yoplai:project:PRO-2:center-view")).toBe(
+    expect(readMigratedLocal("mage:sessionKey:agent-b")).toBeNull();
+    expect(readMigratedLocal("mage:project:PRO-1:center-view")).toBeNull();
+    expect(readMigratedLocal("mage:sessionKey:agent-a")).toBe("session-a");
+    expect(readMigratedLocal("mage:project:PRO-2:center-view")).toBe(
       '{"tab":"changes"}'
     );
   });
 
   it("preserves an empty string stored under the new key", () => {
-    localStorage.setItem("yoplai:context-panel:mode", "");
+    localStorage.setItem("mage:context-panel:mode", "");
     localStorage.setItem("aihub:context-panel:mode", "agents");
 
-    expect(readMigratedLocal("yoplai:context-panel:mode")).toBe("");
+    expect(readMigratedLocal("mage:context-panel:mode")).toBe("");
   });
 
   it("stays inert without a browser window", () => {
     localStorage.setItem("aihub:zen-mode", "true");
     vi.stubGlobal("window", undefined);
     try {
-      expect(readMigratedLocal("yoplai:zen-mode")).toBeNull();
+      expect(readMigratedLocal("mage:zen-mode")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(localStorage.getItem("yoplai:zen-mode")).toBeNull();
+    expect(localStorage.getItem("mage:zen-mode")).toBeNull();
   });
 
   it("returns null for an unbranded key with no legacy spelling", () => {

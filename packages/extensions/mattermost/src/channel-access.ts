@@ -1,4 +1,4 @@
-import { getSurfaceLinkService, type ChannelHistoryRequest, type ChannelHistoryResult } from "@yoplai/shared";
+import { getSurfaceLinkService, type ChannelHistoryRequest, type ChannelHistoryResult } from "@mage/shared";
 import type { MattermostRestClient } from "./client.js";
 import { matchesUserAllowlist } from "./utils/allowlist.js";
 

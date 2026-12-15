@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GatewayConfigSchema, getSurfaceLinkService, registerSurfaceIdentityProvider, type ExtensionContext, type GatewayConfig } from "@yoplai/shared";
+import { GatewayConfigSchema, getSurfaceLinkService, registerSurfaceIdentityProvider, type ExtensionContext, type GatewayConfig } from "@mage/shared";
 import { multiUserExtension } from "./index.js";
 import { createAuthMiddleware } from "./middleware.js";
 
@@ -28,7 +28,7 @@ describe("surface linking HTTP routes", () => {
   };
 
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-surface-routes-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-surface-routes-"));
     config = GatewayConfigSchema.parse({ agents: [], server: { baseUrl }, gateway: { port: 4999 }, ui: { port: 4999 }, extensions: {
       multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "surface-link-tests-secret-at-least-32-chars" },
     } });
@@ -62,9 +62,9 @@ describe("surface linking HTTP routes", () => {
     try {
       const url = await getSurfaceLinkService()!.issue(mattermost);
       for (const [branding, name] of [
-        [undefined, "Yoplai"],
+        [undefined, "Mage"],
         [{ name: "  Acme <Hub>  " }, "Acme &lt;Hub&gt;"],
-        [{ name: "  " }, "Yoplai"],
+        [{ name: "  " }, "Mage"],
       ] as const) {
         config.branding = branding;
         const response = await request(url);

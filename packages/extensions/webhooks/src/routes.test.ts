@@ -10,9 +10,9 @@ import type {
   RunAgentParams,
   RunAgentResult,
   WebhookConfig,
-} from "@yoplai/shared";
-import { AgentConfigSchema, AgentSandboxConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
-import { ScriptExecutionError } from "@yoplai/shared/node/script";
+} from "@mage/shared";
+import { AgentConfigSchema, AgentSandboxConfigSchema, GatewayConfigSchema } from "@mage/shared";
+import { ScriptExecutionError } from "@mage/shared/node/script";
 import {
   clearWebhooksRuntime,
   registerWebhookRoutes,
@@ -109,7 +109,7 @@ describe("webhook prompt frontmatter", () => {
     multiUser = false
   ) {
     const workspace = fs.mkdtempSync(
-      path.join(os.tmpdir(), "yoplai-webhook-gate-")
+      path.join(os.tmpdir(), "mage-webhook-gate-")
     );
     workspaces.push(workspace);
     fs.writeFileSync(path.join(workspace, "hook.md"), prompt);
@@ -609,7 +609,7 @@ process.stdin.on("end", () => console.log(JSON.stringify({wakeAgent: true, conte
 
   it("rejects a gate symlink outside the workspace without waking the agent", async () => {
     const outside = fs.mkdtempSync(
-      path.join(os.tmpdir(), "yoplai-outside-gate-")
+      path.join(os.tmpdir(), "mage-outside-gate-")
     );
     workspaces.push(outside);
     fs.writeFileSync(
@@ -742,7 +742,7 @@ describe("webhook routes", () => {
 
   it("reloads rotated secrets from disk at request time", async () => {
     const dataDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "yoplai-webhook-routes-")
+      path.join(os.tmpdir(), "mage-webhook-routes-")
     );
     saveWebhookSecrets(dataDir, { "sales:notion": "old-secret" });
     const agent = AgentConfigSchema.parse({
@@ -906,7 +906,7 @@ describe("webhook routes", () => {
     expect(captured?.source).toBe("webhook");
     expect(captured?.trace).toMatchObject({
       enabled: true,
-      name: "yoplai:webhook:sales",
+      name: "mage:webhook:sales",
       surface: "webhook",
       metadata: {
         webhookName: "notion",
@@ -1511,7 +1511,7 @@ describe("webhooks extension lifecycle", () => {
   });
 
   function setup() {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-webhook-life-"));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-webhook-life-"));
     dirs.push(dataDir);
     let agent = AgentConfigSchema.parse({
       id: "sales",

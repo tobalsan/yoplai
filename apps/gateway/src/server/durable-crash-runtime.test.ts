@@ -1,4 +1,4 @@
-import type { FeedWindow } from "@yoplai/shared";
+import type { FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { crashFixture, enableDurable, json, post, send } from "../test-utils/durable-crash.js";
 

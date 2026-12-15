@@ -5,10 +5,10 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { renderToolSignature } from "@earendil-works/pi-codemode";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { getCurrentTools } from "@earendil-works/pi-ai";
-import { createToolDeferralCatalog } from "@yoplai/shared/tool-deferral";
+import { createToolDeferralCatalog } from "@mage/shared/tool-deferral";
 import type { AssistantMessage, ImageContent } from "@earendil-works/pi-ai";
 import type { AgentSession as PiAgentSession } from "@earendil-works/pi-coding-agent";
-import type { AgentConfig, McpAppView } from "@yoplai/shared";
+import type { AgentConfig, McpAppView } from "@mage/shared";
 import {
   DEFAULT_RETRY_BASE_DELAY_SECONDS,
   DEFAULT_RETRY_MAX_ATTEMPTS,
@@ -28,7 +28,7 @@ import {
   modelSupportsImages,
   resumeAfterFailedTurn,
   runTurnWithProviderRetry,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type {
   SdkAdapter,
   SdkRunParams,
@@ -39,7 +39,7 @@ import { CONFIG_DIR, loadConfig, resolveAgentEnv } from "../../config/index.js";
 import { logError, logInfo, logWarn } from "../../logging.js";
 import { captureClaudeQuota } from "../../model-quota/runtime.js";
 import { buildOnecliEnv } from "../../config/onecli.js";
-import { createRuntimeSessionFile } from "@yoplai/shared/node/sanitize-session";
+import { createRuntimeSessionFile } from "@mage/shared/node/sanitize-session";
 import { ensureWorkspaceFiles } from "../../agents/workspace.js";
 import { agentPromptAdditions, filterAgentPromptSkills, loadAgentSystemFiles } from "../system-prompt.js";
 import { selfImprovementPrompt } from "../../agents/self-improvement.js";
@@ -67,7 +67,7 @@ import { executeAgentUpdateInstructions, executeSharedUpdateSystemFile, instruct
 import { executeProjectTool, projectTools } from "../../chat-projects/tools.js";
 import { getConversationFiles } from "../../media/conversation-files.js";
 import { ContainerFileOutputAdapter } from "../container/file-output.js";
-import { captureSendFile, clearMcpAppViews, getMcpAppView, yoplaiFileView } from "../../mcp-apps/capture.js";
+import { captureSendFile, clearMcpAppViews, getMcpAppView, mageFileView } from "../../mcp-apps/capture.js";
 
 type SignatureSchema = Parameters<typeof renderToolSignature>[0]["inputSchema"];
 
@@ -213,7 +213,7 @@ export async function createPiExtensionTools(
     ...tool, canonicalName: tool.name, name: piTools[index].name, execute: piTools[index].execute,
   }));
   const sendFileName = claimAgentToolName("send_file", usedToolNames);
-  mcpViews.set(sendFileName, yoplaiFileView);
+  mcpViews.set(sendFileName, mageFileView);
   descriptors.push({ name: sendFileName, extensionId: "core", core: true });
   piTools.push({
     name: sendFileName,

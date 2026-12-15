@@ -1,4 +1,4 @@
-import type { LoginIdentity, QuotaSource, QuotaWindow, RuntimeQuota } from "@yoplai/shared";
+import type { LoginIdentity, QuotaSource, QuotaWindow, RuntimeQuota } from "@mage/shared";
 import {
   describeRefreshError,
   type OAuthTokenLookup,
@@ -153,7 +153,7 @@ type PollerDeps = {
    * `CliUsageRevoked` when the runtime was replaced or disallowed during the call.
    */
   readCliUsage?: (provider: "grok", signal: AbortSignal) => Promise<unknown>;
-  /** The Codex or Claude Code CLI login, used only while Yoplai has no OAuth login for the provider. */
+  /** The Codex or Claude Code CLI login, used only while Mage has no OAuth login for the provider. */
   readCliOAuthLogin?: (provider: string) => Promise<CliOAuthLogin | undefined>;
   resolveToken: (
     provider: string,
@@ -424,7 +424,7 @@ export function createQuotaPollers(deps: PollerDeps) {
         : {}),
     });
   }
-  /** Yoplai's own OAuth login first; the provider's CLI login only when Yoplai has none. */
+  /** Mage's own OAuth login first; the provider's CLI login only when Mage has none. */
   async function pollOAuth(entry: ProviderEntry): Promise<void> {
     let credential: QuotaCredential | undefined;
     try {
@@ -433,7 +433,7 @@ export function createQuotaPollers(deps: PollerDeps) {
       credential = undefined;
     }
     if (credential?.type === "oauth" || !deps.readCliOAuthLogin) {
-      // No CLI login in use: activity follows the Yoplai credential again.
+      // No CLI login in use: activity follows the Mage credential again.
       activeRefs.delete(entry.provider);
       return poll(entry);
     }
@@ -446,7 +446,7 @@ export function createQuotaPollers(deps: PollerDeps) {
     }
     // Stopped while the lookup ran (a Keychain read can wait on a prompt): send nothing.
     if (started !== run) return;
-    // Yoplai signed in while the lookup ran: its own login wins, and the CLI token is not sent.
+    // Mage signed in while the lookup ran: its own login wins, and the CLI token is not sent.
     let signedIn = false;
     try {
       signedIn = deps.readCredential(entry.provider)?.type === "oauth";
@@ -478,7 +478,7 @@ export function createQuotaPollers(deps: PollerDeps) {
     loginIdentity?: LoginIdentity
   ): Promise<void> {
     const { provider, source } = entry;
-    // A key or CLI login token is sent as is; only Yoplai's own OAuth login is resolved and refreshed.
+    // A key or CLI login token is sent as is; only Mage's own OAuth login is resolved and refreshed.
     const direct = entry.auth !== "oauth" || apiKey !== undefined;
     const cliLogin = entry.auth === "cli-login" || (entry.auth === "oauth" && direct);
     const apiIdentity = apiKey
@@ -654,17 +654,17 @@ export function createQuotaPollers(deps: PollerDeps) {
       timer.unref?.();
       await pollAll();
     },
-    /** `undefined` for OAuth providers on their Yoplai login, whose activity is resolved from the credential. */
+    /** `undefined` for OAuth providers on their Mage login, whose activity is resolved from the credential. */
     loginActive(identity: LoginIdentity): boolean | undefined {
       // Antigravity has no credential; the poller owns its logins.
       if (identity.provider === ANTIGRAVITY) return true;
       const entry = PROVIDERS.find((e) => e.provider === identity.provider);
       if (!entry) return undefined;
       if (entry.auth === "oauth") {
-        // A CLI login standing in is active. Any other login follows the Yoplai credential,
-        // so a CLI login never hides a Yoplai reading (routing reads only those).
+        // A CLI login standing in is active. Any other login follows the Mage credential,
+        // so a CLI login never hides a Mage reading (routing reads only those).
         if (activeRefs.get(entry.provider)?.has(identity.accountRef)) return true;
-        // The Claude Code login has its own identity, so it is never the Yoplai credential's.
+        // The Claude Code login has its own identity, so it is never the Mage credential's.
         return identity.provider === CLAUDE_CODE_CLI_IDENTITY.provider &&
           identity.accountRef === CLAUDE_CODE_CLI_IDENTITY.accountRef ? false : undefined;
       }

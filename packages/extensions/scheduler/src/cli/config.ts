@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { getDefaultConfigPath, readEnv } from "@yoplai/shared";
+import { getDefaultConfigPath, readEnv } from "@mage/shared";
 
 type UserConfig = {
   apiUrl?: string;
@@ -29,17 +29,17 @@ function trimValue(value: string | undefined): string | undefined {
 export function resolveConfig(): CliConfig {
   const fileConfig = readUserConfig();
   const apiUrl =
-    readEnv("YOPLAI_API_URL") ??
-    readEnv("YOPLAI_URL") ??
+    readEnv("MAGE_API_URL") ??
+    readEnv("MAGE_URL") ??
     trimValue(fileConfig.apiUrl);
 
   if (!apiUrl) {
     throw new Error(
-      'Missing Yoplai API URL. Set YOPLAI_API_URL (or YOPLAI_URL) or add $YOPLAI_HOME/yoplai.json with {"apiUrl":"http://..."}.'
+      'Missing Mage API URL. Set MAGE_API_URL (or MAGE_URL) or add $MAGE_HOME/mage.json with {"apiUrl":"http://..."}.'
     );
   }
 
-  const token = readEnv("YOPLAI_TOKEN") ?? trimValue(fileConfig.token);
+  const token = readEnv("MAGE_TOKEN") ?? trimValue(fileConfig.token);
 
   return { apiUrl, token };
 }

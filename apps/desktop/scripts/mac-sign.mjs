@@ -59,5 +59,5 @@ export default async function sign(options, packager) {
   };
   // Call the default signer before electron-builder submits the app.
   await packager.doSign({ ...options, ignore }, {}, { name: options.identity, hash: options.identity });
-  checkMachOSignatures(options.app, process.env.YOPLAI_SIGNING_TEAM);
+  checkMachOSignatures(options.app, process.env.MAGE_SIGNING_TEAM);
 }

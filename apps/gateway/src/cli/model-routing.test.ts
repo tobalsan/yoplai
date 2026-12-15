@@ -9,7 +9,7 @@ it("requires --since before reading history", async () => {
   const program = new Command().exitOverride();
   program.configureOutput({ writeErr: () => undefined });
   registerModelRoutingCommands(program);
-  await expect(program.parseAsync(["node", "yoplai", "model-routing", "report"]))
+  await expect(program.parseAsync(["node", "mage", "model-routing", "report"]))
     .rejects.toThrow("required option '--since <date>' not specified");
 });
 
@@ -31,7 +31,7 @@ it("prints a JSON session row from local history without message text", async ()
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const program = new Command().exitOverride();
     registerModelRoutingCommands(program, { configDir: dir, agentIds: ["agent"] });
-    await program.parseAsync(["node", "yoplai", "model-routing", "report", "--since", "2026-11-01", "--json"]);
+    await program.parseAsync(["node", "mage", "model-routing", "report", "--since", "2026-11-01", "--json"]);
     const output = log.mock.calls[0]?.[0] as string;
     expect(JSON.parse(output).sessions).toEqual([
       expect.objectContaining({ owner: "single-user", agent: "agent", session: "fresh", tableVersion: "v1", state: "shadow", actual: "openai/usual" }),
@@ -41,7 +41,7 @@ it("prints a JSON session row from local history without message text", async ()
     const labelsFile = path.join(dir, "labels.json");
     await fs.writeFile(labelsFile, JSON.stringify({ "agent/fresh": 1, "PRIVATE-LABEL-KEY": 2 }));
     const labeled = { configDir: dir, config: { agents: [{ id: "agent" }] } };
-    const args = ["node", "yoplai", "model-routing", "report", "--since", "2026-11-01", "--labels", labelsFile];
+    const args = ["node", "mage", "model-routing", "report", "--since", "2026-11-01", "--labels", labelsFile];
     for (const format of [[], ["--json"]]) {
       const command = new Command().exitOverride();
       registerModelRoutingCommands(command, labeled);
@@ -74,7 +74,7 @@ it("preserves the legacy Markdown and JSON bytes without labels", async () => {
     ] as const) {
       const program = new Command().exitOverride();
       registerModelRoutingCommands(program, { configDir: dir, agentIds: [] });
-      await program.parseAsync(["node", "yoplai", "model-routing", "report", "--since", "2026-11-01", ...args]);
+      await program.parseAsync(["node", "mage", "model-routing", "report", "--since", "2026-11-01", ...args]);
       const output = log.mock.lastCall?.[0] as string;
       expect(createHash("sha256").update(output).digest("hex")).toBe(hash);
     }
@@ -101,7 +101,7 @@ it("writes a filtered report to --out with repeatable agents and an exclusive un
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const program = new Command().exitOverride();
     registerModelRoutingCommands(program, { configDir: dir, agentIds: ["a", "b", "c"] });
-    await program.parseAsync(["node", "yoplai", "model-routing", "report", "--since", "2026-11-01", "--until", "2026-11-03", "--agent", "a", "--agent", "b", "--json", "--out", output]);
+    await program.parseAsync(["node", "mage", "model-routing", "report", "--since", "2026-11-01", "--until", "2026-11-03", "--agent", "a", "--agent", "b", "--json", "--out", output]);
     const text = await fs.readFile(output, "utf8");
     expect(JSON.parse(text).sessions.map((row: { agent: string }) => row.agent)).toEqual(["a"]);
     expect(text).not.toContain("PRIVATE-");
@@ -113,7 +113,7 @@ it.each(["yesterday", "2026-02-30", "2026-11-01junk"])("rejects non-ISO or impos
   const program = new Command().exitOverride();
   program.configureOutput({ writeErr: () => undefined });
   registerModelRoutingCommands(program, { configDir: "/not-read", agentIds: [] });
-  await expect(program.parseAsync(["node", "yoplai", "model-routing", "report", "--since", date]))
+  await expect(program.parseAsync(["node", "mage", "model-routing", "report", "--since", date]))
     .rejects.toThrow("Expected an ISO date");
 });
 
@@ -121,7 +121,7 @@ it("rejects missing labels, unknown models, other providers and non-interactive 
   const fs = await import("node:fs/promises");
   const os = await import("node:os");
   const path = await import("node:path");
-  const { ModelRoutingConfigSchema } = await import("@yoplai/shared");
+  const { ModelRoutingConfigSchema } = await import("@mage/shared");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "routing-cli-gate-"));
   try {
     const labels = path.join(dir, "labels.json");
@@ -140,7 +140,7 @@ it("rejects missing labels, unknown models, other providers and non-interactive 
       const command = new Command().exitOverride();
       command.configureOutput({ writeErr: () => undefined });
       registerModelRoutingCommands(command, deps);
-      await expect(command.parseAsync(["node", "yoplai", "model-routing", "report", "--since", "2026-11-01", ...flags]))
+      await expect(command.parseAsync(["node", "mage", "model-routing", "report", "--since", "2026-11-01", ...flags]))
         .rejects.toMatchObject({ message: expect.stringContaining(message), exitCode: 1 });
     }
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining("0 sessions"));
@@ -152,7 +152,7 @@ it("replays labeled history read-only and prints detection and category outcomes
   const fs = await import("node:fs/promises");
   const os = await import("node:os");
   const path = await import("node:path");
-  const { ModelRoutingConfigSchema } = await import("@yoplai/shared");
+  const { ModelRoutingConfigSchema } = await import("@mage/shared");
   const quota = vi.spyOn(await import("../model-routing/quota-reader.js"), "readRoutingQuota");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "routing-cli-replay-"));
   try {
@@ -230,7 +230,7 @@ it("replays labeled history read-only and prints detection and category outcomes
       classifyCategory.mockClear();
       const command = new Command().exitOverride();
       registerModelRoutingCommands(command, deps);
-      await command.parseAsync(["node", "yoplai", "model-routing", "report", "--since", "2026-11-01",
+      await command.parseAsync(["node", "mage", "model-routing", "report", "--since", "2026-11-01",
         "--labels", labels, "--replay-classifier", "openai/candidate/version", "--yes", ...flags]);
       const report = stdout.mock.lastCall?.[0] as string;
       expect(report).not.toContain("PRIVATE-");

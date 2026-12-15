@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FullHistoryMessage } from "@yoplai/shared";
+import type { FullHistoryMessage } from "@mage/shared";
 import { activeContextUsage, historyPage } from "./page.js";
 
 describe("history pagination and active context", () => {

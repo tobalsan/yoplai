@@ -5,7 +5,7 @@ import { render } from "solid-js/web";
 import { ReleaseCatalog } from "./ReleaseCatalog";
 import { releaseCatalogChanged } from "../../api/release-catalog";
 import { apiFetch } from "../../api/core";
-import type { ReleaseCatalogRow } from "@yoplai/shared";
+import type { ReleaseCatalogRow } from "@mage/shared";
 
 vi.mock("../../api/core", () => ({ apiFetch: vi.fn() }));
 const request = vi.mocked(apiFetch);

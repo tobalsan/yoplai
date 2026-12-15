@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, Extension, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, Extension, GatewayConfig } from "@mage/shared";
 import type { SdkRunParams } from "../../types.js";
 import {
   clearConfigCacheForTests,
@@ -46,7 +46,7 @@ vi.mock("../../sessions/store.js", () => ({
   getSessionCreatedAt: vi.fn().mockResolvedValue(undefined),
 }));
 
-const mockSessionDataFile = { path: "/tmp/yoplai-test/sessions/session-1.jsonl" };
+const mockSessionDataFile = { path: "/tmp/mage-test/sessions/session-1.jsonl" };
 
 vi.mock("../../../sessions/files.js", () => ({
   resolveSessionDataFile: vi.fn(async () => mockSessionDataFile.path),
@@ -526,7 +526,7 @@ describe("pi adapter transient provider retry", () => {
     const { piAdapter } = await import("../adapter.js");
     await expect(piAdapter.run(makeRunParams(agent))).rejects.toThrow(
       scenario.endsWith("oauth")
-        ? "No OAuth credentials for provider: anthropic. Run 'yoplai auth login anthropic' first."
+        ? "No OAuth credentials for provider: anthropic. Run 'mage auth login anthropic' first."
         : scenario === "missing-api-key"
           ? "No API key for provider: anthropic. Set ANTHROPIC_API_KEY env var."
           : "No API key for provider: anthropic"
@@ -868,7 +868,7 @@ describe("pi adapter transient provider retry", () => {
   // even tagged as an invalid request, never reaches the fallback model, keeps
   // the persisted Pi session as it was and logs at warn.
   it("drops a safety-refused turn without fallback and logs it at warn", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-pi-refusal-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-pi-refusal-"));
     mockSessionDataFile.path = path.join(dir, "session-1.jsonl");
     const before = `${JSON.stringify({ type: "message", text: "earlier turn" })}\n`;
     await fs.writeFile(mockSessionDataFile.path, before);
@@ -904,7 +904,7 @@ describe("pi adapter transient provider retry", () => {
       expect(logged(warn)).toContain("[agent] SDK run failed");
       expect(logged(error)).not.toContain("[agent] SDK run failed");
     } finally {
-      mockSessionDataFile.path = "/tmp/yoplai-test/sessions/session-1.jsonl";
+      mockSessionDataFile.path = "/tmp/mage-test/sessions/session-1.jsonl";
       await fs.rm(dir, { recursive: true, force: true });
     }
   });

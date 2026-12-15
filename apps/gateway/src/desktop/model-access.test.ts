@@ -10,7 +10,7 @@ let home: string;
 beforeEach(async () => {
   vi.resetModules();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "model-access-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   await fs.mkdir(home);
   stubDesktopTestEnv(root, home);
 });
@@ -240,7 +240,7 @@ it("lists models for the registered Device runtime", async () => {
 it("keeps the catalog usable when Device runtime discovery fails or is restricted", async () => {
   const { getExtensionRuntime } = await import("../extensions/registry.js");
   const { runtimeFixture } = await import("../test-utils/durable-runtime.js");
-  const { multiUserExtension } = await import("@yoplai/extension-multi-user");
+  const { multiUserExtension } = await import("@mage/extension-multi-user");
   const { createModelAccess } = await import("./model-access.js");
   const reply = async () => ({ text: "Fixture reply" });
   const fixtures = [
@@ -368,7 +368,7 @@ it("shares a slow CLI read past the TTL and starts the TTL when the read ends", 
 });
 
 it("names each extra CLI's tab and gives it the icon its extension ships", async () => {
-  const { GatewayConfigSchema } = await import("@yoplai/shared");
+  const { GatewayConfigSchema } = await import("@mage/shared");
   const { getExtensionRuntime, loadExtensions } = await import("../extensions/registry.js");
   const { createModelAccess } = await import("./model-access.js");
   const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';

@@ -1,4 +1,4 @@
-import { codemodeScriptBudget } from "@yoplai/shared";
+import { codemodeScriptBudget } from "@mage/shared";
 import type { HistoryEvent } from "../types.js";
 
 export type ToolDeadline = {

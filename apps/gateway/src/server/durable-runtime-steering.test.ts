@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { AgentRuntime, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { AgentRuntime, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";

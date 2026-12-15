@@ -12,7 +12,7 @@ import {
   type ActiveTurnsFile,
 } from "../agents/active-turns.js";
 
-const LABEL = "com.yoplai.gateway";
+const LABEL = "com.mage.gateway";
 // Pre-rename launchd label. It names an existing job and an existing plist
 // FILE on disk, so it must stay readable or installs made before the rename
 // become uncontrollable orphans.
@@ -22,7 +22,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 function assertDarwin(): void {
   if (process.platform !== "darwin") {
     logError(
-      "yoplai gateway service is unsupported on this platform",
+      "mage gateway service is unsupported on this platform",
       "macOS launchd only — Linux/systemd support pending."
     );
     process.exit(1);
@@ -65,7 +65,7 @@ function resolveActiveLabel(): string {
     if (!warnedLegacyLabel) {
       warnedLegacyLabel = true;
       console.warn(
-        `[gateway] Using legacy launchd service ${LEGACY_LABEL}; run 'yoplai gateway install' to migrate it to ${LABEL}.`
+        `[gateway] Using legacy launchd service ${LEGACY_LABEL}; run 'mage gateway install' to migrate it to ${LABEL}.`
       );
     }
     return LEGACY_LABEL;
@@ -77,15 +77,15 @@ function resolveCliEntry(): string {
   // service.ts lives in dist/cli/ at runtime → sibling index.js is the bin entry
   const candidate = path.join(__dirname, "index.js");
   if (fs.existsSync(candidate)) return candidate;
-  // Fallback to globally-linked yoplai
+  // Fallback to globally-linked mage
   try {
-    const out = execSync("command -v yoplai", { encoding: "utf-8" }).trim();
+    const out = execSync("command -v mage", { encoding: "utf-8" }).trim();
     if (out) return out;
   } catch {
     // ignore
   }
   throw new Error(
-    `Cannot resolve yoplai CLI entry; expected ${candidate} or 'yoplai' on PATH.`
+    `Cannot resolve mage CLI entry; expected ${candidate} or 'mage' on PATH.`
   );
 }
 
@@ -127,7 +127,7 @@ ${argXml}
   <string>${escapeXml(CONFIG_DIR)}</string>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>YOPLAI_HOME</key>
+    <key>MAGE_HOME</key>
     <string>${escapeXml(CONFIG_DIR)}</string>
     <key>HOME</key>
     <string>${escapeXml(homePath)}</string>
@@ -212,7 +212,7 @@ function installService(): void {
       runLaunchctl(["bootstrap", getDomainTarget(), legacyPlistPath], true);
       logError(
         "install failed; rolled back to the legacy service",
-        `Restored ${LEGACY_LABEL}. If it is not running, start it with 'yoplai gateway start'.`
+        `Restored ${LEGACY_LABEL}. If it is not running, start it with 'mage gateway start'.`
       );
     }
     throw err;
@@ -236,7 +236,7 @@ function startService(): void {
   const label = resolveActiveLabel();
   const plistPath = plistPathFor(label);
   if (!fs.existsSync(plistPath)) {
-    logError("Service not installed", "Run 'yoplai gateway install' first.");
+    logError("Service not installed", "Run 'mage gateway install' first.");
     process.exit(1);
   }
   if (!isLoaded(label)) {
@@ -311,7 +311,7 @@ function restartService(force: boolean): void {
   const label = resolveActiveLabel();
   const plistPath = plistPathFor(label);
   if (!fs.existsSync(plistPath)) {
-    logError("Service not installed", "Run 'yoplai gateway install' first.");
+    logError("Service not installed", "Run 'mage gateway install' first.");
     process.exit(1);
   }
   if (!isLoaded(label)) {
@@ -414,7 +414,7 @@ function statusService(): void {
   if (label !== LEGACY_LABEL && installExists(LEGACY_LABEL)) {
     rows.push([
       "Legacy",
-      `${LEGACY_LABEL} also present — 'yoplai gateway install' removes it`,
+      `${LEGACY_LABEL} also present — 'mage gateway install' removes it`,
     ]);
   }
 
@@ -424,7 +424,7 @@ function statusService(): void {
   const bar = "─".repeat(inner + 2);
 
   console.log(`┌${bar}┐`);
-  console.log(`│ ${"Yoplai Gateway Service".padEnd(inner)} │`);
+  console.log(`│ ${"Mage Gateway Service".padEnd(inner)} │`);
   console.log(`├${bar}┤`);
   for (const line of lines) {
     console.log(`│${line.padEnd(inner + 2)}│`);

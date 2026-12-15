@@ -7,7 +7,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const home = await fs.mkdtemp(
-  path.join(os.tmpdir(), "yoplai-scheduler-once-e2e-")
+  path.join(os.tmpdir(), "mage-scheduler-once-e2e-")
 );
 let gateway;
 let gatewayLog = "";
@@ -39,7 +39,7 @@ try {
   const agentDir = path.join(home, "agents", "once-e2e");
   await fs.mkdir(agentDir, { recursive: true });
   await fs.writeFile(
-    path.join(home, "yoplai.json"),
+    path.join(home, "mage.json"),
     JSON.stringify({
       version: 3,
       agents: ["agents/*"],
@@ -68,7 +68,7 @@ try {
     "pnpm",
     [
       "--filter",
-      "@yoplai/gateway",
+      "@mage/gateway",
       "exec",
       "tsx",
       "src/cli/index.ts",
@@ -82,8 +82,8 @@ try {
       cwd: process.cwd(),
       env: {
         ...process.env,
-        YOPLAI_HOME: home,
-        YOPLAI_SKIP_WEB: "1",
+        MAGE_HOME: home,
+        MAGE_SKIP_WEB: "1",
         NODE_OPTIONS: "--conditions=development",
       },
       stdio: ["ignore", "pipe", "pipe"],

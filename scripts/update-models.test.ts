@@ -29,19 +29,19 @@ function writeAgentYaml(dir: string, id: string, model: string): void {
 }
 
 describe("update-models helpers", () => {
-  const originalHome = process.env.YOPLAI_HOME;
+  const originalHome = process.env.MAGE_HOME;
   const cleanupDirs: string[] = [];
 
   afterEach(() => {
-    if (originalHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = originalHome;
+    if (originalHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = originalHome;
     for (const dir of cleanupDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
 
-  it("collects models from yoplai.json and models.json providers", () => {
+  it("collects models from mage.json and models.json providers", () => {
     const models = collectConfiguredModels(
       {
         agents: [
@@ -190,13 +190,13 @@ subagents:
     });
   });
 
-  it("discovers agents from $YOPLAI_HOME/agents/* when agents is unset", () => {
-    const home = mkdtempSync(join(tmpdir(), "yoplai-home-"));
+  it("discovers agents from $MAGE_HOME/agents/* when agents is unset", () => {
+    const home = mkdtempSync(join(tmpdir(), "mage-home-"));
     cleanupDirs.push(home);
-    process.env.YOPLAI_HOME = home;
+    process.env.MAGE_HOME = home;
     writeAgentYaml(join(home, "agents", "devagent"), "devagent", "default-model");
 
-    const configs = readAgentYamlConfigs({}, join(home, "yoplai.json"));
+    const configs = readAgentYamlConfigs({}, join(home, "mage.json"));
 
     expect(configs).toEqual([
       { model: { model: "default-model" }, subagents: [] },
@@ -204,15 +204,15 @@ subagents:
   });
 
   it("does not fall back to the default agents dir when pool is configured", () => {
-    const home = mkdtempSync(join(tmpdir(), "yoplai-home-"));
+    const home = mkdtempSync(join(tmpdir(), "mage-home-"));
     cleanupDirs.push(home);
-    process.env.YOPLAI_HOME = home;
+    process.env.MAGE_HOME = home;
     writeAgentYaml(join(home, "agents", "devagent"), "devagent", "default-model");
     writeAgentYaml(join(home, "pool", "poolagent"), "poolagent", "pool-model");
 
     const configs = readAgentYamlConfigs(
-      { pool: ["$YOPLAI_HOME/pool/*"] },
-      join(home, "yoplai.json")
+      { pool: ["$MAGE_HOME/pool/*"] },
+      join(home, "mage.json")
     );
 
     expect(configs).toEqual([

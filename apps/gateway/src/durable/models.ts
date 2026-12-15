@@ -1,7 +1,7 @@
 import path from "node:path";
 import { lazyStream, isRetryableAssistantError, normalizeContext, type AssistantMessage, type AssistantMessageEvent } from "@earendil-works/pi-ai-durable";
 import { createModels, type Models } from "@earendil-works/pi-ai-durable/models";
-import { isPiSdk, isSafetyRefusal, type AgentConfig } from "@yoplai/shared";
+import { isPiSdk, isSafetyRefusal, type AgentConfig } from "@mage/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../config/index.js";
 import { resolveGatewayModelCredentials, safeProviderError } from "../desktop/model-auth.js";
 import { isProviderBadRequest, reportedProviderStatus } from "../provider-bad-request.js";

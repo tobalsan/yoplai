@@ -4,7 +4,7 @@ import type {
   Extension,
   ExtensionAgentToolContext,
   FullHistoryMessage,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   condense,
   matchSnippet,

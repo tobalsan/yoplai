@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ContainerInputSchema, type GatewayConfig } from "@yoplai/shared";
+import { ContainerInputSchema, type GatewayConfig } from "@mage/shared";
 import { ContainerInputBuilder } from "./input-builder.js";
 import type { SdkRunParams } from "../types.js";
 import { ExtensionRuntime } from "../../extensions/runtime.js";
@@ -12,8 +12,8 @@ import { prepareContainerUploads } from "./launch-spec.js";
 
 describe("container input builder", () => {
   it("carries complete document text and copies attachments to remapped container paths without host paths", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-container-documents-"));
-    vi.stubEnv("YOPLAI_HOME", root);
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mage-container-documents-"));
+    vi.stubEnv("MAGE_HOME", root);
     try {
       const inbound = path.join(root, "media", "inbound");
       const workspaceDir = path.join(root, "workspace");
@@ -54,7 +54,7 @@ describe("container input builder", () => {
     }
   });
   it("preserves the selected managed skills directory through the runner input schema", async () => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-managed-input-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-managed-input-"));
     try {
       const builder = new ContainerInputBuilder({ buildSystemPrompts: async () => [], buildTools: async () => [] });
       const params = {
@@ -68,7 +68,7 @@ describe("container input builder", () => {
     }
   });
   it("transports resolved deferral settings and extension namespace capabilities through JSON", async () => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-deferral-input-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-deferral-input-"));
     try {
       const runtime = new ExtensionRuntime();
       runtime.load([{
@@ -107,7 +107,7 @@ describe("container input builder", () => {
   // ALG-566 Testing Decisions approve JSON input-builder propagation; runtime
   // admission and throttling are covered through the runner seam.
   it.each([true, false, undefined])("transports codemode %s and limits to the runner", async (codemode) => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-codemode-input-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-codemode-input-"));
     try {
       const builder = new ContainerInputBuilder({ buildSystemPrompts: async () => [], buildTools: async () => [] });
       const params = {
@@ -127,7 +127,7 @@ describe("container input builder", () => {
 
   it("builds container input without leaking model auth tokens", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => ["extra prompt"],
@@ -170,8 +170,8 @@ describe("container input builder", () => {
       gateway: { port: 4100 },
     } as GatewayConfig;
 
-    const previousGatewayPort = process.env.YOPLAI_GATEWAY_PORT;
-    delete process.env.YOPLAI_GATEWAY_PORT;
+    const previousGatewayPort = process.env.MAGE_GATEWAY_PORT;
+    delete process.env.MAGE_GATEWAY_PORT;
     const input = await builder.build(
       params,
       config,
@@ -180,9 +180,9 @@ describe("container input builder", () => {
       "run-1"
     );
     if (previousGatewayPort === undefined) {
-      delete process.env.YOPLAI_GATEWAY_PORT;
+      delete process.env.MAGE_GATEWAY_PORT;
     } else {
-      process.env.YOPLAI_GATEWAY_PORT = previousGatewayPort;
+      process.env.MAGE_GATEWAY_PORT = previousGatewayPort;
     }
 
     expect(input).toMatchObject({
@@ -203,7 +203,7 @@ describe("container input builder", () => {
   });
 
   it.each(["opener", null, undefined])("uses owner %s for session storage while preserving requester identity", async (sessionOwnerId) => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-container-owner-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-container-owner-"));
     const builder = new ContainerInputBuilder({ buildSystemPrompts: async () => [], buildTools: async () => [] });
     const params = {
       agentId: "cloud", sessionId: "thread", userId: "requester", sessionOwnerId,
@@ -219,7 +219,7 @@ describe("container input builder", () => {
 
   it("uses run model override for container sdk config", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => [],
@@ -246,7 +246,7 @@ describe("container input builder", () => {
   // ALG-594 Testing Decisions approve this JSON input-builder seam: it catches
   // model/effort/fallback transport, but not container model execution.
   it("transports a locked model and effort without the configured fallback through JSON", async () => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-routing-input-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-routing-input-"));
     try {
       const configuredAgent = {
         id: "cloud",
@@ -273,7 +273,7 @@ describe("container input builder", () => {
 
   it("forwards the agent fallback model to the container", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => [],
@@ -302,7 +302,7 @@ describe("container input builder", () => {
 
   it("passes oauthTokens through to the container input", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => [],
@@ -338,7 +338,7 @@ describe("container input builder", () => {
 
   it("omits oauthTokens when none are resolved", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => [],
@@ -363,7 +363,7 @@ describe("container input builder", () => {
 
   it("prepends first-run bootstrap prompt", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => ["extension prompt"],
@@ -396,7 +396,7 @@ describe("container input builder", () => {
 
   it("adds the self-improvement prompt only when reflect is on", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => [],
@@ -434,10 +434,10 @@ describe("container input builder", () => {
 
   it("resolves system files on the host before container launch", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const sharedDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-shared-")
+      path.join(os.tmpdir(), "mage-container-shared-")
     );
     const sharedFile = path.join(sharedDir, "HOUSE.md");
     await fs.writeFile(path.join(workspaceDir, "AGENTS.md"), "agents");
@@ -471,7 +471,7 @@ describe("container input builder", () => {
   });
   it("points the container at the gateway socket when the transport is socket", async () => {
     const workspaceDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-container-input-")
+      path.join(os.tmpdir(), "mage-container-input-")
     );
     const builder = new ContainerInputBuilder({
       buildSystemPrompts: async () => [],
@@ -493,7 +493,7 @@ describe("container input builder", () => {
     );
     const viaHttp = await builder.build(params, base, "token-1");
 
-    expect(viaSocket.gatewaySocketPath).toBe("/run/yoplai/gateway.sock");
+    expect(viaSocket.gatewaySocketPath).toBe("/run/mage/gateway.sock");
     expect(viaHttp.gatewaySocketPath).toBeUndefined();
   });
 });

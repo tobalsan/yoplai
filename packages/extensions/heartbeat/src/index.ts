@@ -2,7 +2,7 @@ import {
   HeartbeatExtensionConfigSchema,
   type Extension,
   type ExtensionContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { Hono } from "hono";
 import {
   areHeartbeatsEnabled,

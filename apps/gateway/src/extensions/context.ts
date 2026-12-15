@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
-import { channelWorkspace, getAgentDataDir, resolveAgentConfigRoute, resolveBindHost, sanitizeAgentToolName } from "@yoplai/shared";
+import { channelWorkspace, getAgentDataDir, resolveAgentConfigRoute, resolveBindHost, sanitizeAgentToolName } from "@mage/shared";
 import type {
   DeliverySink,
   ChannelAdmission,
@@ -43,7 +43,7 @@ import type {
   ProjectAgentChangedEvent,
   GatewayConfig,
   ExtensionCredentials,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   CONFIG_DIR,
   loadConfig,
@@ -86,7 +86,7 @@ import { getTask } from "../tasks/store.js";
 import { CONTAINER_GATEWAY_SOCKET_PATH, usesGatewaySocket } from "../agents/container.js";
 import { resolveContainerGatewayUrl } from "../sdk/container/input-builder.js";
 import { registerContainerToken, removeContainerToken } from "../sdk/container/tokens.js";
-import { runScript, ScriptExecutionError } from "@yoplai/shared/node/script";
+import { runScript, ScriptExecutionError } from "@mage/shared/node/script";
 import { runSandboxedScript } from "./sandbox-script.js";
 import { RoomStore } from "../rooms/store.js";
 import { listPiSubagentModels, preparePiSubagent } from "../sdk/pi/subagent.js";
@@ -272,7 +272,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
     supportsFrameViews: true,
     canUserAccessAgent: async (userId, agentId) => {
       if (!loadConfig().extensions?.multiUser?.enabled) return true;
-      const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+      const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@mage/extension-multi-user");
       const runtime = getMultiUserRuntime();
       const account = runtime && getEligibleAccount(runtime.db, userId, { approvalBypass: "superadmin" });
       return !!account && hasAgentAccess({
@@ -296,7 +296,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       const config = loadConfig();
       const bindHost = config.gateway?.host ?? resolveBindHost(config.gateway?.bind);
       const host = bindHost === "0.0.0.0" || bindHost === "::" ? "127.0.0.1" : bindHost;
-      const port = process.env.YOPLAI_GATEWAY_PORT ?? config.gateway?.port ?? 4000;
+      const port = process.env.MAGE_GATEWAY_PORT ?? config.gateway?.port ?? 4000;
       const gatewayUrl = sandboxed
         ? resolveContainerGatewayUrl(config)
         : `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
@@ -305,7 +305,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       const token = randomUUID();
       const data = sandboxed ? getAgentDataDir(CONFIG_DIR, agentId) : workspace;
       // Sandbox scripts have no upload mount. Keep the tools path isolated from workspace files.
-      let uploads = sandboxed ? mkdtempSync(path.join(os.tmpdir(), "yoplai-script-uploads-")) : undefined;
+      let uploads = sandboxed ? mkdtempSync(path.join(os.tmpdir(), "mage-script-uploads-")) : undefined;
       registerContainerToken(token, {
         agentId, userId, sessionId, runId,
         actorKind: "service",
@@ -351,7 +351,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
         if (admittedAsSingleUser && isSingleUserWebhookMode()) {
           return { kind: "tool", userId, multiUser: false, canManageTeam: true };
         }
-        const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, canManageAgent } = await import("@yoplai/extension-multi-user");
+        const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess, canManageAgent } = await import("@mage/extension-multi-user");
         const runtime = getMultiUserRuntime();
         const account = runtime && userId && getEligibleAccount(runtime.db, userId, { approvalBypass: "superadmin" });
         if (!account) throw new WebhookAdminError(403, "Agent access required");

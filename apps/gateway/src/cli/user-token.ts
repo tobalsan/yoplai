@@ -1,7 +1,7 @@
 import { Command } from "commander";
 import fs from "node:fs";
 import path from "node:path";
-import { readEnv, resolveBindHost, resolveHomeDir } from "@yoplai/shared";
+import { readEnv, resolveBindHost, resolveHomeDir } from "@mage/shared";
 import { logError } from "../logging.js";
 
 type CachedToken = {
@@ -87,7 +87,7 @@ export async function createTokenInProcess(opts: {
   name?: string;
   dataDir?: string;
 }): Promise<{ token: string; tokenId: string; userId: string }> {
-  // loadConfig() loads $YOPLAI_HOME/.env into process.env but leaves $env: refs
+  // loadConfig() loads $MAGE_HOME/.env into process.env but leaves $env: refs
   // unresolved on the returned object; the gateway proper resolves them via
   // prepareStartupConfig(). Resolve only the multi-user subtree here: better-auth
   // needs sessionSecret / OAuth refs as real strings, while resolving the full
@@ -97,7 +97,7 @@ export async function createTokenInProcess(opts: {
   const muRaw = config.extensions?.multiUser;
   if (!muRaw?.enabled) {
     throw new Error(
-      "multi-user extension is not enabled in this Yoplai config"
+      "multi-user extension is not enabled in this Mage config"
     );
   }
   const { resolveConfigSecrets } = await import("../config/secrets.js");
@@ -105,7 +105,7 @@ export async function createTokenInProcess(opts: {
 
   const dataDir = opts.dataDir ?? resolveHomeDir();
   const { initializeMultiUserDatabase, createMultiUserAuth } = await import(
-    "@yoplai/extension-multi-user"
+    "@mage/extension-multi-user"
   );
 
   const db = initializeMultiUserDatabase(dataDir);
@@ -251,7 +251,7 @@ export function registerUserTokenCommands(
         if (!cached) {
           logError(
             "No cached bearer token",
-            "Run `yoplai user token create --user <email>` first."
+            "Run `mage user token create --user <email>` first."
           );
           process.exit(1);
         }
@@ -283,7 +283,7 @@ export function registerUserTokenCommands(
         if (!cached) {
           logError(
             "No cached bearer token",
-            "Run `yoplai user token create --user <email>` first."
+            "Run `mage user token create --user <email>` first."
           );
           process.exit(1);
         }

@@ -82,7 +82,7 @@ function reportBridge() {
     if (!body) return;
     const style = getComputedStyle(body);
     const margin = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
-    window.parent.postMessage({ type: "yoplai-file-height", height: Math.max(body.scrollHeight, body.offsetHeight) + margin }, "*");
+    window.parent.postMessage({ type: "mage-file-height", height: Math.max(body.scrollHeight, body.offsetHeight) + margin }, "*");
   }
   document.addEventListener("click", (event) => {
     const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -99,7 +99,7 @@ function reportBridge() {
     }
     try {
       const url = new URL(href);
-      if (url.protocol === "http:" || url.protocol === "https:") window.parent.postMessage({ type: "yoplai-file-link", url: url.href }, "*");
+      if (url.protocol === "http:" || url.protocol === "https:") window.parent.postMessage({ type: "mage-file-link", url: url.href }, "*");
     } catch { /* Relative and unsupported links do nothing. */ }
   }, true);
   function observe() {
@@ -135,13 +135,13 @@ function reportMermaid() {
 async function reportPdf() {
   const data = new Promise<Uint8Array>((resolve) => {
     function receive(event: MessageEvent) {
-      if (event.source !== window.parent || event.data?.type !== "yoplai-file-pdf" || !(event.data.data instanceof ArrayBuffer)) return;
+      if (event.source !== window.parent || event.data?.type !== "mage-file-pdf" || !(event.data.data instanceof ArrayBuffer)) return;
       window.removeEventListener("message", receive);
       resolve(new Uint8Array(event.data.data));
     }
     window.addEventListener("message", receive);
   });
-  const fallback = () => window.parent.postMessage({ type: "yoplai-file-fallback" }, "*");
+  const fallback = () => window.parent.postMessage({ type: "mage-file-fallback" }, "*");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const pdfjs = await Promise.race([
@@ -182,7 +182,7 @@ async function reportPdf() {
             canvas.setAttribute("role", "button");
             canvas.tabIndex = 0;
             canvas.setAttribute("aria-label", `Open page ${number} of ${pdf.numPages} in the viewer`);
-            const openPage = () => window.parent.postMessage({ type: "yoplai-file-open", page: number }, "*");
+            const openPage = () => window.parent.postMessage({ type: "mage-file-open", page: number }, "*");
             canvas.addEventListener("click", openPage);
             canvas.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPage(); } });
             pages.append(canvas);
@@ -289,7 +289,7 @@ async function render(value: unknown) {
       if (mime === "application/pdf" && typeof item.blob === "string") {
         pdfFile = file;
         const data = Uint8Array.from(atob(item.blob), (char) => char.charCodeAt(0)).buffer;
-        frame.addEventListener("load", () => frame.contentWindow?.postMessage({ type: "yoplai-file-pdf", data }, "*", [data]), { once: true });
+        frame.addEventListener("load", () => frame.contentWindow?.postMessage({ type: "mage-file-pdf", data }, "*", [data]), { once: true });
       }
       let kind: "html" | "markdown" | "pdf" = "html";
       if (mime === "application/pdf") kind = "pdf";
@@ -354,19 +354,19 @@ function openLink(raw: string) {
 window.addEventListener("message", (event: MessageEvent) => {
   if (!reportFrame || event.source !== reportFrame.contentWindow) return;
   const message = object(event.data);
-  if (message.type === "yoplai-file-fallback" && pdfFile) {
+  if (message.type === "mage-file-fallback" && pdfFile) {
     const file = pdfFile;
     reportFrame = undefined; pdfFile = undefined;
     card(file, mimeType(file)); sizeChanged();
     return;
   }
-  if (message.type === "yoplai-file-height" && typeof message.height === "number" && Number.isFinite(message.height)) {
+  if (message.type === "mage-file-height" && typeof message.height === "number" && Number.isFinite(message.height)) {
     if (fullscreen) return;
     const height = clampHeight(message.height, reportMinHeight);
     reportFrame.style.height = `${height}px`;
     sizeChanged(height);
-  } else if (message.type === "yoplai-file-link" && typeof message.url === "string") openLink(message.url);
-  else if (message.type === "yoplai-file-open" && typeof message.page === "number" && Number.isInteger(message.page) && message.page > 0 && !disposed) notify("yoplai/open-viewer", { page: message.page });
+  } else if (message.type === "mage-file-link" && typeof message.url === "string") openLink(message.url);
+  else if (message.type === "mage-file-open" && typeof message.page === "number" && Number.isInteger(message.page) && message.page > 0 && !disposed) notify("yoplai/open-viewer", { page: message.page });
 });
 window.addEventListener("message", (event: MessageEvent) => {
   if (disposed || event.source !== window.parent || event.data?.jsonrpc !== "2.0") return;
@@ -384,7 +384,7 @@ window.addEventListener("message", (event: MessageEvent) => {
     pending.clear();
   }
 });
-void request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "Yoplai file viewer", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }).then((result) => {
+void request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "Mage file viewer", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }).then((result) => {
   fullscreen = object(object(result).hostContext).displayMode === "fullscreen";
   document.documentElement.classList.toggle("fullscreen", fullscreen);
   notify("ui/notifications/initialized");

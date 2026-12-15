@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta name="yoplai:params" content="id" />
+    <meta name="mage:params" content="id" />
     <meta name="viewport" content="width=device-width" />
     <title>Client</title>
     <link rel="stylesheet" href="/d-assets/v3/kit.css" />
@@ -46,8 +46,8 @@
       SELECT q.quarter,q.active_users,q.adoption,q.tickets,q.csat FROM quarterly_metrics q JOIN clients c ON c.id=q.client_id WHERE q.client_id=:id AND lower(c.owner_email)=lower(:viewer_email) ORDER BY q.quarter DESC LIMIT 1
     </script>
     <script type="module">
-      const c = YOPLAI.data.client[0],
-        m = YOPLAI.data.latest_quarter[0];
+      const c = MAGE.data.client[0],
+        m = MAGE.data.latest_quarter[0];
       if (c) {
         document.querySelector("#name").textContent = c.name;
         document.querySelector("#summary").textContent = c.summary;
@@ -71,7 +71,7 @@
             { key: "name", label: "Integration" },
             { key: "status", label: "Status" },
           ],
-          rows: YOPLAI.data.integrations,
+          rows: MAGE.data.integrations,
         });
         DashboardKit.table("#tickets", {
           columns: [
@@ -80,22 +80,22 @@
             { key: "priority", label: "Priority" },
             { key: "status", label: "Status" },
           ],
-          rows: YOPLAI.data.tickets,
+          rows: MAGE.data.tickets,
         });
-        const themes = YOPLAI.data.themes;
+        const themes = MAGE.data.themes;
         DashboardKit.chart("#themes", {
           xAxis: { type: "category", data: themes.map((r) => r.week) },
           yAxis: {},
           series: [{ type: "bar", data: themes.map((r) => r.mentions) }],
         });
-        document.querySelector("#qbr").href = YOPLAI.link("qbr.html", {
+        document.querySelector("#qbr").href = MAGE.link("qbr.html", {
           id: c.id,
           quarter: m?.quarter || "",
         });
       } else {
         document.querySelector("#summary").innerHTML =
           'No client selected. <a href="' +
-          YOPLAI.link("clients.html", {}) +
+          MAGE.link("clients.html", {}) +
           '">Open Clients</a>';
       }
     </script>

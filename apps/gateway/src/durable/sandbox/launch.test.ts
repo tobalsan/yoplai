@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AgentConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema } from "@mage/shared";
 import { afterEach, expect, it } from "vitest";
 import { buildDurableSandboxMounts, buildDurableSandboxArgs } from "./launch.js";
 
@@ -45,7 +45,7 @@ it.each([
     else expect(targets.get("/workspace/" + dir)).toEqual({ source: path.join(home, "run", "durable-sandbox-mask"), readonly: true });
   }
   expect([...targets.keys()]).not.toEqual(expect.arrayContaining(["/sessions"]));
-  expect(targets.has("/run/yoplai")).toBe(false);
+  expect(targets.has("/run/mage")).toBe(false);
   expect(targets.has("/workspace/ipc")).toBe(false);
   expect(fs.existsSync(path.join(workspace, "cron"))).toBe(false);
 });

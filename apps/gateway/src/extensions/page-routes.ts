@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { resolveWebBaseUrl, type Extension, type GatewayConfig } from "@yoplai/shared";
+import { resolveWebBaseUrl, type Extension, type GatewayConfig } from "@mage/shared";
 import type { ExtensionRuntime } from "./runtime.js";
 
 /** Mount extension pages under a host-owned prefix, following runtime reloads. */

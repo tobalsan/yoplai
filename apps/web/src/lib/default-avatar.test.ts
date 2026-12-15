@@ -26,7 +26,7 @@ describe("defaultAvatarUrl", () => {
   });
 
   it("follows the base path of the app", () => {
-    vi.stubEnv("BASE_URL", "/yoplai/");
-    expect(defaultAvatarUrl("alpha")).toMatch(/^\/yoplai\/avatars\/default-\d+\.webp$/);
+    vi.stubEnv("BASE_URL", "/mage/");
+    expect(defaultAvatarUrl("alpha")).toMatch(/^\/mage\/avatars\/default-\d+\.webp$/);
   });
 });

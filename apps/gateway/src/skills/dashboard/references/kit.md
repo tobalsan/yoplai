@@ -14,7 +14,7 @@ Put all page code in one `<script type="module">` after the markup (never a clas
 
 `DashboardKit` components: `callout`, `kpis`/`kpi`, `table`, `pill`, `segmented`, `filters`, `tabs`, ranked `list`, sanitized `md`, `chart`, and `format`. `/d-assets/v3/sample.html` shows every one. Pages that still load `/d-assets/v1/` or `/d-assets/v2/` keep working; use `v3` for new pages (required for editable pages).
 
-The theme follows the viewer's light/dark mode (`data-theme="light|dark"` overrides it) and inherits deployment colors from `$YOPLAI_HOME/theme.css`. Print styles are A4 and hide filters, search, and buttons. Use DOM APIs or Kit helpers for dynamic content; use `textContent`, never interpolate untrusted values into `innerHTML`. The CSP permits platform `/d-assets/`, inline page script/style, data/blob images, and network requests only to the page's own edit endpoints.
+The theme follows the viewer's light/dark mode (`data-theme="light|dark"` overrides it) and inherits deployment colors from `$MAGE_HOME/theme.css`. Print styles are A4 and hide filters, search, and buttons. Use DOM APIs or Kit helpers for dynamic content; use `textContent`, never interpolate untrusted values into `innerHTML`. The CSP permits platform `/d-assets/`, inline page script/style, data/blob images, and network requests only to the page's own edit endpoints.
 
 ## Editable controls
 
@@ -24,7 +24,7 @@ Add `data-edit="<declaration>"`, `data-key="<row key>"` and `data-field="<column
 <input type="checkbox" data-edit="actions" data-key="7" data-field="manual_done" />
 ```
 
-Forms are allowed. The submit handler must call `event.preventDefault()`, then save with `YOPLAI.add` or `YOPLAI.edit`. A native submit goes nowhere (CSP `form-action 'none'`).
+Forms are allowed. The submit handler must call `event.preventDefault()`, then save with `MAGE.add` or `MAGE.edit`. A native submit goes nowhere (CSP `form-action 'none'`).
 
 Writers can edit everything. For other viewers, enable a control per row with the same predicate as the guard, selected in the page SQL (`SELECT ..., lower(owner_email) = lower(:viewer_email) AS editable ...`); the server checks the guard again. Re-render derived numbers (rollups, %) on the `dk-edit-saved` event, detail `{ edit, key, field, value, at }`:
 
@@ -36,10 +36,10 @@ Add a row (declaration needs `create: true`); show the button only to writers:
 
 ```js
 const add = document.querySelector("#add-task");
-add.hidden = !YOPLAI.canWrite;
+add.hidden = !MAGE.canWrite;
 add.addEventListener("click", async () => {
   try {
-    const { key, values } = await YOPLAI.add({ edit: "tasks", values: { title: "New task" } });
+    const { key, values } = await MAGE.add({ edit: "tasks", values: { title: "New task" } });
     renderRow(key, values);
   } catch (error) {
     alert(error.message);
@@ -129,7 +129,7 @@ K.table("#risk-table", {
     {
       key: "name",
       label: "Account",
-      href: (row) => YOPLAI.link("client.html", { id: row.id }),
+      href: (row) => MAGE.link("client.html", { id: row.id }),
     },
     { key: "health", label: "Health", pill: HEALTH }, // arrays of values render several pills
     { key: "arr", label: "ARR", format: "currency:EUR" },
@@ -140,7 +140,7 @@ K.table("#risk-table", {
       render: (value, row) => value || "Unassigned",
     },
   ],
-  rows: YOPLAI.data.accounts,
+  rows: MAGE.data.accounts,
 });
 // Options: search: false, csv: false, empty: "No accounts at risk". Numeric columns right-align automatically.
 

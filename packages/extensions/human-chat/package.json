@@ -1,5 +1,5 @@
 {
-  "name": "@yoplai/extension-human-chat",
+  "name": "@mage/extension-human-chat",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -13,7 +13,7 @@
   },
   "scripts": { "build": "tsc" },
   "dependencies": {
-    "@yoplai/shared": "workspace:*",
+    "@mage/shared": "workspace:*",
     "zod": "^3.25.76"
   },
   "optionalDependencies": {

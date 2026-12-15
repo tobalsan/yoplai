@@ -20,42 +20,42 @@ async function writeAgent(dir: string, id = path.basename(dir)) {
 }
 
 async function setupAgentEnv() {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-env-log-"));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-env-log-"));
   const agentDir = path.join(tmpDir, "agents", "assistant");
   await writeAgent(agentDir);
   await fs.writeFile(
-    path.join(tmpDir, "yoplai.json"),
+    path.join(tmpDir, "mage.json"),
     JSON.stringify({ version: 3, agents: [agentDir] })
   );
-  process.env.YOPLAI_HOME = tmpDir;
+  process.env.MAGE_HOME = tmpDir;
   const config = loadConfig();
   return { tmpDir, agentDir, envPath: path.join(agentDir, ".env"), config };
 }
 
 describe("config loading", () => {
-  const prevConfig = process.env.YOPLAI_CONFIG;
-  const prevHome = process.env.YOPLAI_HOME;
+  const prevConfig = process.env.MAGE_CONFIG;
+  const prevHome = process.env.MAGE_HOME;
 
   afterEach(() => {
     clearConfigCacheForTests();
-    if (prevConfig === undefined) delete process.env.YOPLAI_CONFIG;
-    else process.env.YOPLAI_CONFIG = prevConfig;
-    if (prevHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHome;
+    if (prevConfig === undefined) delete process.env.MAGE_CONFIG;
+    else process.env.MAGE_CONFIG = prevConfig;
+    if (prevHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHome;
   });
 
-  it("honors YOPLAI_HOME and exact agent dirs", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+  it("honors MAGE_HOME and exact agent dirs", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     const agentDir = path.join(tmpDir, "agents", "custom");
     await writeAgent(agentDir);
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({ version: 3, agents: [agentDir] })
     );
 
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
 
-    expect(getConfigPath()).toBe(path.join(tmpDir, "yoplai.json"));
+    expect(getConfigPath()).toBe(path.join(tmpDir, "mage.json"));
     const agents = loadConfig().agents;
     expect(agents.map((agent) => agent.id)).toEqual(["custom"]);
     expect(agents[0].workspace).toBe(agentDir);
@@ -64,15 +64,15 @@ describe("config loading", () => {
 
   it("loads agents from direct child glob", async () => {
     const tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-config-glob-")
+      path.join(os.tmpdir(), "mage-config-glob-")
     );
     await writeAgent(path.join(tmpDir, "agents", "beta"));
     await writeAgent(path.join(tmpDir, "agents", "alpha"));
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({ version: 3, agents: "./agents/*" })
     );
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
 
     expect(loadConfig().agents.map((agent) => agent.id)).toEqual([
       "alpha",
@@ -81,16 +81,16 @@ describe("config loading", () => {
   });
 
   it("skips a removed SDK agent while loading valid agents from the same glob", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-removed-sdk-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-removed-sdk-"));
     const staleDir = path.join(tmpDir, "agents", "stale");
     await writeAgent(staleDir);
     await fs.appendFile(path.join(staleDir, "agent.yaml"), "sdk: claude\n");
     await writeAgent(path.join(tmpDir, "agents", "valid"));
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({ version: 3, agents: "./agents/*" })
     );
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       expect(loadConfig().agents.map((agent) => agent.id)).toEqual(["valid"]);
@@ -105,7 +105,7 @@ describe("config loading", () => {
   });
 
   it("resolves per-agent env with isolation and documented precedence", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-agent-env-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-agent-env-"));
     const sallyDir = path.join(tmpDir, "agents", "sally");
     const caseyDir = path.join(tmpDir, "agents", "casey");
     await writeAgent(sallyDir);
@@ -120,7 +120,7 @@ describe("config loading", () => {
     );
     await fs.writeFile(path.join(caseyDir, ".env"), "SLACK_TOKEN=casey\n");
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({
         version: 3,
         agents: "./agents/*",
@@ -138,7 +138,7 @@ describe("config loading", () => {
     const prevConfigOnly = process.env.CONFIG_ONLY;
     const prevAgentOnly = process.env.AGENT_ONLY;
     process.env.PROCESS_ONLY = "process";
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
     const config = loadConfig();
@@ -319,33 +319,33 @@ describe("config loading", () => {
   });
 
   it("rejects v2 config with migrate message", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-v2-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-v2-"));
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({ version: 2, agents: [] })
     );
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
     expect(() => loadConfig()).toThrow(
-      "yoplai.json is version 2. Run `yoplai agents migrate` to upgrade to version 3."
+      "mage.json is version 2. Run `mage agents migrate` to upgrade to version 3."
     );
   });
 
   it("rejects id mismatch", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-id-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-id-"));
     const agentDir = path.join(tmpDir, "agents", "folder");
     await writeAgent(agentDir, "other");
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({ version: 3, agents: [agentDir] })
     );
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
     expect(() => loadConfig()).toThrow(/id mismatch/);
   });
 
   it("warns at startup when onecli CA file path does not exist", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-onecli-ca-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-onecli-ca-"));
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({
         version: 3,
         agents: [],
@@ -356,7 +356,7 @@ describe("config loading", () => {
         },
       })
     );
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(() => loadConfig()).not.toThrow();
@@ -368,7 +368,7 @@ describe("config loading", () => {
 
   it("does not throw when onecli CA file path exists", async () => {
     const tmpDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "yoplai-onecli-ca-ok-")
+      path.join(os.tmpdir(), "mage-onecli-ca-ok-")
     );
     const caPath = path.join(tmpDir, "ca.pem");
     writeFileSync(
@@ -376,7 +376,7 @@ describe("config loading", () => {
       "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n"
     );
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({
         version: 3,
         agents: [],
@@ -387,7 +387,7 @@ describe("config loading", () => {
         },
       })
     );
-    process.env.YOPLAI_HOME = tmpDir;
+    process.env.MAGE_HOME = tmpDir;
 
     expect(() => loadConfig()).not.toThrow();
   });
@@ -395,19 +395,19 @@ describe("config loading", () => {
 
 describe("effective ports from the environment", () => {
   const saved = {
-    home: process.env.YOPLAI_HOME,
-    gateway: process.env.YOPLAI_GATEWAY_PORT,
-    ui: process.env.YOPLAI_UI_PORT,
-    apps: process.env.YOPLAI_APPS_PORT,
+    home: process.env.MAGE_HOME,
+    gateway: process.env.MAGE_GATEWAY_PORT,
+    ui: process.env.MAGE_UI_PORT,
+    apps: process.env.MAGE_APPS_PORT,
   };
 
   afterEach(() => {
     clearConfigCacheForTests();
     for (const [key, name] of [
-      ["home", "YOPLAI_HOME"],
-      ["gateway", "YOPLAI_GATEWAY_PORT"],
-      ["ui", "YOPLAI_UI_PORT"],
-      ["apps", "YOPLAI_APPS_PORT"],
+      ["home", "MAGE_HOME"],
+      ["gateway", "MAGE_GATEWAY_PORT"],
+      ["ui", "MAGE_UI_PORT"],
+      ["apps", "MAGE_APPS_PORT"],
     ] as const) {
       if (saved[key] === undefined) delete process.env[name];
       else process.env[name] = saved[key];
@@ -415,16 +415,16 @@ describe("effective ports from the environment", () => {
   });
 
   async function homeWithConfig(config: object): Promise<void> {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ports-"));
-    await fs.writeFile(path.join(home, "yoplai.json"), JSON.stringify({ version: 3, agents: [], ...config }));
-    process.env.YOPLAI_HOME = home;
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ports-"));
+    await fs.writeFile(path.join(home, "mage.json"), JSON.stringify({ version: 3, agents: [], ...config }));
+    process.env.MAGE_HOME = home;
   }
 
   it("lets the environment ports win over the file ports", async () => {
     await homeWithConfig({ gateway: { port: 4100 }, ui: { port: 3100 }, apps: { port: 4101 } });
-    process.env.YOPLAI_GATEWAY_PORT = "4200";
-    process.env.YOPLAI_UI_PORT = "3200";
-    process.env.YOPLAI_APPS_PORT = "4201";
+    process.env.MAGE_GATEWAY_PORT = "4200";
+    process.env.MAGE_UI_PORT = "3200";
+    process.env.MAGE_APPS_PORT = "4201";
 
     const config = loadConfig();
 
@@ -435,20 +435,20 @@ describe("effective ports from the environment", () => {
 
   it("refuses port 0 and other bad ports from the environment", async () => {
     await homeWithConfig({});
-    delete process.env.YOPLAI_UI_PORT;
-    delete process.env.YOPLAI_APPS_PORT;
+    delete process.env.MAGE_UI_PORT;
+    delete process.env.MAGE_APPS_PORT;
     for (const value of ["0", "65536", "-1", "abc", "30.5"]) {
-      process.env.YOPLAI_GATEWAY_PORT = value;
+      process.env.MAGE_GATEWAY_PORT = value;
       clearConfigCacheForTests();
-      expect(() => loadConfig()).toThrow(/YOPLAI_GATEWAY_PORT must be a port from 1 to 65535/);
+      expect(() => loadConfig()).toThrow(/MAGE_GATEWAY_PORT must be a port from 1 to 65535/);
     }
   });
 
   it("keeps the file ports and other settings when the environment sets none", async () => {
     await homeWithConfig({ gateway: { port: 4100, host: "127.0.0.1" }, apps: { origin: "http://127.0.0.1:4101" } });
-    delete process.env.YOPLAI_GATEWAY_PORT;
-    delete process.env.YOPLAI_UI_PORT;
-    delete process.env.YOPLAI_APPS_PORT;
+    delete process.env.MAGE_GATEWAY_PORT;
+    delete process.env.MAGE_UI_PORT;
+    delete process.env.MAGE_APPS_PORT;
 
     const config = loadConfig();
 
@@ -458,15 +458,15 @@ describe("effective ports from the environment", () => {
 
   it("keeps other apps settings when the environment sets the apps port", async () => {
     await homeWithConfig({ apps: { origin: "https://views.example.net" } });
-    process.env.YOPLAI_APPS_PORT = "4301";
+    process.env.MAGE_APPS_PORT = "4301";
 
     expect(loadConfig().apps).toEqual({ origin: "https://views.example.net", port: 4301 });
   });
 
   it("rejects a port that is not a valid number", async () => {
     await homeWithConfig({});
-    process.env.YOPLAI_UI_PORT = "70000";
+    process.env.MAGE_UI_PORT = "70000";
 
-    expect(() => loadConfig()).toThrow(/YOPLAI_UI_PORT/);
+    expect(() => loadConfig()).toThrow(/MAGE_UI_PORT/);
   });
 });

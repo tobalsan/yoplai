@@ -7,7 +7,7 @@ import {
   resolveHomeDir,
   type AgentConfig,
   type GatewayConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   dashboardBaseUrl,
   deleteDashboardFile,
@@ -41,7 +41,7 @@ import {
 const ASSET_VERSION = DASHBOARD_EMBED_ASSET_VERSION;
 const ASSET_VERSIONS = new Set(["v1", "v2", ASSET_VERSION]);
 const ASSET_CACHE = "public, max-age=604800";
-const THEME_MAPPING = `:root:root:not([data-yoplai-dashboard-theme]) {
+const THEME_MAPPING = `:root:root:not([data-mage-dashboard-theme]) {
   --dk-bg: var(--bg-base);
   --dk-surface: var(--bg-surface);
   --dk-text: var(--text-primary);
@@ -85,7 +85,7 @@ const ASSETS = {
   },
 } as const;
 
-const NO_ACCESS_HREF = "#yoplai-no-access";
+const NO_ACCESS_HREF = "#mage-no-access";
 
 type Viewer = { email?: string; name?: string };
 type PageEditing = { canWrite: boolean; editToken: string | null; editBase: string };
@@ -349,11 +349,11 @@ async function noAccessPage(
     ? await deps.getOwnerName?.(entry.ownerUserId).catch(() => undefined)
     : undefined;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not shared with you</title><link rel="stylesheet" href="/d-assets/${ASSET_VERSION}/kit.css"><style>
-main.yoplai-no-access{max-width:34rem;padding-top:clamp(40px,14vh,120px)}
-.yoplai-no-access svg{display:block;width:28px;height:28px;margin-bottom:20px;color:var(--dk-muted)}
-.yoplai-no-access p{color:var(--dk-muted);font-size:15px;line-height:1.6}
-.yoplai-no-access strong{color:var(--dk-text);font-weight:600}
-</style></head><body><main class="yoplai-no-access"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><h1>Not shared with you</h1><p>You don't have access to <strong>${escapeHtml(title)}</strong>. ${owner ? escapeHtml(owner) : "The owner"} hasn't shared it with you. Ask them to share it.</p></main></body></html>`;
+main.mage-no-access{max-width:34rem;padding-top:clamp(40px,14vh,120px)}
+.mage-no-access svg{display:block;width:28px;height:28px;margin-bottom:20px;color:var(--dk-muted)}
+.mage-no-access p{color:var(--dk-muted);font-size:15px;line-height:1.6}
+.mage-no-access strong{color:var(--dk-text);font-weight:600}
+</style></head><body><main class="mage-no-access"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><h1>Not shared with you</h1><p>You don't have access to <strong>${escapeHtml(title)}</strong>. ${owner ? escapeHtml(owner) : "The owner"} hasn't shared it with you. Ask them to share it.</p></main></body></html>`;
   return injectDashboardRuntime(html, { data: {}, viewer: { email: null, name: null }, params: {}, links: {}, errors: [] }, theme);
 }
 
@@ -553,7 +553,7 @@ export function parseThemeCookie(
   header: string | undefined | null
 ): "light" | "dark" | null {
   if (!header) return null;
-  const match = header.match(/(?:^|;\s*)yoplai-theme=([^;]*)/);
+  const match = header.match(/(?:^|;\s*)mage-theme=([^;]*)/);
   if (!match) return null;
   const value = decodeURIComponent(match[1]);
   return value === "light" || value === "dark" ? value : null;
@@ -597,14 +597,14 @@ export function injectDashboardRuntime(
   const hasClosingHead = /<\/head\s*>/i.test(html);
   if (hasClosingHead) html = html.replace(/<\/head\s*>/i, `${theme}</head>`);
   const chatStyle = runtime.chatHref ? `<style>
-.yoplai-dashboard-chat{position:fixed;bottom:16px;right:16px;z-index:1000;display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;min-height:40px;padding:8px 16px 8px 14px;border:0;border-radius:999px;--yoplai-chat-accent:var(--bg-accent,#2563eb);background:var(--yoplai-chat-accent);color:var(--text-on-accent,#fff);font:600 14px/20px system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 14px color-mix(in srgb,var(--yoplai-chat-accent) 35%,transparent),0 1px 3px rgba(0,0,0,.2);transition:background-color 150ms ease,box-shadow 150ms ease}
-.yoplai-dashboard-chat svg{width:18px;height:18px;flex:none}
-.yoplai-dashboard-chat:hover{background:color-mix(in srgb,var(--yoplai-chat-accent) 85%,#000);box-shadow:0 6px 18px color-mix(in srgb,var(--yoplai-chat-accent) 45%,transparent),0 1px 3px rgba(0,0,0,.2)}
-.yoplai-dashboard-chat:focus-visible{outline:2px solid var(--yoplai-chat-accent);outline-offset:3px}
+.mage-dashboard-chat{position:fixed;bottom:16px;right:16px;z-index:1000;display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;min-height:40px;padding:8px 16px 8px 14px;border:0;border-radius:999px;--mage-chat-accent:var(--bg-accent,#2563eb);background:var(--mage-chat-accent);color:var(--text-on-accent,#fff);font:600 14px/20px system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 14px color-mix(in srgb,var(--mage-chat-accent) 35%,transparent),0 1px 3px rgba(0,0,0,.2);transition:background-color 150ms ease,box-shadow 150ms ease}
+.mage-dashboard-chat svg{width:18px;height:18px;flex:none}
+.mage-dashboard-chat:hover{background:color-mix(in srgb,var(--mage-chat-accent) 85%,#000);box-shadow:0 6px 18px color-mix(in srgb,var(--mage-chat-accent) 45%,transparent),0 1px 3px rgba(0,0,0,.2)}
+.mage-dashboard-chat:focus-visible{outline:2px solid var(--mage-chat-accent);outline-offset:3px}
 </style>` : "";
   // In a frame, a `#` link to the same page scrolls by script. WebKit fires a false frame load on a
   // fragment navigation in a sandboxed frame, and the trusted shell ends the view on a second load.
-  const bootstrap = `<script>(function(r){const NO_ACCESS=${JSON.stringify(NO_ACCESS_HREF)},warned=new Set();const build=(base,p)=>{const u=new URL(base,r.embed?document.URL:location.origin);for(const [k,v] of Object.entries(p||{}))u.searchParams.set(k,String(v));return u.pathname+u.search};window.YOPLAI={data:r.data,viewer:r.viewer,params:r.params,link:(slug,p)=>{const base=r.links[slug];if(!base){if((r.noAccess||[]).includes(slug)){if(!warned.has(slug)){warned.add(slug);console.warn("Dashboard not shared with you: "+slug)}return NO_ACCESS}throw new Error("Unknown dashboard: "+slug)}return build(base,{...p,...r.protectedLinkParams})},canLink:(slug)=>Object.prototype.hasOwnProperty.call(r.links,slug)};const post=(op,body)=>{if(!r.editToken)return Promise.reject(new Error("Editing is not available here"));return fetch(r.editBase+"/"+op,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},credentials:"omit",cache:"no-store",body:JSON.stringify({...body,token:r.editToken})}).catch(()=>{throw new Error("Could not reach the server; not saved")}).then((res)=>res.json().catch(()=>({})).then((j)=>{if(!res.ok||!j.ok)throw new Error(j.error||"Not saved ("+res.status+")");delete j.ok;return j}))};YOPLAI.canWrite=!!r.canWrite;YOPLAI.canEdit=!!r.editToken;YOPLAI.edit=(o)=>post("edit",{edit:o&&o.edit,key:o&&o.key,field:o&&o.field,value:o&&o.value});YOPLAI.add=(o)=>post("add",{edit:o&&o.edit,values:(o&&o.values)||{}});if(r.chatHref&&window.top===window){const showChat=()=>{const a=document.createElement("a");a.className="yoplai-dashboard-chat";a.href=r.chatHref;a.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>Chat</span>';a.target="_blank";a.rel="noopener noreferrer";document.body.append(a)};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",showChat,{once:true});else showChat()}
+  const bootstrap = `<script>(function(r){const NO_ACCESS=${JSON.stringify(NO_ACCESS_HREF)},warned=new Set();const build=(base,p)=>{const u=new URL(base,r.embed?document.URL:location.origin);for(const [k,v] of Object.entries(p||{}))u.searchParams.set(k,String(v));return u.pathname+u.search};window.MAGE={data:r.data,viewer:r.viewer,params:r.params,link:(slug,p)=>{const base=r.links[slug];if(!base){if((r.noAccess||[]).includes(slug)){if(!warned.has(slug)){warned.add(slug);console.warn("Dashboard not shared with you: "+slug)}return NO_ACCESS}throw new Error("Unknown dashboard: "+slug)}return build(base,{...p,...r.protectedLinkParams})},canLink:(slug)=>Object.prototype.hasOwnProperty.call(r.links,slug)};const post=(op,body)=>{if(!r.editToken)return Promise.reject(new Error("Editing is not available here"));return fetch(r.editBase+"/"+op,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},credentials:"omit",cache:"no-store",body:JSON.stringify({...body,token:r.editToken})}).catch(()=>{throw new Error("Could not reach the server; not saved")}).then((res)=>res.json().catch(()=>({})).then((j)=>{if(!res.ok||!j.ok)throw new Error(j.error||"Not saved ("+res.status+")");delete j.ok;return j}))};MAGE.canWrite=!!r.canWrite;MAGE.canEdit=!!r.editToken;MAGE.edit=(o)=>post("edit",{edit:o&&o.edit,key:o&&o.key,field:o&&o.field,value:o&&o.value});MAGE.add=(o)=>post("add",{edit:o&&o.edit,values:(o&&o.values)||{}});if(r.chatHref&&window.top===window){const showChat=()=>{const a=document.createElement("a");a.className="mage-dashboard-chat";a.href=r.chatHref;a.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>Chat</span>';a.target="_blank";a.rel="noopener noreferrer";document.body.append(a)};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",showChat,{once:true});else showChat()}
 if(r.embed&&window.top!==window){
   const send=(b)=>window.parent.postMessage(Object.assign({channel:"yoplai-embed"},b),"*");
   send({type:"ready"});

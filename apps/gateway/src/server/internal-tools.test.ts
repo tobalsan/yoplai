@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { getEventListeners } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, type GatewayConfig } from "@yoplai/shared";
+import { GatewayConfigSchema, type GatewayConfig } from "@mage/shared";
 import {
   registerContainerToken,
   removeContainerToken,
@@ -495,8 +495,8 @@ describe("internal tools", () => {
 
   it("rejects an approved-root path that resolves through a symlink", async () => {
     const { app } = createDeps();
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-workspace-"));
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-outside-"));
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "mage-workspace-"));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "mage-outside-"));
     await fs.writeFile(path.join(outside, "report.pdf"), textPdf("outside workspace document with sufficient text-layer content"));
     await fs.symlink(path.join(outside, "report.pdf"), path.join(workspace, "report.pdf"));
     registerToken("token-symlink", "agent-1", {
@@ -525,7 +525,7 @@ describe("internal tools", () => {
 
   it("extracts a text-layer PDF from an approved workspace path", async () => {
     const { app } = createDeps();
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-workspace-"));
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "mage-workspace-"));
     const document = path.join(workspace, "report.pdf");
     const expectedText = "approved gateway document with sufficient text-layer content";
     await fs.writeFile(document, textPdf(expectedText));
@@ -556,7 +556,7 @@ describe("internal tools", () => {
     let conversationFiles: { hostPath: string; runtimePath: string };
 
     beforeEach(async () => {
-      fixture = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-document-roots-"));
+      fixture = await fs.mkdtemp(path.join(os.tmpdir(), "mage-document-roots-"));
       roots = {
         workspace: path.join(fixture, "workspace"),
         data: path.join(fixture, "data"),

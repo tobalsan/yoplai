@@ -420,12 +420,12 @@ describe("orchestrator pure modules", () => {
     process.env.PLANE_OAUTH_TOKEN = "oauth-secret";
     process.env.PLANE_BOT_TOKEN = "bot-secret";
     try {
-      const env = sanitizedWorkerEnv({ YOPLAI_RUN_ID: "run-1" });
+      const env = sanitizedWorkerEnv({ MAGE_RUN_ID: "run-1" });
       expect(env.LINEAR_API_KEY).toBeUndefined();
       expect(env.PLANE_API_KEY).toBeUndefined();
       expect(env.PLANE_OAUTH_TOKEN).toBeUndefined();
       expect(env.PLANE_BOT_TOKEN).toBeUndefined();
-      expect(env.YOPLAI_RUN_ID).toBe("run-1");
+      expect(env.MAGE_RUN_ID).toBe("run-1");
       expect(env.PATH).toBe(process.env.PATH);
     } finally {
       if (oldLinear === undefined) delete process.env.LINEAR_API_KEY;
@@ -1723,7 +1723,7 @@ describe("Codex app-server worker runner", () => {
         cwd: root,
         approvalPolicy: "never",
         sandbox: "danger-full-access",
-        serviceName: "yoplai-orchestrator",
+        serviceName: "mage-orchestrator",
       });
       expect(
         sent.find((message) => message.method === "turn/start")?.params
@@ -2133,7 +2133,7 @@ function handle(message) {
     write({ id: message.id, type: "response", command: "follow_up", success: true });
     write({ type: "queue_update", pendingMessageCount: 1 });
   } else if (message.type === "get_state") {
-    write({ id: message.id, type: "response", command: "get_state", success: true, data: { sessionId: "pi_session", sessionFile: process.cwd() + "/.yoplai/pi-sessions/pi_session.jsonl", isStreaming: mode !== "complete", pendingMessageCount: 0 } });
+    write({ id: message.id, type: "response", command: "get_state", success: true, data: { sessionId: "pi_session", sessionFile: process.cwd() + "/.mage/pi-sessions/pi_session.jsonl", isStreaming: mode !== "complete", pendingMessageCount: 0 } });
   } else if (message.type === "abort") {
     if (mode !== "wedged") {
       write({ id: message.id, type: "response", command: "abort", success: true });
@@ -2775,7 +2775,7 @@ function handle(message) {
     write({ id: message.id, type: "response", command: "follow_up", success: true });
     write({ type: "queue_update", pendingMessageCount: 1 });
   } else if (message.type === "get_state") {
-    write({ id: message.id, type: "response", command: "get_state", success: true, data: { sessionId: "claude_session", sessionFile: process.cwd() + "/.yoplai/claude-sessions/claude_session.jsonl", isStreaming: mode !== "complete", pendingMessageCount: 0 } });
+    write({ id: message.id, type: "response", command: "get_state", success: true, data: { sessionId: "claude_session", sessionFile: process.cwd() + "/.mage/claude-sessions/claude_session.jsonl", isStreaming: mode !== "complete", pendingMessageCount: 0 } });
   } else if (message.type === "abort") {
     if (mode !== "wedged") {
       write({ id: message.id, type: "response", command: "abort", success: true });
@@ -2967,7 +2967,7 @@ describe("Claude RPC worker runner", () => {
       "--name",
       "custom",
       "--session-dir",
-      path.join(root, ".yoplai", "claude-sessions"),
+      path.join(root, ".mage", "claude-sessions"),
       "--claude-cli",
       "claude",
       "--wrapper-flag",
@@ -3573,7 +3573,7 @@ describe("orchestrator daemon", () => {
       expect(dumped.PLANE_API_KEY).toBeUndefined();
       expect(dumped.PLANE_OAUTH_TOKEN).toBeUndefined();
       expect(dumped.PLANE_BOT_TOKEN).toBeUndefined();
-      expect(dumped.YOPLAI_RUN_ID).toBe("r-env");
+      expect(dumped.MAGE_RUN_ID).toBe("r-env");
     } finally {
       if (oldLinear === undefined) delete process.env.LINEAR_API_KEY;
       else process.env.LINEAR_API_KEY = oldLinear;
@@ -4857,7 +4857,7 @@ Do {{issue.identifier}}
     expect(row.payload).toBeNull();
     expect(row.log_path).toBe(
       path.join(
-        ".yoplai",
+        ".mage",
         "codex",
         "19700101T000000Z-b3JjaGVzdHJhdG9yOnAxOmkxOjE.jsonl"
       )
@@ -5068,7 +5068,7 @@ Do {{issue.identifier}}
     ]);
     await expect(
       fs.access(
-        path.join(root, ".yoplai", "codex", "19700101T000000Z-cjE.jsonl")
+        path.join(root, ".mage", "codex", "19700101T000000Z-cjE.jsonl")
       )
     ).rejects.toThrow();
     store.close();

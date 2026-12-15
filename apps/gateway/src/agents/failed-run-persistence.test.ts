@@ -1,14 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { runFailureMessage, type AgentConfig, type RunFailureKind } from "@yoplai/shared";
+import { runFailureMessage, type AgentConfig, type RunFailureKind } from "@mage/shared";
 import type { SdkAdapter, SdkRunParams } from "../sdk/types.js";
 
 // Real canonical history store + real lifecycle against an isolated temp
 // home: proves the user message survives runs that fail before the model
 // starts (the mocked suites cannot, they stub the disk layer).
 const tmpHome = vi.hoisted(() =>
-  `/tmp/yoplai-failed-run-${process.pid}-${Math.random().toString(36).slice(2)}`
+  `/tmp/mage-failed-run-${process.pid}-${Math.random().toString(36).slice(2)}`
 );
 
 const getAgent = vi.fn();

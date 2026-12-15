@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { DiscordExtensionConfigSchema, type AgentConfig, type ChannelCommand, type ChannelHistoryReader, type ChannelInput, type ChannelOwnerResolver, type ChannelPlaceVerifier, type ChannelVerifier, type DeliverySink, type DiscordConfig, type ExtensionContext } from "@yoplai/shared";
+import { DiscordExtensionConfigSchema, type AgentConfig, type ChannelCommand, type ChannelHistoryReader, type ChannelInput, type ChannelOwnerResolver, type ChannelPlaceVerifier, type ChannelVerifier, type DeliverySink, type DiscordConfig, type ExtensionContext } from "@mage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDiscordBot, createDiscordComponentBot, type DiscordBot } from "./bot.js";
 import { clearDiscordContext, setDiscordContext } from "./context.js";

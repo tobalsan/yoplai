@@ -1,10 +1,10 @@
 // Worker processes (or user hooks) may still read the pre-rename AIHUB_* names, so every
-// YOPLAI_* var handed to a spawned worker is mirrored under its legacy AIHUB_* name too.
+// MAGE_* var handed to a spawned worker is mirrored under its legacy AIHUB_* name too.
 function withLegacyEnv(extra: Record<string, string | undefined>): Record<string, string | undefined> {
   const mirrored: Record<string, string | undefined> = { ...extra };
   for (const [key, value] of Object.entries(extra)) {
-    if (!key.startsWith("YOPLAI_")) continue;
-    const legacyKey = `AIHUB_${key.slice("YOPLAI_".length)}`;
+    if (!key.startsWith("MAGE_")) continue;
+    const legacyKey = `AIHUB_${key.slice("MAGE_".length)}`;
     if (!(legacyKey in mirrored)) mirrored[legacyKey] = value;
   }
   return mirrored;

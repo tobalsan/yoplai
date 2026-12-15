@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderAgentContext } from "@yoplai/shared";
+import { renderAgentContext } from "@mage/shared";
 
 const { resolveSessionProject, get, listFiles, listReferences, getNotes } = vi.hoisted(() => ({ resolveSessionProject: vi.fn(), get: vi.fn(), listFiles: vi.fn(), listReferences: vi.fn(), getNotes: vi.fn() }));
 vi.mock("../history/store.js", () => ({ resolveSessionProject }));

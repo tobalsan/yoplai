@@ -1,10 +1,10 @@
 import type { Context, MiddlewareHandler } from "hono";
-import { getOAuthProvider } from "@yoplai/shared";
+import { getOAuthProvider } from "@mage/shared";
 import { canUserUseAgent, getMultiUserRuntime } from "./runtime-state.js";
 import { getImpersonation } from "./impersonation.js";
 import { isReservedPrefix } from "./gateway-link-codec.js";
 
-export const FORWARDED_AUTH_CONTEXT_HEADER = "x-yoplai-auth-context";
+export const FORWARDED_AUTH_CONTEXT_HEADER = "x-mage-auth-context";
 // Deprecated: accepted for requests forwarded by older code, never sent.
 const LEGACY_FORWARDED_AUTH_CONTEXT_HEADER = "x-aihub-auth-context";
 

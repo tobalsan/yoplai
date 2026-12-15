@@ -5,8 +5,8 @@
     "moduleResolution": "bundler",
     "baseUrl": ".",
     "paths": {
-      "@yoplai/shared": ["../../packages/shared/src/index.ts"],
-      "@yoplai/shared/*": ["../../packages/shared/src/*"]
+      "@mage/shared": ["../../packages/shared/src/index.ts"],
+      "@mage/shared/*": ["../../packages/shared/src/*"]
     },
     "strict": true,
     "jsx": "preserve",

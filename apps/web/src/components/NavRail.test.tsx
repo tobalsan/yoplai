@@ -46,7 +46,7 @@ afterEach(() => {
   resetCapabilitiesForTests();
   resetLocalProfileForTests();
   setSidebarCollapsedPersistent(false);
-  localStorage.removeItem("yoplai-theme");
+  localStorage.removeItem("mage-theme");
 });
 
 it("opens local settings from the rail and changes theme without closing the menu", () => {
@@ -66,13 +66,13 @@ it("opens local settings from the rail and changes theme without closing the men
     const theme = within(menu.getByRole("radiogroup", { name: "Theme" }));
     const light = theme.getByRole("radio", { name: "Light" });
     light.click();
-    expect(localStorage.getItem("yoplai-theme")).toBe("light");
+    expect(localStorage.getItem("mage-theme")).toBe("light");
     fireEvent.keyDown(light, { key: "ArrowRight" });
     const dark = theme.getByRole("radio", { name: "Dark", checked: true });
     expect(document.activeElement).toBe(dark);
     expect(dark.tabIndex).toBe(0);
     expect(light.tabIndex).toBe(-1);
-    expect(localStorage.getItem("yoplai-theme")).toBe("dark");
+    expect(localStorage.getItem("mage-theme")).toBe("dark");
     expect(rail.getByRole("button", { name: "Settings", expanded: true })).toBe(trigger);
 
     fireEvent.keyDown(dark, { key: "Escape" });
@@ -229,16 +229,16 @@ it("returns to the last Skills gateway from the rail and lets the URL reset it",
 });
 
 it.each([false, true])("has no brand button, in the browser or the desktop window (desktop=%s)", (desktop) => {
-  if (desktop) document.documentElement.setAttribute("data-yoplai-desktop", "");
+  if (desktop) document.documentElement.setAttribute("data-mage-desktop", "");
   setCapabilitiesForTests({ branding: { name: "Acme", logo: "/logo.png" } });
   const dispose = mountShell();
   try {
     expect(railButtons()).not.toContain("Acme");
-    expect(railButtons()).not.toContain("Yoplai");
+    expect(railButtons()).not.toContain("Mage");
     expect(document.querySelector(".nav-rail img")).toBeNull();
   } finally {
     dispose();
-    document.documentElement.removeAttribute("data-yoplai-desktop");
+    document.documentElement.removeAttribute("data-mage-desktop");
   }
 });
 
@@ -387,7 +387,7 @@ describe("collapsed rail hover peek", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(history.get()).toBe("/");
       expect(sidebarCollapsed()).toBe(false);
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("false");
+      expect(localStorage.getItem("mage:sidebar-collapsed")).toBe("false");
       expect(getByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeTruthy();
     } finally {
       dispose();
@@ -460,7 +460,7 @@ describe("collapsed rail hover peek", () => {
       expect(queryByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeNull();
       vi.advanceTimersByTime(1);
       expect(getByRole(document.body, "complementary", { name: "Agent sidebar" })).toBeTruthy();
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
+      expect(localStorage.getItem("mage:sidebar-collapsed")).toBe("true");
     } finally {
       dispose();
     }
@@ -714,7 +714,7 @@ describe("collapsed rail hover peek", () => {
       chats.click();
       await vi.waitFor(() => expect(history.get()).toBe(href));
       expect(agentSidebar()).toBeNull();
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
+      expect(localStorage.getItem("mage:sidebar-collapsed")).toBe("true");
     } finally {
       dispose();
     }
@@ -820,7 +820,7 @@ describe("collapsed rail hover peek", () => {
       await vi.waitFor(() => expect(history.get()).toBe(path === "/chat/cedar" ? "/chat/cedar" : "/chat/birch%40remote"));
       expect(agentSidebar()).toBeNull();
       expect(sidebarCollapsed()).toBe(true);
-      expect(localStorage.getItem("yoplai:sidebar-collapsed")).toBe("true");
+      expect(localStorage.getItem("mage:sidebar-collapsed")).toBe("true");
     } finally {
       dispose();
     }

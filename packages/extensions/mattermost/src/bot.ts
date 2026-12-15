@@ -1,5 +1,5 @@
 import { readAgentChannelConfig } from "./config.js";
-import { durableChannelCommandReply, getSurfaceLinkService, parseDurableChannelCommand, registerSurfaceIdentityProvider } from "@yoplai/shared";
+import { durableChannelCommandReply, getSurfaceLinkService, parseDurableChannelCommand, registerSurfaceIdentityProvider } from "@mage/shared";
 import type {
   AgentConfig,
   ChannelOwnerResolver,
@@ -8,7 +8,7 @@ import type {
   ChannelParticipants,
   ChannelVerifier,
   MattermostComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   MattermostRestClient,
   MattermostApiError,

@@ -79,7 +79,7 @@ describe("local MCP sign-in", () => {
   });
 
   beforeEach(() => setCapabilitiesForTests({ multiUser: false }));
-  afterEach(() => document.documentElement.removeAttribute("data-yoplai-desktop"));
+  afterEach(() => document.documentElement.removeAttribute("data-mage-desktop"));
 
   function stubNavigation() {
     const assign = vi.fn();
@@ -94,7 +94,7 @@ describe("local MCP sign-in", () => {
     { label: "Connect Docs", state: "disconnected" },
     { label: "Reconnect", state: "needs_reconnect" },
   ] as const)("opens desktop $label in the OAuth window", async ({ label, state }) => {
-    document.documentElement.setAttribute("data-yoplai-desktop", "");
+    document.documentElement.setAttribute("data-mage-desktop", "");
     fetchMcpServersMock.mockResolvedValue(serverStatus(state));
     const open = vi.spyOn(window, "open").mockReturnValue(createFakePopup() as unknown as Window);
     const assign = stubNavigation();
@@ -102,12 +102,12 @@ describe("local MCP sign-in", () => {
 
     button(label)!.click();
 
-    expect(open).toHaveBeenCalledWith(authorizeUrl, "yoplai-oauth", expect.any(String));
+    expect(open).toHaveBeenCalledWith(authorizeUrl, "mage-oauth", expect.any(String));
     expect(assign).not.toHaveBeenCalled();
   });
 
   it("lets the desktop user retry after closing the sign-in window", async () => {
-    document.documentElement.setAttribute("data-yoplai-desktop", "");
+    document.documentElement.setAttribute("data-mage-desktop", "");
     fetchMcpServersMock.mockResolvedValue(serverStatus("disconnected"));
     const popup = createFakePopup();
     vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
@@ -123,7 +123,7 @@ describe("local MCP sign-in", () => {
   });
 
   it("shows Connected after the MCP callback returns to the desktop page", async () => {
-    document.documentElement.setAttribute("data-yoplai-desktop", "");
+    document.documentElement.setAttribute("data-mage-desktop", "");
     fetchMcpServersMock.mockResolvedValue(serverStatus("disconnected"));
     const popup = createFakePopup() as unknown as Window;
     vi.spyOn(window, "open").mockReturnValue(popup);
@@ -133,7 +133,7 @@ describe("local MCP sign-in", () => {
 
     window.dispatchEvent(new MessageEvent("message", {
       source: popup,
-      data: { type: "yoplai-oauth", extension: "mcp", server: "docs", success: true },
+      data: { type: "mage-oauth", extension: "mcp", server: "docs", success: true },
     }));
 
     await vi.waitFor(() => expect(button("Disconnect")).toBeDefined());
@@ -142,7 +142,7 @@ describe("local MCP sign-in", () => {
   });
 
   it("keeps Connect available if the desktop sign-in window cannot open", async () => {
-    document.documentElement.setAttribute("data-yoplai-desktop", "");
+    document.documentElement.setAttribute("data-mage-desktop", "");
     fetchMcpServersMock.mockResolvedValue(serverStatus("disconnected"));
     vi.spyOn(window, "open").mockReturnValue(null);
     await mount();

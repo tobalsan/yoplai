@@ -1,11 +1,11 @@
 import type { IncomingMessage } from "node:http";
-import { readEnv } from "@yoplai/shared";
+import { readEnv } from "@mage/shared";
 import type { Context, MiddlewareHandler } from "hono";
 import { getGatewayListener, isLoopbackAddress, isRelayEnabled } from "../relay/state.js";
 import { loopbackForwarding, loopbackGatewayHosts, requestPeerAddress } from "../server/loopback-request.js";
 
 export function desktopEnabled(): boolean {
-  return process.env.YOPLAI_DESKTOP === "1";
+  return process.env.MAGE_DESKTOP === "1";
 }
 
 function desktopRequestAllowed(headers: Headers, peer: string | undefined, multiUser: boolean, uiPort: () => number): boolean {

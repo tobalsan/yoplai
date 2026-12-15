@@ -167,15 +167,15 @@ describe("AgentCatalog cards", () => {
       ".catalog-chat-link"
     );
     expect(chat).not.toBeNull();
-    localStorage.setItem("yoplai:sessionKey:scribe", "main");
+    localStorage.setItem("mage:sessionKey:scribe", "main");
 
     chat!.click();
-    const first = localStorage.getItem("yoplai:sessionKey:scribe");
+    const first = localStorage.getItem("mage:sessionKey:scribe");
     expect(first).not.toBe("main");
     expect(first).toMatch(/^web-/);
 
     chat!.click();
-    expect(localStorage.getItem("yoplai:sessionKey:scribe")).not.toBe(first);
+    expect(localStorage.getItem("mage:sessionKey:scribe")).not.toBe(first);
   });
 
   it("shows Chat links for available agents in a multi-user gateway", async () => {

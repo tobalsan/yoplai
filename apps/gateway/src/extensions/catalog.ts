@@ -1,13 +1,13 @@
 import { readFileSync, existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentConfig, Extension, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, Extension, GatewayConfig } from "@mage/shared";
 import {
   channelSetting,
   discoverExternalExtensions,
   resolveAgentConfigRoute,
   resolveExtensionOAuth,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   getBuiltInExtensionRegistrations,
   getExternalExtensionsPath,
@@ -26,7 +26,7 @@ const MAX_PACKAGE_ROOT_WALK = 8;
 
 /**
  * Best-effort resolution of a built-in extension's package directory, used
- * only for icon lookup. The `@yoplai/extension-*` packages are ESM-only (their
+ * only for icon lookup. The `@mage/extension-*` packages are ESM-only (their
  * `exports` map has no `require`/`default` condition), so we resolve via
  * `import.meta.resolve` rather than CJS `require.resolve`. The resolved entry
  * point can land under `dist/` (default conditions) or `src/` (dev

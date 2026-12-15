@@ -5,11 +5,11 @@
 - **Name:** Thinh
 - **What to call them:** Thinh
 - **Timezone:** Europe/Paris
-- **Notes:** Builder of Yoplai
+- **Notes:** Builder of Mage
 
 ## Context
 
-- Working on Yoplai, an agentic orchestration app
+- Working on Mage, an agentic orchestration app
 - Needs help running tests
 - Prefers sharp, direct communication
 

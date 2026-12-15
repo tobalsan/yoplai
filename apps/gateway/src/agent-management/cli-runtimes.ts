@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { isPiSdk, UserFacingError, type AgentConfig, type GatewayConfig } from "@yoplai/shared";
+import { isPiSdk, UserFacingError, type AgentConfig, type GatewayConfig } from "@mage/shared";
 import { z } from "zod";
 import { CONFIG_DIR, loadConfig } from "../config/index.js";
 import { getExtensionRuntime } from "../extensions/registry.js";
@@ -86,7 +86,7 @@ export function assertCliRuntimeInput(agent: AgentConfig, role: string | undefin
   if (!levelExempt && !cliRuntimeAllowed(mode, role)) throw new UserFacingError(CLI_RUNTIME_DENIED);
 }
 
-/** An interactive channel or DM author with no Yoplai account gets no CLI turn on a multi-user gateway. */
+/** An interactive channel or DM author with no Mage account gets no CLI turn on a multi-user gateway. */
 export function cliRuntimeNeedsAccount(agent: AgentConfig | undefined, config: GatewayConfig = loadConfig()): boolean {
   return !!agent && config.extensions?.multiUser?.enabled === true && isCliRuntimeAgent(agent);
 }

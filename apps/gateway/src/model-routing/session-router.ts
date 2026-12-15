@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ThinkLevelSchema } from "@yoplai/shared";
-import type { AgentConfig, ModelRoutingConfig, ModelRoutingPick, RequiredModelConfig, ThinkLevel } from "@yoplai/shared";
+import { ThinkLevelSchema } from "@mage/shared";
+import type { AgentConfig, ModelRoutingConfig, ModelRoutingPick, RequiredModelConfig, ThinkLevel } from "@mage/shared";
 import { appendSessionMeta, appendSessionMetaIfAbsent, readSessionMeta } from "../history/store.js";
 import { logInfo, logWarn } from "../logging.js";
 import { buildRoutingAttempt, readRoutingAttempt, type RoutingAttempt } from "./attempt.js";

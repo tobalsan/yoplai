@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ContainerExtensionTool } from "@yoplai/shared";
+import type { ContainerExtensionTool } from "@mage/shared";
 import { CONFIG_DIR, getAgent } from "../config/index.js";
 import { resolveSessionProject } from "../history/store.js";
 import { ChatProjectStore } from "./store.js";

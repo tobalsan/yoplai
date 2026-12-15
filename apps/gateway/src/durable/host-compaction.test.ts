@@ -4,13 +4,13 @@ import path from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai-durable/models";
 import { AgentDoc, Harness, type EntryId } from "@earendil-works/pi-durable";
-import { AgentConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 it("keeps exact-name and unset model tool filters and preserves removals on object filters", async () => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-prune-tools-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-prune-tools-"));
+  vi.stubEnv("MAGE_HOME", home);
   const open = vi.spyOn(Harness, "open");
   try {
     const model = { provider: "faux", model: "fixture" };

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { DmChannelInput, ChannelOwnerResolver, Extension, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { DmChannelInput, ChannelOwnerResolver, Extension, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -264,7 +264,7 @@ it("deduplicates real Mattermost post events before and after restart and accept
     extraYaml: "codemode: true",
     extraConfig: { server: { baseUrl } },
     async startChannels(ctx) {
-      const { createMattermostBot } = await import("@yoplai/extension-mattermost");
+      const { createMattermostBot } = await import("@mage/extension-mattermost");
       const registry = await import("../../../../packages/extensions/mattermost/src/bot-registry.js");
       const { createMattermostDeliverySink } = await import("../../../../packages/extensions/mattermost/src/agent-tools.js");
       const { setMattermostContext, clearMattermostContext } = await import("../../../../packages/extensions/mattermost/src/context.js");
@@ -514,7 +514,7 @@ it("deduplicates real Slack events across restarts and sends through the ingress
     legacyAnswer: "Legacy reply",
     extraConfig: { server: { baseUrl } },
     async startChannels(ctx) {
-      const { createSlackBot, createSlackAgentBot } = await import("@yoplai/extension-slack");
+      const { createSlackBot, createSlackAgentBot } = await import("@mage/extension-slack");
       const registry = await import("../../../../packages/extensions/slack/src/bot-registry.js");
       const { createSlackDeliverySink } = await import("../../../../packages/extensions/slack/src/agent-tools.js");
       const { setSlackContext, clearSlackContext } = await import("../../../../packages/extensions/slack/src/context.js");
@@ -899,7 +899,7 @@ it("keeps an unbound Mattermost DM on legacy and exposes a paired sender only in
     legacyAnswer: "Legacy reply",
     deliveryFixture: { async beforeSend() { holdChannelRequest = holdNextDelivery; } },
     async startChannels(ctx) {
-      const { createMattermostBot } = await import("@yoplai/extension-mattermost");
+      const { createMattermostBot } = await import("@mage/extension-mattermost");
       const registry = await import("../../../../packages/extensions/mattermost/src/bot-registry.js");
       const { createMattermostDeliverySink } = await import("../../../../packages/extensions/mattermost/src/agent-tools.js");
       const { setMattermostContext, clearMattermostContext } = await import("../../../../packages/extensions/mattermost/src/context.js");

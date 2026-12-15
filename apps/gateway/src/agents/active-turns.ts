@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ActiveWorkItem } from "@yoplai/shared";
+import type { ActiveWorkItem } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { logWarn } from "../logging.js";
 

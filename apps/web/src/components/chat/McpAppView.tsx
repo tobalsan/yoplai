@@ -1,5 +1,5 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
-import type { McpAppFile } from "@yoplai/shared/types";
+import type { McpAppFile } from "@mage/shared/types";
 import { Button } from "../ui/Button";
 import { Viewer } from "../viewer/Viewer";
 import { classifyFile, formatFileSize, getFileIcon } from "../../lib/attachments";
@@ -157,7 +157,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
       if (!frame || !initialized || !frame.isConnected) { frame?.remove(); after?.(); return; }
       const retiringFrame = frame;
       const origin = data!.appsOrigin;
-      const id = "yoplai-resource-teardown";
+      const id = "mage-resource-teardown";
       if (!wait) {
         post({ jsonrpc: "2.0", id, method: "ui/resource-teardown", params: {} });
         retiringFrame.remove();
@@ -246,7 +246,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
         initializing = true;
         reply({
           protocolVersion: "2026-01-26",
-          hostInfo: { name: "Yoplai", version },
+          hostInfo: { name: "Mage", version },
           hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {}, logging: {}, ...(data.server !== "yoplai" && props.onUserMessage ? { message: { text: {} } } : {}), ...(data.server !== "yoplai" ? { updateModelContext: { text: {}, structuredContent: {} } } : {}), sandbox: { permissions: {}, csp: data.csp } },
           hostContext: { displayMode, availableDisplayModes: ["inline", "fullscreen"], containerDimensions: dimensions() },
         });

@@ -63,9 +63,9 @@ afterEach(async () => {
 });
 
 async function setup(agents: TestAgentConfig[], extensions?: Record<string, unknown>) {
-  const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-save-to-reply-"));
+  const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "mage-save-to-reply-"));
   home = tempHome;
-  vi.stubEnv("YOPLAI_HOME", tempHome);
+  vi.stubEnv("MAGE_HOME", tempHome);
   await writeTestV3Config(tempHome, {
     agents, extensions,
     extraConfig: { oauth: { encryptionKey: "fixture-channel-settings-key" } },
@@ -482,7 +482,7 @@ it("keeps personal and root tokens out of a team-only agent's tool-time settings
     slack: { token: "fixture-root-token", appToken: "fixture-root-app" },
   });
   const { getExtensionRuntime } = await import("./registry.js");
-  const { slackExtension } = await import("@yoplai/extension-slack");
+  const { slackExtension } = await import("@mage/extension-slack");
   const { storePersonalExtensionTokens } = await import("../credentials/extension-tokens.js");
   const { CredentialStore } = await import("../credentials/store.js");
   const config = loadConfig();

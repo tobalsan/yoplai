@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { GatewayConfigSchema, getOAuthProvider } from "@yoplai/shared";
+import { GatewayConfigSchema, getOAuthProvider } from "@mage/shared";
 import { getConfigPath, loadConfig, setLoadedConfig, CONFIG_DIR } from "../config/index.js";
 import { startGatewayHotReload } from "../config/hot-reload.js";
 import { listSettingsChanges } from "../audit/store.js";
@@ -707,9 +707,9 @@ switch (mode) {
   }
   case "ownership": {
     for (const id of ["canvas", "slack"]) await install(409, id);
-    catalogEntries = [{ ...fixture.entry, id: "future", minYoplai: "999.0.0" }, ...fixture.catalog.extensions];
+    catalogEntries = [{ ...fixture.entry, id: "future", minMage: "999.0.0" }, ...fixture.catalog.extensions];
     await refresh();
-    assert.match(await install(409, "future"), /needs Yoplai/);
+    assert.match(await install(409, "future"), /needs Mage/);
     for (const id of ["manual", "invalid", "linked"]) {
       const folder = path.join(root, id);
       if (id === "linked") await fs.symlink(target, folder, "dir");

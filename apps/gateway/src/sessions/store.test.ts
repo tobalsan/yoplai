@@ -17,7 +17,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 // Mock config to avoid loading real config
 vi.mock("../config/index.js", () => ({
-  CONFIG_DIR: "/tmp/yoplai-test",
+  CONFIG_DIR: "/tmp/mage-test",
   loadConfig: () => ({ agents: [], sessions: {} }),
 }));
 
@@ -180,8 +180,8 @@ describe("session store isolation", () => {
     });
 
     expect(vi.mocked(fs.rename)).toHaveBeenCalledWith(
-      expect.stringContaining("/tmp/yoplai-test/sessions.json."),
-      "/tmp/yoplai-test/sessions.json"
+      expect.stringContaining("/tmp/mage-test/sessions.json."),
+      "/tmp/mage-test/sessions.json"
     );
   });
 
@@ -197,9 +197,9 @@ describe("session store isolation", () => {
 
     expect(vi.mocked(fs.rename)).toHaveBeenCalledWith(
       expect.stringContaining(
-        "/tmp/yoplai-test/sessions/users/user-123/sessions.json."
+        "/tmp/mage-test/sessions/users/user-123/sessions.json."
       ),
-      "/tmp/yoplai-test/sessions/users/user-123/sessions.json"
+      "/tmp/mage-test/sessions/users/user-123/sessions.json"
     );
   });
 

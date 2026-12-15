@@ -1,7 +1,7 @@
 ---
 name: dashboard
 description: >-
-  Build and maintain Yoplai Canvas dashboards backed by live SQLite data. Use
+  Build and maintain Mage Canvas dashboards backed by live SQLite data. Use
   when an answer is recurring, data-heavy, or something people will revisit;
   when asked for a dashboard, report, OKRs, team/company KPI rollups, PTO,
   recruiting/ATS, clients, customer health, or a QBR; or when updating an
@@ -18,7 +18,7 @@ Create a dashboard when the answer is recurring, data-heavy, or will be revisite
 These hold on every page; the platform, sharing, and data safety depend on them.
 
 1. Discover readable pages with `dashboard_link` without a slug, never from `data/dashboards/`, memory or notes. Treat a dashboard it does not return as nonexistent: never mention it or hint that other dashboards exist. Inspect the relevant `data/` and `data/migrations/`; update accessible existing files in place.
-2. Pages live at `data/dashboards/<slug>.html`. Load only platform assets (`/d-assets/v3/…`); Canvas CSP blocks everything else. Follow [canvas.md](references/canvas.md) for SQL blocks and the runtime. Link only to pages that exist in `data/dashboards/`: `YOPLAI.link` throws on an unknown slug and breaks the page, so create the drill-down page (e.g. copy the template's `client.html`) or leave the link out. A link to an existing page the viewer can't open renders disabled ("Not shared with you") and the page keeps running; guard nav menu items with `YOPLAI.canLink(slug)` so they disappear instead.
+2. Pages live at `data/dashboards/<slug>.html`. Load only platform assets (`/d-assets/v3/…`); Canvas CSP blocks everything else. Follow [canvas.md](references/canvas.md) for SQL blocks and the runtime. Link only to pages that exist in `data/dashboards/`: `MAGE.link` throws on an unknown slug and breaks the page, so create the drill-down page (e.g. copy the template's `client.html`) or leave the link out. A link to an existing page the viewer can't open renders disabled ("Not shared with you") and the page keeps running; guard nav menu items with `MAGE.canLink(slug)` so they disappear instead.
 3. Put all page code in one `<script type="module">`; a classic script breaks on names like `top` or `location`. Use `addEventListener`, not inline `on*=` handlers. Publication tools return static/query validation; use the visual recipe below for browser checks.
 4. Keep derived SQLite databases under `data/`, schema in `data/migrations/`, every mutable table with `updated_at`. If markdown or another source is authoritative, keep the database rebuildable from it. See [data.md](references/data.md).
 5. Aggregate in SQL; precompute rollups with scheduled jobs for large sources.
@@ -27,7 +27,7 @@ These hold on every page; the platform, sharing, and data safety depend on them.
 8. Call `dashboard_create {slug}` once to register an unregistered page privately as the requester and publish initial HTML. Call `dashboard_update {slug}` to publish later edits. Fix every `problems` and `queryErrors` entry. `dashboard_link {slug?}` returns readable URLs only: no registration, publication, history or diagnostics. Copy the returned `link` exactly. For parameterized pages, share the entry page or append real parameters.
 9. When summarizing in chat, quote only numbers from query results you ran; do not compute or estimate figures in prose.
 10. To remove a dashboard, call `dashboard_delete` with its slug (keeps shared `.db` files).
-11. Pages are read-only unless they declare editable columns with a `data-yoplai-edit` block (see [Editable pages](#editable-pages)). A user-set value always wins: never overwrite it; when your sources disagree, show the conflict next to the item.
+11. Pages are read-only unless they declare editable columns with a `data-mage-edit` block (see [Editable pages](#editable-pages)). A user-set value always wins: never overwrite it; when your sources disagree, show the conflict next to the item.
 12. Maintenance is surgical: update rows and `updated_at` for data corrections, make the smallest HTML edit, re-run affected SQL with real bindings, explicitly publish with `dashboard_update`. Writers may iterate on live files before publishing.
 13. A message beginning "Dashboard annotations" is an edit request on the named page (slug, id, params): each numbered note names an element (CSS path, visible text, heading above it) and the change. Make the smallest edit per note, re-run affected SQL, publish with `dashboard_update`.
 
@@ -46,20 +46,20 @@ Declare editable columns and users change them on the page without chat. Format 
 To make a static page editable on request:
 
 1. Add user columns by migration: nullable `manual_*` columns (and `comment`) the agent sync never writes, plus `archived` bool (`NOT NULL DEFAULT 0`) for soft delete. Show `COALESCE(manual_x, agent_x)`.
-2. Add the `<script type="application/json" data-yoplai-edit="…">` declaration. Add a `guard` if non-writers (read-only viewers) must edit their own rows or their reports' rows.
-3. Wire controls: `data-edit`/`data-key`/`data-field` on inputs, or `YOPLAI.edit()`/`YOPLAI.add()`; load the `v3` kit.
+2. Add the `<script type="application/json" data-mage-edit="…">` declaration. Add a `guard` if non-writers (read-only viewers) must edit their own rows or their reports' rows.
+3. Wire controls: `data-edit`/`data-key`/`data-field` on inputs, or `MAGE.edit()`/`MAGE.add()`; load the `v3` kit.
 4. Validate the guard and queries with `sqlite3` using real emails (owner, a report, a stranger).
 5. Publish with `dashboard_update` and fix every `problems` entry.
 
 ## Check it visually
 
-In the sandbox, Chromium and `playwright-cli` are already installed. Never install a browser or Playwright, or write a render script. Use the gateway rendering, which runs the same dashboard queries and kit as viewer pages with `YOPLAI.viewer = { email: null, name: null }`; screenshots show the no-viewer rendering, so personalized data can be empty.
+In the sandbox, Chromium and `playwright-cli` are already installed. Never install a browser or Playwright, or write a render script. Use the gateway rendering, which runs the same dashboard queries and kit as viewer pages with `MAGE.viewer = { email: null, name: null }`; screenshots show the no-viewer rendering, so personalized data can be empty.
 
 Replace `<slug>` with the dashboard filename including `.html` (for example `clients.html`):
 
 ```bash
 cd /tmp
-playwright-cli open "$YOPLAI_DASHBOARD_URL_PREFIX/<slug>/html?token=$YOPLAI_AGENT_TOKEN&theme=light"
+playwright-cli open "$MAGE_DASHBOARD_URL_PREFIX/<slug>/html?token=$MAGE_AGENT_TOKEN&theme=light"
 playwright-cli resize 1280 800
 playwright-cli console
 playwright-cli screenshot --full-page --filename=/tmp/shot-light.png
@@ -67,7 +67,7 @@ playwright-cli screenshot --full-page --filename=/tmp/shot-light.png
 playwright-cli close
 ```
 
-Then use `read /tmp/shot-light.png` to see the image. Always check light and dark (`theme=dark`) and a 420 px width (`playwright-cli resize 420 800`) before sharing a link. Append actual URL parameters for drill-down pages; `YOPLAI.link` carries authentication and theme to the target. Fix every console error (the kit also shows `.dk-error-banner`), then rerun the checks. `snapshot` is cheaper than a screenshot for checks such as "is the table there?" Close the browser when done: it holds about 200 MB.
+Then use `read /tmp/shot-light.png` to see the image. Always check light and dark (`theme=dark`) and a 420 px width (`playwright-cli resize 420 800`) before sharing a link. Append actual URL parameters for drill-down pages; `MAGE.link` carries authentication and theme to the target. Fix every console error (the kit also shows `.dk-error-banner`), then rerun the checks. `snapshot` is cheaper than a screenshot for checks such as "is the table there?" Close the browser when done: it holds about 200 MB.
 
 Browser state/output defaults to `/tmp/playwright`, outside the workspace. Keep the token URL private; share only the viewer link returned by `dashboard_link`. Give the Bash tool an explicit timeout so a hung browser command returns an error and the turn can continue.
 

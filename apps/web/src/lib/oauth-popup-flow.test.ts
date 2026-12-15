@@ -214,7 +214,7 @@ describe("OAuth popup flow", () => {
     const { request, flow, onConnected } = setup();
     const done = flow.begin(request);
     await vi.advanceTimersByTimeAsync(0);
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "yoplai-oauth", status: "connected" }, origin: "https://elsewhere.example.test" }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "mage-oauth", status: "connected" }, origin: "https://elsewhere.example.test" }));
     await vi.advanceTimersByTimeAsync(OAUTH_POLL_INTERVAL_MS);
     expect(onConnected).not.toHaveBeenCalled();
     flow.cancel();

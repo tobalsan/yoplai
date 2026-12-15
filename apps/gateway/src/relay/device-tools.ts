@@ -8,7 +8,7 @@ import {
 import path from "node:path";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
-import type { DeviceToolName } from "@yoplai/shared";
+import type { DeviceToolName } from "@mage/shared";
 import { touchesSecretFile } from "./device-gate.js";
 import { secretReadRefusal } from "./device-secrets.js";
 

@@ -3,8 +3,8 @@ import type {
   DeliverySink,
   ExtensionContext,
   GatewayConfig,
-} from "@yoplai/shared";
-import { GatewayConfigSchema } from "@yoplai/shared";
+} from "@mage/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearActiveBots, registerActiveBot } from "./bot-registry.js";
 import type { TelegramBot } from "./bot.js";

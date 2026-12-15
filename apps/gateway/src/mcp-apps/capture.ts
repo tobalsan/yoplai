@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ExtensionFrameViewSchema, isExtensionPageUrl, type Extension, type ExtensionAgentToolContext, type McpToolMetadata, type McpAppViewReference, type McpAppView, type McpAppFile } from "@yoplai/shared";
-import { getUserHistoryDir } from "@yoplai/extension-multi-user/isolation";
+import { ExtensionFrameViewSchema, isExtensionPageUrl, type Extension, type ExtensionAgentToolContext, type McpToolMetadata, type McpAppViewReference, type McpAppView, type McpAppFile } from "@mage/shared";
+import { getUserHistoryDir } from "@mage/extension-multi-user/isolation";
 import { CONFIG_DIR } from "../config/index.js";
 import { logWarn } from "../logging.js";
 
@@ -23,9 +23,9 @@ export type McpAppRecord = {
 type RecordScope = { agentId: string; sessionId: string; ownerUserId?: string | null };
 type CaptureIdentity = { agentId: string; sessionId: string; userId?: string; sessionOwnerId?: string | null };
 type CaptureContext = CaptureIdentity & { toolCallId?: string; signal?: AbortSignal };
-export const yoplaiFileView: McpAppView = { server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer" };
-export const yoplaiDashboardView: McpAppView = { server: "yoplai", tool: "dashboard", resourceUri: "ui://yoplai/dashboard" };
-export const yoplaiExtensionFrameView: McpAppView = { server: "yoplai", tool: "extension-frame", resourceUri: "ui://yoplai/extension-frame" };
+export const mageFileView: McpAppView = { server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer" };
+export const mageDashboardView: McpAppView = { server: "yoplai", tool: "dashboard", resourceUri: "ui://yoplai/dashboard" };
+export const mageExtensionFrameView: McpAppView = { server: "yoplai", tool: "extension-frame", resourceUri: "ui://yoplai/extension-frame" };
 type ViewExtras = Pick<McpAppViewReference, "file" | "key" | "title">;
 const referenceLifetime = 15 * 60 * 1000;
 const references = new Map<string, { scope: string; view: McpAppViewReference; createdAt: number }>();
@@ -109,7 +109,7 @@ export async function captureMcpApp(
   result: unknown
 ): Promise<void> {
   if (mcp?.server === "yoplai") {
-    if (mcp.tool === yoplaiDashboardView.tool && mcp.ui?.resourceUri === yoplaiDashboardView.resourceUri) return;
+    if (mcp.tool === mageDashboardView.tool && mcp.ui?.resourceUri === mageDashboardView.resourceUri) return;
     if (!warnedReservedServers.has(mcp.server)) {
       warnedReservedServers.add(mcp.server);
       logWarn("[mcp-apps] external app server name is reserved", { server: mcp.server, outcome: "reserved_server" });
@@ -119,12 +119,12 @@ export async function captureMcpApp(
   if (!mcp?.ui?.resourceUri || !context.sessionId || !context.toolCallId || context.signal?.aborted ||
     !result || typeof result !== "object" || Array.isArray(result) ||
     !("content" in result) || !Array.isArray(result.content)) return;
-  await captureYoplaiView({ ...context, agentId: context.agent.id, sessionId: context.sessionId },
+  await captureMageView({ ...context, agentId: context.agent.id, sessionId: context.sessionId },
     { server: mcp.server, tool: mcp.tool, resourceUri: mcp.ui.resourceUri }, args, result as Record<string, unknown>);
 }
 
 export async function captureSendFile(context: CaptureContext, args: unknown, file: McpAppFile): Promise<void> {
-  await captureYoplaiView(context, yoplaiFileView, args, {
+  await captureMageView(context, mageFileView, args, {
     content: [{ type: "text", text: "File sent to user" }],
     structuredContent: { uri: `yoplai-file://${file.fileId}`, ...file },
   }, { file });
@@ -136,14 +136,14 @@ export async function captureExtensionFrame(extension: Pick<Extension, "id" | "r
   if (!parsed.success || !context.sessionId) return false;
   const frame = parsed.data;
   if (!isExtensionPageUrl(frame.url, extension.id)) return false;
-  await captureYoplaiView({ ...context, agentId: context.agent.id, sessionId: context.sessionId }, yoplaiExtensionFrameView, args, {
+  await captureMageView({ ...context, agentId: context.agent.id, sessionId: context.sessionId }, mageExtensionFrameView, args, {
     content: [{ type: "text", text: frame.title }],
     structuredContent: { ...frame, extensionId: extension.id },
   }, { key: `${extension.id}:${frame.key}`, title: frame.title });
   return true;
 }
 
-export async function captureYoplaiView(context: CaptureContext, view: McpAppView, args: unknown, result: Record<string, unknown>, extras: ViewExtras = {}): Promise<void> {
+export async function captureMageView(context: CaptureContext, view: McpAppView, args: unknown, result: Record<string, unknown>, extras: ViewExtras = {}): Promise<void> {
   if (!context.sessionId || !context.toolCallId || context.signal?.aborted) return;
   const ownerUserId = context.sessionOwnerId === undefined ? context.userId ?? null : context.sessionOwnerId;
   const record: McpAppRecord = {

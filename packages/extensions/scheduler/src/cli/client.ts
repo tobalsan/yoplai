@@ -2,7 +2,7 @@ import type {
   CreateScheduleRequest,
   ScheduleJob,
   UpdateScheduleRequest,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { SchedulerRunResult } from "../service.js";
 import { resolveConfig } from "./config.js";
 

@@ -9,12 +9,12 @@ import sign from "./mac-sign.mjs";
 vi.mock("node:child_process", () => ({ execFileSync: vi.fn(), spawnSync: vi.fn() }));
 
 const fingerprint = "A".repeat(40);
-const input = { YOPLAI_MAC_IDENTITY: fingerprint, APPLE_KEYCHAIN_PROFILE: "test-profile" };
+const input = { MAGE_MAC_IDENTITY: fingerprint, APPLE_KEYCHAIN_PROFILE: "test-profile" };
 
 let directory: string;
 beforeEach(() => {
   vi.resetAllMocks();
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-mac-release-test-"));
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "mage-mac-release-test-"));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -39,8 +39,8 @@ describe("checkBuilderEnv", () => {
 
 describe("releaseOptions", () => {
   it("requires the profile before it searches for the certificate", () => {
-    expect(() => releaseOptions({})).toThrow("YOPLAI_MAC_IDENTITY");
-    expect(() => releaseOptions({ YOPLAI_MAC_IDENTITY: fingerprint })).toThrow("APPLE_KEYCHAIN_PROFILE");
+    expect(() => releaseOptions({})).toThrow("MAGE_MAC_IDENTITY");
+    expect(() => releaseOptions({ MAGE_MAC_IDENTITY: fingerprint })).toThrow("APPLE_KEYCHAIN_PROFILE");
     expect(execFileSync).not.toHaveBeenCalled();
   });
 
@@ -61,7 +61,7 @@ describe("releaseOptions", () => {
       CSC_LINK: "test",
     });
     expect(args).toContain(`-c.mac.identity=${fingerprint}`);
-    expect(env).toEqual({ ...input, YOPLAI_SIGNING_TEAM: "TESTTEAMID" });
+    expect(env).toEqual({ ...input, MAGE_SIGNING_TEAM: "TESTTEAMID" });
   });
 });
 
@@ -69,7 +69,7 @@ describe("sign", () => {
   it("blocks app submission when the Mach-O audit fails after signing", async () => {
     const file = path.join(directory, "gateway.node");
     fs.writeFileSync(file, Buffer.from("feedfacf", "hex"));
-    vi.stubEnv("YOPLAI_SIGNING_TEAM", "TESTTEAMID");
+    vi.stubEnv("MAGE_SIGNING_TEAM", "TESTTEAMID");
     vi.mocked(execFileSync).mockReturnValueOnce("Mach-O").mockReturnValueOnce("Mach-O").mockReturnValueOnce("arm64");
     const doSign = vi.fn().mockResolvedValue(undefined);
     vi.mocked(spawnSync).mockImplementation((_command, args) => {
@@ -94,8 +94,8 @@ describe("sign", () => {
 
 describe("stapleRelease", () => {
   it.each(["Invalid", "In Progress"])("does not staple the DMG when Apple returns %s", (status) => {
-    const env = { ...input, YOPLAI_SIGNING_TEAM: "TESTTEAMID" };
-    const dmg = path.join(directory, "Yoplai-0.0.0-arm64.dmg");
+    const env = { ...input, MAGE_SIGNING_TEAM: "TESTTEAMID" };
+    const dmg = path.join(directory, "Mage-0.0.0-arm64.dmg");
     vi.mocked(execFileSync).mockReturnValueOnce("").mockReturnValueOnce("")
       .mockReturnValueOnce(JSON.stringify({ status, id: "test-id" }));
 

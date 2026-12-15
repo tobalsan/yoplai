@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveSystemFiles } from "./system-files.js";
 
 async function tempDir() {
-  return fs.mkdtemp(path.join(os.tmpdir(), "yoplai-system-files-"));
+  return fs.mkdtemp(path.join(os.tmpdir(), "mage-system-files-"));
 }
 
 describe("resolveSystemFiles", () => {
@@ -14,7 +14,7 @@ describe("resolveSystemFiles", () => {
 
   /** Points os.homedir() at a temp dir so tests never touch the real home. */
   async function stubHomeDir() {
-    homeRoot = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-system-files-home-"));
+    homeRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mage-system-files-home-"));
     vi.spyOn(os, "homedir").mockReturnValue(homeRoot);
     return homeRoot;
   }
@@ -88,15 +88,15 @@ describe("resolveSystemFiles", () => {
     expect(warnings).toEqual(["[system_files] optional file not found: PERSONA.md"]);
   });
 
-  it("resolves $YOPLAI_HOME to default ~/.yoplai when env is absent", async () => {
-    vi.stubEnv("YOPLAI_HOME", "");
+  it("resolves $MAGE_HOME to default ~/.mage when env is absent", async () => {
+    vi.stubEnv("MAGE_HOME", "");
     dir = await tempDir();
-    const homeFile = path.join(await stubHomeDir(), ".yoplai", "system-file-test.md");
+    const homeFile = path.join(await stubHomeDir(), ".mage", "system-file-test.md");
     await fs.mkdir(path.dirname(homeFile), { recursive: true });
     await fs.writeFile(homeFile, "home");
     const files = await resolveSystemFiles({
       workspaceDir: dir,
-      systemFiles: ["$YOPLAI_HOME/system-file-test.md"],
+      systemFiles: ["$MAGE_HOME/system-file-test.md"],
     });
     expect(files).toHaveLength(1);
     expect(files[0].absolutePath).toBe(homeFile);
@@ -105,11 +105,11 @@ describe("resolveSystemFiles", () => {
 
   it("resolves the legacy $AIHUB_HOME placeholder with a deprecation warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubEnv("YOPLAI_HOME", "");
+    vi.stubEnv("MAGE_HOME", "");
     dir = await tempDir();
     const homeFile = path.join(
       await stubHomeDir(),
-      ".yoplai",
+      ".mage",
       "system-file-legacy-test.md"
     );
     await fs.mkdir(path.dirname(homeFile), { recursive: true });
@@ -122,7 +122,7 @@ describe("resolveSystemFiles", () => {
     expect(files[0].absolutePath).toBe(homeFile);
     expect(files[0].content).toBe("home");
     expect(warn).toHaveBeenCalledWith(
-      "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $YOPLAI_HOME."
+      "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $MAGE_HOME."
     );
   });
 });

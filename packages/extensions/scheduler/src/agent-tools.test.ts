@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, ExtensionContext, GatewayConfig } from "@yoplai/shared";
-import { AgentSandboxConfigSchema } from "@yoplai/shared";
+import type { AgentConfig, ExtensionContext, GatewayConfig } from "@mage/shared";
+import { AgentSandboxConfigSchema } from "@mage/shared";
 import { schedulerExtension } from "./index.js";
 import { clearSchedulerContext, getScheduler, setSchedulerContext, stopScheduler } from "./service.js";
 
@@ -119,7 +119,7 @@ describe("scheduler agent tools", () => {
         expect(text).toContain("/workspace/files");
         expect(text).toContain("chmod +x");
       }
-      expect(tool.description).toContain("YOPLAI_TOOL_SOCKET");
+      expect(tool.description).toContain("MAGE_TOOL_SOCKET");
     }
   });
 
@@ -158,7 +158,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("hides tools when scheduler is disabled", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: false } }, sessions: { idleMinutes: 360 } };
 
@@ -166,7 +166,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("creates, lists, updates, and deletes caller agent jobs", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const beta = agent("beta", path.join(tmpDir, "beta"));
     const config: GatewayConfig = { version: 3, agents: [alpha, beta], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
@@ -216,7 +216,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("shares authenticated Team chat jobs and keeps default Mine jobs private", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-sharing-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-sharing-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -238,7 +238,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("returns structured validation errors", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -266,7 +266,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("keeps requiresDevice through create, update, a reload from disk, and a list", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -295,7 +295,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("refuses requiresDevice together with noAgent on create and update", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -321,7 +321,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("describes requiresDevice in the create and update tools", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -333,7 +333,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("creates a script-only job via the tool", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -352,7 +352,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("creates a gated job via the tool", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -374,7 +374,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("rejects creating a job whose script is missing from the workspace and stores nothing", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     await fs.mkdir(alpha.workspace, { recursive: true });
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
@@ -396,7 +396,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("rejects updating a job to a missing script and leaves the job unchanged", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -422,7 +422,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("saves a sandbox data script and rejects replacing it with a path shadowed by a custom mount", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "workspace"));
     const mounted = path.join(tmpDir, "mounted");
     alpha.sandbox = AgentSandboxConfigSchema.parse({ enabled: true, mounts: [{ host: mounted, container: "/workspace/scripts" }] });
@@ -447,7 +447,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("adds the host/workspace hint when a container path or '..' is given as the script", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -479,7 +479,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("still renames and pauses a job whose stored script has gone missing", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -502,7 +502,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("requires the exec bit for non-shell scripts on create and update, but not for .sh", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -534,7 +534,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("rejects an invalid script/message combination with a readable error", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -552,7 +552,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("switches an agent job to script-only by clearing message with null", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -577,7 +577,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("updates an existing job's script fields", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -606,7 +606,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("creates a job with deliver targets, then replaces and clears them on update", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -646,7 +646,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("sets a per-job model override on create and update", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));
@@ -680,7 +680,7 @@ describe("scheduler agent tools", () => {
   });
 
   it("rejects a deliver entry with both channel and user", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-scheduler-tools-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-scheduler-tools-"));
     const alpha = agent("alpha", path.join(tmpDir, "alpha"));
     const config: GatewayConfig = { version: 3, agents: [alpha], extensions: { scheduler: { enabled: true } }, sessions: { idleMinutes: 360 } };
     setSchedulerContext(context(config));

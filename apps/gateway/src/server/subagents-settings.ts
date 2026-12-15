@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { SubagentRuntimeCliSchema, SubagentRuntimeProfileSchema, type SettingsAuditChange, type SubagentRuntimeCli, type SubagentRuntimeProfile } from "@yoplai/shared";
+import { SubagentRuntimeCliSchema, SubagentRuntimeProfileSchema, type SettingsAuditChange, type SubagentRuntimeCli, type SubagentRuntimeProfile } from "@mage/shared";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { withAgentsLock } from "../agent-management/files.js";
 import { diffSettings } from "../audit/diff.js";

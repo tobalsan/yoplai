@@ -80,7 +80,7 @@ export class SkillStore {
     const valid: SkillDirectory[] = [];
     for (const skill of skills) {
       try {
-        const sidecar = await readJson<unknown>(path.join(skill.directory, ".yoplai.json"), undefined);
+        const sidecar = await readJson<unknown>(path.join(skill.directory, ".mage.json"), undefined);
         if (sidecar !== undefined) {
           if (!sidecar || typeof sidecar !== "object" || !Array.isArray((sidecar as { agents?: unknown }).agents) || !(sidecar as { agents: unknown[] }).agents.every((agent) => typeof agent === "string" && agent.length > 0)) throw new Error("invalid sidecar");
           skill.agents = (sidecar as { agents: string[] }).agents;
@@ -145,7 +145,7 @@ export class SkillStore {
         await fs.rm(source, { recursive: true, force: true });
       }
       // An agent sidecar would limit the default to some agents. Defaults made here apply to all agents.
-      await fs.rm(path.join(target, ".yoplai.json"), { force: true });
+      await fs.rm(path.join(target, ".mage.json"), { force: true });
       return { name: content.name };
     });
   }

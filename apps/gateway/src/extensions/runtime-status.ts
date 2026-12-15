@@ -1,4 +1,4 @@
-import type { AgentRuntime, Extension, RuntimeStatus } from "@yoplai/shared";
+import type { AgentRuntime, Extension, RuntimeStatus } from "@mage/shared";
 import { resolveIconDataUri } from "./catalog.js";
 import { getExtensionRuntime, getExternalExtensionDir } from "./registry.js";
 import { probeStatus } from "./runtime-status-probe.js";

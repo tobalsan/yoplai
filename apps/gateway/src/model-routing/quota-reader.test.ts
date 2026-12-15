@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import type { QuotaSnapshot } from "@yoplai/shared";
+import type { QuotaSnapshot } from "@mage/shared";
 
 const host = vi.hoisted(() => ({ credential: vi.fn(), get: vi.fn() }));
 vi.mock("../model-quota/runtime.js", () => ({ readQuotaCredential: host.credential, modelQuotaStore: { get: host.get } }));

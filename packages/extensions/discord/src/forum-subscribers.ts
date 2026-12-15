@@ -1,5 +1,5 @@
 import { readAgentChannelConfig } from "./config.js";
-import type { AgentConfig, ExtensionContext } from "@yoplai/shared";
+import type { AgentConfig, ExtensionContext } from "@mage/shared";
 import { getDiscordContext } from "./context.js";
 
 export type ForumSubscriberSource =

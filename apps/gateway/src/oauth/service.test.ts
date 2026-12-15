@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GatewayConfig, OAuthConnection } from "@yoplai/shared";
+import type { GatewayConfig, OAuthConnection } from "@mage/shared";
 import { OAuthService } from "./service.js";
 import { OAuthConnectionStore } from "./store.js";
 import { TokenCipher } from "./crypto.js";

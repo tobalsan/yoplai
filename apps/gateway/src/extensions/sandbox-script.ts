@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import {
   getScriptMounts,
   resolveScriptLaunch,
@@ -11,7 +11,7 @@ import {
   trackRunningScript,
   type RunScriptInput,
   type RunScriptResult,
-} from "@yoplai/shared/node/script";
+} from "@mage/shared/node/script";
 import { buildContainerArgs, buildVolumeMounts, resolveSandboxNetwork } from "../agents/container.js";
 import { logWarn } from "../logging.js";
 
@@ -23,7 +23,7 @@ export async function runSandboxedScript(
   homeDir: string,
   input: RunScriptInput
 ): Promise<RunScriptResult> {
-  const name = `yoplai-script-${agent.id}-${randomUUID()}`;
+  const name = `mage-script-${agent.id}-${randomUUID()}`;
   const abort = new AbortController();
   let finish!: (cleanupFailed: boolean) => void;
   const finished = new Promise<boolean>((resolve) => { finish = resolve; });

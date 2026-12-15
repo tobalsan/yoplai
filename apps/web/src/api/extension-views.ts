@@ -1,4 +1,4 @@
-import { EXTENSION_VIEW_NAMESPACE as NS } from "@yoplai/shared/secret-paths";
+import { EXTENSION_VIEW_NAMESPACE as NS } from "@mage/shared/secret-paths";
 import { apiFetch } from "./core";
 
 type ExtensionViewRequest = { gateway: string; extensionId: string; url: string };

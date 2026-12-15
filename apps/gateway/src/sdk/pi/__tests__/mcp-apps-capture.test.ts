@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool, type HistoryEvent, type StreamEvent } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool, type HistoryEvent, type StreamEvent } from "@mage/shared";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { ExtensionRuntime } from "../../../extensions/runtime.js";
 import { CONFIG_DIR, setLoadedConfig } from "../../../config/index.js";
@@ -121,7 +121,7 @@ it("reports project file outcomes to the Pi model while preserving delivered fil
 it("keeps send_file usable without a title when replay storage fails", async () => {
   const run = await fixture();
   run.params.sessionId = "blocked-file";
-  const recordParent = path.join(setup.home, ".yoplai", "sessions", "users", "owner", "history", "mcp-apps", run.params.agentId);
+  const recordParent = path.join(setup.home, ".mage", "sessions", "users", "owner", "history", "mcp-apps", run.params.agentId);
   await fs.mkdir(recordParent, { recursive: true });
   await fs.writeFile(path.join(recordParent, "blocked-file"), "not a directory");
   const files = getConversationFiles(run.params.agentId, run.params.sessionId, "alice");
@@ -209,7 +209,7 @@ it("carries one private replay reference through a real Pi call, stream and cano
   }]);
   const history = await getFullHistory(run.params.agentId, run.params.sessionId, "owner");
   expect(history).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "draw-7", view: result.view }));
-  const file = path.join(setup.home, ".yoplai", "sessions", "users", "owner", "history", "mcp-apps", "apps-pi", "replay", `${result.view?.recordId}.json`);
+  const file = path.join(setup.home, ".mage", "sessions", "users", "owner", "history", "mcp-apps", "apps-pi", "replay", `${result.view?.recordId}.json`);
   expect(JSON.parse(await fs.readFile(file, "utf8"))).toMatchObject({ args: { title: "Square" }, result: { content: [{ type: "text", text: "Created drawing 7" }], _meta: { access_token: "fixture-raw-private" } } });
 });
 

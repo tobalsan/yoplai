@@ -25,7 +25,7 @@ const patch = (body: unknown): RequestInit => ({
 it("validates and saves a trimmed profile without changing other config", async () => {
   const gateway = await startDurableTestGateway();
   try {
-    const file = path.join(gateway.home, "yoplai.json");
+    const file = path.join(gateway.home, "mage.json");
     const before = JSON.parse(await fs.readFile(file, "utf8"));
     for (const [body, field] of [[{ name: " " }, "name"], [{ email: "alex@example" }, "email"]] as const) {
       const response = await gateway.request("local", route, patch(body));

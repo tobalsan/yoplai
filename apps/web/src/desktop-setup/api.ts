@@ -1,4 +1,4 @@
-import type { DesktopSetupState, ModelSource } from "@yoplai/shared/types";
+import type { DesktopSetupState, ModelSource } from "@mage/shared/types";
 import { apiFetch } from "../api/core";
 
 export class SetupError extends Error {

@@ -1,10 +1,10 @@
 # Scheduler Extension
 
-Yoplai scheduler stores jobs per agent and fires them on a recurring cron schedule or once at a specified time.
+Mage scheduler stores jobs per agent and fires them on a recurring cron schedule or once at a specified time.
 
 ## Enable / disable
 
-Add `extensions.scheduler` to `yoplai.json` to load scheduler routes and CLI support:
+Add `extensions.scheduler` to `mage.json` to load scheduler routes and CLI support:
 
 ```json
 {
@@ -15,13 +15,13 @@ Add `extensions.scheduler` to `yoplai.json` to load scheduler routes and CLI sup
 ```
 
 `enabled: false` is a runtime kill switch only. The extension still loads, and
-HTTP API / `yoplai scheduler` commands still read and write per-agent
+HTTP API / `mage scheduler` commands still read and write per-agent
 `cron/jobs.json` files. Timers do not start and jobs do not fire. Extension
 shutdown prevents an already-pending tick from re-arming the timer.
 
 ## Run monitoring (experimental)
 
-Set root `enableCronMonitoring: true` in `yoplai.json` to record run history
+Set root `enableCronMonitoring: true` in `mage.json` to record run history
 (default: `false`). `/api/capabilities` exposes `enableCronMonitoring`.
 Scheduled job titles then link to `/agents/:agentId/schedules/:jobId/runs`.
 The read-only page shows start time, duration, status (`running`, `ok`, `error`,
@@ -141,7 +141,7 @@ Gateway hot reload also refreshes manual file edits.
 
 ## Job shapes: agent, script-only, gated
 
-There is no `kind` field. A job's `payload` shape decides what fires. All three shapes can be created by writing/editing `cron/jobs.json` directly, through `POST`/`PATCH` on the HTTP API, or via the `scheduler.create_job`/`scheduler.update_job` agent tools — all three validate through the same `SchedulePayloadSchema`. The `yoplai scheduler` CLI has not been extended for `script`/`noAgent`/`quietOutput` yet; it still only creates plain agent jobs.
+There is no `kind` field. A job's `payload` shape decides what fires. All three shapes can be created by writing/editing `cron/jobs.json` directly, through `POST`/`PATCH` on the HTTP API, or via the `scheduler.create_job`/`scheduler.update_job` agent tools — all three validate through the same `SchedulePayloadSchema`. The `mage scheduler` CLI has not been extended for `script`/`noAgent`/`quietOutput` yet; it still only creates plain agent jobs.
 
 | Shape                          | Payload                             | What runs                                                                                                                                 |
 | ------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -214,18 +214,18 @@ The gateway provides these environment variables when it supports script tool to
 
 | Variable | Value |
 | --- | --- |
-| `YOPLAI_TOOL_URL` | Base URL for gateway tool requests from the script |
-| `YOPLAI_TOOL_SOCKET` | Unix socket path for HTTP requests when a sandboxed script uses socket transport |
-| `YOPLAI_TOOL_TOKEN` | Temporary bearer token scoped to this agent and script run |
-| `YOPLAI_AGENT_ID` | Job's agent ID |
-| `YOPLAI_SESSION_ID` | Synthetic `scheduler:<jobId>:<runId>` session, separate from any pinned agent session |
-| `YOPLAI_RUN_ID` | Unique script run ID, including when run monitoring is disabled |
+| `MAGE_TOOL_URL` | Base URL for gateway tool requests from the script |
+| `MAGE_TOOL_SOCKET` | Unix socket path for HTTP requests when a sandboxed script uses socket transport |
+| `MAGE_TOOL_TOKEN` | Temporary bearer token scoped to this agent and script run |
+| `MAGE_AGENT_ID` | Job's agent ID |
+| `MAGE_SESSION_ID` | Synthetic `scheduler:<jobId>:<runId>` session, separate from any pinned agent session |
+| `MAGE_RUN_ID` | Unique script run ID, including when run monitoring is disabled |
 
 The scheduler adds no raw provider credentials. Host scripts inherit the gateway
 process environment. Sandboxed scripts use the configured sandbox environment
 and receive the run variables listed above.
 
-Send `POST <YOPLAI_TOOL_URL>/internal/tools` with JSON
+Send `POST <MAGE_TOOL_URL>/internal/tools` with JSON
 `{ tool, args, agentId, agentToken, sessionId, runId }`. Optional `X-Agent-Id`
 and `X-Agent-Token` headers must match the body when sent. These examples list
 scheduled jobs; replace `tool` and `args` with the agent tool you need.
@@ -237,20 +237,20 @@ This shell script uses curl and jq over either transport.
 set -euo pipefail
 
 set --
-if [[ -n "${YOPLAI_TOOL_SOCKET:-}" ]]; then
-  set -- --unix-socket "$YOPLAI_TOOL_SOCKET"
+if [[ -n "${MAGE_TOOL_SOCKET:-}" ]]; then
+  set -- --unix-socket "$MAGE_TOOL_SOCKET"
 fi
 
 jq -n '{
   tool: "scheduler.list_jobs",
   args: {},
-  agentId: env.YOPLAI_AGENT_ID,
-  agentToken: env.YOPLAI_TOOL_TOKEN,
-  sessionId: env.YOPLAI_SESSION_ID,
-  runId: env.YOPLAI_RUN_ID
+  agentId: env.MAGE_AGENT_ID,
+  agentToken: env.MAGE_TOOL_TOKEN,
+  sessionId: env.MAGE_SESSION_ID,
+  runId: env.MAGE_RUN_ID
 }' | curl "$@" --silent --show-error --fail-with-body --max-time 30 \
   -H 'Content-Type: application/json' \
-  --data-binary @- "$YOPLAI_TOOL_URL/internal/tools"
+  --data-binary @- "$MAGE_TOOL_URL/internal/tools"
 
 # Gated jobs must finish with their wake decision.
 printf '\n{"wakeAgent": false}\n'
@@ -261,17 +261,17 @@ This Node.js script uses fetch over HTTP transport. Save it as an executable `.m
 ```javascript
 #!/usr/bin/env node
 const env = process.env;
-const response = await fetch(`${env.YOPLAI_TOOL_URL}/internal/tools`, {
+const response = await fetch(`${env.MAGE_TOOL_URL}/internal/tools`, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   signal: AbortSignal.timeout(30_000),
   body: JSON.stringify({
     tool: "scheduler.list_jobs",
     args: {},
-    agentId: env.YOPLAI_AGENT_ID,
-    agentToken: env.YOPLAI_TOOL_TOKEN,
-    sessionId: env.YOPLAI_SESSION_ID,
-    runId: env.YOPLAI_RUN_ID,
+    agentId: env.MAGE_AGENT_ID,
+    agentToken: env.MAGE_TOOL_TOKEN,
+    sessionId: env.MAGE_SESSION_ID,
+    runId: env.MAGE_RUN_ID,
   }),
 });
 if (!response.ok) throw new Error(`Tool request failed (${response.status})`);
@@ -580,20 +580,20 @@ are gone.
 ## CLI
 
 ```bash
-yoplai scheduler add <agent-id> --cron "0 8 * * *" --tz Europe/Paris -m "..."
-yoplai scheduler add <agent-id> --run-at "in 30m" -m "Remind me..."
-yoplai scheduler add <agent-id> --cron "0 8 * * *" --tz Europe/Paris -m "..." --provider anthropic --model claude-sonnet-4
-yoplai scheduler list [--agent <agent-id>]
-yoplai scheduler update <agent-id> <job-id> --cron "*/30 * * * *" --tz UTC
-yoplai scheduler update <agent-id> <job-id> --run-at "2026-10-05T14:30:00Z"
-yoplai scheduler update <agent-id> <job-id> --provider openai --model gpt-5
-yoplai scheduler rm <agent-id> <job-id>
-yoplai scheduler tail <agent-id> <job-id>
+mage scheduler add <agent-id> --cron "0 8 * * *" --tz Europe/Paris -m "..."
+mage scheduler add <agent-id> --run-at "in 30m" -m "Remind me..."
+mage scheduler add <agent-id> --cron "0 8 * * *" --tz Europe/Paris -m "..." --provider anthropic --model claude-sonnet-4
+mage scheduler list [--agent <agent-id>]
+mage scheduler update <agent-id> <job-id> --cron "*/30 * * * *" --tz UTC
+mage scheduler update <agent-id> <job-id> --run-at "2026-10-05T14:30:00Z"
+mage scheduler update <agent-id> <job-id> --provider openai --model gpt-5
+mage scheduler rm <agent-id> <job-id>
+mage scheduler tail <agent-id> <job-id>
 ```
 
 A job-level model override resolves credentials for its provider independently
 of the agent's default provider and auth mode. OAuth-only overrides such as
-`openai-codex` require a host login (`yoplai auth login openai-codex`); sandboxed
+`openai-codex` require a host login (`mage auth login openai-codex`); sandboxed
 runs receive only the short-lived access token for the providers authorized by
 that run.
 
@@ -612,7 +612,7 @@ When `extensions.scheduler.enabled` is not `false`, agents receive scheduler too
 
 Tools accept either cron + timezone or `runAt`, generate job ids server-side, create enabled jobs by default, and support optional `sessionId`. They do not expose model or reasoning overrides. `create_job`/`update_job` accept `script`, `noAgent`, and `quietOutput` alongside `message`, following the same shape rules as the payload schema (see Job shapes above), plus an optional `timeoutMs`: the per-run timeout in milliseconds (default 30 minutes; falls back to `extensions.scheduler.jobTimeoutMs`, then the 30-minute built-in). `update_job` only changes payload fields you pass; omitted fields keep their existing value.
 
-Run the isolated API and script-only gateway check separately from unit tests with `pnpm test:e2e:scheduler`. It allocates a free port and temporary `YOPLAI_HOME`, waits about one minute for a one-shot job, checks timing/output/disabled state, and removes the temporary home on exit.
+Run the isolated API and script-only gateway check separately from unit tests with `pnpm test:e2e:scheduler`. It allocates a free port and temporary `MAGE_HOME`, waits about one minute for a one-shot job, checks timing/output/disabled state, and removes the temporary home on exit.
 
 `scheduler.get_latest_output` requires `jobId`. Call `scheduler.list_jobs` first and pass a returned `jobs[n].id`; optional `maxChars` bounds preview length from 1 to 20,000 characters (default 4,000). `Output not found` means job has not produced stored output yet.
 

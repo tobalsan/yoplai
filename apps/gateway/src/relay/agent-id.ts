@@ -1,6 +1,6 @@
-import { isSupportedRemoteAgentId, splitGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import { isSupportedRemoteAgentId, splitGatewaySuffix } from "@mage/shared/agent-id-wire";
 
-export { addGatewaySuffix, isSupportedRemoteAgentId } from "@yoplai/shared/agent-id-wire";
+export { addGatewaySuffix, isSupportedRemoteAgentId } from "@mage/shared/agent-id-wire";
 
 /**
  * Removes the suffix of a linked gateway. The text after the last `@` counts as a gateway name only when a

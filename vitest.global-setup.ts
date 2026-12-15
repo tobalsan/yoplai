@@ -4,7 +4,7 @@ import path from "node:path";
 
 /**
  * Gives the whole run an empty home directory. Most tests read the default
- * `~/.yoplai`; on a machine where Yoplai is installed that is the developer's
+ * `~/.mage`; on a machine where Mage is installed that is the developer's
  * real config, extensions and history, which changes results and gets written to.
  */
 export default function setup(): () => void {
@@ -17,7 +17,7 @@ export default function setup(): () => void {
  * reaches the same daemon and context as that build.
  */
 export function isolateHome(options: { keepDockerConfig?: boolean } = {}): () => void {
-  const home = mkdtempSync(path.join(tmpdir(), "yoplai-test-home-"));
+  const home = mkdtempSync(path.join(tmpdir(), "mage-test-home-"));
   if (options.keepDockerConfig && !process.env.DOCKER_CONFIG) {
     process.env.DOCKER_CONFIG = path.join(homedir(), ".docker");
   }

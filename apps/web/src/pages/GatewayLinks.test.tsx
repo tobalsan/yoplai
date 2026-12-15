@@ -4,7 +4,7 @@ import { Suspense, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { waitFor, within } from "@testing-library/dom";
-import type { GatewayLinkSummary } from "@yoplai/shared";
+import type { GatewayLinkSummary } from "@mage/shared";
 
 const api = vi.hoisted(() => ({ fetchGatewayLinks: vi.fn(), revokeGatewayLink: vi.fn() }));
 vi.mock("../api/gateway-link", async (original) => ({ ...(await original<typeof import("../api/gateway-link")>()), ...api }));

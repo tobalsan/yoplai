@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { AgentContext } from "@yoplai/shared";
+import type { AgentContext } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 import { resolveSessionProject } from "../history/store.js";
 import { ChatProjectStore, isSafeChatProjectId } from "./store.js";

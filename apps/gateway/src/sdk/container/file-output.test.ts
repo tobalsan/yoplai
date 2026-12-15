@@ -15,20 +15,20 @@ import { appendSessionMeta } from "../../history/store.js";
 
 vi.mock("../../config/index.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../config/index.js")>(),
-  get CONFIG_DIR() { return process.env.YOPLAI_HOME ?? "/tmp/file-output-import-only"; },
+  get CONFIG_DIR() { return process.env.MAGE_HOME ?? "/tmp/file-output-import-only"; },
 }));
 
 const tempDirs: string[] = [];
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-file-output-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-file-output-"));
   tempDirs.push(dir);
   return dir;
 }
 
 async function projectFile(filename = "notes.txt", content = Buffer.from("Shared findings")) {
   const root = tempDir();
-  process.env.YOPLAI_HOME = root;
+  process.env.MAGE_HOME = root;
   const store = new ChatProjectStore(root, "writer");
   const project = await store.create("Example research");
   const data = path.join(root, "data");
@@ -48,7 +48,7 @@ async function projectFile(filename = "notes.txt", content = Buffer.from("Shared
 
 afterEach(() => {
   vi.restoreAllMocks();
-  delete process.env.YOPLAI_HOME;
+  delete process.env.MAGE_HOME;
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -125,7 +125,7 @@ describe("container file output adapter", () => {
 
   it("delivers before adding the received bytes and extracted text to the user's project", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = root;
+    process.env.MAGE_HOME = root;
     const store = new ChatProjectStore(root, "writer");
     const project = await store.create("Example research");
     const data = path.join(root, "data");
@@ -171,7 +171,7 @@ describe("container file output adapter", () => {
     "registers legacy outbound media %s and emits history plus stream events",
     async (source) => {
       const root = tempDir();
-      process.env.YOPLAI_HOME = root;
+      process.env.MAGE_HOME = root;
       const hostDataDir = path.join(root, "agents", "cloud", "data");
       fs.mkdirSync(hostDataDir, { recursive: true });
       fs.mkdirSync(path.dirname(path.join(hostDataDir, source)), {
@@ -220,7 +220,7 @@ describe("container file output adapter", () => {
 
   it("settles when a data file shrinks after validation", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = root;
+    process.env.MAGE_HOME = root;
     const data = path.join(root, "data");
     fs.mkdirSync(data);
     const source = path.join(data, "report.csv");
@@ -256,7 +256,7 @@ describe("container file output adapter", () => {
 
   it("leaves no outbound file when a data file send is aborted before copying", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = root;
+    process.env.MAGE_HOME = root;
     const data = path.join(root, "data");
     fs.mkdirSync(data);
     fs.writeFileSync(path.join(data, "report.csv"), "a,b\n");
@@ -304,7 +304,7 @@ describe("container file output adapter", () => {
     "uses %s and optional MIME %s for outbound history and live media",
     async (filename, mimeType, expectedMimeType) => {
       const root = tempDir();
-      process.env.YOPLAI_HOME = root;
+      process.env.MAGE_HOME = root;
       const data = path.join(root, "files");
       fs.mkdirSync(data);
       fs.writeFileSync(path.join(data, "output"), "fixture");
@@ -349,7 +349,7 @@ describe("container file output adapter", () => {
     "sends nested conversation file %s with its basename and original bytes",
     async (source) => {
       const root = tempDir();
-      process.env.YOPLAI_HOME = root;
+      process.env.MAGE_HOME = root;
       const data = path.join(root, "files");
       fs.mkdirSync(path.join(data, "sub", "dir"), { recursive: true });
       fs.writeFileSync(path.join(data, "sub", "dir", "report.csv"), "a,b\n");
@@ -474,7 +474,7 @@ describe("container file output adapter", () => {
     "rejects a conversation directory symlink pointing %s the root",
     async (kind) => {
       const root = tempDir();
-      process.env.YOPLAI_HOME = root;
+      process.env.MAGE_HOME = root;
       const data = path.join(root, "files");
       const destination = path.join(kind === "inside" ? data : root, "real");
       fs.mkdirSync(destination, { recursive: true });
@@ -534,7 +534,7 @@ describe("container file output adapter", () => {
     "propagates %s failures",
     async (kind) => {
       const root = tempDir();
-      process.env.YOPLAI_HOME = root;
+      process.env.MAGE_HOME = root;
       const data = path.join(root, "data");
       fs.mkdirSync(data);
       fs.writeFileSync(path.join(data, "report.csv"), "a,b\n");

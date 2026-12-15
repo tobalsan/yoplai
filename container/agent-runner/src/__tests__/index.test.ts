@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { createBashTool } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ContainerInput } from "@yoplai/shared";
+import type { ContainerInput } from "@mage/shared";
 import { callGatewayTool } from "../gateway-client.js";
 import { startIpcPoller } from "../ipc.js";
 import {
@@ -47,7 +47,7 @@ describe("agent runner entry point", () => {
       runAgent: async () => {
         const bash = createBashTool(process.cwd());
         const result = await bash.execute("env-check", {
-          command: 'test "$YOPLAI_GATEWAY_URL" = "http://gateway:3000" && test "$YOPLAI_AGENT_TOKEN" = "token-1" && test "$YOPLAI_DASHBOARD_URL_PREFIX" = "http://gateway:3000/internal/dashboards" && printf verified',
+          command: 'test "$MAGE_GATEWAY_URL" = "http://gateway:3000" && test "$MAGE_AGENT_TOKEN" = "token-1" && test "$MAGE_DASHBOARD_URL_PREFIX" = "http://gateway:3000/internal/dashboards" && printf verified',
           timeout: 5,
         });
         expect(result.content).toContainEqual({ type: "text", text: "verified" });
@@ -106,7 +106,7 @@ describe("agent runner entry point", () => {
 
 describe("IPC poller", () => {
   it("does not redeliver a message while its handler is pending", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ipc-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ipc-"));
     const inputDir = path.join(tempDir, "input");
     await fs.mkdir(inputDir);
     await fs.writeFile(
@@ -134,7 +134,7 @@ describe("IPC poller", () => {
   });
 
   it("reads follow-up messages and close sentinel", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ipc-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ipc-"));
     const inputDir = path.join(tempDir, "input");
     await fs.mkdir(inputDir);
 
@@ -173,7 +173,7 @@ describe("IPC poller", () => {
 
 describe("concurrent same-agent containers", () => {
   it("delivers one queued follow-up to exactly one live container", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ipc-home-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ipc-home-"));
     // Reproduce the incident shape: BOTH live containers for agent-1 poll the
     // SAME directory (the pre-fix `ipc/<agentId>` layout), so only the
     // envelope's ownership check can keep the follow-up out of the wrong run.
@@ -265,7 +265,7 @@ describe("concurrent same-agent containers", () => {
   });
 
   it("does not steer a misaddressed envelope into the session", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ipc-home-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ipc-home-"));
     const ipcA = path.join(home, "ipc", "agent-1", "session-1-run-1");
     await fs.mkdir(path.join(ipcA, "input"), { recursive: true });
 

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { Command } from "commander";
-import { readEnv } from "@yoplai/shared";
+import { readEnv } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 import { getRemoteGatewayStore } from "../relay/state.js";
 import { fetchRemote } from "../relay/remote.js";
@@ -26,7 +26,7 @@ async function verifyRemoteGateway(gateway: RemoteGateway): Promise<void> {
   }
   const body: unknown = response.ok ? await response.json().catch(() => null) : null;
   if (!Array.isArray(body)) {
-    throw new Error(`${gateway.url} did not answer like a Yoplai gateway (HTTP ${response.status}).`);
+    throw new Error(`${gateway.url} did not answer like a Mage gateway (HTTP ${response.status}).`);
   }
 }
 
@@ -48,7 +48,7 @@ export async function connectRemoteGateway(
   // A browser link owns a key on the remote. A token that replaced it would hide the key, and a later disconnect
   // would skip the revoke. The user disconnects the browser link first, which revokes the key. The store enforces this
   // while it holds its lock. The check here only spares the user a network call when the answer is known already.
-  const browserLinkError = () => new Error(`"${name}" is a browser link. Run "yoplai disconnect ${name}" first, then connect with a token.`);
+  const browserLinkError = () => new Error(`"${name}" is a browser link. Run "mage disconnect ${name}" first, then connect with a token.`);
   if (store.list().find((item) => item.name === name)?.managed) throw browserLinkError();
   const gateway: RemoteGateway = { name, url: checked.value.origin, token: options.token };
   await verifyRemoteGateway(gateway);
@@ -116,7 +116,7 @@ async function callGateway<T>(deps: LinkClientDeps, route: string, init: Request
   try {
     response = await deps.fetch(`${deps.gatewayBase}${route}`, { ...init, signal: AbortSignal.timeout(30_000) });
   } catch {
-    throw new Error(`Cannot reach the local gateway at ${deps.gatewayBase}. Start it with "yoplai gateway", then try again.`);
+    throw new Error(`Cannot reach the local gateway at ${deps.gatewayBase}. Start it with "mage gateway", then try again.`);
   }
   const body = (await response.json().catch(() => ({}))) as T;
   return { status: response.status, body };

@@ -26,14 +26,14 @@ function trimValue(value: string | undefined): string | undefined {
 const warnedEnvVars = new Set<string>();
 
 /**
- * Reads a YOPLAI_<suffix> env var, falling back to the deprecated
+ * Reads a MAGE_<suffix> env var, falling back to the deprecated
  * AIHUB_<suffix> form (warning once per suffix). `name` may be the bare
- * suffix ("HOME") or the full YOPLAI_ name ("YOPLAI_HOME").
+ * suffix ("HOME") or the full MAGE_ name ("MAGE_HOME").
  */
 export function readEnv(name: string): string | undefined {
-  const suffix = name.startsWith("YOPLAI_") ? name.slice("YOPLAI_".length) : name;
+  const suffix = name.startsWith("MAGE_") ? name.slice("MAGE_".length) : name;
 
-  const value = trimValue(process.env[`YOPLAI_${suffix}`]);
+  const value = trimValue(process.env[`MAGE_${suffix}`]);
   if (value) return value;
 
   const legacyValue = trimValue(process.env[`AIHUB_${suffix}`]);
@@ -41,7 +41,7 @@ export function readEnv(name: string): string | undefined {
     if (!warnedEnvVars.has(suffix)) {
       warnedEnvVars.add(suffix);
       console.warn(
-        `[config] AIHUB_${suffix} is deprecated; set YOPLAI_${suffix} instead.`
+        `[config] AIHUB_${suffix} is deprecated; set MAGE_${suffix} instead.`
       );
     }
     return legacyValue;
@@ -50,12 +50,12 @@ export function readEnv(name: string): string | undefined {
   return undefined;
 }
 
-const HOME_PLACEHOLDER = /^\$(YOPLAI|AIHUB)_HOME(?=\/|$)/;
+const HOME_PLACEHOLDER = /^\$(MAGE|AIHUB)_HOME(?=\/|$)/;
 let warnedHomePlaceholder = false;
 
 /**
- * Expands a leading `$YOPLAI_HOME` placeholder inside a config *value* (e.g.
- * `"$YOPLAI_HOME/agents/*"`), accepting the deprecated `$AIHUB_HOME` form
+ * Expands a leading `$MAGE_HOME` placeholder inside a config *value* (e.g.
+ * `"$MAGE_HOME/agents/*"`), accepting the deprecated `$AIHUB_HOME` form
  * (warning once) so configs written before the rename keep resolving.
  * Values without the placeholder are returned unchanged.
  */
@@ -66,14 +66,14 @@ export function expandHomePlaceholder(value: string, homeDir: string): string {
   if (match[1] === "AIHUB" && !warnedHomePlaceholder) {
     warnedHomePlaceholder = true;
     console.warn(
-      "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $YOPLAI_HOME."
+      "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $MAGE_HOME."
     );
   }
 
   return homeDir + value.slice(match[0].length);
 }
 
-const CONFIG_FILENAME = "yoplai.json";
+const CONFIG_FILENAME = "mage.json";
 const LEGACY_CONFIG_FILENAME = "aihub.json";
 
 /** True when `dir` holds a config file under the current or the legacy name. */
@@ -90,24 +90,24 @@ let warnedLegacyConfigEnvPredecessor = false;
 let warnedLegacyDefaultHomeDir = false;
 
 export function resolveHomeDir(): string {
-  const homeDir = trimValue(process.env.YOPLAI_HOME);
+  const homeDir = trimValue(process.env.MAGE_HOME);
   if (homeDir) return expandPath(homeDir);
 
   const legacyHomeDir = trimValue(process.env.AIHUB_HOME);
   if (legacyHomeDir) {
     if (!warnedLegacyHomeEnv) {
       warnedLegacyHomeEnv = true;
-      console.warn("[config] AIHUB_HOME is deprecated; set YOPLAI_HOME instead.");
+      console.warn("[config] AIHUB_HOME is deprecated; set MAGE_HOME instead.");
     }
     return expandPath(legacyHomeDir);
   }
 
-  const legacyConfigPath = trimValue(process.env.YOPLAI_CONFIG);
+  const legacyConfigPath = trimValue(process.env.MAGE_CONFIG);
   if (legacyConfigPath) {
     if (!warnedLegacyConfigEnv) {
       warnedLegacyConfigEnv = true;
       console.warn(
-        "[config] YOPLAI_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+        "[config] MAGE_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
       );
     }
     return path.dirname(expandPath(legacyConfigPath));
@@ -118,16 +118,16 @@ export function resolveHomeDir(): string {
     if (!warnedLegacyConfigEnvPredecessor) {
       warnedLegacyConfigEnvPredecessor = true;
       console.warn(
-        "[config] AIHUB_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+        "[config] AIHUB_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
       );
     }
     return path.dirname(expandPath(legacyConfigPathPredecessor));
   }
 
-  // Key on the config file, never on directory existence: an empty ~/.yoplai
+  // Key on the config file, never on directory existence: an empty ~/.mage
   // created by any stray write would otherwise silently sever a legacy install
   // from its config, .env and auth.json.
-  const defaultHomeDir = path.join(os.homedir(), ".yoplai");
+  const defaultHomeDir = path.join(os.homedir(), ".mage");
   if (hasConfigFile(defaultHomeDir)) return defaultHomeDir;
 
   const legacyDefaultHomeDir = path.join(os.homedir(), ".aihub");
@@ -135,7 +135,7 @@ export function resolveHomeDir(): string {
     if (!warnedLegacyDefaultHomeDir) {
       warnedLegacyDefaultHomeDir = true;
       console.warn(
-        `[config] Using legacy ${legacyDefaultHomeDir}; migrate it to ${defaultHomeDir} or set YOPLAI_HOME.`
+        `[config] Using legacy ${legacyDefaultHomeDir}; migrate it to ${defaultHomeDir} or set MAGE_HOME.`
       );
     }
     return legacyDefaultHomeDir;

@@ -1,4 +1,4 @@
-import type { AgentConfig, SlackComponentConfig } from "@yoplai/shared";
+import type { AgentConfig, SlackComponentConfig } from "@mage/shared";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -147,7 +147,7 @@ function getEventHandler(
 
 describe("Slack inbound event deduplication", () => {
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-dedupe-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-dedupe-"));
     apps.length = 0;
     receivers.length = 0;
     vi.clearAllMocks();
@@ -332,7 +332,7 @@ describe("Slack inbound event deduplication", () => {
 
 describe("Slack inbound event claim release on failure", () => {
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-dedupe-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-dedupe-"));
     apps.length = 0;
     receivers.length = 0;
     vi.clearAllMocks();
@@ -435,7 +435,7 @@ describe("per-agent Slack bot inbound event deduplication", () => {
   };
 
   beforeEach(async () => {
-    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-slack-dedupe-"));
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-dedupe-"));
     apps.length = 0;
     receivers.length = 0;
     vi.clearAllMocks();

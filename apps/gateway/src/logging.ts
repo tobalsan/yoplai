@@ -1,4 +1,4 @@
-import { sanitizeForStorage, sanitizeSensitiveText } from "@yoplai/shared";
+import { sanitizeForStorage, sanitizeSensitiveText } from "@mage/shared";
 
 const DETAILS_LIMIT = 500;
 

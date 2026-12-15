@@ -1,4 +1,4 @@
-import { isPiSdk, type AgentConfig } from "@yoplai/shared";
+import { isPiSdk, type AgentConfig } from "@mage/shared";
 import { CONFIG_DIR, isAgentActive, loadConfig } from "../config/index.js";
 import { DurableModeStore } from "./store.js";
 

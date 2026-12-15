@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { ModelSourceSchema } from "@yoplai/shared";
+import { ModelSourceSchema } from "@mage/shared";
 import { writeFileAtomic, writeJsonAtomic } from "../util/atomic-write.js";
 
 export const creatorFile = ".created-by.json";
@@ -110,7 +110,7 @@ export async function readAvatarUpload(file: File): Promise<UploadedAvatar> {
 
 async function defaultFaceBytes(face: number) {
   const filename = `default-${face}.webp`;
-  if (process.env.YOPLAI_WEB_DIST) return fs.readFile(path.join(process.env.YOPLAI_WEB_DIST, "avatars", filename));
+  if (process.env.MAGE_WEB_DIST) return fs.readFile(path.join(process.env.MAGE_WEB_DIST, "avatars", filename));
   const bundled = fileURLToPath(new URL(`./avatars/${filename}`, import.meta.url));
   try {
     return await fs.readFile(bundled);

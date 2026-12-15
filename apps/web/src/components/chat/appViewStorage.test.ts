@@ -22,11 +22,11 @@ describe("saved chat panel tabs", () => {
   it("keeps the gateway and query of a remote dashboard frame, and never a handle", () => {
     save("maple", "morning", { tabs: [{ key: "east\nlarge", frame: { id: "garden", title: "Garden", gateway: "east", query: "week=3" } }] });
     expect(load("maple", "morning")).toEqual({ tabs: [{ key: "east\nlarge", frame: { id: "garden", title: "Garden", gateway: "east", query: "week=3" } }] });
-    expect(sessionStorage.getItem("yoplai.chat-panel-tabs.v1:maple:morning")).not.toMatch(/handle|instance/);
+    expect(sessionStorage.getItem("mage.chat-panel-tabs.v1:maple:morning")).not.toMatch(/handle|instance/);
   });
 
   it("ignores a stored frame with an invalid gateway or query", () => {
-    const key = "yoplai.chat-panel-tabs.v1:maple:morning";
+    const key = "mage.chat-panel-tabs.v1:maple:morning";
     for (const frame of [{ gateway: "" }, { gateway: 4 }, { gateway: "east", query: 5 }]) {
       sessionStorage.setItem(key, JSON.stringify({ tabs: [{ key: "k", frame: { id: "garden", title: "Garden", ...frame } }] }));
       expect(load("maple", "morning")).toBeUndefined();
@@ -38,14 +38,14 @@ describe("saved chat panel tabs", () => {
     save("maple", "evening", { tabs: [{ key: "sketch" }] });
     save("maple", "morning", { tabs: [] });
     expect(load("maple", "morning")).toBeUndefined();
-    expect(sessionStorage.getItem("yoplai.chat-panel-tabs.v1:maple:morning")).toBeNull();
+    expect(sessionStorage.getItem("mage.chat-panel-tabs.v1:maple:morning")).toBeNull();
     expect(load("maple", "evening")).toEqual({ tabs: [{ key: "sketch" }] });
     save("maple", "evening", undefined);
     expect(load("maple", "evening")).toBeUndefined();
   });
 
   it("ignores malformed JSON and invalid stored shapes", () => {
-    const key = "yoplai.chat-panel-tabs.v1:maple:morning";
+    const key = "mage.chat-panel-tabs.v1:maple:morning";
     for (const value of ["{", "null", "[]", '{}', '{"tabs":{}}', '{"tabs":[null]}', '{"tabs":[{"key":9}]}', '{"tabs":[{"key":""}]}', '{"tabs":[{"key":"notes","frame":{"id":"garden"}}]}', '{"tabs":[],"active":5}']) {
       sessionStorage.setItem(key, value);
       expect(load("maple", "morning")).toBeUndefined();

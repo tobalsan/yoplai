@@ -1,5 +1,5 @@
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
-import type { ExtensionAgentToolContext, ExtensionRunInfo } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
+import type { ExtensionAgentToolContext, ExtensionRunInfo } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 import { logWarn } from "../logging.js";
 import { getExtensionRuntime } from "./registry.js";

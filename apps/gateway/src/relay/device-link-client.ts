@@ -7,7 +7,7 @@ import {
   DEVICE_PROTOCOL_VERSION,
   parseDeviceLinkMessage,
   type DeviceCall,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { DEVICE_MAX_MESSAGE_BYTES } from "./device-registry.js";
 import type { DeviceExecutor } from "./device-exec.js";
 import { remoteDeviceUrl, remoteWsHeaders } from "./remote.js";
@@ -15,8 +15,8 @@ import type { RemoteGateway } from "./store.js";
 import { envLimit, orderedRange } from "../config/limits.js";
 import { roomCapabilities, type RoomDeviceEndpoint, type RoomPeerHub } from "../rooms/peer-hub.js";
 
-// Starting values. Tests and operators can shorten them with YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS,
-// YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS and YOPLAI_DEVICE_LINK_CHECK_MS: whole milliseconds, with a maximum
+// Starting values. Tests and operators can shorten them with MAGE_DEVICE_LINK_RECONNECT_MIN_MS,
+// MAGE_DEVICE_LINK_RECONNECT_MAX_MS and MAGE_DEVICE_LINK_CHECK_MS: whole milliseconds, with a maximum
 // below the minimum raised to it; explicit options still win.
 export const RECONNECT_MIN_MS = 1000;
 export const RECONNECT_MAX_MS = 30_000;
@@ -64,8 +64,8 @@ class DeviceLinkClient {
     private readonly options: DeviceLinkManagerOptions
   ) {
     const bounds = orderedRange(
-      options.reconnectMinMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MIN_MS", RECONNECT_MIN_MS),
-      options.reconnectMaxMs ?? envLimit("YOPLAI_DEVICE_LINK_RECONNECT_MAX_MS", RECONNECT_MAX_MS)
+      options.reconnectMinMs ?? envLimit("MAGE_DEVICE_LINK_RECONNECT_MIN_MS", RECONNECT_MIN_MS),
+      options.reconnectMaxMs ?? envLimit("MAGE_DEVICE_LINK_RECONNECT_MAX_MS", RECONNECT_MAX_MS)
     );
     this.reconnectMinMs = bounds.minMs;
     this.reconnectMaxMs = bounds.maxMs;
@@ -237,7 +237,7 @@ export function linkedRoomPeerKey(gateway: RemoteGateway): string {
 }
 
 /**
- * Keeps one device link for each linked gateway. `yoplai connect` and `yoplai disconnect` run in
+ * Keeps one device link for each linked gateway. `mage connect` and `mage disconnect` run in
  * another process, so the manager checks the list of gateways on a timer.
  */
 export class DeviceLinkManager {
@@ -248,7 +248,7 @@ export class DeviceLinkManager {
 
   start(): void {
     this.reconcile();
-    this.timer = setInterval(() => this.reconcile(), this.options.checkIntervalMs ?? envLimit("YOPLAI_DEVICE_LINK_CHECK_MS", GATEWAY_CHECK_MS));
+    this.timer = setInterval(() => this.reconcile(), this.options.checkIntervalMs ?? envLimit("MAGE_DEVICE_LINK_CHECK_MS", GATEWAY_CHECK_MS));
     this.timer.unref();
   }
 

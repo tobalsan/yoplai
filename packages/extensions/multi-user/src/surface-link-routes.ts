@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { getSurfaceLinkService, platformName, type GatewayConfig } from "@yoplai/shared";
+import { getSurfaceLinkService, platformName, type GatewayConfig } from "@mage/shared";
 import { getRequestAuthContext, isVerifiedBearerRequest } from "./middleware.js";
 import { getMultiUserRuntime } from "./runtime-state.js";
 import { getEligibleAccount } from "./users.js";

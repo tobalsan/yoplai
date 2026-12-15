@@ -1,7 +1,7 @@
 import {
   createChannelBotRegistry, type ChannelHistoryReader, type ChannelIngress, type ChannelOwnerResolver,
   type ChannelPlaceVerifier, type ChannelVerifier,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import type { DiscordBot } from "./bot.js";
 
 export const {

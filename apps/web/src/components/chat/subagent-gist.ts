@@ -1,5 +1,5 @@
 import { marked, type Token, type Tokens } from "marked";
-import type { FeedItem } from "@yoplai/shared/types";
+import type { FeedItem } from "@mage/shared/types";
 
 function plainText(tokens: Token[], separator = ""): string {
   return tokens.map((token) => {

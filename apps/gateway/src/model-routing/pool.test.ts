@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelRoutingRow } from "@yoplai/shared";
+import type { ModelRoutingRow } from "@mage/shared";
 import { selectPool, type PoolSnapshots } from "./pool.js";
 
 const row: ModelRoutingRow = {

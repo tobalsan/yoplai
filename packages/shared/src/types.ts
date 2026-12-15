@@ -153,10 +153,10 @@ export const DiscordConfigSchema = z.object({
   mentionPatterns: z.array(z.string()).optional(),
   allowBots: z.union([z.boolean(), z.array(z.string())]).optional(),
 
-  // Yoplai-only: broadcast main-session responses to a Discord channel
+  // Mage-only: broadcast main-session responses to a Discord channel
   broadcastToChannel: z.string().optional(),
 
-  // Yoplai-only: Discord forum channels this agent subscribes to.
+  // Mage-only: Discord forum channels this agent subscribes to.
   forumChannels: z.array(z.string().min(1)).optional(),
 
   // Opt-in tool-call visibility (ALG-292): surface the agent's tool calls as
@@ -267,7 +267,7 @@ export const AgentSandboxConfigSchema = z
   .object({
     enabled: z.boolean().optional().default(false),
     durable: z.boolean().optional().default(false),
-    image: z.string().optional().default("yoplai-agent:latest"),
+    image: z.string().optional().default("mage-agent:latest"),
     network: z.string().optional(),
     memory: z.string().optional().default("2g"),
     cpus: z.number().optional().default(1),
@@ -1240,7 +1240,7 @@ export const MountAllowlistSchema = z.object({
 export type MountAllowlist = z.infer<typeof MountAllowlistSchema>;
 
 export const SandboxNetworkSchema = z.object({
-  name: z.string().optional().default("yoplai-agents"),
+  name: z.string().optional().default("mage-agents"),
   internal: z.boolean().optional().default(true),
 });
 export type SandboxNetwork = z.infer<typeof SandboxNetworkSchema>;
@@ -1725,7 +1725,7 @@ export type ExtensionConfigPatch = {
   removeSecrets?: string[];
 };
 
-/** A running unit of work an extension reports so `yoplai gateway restart` can refuse. */
+/** A running unit of work an extension reports so `mage gateway restart` can refuse. */
 export interface ActiveWorkItem {
   kind: "subagent" | "worker";
   id?: string;

@@ -3,7 +3,7 @@ import type {
   QuotaSnapshot,
   QuotaSource,
   QuotaWindow,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { QUOTA_MAX_AGE_SECONDS } from "./constants.js";
 
 type Observation = {

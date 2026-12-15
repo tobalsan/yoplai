@@ -1,12 +1,12 @@
-# Yoplai
+# Mage
 
 Self-hosted gateway for running AI agents through a web UI, CLI, messaging channels, scheduled jobs, and tracker orchestration.
 
-![Dashboard](./yoplai.png)
+![Dashboard](./mage.png)
 
-Yoplai keeps configuration, conversations, and project data on your machine. Start with one agent locally, then add channels, automation, authentication, or container isolation as needed.
+Mage keeps configuration, conversations, and project data on your machine. Start with one agent locally, then add channels, automation, authentication, or container isolation as needed.
 
-See the [desktop guide](apps/desktop/README.md) to run Yoplai in a desktop window or build the macOS app.
+See the [desktop guide](apps/desktop/README.md) to run Mage in a desktop window or build the macOS app.
 
 ## What you get
 
@@ -14,7 +14,7 @@ See the [desktop guide](apps/desktop/README.md) to run Yoplai in a desktop windo
 - Write Markdown in chat and Room messages, including quotes, lists, and code blocks with a copy button.
 - Open **Memory** in Durable chat. On phones, the progress ring opens Memory. Use the circle beside an open loop to mark it done.
 - Multiple configurable agents and native subagent delegation on hosts and in sandboxes
-- Desktop setup and **Agents → New agent** show full-screen progress while Yoplai creates an agent.
+- Desktop setup and **Agents → New agent** show full-screen progress while Mage creates an agent.
 - On single-user gateways, set what your agents call you in **Settings → General**. Add an email for Gravatar or upload a profile photo.
 - Opt-in [session model routing](docs/model-routing.md) for Pi chat, with durable model locks, subscription quota selection, shadow rollout and off-mode rollback.
 - Optional Discord, Slack, Telegram, Mattermost, IRC, and webhook entry points
@@ -52,20 +52,20 @@ pnpm --version
 ### 2. Clone and install
 
 ```bash
-git clone https://github.com/tobalsan/yoplai.git
-cd yoplai
+git clone https://github.com/algodynai/mage.git
+cd mage
 pnpm install
 ```
 
 ### 3. Create the local configuration
 
-Yoplai reads `$YOPLAI_HOME/yoplai.json`. The default home is `~/.yoplai`; setting it explicitly makes later commands predictable.
+Mage reads `$MAGE_HOME/mage.json`. The default home is `~/.mage`; setting it explicitly makes later commands predictable.
 
 ```bash
-export YOPLAI_HOME="$HOME/.yoplai"
-mkdir -p "$YOPLAI_HOME/agents/my-agent"
+export MAGE_HOME="$HOME/.mage"
+mkdir -p "$MAGE_HOME/agents/my-agent"
 
-cat > "$YOPLAI_HOME/yoplai.json" <<'JSON'
+cat > "$MAGE_HOME/mage.json" <<'JSON'
 {
   "version": 3,
   "agents": ["agents/*"],
@@ -80,14 +80,14 @@ cat > "$YOPLAI_HOME/yoplai.json" <<'JSON'
 JSON
 ```
 
-`agents` paths are relative to `yoplai.json`. Yoplai does not create this file automatically.
+`agents` paths are relative to `mage.json`. Mage does not create this file automatically.
 
 ### 4. Configure one agent
 
 Agent folder name and `id` must match:
 
 ```bash
-cat > "$YOPLAI_HOME/agents/my-agent/agent.yaml" <<'YAML'
+cat > "$MAGE_HOME/agents/my-agent/agent.yaml" <<'YAML'
 id: my-agent
 name: My Agent
 language: en
@@ -99,37 +99,37 @@ model:
 YAML
 ```
 
-Set `branding.name` in `yoplai.json` to customize the name in the web app, gateway pages, and agent prompts. An unset or blank name uses the default.
+Set `branding.name` in `mage.json` to customize the name in the web app, gateway pages, and agent prompts. An unset or blank name uses the default.
 
 Set `language` to `en` (the default) or `fr` to localize fixed messages shown when a run fails. The optional `notifications.adminChannel` points to a named entry under `notifications.channels`; quota failures notify that channel at most once per provider/model per hour. For example, the config above sends to the Slack channel configured as `ops`.
 
-Yoplai creates missing workspace prompt files (`AGENTS.md` and `USER.md`) on first run. You can edit them later to customize agent behavior.
+Mage creates missing workspace prompt files (`AGENTS.md` and `USER.md`) on first run. You can edit them later to customize agent behavior.
 
 Agents preserve stored OAuth credentials when `auth.mode: oauth` is set or `auth.mode` is omitted (automatic selection), including per-run model overrides and fallback models. Use `auth.mode: api_key` to require an API key instead of stored OAuth for the agent's configured model.
 
 ### 5. Build and authenticate
 
-Build before running any `pnpm yoplai` command from a fresh clone:
+Build before running any `pnpm mage` command from a fresh clone:
 
 ```bash
 pnpm build
 pnpm build:web
-pnpm yoplai auth login anthropic
-pnpm yoplai auth status
+pnpm mage auth login anthropic
+pnpm mage auth status
 ```
 
-Follow OAuth instructions printed in terminal. Credentials are stored under `$YOPLAI_HOME`; do not commit that directory. `auth login` only lists OAuth providers (e.g. `anthropic`, `openai-codex`). Every other provider is API-key based and needs no login: set the provider's env var (`<PROVIDER>_API_KEY`, e.g. `OPENCODE_API_KEY` for `opencode-go`, `OPENROUTER_API_KEY` for `openrouter`; see the [provider table](https://pi.dev/docs/latest/providers#api-keys)) in your shell or `$YOPLAI_HOME/.env`, and reference it with `$env:NAME`—never put plaintext secrets in tracked configuration.
+Follow OAuth instructions printed in terminal. Credentials are stored under `$MAGE_HOME`; do not commit that directory. `auth login` only lists OAuth providers (e.g. `anthropic`, `openai-codex`). Every other provider is API-key based and needs no login: set the provider's env var (`<PROVIDER>_API_KEY`, e.g. `OPENCODE_API_KEY` for `opencode-go`, `OPENROUTER_API_KEY` for `openrouter`; see the [provider table](https://pi.dev/docs/latest/providers#api-keys)) in your shell or `$MAGE_HOME/.env`, and reference it with `$env:NAME`—never put plaintext secrets in tracked configuration.
 
-If a newly released model is missing from Yoplai's bundled catalog, run `pnpm yoplai models refresh` to update `$YOPLAI_HOME/models-store.json`, then restart the gateway.
+If a newly released model is missing from Mage's bundled catalog, run `pnpm mage models refresh` to update `$MAGE_HOME/models-store.json`, then restart the gateway.
 
-Yoplai no longer reads Pi CLI, Codex CLI, Claude Code or OpenCode logins, and the `externalLogins` setting is ignored. To use those CLIs, install their runtime extension (`pi-cli`, `codex`, `claude-code`, `opencode`) from the extension catalog; an agent saved with a Pi login must be pointed at another model.
+Mage no longer reads Pi CLI, Codex CLI, Claude Code or OpenCode logins, and the `externalLogins` setting is ignored. To use those CLIs, install their runtime extension (`pi-cli`, `codex`, `claude-code`, `opencode`) from the extension catalog; an agent saved with a Pi login must be pointed at another model.
 
 CLI agents with large MCP tool catalogs load tool schemas on demand so the CLI does not silently drop tools. This is automatic; small catalogs are unchanged.
 
-### 6. Start Yoplai
+### 6. Start Mage
 
 ```bash
-pnpm yoplai gateway
+pnpm mage gateway
 ```
 
 Keep terminal open. Then visit:
@@ -142,7 +142,7 @@ Keep terminal open. Then visit:
 In another terminal:
 
 ```bash
-export YOPLAI_HOME="$HOME/.yoplai"
+export MAGE_HOME="$HOME/.mage"
 curl -fsS http://127.0.0.1:4000/health
 curl -fsS http://127.0.0.1:4000/api/agents
 ```
@@ -160,9 +160,9 @@ Once foreground startup works, see [Self-hosting](docs/self-hosting.md) for back
 
 Choose a **main agent** on your first home visit: home then opens a fresh chat with that agent, ready for your first message. With only one available agent, this happens automatically. Change your choice from the star button in the chat header or the star on an agent's card on the **Agents** page (with a confirmation); the main agent is listed first and highlighted there, and the chat header's cog opens that agent's settings; all other agents remain available there. The preference is personal and survives logout, browser changes, and gateway restarts in both single-user and multi-user installs. Opening a blank chat creates no saved session until you send a message.
 
-Manage skills from **Skills** below Agents: uploads and imports start private and off, while **Create skill** opens a new chat with your main agent (or an agent picker) and fills in the interview prompt for you to send; the agent saves with `skill_save`. In multi-user mode, a superadmin can mark an agent workspace skill as **System** on **Admin → Skills**. This hides the skill from the **Skills** page. Agents still load it. Operators curate defaults in `$YOPLAI_HOME/skill-library/default/<name>/SKILL.md`, optionally adding `.yoplai.json` with `{ "agents": ["hr"] }`; user content, enable settings, sharing, import-token hashes and the last ten versions live under `skill-library/`. Existing agent workspace `skills/` folders keep loading unchanged and appear read-only; defaults and the `dashboard` and `skill-creator` built-ins are always on and appear only in **Admin → Skills**. See [Skill sources](docs/models-and-skills.md#skill-sources) for all sources and their load order.
+Manage skills from **Skills** below Agents: uploads and imports start private and off, while **Create skill** opens a new chat with your main agent (or an agent picker) and fills in the interview prompt for you to send; the agent saves with `skill_save`. In multi-user mode, a superadmin can mark an agent workspace skill as **System** on **Admin → Skills**. This hides the skill from the **Skills** page. Agents still load it. Operators curate defaults in `$MAGE_HOME/skill-library/default/<name>/SKILL.md`, optionally adding `.mage.json` with `{ "agents": ["hr"] }`; user content, enable settings, sharing, import-token hashes and the last ten versions live under `skill-library/`. Existing agent workspace `skills/` folders keep loading unchanged and appear read-only; defaults and the `dashboard` and `skill-creator` built-ins are always on and appear only in **Admin → Skills**. See [Skill sources](docs/models-and-skills.md#skill-sources) for all sources and their load order.
 
-Use **Agent settings** to select a main model and an optional fallback model in the same picker. Edit `$YOPLAI_HOME/agents/my-agent/agent.yaml` to change model or agent settings. Edit prompt files in the same folder to define identity and instructions.
+Use **Agent settings** to select a main model and an optional fallback model in the same picker. Edit `$MAGE_HOME/agents/my-agent/agent.yaml` to change model or agent settings. Edit prompt files in the same folder to define identity and instructions.
 
 Set an optional **Role** when creating or editing an agent. The sidebar, chat header, pickers, and catalog use the role under the agent name, with **Description** as the fallback. The description also seeds the initial instructions when you create the agent.
 
@@ -195,17 +195,17 @@ Connecting an OAuth extension from settings takes you to the provider in the sam
 
 ## Link a remote gateway
 
-Run `yoplai connect https://remote.example.com --name ams` on your local gateway, or open the page `/settings/linked-gateways`. Your browser opens the remote gateway. Sign in there and approve this computer. Your local gateway then stores its own key, so you copy no token. The agents of the remote gateway show in the agent list as `<agentId>@ams`, with a small `@ams` mark, and you chat with them on the local page. The remote gateway must run in multi-user mode with email or Google sign-in. A remote gateway with no sign-in links at once with no page and no key.
+Run `mage connect https://remote.example.com --name ams` on your local gateway, or open the page `/settings/linked-gateways`. Your browser opens the remote gateway. Sign in there and approve this computer. Your local gateway then stores its own key, so you copy no token. The agents of the remote gateway show in the agent list as `<agentId>@ams`, with a small `@ams` mark, and you chat with them on the local page. The remote gateway must run in multi-user mode with email or Google sign-in. A remote gateway with no sign-in links at once with no page and no key.
 
-Use `--no-browser` to print the sign-in address and open it yourself. The browser must run on the same computer as the local gateway. The address of the remote must be `https://` and an origin only (no path). Use `--token <user token>` (create one with `yoplai user token create` there) only for an older remote that has no browser sign-in.
+Use `--no-browser` to print the sign-in address and open it yourself. The browser must run on the same computer as the local gateway. The address of the remote must be `https://` and an origin only (no path). Use `--token <user token>` (create one with `mage user token create` there) only for an older remote that has no browser sign-in.
 
-A browser link has its own key. It expires after 90 days, and you link again to renew it. A link shows its account, device, key state, and connection state on `/settings/linked-gateways`. `yoplai remotes` lists links. `yoplai disconnect ams` revokes the key on the remote gateway and removes the link. If the remote is offline, the link stays. Use `yoplai disconnect ams --local-only` (or **Remove locally**) to remove it from this computer only. The remote key then stays valid until you revoke it or it expires. You see and revoke your linked devices on the remote gateway at `/account/gateway-links`. If a link attempt ends with "uncertain", revoke the key there first, then link again.
+A browser link has its own key. It expires after 90 days, and you link again to renew it. A link shows its account, device, key state, and connection state on `/settings/linked-gateways`. `mage remotes` lists links. `mage disconnect ams` revokes the key on the remote gateway and removes the link. If the remote is offline, the link stays. Use `mage disconnect ams --local-only` (or **Remove locally**) to remove it from this computer only. The remote key then stays valid until you revoke it or it expires. You see and revoke your linked devices on the remote gateway at `/account/gateway-links`. If a link attempt ends with "uncertain", revoke the key there first, then link again.
 
 The link works only when the local gateway listens on `127.0.0.1` and multi-user mode and Tailscale serve are off. A gateway bound to another loopback address (such as `::1`) keeps its saved links but cannot start a new browser link.
 
 Settings pages of a remote agent (extensions, MCP servers, connections, schedules, webhooks, dashboards, teams) work on the local page. Open them from the settings link of the chat, or at `/agents/<agentId>@<name>/edit`. Open the dashboards of one remote gateway at `/dashboards?gateway=<name>`. A sign-in for a remote agent opens in a popup that your browser must allow, and the page confirms it from the remote status. The remote gateway decides every permission. Remote dashboards open on the local page at `/remote-dashboards/<gateway>/<id>`, and in a chat panel for a remote agent. The page shows a dashboard through a trusted shell, and Chat and annotation follow the access that the remote gateway reports.
 
-The remote gateway must run this version of Yoplai (update it before the local gateway). The local gateway needs no provider or scheduler extension to forward these requests. The linked key defines who you are on the remote gateway, so it decides your personal connections and administrative rights.
+The remote gateway must run this version of Mage (update it before the local gateway). The local gateway needs no provider or scheduler extension to forward these requests. The linked key defines who you are on the remote gateway, so it decides your personal connections and administrative rights.
 
 Known limitations:
 
@@ -232,9 +232,9 @@ Secret files: a read of a common secret file gets a refusal with no prompt, in A
 - The file `.docker/config.json`.
 - File names: `.env` and `.env.<x>` (not `.env.example`, `.env.sample`, `.env.template`, `.env.dist`), `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `auth.json`, `credentials`, `credentials.json`, and names that start with `id_rsa`, `id_dsa`, `id_ecdsa`, or `id_ed25519`.
 - File types: `.pem`, `.key`, `.p12`, `.pfx`, `.keychain-db`, `.kdbx`.
-- In the Yoplai home: `remote-gateways.json`, `device-settings.json`, `user-token.json`, `auth.db`.
+- In the Mage home: `remote-gateways.json`, `device-settings.json`, `user-token.json`, `auth.db`.
 
-Limits: the rules match names and real paths. A hard link to a secret file, a copy with a different name, and a file that a local process swaps during a call are not covered. `device_bash` is not covered. If Yoplai cannot find the real path of a file, it refuses the read.
+Limits: the rules match names and real paths. A hard link to a secret file, a copy with a different name, and a file that a local process swaps during a call are not covered. `device_bash` is not covered. If Mage cannot find the real path of a file, it refuses the read.
 
 The check also covers the real path behind a symbolic link. A command (`device_bash`) is not checked against this list. It asks in Ask and Workspace mode, so you see the command first. The card shows the whole command. A command over 20,000 characters that needs approval gets a refusal. The agent must write it to a script file and run the file.
 
@@ -246,25 +246,25 @@ Scheduled jobs: a job gets the device tools only when its config has `requiresDe
 
 ## Troubleshooting
 
-### `yoplai.json` not found
+### `mage.json` not found
 
-Confirm `YOPLAI_HOME` is exported in the terminal running gateway and that `$YOPLAI_HOME/yoplai.json` exists.
+Confirm `MAGE_HOME` is exported in the terminal running gateway and that `$MAGE_HOME/mage.json` exists.
 
 ### Agent missing or invalid
 
-Confirm `$YOPLAI_HOME/agents/my-agent/agent.yaml` exists and its `id` matches folder name. Check gateway terminal for validation errors.
+Confirm `$MAGE_HOME/agents/my-agent/agent.yaml` exists and its `id` matches folder name. Check gateway terminal for validation errors.
 
 ### Authentication or provider error
 
-Run `pnpm yoplai auth status`. Re-run `pnpm yoplai auth login anthropic` if needed, then restart gateway.
+Run `pnpm mage auth status`. Re-run `pnpm mage auth login anthropic` if needed, then restart gateway.
 
 ### `dist` or CLI module not found
 
-Run `pnpm build && pnpm build:web` before `pnpm yoplai ...`.
+Run `pnpm build && pnpm build:web` before `pnpm mage ...`.
 
 ### Port already in use
 
-Change `gateway.port` and `ui.port` in `yoplai.json`, then use those ports for health and browser checks.
+Change `gateway.port` and `ui.port` in `mage.json`, then use those ports for health and browser checks.
 
 ### Docker error
 

@@ -1,4 +1,4 @@
-import { ContainerFileOutputRequestSchema, type GatewayConfig } from "@yoplai/shared";
+import { ContainerFileOutputRequestSchema, type GatewayConfig } from "@mage/shared";
 import { executeAgentUpdateInstructions, executeSharedUpdateSystemFile, instructionTools } from "../instructions/tools.js";
 import { captureSendFile } from "../mcp-apps/capture.js";
 import { executeGenerateImage, generateImageTool } from "../media/generate-tool.js";

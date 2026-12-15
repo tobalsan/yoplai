@@ -1,4 +1,4 @@
-import type { ChannelAdmission } from "@yoplai/shared";
+import type { ChannelAdmission } from "@mage/shared";
 import type { MattermostRestClient } from "../client.js";
 
 /** Emoji names (Mattermost uses names, not characters). */

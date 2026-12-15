@@ -18,7 +18,7 @@ import {
   type AgentConfig,
   type Extension,
   type GatewayConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   clearConfigCacheForTests,
   loadConfig,
@@ -64,7 +64,7 @@ vi.mock("../../media/describe.js", () => ({
   describeImage: vi.fn(async () => ""),
 }));
 
-vi.mock("@yoplai/shared/node/system-files", () => ({
+vi.mock("@mage/shared/node/system-files", () => ({
   resolveSystemFiles: vi.fn(async () => [{ path: "USER.md", content: "user" }]),
 }));
 
@@ -85,9 +85,9 @@ vi.mock("node:child_process", () => ({
   execFileSync: vi.fn(),
 }));
 
-const OUTPUT_START = "---YOPLAI_OUTPUT_START---";
-const OUTPUT_END = "---YOPLAI_OUTPUT_END---";
-const EVENT_PREFIX = "---YOPLAI_EVENT---";
+const OUTPUT_START = "---MAGE_OUTPUT_START---";
+const OUTPUT_END = "---MAGE_OUTPUT_END---";
+const EVENT_PREFIX = "---MAGE_EVENT---";
 
 class FakeDockerProcess extends EventEmitter {
   stdout = new PassThrough();
@@ -131,7 +131,7 @@ const tempDirs: string[] = [];
 
 function tempDir(): string {
   const dir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "yoplai-container-adapter-")
+    path.join(os.tmpdir(), "mage-container-adapter-")
   );
   tempDirs.push(dir);
   return dir;
@@ -161,7 +161,7 @@ function createAgent(
     },
     sandbox: {
       enabled: true,
-      image: "yoplai-agent:latest",
+      image: "mage-agent:latest",
       memory: "2g",
       cpus: 1,
       workspaceWritable: false,
@@ -288,14 +288,14 @@ beforeEach(() => {
   mockResolveOAuthTokens.mockResolvedValue(undefined);
   mockReadQuotaCredential.mockReturnValue(undefined);
   modelQuotaStore.list();
-  delete process.env.YOPLAI_HOME;
+  delete process.env.MAGE_HOME;
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   clearConfigCacheForTests();
-  delete process.env.YOPLAI_HOME;
+  delete process.env.MAGE_HOME;
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -304,7 +304,7 @@ afterEach(() => {
 describe("container adapter", () => {
   it("keeps the transport origin available to extension tools called by the launched container", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const extension: Extension = {
@@ -344,7 +344,7 @@ describe("container adapter", () => {
   // Exercises recording and callback isolation through fake Docker, not image deployment.
   it("records an authorized quota frame without forwarding it into chat", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     mockResolveOAuthTokens.mockResolvedValue({ anthropic: { accessToken: "fixture-access", expiresAt: Date.now() + 3600000 } });
@@ -377,7 +377,7 @@ describe("container adapter", () => {
     "drops quota frames for %s while chat continues",
     async (scenario) => {
       const root = tempDir();
-      process.env.YOPLAI_HOME = path.join(root, "yoplai");
+      process.env.MAGE_HOME = path.join(root, "mage");
       const agent = createAgent(root);
       setConfig(agent, root);
       const token = { accessToken: "fixture-access", expiresAt: Date.now() + 3600000 };
@@ -411,7 +411,7 @@ describe("container adapter", () => {
   );
   it("logs invalid-request fallbacks at error across stderr chunk boundaries", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -455,7 +455,7 @@ describe("container adapter", () => {
   // Startup seams approved by Thinh on ALG-492 (2026-10-17).
   it.each(["setup", "publication", "runner startup"])("honors cancellation during %s and accepts a later run", async (phase) => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -492,8 +492,8 @@ describe("container adapter", () => {
 
   it("spawns docker and writes ContainerInput to stdin", async () => {
     const root = tempDir();
-    const homeDir = path.join(root, "yoplai");
-    process.env.YOPLAI_HOME = homeDir;
+    const homeDir = path.join(root, "mage");
+    process.env.MAGE_HOME = homeDir;
     const agent = createAgent(root);
     setConfig(agent, root);
     mockGetExtensionAgentTools.mockResolvedValue([
@@ -516,7 +516,7 @@ describe("container adapter", () => {
     expect(getContainerTokenContext(input.agentToken)).toMatchObject({
       agentId: "cloud",
       sessionId: "session-1",
-      containerName: expect.stringMatching(/^yoplai-agent-cloud-/),
+      containerName: expect.stringMatching(/^mage-agent-cloud-/),
     });
     getContainerTokenContext(input.agentToken)?.emitProgress?.({
       label: "Checkpoint saved.",
@@ -580,7 +580,7 @@ describe("container adapter", () => {
     expect(input.agentToken).toEqual(expect.any(String));
     expect(params.onSessionHandle).toHaveBeenCalledWith(
       expect.objectContaining({
-        containerName: expect.stringMatching(/^yoplai-agent-cloud-/),
+        containerName: expect.stringMatching(/^mage-agent-cloud-/),
         agentId: "cloud",
         sessionId: "session-1",
         runId: input.runId,
@@ -599,7 +599,7 @@ describe("container adapter", () => {
 
   it("scopes OAuth renewal to the override provider seeded for the run", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     mockResolveOAuthTokens.mockResolvedValue({
@@ -630,7 +630,7 @@ describe("container adapter", () => {
 
   it("surfaces docker run stderr when extra network attach races a failed container start", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root, { onecliSandboxNetwork: "config_onecli" });
 
@@ -661,7 +661,7 @@ describe("container adapter", () => {
 
   it("streams history events in real time from stdout", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -727,7 +727,7 @@ describe("container adapter", () => {
 
   it("hides lifecycle tool events from the container stream", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     mockGetExtensionAgentTools.mockReturnValue([
@@ -778,7 +778,7 @@ describe("container adapter", () => {
 
   it("hides lifecycle tool events from final container history", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     mockGetExtensionAgentTools.mockReturnValue([
@@ -835,7 +835,7 @@ describe("container adapter", () => {
 
   it.each(["streaming", "final"])("preserves nested tool parents in %s container output", async (mode) => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -863,7 +863,7 @@ describe("container adapter", () => {
 
   it("emits system_context from gateway for container runs", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -909,7 +909,7 @@ describe("container adapter", () => {
 
   it("warns once for a missing legacy file_output and preserves the error event", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -926,7 +926,7 @@ describe("container adapter", () => {
     processes[0].emitOutput({ text: "done" });
     processes[0].finish(0);
     await expect(run).resolves.toEqual({ text: "done", aborted: undefined });
-    const message = `ENOENT: no such file or directory, realpath '${path.join(root, "yoplai", "agents", "cloud", "data", "missing.csv")}'`;
+    const message = `ENOENT: no such file or directory, realpath '${path.join(root, "mage", "agents", "cloud", "data", "missing.csv")}'`;
     expect(log).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(log.mock.calls[0][0]))).toEqual({
       level: "warn", ts: expect.any(String),
@@ -949,8 +949,8 @@ describe("container adapter", () => {
 
   it("logs one error for a legacy file_output outbound I/O failure", async () => {
     const root = tempDir();
-    const homeDir = path.join(root, "yoplai");
-    process.env.YOPLAI_HOME = homeDir;
+    const homeDir = path.join(root, "mage");
+    process.env.MAGE_HOME = homeDir;
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -994,8 +994,8 @@ describe("container adapter", () => {
 
   it("copies file_output events to outbound media", async () => {
     const root = tempDir();
-    const homeDir = path.join(root, "yoplai");
-    process.env.YOPLAI_HOME = homeDir;
+    const homeDir = path.join(root, "mage");
+    process.env.MAGE_HOME = homeDir;
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1148,8 +1148,8 @@ describe("container adapter", () => {
 
   it("isolates follow-ups and aborts between two live runs of one agent", async () => {
     const root = tempDir();
-    const homeDir = path.join(root, "yoplai");
-    process.env.YOPLAI_HOME = homeDir;
+    const homeDir = path.join(root, "mage");
+    process.env.MAGE_HOME = homeDir;
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1199,8 +1199,8 @@ describe("container adapter", () => {
 
   it("removes only its own ipc namespace when the run settles", async () => {
     const root = tempDir();
-    const homeDir = path.join(root, "yoplai");
-    process.env.YOPLAI_HOME = homeDir;
+    const homeDir = path.join(root, "mage");
+    process.env.MAGE_HOME = homeDir;
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1225,8 +1225,8 @@ describe("container adapter", () => {
 
   it("releases the ipc namespace when the run fails before spawning", async () => {
     const root = tempDir();
-    const homeDir = path.join(root, "yoplai");
-    process.env.YOPLAI_HOME = homeDir;
+    const homeDir = path.join(root, "mage");
+    process.env.MAGE_HOME = homeDir;
     const agent = createAgent(root);
     setConfig(agent, root);
     mockSpawn();
@@ -1250,7 +1250,7 @@ describe("container adapter", () => {
   it("refuses to write into a settled run's removed namespace", async () => {
     vi.useFakeTimers();
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1283,7 +1283,7 @@ describe("container adapter", () => {
   it("stops then kills on legacy hard runtime timeout", async () => {
     vi.useFakeTimers();
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root, { timeout: 1 });
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1298,7 +1298,7 @@ describe("container adapter", () => {
     expect(signal.aborted).toBe(true);
     expect(execSpy).toHaveBeenCalledWith(
       "docker",
-      ["stop", expect.stringMatching(/^yoplai-agent-cloud-/)],
+      ["stop", expect.stringMatching(/^mage-agent-cloud-/)],
       { timeout: 10_000 },
       expect.any(Function)
     );
@@ -1306,7 +1306,7 @@ describe("container adapter", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(execSpy).toHaveBeenCalledWith(
       "docker",
-      ["kill", expect.stringMatching(/^yoplai-agent-cloud-/)],
+      ["kill", expect.stringMatching(/^mage-agent-cloud-/)],
       { timeout: 2_000 },
       expect.any(Function)
     );
@@ -1321,7 +1321,7 @@ describe("container adapter", () => {
   it("stops then kills on idle timeout", async () => {
     vi.useFakeTimers();
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root, { idleTimeout: 1, maxRunTime: 100 });
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1336,7 +1336,7 @@ describe("container adapter", () => {
     expect(signal.aborted).toBe(true);
     expect(execSpy).toHaveBeenCalledWith(
       "docker",
-      ["stop", expect.stringMatching(/^yoplai-agent-cloud-/)],
+      ["stop", expect.stringMatching(/^mage-agent-cloud-/)],
       { timeout: 10_000 },
       expect.any(Function)
     );
@@ -1344,7 +1344,7 @@ describe("container adapter", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(execSpy).toHaveBeenCalledWith(
       "docker",
-      ["kill", expect.stringMatching(/^yoplai-agent-cloud-/)],
+      ["kill", expect.stringMatching(/^mage-agent-cloud-/)],
       { timeout: 2_000 },
       expect.any(Function)
     );
@@ -1359,7 +1359,7 @@ describe("container adapter", () => {
   it("resets idle timeout on protocol activity", async () => {
     vi.useFakeTimers();
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root, { idleTimeout: 1, maxRunTime: 100 });
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1380,7 +1380,7 @@ describe("container adapter", () => {
     vi.advanceTimersByTime(1);
     expect(execSpy).toHaveBeenCalledWith(
       "docker",
-      ["stop", expect.stringMatching(/^yoplai-agent-cloud-/)],
+      ["stop", expect.stringMatching(/^mage-agent-cloud-/)],
       { timeout: 10_000 },
       expect.any(Function)
     );
@@ -1400,7 +1400,7 @@ describe("container adapter", () => {
     async ({ timeout, completeAt }) => {
       vi.useFakeTimers();
       const root = tempDir();
-      process.env.YOPLAI_HOME = path.join(root, "yoplai");
+      process.env.MAGE_HOME = path.join(root, "mage");
       const agent = createAgent(root, { idleTimeout: 300, maxRunTime: 1800 });
       setConfig(agent, root);
       const { processes } = mockSpawn();
@@ -1435,7 +1435,7 @@ describe("container adapter", () => {
   it("kills an overdue call despite queued messages, overlapping completion, and late success output", async () => {
     vi.useFakeTimers();
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root, { idleTimeout: 300, maxRunTime: 1800 });
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1502,7 +1502,7 @@ describe("container adapter", () => {
   it("lets a codemode script with timeout_ms run past 315s and stops it only at its own deadline", async () => {
     vi.useFakeTimers();
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root, { idleTimeout: 300, maxRunTime: 1800 });
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1532,7 +1532,7 @@ describe("container adapter", () => {
 
   it("rejects non-zero exits without protocol output", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1548,7 +1548,7 @@ describe("container adapter", () => {
 
   it("does not expose benign runner startup stderr as the failure", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();
@@ -1568,7 +1568,7 @@ describe("container adapter", () => {
 
   it("embeds per-agent onecli token into proxy URL", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     // Override config with top-level onecli that has per-agent token
     setLoadedConfig({
@@ -1600,7 +1600,7 @@ describe("container adapter", () => {
 
   it("rejects successful exits with missing sentinels", async () => {
     const root = tempDir();
-    process.env.YOPLAI_HOME = path.join(root, "yoplai");
+    process.env.MAGE_HOME = path.join(root, "mage");
     const agent = createAgent(root);
     setConfig(agent, root);
     const { processes } = mockSpawn();

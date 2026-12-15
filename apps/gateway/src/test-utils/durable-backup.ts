@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { DmChannelInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { DmChannelInput, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect } from "vitest";
 import { startDurableTestGateway } from "./durable-gateway.js";
 
@@ -11,7 +11,7 @@ const cli = fileURLToPath(new URL("../cli/index.ts", import.meta.url));
 
 export function restore(home: string, backup: string) {
   return promisify(execFile)(process.execPath, ["--import", "tsx", "--conditions=development", cli, "durable", "restore", backup], {
-    env: { ...process.env, YOPLAI_HOME: home }, timeout: 15_000,
+    env: { ...process.env, MAGE_HOME: home }, timeout: 15_000,
   });
 }
 

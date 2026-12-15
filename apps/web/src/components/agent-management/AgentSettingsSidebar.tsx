@@ -1,6 +1,6 @@
 import { configuredPlatformName } from "../../lib/capabilities";
 import { For, Show, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
-import type { ThinkLevel } from "@yoplai/shared/types";
+import type { ThinkLevel } from "@mage/shared/types";
 import {
   fetchAgentModels, fetchAgentSettings, saveAgentSettings, savePersonalSkills, saveWorkspaceSkills,
   type AgentSettings, type AgentSettingsPatch, type ModelChoice,

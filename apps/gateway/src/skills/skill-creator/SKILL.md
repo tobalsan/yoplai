@@ -10,9 +10,9 @@ metadata:
 
 # Skill Creator
 
-## Yoplai integration
+## Mage integration
 
-This built-in adapts the upstream skill for Yoplai Pi agents. The upstream local-checkout scripts and eval viewer are not included. Do not invoke `scripts.*`, `eval-viewer`, `claude -p`, packaging, browser-opening, or host-specific installation instructions below. Instead, run agreed examples with the tools available in this chat, show the outputs directly, and gather feedback here. The interview, writing guidance, evaluation schemas and specialist agent guides remain useful.
+This built-in adapts the upstream skill for Mage Pi agents. The upstream local-checkout scripts and eval viewer are not included. Do not invoke `scripts.*`, `eval-viewer`, `claude -p`, packaging, browser-opening, or host-specific installation instructions below. Instead, run agreed examples with the tools available in this chat, show the outputs directly, and gather feedback here. The interview, writing guidance, evaluation schemas and specialist agent guides remain useful.
 
 Save the finished skill with `skill_save` using its canonical name and all skill files. When editing a shared skill, pass its `skillId`; write access allows content edits only. The tool saves directly into the requesting user's Skills page. Never install the finished skill into a workspace or global skills directory.
 
@@ -416,7 +416,7 @@ Take `best_description` from the JSON output and update the skill's SKILL.md fro
 
 ---
 
-### Save in Yoplai
+### Save in Mage
 
 When the user is satisfied, call `skill_save` with `name` and `files: [{ path, content, encoding: "utf8" }]`. Include a root `SKILL.md` with the same name and a non-empty description, plus every referenced resource. Use `encoding: "base64"` for binary files. Pass `skillId` when updating an existing shared skill. Keep the name unchanged.
 

@@ -7,9 +7,9 @@ import { writeTestV3Config } from "../test-utils/v3-config.js";
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 async function setup(branding?: Record<string, unknown>) {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-branding-"));
-  const homeDir = path.join(tmpDir, ".yoplai");
-  process.env.YOPLAI_HOME = homeDir;
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-branding-"));
+  const homeDir = path.join(tmpDir, ".mage");
+  process.env.MAGE_HOME = homeDir;
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
   await writeTestV3Config(homeDir, {
@@ -28,7 +28,7 @@ async function setup(branding?: Record<string, unknown>) {
 
 describe("branding icon and manifest API", () => {
   const saved = {
-    home: process.env.YOPLAI_HOME,
+    home: process.env.MAGE_HOME,
     userHome: process.env.HOME,
     profile: process.env.USERPROFILE,
   };
@@ -44,7 +44,7 @@ describe("branding icon and manifest API", () => {
   });
 
   afterAll(async () => {
-    restoreEnv("YOPLAI_HOME", saved.home);
+    restoreEnv("MAGE_HOME", saved.home);
     restoreEnv("HOME", saved.userHome);
     restoreEnv("USERPROFILE", saved.profile);
     await Promise.all(dirs.map((d) => fs.rm(d, { recursive: true, force: true })));
@@ -72,10 +72,10 @@ describe("branding icon and manifest API", () => {
   });
 
   it("rejects an icon in a sibling directory that shares the home prefix", async () => {
-    const { api, tmpDir } = await setup({ icon: "../.yoplai-backup/icon.png" });
+    const { api, tmpDir } = await setup({ icon: "../.mage-backup/icon.png" });
     dirs.push(tmpDir);
-    await fs.mkdir(path.join(tmpDir, ".yoplai-backup"));
-    await fs.writeFile(path.join(tmpDir, ".yoplai-backup", "icon.png"), PNG_BYTES);
+    await fs.mkdir(path.join(tmpDir, ".mage-backup"));
+    await fs.writeFile(path.join(tmpDir, ".mage-backup", "icon.png"), PNG_BYTES);
     expect((await api.request("/branding/icon")).status).toBe(400);
   });
 
@@ -98,7 +98,7 @@ describe("branding icon and manifest API", () => {
     const { api, tmpDir } = await setup();
     dirs.push(tmpDir);
     const manifest = await (await api.request("/manifest.webmanifest")).json();
-    expect(manifest.name).toBe("Yoplai");
+    expect(manifest.name).toBe("Mage");
     expect(manifest.icons).toEqual([]);
   });
 

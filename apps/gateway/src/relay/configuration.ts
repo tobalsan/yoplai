@@ -1,7 +1,7 @@
 import { allowsCatalogWriteOrigin, ownsExtensionCatalogPath } from "../server/extension-catalog-policy.js";
-import { OAuthAuthorizationStartSchema } from "@yoplai/shared";
-import { isSupportedRemoteAgentId, splitGatewaySuffix } from "@yoplai/shared/agent-id-wire";
-import { decodeSkillId } from "@yoplai/shared/skill-id-wire";
+import { OAuthAuthorizationStartSchema } from "@mage/shared";
+import { isSupportedRemoteAgentId, splitGatewaySuffix } from "@mage/shared/agent-id-wire";
+import { decodeSkillId } from "@mage/shared/skill-id-wire";
 import { isSafeChatProjectId } from "../chat-projects/store.js";
 import { getAgent } from "../config/index.js";
 import { MAX_UPLOAD_SIZE_BYTES } from "../media/upload.js";

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { AgentYamlConfigSchema, GatewayRootConfigSchema } from "@yoplai/shared";
+import { AgentYamlConfigSchema, GatewayRootConfigSchema } from "@mage/shared";
 
 async function writeAgent(dir: string, id: string) {
   await fs.mkdir(dir, { recursive: true });
@@ -22,12 +22,12 @@ describe("config validation", () => {
     tmpDir = undefined;
   });
   it("ignores retired root and agent extensions before resolving secrets", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-retired-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-retired-config-"));
     const workspace = path.join(tmpDir, "agents", "legacy");
     await writeAgent(workspace, "legacy");
     const agentPath = path.join(workspace, "agent.yaml");
     await fs.appendFile(agentPath, "extensions:\n  threadit:\n    token: $env:RETIRED_AGENT_TOKEN\n");
-    const configPath = path.join(tmpDir, "yoplai.json");
+    const configPath = path.join(tmpDir, "mage.json");
     const original = JSON.stringify({
       version: 3,
       extensions: {
@@ -38,7 +38,7 @@ describe("config validation", () => {
       },
     });
     await fs.writeFile(configPath, original);
-    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    vi.stubEnv("MAGE_HOME", tmpDir);
     vi.stubEnv("RETIRED_AGENT_TOKEN", undefined);
     vi.stubEnv("RETIRED_ROOT_URL", undefined);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -58,14 +58,14 @@ describe("config validation", () => {
   });
 
   it("preserves omitted and explicit queue modes when loading agent YAML", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-queue-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-queue-config-"));
     const omitted = path.join(tmpDir, "agents", "omitted");
     const queued = path.join(tmpDir, "agents", "queued");
     await writeAgent(omitted, "omitted");
     await writeAgent(queued, "queued");
     await fs.appendFile(path.join(queued, "agent.yaml"), "queueMode: queue\n");
-    await fs.writeFile(path.join(tmpDir, "yoplai.json"), JSON.stringify({ version: 3, agents: "agents/*" }));
-    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    await fs.writeFile(path.join(tmpDir, "mage.json"), JSON.stringify({ version: 3, agents: "agents/*" }));
+    vi.stubEnv("MAGE_HOME", tmpDir);
     const { loadConfig } = await import("./index.js");
     const modes = Object.fromEntries(loadConfig().agents.map(({ id, queueMode }) => [id, queueMode]));
     expect(modes).toStrictEqual({ omitted: undefined, queued: "queue" });
@@ -118,16 +118,16 @@ describe("config validation", () => {
   });
 
   it("discovers agents from nested glob patterns", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     const home = path.join(tmpDir, "home");
     await fs.mkdir(home, { recursive: true });
     await writeAgent(path.join(home, "teams", "alpha", "bot-a"), "bot-a");
     await writeAgent(path.join(home, "teams", "beta", "bot-b"), "bot-b");
     await fs.writeFile(
-      path.join(home, "yoplai.json"),
+      path.join(home, "mage.json"),
       JSON.stringify({ version: 3, agents: "teams/**/bot-?" })
     );
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     const { loadConfig } = await import("./index.js");
     expect(loadConfig().agents.map((agent) => agent.id)).toEqual([
       "bot-a",
@@ -136,16 +136,16 @@ describe("config validation", () => {
   });
 
   it("loads legacy embedded-chat settings without disrupting agent discovery", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-legacy-chat-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-legacy-chat-config-"));
     await writeAgent(path.join(tmpDir, "agents", "legacy-agent"), "legacy-agent");
-    await fs.writeFile(path.join(tmpDir, "yoplai.json"), `{
+    await fs.writeFile(path.join(tmpDir, "mage.json"), `{
       "version": 3,
       "agentFab": true,
       "extensions": {
         "sessions": { "autoTitleModel": "anthropic/claude-haiku" }
       }
     }`);
-    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    vi.stubEnv("MAGE_HOME", tmpDir);
     const { loadConfig } = await import("./index.js");
 
     const config = loadConfig();
@@ -160,7 +160,7 @@ describe("config validation", () => {
   // ALG-566 Testing Decisions approve the config-loader seam: YAML parsing
   // catches accepted/rejected configuration, not runner enforcement.
   it("preserves the optional codemode flag and limits from agent YAML", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     for (const id of ["enabled", "disabled", "default"]) {
       const dir = path.join(tmpDir, "agents", id);
       await writeAgent(dir, id);
@@ -171,8 +171,8 @@ describe("config validation", () => {
         await fs.appendFile(path.join(dir, "agent.yaml"), "codemodeLimits:\n  maxToolCalls: 12\n  maxConcurrentToolCalls: 2\n");
       }
     }
-    await fs.writeFile(path.join(tmpDir, "yoplai.json"), JSON.stringify({ version: 3 }));
-    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    await fs.writeFile(path.join(tmpDir, "mage.json"), JSON.stringify({ version: 3 }));
+    vi.stubEnv("MAGE_HOME", tmpDir);
     const { loadConfig } = await import("./index.js");
     expect(loadConfig().agents.map((agent) => [agent.id, agent.codemode, agent.codemodeLimits])).toEqual([
       ["default", undefined, undefined],
@@ -191,7 +191,7 @@ describe("config validation", () => {
   });
 
   it("preserves tool deferral overrides from agent YAML without inventing absent settings", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     await writeAgent(path.join(tmpDir, "agents", "configured"), "configured");
     await writeAgent(path.join(tmpDir, "agents", "default"), "default");
     await fs.appendFile(path.join(tmpDir, "agents", "configured", "agent.yaml"), [
@@ -201,8 +201,8 @@ describe("config validation", () => {
       "  alwaysOnExtensions: [calendar]",
       "",
     ].join("\n"));
-    await fs.writeFile(path.join(tmpDir, "yoplai.json"), JSON.stringify({ version: 3 }));
-    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    await fs.writeFile(path.join(tmpDir, "mage.json"), JSON.stringify({ version: 3 }));
+    vi.stubEnv("MAGE_HOME", tmpDir);
     const { loadConfig } = await import("./index.js");
 
     expect(loadConfig().agents.map((agent) => [agent.id, agent.toolDeferral])).toEqual([
@@ -212,17 +212,17 @@ describe("config validation", () => {
   });
 
   it("discovers agents from exact directories and brace globs", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     const home = path.join(tmpDir, "home");
     await fs.mkdir(home, { recursive: true });
     await writeAgent(path.join(home, "exact"), "exact");
     await writeAgent(path.join(home, "pool", "red"), "red");
     await writeAgent(path.join(home, "pool", "blue"), "blue");
     await fs.writeFile(
-      path.join(home, "yoplai.json"),
+      path.join(home, "mage.json"),
       JSON.stringify({ version: 3, agents: ["exact", "pool/{red,blue}"] })
     );
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     const { loadConfig } = await import("./index.js");
     expect(loadConfig().agents.map((agent) => agent.id)).toEqual([
       "blue",
@@ -232,14 +232,14 @@ describe("config validation", () => {
   });
 
   it("ignores legacy pool config, warns once, and discovers agents when available", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     await fs.mkdir(path.join(tmpDir, "agents"));
     await writeAgent(path.join(tmpDir, "pool", "retired"), "retired");
     await fs.writeFile(
-      path.join(tmpDir, "yoplai.json"),
+      path.join(tmpDir, "mage.json"),
       JSON.stringify({ version: 3, pool: "pool/*" })
     );
-    vi.stubEnv("YOPLAI_HOME", tmpDir);
+    vi.stubEnv("MAGE_HOME", tmpDir);
     const { loadConfig, reloadConfig } = await import("./index.js");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
@@ -253,30 +253,30 @@ describe("config validation", () => {
     }
   });
 
-  it("defaults missing agents config to $YOPLAI_HOME/agents", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+  it("defaults missing agents config to $MAGE_HOME/agents", async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     const home = path.join(tmpDir, "home");
     await fs.mkdir(home, { recursive: true });
     await writeAgent(path.join(home, "agents", "local"), "local");
     await fs.writeFile(
-      path.join(home, "yoplai.json"),
+      path.join(home, "mage.json"),
       JSON.stringify({ version: 3 })
     );
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     const { loadConfig } = await import("./index.js");
     const config = loadConfig();
     expect(config.agents.map((agent) => agent.id)).toEqual(["local"]);
   });
 
   it("fails clearly when default agents folder is missing", async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-config-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-config-"));
     const home = path.join(tmpDir, "home");
     await fs.mkdir(home, { recursive: true });
     await fs.writeFile(
-      path.join(home, "yoplai.json"),
+      path.join(home, "mage.json"),
       JSON.stringify({ version: 3 })
     );
-    vi.stubEnv("YOPLAI_HOME", home);
+    vi.stubEnv("MAGE_HOME", home);
     const { loadConfig } = await import("./index.js");
     expect(() => loadConfig()).toThrow(/no valid agents found/);
   });

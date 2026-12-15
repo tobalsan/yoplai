@@ -5,9 +5,9 @@ import {
   readEnv,
   type ContainerInput,
   type GatewayConfig,
-} from "@yoplai/shared";
-import { resolveSystemFiles } from "@yoplai/shared/node/system-files";
-import { resolveToolDeferralConfig } from "@yoplai/shared/tool-deferral";
+} from "@mage/shared";
+import { resolveSystemFiles } from "@mage/shared/node/system-files";
+import { resolveToolDeferralConfig } from "@mage/shared/tool-deferral";
 import { selfImprovementPrompt } from "../../agents/self-improvement.js";
 import { getDefaultSdkId } from "../registry.js";
 import type { SdkRunParams } from "../types.js";

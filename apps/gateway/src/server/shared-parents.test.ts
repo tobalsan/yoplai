@@ -1,4 +1,4 @@
-import type { ChannelCommand, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext } from "@yoplai/shared";
+import type { ChannelCommand, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext } from "@mage/shared";
 import { once } from "node:events";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
@@ -136,7 +136,7 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
   let verifying = false;
   const server = "https://orchard.example.test";
   const sockets = new FakeSocketFactory();
-  let resolveOwner!: import("@yoplai/shared").ChannelOwnerResolver;
+  let resolveOwner!: import("@mage/shared").ChannelOwnerResolver;
   const posts: Parameters<DeliverySink>[0][] = [];
   const gateway = await startSharedGateway({
     multiUser: true,
@@ -147,7 +147,7 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
     },
     deliveryFixture: { async beforeSend() { holdVerification = beforeDelivery; beforeDelivery = false; } },
     async startChannels(ctx) {
-      const { createMattermostBot } = await import("@yoplai/extension-mattermost");
+      const { createMattermostBot } = await import("@mage/extension-mattermost");
       const registry = await import("../../../../packages/extensions/mattermost/src/bot-registry.js");
       const { setMattermostContext, clearMattermostContext } = await import("../../../../packages/extensions/mattermost/src/context.js");
       setMattermostContext(ctx);
@@ -196,7 +196,7 @@ it("digests the unpaired DM into the paired Main once, closing its open child fi
     await vi.waitFor(() => expect(posts).toHaveLength(count));
   }
   async function pair(user: "alice" | "bob" = "alice") {
-    const { getSurfaceLinkService } = await import("@yoplai/shared");
+    const { getSurfaceLinkService } = await import("@mage/shared");
     const link = await getSurfaceLinkService()!.issue({ surface: "mattermost", scope: server, externalId: ALICE.id, username: "alice" });
     const redeemed = await gateway.request(user, new URL(link).pathname, {
       method: "POST", headers: { Origin: "http://localhost:3000" },
@@ -326,7 +326,7 @@ it.each(["slack", "discord"] as const)("sets the first %s mention as the history
   const channel = (text: string, timestamp: number, thread?: string) => mention("channel", text, timestamp, thread, surface);
   const thread = surface === "discord" ? "420" : "98.000001";
   const first = channel("Check the thread plan.", now, thread);
-  const read = vi.fn<import("@yoplai/shared").ChannelHistoryReader>();
+  const read = vi.fn<import("@mage/shared").ChannelHistoryReader>();
   const messages = [
     { id: "old", timestamp: now - 1, author: "Reid", text: "Old agenda." },
     { id: "quiet", timestamp: now + 1, author: "Reid", text: "Live edit: two trellises." },
@@ -378,7 +378,7 @@ it.each(["slack", "discord"] as const)("shows a %s channel thread's root on its 
   const now = Date.UTC(2026, 11, 3);
   const thread = surface === "discord" ? "420" : "98.000001";
   const root = "Pilot: Nightly backup failed. Retry it?";
-  const read = vi.fn<import("@yoplai/shared").ChannelHistoryReader>();
+  const read = vi.fn<import("@mage/shared").ChannelHistoryReader>();
   read.mockImplementation(({ ingress }) => ({
     messages: ingress.thread ? [{ id: "r1", timestamp: now + 2, author: "Reid", text: "Retry sounds right." }] : [],
     more: false,
@@ -496,7 +496,7 @@ it("digests group threads into the group and links only paired members' Mains", 
       const notes = messages?.filter(({ role, content }) => role === "user" &&
         content === '[group DM thread "Which color for the shed?" closed] We chose blue.');
       expect(notes).toHaveLength(user === "carol" ? 0 : 1);
-      const { items } = await (await gateway.request(user, feed)).json() as import("@yoplai/shared").FeedWindow;
+      const { items } = await (await gateway.request(user, feed)).json() as import("@mage/shared").FeedWindow;
       const events = items.filter((item) => item.role === "event" && item.kind === "thread-closed");
       if (user === "carol") {
         expect(events).toHaveLength(0);
@@ -507,7 +507,7 @@ it("digests group threads into the group and links only paired members' Mains", 
     }
     expect(gateway.posts).toHaveLength(3);
     const groupEvents = async () => {
-      const window = await (await gateway.request("alice", feed)).json() as import("@yoplai/shared").FeedWindow;
+      const window = await (await gateway.request("alice", feed)).json() as import("@mage/shared").FeedWindow;
       return window.items.filter((item) => item.role === "event" && item.kind === "thread-closed").filter((item) => item.group);
     };
     const [first] = await groupEvents();

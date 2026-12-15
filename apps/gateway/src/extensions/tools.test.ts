@@ -1,4 +1,4 @@
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { logWarn } from "../logging.js";
 import type { ExtensionRuntime, LoadedExtensionAgentTool } from "./runtime.js";

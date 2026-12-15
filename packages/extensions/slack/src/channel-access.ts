@@ -1,5 +1,5 @@
 import type { WebClient } from "@slack/web-api";
-import type { ChannelHistoryRequest, ChannelHistoryResult } from "@yoplai/shared";
+import type { ChannelHistoryRequest, ChannelHistoryResult } from "@mage/shared";
 import { getSlackPairingService } from "./pairing.js";
 import { matchesUserAllowlist, type AllowlistEntry } from "./utils/allowlist.js";
 

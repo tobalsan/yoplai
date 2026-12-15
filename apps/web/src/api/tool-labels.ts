@@ -1,4 +1,4 @@
-import type { ToolLabelTemplates } from "@yoplai/shared/tool-labels";
+import type { ToolLabelTemplates } from "@mage/shared/tool-labels";
 import { API_BASE, apiFetch as fetch } from "./core";
 
 export async function fetchToolLabels(): Promise<ToolLabelTemplates> {

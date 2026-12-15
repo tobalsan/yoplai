@@ -1,5 +1,5 @@
 import { AssistantEntry, defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { FeedItem } from "@yoplai/shared";
+import type { FeedItem } from "@mage/shared";
 import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
 import { ThreadNoteEntry } from "../durable/state.js";

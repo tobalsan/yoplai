@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { ExtensionContext, SubagentReportInput } from "@yoplai/shared";
+import type { ExtensionContext, SubagentReportInput } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { sessionHistoryExtension } from "../session-history/index.js";
@@ -44,7 +44,7 @@ async function reportGateway(options?: Parameters<typeof startDurableTestGateway
 function surveyReport(input: Pick<SubagentReportInput, "owner" | "target" | "requestId" | "output">): SubagentReportInput {
   return {
     ...input, agentId: "pilot", label: "Survey", runId: "sar_inventory", status: "done",
-    text: `Subagent Survey (sar_inventory) finished with status done.\n\n${input.output}\n\nSee yoplai subagents status sar_inventory or yoplai subagents logs sar_inventory.`,
+    text: `Subagent Survey (sar_inventory) finished with status done.\n\n${input.output}\n\nSee mage subagents status sar_inventory or mage subagents logs sar_inventory.`,
   };
 }
 
@@ -58,7 +58,7 @@ it("wakes the owner's private thread and Main with one message per attempt", asy
       agentId: "pilot", owner, label: "Survey", requestId: "subagent:survey:1",
       runId: "sar_survey", status: "done", output: "Count complete.\nDONE",
       instruction: "Summarize the survey.\n\nSend the count.",
-      text: "Subagent Survey (sar_survey) finished with status done.\nInstruction: Summarize the survey.\n\nSend the count.\n\nCount complete.\nDONE\n\nSee yoplai subagents status sar_survey or yoplai subagents logs sar_survey.",
+      text: "Subagent Survey (sar_survey) finished with status done.\nInstruction: Summarize the survey.\n\nSend the count.\n\nCount complete.\nDONE\n\nSee mage subagents status sar_survey or mage subagents logs sar_survey.",
       target: { threadId },
     };
     expect(await report(input)).toMatchObject({ status: "admitted", duplicate: false });
@@ -76,7 +76,7 @@ it("wakes the owner's private thread and Main with one message per attempt", asy
     const mainInput: SubagentReportInput = {
       agentId: "pilot", owner, target: "main", label: "Survey", runId: "sar_second", status: "done",
       requestId: "subagent:survey:2", output: "Second count complete.",
-      text: "Subagent Survey (sar_second) finished with status done.\n\nSecond count complete.\n\nSee yoplai subagents status sar_second or yoplai subagents logs sar_second.",
+      text: "Subagent Survey (sar_second) finished with status done.\n\nSecond count complete.\n\nSee mage subagents status sar_second or mage subagents logs sar_second.",
     };
     expect(await report(mainInput)).toMatchObject({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("alice")).items).toMatchObject([
@@ -97,7 +97,7 @@ it("opens an indexed subagent report from before compaction through session_hist
   const { gateway, report } = await reportGateway({
     fixtureExtensions: [sessionHistoryExtension], extraYaml: "toolDeferral: { enabled: false }",
   });
-  const text = "Subagent Survey (sar_archive) finished with status done.\n\nThe gate code is Periwinkle.\n\nSee yoplai subagents status sar_archive or yoplai subagents logs sar_archive.";
+  const text = "Subagent Survey (sar_archive) finished with status done.\n\nThe gate code is Periwinkle.\n\nSee mage subagents status sar_archive or mage subagents logs sar_archive.";
   try {
     gateway.script(
       { content: "The gate code was recorded.", usage: { input: 200 } },
@@ -133,7 +133,7 @@ it("keeps and digests a closed thread whose only input was a subagent report", a
     gateway.script("The apple crates are sorted.");
     expect(await report({ agentId: "pilot", owner: "local", target: { threadId }, label: "Survey", runId: "sar_sort",
       status: "done", requestId: "subagent:sort:1", output: "Six crates sorted.",
-      text: "Subagent Survey (sar_sort) finished with status done.\n\nSix crates sorted.\n\nSee yoplai subagents status sar_sort or yoplai subagents logs sar_sort.",
+      text: "Subagent Survey (sar_sort) finished with status done.\n\nSix crates sorted.\n\nSee mage subagents status sar_sort or mage subagents logs sar_sort.",
     })).toMatchObject({ status: "admitted", duplicate: false });
     await gateway.waitForIdle("local", "thread:" + threadId);
     expect((await gateway.request("local", `${threads}/${threadId}/close`, {
@@ -349,9 +349,9 @@ it("routes CLI subagent reports from Main to the resuming thread and back to Mai
         sessionSecret: "fixture-session-secret-for-durable-tests",
       },
     } },
-    fixtureExtensions: async () => [(await import("@yoplai/extension-subagents")).subagentsExtension],
+    fixtureExtensions: async () => [(await import("@mage/extension-subagents")).subagentsExtension],
     async startChannels(context) {
-      const { subagentsExtension } = await import("@yoplai/extension-subagents");
+      const { subagentsExtension } = await import("@mage/extension-subagents");
       const { buildInnerApi } = await import("./api.core.js");
       const { setExtensionActivator } = await import("../extensions/registry.js");
       setExtensionActivator(async () => {}, buildInnerApi, buildInnerApi([subagentsExtension]));
@@ -378,10 +378,10 @@ it("routes CLI subagent reports from Main to the resuming thread and back to Mai
     ].join("\n"), { mode: 0o755 });
     vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH ?? ""}`);
     const base = new URL((await gateway.request("alice", threads)).url).origin;
-    vi.stubEnv("YOPLAI_API_URL", base);
+    vi.stubEnv("MAGE_API_URL", base);
     const { createTokenInProcess } = await import("../cli/user-token.js");
     const owner = gateway.accountId("alice");
-    vi.stubEnv("YOPLAI_TOKEN", (await createTokenInProcess({ identifier: owner, dataDir: gateway.home })).token);
+    vi.stubEnv("MAGE_TOKEN", (await createTokenInProcess({ identifier: owner, dataDir: gateway.home })).token);
     const denied = await gateway.request("bob", "/api/subagents", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

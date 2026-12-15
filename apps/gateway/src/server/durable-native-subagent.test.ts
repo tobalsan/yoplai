@@ -6,7 +6,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { type Context } from "@earendil-works/chord/context";
 import { ok, type FileError } from "@earendil-works/pi-durable/env";
 import type { AddressInfo } from "node:net";
-import type { Extension, ExtensionContext } from "@yoplai/shared";
+import type { Extension, ExtensionContext } from "@mage/shared";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
@@ -53,11 +53,11 @@ async function startGateway({ multiUser = false, maxActiveRuns, noProfiles = fal
       { name: "Researcher", runtime: "pi-sdk", provider: "orchard", model: "small" },
     ] } } },
     fixtureExtensions: async () => [
-      (await import("@yoplai/extension-subagents")).subagentsExtension,
+      (await import("@mage/extension-subagents")).subagentsExtension,
       ...(typeof fixtureExtensions === "function" ? await fixtureExtensions() : fixtureExtensions),
     ],
     async startChannels(context, home) {
-      const { subagentsExtension } = await import("@yoplai/extension-subagents");
+      const { subagentsExtension } = await import("@mage/extension-subagents");
       const { buildInnerApi } = await import("./api.core.js");
       const { setExtensionActivator } = await import("../extensions/registry.js");
       const { bindExtensionContext } = await import("../extensions/context.js");
@@ -101,7 +101,7 @@ echo 'diagnostic noise' >&2
     expect(prompt).toContain("Durable Main and private threads");
     expect(prompt).toContain("Counter (codex · CLI default)");
     expect(prompt).toContain("Researcher (pi-sdk · orchard/small)");
-    expect(prompt).not.toContain("yoplai subagents");
+    expect(prompt).not.toContain("mage subagents");
     expect((await gateway.history("local", "?view=full")).messages).toContainEqual(expect.objectContaining({
       role: "toolResult", toolName: "subagent", isError: false,
       content: [{ type: "text", text: expect.stringContaining('"output":"Seven seedlings.') }],
@@ -138,7 +138,7 @@ it("delegates to a gateway model in a Pi SDK session with workspace tools", asyn
     for await (const chunk of request) body += chunk;
     calls.push(JSON.parse(body));
     if (calls.length === 1) {
-      const command = 'printf "%s|%s" "$ORCHARD_SAMPLE" "$YOPLAI_CONVERSATION_REF"';
+      const command = 'printf "%s|%s" "$ORCHARD_SAMPLE" "$MAGE_CONVERSATION_REF"';
       response.writeHead(200, { "Content-Type": "text/event-stream" }).end([
         "data: " + JSON.stringify({ id: "fixture", choices: [{
           index: 0,
@@ -165,7 +165,7 @@ it("delegates to a gateway model in a Pi SDK session with workspace tools", asyn
     const gateway = await startGateway();
     try {
       const { port } = provider.address() as AddressInfo;
-      vi.stubEnv("YOPLAI_CONVERSATION_REF", "fixture-conversation");
+      vi.stubEnv("MAGE_CONVERSATION_REF", "fixture-conversation");
       await fs.writeFile(path.join(gateway.home, "agents", "pilot", ".env"), "ORCHARD_SAMPLE=sample-value\n");
       await fs.writeFile(path.join(gateway.home, "models.json"), JSON.stringify({ providers: {
         orchard: { api: "openai-completions", baseUrl: "http://127.0.0.1:" + port + "/v1", apiKey: "$ORCHARD_SAMPLE", models: [{ id: "small" }] },

@@ -1,11 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema } from "@mage/shared";
 import type { SdkAdapter, SdkRunParams, SdkRunResult } from "../sdk/types.js";
 
 const fixture = vi.hoisted(() => {
-  const home = `/tmp/yoplai-device-context-${process.pid}-${Math.random().toString(36).slice(2)}`;
+  const home = `/tmp/mage-device-context-${process.pid}-${Math.random().toString(36).slice(2)}`;
   const previousHome = process.env.HOME;
   process.env.HOME = home;
   return { home, previousHome, getAdapter: vi.fn() };

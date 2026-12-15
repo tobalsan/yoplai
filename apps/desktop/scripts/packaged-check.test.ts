@@ -8,7 +8,7 @@ const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "packaged
 describe("packaged-check", () => {
   it("accepts one app without a reference app", () => {
     // A missing app bundle stops the check before any gateway or Docker call.
-    const result = spawnSync("node", [script, "/nonexistent/Yoplai.app"], { encoding: "utf8", timeout: 60_000 });
+    const result = spawnSync("node", [script, "/nonexistent/Mage.app"], { encoding: "utf8", timeout: 60_000 });
     expect(result.status).not.toBe(0);
     expect(result.stderr).not.toContain("Specify");
   });

@@ -13,7 +13,7 @@ const preferred: Readonly<Record<string, readonly string[]>> = {
 };
 
 // Pi coding-agent 1.9.1 defaultModelPerProvider (core/model-resolver).
-// Yoplai overrides OpenRouter's moonshotai/kimi-k2.7-code.
+// Mage overrides OpenRouter's moonshotai/kimi-k2.7-code.
 export const strongModels: ReadonlyMap<string, string> = new Map([
   ["amazon-bedrock", "us.anthropic.claude-opus-5-5"],
   ["ant-ling", "Ling-3.1-flash"],

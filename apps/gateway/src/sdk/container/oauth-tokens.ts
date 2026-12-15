@@ -3,7 +3,7 @@ import {
   sanitizeSensitiveText,
   type AgentConfig,
   type RequiredModelConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { CONFIG_DIR } from "../../config/index.js";
 import { logError, logWarn } from "../../logging.js";
 

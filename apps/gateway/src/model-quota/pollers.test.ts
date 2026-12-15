@@ -1313,14 +1313,14 @@ describe("CLI OAuth login fallback", () => {
   const CLI_TOKEN = "dummy-cli-access";
   const claudeUsage = { five_hour: { utilization: 10, resets_at: "2026-11-03T06:00:00Z" }, seven_day: null };
   function cliSetup(options: {
-    yoplai?: string[];
+    mage?: string[];
     cli?: Record<string, { accessToken: string; expired: boolean } | undefined>;
   }) {
     vi.useFakeTimers();
     vi.setSystemTime(1790000000000);
     const now = () => Date.now() / 1000;
-    const state = { yoplai: new Set(options.yoplai ?? []), cli: { ...options.cli } };
-    const store = new QuotaStore({ now, isLoginActive: (identity) => pollers.loginActive(identity) ?? state.yoplai.has(identity.provider) });
+    const state = { mage: new Set(options.mage ?? []), cli: { ...options.cli } };
+    const store = new QuotaStore({ now, isLoginActive: (identity) => pollers.loginActive(identity) ?? state.mage.has(identity.provider) });
     const resolveToken = vi.fn(async () => ({ status: "ok" as const, accessToken: access, expiresAt: 1800000000000 }));
     const readCliOAuthLogin = vi.fn(async (provider: string) => state.cli[provider]);
     const fetcher = vi.fn<typeof fetch>(async (url) =>
@@ -1329,7 +1329,7 @@ describe("CLI OAuth login fallback", () => {
     const log = vi.fn();
     const pollers = createQuotaPollers({
       store,
-      readCredential: (provider) => (state.yoplai.has(provider) ? { type: "oauth", access } : undefined),
+      readCredential: (provider) => (state.mage.has(provider) ? { type: "oauth", access } : undefined),
       readCliOAuthLogin,
       resolveToken,
       fetch: fetcher,
@@ -1341,9 +1341,9 @@ describe("CLI OAuth login fallback", () => {
   const callsTo = (fetcher: ReturnType<typeof vi.fn>, host: string) =>
     fetcher.mock.calls.filter(([url]) => String(url).includes(host));
 
-  it("prefers Yoplai's own login and never reads the CLI login", async () => {
+  it("prefers Mage's own login and never reads the CLI login", async () => {
     const { fetcher, pollers, readCliOAuthLogin, resolveToken } = cliSetup({
-      yoplai: ["openai-codex"],
+      mage: ["openai-codex"],
       cli: { "openai-codex": { accessToken: CLI_TOKEN, expired: false } },
     });
     await pollers.start(true);
@@ -1369,27 +1369,27 @@ describe("CLI OAuth login fallback", () => {
     pollers.stop();
   });
 
-  it("polls Claude usage with the Claude Code token under its own login, never Yoplai's host login", async () => {
+  it("polls Claude usage with the Claude Code token under its own login, never Mage's host login", async () => {
     const { store, fetcher, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
     await pollers.start(true);
     const [[url, init]] = callsTo(fetcher, "anthropic");
     expect(url).toBe("https://api.anthropic.com/api/oauth/usage");
     expect(init?.headers).toMatchObject({ Authorization: `Bearer ${CLI_TOKEN}`, "anthropic-beta": "oauth-2025-04-20" });
     expect(store.list()).toEqual([expect.objectContaining({ provider: "anthropic", accountRef: "claude-code", status: "known" })]);
-    // Routing reads Yoplai's host login, so the CLI account's quota never steers it.
+    // Routing reads Mage's host login, so the CLI account's quota never steers it.
     expect(store.get({ provider: "anthropic", accountRef: "host" }).status).toBe("unknown");
     pollers.stop();
   });
 
-  it("sends no CLI request and keeps Yoplai's host reading when Yoplai signs in during the lookup", async () => {
+  it("sends no CLI request and keeps Mage's host reading when Mage signs in during the lookup", async () => {
     const { fetcher, pollers, readCliOAuthLogin, store, state } = cliSetup({});
     let release!: (login: { accessToken: string; expired: boolean }) => void;
     readCliOAuthLogin.mockImplementation(async (provider: string) =>
       provider === "anthropic" ? new Promise((resolve) => { release = resolve; }) : undefined);
     const started = pollers.start(true);
     await Promise.resolve();
-    // Yoplai signs in and a Claude run records a fresh header reading on its host login.
-    state.yoplai.add("anthropic");
+    // Mage signs in and a Claude run records a fresh header reading on its host login.
+    state.mage.add("anthropic");
     const host = { provider: "anthropic", accountRef: "host" };
     store.record(host, "headers", [{ kind: "five-hour", usedPercent: 20, resetAt: 1790003600, windowSeconds: 18000 }], Date.now() / 1000);
     release({ accessToken: CLI_TOKEN, expired: false });
@@ -1400,11 +1400,11 @@ describe("CLI OAuth login fallback", () => {
     pollers.stop();
   });
 
-  it("never hides Yoplai's host reading while the Claude Code login stands in", async () => {
+  it("never hides Mage's host reading while the Claude Code login stands in", async () => {
     const { pollers, store, state } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
     await pollers.start(true);
     const host = { provider: "anthropic", accountRef: "host" };
-    state.yoplai.add("anthropic");
+    state.mage.add("anthropic");
     store.record(host, "headers", [{ kind: "five-hour", usedPercent: 20, resetAt: 1790003600, windowSeconds: 18000 }], Date.now() / 1000);
     expect(pollers.loginActive(host)).toBeUndefined();
     expect(store.get(host).status).toBe("known");
@@ -1460,7 +1460,7 @@ describe("CLI OAuth login fallback", () => {
     pollers.stop();
   });
 
-  it("drops the CLI ring when the CLI signs out and follows Yoplai once it signs in", async () => {
+  it("drops the CLI ring when the CLI signs out and follows Mage once it signs in", async () => {
     const { store, state, pollers } = cliSetup({ cli: { anthropic: { accessToken: CLI_TOKEN, expired: false } } });
     await pollers.start(true);
     const cli = { provider: "anthropic", accountRef: "claude-code" };
@@ -1473,8 +1473,8 @@ describe("CLI OAuth login fallback", () => {
     state.cli.anthropic = { accessToken: CLI_TOKEN, expired: false };
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(store.list()).toHaveLength(1);
-    // Yoplai signs in: its host login takes over and the CLI ring goes, even with the CLI signed in.
-    state.yoplai.add("anthropic");
+    // Mage signs in: its host login takes over and the CLI ring goes, even with the CLI signed in.
+    state.mage.add("anthropic");
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(pollers.loginActive(host)).toBeUndefined();
     expect(pollers.loginActive(cli)).toBe(false);

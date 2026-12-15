@@ -4,7 +4,7 @@ import {
   type Conversation, type ConversationId, type EntryId, type Harness, type HarnessInspection,
   type ConversationWatch, type Cursor, type InboxItem, type LiveState, type SettledSubmissionRecord, type SubmissionId, type Tx,
 } from "@earendil-works/pi-durable";
-import type { DurableStopResult } from "@yoplai/shared";
+import type { DurableStopResult } from "@mage/shared";
 import { buildHandoff } from "../history/handoff.js";
 import type { MaintenancePause } from "../durable-mode/maintenance.js";
 import { logError } from "../logging.js";

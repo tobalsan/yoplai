@@ -7,7 +7,7 @@ const KILL_GRACE_MS = 2_000;
 
 /**
  * Runs `grok usage --json` and returns its parsed output. The CLI reads its own login, so
- * this works for every sign-in (xAI or Cursor) without Yoplai touching the key. Rejects on
+ * this works for every sign-in (xAI or Cursor) without Mage touching the key. Rejects on
  * a non-zero exit, oversized or non-JSON output, or abort; the CLI's stderr is never kept.
  * A CLI that is stopped early gets SIGTERM, then SIGKILL if it is still running.
  */

@@ -1,5 +1,5 @@
-import type { FeedDetail, FeedHit, FeedWindow, WsFeedMessage, WsRoomFeedMessage, WsSubagentChangedEvent } from "@yoplai/shared/types";
-import { addGatewaySuffix } from "@yoplai/shared/agent-id-wire";
+import type { FeedDetail, FeedHit, FeedWindow, WsFeedMessage, WsRoomFeedMessage, WsSubagentChangedEvent } from "@mage/shared/types";
+import { addGatewaySuffix } from "@mage/shared/agent-id-wire";
 import { normalizeRoomFeed, type RoomScope } from "./rooms";
 import { API_BASE, apiFetch } from "./core";
 import { subscribeToRealtime } from "./realtime-client";

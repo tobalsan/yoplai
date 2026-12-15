@@ -12,16 +12,16 @@ export interface DevHome {
 }
 
 export function createDevHome(env: NodeJS.ProcessEnv, args: string[], appData: string): DevHome {
-  if (args.includes("--fresh") || env.YOPLAI_DESKTOP_FRESH === "1") {
-    const parent = env.YOPLAI_DESKTOP_DEV_PARENT || os.tmpdir();
-    const root = fs.mkdtempSync(path.join(path.resolve(parent), "yoplai-desktop-"));
+  if (args.includes("--fresh") || env.MAGE_DESKTOP_FRESH === "1") {
+    const parent = env.MAGE_DESKTOP_DEV_PARENT || os.tmpdir();
+    const root = fs.mkdtempSync(path.join(path.resolve(parent), "mage-desktop-"));
     return { mode: "fresh", home: path.join(root, "home"), userHome: root, userData: path.join(root, "userData") };
   }
   const userHome = env.HOME || os.homedir();
-  const home = expandHomePath(env.YOPLAI_HOME?.trim() || "~/.yoplai", userHome);
+  const home = expandHomePath(env.MAGE_HOME?.trim() || "~/.mage", userHome);
   fs.mkdirSync(home, { recursive: true });
   const key = createHash("sha256").update(fs.realpathSync(home)).digest("hex");
-  return { mode: "persistent", home, userHome, userData: path.join(appData, "Yoplai Dev", key) };
+  return { mode: "persistent", home, userHome, userData: path.join(appData, "Mage Dev", key) };
 }
 
 export function seedDevHome({ home, mode }: DevHome, env: NodeJS.ProcessEnv, warn = console.warn): string | undefined {

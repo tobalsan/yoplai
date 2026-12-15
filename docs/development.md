@@ -24,12 +24,12 @@ Dev entrypoints use `NODE_OPTIONS=--conditions=development` so workspace extensi
 - skips Tailscale Serve changes
 - shows dev banner/title/badge
 
-Use `pnpm yoplai gateway` after build for production-like local testing with all configured services.
+Use `pnpm mage gateway` after build for production-like local testing with all configured services.
 
-`pnpm init-dev-config` creates fixture-oriented repo-local `.yoplai`; it is for repository development, not beginner self-host deployment. If used, export:
+`pnpm init-dev-config` creates fixture-oriented repo-local `.mage`; it is for repository development, not beginner self-host deployment. If used, export:
 
 ```bash
-export YOPLAI_HOME="$PWD/.yoplai"
+export MAGE_HOME="$PWD/.mage"
 pnpm init-dev-config
 ```
 
@@ -108,7 +108,7 @@ recovery, `failBetweenCommits()` interrupts one send after Main creation and
 
 `apps/gateway/src/test-utils/durable-crash-child.ts` starts the same HTTP
 gateway under Node with `--import tsx --conditions=development`. The parent
-runs it in an isolated `YOPLAI_HOME`, opens a fresh child on the same home
+runs it in an isolated `MAGE_HOME`, opens a fresh child on the same home
 after SIGKILL, and waits for the resumed Faux request log before making any
 agent request. The unsafe tool fixture records its side effect and waits past
 Durable's progress commit window before signaling readiness.
@@ -134,7 +134,7 @@ Use `pnpm test:cli` to run the gateway CLI tests in `apps/gateway/src/cli`.
 
 When UI runs on machine A and the gateway runs on machine B:
 
-Machine B `yoplai.json`:
+Machine B `mage.json`:
 
 ```json
 {
@@ -154,7 +154,7 @@ Run only `pnpm dev:web` on machine A. Vite proxies relative `/api` and `/ws` to 
 
 Do not run gateway commands on machine A with remote `gateway.host`; local process may try binding remote address and fail `EADDRNOTAVAIL`.
 
-`apiUrl`/`YOPLAI_API_URL` controls HTTP CLI target. `gateway.host`/`gateway.port` control server bind and are reused by Vite proxy; they are not equivalent.
+`apiUrl`/`MAGE_API_URL` controls HTTP CLI target. `gateway.host`/`gateway.port` control server bind and are reused by Vite proxy; they are not equivalent.
 
 ## Repository ownership
 

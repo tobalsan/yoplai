@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ModelSource } from "@yoplai/shared";
+import type { ModelSource } from "@mage/shared";
 
 export type TestAgentConfig = {
   id: string;
@@ -44,7 +44,7 @@ export async function writeTestV3Config(
     ...(options.extensions ? { extensions: options.extensions } : {}),
     ...(options.extraConfig ?? {}),
   };
-  const configPath = path.join(configDir, "yoplai.json");
+  const configPath = path.join(configDir, "mage.json");
   await fs.writeFile(configPath, JSON.stringify(config, null, 2));
   return configPath;
 }

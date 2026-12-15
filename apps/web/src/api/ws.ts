@@ -1,11 +1,11 @@
-import type { McpAppView, McpAppViewReference, StreamEvent, WsTurnExistsEvent } from "@yoplai/shared/types";
+import type { McpAppView, McpAppViewReference, StreamEvent, WsTurnExistsEvent } from "@mage/shared/types";
 import type { ActiveTurn } from "./agents";
 import type { DoneMeta, StreamCallbacks } from "./chat";
 
 // `debug` is user-authored, so the legacy `aihub:ws` namespace still enables it.
 export const wsDebug = () => {
   const debug = globalThis.localStorage?.getItem("debug");
-  return !!debug && (debug.includes("yoplai:ws") || debug.includes("aihub:ws"));
+  return !!debug && (debug.includes("mage:ws") || debug.includes("aihub:ws"));
 };
 
 export function getWsUrl(): string {
@@ -102,7 +102,7 @@ export type WsStreamEvent =
       type: "error";
       message: string;
       code?: string;
-      kind?: import("@yoplai/shared").RunFailureKind;
+      kind?: import("@mage/shared").RunFailureKind;
       userMessage?: string;
     };
 

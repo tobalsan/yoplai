@@ -1,5 +1,5 @@
 import { createMemo } from "solid-js";
-import type { ThinkLevel } from "@yoplai/shared/types";
+import type { ThinkLevel } from "@mage/shared/types";
 import { modelKey, resolveModelChoice, type Model } from "../../desktop-setup/api";
 import { ManagedModelPicker } from "../../desktop-setup/ManagedModelPicker";
 import type { ModelChoice } from "../../api/agent-management";

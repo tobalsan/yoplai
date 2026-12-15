@@ -44,7 +44,7 @@ window.addEventListener("message", (event) => {
   }
 });
 
-const app = new App({ name: "Yoplai SDK fixture", version: "1" }, {
+const app = new App({ name: "Mage SDK fixture", version: "1" }, {
   availableDisplayModes: ["inline", "fullscreen"],
 }, { autoResize: false });
 app.addEventListener("hostcontextchanged", () => {

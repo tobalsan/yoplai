@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema, type ExtensionContext } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type ExtensionContext } from "@mage/shared";
 import { clearSlackClientCache, createSlackUserNotifier } from "./agent-tools.js";
 import { clearActiveBots, registerActiveBot } from "./bot-registry.js";
 import { clearSlackContext, setSlackContext } from "./context.js";

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { ProducerPins } from "./producer-pins.js";
 
 let dir: string;
-beforeEach(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-pins-")); });
+beforeEach(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-pins-")); });
 afterEach(async () => { await fs.rm(dir, { recursive: true, force: true }); });
 
 const HOUR = 60 * 60_000;

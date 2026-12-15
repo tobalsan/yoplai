@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AgentDoc, AssistantEntry, CompactionEntry, LiveDoc, ToolResultEntry, type Conversation, type ConversationId, type ConversationView, type Cursor, type EntryId, type EntryQuery, type EntryRecord, type Harness, type LiveState, type RunFailure, type Storage, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
-import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, RoomRunTrace, TurnPlan } from "@yoplai/shared";
+import type { AgentConfig, DeliveryFile, FeedItem, FeedLive, FeedWindow, RoomRunTrace, TurnPlan } from "@mage/shared";
 import { activeDurableContextUsage, feedBoundary, feedDetail, answerEndedAt, feedItems, isFeedMessage, projectLive, projectRecords, projectReplyRounds, projectRunRounds, publicText, closedThreadEvent, subagentReportAsUser, type PublicRecord } from "./feed-projection.js";
 import { ThreadError } from "./contract.js";
 import { AbortedRuns, ChildInputEntry, InputEntry, isPrivateThread, ReviewDoc, RUNTIME_API, RoomInput, ThreadMap, ThreadNoteEntry } from "./state.js";

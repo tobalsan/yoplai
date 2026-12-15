@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ContainerInput } from "@yoplai/shared";
+import type { ContainerInput } from "@mage/shared";
 import { gatewayTool } from "../gateway-tool.js";
 import { createToolContext } from "./tool-context.js";
 

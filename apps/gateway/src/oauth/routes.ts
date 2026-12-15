@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { getOAuthProvider, platformName, type CredentialScope, type OAuthAuthorizationStart } from "@yoplai/shared";
+import { getOAuthProvider, platformName, type CredentialScope, type OAuthAuthorizationStart } from "@mage/shared";
 import { getOAuthService, OAuthCallbackError, type OAuthService } from "./service.js";
 import { escapeHtml } from "../server/escape-html.js";
 import { loadConfig } from "../config/index.js";
@@ -237,7 +237,7 @@ export function createOAuthRoutes(
 }
 
 function oauthReturnUrl(returnTo: string, scope: "personal" | "team", error?: string): string {
-  const url = new URL(returnTo, "https://yoplai.invalid");
+  const url = new URL(returnTo, "https://mage.invalid");
   url.searchParams.set("oauth", error === undefined ? "connected" : "error");
   url.searchParams.set("oauth_scope", scope);
   if (error !== undefined) url.searchParams.set("oauth_error", error);
@@ -265,6 +265,6 @@ function renderResultPage(success: boolean, message: string): string {
 h1{color:${color};font-size:20px;margin:0 0 12px}p{color:#3c4043;margin:0}</style></head>
 <body><div class="card"><h1>${title}</h1><p>${escapeHtml(message)}</p>
 <p style="margin-top:16px;color:#5f6368;font-size:13px">You can close this window and return to ${escapeHtml(platformName(loadConfig().branding))}.</p></div>
-<script>try{window.opener&&window.opener.postMessage({type:"yoplai-oauth",success:${success}},"*")}catch(e){}</script>
+<script>try{window.opener&&window.opener.postMessage({type:"mage-oauth",success:${success}},"*")}catch(e){}</script>
 </body></html>`;
 }

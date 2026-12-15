@@ -20,7 +20,7 @@ import {
   type OAuthProviderDescriptor,
   type OAuthRequirement,
   type ResolvedOAuth,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 import { envRefName, isEnvRef } from "../config/secrets.js";
 import { resolveCredential } from "../credentials/resolver.js";
@@ -44,8 +44,8 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 function normalizeReturnTo(value: string | undefined): string | undefined {
   if (!value || /[\p{Cc}\\]/u.test(value)) return undefined;
   try {
-    const url = new URL(value, "https://yoplai.invalid");
-    if (url.origin !== "https://yoplai.invalid" || url.pathname.startsWith("//")) return undefined;
+    const url = new URL(value, "https://mage.invalid");
+    if (url.origin !== "https://mage.invalid" || url.pathname.startsWith("//")) return undefined;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return undefined;

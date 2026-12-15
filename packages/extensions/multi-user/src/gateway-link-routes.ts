@@ -6,7 +6,7 @@ import {
   GatewayLinkRequestInputSchema,
   GatewayLinkRevokeInputSchema,
   GatewayLinkTokenInputSchema,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { hasDuplicateTopLevelKey, isReservedPrefix } from "./gateway-link-codec.js";
 import type { GatewayLinkResult, GatewayLinkService } from "./gateway-link.js";
 import { getImpersonation } from "./impersonation.js";

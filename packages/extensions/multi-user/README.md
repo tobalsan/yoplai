@@ -1,8 +1,8 @@
 # Multi-User Extension
 
 The `multi-user` extension adds Better Auth authentication, per-user agent access
-control, and per-user isolation of session/history state to Yoplai. Without it,
-Yoplai runs as a single-user gateway with no authentication on `/api/*`. With
+control, and per-user isolation of session/history state to Mage. Without it,
+Mage runs as a single-user gateway with no authentication on `/api/*`. With
 it, every `/api/*` route requires either a Better Auth session cookie or an
 `Authorization: Bearer <token>` API key, and each agent's runtime state is
 scoped to the calling user.
@@ -25,7 +25,7 @@ email/password), and a session secret.
 - The `createAuthMiddleware` mounted on `/api/*`, plus `requireAdmin` and
   `requireAgentAccess` middleware used by other extensions.
 - Bearer-token API auth via the `@better-auth/api-key` plugin (see below).
-- Per-user data directories under `$YOPLAI_HOME/sessions/users/<userId>/` for sessions,
+- Per-user data directories under `$MAGE_HOME/sessions/users/<userId>/` for sessions,
   Claude session maps, and conversation history.
 
 The extension does not own agent execution, conversation storage, or routing —
@@ -34,7 +34,7 @@ it only owns auth, authorization, and the per-user data namespace.
 ## Storage
 
 ```text
-$YOPLAI_HOME/
+$MAGE_HOME/
 ├── auth.db                # Better Auth tables: user, session, account,
 │                          # verification, apikey, plus agent_assignments
 └── sessions/
@@ -67,7 +67,7 @@ Custom tables:
   "extensions": {
     "multiUser": {
       "enabled": true,
-      "sessionSecret": "$env:YOPLAI_SESSION_SECRET",
+      "sessionSecret": "$env:MAGE_SESSION_SECRET",
       "oauth": {
         "google": {
           "clientId": "$env:GOOGLE_CLIENT_ID",
@@ -206,19 +206,19 @@ same authorization rules as cookies — there is no admin bypass.
   `user_token.revoked` log line via the extension's logger. The plugin's
   built-in `/api/auth/api-key/delete` endpoint stays available but is silent.
 
-### CLI: `yoplai user token`
+### CLI: `mage user token`
 
 ```text
-yoplai user token create --user <email-or-id> [--name <name>]
-yoplai user token list
-yoplai user token revoke <token-id>
+mage user token create --user <email-or-id> [--name <name>]
+mage user token list
+mage user token revoke <token-id>
 ```
 
 The CLI uses a hybrid auth model:
 
 1. The first `create` boots the multi-user extension in-process, resolves the
    user, mints a key directly against the local `auth.db`, prints the
-   plaintext key **once**, and caches it to `~/.yoplai/user-token.json` with
+   plaintext key **once**, and caches it to `~/.mage/user-token.json` with
    mode `0600`. This avoids the bootstrap problem (you need a token to manage
    tokens).
 2. All subsequent commands (and any `create` after the cache exists) hit the
@@ -283,7 +283,7 @@ Rules of the routes:
 ## Per-User Isolation
 
 When multi-user is enabled, every agent run is rewritten to read and write
-under `$YOPLAI_HOME/sessions/users/<userId>/`:
+under `$MAGE_HOME/sessions/users/<userId>/`:
 
 - `sessions.json` — pi/Claude session id → conversation id mapping.
 - `claude-sessions.json` — same shape, narrowed to Claude.
@@ -293,7 +293,7 @@ Helpers `getUserDataDir`, `getUserSessionsPath`, `getUserHistoryDir` are
 exported from the package root for other extensions that need to honor the
 isolation.
 
-There is no migration path from a single-user `$YOPLAI_HOME` into per-user
+There is no migration path from a single-user `$MAGE_HOME` into per-user
 ownership — enabling multi-user mode is a fresh start for auth-owned state.
 
 ## Operational Notes
@@ -309,6 +309,6 @@ ownership — enabling multi-user mode is a fresh start for auth-owned state.
   and `/api/theme.css` — these always answer
   unauthenticated requests (still attaching context if a valid session or
   bearer is present).
-- API sub-apps receive the auth context via the `x-yoplai-auth-context`
+- API sub-apps receive the auth context via the `x-mage-auth-context`
   header so `requireAdmin` and `getRequestAuthContext` work inside nested
   routers.

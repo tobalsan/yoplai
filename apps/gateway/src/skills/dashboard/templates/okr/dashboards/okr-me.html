@@ -56,11 +56,11 @@
         off_track: "Off track",
         done: "Done",
       };
-      const who = YOPLAI.data.summary[0];
-      const items = YOPLAI.data.items;
+      const who = MAGE.data.summary[0];
+      const items = MAGE.data.items;
       document.querySelector("#subtitle").textContent = who
         ? who.name + " · " + who.team
-        : YOPLAI.viewer.name || YOPLAI.viewer.email || "Personal view";
+        : MAGE.viewer.name || MAGE.viewer.email || "Personal view";
       document.querySelector("#summary").innerHTML =
         '<div id="contribution"></div><div id="count"></div><div id="needs-attention"></div>';
       DashboardKit.kpi("#contribution", {
@@ -94,7 +94,7 @@
           status: STATUS_LABELS[r.status] || r.status,
         })),
       });
-      const trend = YOPLAI.data.trend;
+      const trend = MAGE.data.trend;
       DashboardKit.chart("#trend-chart", {
         xAxis: { type: "category", data: trend.map((r) => r.week) },
         yAxis: { type: "value", max: 100 },

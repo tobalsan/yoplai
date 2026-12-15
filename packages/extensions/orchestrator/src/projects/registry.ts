@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { expandHomePlaceholder } from "@yoplai/shared";
+import { expandHomePlaceholder } from "@mage/shared";
 import type { ProjectDescriptor } from "../types.js";
 
 export class InvalidProjectsError extends Error {

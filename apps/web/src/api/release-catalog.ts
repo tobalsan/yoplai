@@ -1,4 +1,4 @@
-import type { ReleaseCatalogRow, ReleaseCatalogRuntime, ReleaseCatalogView } from "@yoplai/shared";
+import type { ReleaseCatalogRow, ReleaseCatalogRuntime, ReleaseCatalogView } from "@mage/shared";
 import { apiFetch } from "./core";
 import { gatewayApiPath, type GatewayName } from "./gateway";
 import { refusalMessage } from "./oauth";
@@ -22,7 +22,7 @@ export async function changeReleaseCatalog(gateway: GatewayName, id: string, rem
   if (!remove) return response.json();
 }
 
-export const releaseCatalogChanged = "yoplai:release-catalog-changed";
+export const releaseCatalogChanged = "mage:release-catalog-changed";
 
 export async function fetchCatalogRuntime(gateway: GatewayName, id: string, signal: AbortSignal): Promise<ReleaseCatalogRuntime> {
   const response = await apiFetch(gatewayApiPath(gateway, `${path}/${encodeURIComponent(id)}/runtime`), { method: "GET", signal });

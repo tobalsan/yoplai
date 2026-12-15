@@ -6,7 +6,7 @@ export async function runHook(input: { command?: string; phase: string; cwd: str
   if (!input.command) return 0;
   const env = sanitizedWorkerEnv(input.env);
   if (input.phase === "after_run" && input.exitCode !== undefined) {
-    env.YOPLAI_EXIT_CODE = String(input.exitCode);
+    env.MAGE_EXIT_CODE = String(input.exitCode);
     env.AIHUB_EXIT_CODE = String(input.exitCode);
   }
   return new Promise((resolve, reject) => {

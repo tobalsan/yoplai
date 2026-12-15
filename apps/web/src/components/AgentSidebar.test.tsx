@@ -976,7 +976,7 @@ describe("AgentSidebar", () => {
       expect(document.activeElement).toBe(themes.getByRole("radio", { checked: true }));
       light.click();
       expect(themes.getByRole("radio", { checked: true })).toBe(light);
-      expect(localStorage.getItem("yoplai-theme")).toBe("light");
+      expect(localStorage.getItem("mage-theme")).toBe("light");
       expect(document.documentElement.dataset.theme).toBe("light");
 
       const dark = themes.getByRole("radio", { name: "Dark", checked: false });
@@ -984,7 +984,7 @@ describe("AgentSidebar", () => {
       expect(document.activeElement).toBe(dark);
       dark.click();
       expect(themes.getByRole("radio", { checked: true })).toBe(dark);
-      expect(localStorage.getItem("yoplai-theme")).toBe("dark");
+      expect(localStorage.getItem("mage-theme")).toBe("dark");
       expect(document.documentElement.dataset.theme).toBe("dark");
 
       fireEvent.keyDown(dark, { key: "ArrowLeft" });
@@ -1001,7 +1001,7 @@ describe("AgentSidebar", () => {
       fireEvent.keyDown(light, { key: "ArrowLeft" });
       expect(document.activeElement).toBe(system);
       expect(themes.getByRole("radio", { checked: true })).toBe(system);
-      expect(localStorage.getItem("yoplai-theme")).toBe("system");
+      expect(localStorage.getItem("mage-theme")).toBe("system");
       expect(document.documentElement.dataset.theme).toBe("dark");
 
       fireEvent.keyDown(system, { key: "Escape" });
@@ -1105,11 +1105,11 @@ describe("AgentSidebar", () => {
     actualRouter = false;
     document.body.innerHTML = "";
     document.documentElement.removeAttribute("data-theme");
-    localStorage.removeItem("yoplai-theme");
-    localStorage.removeItem("yoplai:recent-project-views");
-    localStorage.removeItem("yoplai:collapsed-chat-projects");
+    localStorage.removeItem("mage-theme");
+    localStorage.removeItem("mage:recent-project-views");
+    localStorage.removeItem("mage:collapsed-chat-projects");
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("yoplai:chat-read")) localStorage.removeItem(key);
+      if (key.startsWith("mage:chat-read")) localStorage.removeItem(key);
     }
     fetchChatProjectsMock.mockReset();
     fetchChatProjectsMock.mockResolvedValue({ items: [] });
@@ -1261,8 +1261,8 @@ describe("AgentSidebar", () => {
   it("shows unread answers in rows and collapsed projects and updates reads from another tab", async () => {
     vi.useFakeTimers();
     actualRouter = true;
-    localStorage.setItem("yoplai:chat-read-init:local", "1");
-    localStorage.setItem("yoplai:collapsed-chat-projects", '["work"]');
+    localStorage.setItem("mage:chat-read-init:local", "1");
+    localStorage.setItem("mage:collapsed-chat-projects", '["work"]');
     const chats = [
       { agentId: "alpha", sessionId: "ordinary-dot", title: "Ordinary answer", createdAt: 1, lastActivity: 1, messageCount: 1, isMain: false, lastWebCompletion: { id: "ordinary-ready", endedAt: 20 } },
       { agentId: "alpha", sessionId: "project-dot", title: "Project answer", projectId: "work", createdAt: 1, lastActivity: 1, messageCount: 1, isMain: false, lastWebCompletion: { id: "project-ready", endedAt: 30 } },
@@ -1286,7 +1286,7 @@ describe("AgentSidebar", () => {
     const projectRow = Array.from(projects.querySelectorAll("button")).find((button) => button.textContent?.includes("Project answer"))!;
     expect(projectRow.querySelector('[role="img"][aria-label="Unread messages"]')).not.toBeNull();
     const readInOtherTab = (sessionId: string, completionId: string) => {
-      const key = `yoplai:chat-read:local:alpha:${sessionId}`;
+      const key = `mage:chat-read:local:alpha:${sessionId}`;
       localStorage.setItem(key, completionId);
       window.dispatchEvent(new StorageEvent("storage", { key, newValue: completionId }));
     };
@@ -1325,7 +1325,7 @@ describe("AgentSidebar", () => {
       extensions: { projects: true },
     });
     localStorage.setItem(
-      "yoplai:recent-project-views",
+      "mage:recent-project-views",
       JSON.stringify([{ id: "PRO-1", viewedAt: Date.now() - 60_000 }])
     );
     setPathname("/projects/PRO-2");
@@ -1348,7 +1348,7 @@ describe("AgentSidebar", () => {
     expect(container.querySelector(".sidebar-recent")).toBeNull();
 
     const stored = JSON.parse(
-      localStorage.getItem("yoplai:recent-project-views") ?? "[]"
+      localStorage.getItem("mage:recent-project-views") ?? "[]"
     );
     expect(stored[0]?.id).toBe("PRO-1");
 
@@ -1413,7 +1413,7 @@ describe("AgentSidebar", () => {
     expect(container.querySelector('button[aria-label="Toggle Work"]')).toBeNull();
     toggle().click();
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
-    expect(localStorage.getItem("yoplai:collapsed-chat-projects")).toBe('["p1"]');
+    expect(localStorage.getItem("mage:collapsed-chat-projects")).toBe('["p1"]');
     expect(container.querySelector('[aria-label="Projects"]')!.textContent).not.toContain("Project pin");
     dispose();
     dispose = render(() => <AgentSidebar collapsed={() => false} />, container);
@@ -1912,7 +1912,7 @@ describe("AgentSidebar", () => {
       user: { id: "u1", role: "user" },
       extensions: { projects: true },
     } as never);
-    localStorage.removeItem("yoplai:collapsed-chat-projects");
+    localStorage.removeItem("mage:collapsed-chat-projects");
     fetchChatProjectsMock.mockReset();
     fetchChatProjectsMock.mockResolvedValue({ items: [] });
     moveChatToProjectMock.mockReset();

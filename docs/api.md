@@ -67,7 +67,7 @@ a superadmin and CLI runtimes are on (`cliRuntimes.multiUser`). `/api/capabiliti
 
 `GET /api/admin/cli-runtimes` returns `{ mode, source, locked }` (`mode` is `off`, `superadmin`,
 `admin` or `anyone`; `source` is `default`, `ui` or `config`). `PUT` takes `{ level, warningAccepted? }`.
-Multi-user and superadmin only (403 otherwise); a value in `yoplai.json` answers 403 `mode_locked`.
+Multi-user and superadmin only (403 otherwise); a value in `mage.json` answers 403 `mode_locked`.
 A level that lets more people in than the saved one answers 409 `warning_required` and saves
 nothing until the request carries `warningAccepted: true`.
 
@@ -78,7 +78,7 @@ nothing until the request carries `warningAccepted: true`.
 - `PUT /api/admin/subagents/builtin-models` takes `{ enabled }`.
 - `POST /api/admin/subagents/profiles` takes `{ profile }`. Edit with `PUT` or remove with `DELETE` at `/api/admin/subagents/profiles?name=<current name>`.
 
-Single-user owners and multi-user superadmins can use these routes on the selected gateway. Writes reload `yoplai.json` and return 409 `subagents_off` when the extension is off. Profile validation returns 400 `invalid_profile` with field errors. Edits preserve other keys on the stored profile.
+Single-user owners and multi-user superadmins can use these routes on the selected gateway. Writes reload `mage.json` and return 409 `subagents_off` when the extension is off. Profile validation returns 400 `invalid_profile` with field errors. Edits preserve other keys on the stored profile.
 
 ### Agent listing
 
@@ -131,7 +131,7 @@ including tool calls/results and compaction entries, with system `context`
 removed. It returns no owner identity, active-turn snapshot or context usage.
 Each request reads the latest persisted history, without paging or streaming.
 Unknown/revoked tokens and deleted sessions return 404. The share store is
-`$YOPLAI_HOME/chat-shares.json`; it never contributes to agent prompts.
+`$MAGE_HOME/chat-shares.json`; it never contributes to agent prompts.
 Media download permissions are unchanged: the shared UI renders filenames only.
 
 ## Ops metrics
@@ -166,7 +166,7 @@ the queue is empty. `uncertain` counts effects without a confirmed outcome.
 
 ## Desktop setup and model access
 
-The Yoplai Desktop app uses these routes for first-run setup. They are not a
+The Mage Desktop app uses these routes for first-run setup. They are not a
 general API. `GET /api/capabilities` reports `desktopSetup: true` only when the
 request passes the desktop access checks below.
 
@@ -212,7 +212,7 @@ or `opencode` loads, but its turns fail with "<Label> login is no longer support
 Pick a CLI runtime model or another source." Source-less agents, per-run overrides, and fallback models
 use normal credential precedence. Container runs use their own auth runtime.
 
-These routes require `YOPLAI_DESKTOP=1`, relay enabled, and multi-user mode off.
+These routes require `MAGE_DESKTOP=1`, relay enabled, and multi-user mode off.
 The listener, socket peer and all forwarded addresses must be loopback. `Host`
 must be `127.0.0.1`, `localhost` or `[::1]` with the gateway port. `Origin`, if
 present, must be an HTTP origin using one of those hosts on the UI port. `Sec-Fetch-Site` must be absent, `same-origin` or `none`.
@@ -220,7 +220,7 @@ The guard returns `403 desktop_setup_unavailable` when access is denied and
 `415 json_required` for nonempty write bodies without `application/json`.
 Responses use `Cache-Control: no-store`.
 
-Setup state is saved in `$YOPLAI_HOME/desktop-setup.json`. PUT accepts a partial
+Setup state is saved in `$MAGE_HOME/desktop-setup.json`. PUT accepts a partial
 `DesktopSetupStateSchema` and returns the saved state. Setting `completed: true`
 requires the saved `firstChat` (`{ agentId, sessionId, turnId }`) to match an
 answered turn. Changing `firstChat` clears completion. To retry a claimed,
@@ -257,7 +257,7 @@ Each row includes `id`, `usedByAgents`, and `state`: `available`, `installed`,
 `update`, `manual`, or `incompatible`. A row can also include `installedVersion`.
 `runtime: true` identifies an installed extension with a loaded runtime.
 Catalog metadata includes `name`, `tagline`, `description`, `category`, `version`,
-`minYoplai`, `url`, `size`, `sha256`, and optional `iconUrl` and `docsUrl`.
+`minMage`, `url`, `size`, `sha256`, and optional `iconUrl` and `docsUrl`.
 List and refresh rows include `iconDataUri` when the gateway can fetch a PNG
 or SVG icon from its HTTPS URL within the 256 KiB limit.
 Local entries without a catalog match can omit catalog metadata.
@@ -582,7 +582,7 @@ run settles.
 
 A subagent event starts a new answer group. Its `text` contains the report
 output with a trailing standalone `DONE` line removed. Its `run` is the
-subagent run ID used by `yoplai subagents status` and `yoplai subagents logs`.
+subagent run ID used by `mage subagents status` and `mage subagents logs`.
 
 Assistant items with channel delivery include `deliveries`, an array of
 `{ surface, state }` entries. A delivery is `pending` while queued or sending,
@@ -1013,10 +1013,10 @@ ends another. An unknown thread returns a WebSocket `error`. See
 
 ## Authentication
 
-Single-user mode has no Yoplai user boundary; keep it private. Multi-user extension guards `/api/*` and `/ws` using Better Auth cookie session or bearer API key. Both resolve same request auth context and agent/team access checks.
+Single-user mode has no Mage user boundary; keep it private. Multi-user extension guards `/api/*` and `/ws` using Better Auth cookie session or bearer API key. Both resolve same request auth context and agent/team access checks.
 
 ```bash
-curl -H "Authorization: Bearer $YOPLAI_TOKEN" \
+curl -H "Authorization: Bearer $MAGE_TOKEN" \
   https://host.example/api/agents
 ```
 
@@ -1024,7 +1024,7 @@ Webhook URL secret and internal tool token are separate authentication mechanism
 
 ## Media
 
-Inbound upload is capped server-side and MIME allowlisted. Gateway stores managed files beneath `$YOPLAI_HOME/media`; access is subject to auth ownership in multi-user mode. Outbound agent files are registered before download.
+Inbound upload is capped server-side and MIME allowlisted. Gateway stores managed files beneath `$MAGE_HOME/media`; access is subject to auth ownership in multi-user mode. Outbound agent files are registered before download.
 
 ## Settings audit
 
@@ -1042,7 +1042,7 @@ action, agent, target type/ID, scope, and `changes`. Non-secret changes include
 `secret: "set" | "removed"`. Environment references in non-secret fields remain
 references, never resolved environment values.
 
-The gateway creates `$YOPLAI_HOME/audit.db` lazily on the first effective settings
+The gateway creates `$MAGE_HOME/audit.db` lazily on the first effective settings
 change, independently of multi-user `auth.db`. Rows are retained indefinitely.
 Audit write failures warn and allow the settings change to succeed. Direct edits
 to agent YAML on disk are outside the audit; the audit covers extension settings,

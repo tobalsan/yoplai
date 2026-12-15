@@ -2,12 +2,12 @@
 
 The `subagents` extension lets agents delegate to the gateway's Pi SDK models. Host
 agents can also delegate to installed coding CLIs. The native `subagent` tool and the
-`yoplai subagents` CLI use the same run store.
+`mage subagents` CLI use the same run store.
 
 Single-user gateways load it by default. On multi-user gateways, add
-`"subagents": {}` under `extensions` in `yoplai.json` to opt in. Disable it
+`"subagents": {}` under `extensions` in `mage.json` to opt in. Disable it
 with `extensions.subagents.enabled: false` at the gateway or agent.
-The gateway must be running for `yoplai subagents ...` commands.
+The gateway must be running for `mage subagents ...` commands.
 
 Durable Web chat shows live progress for native starts and resumes in Main and private threads. Async runs also appear above the composer. Dispatch rows open the log, stop active runs, copy the run ID, or jump to the current attempt’s async report.
 
@@ -27,7 +27,7 @@ container and always work in `/workspace`.
 Runs are stored under:
 
 ```text
-$YOPLAI_HOME/sessions/subagents/runs/<runId>/
+$MAGE_HOME/sessions/subagents/runs/<runId>/
   config.json
   state.json
   progress.json
@@ -57,7 +57,7 @@ Use a parent such as `agent-session:lead:main` to filter runs for a chat session
 
 ## Profiles
 
-Profiles live in `yoplai.json` under `extensions.subagents.profiles`.
+Profiles live in `mage.json` under `extensions.subagents.profiles`.
 
 ```json
 {
@@ -97,7 +97,7 @@ stop, archive, and delete their runs. CLI and API callers can override
 or a gateway `provider` and `model`. Ad hoc runs accept `reasoningEffort`.
 `cwd` defaults to the calling agent's workspace. Pi SDK children have
 `read`, `bash`, `edit`, and `write`. A host child's shell uses the agent's
-environment with `YOPLAI_CONVERSATION_*` removed.
+environment with `MAGE_CONVERSATION_*` removed.
 
 `resume` takes a `runId` and a new `prompt` and continues the saved session.
 Both actions default to `mode: "sync"`, return the attempt's final answer,
@@ -116,7 +116,7 @@ separate `provider` and `model` values, the display name, context window, image
 input, reasoning, and whether the model is free. If results are truncated,
 narrow the filters. An unknown model or profile error suggests valid targets.
 
-Set `extensions.subagents.builtinModels: false` in `yoplai.json` to hide generated
+Set `extensions.subagents.builtinModels: false` in `mage.json` to hide generated
 suggestions in prompts and errors and disable the `models` action. Explicit
 provider and model starts remain available.
 
@@ -163,9 +163,9 @@ Top-level `subagents` templates also resolve as CLI runtime profiles. If a name 
 
 With the multi-user extension enabled, all `/api/subagents` routes require
 authentication, so CLI commands must send a bearer token. The CLI resolves it
-from `YOPLAI_TOKEN`, falling back to the token cached by
-`yoplai user token create --user <email>` (see the
-[multi-user README](../multi-user/README.md#cli-yoplai-user-token)).
+from `MAGE_TOKEN`, falling back to the token cached by
+`mage user token create --user <email>` (see the
+[multi-user README](../multi-user/README.md#cli-mage-user-token)).
 Without multi-user, no token is needed.
 
 ## CLI Examples
@@ -173,7 +173,7 @@ Without multi-user, no token is needed.
 Start a Codex subagent in a repo:
 
 ```sh
-yoplai subagents start \
+mage subagents start \
   --cli codex \
   --cwd /Users/me/code/app \
   --label worker-a \
@@ -183,7 +183,7 @@ yoplai subagents start \
 Start with a model and reasoning effort:
 
 ```sh
-yoplai subagents start \
+mage subagents start \
   --cli codex \
   --cwd /Users/me/code/app \
   --label reviewer-a \
@@ -195,7 +195,7 @@ yoplai subagents start \
 Start from a profile:
 
 ```sh
-yoplai subagents start \
+mage subagents start \
   --profile Worker \
   --cwd /Users/me/code/app \
   --label worker-b \
@@ -205,7 +205,7 @@ yoplai subagents start \
 Attach a run to the current lead-agent chat session:
 
 ```sh
-yoplai subagents start \
+mage subagents start \
   --cli claude \
   --cwd /Users/me/code/app \
   --label docs-worker \
@@ -216,7 +216,7 @@ yoplai subagents start \
 Wake the agent that delegated a run from Durable Main or a private thread:
 
 ```sh
-yoplai subagents start \
+mage subagents start \
   --cli codex \
   --cwd /work/sample \
   --label inventory \
@@ -242,31 +242,31 @@ Omit these flags when you do not need a follow-up.
 List active runs:
 
 ```sh
-yoplai subagents list --status running
+mage subagents list --status running
 ```
 
 List runs for a parent:
 
 ```sh
-yoplai subagents list --parent agent-session:lead:main
+mage subagents list --parent agent-session:lead:main
 ```
 
 Inspect one run:
 
 ```sh
-yoplai subagents status sar_mabc1234xyz
+mage subagents status sar_mabc1234xyz
 ```
 
 Read logs from the beginning:
 
 ```sh
-yoplai subagents logs sar_mabc1234xyz --since 0
+mage subagents logs sar_mabc1234xyz --since 0
 ```
 
 Resume a completed or interrupted run:
 
 ```sh
-yoplai subagents resume sar_mabc1234xyz \
+mage subagents resume sar_mabc1234xyz \
   --prompt "Continue with the remaining failing tests"
 ```
 
@@ -280,31 +280,31 @@ supplies a new one.
 Stop a running process but keep its run record:
 
 ```sh
-yoplai subagents interrupt sar_mabc1234xyz
+mage subagents interrupt sar_mabc1234xyz
 ```
 
 Hide a run from normal lists:
 
 ```sh
-yoplai subagents archive sar_mabc1234xyz
+mage subagents archive sar_mabc1234xyz
 ```
 
 Restore an archived run:
 
 ```sh
-yoplai subagents unarchive sar_mabc1234xyz
+mage subagents unarchive sar_mabc1234xyz
 ```
 
 Delete a run record and its files:
 
 ```sh
-yoplai subagents delete sar_mabc1234xyz
+mage subagents delete sar_mabc1234xyz
 ```
 
 For scripts and agents, add `--json` to receive machine-readable output:
 
 ```sh
-yoplai subagents list --parent agent-session:lead:main --json
+mage subagents list --parent agent-session:lead:main --json
 ```
 
 ## HTTP API
@@ -337,7 +337,7 @@ render a compact overview without fetching logs for every run.
 Runtime routes only expose the authenticated owner's runs. Older records
 without an owner and single-user starts use `local`. `POST /api/subagents`
 accepts an optional `agentId`. The CLI supplies it when
-`YOPLAI_CONVERSATION_AGENT_ID` is set. Unattributed runs appear in the owner's
+`MAGE_CONVERSATION_AGENT_ID` is set. Unattributed runs appear in the owner's
 HTTP and CLI lists.
 
 `POST /api/subagents` accepts an optional `reportBack` object:

@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import type { Suggestion } from "@yoplai/shared/types";
+import type { Suggestion } from "@mage/shared/types";
 
 export function SuggestionCards(props: {
   suggestions: Suggestion[];

@@ -3,7 +3,7 @@ import { capabilities } from "./capabilities";
 import { isSuperadmin } from "./roles";
 
 type DetailLevel = "simple" | "full";
-const storageKey = "yoplai:detail-level";
+const storageKey = "mage:detail-level";
 
 function parseDetailLevel(value: string | null): DetailLevel {
   return value === "full" ? "full" : "simple";

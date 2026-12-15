@@ -11,7 +11,7 @@ const module = (code: string) => `<script type="module">\n${code}\n</script>`;
 describe("lintDashboardHtml", () => {
   it("accepts a clean module page", () => {
     const html = page(
-      `${SQL}${module("const top = YOPLAI.data.items; DashboardKit.chart('#c', top);")}`,
+      `${SQL}${module("const top = MAGE.data.items; DashboardKit.chart('#c', top);")}`,
       `<script src="/d-assets/v2/echarts.js"></script><script src="/d-assets/v2/kit.js"></script>`
     );
     expect(lintDashboardHtml(html)).toEqual([]);
@@ -94,13 +94,13 @@ describe("lintDashboardHtml", () => {
     ]);
   });
 
-  it("reports YOPLAI.data names without a matching query", () => {
+  it("reports MAGE.data names without a matching query", () => {
     const html = page(
-      `${SQL}${module(`YOPLAI.data.items; YOPLAI.data.foo; YOPLAI.data["bar"];`)}`
+      `${SQL}${module(`MAGE.data.items; MAGE.data.foo; MAGE.data["bar"];`)}`
     );
     expect(lintDashboardHtml(html)).toEqual([
-      expect.stringContaining("YOPLAI.data.foo"),
-      expect.stringContaining("YOPLAI.data.bar"),
+      expect.stringContaining("MAGE.data.foo"),
+      expect.stringContaining("MAGE.data.bar"),
     ]);
   });
 
@@ -123,14 +123,14 @@ describe("lintDashboardHtml", () => {
   it("reports malformed edit declarations, controls naming an undeclared edit, and editing without the v3 kit", () => {
     const kit3 = `<script src="/d-assets/v3/kit.js"></script>`;
     const edit = (body: string, name = "tasks") =>
-      `<script type="application/json" data-yoplai-edit="${name}">${body}</script>`;
+      `<script type="application/json" data-mage-edit="${name}">${body}</script>`;
     const good = edit(JSON.stringify({ db: "data/app.db", table: "tasks", key: "id", fields: { done: { type: "bool" } } }));
     expect(lintDashboardHtml(page(`${good}<input type="checkbox" data-edit="tasks" data-key="1" data-field="done">`, kit3))).toEqual([]);
     expect(lintDashboardHtml(page(edit("{oops"), kit3))).toEqual([
       expect.stringMatching(/^Edit tasks: invalid JSON/),
     ]);
     expect(lintDashboardHtml(page(`${good}<select data-edit="todo" data-key="1" data-field="status"></select>`, kit3))).toEqual([
-      'Line 3: data-edit="todo" names no <script type="application/json" data-yoplai-edit="todo"> declaration.',
+      'Line 3: data-edit="todo" names no <script type="application/json" data-mage-edit="todo"> declaration.',
     ]);
     expect(lintDashboardHtml(page(`${good}<input type="checkbox" data-edit="tasks" data-key="1" data-field="done">`, `<script src="/d-assets/v2/kit.js"></script>`))).toEqual([
       'Editable pages need <script src="/d-assets/v3/kit.js"> (and kit.css from /d-assets/v3/).',

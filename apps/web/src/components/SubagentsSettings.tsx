@@ -78,7 +78,7 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
       <p role="alert">Could not load subagent settings. <Button onClick={() => void refetch()}>Retry</Button></p>
     </Show>
     <Show when={loaded()?.available === false}>
-      <p class="subagents-off">Subagents are off on {props.place}. Turn them on under <code>extensions.subagents</code> in <code>yoplai.json</code>.</p>
+      <p class="subagents-off">Subagents are off on {props.place}. Turn them on under <code>extensions.subagents</code> in <code>mage.json</code>.</p>
     </Show>
     <Show when={loaded()?.available && loaded()}>{(data) => <>
       <section class="subagents-section" aria-labelledby={`${id}-profiles`}>
@@ -176,7 +176,7 @@ export function SubagentsSettings(props: { gateway?: GatewayName; place: string;
           </Show>
         </Show>
       </section>
-      <p class="subagents-footer">Saved to <code>yoplai.json</code>. Changes apply to the next subagent run.</p>
+      <p class="subagents-footer">Saved to <code>mage.json</code>. Changes apply to the next subagent run.</p>
       <Show when={removing() !== undefined}>
         <ConfirmDialog class="subagent-remove-dialog" title={`Remove ${removing() || "unnamed profile"}?`} description="Agents that call it get an error listing your other targets."
           confirmLabel="Remove" danger error={removeError()} onCancel={() => setRemoving(undefined)} onConfirm={() => remove(removing()!)} />

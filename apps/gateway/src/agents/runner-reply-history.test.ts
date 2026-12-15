@@ -2,10 +2,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { GatewayConfigSchema, type AgentConfig, type Extension } from "@yoplai/shared";
+import { GatewayConfigSchema, type AgentConfig, type Extension } from "@mage/shared";
 import type { SdkAdapter } from "../sdk/types.js";
 
-const tmpHome = vi.hoisted(() => `/tmp/yoplai-reply-history-${process.pid}-${Math.random().toString(36).slice(2)}`);
+const tmpHome = vi.hoisted(() => `/tmp/mage-reply-history-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const getSdkAdapter = vi.hoisted(() => vi.fn());
 const agent = {
   id: "alpha", name: "Alpha", workspace: tmpHome, sdk: "pi",

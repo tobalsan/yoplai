@@ -1,4 +1,4 @@
-import type { FeedWindow } from "@yoplai/shared";
+import type { FeedWindow } from "@mage/shared";
 import type { RoomStore } from "./store.js";
 
 export function watchRoomFeed(

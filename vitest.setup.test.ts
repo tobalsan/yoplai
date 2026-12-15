@@ -15,9 +15,9 @@ afterEach(async () => {
 });
 
 // A test file's worker runs vitest.setup.ts before the test's own imports. This does the same in a child
-// process that inherits the legacy variables, as a shell inside a Yoplai agent would.
+// process that inherits the legacy variables, as a shell inside a Mage agent would.
 it("strips an inherited AIHUB_HOME and AIHUB_CONFIG, so a test cannot write into the legacy install they name", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-setup-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "mage-setup-"));
   roots.push(root);
   const home = path.join(root, "home");
   await fs.mkdir(home);
@@ -41,7 +41,7 @@ it("strips an inherited AIHUB_HOME and AIHUB_CONFIG, so a test cannot write into
     timeout: 30_000,
   });
   // Either variable left in place would resolve the config home to the sentinel.
-  expect(JSON.parse(stdout)).toEqual({ aihubHome: null, aihubConfig: null, home: path.join(home, ".yoplai") });
+  expect(JSON.parse(stdout)).toEqual({ aihubHome: null, aihubConfig: null, home: path.join(home, ".mage") });
   await expect(fs.readFile(sentinel, "utf8")).resolves.toBe("legacy settings");
   await expect(fs.readdir(legacyHome)).resolves.toEqual(["settings.json"]);
 }, 35_000);

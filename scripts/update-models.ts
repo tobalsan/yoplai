@@ -174,7 +174,7 @@ export function readAgentYamlConfigs(config: unknown, configPath: string): unkno
   const hasPool = Object.prototype.hasOwnProperty.call(config, "pool");
   const agentsField = (config as { agents?: unknown }).agents;
   const agentDiscovery =
-    agentsField ?? (hasPool ? undefined : "$YOPLAI_HOME/agents/*");
+    agentsField ?? (hasPool ? undefined : "$MAGE_HOME/agents/*");
   const patterns = [
     ...normalizePatterns(agentDiscovery),
     ...normalizePatterns((config as { pool?: unknown }).pool),
@@ -347,7 +347,7 @@ async function main() {
       );
     } catch {
       console.error(
-        "Could not read yoplai.json. Use --all to fetch all models."
+        "Could not read mage.json. Use --all to fetch all models."
       );
       process.exit(1);
     }

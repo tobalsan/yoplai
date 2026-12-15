@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { releaseCatalogEntrySchema, extensionIdSchema, type ReleaseCatalogEntry } from "@yoplai/shared";
+import { releaseCatalogEntrySchema, extensionIdSchema, type ReleaseCatalogEntry } from "@mage/shared";
 import { isLoopbackAddress } from "../relay/state.js";
 
 export const defaultCatalogUrl = "https://github.com/tobalsan/yoplai-extensions/releases/latest/download/catalog.json";

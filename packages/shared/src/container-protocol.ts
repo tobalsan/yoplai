@@ -1,6 +1,6 @@
-export const CONTAINER_OUTPUT_START = "---YOPLAI_OUTPUT_START---";
-export const CONTAINER_OUTPUT_END = "---YOPLAI_OUTPUT_END---";
-export const CONTAINER_EVENT_PREFIX = "---YOPLAI_EVENT---";
+export const CONTAINER_OUTPUT_START = "---MAGE_OUTPUT_START---";
+export const CONTAINER_OUTPUT_END = "---MAGE_OUTPUT_END---";
+export const CONTAINER_EVENT_PREFIX = "---MAGE_EVENT---";
 
 // Legacy markers emitted by pre-rename container images. The host decoder
 // must keep accepting these so an operator-pinned `aihub-agent:latest`

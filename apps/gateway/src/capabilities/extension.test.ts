@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import type { ExtensionAgentTool } from "@yoplai/shared";
+import type { ExtensionAgentTool } from "@mage/shared";
 import { createAccessResolver } from "../../../../packages/extensions/multi-user/src/access.js";
 import { ASSIGNMENTS_TO_TEAMS_MIGRATION, initializeMultiUserDatabase, migrateAssignmentsToTeams } from "../../../../packages/extensions/multi-user/src/db.js";
 import { createForkStore } from "../../../../packages/extensions/multi-user/src/forks.js";

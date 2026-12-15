@@ -9,7 +9,7 @@ import {
   type ContainerInput,
   type ContainerOutput,
   type ContainerRunnerProtocolEvent,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { startIpcPoller, type IpcCleanup } from "./ipc.js";
 import { configureProxy, proxyClient } from "./proxy.js";
 import { abortActiveAgent, runAgent, sendFollowUpMessage } from "./runner.js";
@@ -43,9 +43,9 @@ export async function runAgentRunner(
   const startPoller = deps.startIpcPoller ?? startIpcPoller;
 
   const input = parseInput(await read());
-  process.env.YOPLAI_GATEWAY_URL = input.gatewayUrl;
-  process.env.YOPLAI_AGENT_TOKEN = input.agentToken;
-  process.env.YOPLAI_DASHBOARD_URL_PREFIX = new URL(
+  process.env.MAGE_GATEWAY_URL = input.gatewayUrl;
+  process.env.MAGE_AGENT_TOKEN = input.agentToken;
+  process.env.MAGE_DASHBOARD_URL_PREFIX = new URL(
     "/internal/dashboards",
     input.gatewayUrl
   ).href;

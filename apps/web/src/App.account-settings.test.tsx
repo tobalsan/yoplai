@@ -132,10 +132,10 @@ it("shows CLI states, limits version and path to present tools, and copies a log
     const installed = within(rows.getByRole("listitem", { name: "Provider CLI: Installed" }));
     expect(installed.getByText("1.2.3")).toBeTruthy();
     expect(installed.getByText("/opt/example/bin/provider")).toBeTruthy();
-    expect(installed.getByText("Signs in per model provider, so Yoplai can't check it.")).toBeTruthy();
-    expect(rows.getAllByText(/Yoplai can't check it/)).toHaveLength(1);
+    expect(installed.getByText("Signs in per model provider, so Mage can't check it.")).toBeTruthy();
+    expect(rows.getAllByText(/Mage can't check it/)).toHaveLength(1);
     expect(rows.getByRole("listitem", { name: "Missing CLI: Not installed" }).textContent).toContain("Not found on this computer. Install Missing CLI, then Refresh.");
-    expect(rows.getByRole("listitem", { name: "Unknown CLI: Status unavailable" }).textContent).toContain("Yoplai could not check Unknown CLI. Refresh to try again.");
+    expect(rows.getByRole("listitem", { name: "Unknown CLI: Status unavailable" }).textContent).toContain("Mage could not check Unknown CLI. Refresh to try again.");
     expect(rows.queryByText(/0\.[56]\.0|\/opt\/example\/bin\/(missing|unknown)/)).toBeNull();
   } finally {
     if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
@@ -212,7 +212,7 @@ it.each([[true, true], [false, false], [undefined, false]])("shows Server CLIs o
   expect(read).toHaveBeenCalledTimes(shown ? 1 : 0);
   if (shown) {
     const page = within(await findByRole(root, "main", { name: "Server CLIs" }));
-    expect(page.getByText("Coding tools on the gateway's server that your agents can run on. Yoplai checks them but never signs in for you.")).toBeTruthy();
+    expect(page.getByText("Coding tools on the gateway's server that your agents can run on. Mage checks them but never signs in for you.")).toBeTruthy();
   }
 });
 

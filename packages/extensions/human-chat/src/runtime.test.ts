@@ -2,12 +2,12 @@ import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, type ExtensionRunInfo } from "@yoplai/shared";
-import { humanChatExtension } from "@yoplai/extension-human-chat";
+import { GatewayConfigSchema, type ExtensionRunInfo } from "@mage/shared";
+import { humanChatExtension } from "@mage/extension-human-chat";
 import { ExtensionRuntime } from "../../../../apps/gateway/src/extensions/runtime.js";
 
 vi.mock("../../../../apps/gateway/src/config/index.js", () => ({
-  CONFIG_DIR: "/tmp/yoplai-human-chat-runtime",
+  CONFIG_DIR: "/tmp/mage-human-chat-runtime",
   resolveAgentEnv: () => ({}),
   loadConfig: () => ({ agents: [], extensions: {} }),
 }));

@@ -16,7 +16,7 @@ const commonSettings = {
   imageDescription: { provider: "openai", model: "gpt" },
   extensions: {},
   extensionsPath: "./extensions",
-  branding: { name: "Yoplai", logo: "/logo.png" },
+  branding: { name: "Mage", logo: "/logo.png" },
   enableCronMonitoring: true,
   canvas: { baseUrl: "https://canvas.example.com" },
   server: { host: "0.0.0.0", port: 3000, baseUrl: "http://x" },

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as logging from "../logging.js";
 import { WebSocket, WebSocketServer } from "ws";
 import { relayLinkApi } from "../relay/link-routes.js";
-import { redactedTarget } from "@yoplai/shared/secret-paths";
+import { redactedTarget } from "@mage/shared/secret-paths";
 import { isForwardedPath, startUiListener } from "./ui-listener.js";
 
 async function freePort(): Promise<number> {
@@ -57,7 +57,7 @@ describe("UI listener", () => {
   beforeEach(async () => {
     seen = undefined;
     upgradeSeen = undefined;
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ui-listener-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ui-listener-"));
     webDist = path.join(root, "web");
     outside = path.join(root, "secret.txt");
     await fs.mkdir(path.join(webDist, "assets"), { recursive: true });
@@ -388,7 +388,7 @@ describe("browser link through the UI listener", () => {
     );
     gateway = serve({ fetch: app.fetch, port: gatewayPort, hostname: "127.0.0.1" });
     await listening(gateway as http.Server);
-    const webDist = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ui-link-"));
+    const webDist = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ui-link-"));
     await fs.writeFile(path.join(webDist, "index.html"), "<html></html>");
     ui = startUiListener({ webDist, host: "127.0.0.1", port: uiPort, gatewayHost: "127.0.0.1", gatewayPort, onError: (e) => { throw e; } });
     await listening(ui);

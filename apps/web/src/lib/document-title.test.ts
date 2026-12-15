@@ -6,9 +6,9 @@ describe("document titles", () => {
     expect(documentTitle({ pathname: "/", brandingName: "Acme" })).toBe(
       "Acme"
     );
-    expect(documentTitle({ pathname: "/" })).toBe("Yoplai");
-    expect(buildTitle(["", undefined, "Acme"])).toBe("Acme — Yoplai");
-    expect(documentTitle({ pathname: "/agents", brandingName: "  " })).toBe("Agents — Yoplai");
+    expect(documentTitle({ pathname: "/" })).toBe("Mage");
+    expect(buildTitle(["", undefined, "Acme"])).toBe("Acme — Mage");
+    expect(documentTitle({ pathname: "/agents", brandingName: "  " })).toBe("Agents — Mage");
     expect(documentTitle({ pathname: "/agents", brandingName: "  Acme  " })).toBe("Agents — Acme");
   });
 

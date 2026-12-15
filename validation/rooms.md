@@ -1,7 +1,7 @@
 # Durable Rooms browser validation
 
 Use [the E2E playbook](../docs/validation_e2e.md) with Chrome through buu. Run
-`pnpm dev` with a separate isolated `YOPLAI_HOME` for single-user, multi-user,
+`pnpm dev` with a separate isolated `MAGE_HOME` for single-user, multi-user,
 and a single-user gateway linked to the multi-user gateway. Seed a Pilot agent
 on each gateway with a local deterministic streaming model. Give the
 multi-user gateway three dummy accounts with owner, Can edit, and Can chat access.

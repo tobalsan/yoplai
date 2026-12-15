@@ -5,12 +5,12 @@ import { readMigratedLocal } from "./lib/local-storage";
 export type ThemeChoice = "light" | "dark" | "system";
 declare global {
   interface Window {
-    yoplaiDesktopTheme?: { save(choice: ThemeChoice): ThemeChoice | null };
+    mageDesktopTheme?: { save(choice: ThemeChoice): ThemeChoice | null };
   }
 }
 
-const desktopTheme = isDesktopWindow() ? window.yoplaiDesktopTheme : undefined;
-const storageKey = "yoplai-theme";
+const desktopTheme = isDesktopWindow() ? window.mageDesktopTheme : undefined;
+const storageKey = "mage-theme";
 const systemTheme = window.matchMedia?.("(prefers-color-scheme: light)");
 const [systemLight, setSystemLight] = createSignal(systemTheme?.matches ?? false);
 
@@ -57,5 +57,5 @@ import.meta.hot?.dispose(() => {
 createEffect(() => {
   const resolved = theme();
   document.documentElement.dataset.theme = resolved;
-  document.cookie = `yoplai-theme=${resolved}; Path=/; SameSite=Lax; Max-Age=31536000`;
+  document.cookie = `mage-theme=${resolved}; Path=/; SameSite=Lax; Max-Age=31536000`;
 });

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { GATEWAY_LINK_CALLBACK_PATH } from "@yoplai/shared";
+import { GATEWAY_LINK_CALLBACK_PATH } from "@mage/shared";
 
 /** Reserved prefix of a managed link key. Only the gateway link service may create a key with it. */
 export const MANAGED_KEY_PREFIX = "gl_";

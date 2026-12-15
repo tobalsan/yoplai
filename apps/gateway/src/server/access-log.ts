@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { logger } from "hono/logger";
-import { EXTENSION_VIEW_NAMESPACE, ownsExtensionViewPath, redactedTarget, redactedWebhookTarget } from "@yoplai/shared/secret-paths";
+import { EXTENSION_VIEW_NAMESPACE, ownsExtensionViewPath, redactedTarget, redactedWebhookTarget } from "@mage/shared/secret-paths";
 import { originalRequestPath } from "./request-target.js";
 
 const SLOW_REQUEST_MS = 500;

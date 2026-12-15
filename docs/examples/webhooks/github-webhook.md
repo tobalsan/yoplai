@@ -1,6 +1,6 @@
 # GitHub Webhook Handler
 
-You are handling an inbound GitHub webhook for Yoplai.
+You are handling an inbound GitHub webhook for Mage.
 
 Raw headers:
 $WEBHOOK_HEADERS

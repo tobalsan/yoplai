@@ -1,4 +1,4 @@
-import type { ScheduleAlert, ScheduleJob as StoredScheduleJob, ScheduleRun, ScheduleRunTrace } from "@yoplai/shared/types";
+import type { ScheduleAlert, ScheduleJob as StoredScheduleJob, ScheduleRun, ScheduleRunTrace } from "@mage/shared/types";
 import { API_BASE, apiFetch } from "./core";
 import { gatewayApiPath, type GatewayName } from "./gateway";
 

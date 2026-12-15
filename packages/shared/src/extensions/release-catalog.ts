@@ -14,7 +14,7 @@ export const releaseCatalogEntrySchema = z.object({
   description: z.string(),
   category: z.enum(extensionCategories),
   version: extensionVersionSchema,
-  minYoplai: extensionVersionSchema,
+  minMage: extensionVersionSchema,
   url: z.string().url(),
   size: z.number().int().positive().max(maxExtensionBundleBytes),
   sha256: extensionDigestSchema.transform((value) => value.toLowerCase()),

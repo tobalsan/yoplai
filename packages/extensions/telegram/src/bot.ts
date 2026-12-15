@@ -7,7 +7,7 @@ import type {
   AgentConfig,
   FileAttachment,
   TelegramComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   handleTelegramMessage,
   type TelegramAllowlistConfig,

@@ -3,7 +3,7 @@ import { AssistantEntry, CompactionEntry, ToolResultEntry, type EntryId, type En
 import {
   McpAppViewReferenceSchema, runFailureMessage, type ContentBlock, type FeedDelivery, type FeedDetail, type FeedHit, type FeedItem, type FeedLive, type FeedPart, type FeedToolCall, type FullHistoryMessage,
   type McpAppViewReference, type ModelMeta, type RunFailureKind, type ToolCallBlock, type TurnPlan,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { storedModelAccessError } from "../desktop/model-auth.js";
 import { draftDigest } from "./review.js";
 import { TURN_PLAN, turnPlanSchema } from "./turn-plan.js";
@@ -96,7 +96,7 @@ function legacySubagentReport(text: string): StoredSubagentReport | undefined {
   const instruction = /(?:^|\r?\n)Instruction: ([\s\S]*)$/.exec(header)?.[1];
   const footer = [
     `Use the subagent tool with action "status" or "logs" and runId "${runId}".`,
-    `See yoplai subagents status ${runId} or yoplai subagents logs ${runId}.`,
+    `See mage subagents status ${runId} or mage subagents logs ${runId}.`,
   ].find((hint) => rawOutput.endsWith(hint));
   const output = footer ? rawOutput.slice(0, -footer.length).replace(/\r?\n\r?\n$/, "") : rawOutput;
   return { label, runId, status, error, instruction, output };

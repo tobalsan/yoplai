@@ -14,7 +14,7 @@ Sandboxed agents use Docker for filesystem, network and credential separation. L
 Install and start Docker. Build image from repository root:
 
 ```bash
-docker build -t yoplai-agent:latest -f container/agent-runner/Dockerfile .
+docker build -t mage-agent:latest -f container/agent-runner/Dockerfile .
 ```
 
 Default image is also content-hashed and rebuilt by gateway when relevant build inputs drift; custom images are never auto-rebuilt.
@@ -23,7 +23,7 @@ The image includes pinned `playwright-cli` and Chromium for dashboard visual che
 
 ### Rootless Docker
 
-Rootless Docker maps the daemon owner's host uid to container uid 0, so the gateway's own uid names an id that owns nothing inside the container and every bind mount fails with `EACCES`. Set `YOPLAI_CONTAINER_USER=0:0` in the gateway environment. A rootful daemon maps uid to uid and needs no change.
+Rootless Docker maps the daemon owner's host uid to container uid 0, so the gateway's own uid names an id that owns nothing inside the container and every bind mount fails with `EACCES`. Set `MAGE_CONTAINER_USER=0:0` in the gateway environment. A rootful daemon maps uid to uid and needs no change.
 
 Rootless Docker also blocks the host loopback from containers, so a run cannot reach the gateway at `host.docker.internal` and every gateway tool (`dashboard_link`, scheduler tools, `extract_document`, extension and MCP tools) and OAuth renewal fail with `fetch failed`. Use the legacy socket transport below or enable the Durable sandbox for Pi agents.
 
@@ -37,7 +37,7 @@ Set the root `sandbox.gatewayTransport` to `socket` to use a Unix socket instead
 { "sandbox": { "gatewayTransport": "socket" } }
 ```
 
-The gateway then also listens on `$YOPLAI_HOME/run/sandbox-gateway/gateway.sock` (directory `0700`, socket `0600`), serving only `/internal`: nothing else of the gateway, notably `/api`, is reachable through it, and every call still requires the run's agent token. The socket starts whenever the socket transport is configured, even before any agent is sandboxed, so an agent whose sandbox is enabled later by a config reload finds it listening; changing `gatewayTransport` itself takes a gateway restart. Each sandboxed run mounts that directory read-only at `/run/yoplai`. No network route to the host is needed. The socket is owned by the gateway user, which matches the container user in both rootful (`--user` = gateway uid) and rootless (`YOPLAI_CONTAINER_USER=0:0`) setups. Docker Desktop on macOS cannot pass Unix sockets through its file sharing; keep the default `http` there.
+The gateway then also listens on `$MAGE_HOME/run/sandbox-gateway/gateway.sock` (directory `0700`, socket `0600`), serving only `/internal`: nothing else of the gateway, notably `/api`, is reachable through it, and every call still requires the run's agent token. The socket starts whenever the socket transport is configured, even before any agent is sandboxed, so an agent whose sandbox is enabled later by a config reload finds it listening; changing `gatewayTransport` itself takes a gateway restart. Each sandboxed run mounts that directory read-only at `/run/mage`. No network route to the host is needed. The socket is owned by the gateway user, which matches the container user in both rootful (`--user` = gateway uid) and rootless (`MAGE_CONTAINER_USER=0:0`) setups. Docker Desktop on macOS cannot pass Unix sockets through its file sharing; keep the default `http` there.
 
 ## Enable one agent
 
@@ -55,7 +55,7 @@ Defaults:
 
 | Field               | Default               | Meaning                        |
 | ------------------- | --------------------- | ------------------------------ |
-| `image`             | `yoplai-agent:latest` | Docker image                   |
+| `image`             | `mage-agent:latest` | Docker image                   |
 | `network`           | global network        | Docker network                 |
 | `memory`            | `2g`                  | Memory limit                   |
 | `cpus`              | `1`                   | CPU limit                      |
@@ -102,7 +102,7 @@ Transient provider errors are retried the same way inside and outside the sandbo
 {
   "sandbox": {
     "sharedDir": "~/agents/shared",
-    "network": { "name": "yoplai-agents", "internal": true },
+    "network": { "name": "mage-agents", "internal": true },
     "mountAllowlist": {
       "allowedRoots": ["~/agents", "~/projects"],
       "blockedPatterns": [".ssh", ".gnupg", ".aws", ".env"]
@@ -152,7 +152,7 @@ through the workspace mount.
 
 Scheduler scripts can call agent tools with their temporary run credentials.
 With socket transport, clients connect to the Unix socket in
-`YOPLAI_TOOL_SOCKET` to send HTTP requests to `YOPLAI_TOOL_URL`. Webhook gates
+`MAGE_TOOL_SOCKET` to send HTTP requests to `MAGE_TOOL_URL`. Webhook gates
 receive the request body or query on stdin and metadata in `WEBHOOK_*`
 variables. Script containers are cleaned up on exit, including failure,
 timeout, and extension shutdown. Agents without sandboxing run scripts on the
@@ -178,7 +178,7 @@ when deploying this runner change; no browser receipt guarantee is implied.
 
 Each run gets unique container name, authentication token, and IPC directory. Follow-ups and aborts are addressed by agent/session/run so concurrent containers cannot consume each other's messages.
 
-Pi tool subprocesses receive `YOPLAI_GATEWAY_URL`, `YOPLAI_AGENT_TOKEN`, and `YOPLAI_DASHBOARD_URL_PREFIX` (`$YOPLAI_GATEWAY_URL/internal/dashboards`). The per-run token already enters the container through stdin; exporting it to Bash adds no new trust boundary. Treat these private preview URLs as credentials.
+Pi tool subprocesses receive `MAGE_GATEWAY_URL`, `MAGE_AGENT_TOKEN`, and `MAGE_DASHBOARD_URL_PREFIX` (`$MAGE_GATEWAY_URL/internal/dashboards`). The per-run token already enters the container through stdin; exporting it to Bash adds no new trust boundary. Treat these private preview URLs as credentials.
 
 `GET /internal/dashboards/:slug/html` accepts `X-Agent-Token` or a `token` query parameter on this route only, because browser navigation cannot set headers. It renders only the token owner's dashboard, with null viewer bindings, normal query params, optional `theme=light|dark`, the viewer CSP, and `Cache-Control: no-store`. Drill-down links carry the token and theme. Previewing does not record a dashboard version. The browser still has only the sandbox's configured network access.
 
@@ -199,13 +199,13 @@ Default internal network has no direct internet. Top-level `onecli` can provide 
 
 ### Provider API keys with OneCLI
 
-Keep real provider keys out of the gateway host. Store each key as a OneCLI generic secret whose host pattern is the provider API host (e.g. `openrouter.ai` for `openrouter`, `opencode.ai` for `opencode-go`); the proxy swaps it into outbound requests. The gateway still needs a non-empty `<PROVIDER>_API_KEY` in `$YOPLAI_HOME/.env` to pass credential resolution, so set a dummy value there (e.g. `OPENCODE_API_KEY=onecli`). This applies to both sandboxed and host agents, since host agents also route through OneCLI when it is enabled.
+Keep real provider keys out of the gateway host. Store each key as a OneCLI generic secret whose host pattern is the provider API host (e.g. `openrouter.ai` for `openrouter`, `opencode.ai` for `opencode-go`); the proxy swaps it into outbound requests. The gateway still needs a non-empty `<PROVIDER>_API_KEY` in `$MAGE_HOME/.env` to pass credential resolution, so set a dummy value there (e.g. `OPENCODE_API_KEY=onecli`). This applies to both sandboxed and host agents, since host agents also route through OneCLI when it is enabled.
 
 Without OneCLI, choose network with direct egress and explicitly provide required non-secret/safe env through sandbox configuration. Agent-local `.env` is not injected into containers.
 
 ### OAuth providers in sandboxed agents
 
-OAuth-only providers (e.g. `openai-codex`) cannot use the OneCLI static-key swap. Log in on the host once (`yoplai auth login openai-codex`), then set the agent's auth mode:
+OAuth-only providers (e.g. `openai-codex`) cannot use the OneCLI static-key swap. Log in on the host once (`mage auth login openai-codex`), then set the agent's auth mode:
 
 ````yaml
 sdk: pi
@@ -221,7 +221,7 @@ sandbox:
 The gateway also detects OAuth credentials for explicit per-run model
 overrides, so a scheduler job can use an OAuth provider even when the agent's
 default provider uses an API key. The gateway pre-refreshes OAuth credentials
-on the host (from `$YOPLAI_HOME/auth.json`) and passes only short-lived access
+on the host (from `$MAGE_HOME/auth.json`) and passes only short-lived access
 tokens into the container via `ContainerInput.oauthTokens`; the runner renews
 only providers authorized for that run through `POST /internal/oauth-token`
 (with the same per-run identity checks as `/internal/tools`) when under 10
@@ -297,5 +297,5 @@ masked. A tool call in progress can be interrupted, and the changed file may
 be visible to the old container until it exits.
 
 Custom images need to be rebuilt with the env server. The dashboard skill's
-token-based screenshot recipe and the `yoplai subagent` CLI require a legacy
+token-based screenshot recipe and the `mage subagent` CLI require a legacy
 sandbox or host agent.

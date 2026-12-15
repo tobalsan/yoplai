@@ -1,6 +1,6 @@
 import { readAgentChannelConfig } from "./config.js";
 import { WebClient } from "@slack/web-api";
-import { limitChannelReply, platformName } from "@yoplai/shared";
+import { limitChannelReply, platformName } from "@mage/shared";
 import type {
   AgentConfig,
   DeliveryOffer,
@@ -10,7 +10,7 @@ import type {
   ExtensionContext,
   GatewayConfig,
   SlackComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { z } from "zod";
 import { getActiveBot, getComponentBot, getSlackIngressBot } from "./bot-registry.js";
 import { getSlackContextIfInitialized } from "./context.js";

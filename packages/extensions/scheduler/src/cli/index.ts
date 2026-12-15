@@ -5,7 +5,7 @@ import type {
   DeliverTarget,
   ScheduleJob,
   UpdateScheduleRequest,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { SchedulerApiClient, SchedulerApiError } from "./client.js";
 import {
   buildScheduleFromOpts,

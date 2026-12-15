@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { encodeSkillId } from "@yoplai/shared/skill-id-wire";
+import { encodeSkillId } from "@mage/shared/skill-id-wire";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 /**
@@ -19,7 +19,7 @@ type Remote = { server: http.Server; port: number; calls: Call[]; home: string; 
 
 const wire = encodeSkillId;
 const trustedOrigin = "http://127.0.0.1:3000";
-const BOUNDARY = "----yoplaiBoundary7MA4YWxk";
+const BOUNDARY = "----mageBoundary7MA4YWxk";
 const MiB = 1024 * 1024;
 const nested = "agent:hr:category/folder-name";
 const second = "agent:hr:category/second";
@@ -50,7 +50,7 @@ async function startRemote(label: string, nestedName: string): Promise<Remote> {
   const { SkillAccessPolicy } = await import("../skills/access.js");
   const { ImportTokenStore } = await import("../skills/import-tokens.js");
   const { createSkillRoutes } = await import("../skills/routes.js");
-  const { getEligibleAccount } = await import("@yoplai/extension-multi-user");
+  const { getEligibleAccount } = await import("@mage/extension-multi-user");
   const { default: Database } = await import("better-sqlite3");
   const { Hono } = await import("hono");
   const { serve } = await import("@hono/node-server");
@@ -103,8 +103,8 @@ function startOldPeer() {
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "relay-skill-alias-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   await writeTestV3Config(home, { agents: [{ id: "local" }] });
   vi.resetModules();
   east = await startRemote("east", "east-nested");
@@ -133,8 +133,8 @@ afterAll(async () => {
   state.configureRelay("127.0.0.1", true);
   Object.defineProperty(globalThis, "Request", { value: originalRequest });
   Object.defineProperty(globalThis, "Response", { value: originalResponse });
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 

@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import type { FeedWindow } from "@yoplai/shared";
+import type { FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { crashFixture, enableDurable, json, send } from "../src/test-utils/durable-crash.js";
 
-const image = "yoplai-agent:durable-env-test";
+const image = "mage-agent:durable-env-test";
 const feed = "/api/agents/pilot/feed";
 const marker = "agents/pilot/crash-marker.txt";
 

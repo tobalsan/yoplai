@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, notify } from "@yoplai/shared";
+import { GatewayConfigSchema, notify } from "@mage/shared";
 import { Command } from "commander";
 import { registerNotifyCommand, runNotifyCommand } from "./notify.js";
 
 describe("notify CLI", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
-    delete process.env.YOPLAI_AGENT_ID;
+    delete process.env.MAGE_AGENT_ID;
   });
 
   it("registers a top-level notify command", () => {
@@ -119,8 +119,8 @@ describe("notify CLI", () => {
     );
   });
 
-  it("uses YOPLAI_AGENT_ID as an implicit notify agent", async () => {
-    process.env.YOPLAI_AGENT_ID = "pom";
+  it("uses MAGE_AGENT_ID as an implicit notify agent", async () => {
+    process.env.MAGE_AGENT_ID = "pom";
     const notifyImpl = vi.fn().mockResolvedValue({ ok: true, results: [] });
     const config = GatewayConfigSchema.parse({
       agents: [
@@ -161,8 +161,8 @@ describe("notify CLI", () => {
     );
   });
 
-  it("prefers --from over YOPLAI_AGENT_ID", async () => {
-    process.env.YOPLAI_AGENT_ID = "pom";
+  it("prefers --from over MAGE_AGENT_ID", async () => {
+    process.env.MAGE_AGENT_ID = "pom";
     const notifyImpl = vi.fn().mockResolvedValue({ ok: true, results: [] });
     const config = GatewayConfigSchema.parse({
       agents: [

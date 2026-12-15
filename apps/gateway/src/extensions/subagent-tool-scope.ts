@@ -1,4 +1,4 @@
-import type { ExtensionAgentTool, SubagentToolScope } from "@yoplai/shared";
+import type { ExtensionAgentTool, SubagentToolScope } from "@mage/shared";
 
 type Descriptor = Pick<ExtensionAgentTool, "name" | "description" | "parameters" | "outputSchema"> & {
   extensionId: string;

@@ -8,27 +8,27 @@ it("stores the conversation detail, follows other tabs and respects the local ro
   expect(detailLevel()).toBe("simple");
 
   setDetailLevel("full");
-  expect(localStorage.getItem("yoplai:detail-level")).toBe("full");
+  expect(localStorage.getItem("mage:detail-level")).toBe("full");
   expect(detailLevel()).toBe("full");
 
   const notify = (key: string | null, newValue: string | null, storageArea = window.localStorage) =>
     window.dispatchEvent(new StorageEvent("storage", { key, newValue, storageArea }));
-  localStorage.setItem("yoplai:detail-level", "invalid");
-  notify("yoplai-theme", "light");
-  notify("yoplai:detail-level", "simple", window.sessionStorage);
+  localStorage.setItem("mage:detail-level", "invalid");
+  notify("mage-theme", "light");
+  notify("mage:detail-level", "simple", window.sessionStorage);
   expect(detailLevel()).toBe("full");
-  notify("yoplai:detail-level", "invalid");
+  notify("mage:detail-level", "invalid");
   expect(detailLevel()).toBe("simple");
-  localStorage.setItem("yoplai:detail-level", "full");
-  notify("yoplai:detail-level", "full");
+  localStorage.setItem("mage:detail-level", "full");
+  notify("mage:detail-level", "full");
   expect(detailLevel()).toBe("full");
-  notify("yoplai:detail-level", "simple");
+  notify("mage:detail-level", "simple");
   expect(detailLevel()).toBe("full");
 
   setCapabilitiesForTests({ multiUser: true, user: { id: "reader", role: "user" } });
   expect(canUseFullView()).toBe(false);
   expect(detailLevel()).toBe("simple");
-  expect(localStorage.getItem("yoplai:detail-level")).toBe("full");
+  expect(localStorage.getItem("mage:detail-level")).toBe("full");
   setCapabilitiesForTests({ multiUser: true, user: { id: "owner", role: ["user", "superadmin"] } });
   expect(detailLevel()).toBe("full");
 

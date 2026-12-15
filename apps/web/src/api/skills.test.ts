@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { encodeSkillId } from "@yoplai/shared/skill-id-wire";
+import { encodeSkillId } from "@mage/shared/skill-id-wire";
 import {
   checkSkillDefault, deleteSkill, fetchSkill, fetchSkillVersions, makeSkillDefault, restoreSkillVersion, saveSkillShares, setSkillAdminDisabled,
   setSkillSystem, SkillRequestError, transferSkillOwner, uploadSkill,

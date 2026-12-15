@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { claimAgentToolName, type ExtensionContext, type PreparePiSubagent, type SubagentModelInfo } from "@yoplai/shared";
+import { claimAgentToolName, type ExtensionContext, type PreparePiSubagent, type SubagentModelInfo } from "@mage/shared";
 import { CONFIG_DIR, getAgent, loadConfig } from "../../config/index.js";
 import { cliRuntimeById } from "../../desktop/cli-runtimes.js";
 import { createModelAuth, credentialedModels } from "../../desktop/model-auth.js";
@@ -90,7 +90,7 @@ export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, 
       spawnHook: (context) => {
         const env = { ...context.env, ...durableShellEnv(agent, loadConfig()) };
         for (const key of Object.keys(env)) {
-          if (key.startsWith("YOPLAI_CONVERSATION_")) delete env[key];
+          if (key.startsWith("MAGE_CONVERSATION_")) delete env[key];
         }
         return { ...context, env };
       },

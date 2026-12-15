@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { initializeDashboardRegistry } from "./migration.js";
 import { DashboardRegistry } from "./store.js";
 
@@ -33,7 +33,7 @@ it("upgrades registered and disk-only dashboards once, retries safely, and ignor
 });
 
 it("retries an interrupted import without duplicates and uses sandbox host storage", async () => {
-  vi.stubEnv("YOPLAI_HOME", root);
+  vi.stubEnv("MAGE_HOME", root);
   await fs.writeFile(path.join(root, "auth.db"), "upgrade marker");
   const broken = { id: "broken", name: "Broken", workspace: path.join(root, "broken") } as AgentConfig;
   await fs.writeFile(broken.workspace, "not a directory");

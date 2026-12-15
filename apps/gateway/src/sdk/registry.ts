@@ -1,4 +1,4 @@
-import { isPiSdk, UserFacingError, type AgentRuntime } from "@yoplai/shared";
+import { isPiSdk, UserFacingError, type AgentRuntime } from "@mage/shared";
 import { getExtensionRuntime } from "../extensions/registry.js";
 import type { SdkAdapter, SdkId } from "./types.js";
 import { piAdapter } from "./pi/adapter.js";

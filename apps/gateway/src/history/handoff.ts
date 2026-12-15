@@ -1,4 +1,4 @@
-import type { ToolLabelTemplates } from "@yoplai/shared/tool-labels";
+import type { ToolLabelTemplates } from "@mage/shared/tool-labels";
 import { formatSize, FULL_MESSAGE_CAP, indexLine, toolLine } from "./condense.js";
 import type { ToolStep, TranscriptEntry } from "./transcript.js";
 

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveHomeDir, type DeviceCall } from "@yoplai/shared";
+import { resolveHomeDir, type DeviceCall } from "@mage/shared";
 import { DeviceApprovals } from "./device-approvals.js";
 import { AMS, issueTestTurn } from "./device-turn.fixture.js";
 import { DeviceExecutor } from "./device-exec.js";
@@ -69,12 +69,12 @@ describe("secret paths of a device", () => {
     expect(isSecretPath(target)).toBe(false);
   });
 
-  it("treats the files of the Yoplai home as secret", () => {
-    const home = process.env.YOPLAI_HOME ?? path.join(os.homedir(), ".yoplai");
+  it("treats the files of the Mage home as secret", () => {
+    const home = process.env.MAGE_HOME ?? path.join(os.homedir(), ".mage");
     for (const file of ["remote-gateways.json", "device-settings.json", "user-token.json", "auth.db"]) {
       expect(isSecretPath(path.join(home, file))).toBe(true);
     }
-    expect(isSecretPath(path.join(home, "yoplai.json"))).toBe(false);
+    expect(isSecretPath(path.join(home, "mage.json"))).toBe(false);
   });
 });
 
@@ -98,7 +98,7 @@ describe("device calls and secret files", () => {
   const textOf = (result: { content: unknown[] }) => (result.content[0] as { text: string }).text;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-secrets-")));
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mage-secrets-")));
     folder = path.join(dir, "workspace");
     fs.mkdirSync(path.join(folder, ".ssh"), { recursive: true });
     secret = path.join(folder, ".ssh", "id_rsa");

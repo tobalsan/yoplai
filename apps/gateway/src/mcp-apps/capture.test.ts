@@ -2,15 +2,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema } from "@mage/shared";
 
 // Thinh approved public capture/read/clear/delete with real files in ALG-599
 // comment f0b31b16-5802-41d7-aa24-72d7e959dd59. This catches replay lookup and
 // record identity; HTTP authorization and browser delivery are covered elsewhere.
 let home: string;
 beforeEach(async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-app-records-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-app-records-"));
+  vi.stubEnv("MAGE_HOME", home);
   vi.resetModules();
 });
 afterEach(async () => {
@@ -94,13 +94,13 @@ it("deletes replay data and lets a recreated session return only its new capture
 // ALG-657 comment ab217d93; browser consumption is covered separately.
 it("persists a built-in dashboard and preserves its reuse key through history parsing", async () => {
   const capture = await import("./capture.js");
-  const { McpAppViewReferenceSchema, StreamEventSchema } = await import("@yoplai/shared");
+  const { McpAppViewReferenceSchema, StreamEventSchema } = await import("@mage/shared");
   const identity = { agentId: "artist", sessionId: "drawing" };
   const result = {
     content: [{ type: "text", text: "Dashboard created" }],
     structuredContent: { id: "overview", agentId: "artist", slug: "overview.html", title: "Example overview", link: "https://example.test/d/overview" },
   };
-  await capture.captureYoplaiView({ ...identity, toolCallId: "dashboard-one" }, capture.yoplaiDashboardView,
+  await capture.captureMageView({ ...identity, toolCallId: "dashboard-one" }, capture.mageDashboardView,
     { slug: "overview.html" }, result, { key: "overview" });
   const view = capture.getMcpAppView(identity, "dashboard-one");
   expect(McpAppViewReferenceSchema.parse(view)).toMatchObject({

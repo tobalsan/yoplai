@@ -2,7 +2,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { Extension, ExtensionAgentToolContext, ExtensionContext, FeedWindow, JobTickInput } from "@yoplai/shared";
+import type { Extension, ExtensionAgentToolContext, ExtensionContext, FeedWindow, JobTickInput } from "@mage/shared";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 
@@ -187,13 +187,13 @@ async function webhookGateway(options: Parameters<typeof startDurableTestGateway
     ...options,
     async fixtureExtensions() {
       const extensions = options.fixtureExtensions;
-      const { webhooksExtension } = await import("@yoplai/extension-webhooks");
+      const { webhooksExtension } = await import("@mage/extension-webhooks");
       const { api } = await import("./api.core.js");
       webhooksExtension.registerRoutes(api);
       return [webhooksExtension, ...(typeof extensions === "function" ? await extensions() : extensions ?? [])];
     },
     async startChannels(ctx) {
-      const { webhooksExtension, ensureWebhookSecrets, webhookSecretKey } = await import("@yoplai/extension-webhooks");
+      const { webhooksExtension, ensureWebhookSecrets, webhookSecretKey } = await import("@mage/extension-webhooks");
       const { secrets } = ensureWebhookSecrets(ctx.getDataDir(), ctx.getAgents());
       secretFor = (name) => secrets[webhookSecretKey("pilot", name)]!;
       await webhooksExtension.start({ ...ctx, logger: { ...ctx.logger, info() {} } });
@@ -297,13 +297,13 @@ function startSchedulerGateway(posts: string[] = []) {
     extraConfig: { enableCronMonitoring: true },
     legacyAnswer: "Legacy scheduler answer.",
     async fixtureExtensions() {
-      const { schedulerExtension } = await import("@yoplai/extension-scheduler");
+      const { schedulerExtension } = await import("@mage/extension-scheduler");
       const { api } = await import("./api.core.js");
       schedulerExtension.registerRoutes(api);
       return [schedulerExtension];
     },
     async startChannels(ctx) {
-      const { schedulerExtension } = await import("@yoplai/extension-scheduler");
+      const { schedulerExtension } = await import("@mage/extension-scheduler");
       ctx.registerDeliverySink("fixture", async ({ text }) => { posts.push(text); });
       await schedulerExtension.start(ctx);
       return () => schedulerExtension.stop();
@@ -1493,7 +1493,7 @@ describe("team digests pulled by an active user's keeper (ALG-944)", () => {
       await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
       await run(teamTick);
       await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
-      const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+      const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
       getMultiUserRuntime()!.db.prepare("UPDATE user SET role = 'user' WHERE email = ?").run("alice@example.test");
       await gateway.send("alice", "Any news?", { clientSendId: "a2" });
       await vi.waitFor(() => expect(userCalls(complete).some(({ prompt }) => prompt.includes("Any news?"))).toBe(true));
@@ -1528,7 +1528,7 @@ describe("team digests pulled by an active user's keeper (ALG-944)", () => {
         });
         expect(hidden.status).toBe(200);
       }
-      const multiUser = await import("@yoplai/extension-multi-user");
+      const multiUser = await import("@mage/extension-multi-user");
       if (change) multiUser.getMultiUserRuntime()!.db.prepare(change + " WHERE email = ?").run("alice@example.test");
       if (stopMultiUser) await multiUser.multiUserExtension.stop();
       await vi.waitFor(() => expect(userCalls(complete).length).toBeGreaterThan(before), { timeout: 5_000 });

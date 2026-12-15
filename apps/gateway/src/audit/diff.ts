@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { SettingsAuditChange } from "@yoplai/shared";
+import type { SettingsAuditChange } from "@mage/shared";
 
 /** Compare resolved values in memory; secret values never leave this helper. */
 export function diffSettings(

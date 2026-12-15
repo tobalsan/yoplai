@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { processMessage, type MessageData } from "./message.js";
-import type { DiscordConfig } from "@yoplai/shared";
+import type { DiscordConfig } from "@mage/shared";
 
 function createMessage(overrides: Partial<MessageData> = {}): MessageData {
   return {
@@ -76,8 +76,8 @@ describe("processMessage", () => {
     });
 
     it("accepts configured mention patterns from allowed bots", () => {
-      const msg = createMessage({ author: { id: "bot-1", bot: true }, content: "@yoplai hello" });
-      const config = createConfig({ allowBots: true, mentionPatterns: ["@yoplai"] });
+      const msg = createMessage({ author: { id: "bot-1", bot: true }, content: "@mage hello" });
+      const config = createConfig({ allowBots: true, mentionPatterns: ["@mage"] });
       expect(processMessage(msg, config, "my-bot-id").shouldReply).toBe(true);
     });
 

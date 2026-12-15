@@ -1,11 +1,11 @@
 /**
- * `yoplai eval run` subcommand.
+ * `mage eval run` subcommand.
  *
  * Headless single-turn agent invocation for Harbor evals. Reads an
  * instruction file, runs one agent turn, and writes result.json +
  * trajectory.json (ATIF) to the configured output paths.
  *
- * See docs/plans/harbor-evals-for-yoplai-migration.md §2 for the contract.
+ * See docs/plans/harbor-evals-for-mage-migration.md §2 for the contract.
  */
 
 import { Command } from "commander";
@@ -38,7 +38,7 @@ export function registerEvalCommands(program: Command): void {
   evalCmd
     .command("run")
     .description("Run one agent turn against an instruction file")
-    .requiredOption("-a, --agent <id>", "Agent id from yoplai.json")
+    .requiredOption("-a, --agent <id>", "Agent id from mage.json")
     .requiredOption(
       "-i, --instruction-file <path>",
       "Path to instruction text file"
@@ -53,7 +53,7 @@ export function registerEvalCommands(program: Command): void {
       "Where to write ATIF trajectory.json",
       "/logs/agent/trajectory.json"
     )
-    .option("-c, --config <path>", "Override yoplai.json path")
+    .option("-c, --config <path>", "Override mage.json path")
     .option("-m, --model <id>", "Override the agent's configured model")
     .action(async (opts: EvalRunOpts) => {
       let instruction: string;

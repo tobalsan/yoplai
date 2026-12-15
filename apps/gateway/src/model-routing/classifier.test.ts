@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ModelRoutingConfigSchema, type ModelRoutingRow } from "@yoplai/shared";
+import { ModelRoutingConfigSchema, type ModelRoutingRow } from "@mage/shared";
 import type { ClassifierAnswer, ClassifierModel, ClassifierResult } from "@earendil-works/pi-ai";
 import { createRoutingClassifier, type ClassifierRuntime, type WorkRequestResult, type CategoryResult } from "./classifier.js";
 

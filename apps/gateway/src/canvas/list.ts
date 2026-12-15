@@ -1,4 +1,4 @@
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { dashboardBaseUrl, normalizeDashboardSlug, openDashboardFile } from "./dashboard-files.js";
 import { attributes } from "./sql.js";
 import { DashboardRegistry, type DashboardRegistration } from "./store.js";
@@ -83,12 +83,12 @@ export async function listAgentDashboards(
     let params: string[] = [];
     for (const meta of html.matchAll(/<meta\b([^>]*)>/gi)) {
       const values = attributes(meta[1]);
-      if (values.get("name") !== "yoplai:params") continue;
+      if (values.get("name") !== "mage:params") continue;
       params = (values.get("content") || "").split(",").map((value) => value.trim()).filter(Boolean);
       break;
     }
     const linksTo = new Set<string>();
-    for (const match of html.matchAll(/YOPLAI\.link\(\s*["']([^"']+)["']/g)) {
+    for (const match of html.matchAll(/MAGE\.link\(\s*["']([^"']+)["']/g)) {
       try {
         const target = normalizeDashboardSlug(match[1]);
         if (target !== entry.slug && visibleSlugs.has(target)) linksTo.add(target);

@@ -10,7 +10,7 @@ import {
   AgentConfigSchema,
   GlobalSandboxConfigSchema,
   type MountAllowlist,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   buildContainerArgs,
   buildVolumeMounts,
@@ -30,7 +30,7 @@ import {
 const tempDirs: string[] = [];
 
 function tmpDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-container-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-container-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -101,7 +101,7 @@ describe("ensureAgentImage", () => {
       return "" as never;
     });
 
-    ensureAgentImage("yoplai-agent:latest", root);
+    ensureAgentImage("mage-agent:latest", root);
 
     const build = vi
       .mocked(execFileSync)
@@ -111,7 +111,7 @@ describe("ensureAgentImage", () => {
     expect(build?.[1]).toEqual(
       expect.arrayContaining([
         "--label",
-        `yoplai.agent-runner.hash=${getAgentImageHash(root)}`,
+        `mage.agent-runner.hash=${getAgentImageHash(root)}`,
       ])
     );
   });
@@ -125,7 +125,7 @@ describe("ensureAgentImage", () => {
       return "" as never;
     });
 
-    ensureAgentImage("yoplai-agent:latest", root);
+    ensureAgentImage("mage-agent:latest", root);
 
     expect(vi.mocked(execFileSync)).not.toHaveBeenCalledWith(
       "docker",
@@ -147,7 +147,7 @@ describe("ensureAgentImage", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(execFileSync).mockReturnValue("" as never);
 
-    ensureAgentImage("yoplai-agent:latest", root);
+    ensureAgentImage("mage-agent:latest", root);
 
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("build output is missing")
@@ -165,7 +165,7 @@ describe("buildVolumeMounts", () => {
     const root = tmpDir();
     const workspace = path.join(root, "agents", "cloud");
     const shared = path.join(root, "shared");
-    const homeDir = path.join(root, "yoplai");
+    const homeDir = path.join(root, "mage");
     const custom = path.join(root, "docs");
     const caPath = path.join(root, "onecli-ca.pem");
 
@@ -255,8 +255,8 @@ describe("buildVolumeMounts", () => {
     const mounts = buildVolumeMounts(
       agent,
       {},
-      path.join(root, "yoplai"),
-      path.join(root, "yoplai", "ipc", "agent", "session-1-run-1")
+      path.join(root, "mage"),
+      path.join(root, "mage", "ipc", "agent", "session-1-run-1")
     );
 
     expect(mounts[0]).toEqual({
@@ -283,8 +283,8 @@ describe("buildVolumeMounts", () => {
           sandbox: { workspaceWritable },
         }),
         {},
-        path.join(root, "yoplai"),
-        path.join(root, "yoplai", "ipc", "agent", "session-1-run-1")
+        path.join(root, "mage"),
+        path.join(root, "mage", "ipc", "agent", "session-1-run-1")
       );
 
     expect(build(true).some((mount) => mount.target === "/workspace/mcp.json")).toBe(false);
@@ -324,7 +324,7 @@ describe("buildVolumeMounts", () => {
   it("mounts models.json and models-store.json read-only when present", () => {
     const root = tmpDir();
     const workspace = path.join(root, "workspace");
-    const homeDir = path.join(root, "yoplai");
+    const homeDir = path.join(root, "mage");
     fs.mkdirSync(workspace, { recursive: true });
     fs.mkdirSync(homeDir, { recursive: true });
     fs.writeFileSync(path.join(homeDir, "models.json"), "{}");
@@ -363,7 +363,7 @@ describe("buildVolumeMounts", () => {
   it("adds a read-only uploads mount for a session", () => {
     const root = tmpDir();
     const workspace = path.join(root, "workspace");
-    const homeDir = path.join(root, "yoplai");
+    const homeDir = path.join(root, "mage");
     fs.mkdirSync(workspace, { recursive: true });
 
     const agent = AgentConfigSchema.parse({
@@ -482,7 +482,7 @@ describe("buildContainerArgs", () => {
       },
     });
     const globalSandbox = GlobalSandboxConfigSchema.parse({
-      network: { name: "yoplai-agents" },
+      network: { name: "mage-agents" },
     });
     const onecliConfig = {
       enabled: true,
@@ -498,7 +498,7 @@ describe("buildContainerArgs", () => {
       agent,
       globalSandbox,
       mounts,
-      "/yoplai",
+      "/mage",
       "user-1",
       onecliConfig
     );
@@ -506,7 +506,7 @@ describe("buildContainerArgs", () => {
     expect(args.slice(0, 3)).toEqual(["run", "-i", "--rm"]);
     expect(argValues(args, "--name")).toEqual([
       expect.stringMatching(
-        /^yoplai-agent-cloud-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+        /^mage-agent-cloud-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
       ),
     ]);
     expect(argValues(args, "--memory")).toEqual(["4g"]);
@@ -550,7 +550,7 @@ describe("buildContainerArgs", () => {
       agent,
       {},
       [],
-      "/yoplai",
+      "/mage",
       undefined,
       undefined,
       {
@@ -573,9 +573,9 @@ describe("buildContainerArgs", () => {
     );
   });
 
-  it("does not pass YOPLAI_HOME or per-agent .env secrets into sandbox env", () => {
+  it("does not pass MAGE_HOME or per-agent .env secrets into sandbox env", () => {
     const root = tmpDir();
-    const homeDir = path.join(root, "yoplai");
+    const homeDir = path.join(root, "mage");
     const workspace = path.join(root, "agents", "cloud");
     fs.mkdirSync(workspace, { recursive: true });
     fs.mkdirSync(homeDir, { recursive: true });
@@ -640,7 +640,7 @@ describe("buildContainerArgs", () => {
       sandbox: {},
     });
 
-    const args = buildContainerArgs(agent, {}, [], "/yoplai");
+    const args = buildContainerArgs(agent, {}, [], "/mage");
 
     expect(argValues(args, "--env")).toEqual([
       "GATEWAY_URL=http://gateway:4000",
@@ -661,7 +661,7 @@ describe("buildContainerArgs", () => {
     });
 
     it("defaults to the gateway process uid:gid", () => {
-      vi.stubEnv("YOPLAI_CONTAINER_USER", "");
+      vi.stubEnv("MAGE_CONTAINER_USER", "");
       vi.stubEnv("AIHUB_CONTAINER_USER", "");
       vi.spyOn(process as Required<NodeJS.Process>, "getuid").mockReturnValue(
         1234
@@ -670,13 +670,13 @@ describe("buildContainerArgs", () => {
         5678
       );
 
-      const args = buildContainerArgs(agent, {}, [], "/yoplai");
+      const args = buildContainerArgs(agent, {}, [], "/mage");
 
       expect(argValues(args, "--user")).toEqual(["1234:5678"]);
     });
 
-    it("uses YOPLAI_CONTAINER_USER when set, for rootless Docker", () => {
-      vi.stubEnv("YOPLAI_CONTAINER_USER", "0:0");
+    it("uses MAGE_CONTAINER_USER when set, for rootless Docker", () => {
+      vi.stubEnv("MAGE_CONTAINER_USER", "0:0");
       vi.spyOn(process as Required<NodeJS.Process>, "getuid").mockReturnValue(
         1234
       );
@@ -684,7 +684,7 @@ describe("buildContainerArgs", () => {
         5678
       );
 
-      const args = buildContainerArgs(agent, {}, [], "/yoplai");
+      const args = buildContainerArgs(agent, {}, [], "/mage");
 
       expect(argValues(args, "--user")).toEqual(["0:0"]);
     });
@@ -783,7 +783,7 @@ describe("validateMount", () => {
 
 describe("cleanupOrphanIpcNamespaces", () => {
   it("drops per-run namespaces left behind by a crashed gateway", () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-ipc-sweep-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "mage-ipc-sweep-"));
     const stale = getRunIpcDir(home, "cloud", "session-1", "run-1");
     const legacy = path.join(home, "ipc", "cloud", "input");
     fs.mkdirSync(path.join(stale, "input"), { recursive: true });
@@ -800,7 +800,7 @@ describe("cleanupOrphanIpcNamespaces", () => {
   });
 
   it("is a no-op when no namespace has ever been claimed", () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-ipc-sweep-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "mage-ipc-sweep-"));
     expect(() => cleanupOrphanIpcNamespaces(home)).not.toThrow();
     fs.rmSync(home, { recursive: true, force: true });
   });
@@ -820,7 +820,7 @@ describe("gateway socket transport", () => {
   it("mounts the socket directory read-only when the transport is socket", () => {
     const root = tmpDir();
     const workspace = path.join(root, "workspace");
-    const homeDir = path.join(root, "yoplai");
+    const homeDir = path.join(root, "mage");
     fs.mkdirSync(workspace, { recursive: true });
 
     const mounts = buildVolumeMounts(
@@ -833,7 +833,7 @@ describe("gateway socket transport", () => {
     const socketDir = getGatewaySocketDir(homeDir);
     expect(mounts).toContainEqual({
       source: socketDir,
-      target: "/run/yoplai",
+      target: "/run/mage",
       readonly: true,
     });
     expect(fs.statSync(socketDir).isDirectory()).toBe(true);
@@ -842,7 +842,7 @@ describe("gateway socket transport", () => {
   it("adds no socket mount with the default http transport", () => {
     const root = tmpDir();
     const workspace = path.join(root, "workspace");
-    const homeDir = path.join(root, "yoplai");
+    const homeDir = path.join(root, "mage");
     fs.mkdirSync(workspace, { recursive: true });
 
     const mounts = buildVolumeMounts(
@@ -852,7 +852,7 @@ describe("gateway socket transport", () => {
       getRunIpcDir(homeDir, "agent", "session-1", "run-1")
     );
 
-    expect(mounts.map((mount) => mount.target)).not.toContain("/run/yoplai");
+    expect(mounts.map((mount) => mount.target)).not.toContain("/run/mage");
   });
 });
 
@@ -896,14 +896,14 @@ describe("cleanupOrphanContainers", () => {
     const alias = path.join(tmpDir(), "alias");
     fs.symlinkSync(homeA, alias);
     const labelOf = (home: string) => argValues(agentArgs(home), "--label")[0];
-    expect(labelOf(homeA)).toMatch(/^yoplai\.agent\.home=[0-9a-f]{64}$/);
+    expect(labelOf(homeA)).toMatch(/^mage\.agent\.home=[0-9a-f]{64}$/);
     expect(labelOf(homeA)).not.toBe(labelOf(homeB));
 
     const docker = fakeDocker([
-      { id: "a1", name: "yoplai-agent-x", labels: [labelOf(homeA)] },
-      { id: "a2", name: "yoplai-agent-y", labels: [labelOf(homeA)] },
-      { id: "b1", name: "yoplai-agent-z", labels: [labelOf(homeB)] },
-      { id: "legacy", name: "yoplai-agent-old", labels: [] },
+      { id: "a1", name: "mage-agent-x", labels: [labelOf(homeA)] },
+      { id: "a2", name: "mage-agent-y", labels: [labelOf(homeA)] },
+      { id: "b1", name: "mage-agent-z", labels: [labelOf(homeB)] },
+      { id: "legacy", name: "mage-agent-old", labels: [] },
     ]);
 
     cleanupOrphanContainers(alias);
@@ -911,6 +911,6 @@ describe("cleanupOrphanContainers", () => {
 
     cleanupOrphanContainers(homeB);
     expect(docker.removed).toEqual(["a1", "a2", "b1"]);
-    expect(docker.queries.flat()).not.toContain("name=yoplai-agent-");
+    expect(docker.queries.flat()).not.toContain("name=mage-agent-");
   });
 });

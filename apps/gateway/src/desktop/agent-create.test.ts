@@ -29,7 +29,7 @@ vi.mock("../config/validate.js", async (load) => {
   } };
 });
 
-const agentsGlob = "$YOPLAI_HOME/agents/*";
+const agentsGlob = "$MAGE_HOME/agents/*";
 const avatars = fileURLToPath(new URL("../../../web/public/avatars/", import.meta.url));
 const model = { provider: "openai", model: "gpt-4.1-mini" };
 const base = "http://127.0.0.1:4000";
@@ -49,7 +49,7 @@ async function start() {
 }
 
 function config(rules: { agents?: string | string[] } = { agents: agentsGlob }) {
-  return fs.writeFile(path.join(home, "yoplai.json"), JSON.stringify({ version: 3, ...rules }));
+  return fs.writeFile(path.join(home, "mage.json"), JSON.stringify({ version: 3, ...rules }));
 }
 
 function sendModelText(res: ServerResponse, text: string) {
@@ -64,7 +64,7 @@ function sendModelText(res: ServerResponse, text: string) {
 
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-agent-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   await fs.mkdir(home);
   stubDesktopTestEnv(root, home);
   await config();
@@ -145,7 +145,7 @@ it("starts empty and serves the new agent and avatar before the create returns",
   expect(avatar.headers.get("content-type")).toBe("image/webp");
   expect(Buffer.from(await avatar.arrayBuffer()).equals(await fs.readFile(path.join(avatars, "default-3.webp")))).toBe(true);
   await expect(fs.readdir(path.join(home, "run"))).resolves.toEqual([]);
-  vi.stubEnv("YOPLAI_DESKTOP", "0");
+  vi.stubEnv("MAGE_DESKTOP", "0");
   expect((await request()).status).toBe(200);
   expect((await create(body())).status).toBe(403);
 });
@@ -154,7 +154,7 @@ it("uses the packaged avatar and accepts a write through the packaged UI proxy",
   const webDist = path.join(root, "resources", "web");
   await fs.mkdir(path.join(webDist, "avatars"), { recursive: true });
   await fs.copyFile(path.join(avatars, "default-4.webp"), path.join(webDist, "avatars", "default-3.webp"));
-  vi.stubEnv("YOPLAI_WEB_DIST", webDist);
+  vi.stubEnv("MAGE_WEB_DIST", webDist);
   const { startUiListener } = await import("../server/ui-listener.js");
   const state = await import("../relay/state.js");
   const gateway = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
@@ -166,7 +166,7 @@ it("uses the packaged avatar and accepts a write through the packaged UI proxy",
   stop.push(() => { ui.close(); ui.closeAllConnections(); });
   await new Promise<void>((resolve) => ui.once("listening", resolve));
   const uiPort = (ui.address() as AddressInfo).port;
-  vi.stubEnv("YOPLAI_UI_PORT", String(uiPort));
+  vi.stubEnv("MAGE_UI_PORT", String(uiPort));
   const origin = `http://127.0.0.1:${uiPort}`;
   vi.spyOn(process, "cwd").mockReturnValue(root);
   const input = json(body("Proxy Agent"));
@@ -319,7 +319,7 @@ it("removes the staging folder after a failed move", async () => {
   beforeRename.next = async () => { throw new Error("Internal test detail."); };
   const res = await create(body("Failed"));
   expect(res.status).toBe(500);
-  expect(await res.json()).toEqual({ error: "write_failed", message: "Yoplai could not save the agent. Try again." });
+  expect(await res.json()).toEqual({ error: "write_failed", message: "Mage could not save the agent. Try again." });
   expect(await fs.readdir(path.join(home, "run"))).toEqual([]);
   expect(await fs.readdir(dir(""))).toEqual([]);
   expect(await list()).toEqual([]);
@@ -417,7 +417,7 @@ it("publishes a created agent even when an unrelated extension reload hook throw
     routePrefixes: [], registerRoutes() {}, start() {}, stop() {}, capabilities: () => [],
     onConfigReload() { throw new Error("Fixture reload rejected."); },
   };`);
-  await fs.writeFile(path.join(home, "yoplai.json"), JSON.stringify({
+  await fs.writeFile(path.join(home, "mage.json"), JSON.stringify({
     version: 3, agents: agentsGlob, extensions: { throwing: { enabled: true } },
   }));
   await loadExtensions(reloadConfig());
@@ -434,7 +434,7 @@ it("keeps the agent on disk after a reload failure and reloads it on retry", asy
   validate.next = async () => { throw new Error("Internal test detail."); };
   const res = await create(input);
   expect(res.status).toBe(500);
-  expect(await res.json()).toEqual({ error: "reload_failed", message: "Yoplai could not reload the agent list. Try again." });
+  expect(await res.json()).toEqual({ error: "reload_failed", message: "Mage could not reload the agent list. Try again." });
   expect(await list()).toEqual([]);
   expect(await fs.readdir(dir(""))).toEqual(["repair"]);
   const retry = await create(input);

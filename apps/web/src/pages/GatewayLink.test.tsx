@@ -4,7 +4,7 @@ import { Suspense, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { waitFor, within } from "@testing-library/dom";
-import type { GatewayLinkConsentView } from "@yoplai/shared";
+import type { GatewayLinkConsentView } from "@mage/shared";
 
 const api = vi.hoisted(() => ({
   fetchGatewayLinkConsent: vi.fn(),

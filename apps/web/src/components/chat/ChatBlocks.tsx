@@ -1,5 +1,5 @@
 import { createSignal, createEffect, createMemo, createContext, useContext, For, Index, onCleanup, Show, on, untrack, Switch, Match } from "solid-js";
-import { toolLabel } from "@yoplai/shared/tool-labels";
+import { toolLabel } from "@mage/shared/tool-labels";
 import { toolLabelTemplates } from "../../lib/tool-labels";
 import type { FullToolResultMessage, ContentBlock, FileBlock, ModelMeta, ActiveToolCall } from "../../api/types";
 import type { CompactStatus } from "./createChatSession";

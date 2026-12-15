@@ -1,7 +1,7 @@
 import { addAbortListener } from "node:events";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineDoc, type Conversation, type ConversationId, type EntryId, type Harness, type Submission, type SubmissionId, type Tx } from "@earendil-works/pi-durable";
-import { channelWorkspace, type AgentConfig, type DeliveryFile, type DeliverySink, type FeedDelivery, type TurnPlan } from "@yoplai/shared";
+import { channelWorkspace, type AgentConfig, type DeliveryFile, type DeliverySink, type FeedDelivery, type TurnPlan } from "@mage/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 import { logWarn } from "../logging.js";

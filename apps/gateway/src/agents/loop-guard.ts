@@ -1,4 +1,4 @@
-import type { RunAgentParams } from "@yoplai/shared";
+import type { RunAgentParams } from "@mage/shared";
 
 export const DEFAULT_MAX_AGENT_TURNS = 8;
 export const DEFAULT_MAX_HOPS = 5;

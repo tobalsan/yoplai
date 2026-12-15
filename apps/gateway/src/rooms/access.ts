@@ -1,5 +1,5 @@
 import { localDisplay } from "../local-user/profile.js";
-import { getEligibleAccount, getMultiUserRuntime } from "@yoplai/extension-multi-user/runtime-state";
+import { getEligibleAccount, getMultiUserRuntime } from "@mage/extension-multi-user/runtime-state";
 
 export function canUseRooms(userId: string | undefined, multiUser = !!getMultiUserRuntime()): boolean {
   if (!multiUser) return userId === undefined;

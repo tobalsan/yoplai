@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'unsafe-inline'">
-<title>Yoplai</title>
+<title>Mage</title>
 <link rel="stylesheet" href="splash.css">
 </head>
 <body>
 <div id="visuals">
-  <canvas id="c" role="img" aria-label="YOPLAI."></canvas>
+  <canvas id="c" role="img" aria-label="MAGE."></canvas>
   <div id="loading" role="status" aria-label="Loading" hidden></div>
 </div>
 <div id="wait-loader" role="status" aria-label="Loading" hidden>
@@ -97,7 +97,7 @@ if (new URLSearchParams(location.search).get('mode') === 'wait') {
   updateMotion();
 
   let finishPromise;
-  window.yoplaiSplash = {
+  window.mageSplash = {
     finish() {
       return finishPromise ??= (async () => {
         clearTimeout(reveal);
@@ -511,7 +511,7 @@ function frame(now) {
   else complete();
 }
 
-window.yoplaiSplash = {
+window.mageSplash = {
   finish() {
     return finishPromise ??= ended.then(async () => {
       await visuals.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).finished;

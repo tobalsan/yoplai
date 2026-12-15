@@ -13,7 +13,7 @@ import {
   Show,
 } from "solid-js";
 import { A, useLocation, useParams } from "@solidjs/router";
-import { normalizeMcpServerUrl } from "@yoplai/shared/mcp-url";
+import { normalizeMcpServerUrl } from "@mage/shared/mcp-url";
 import { EMPTY_TOP_EXTENSIONS, fetchTopExtensions } from "../api/top-extensions";
 import { gatewayKey, qualifyAgentRoute, rawAgentId, type GatewayName } from "../api/gateway";
 import { useAgentTarget } from "../lib/agent-target";

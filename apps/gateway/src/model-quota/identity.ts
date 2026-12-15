@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { LoginIdentity } from "@yoplai/shared";
+import type { LoginIdentity } from "@mage/shared";
 
 export type QuotaCredential = { type: string; access?: string };
 
@@ -47,7 +47,7 @@ export function apiKeyIdentity(provider: string, key: string): LoginIdentity {
 }
 
 /**
- * Identity of a Claude Code CLI login. It is kept apart from Yoplai's own `host` login, which
+ * Identity of a Claude Code CLI login. It is kept apart from Mage's own `host` login, which
  * routing reads, because the CLI may be signed in to a different Claude account.
  */
 export const CLAUDE_CODE_CLI_IDENTITY: LoginIdentity = { provider: "anthropic", accountRef: "claude-code" };

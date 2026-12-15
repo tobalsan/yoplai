@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ChannelMessageInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { ChannelMessageInput, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { channelInput, feed, latch, mainFeed, post, restore, takeBackup, backupRoute, createRoom } from "../test-utils/durable-backup.js";

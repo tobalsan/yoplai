@@ -4,21 +4,21 @@ import path from "node:path";
 import os from "node:os";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import type { Extension, ExtensionAgentToolContext } from "@yoplai/shared";
+import type { Extension, ExtensionAgentToolContext } from "@mage/shared";
 
 const require = createRequire(import.meta.url);
 let root: string | undefined;
-const previousHome = process.env.YOPLAI_HOME;
+const previousHome = process.env.MAGE_HOME;
 afterEach(async () => {
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   if (root) await rm(root, { recursive: true, force: true });
   vi.resetModules();
 });
 
 it("uses host credential hooks from a genuinely discovered file-URL extension", async () => {
-  root = await mkdtemp(path.join(os.tmpdir(), "yoplai-connect-external-"));
-  process.env.YOPLAI_HOME = root;
+  root = await mkdtemp(path.join(os.tmpdir(), "mage-connect-external-"));
+  process.env.MAGE_HOME = root;
   vi.resetModules();
   const { writeTestV3Config } = await import("../test-utils/v3-config.js");
   await writeTestV3Config(root, { agents: [{ id: "sales" }] });
@@ -46,7 +46,7 @@ it("uses host credential hooks from a genuinely discovered file-URL extension", 
       complete(targetId) { return completion(targetId); }
     };
   `);
-  const { discoverExternalExtensions, registerCredentialConnectLinkProvider } = await import("@yoplai/shared");
+  const { discoverExternalExtensions, registerCredentialConnectLinkProvider } = await import("@mage/shared");
   const { bindExtensionContext, createExtensionContext } = await import("./context.js");
   const { getAgent, loadConfig } = await import("../config/index.js");
   const config = loadConfig();

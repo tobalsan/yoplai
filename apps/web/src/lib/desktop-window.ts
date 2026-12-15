@@ -1,6 +1,6 @@
-/** The page script of `index.html` marks the Yoplai window from the theme bridge of the main-window preload. */
+/** The page script of `index.html` marks the Mage window from the theme bridge of the main-window preload. */
 export function isDesktopWindow(): boolean {
-  return globalThis.document?.documentElement.hasAttribute("data-yoplai-desktop") ?? false;
+  return globalThis.document?.documentElement.hasAttribute("data-mage-desktop") ?? false;
 }
 
 export function fadeInDesktopWindow(root: HTMLElement): void {
@@ -12,7 +12,7 @@ export function fadeInDesktopWindow(root: HTMLElement): void {
     if (!root.innerText.trim()) return;
     observer.disconnect();
     try {
-      sessionStorage.setItem("yoplai:desktop-first-screen", "1");
+      sessionStorage.setItem("mage:desktop-first-screen", "1");
     } catch {
       // The fade still works if the browser blocks storage.
     }

@@ -3,7 +3,7 @@ import {
   AgentDoc, AssistantEntry, configure, defineDoc, LiveDoc,
   type Conversation, type ConversationId, type Harness, type ModelRef, type SettledSubmissionRecord, type SubmissionId, type Tx,
 } from "@earendil-works/pi-durable";
-import { classifyRunFailure, getProviderErrorCategory, isFallbackEligibleError, isReplayableFailedTurn, isSafetyRefusal, type AgentConfig, type ModelSource } from "@yoplai/shared";
+import { classifyRunFailure, getProviderErrorCategory, isFallbackEligibleError, isReplayableFailedTurn, isSafetyRefusal, type AgentConfig, type ModelSource } from "@mage/shared";
 import { logWarn } from "../logging.js";
 import { InputEntry, ThreadMap } from "./state.js";
 

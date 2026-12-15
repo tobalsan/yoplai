@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
-import type { WsFeedMessage, WsRoomFeedMessage } from "@yoplai/shared";
+import type { WsFeedMessage, WsRoomFeedMessage } from "@mage/shared";
 import { writeTestV3Config } from "../test-utils/v3-config.js";
 import { connectRemoteGateway } from "../cli/connect.js";
 import { createFileRemoteGatewayStore } from "./store.js";
@@ -116,20 +116,20 @@ describe("desktop relay: chat relay", () => {
   const previousEnv = { ...process.env };
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-relay-"));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-relay-"));
     remote = await startRemoteGateway(path.join(tmpDir, "remote"));
     remoteBase = `http://127.0.0.1:${remote.port}`;
 
     const localHome = path.join(tmpDir, "local");
-    process.env.YOPLAI_HOME = path.join(localHome, ".yoplai");
+    process.env.MAGE_HOME = path.join(localHome, ".mage");
     process.env.HOME = localHome;
     // A stalled remote is cut off after 1 s instead of 3 s; the tests assert the cut-off, not the default.
-    process.env.YOPLAI_RELAY_LIST_TIMEOUT_MS = "1000";
+    process.env.MAGE_RELAY_LIST_TIMEOUT_MS = "1000";
     const probe = net.createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     localAppsPort = (probe.address() as AddressInfo).port;
     await new Promise<void>((resolve) => probe.close(() => resolve()));
-    await writeTestV3Config(process.env.YOPLAI_HOME, {
+    await writeTestV3Config(process.env.MAGE_HOME, {
       agents: [{ id: "local" }, { id: "twin" }, { id: "pom@loc" }],
       extraConfig: { apps: { port: localAppsPort } },
     });
@@ -278,7 +278,7 @@ describe("desktop relay: chat relay", () => {
     const { SidebarOrderStore } = await import("../durable-mode/sidebar-order-store.js");
     const { sidebarOrderSync } = await import("../durable-mode/sidebar-order-sync.js");
     const offline = await startFakeGateway((_request, response) => response.writeHead(503).end());
-    const remoteLinks = createFileRemoteGatewayStore(path.join(tmpDir, "remote", ".yoplai", "remote-gateways.json"));
+    const remoteLinks = createFileRemoteGatewayStore(path.join(tmpDir, "remote", ".mage", "remote-gateways.json"));
     remoteLinks.save({ name: "device", url: localBase });
     saveGateway({ name: "offline", url: offline.url });
     try {
@@ -312,7 +312,7 @@ describe("desktop relay: chat relay", () => {
       expect(before.updatedAt).toBe(peer.updatedAt);
       expect(before.pinned).toEqual(["local"]);
       const gateway = getLinkedGateways().find((link) => link.name === "ams")!;
-      const store = new SidebarOrderStore(path.join(tmpDir, "local", ".yoplai"));
+      const store = new SidebarOrderStore(path.join(tmpDir, "local", ".mage"));
       await sidebarOrderSync.reconcile(store, { gateway, force: true });
       const merged = await sidebarOrder(localBase);
       expect(merged.updatedAt).toBe(peer.updatedAt);
@@ -441,8 +441,8 @@ describe("desktop relay: chat relay", () => {
   }, 12_000);
 
   it("keeps conflicting Durable settings when the timestamps are both missing or equal", async () => {
-    await fs.writeFile(path.join(tmpDir, "local", ".yoplai", "durable-mode.json"), '{"enabled":true}');
-    await fs.writeFile(path.join(tmpDir, "remote", ".yoplai", "durable-mode.json"), '{"enabled":false}');
+    await fs.writeFile(path.join(tmpDir, "local", ".mage", "durable-mode.json"), '{"enabled":true}');
+    await fs.writeFile(path.join(tmpDir, "remote", ".mage", "durable-mode.json"), '{"enabled":false}');
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2030-06-01T11:00:00.000Z"));
     try {
@@ -2126,7 +2126,7 @@ describe("desktop relay: chat relay", () => {
       const localId = id.slice(0, -"@orchard".length);
       const localRoom = localBase + "/api/rooms/" + localId;
       // Seed an existing local project with the same raw ID as the remote room.
-      const projectDir = path.join(tmpDir, "local", ".yoplai", "chat-projects", localId);
+      const projectDir = path.join(tmpDir, "local", ".mage", "chat-projects", localId);
       await fs.mkdir(projectDir, { recursive: true });
       await fs.writeFile(path.join(projectDir, "project.json"),
         JSON.stringify({ id: localId, name: "Local orchard", createdAt: 1, updatedAt: 1 }));

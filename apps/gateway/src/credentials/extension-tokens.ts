@@ -1,4 +1,4 @@
-import { resolveExtensionOAuth, type AgentConfig, type Extension, type GatewayConfig } from "@yoplai/shared";
+import { resolveExtensionOAuth, type AgentConfig, type Extension, type GatewayConfig } from "@mage/shared";
 import { resolveAgentEnv } from "../config/index.js";
 import { isEnvRef, resolveEnvRefSync } from "../config/secrets.js";
 import { getOAuthService } from "../oauth/service.js";
@@ -206,7 +206,7 @@ function overlayExtensionValues(
       if (!required.has(field)) continue;
       missing.push(field);
       // Build metadata even when unconnected; execution is guarded below the host boundary.
-      tokens[field] = "__YOPLAI_MISSING_CREDENTIAL__";
+      tokens[field] = "__MAGE_MISSING_CREDENTIAL__";
     } else if (secret || personalValue !== undefined) tokens[field] = value;
   }
   return {

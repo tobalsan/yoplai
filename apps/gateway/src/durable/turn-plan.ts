@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, defineTool, LiveDoc, ToolResultEntry, type Cursor, type HookApi, type ToolDiagnostic } from "@earendil-works/pi-durable";
-import type { TurnPlan } from "@yoplai/shared";
+import type { TurnPlan } from "@mage/shared";
 import { z } from "zod";
 
 export const TURN_PLAN = "turn_plan";
@@ -21,7 +21,7 @@ export const turnPlanSchema = z.object({
 }).strict();
 
 export const turnPlanTools = defineExtension({
-  name: "yoplai-turn-plan",
+  name: "mage-turn-plan",
   tools: [defineTool({
     name: TURN_PLAN,
     description: "Replace the visible checklist for this turn with the full current list of steps. Call directly.",

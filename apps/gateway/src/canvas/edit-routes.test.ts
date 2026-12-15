@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
 import { createDashboardRoutes } from "./routes.js";
 import { DashboardRegistry } from "./store.js";
 import type { DashboardActor } from "./policy.js";
@@ -37,7 +37,7 @@ beforeEach(async () => {
 afterEach(async () => { vi.useRealTimers(); await fs.rm(root, { recursive: true, force: true }); });
 
 const declaration = (extra: Record<string, unknown> = {}) =>
-  `<script type="application/json" data-yoplai-edit="actions">${JSON.stringify({
+  `<script type="application/json" data-mage-edit="actions">${JSON.stringify({
     db: "data/hr.db", table: "actions", key: "id", updatedAt: "edited_at",
     fields: {
       done: { type: "bool" }, pct: { type: "int", min: 0, max: 100, nullable: true },
@@ -304,8 +304,8 @@ it("adding rows is for writers on create-enabled declarations of an INTEGER PRIM
   const db = new Database(path.join(root, "data", "hr.db"));
   db.exec("CREATE TABLE goals(code TEXT PRIMARY KEY, label TEXT); CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
   db.close();
-  const goals = `<script type="application/json" data-yoplai-edit="goals">${JSON.stringify({ db: "data/hr.db", table: "goals", key: "code", create: true, fields: { label: { type: "text" } } })}</script>`;
-  const notes = `<script type="application/json" data-yoplai-edit="notes">${JSON.stringify({ db: "data/hr.db", table: "notes", key: "id", create: true, fields: { body: { type: "text", nullable: true } } })}</script>`;
+  const goals = `<script type="application/json" data-mage-edit="goals">${JSON.stringify({ db: "data/hr.db", table: "goals", key: "code", create: true, fields: { label: { type: "text" } } })}</script>`;
+  const notes = `<script type="application/json" data-mage-edit="notes">${JSON.stringify({ db: "data/hr.db", table: "notes", key: "id", create: true, fields: { body: { type: "text", nullable: true } } })}</script>`;
   const id = await page(declaration({ create: true, guard: "SELECT 1 FROM actions WHERE owner = :viewer_email" }) + goals + notes);
   await registry.replaceShares(id, [{ kind: "user", id: "bob", mode: "read" }]);
   const reader = await open(id, bob);

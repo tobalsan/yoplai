@@ -7,7 +7,7 @@ import {
   type Extension,
   type ExtensionContext,
   type MattermostComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   createMattermostAgentBot,
   createMattermostBot,

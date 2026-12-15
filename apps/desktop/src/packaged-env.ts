@@ -18,7 +18,7 @@ export interface PackagedEnvInput {
 
 /**
  * The gateway environment: an allowlist of the parent values and the PATH from the probe, then the values of the
- * launcher. NODE_OPTIONS, dev flags, and credentials do not pass. Credentials go in $YOPLAI_HOME/.env.
+ * launcher. NODE_OPTIONS, dev flags, and credentials do not pass. Credentials go in $MAGE_HOME/.env.
  */
 export function buildPackagedEnv(input: PackagedEnvInput): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -29,29 +29,29 @@ export function buildPackagedEnv(input: PackagedEnvInput): NodeJS.ProcessEnv {
   env.PATH = input.shellPath;
   return {
     ...env,
-    YOPLAI_HOME: input.home,
-    YOPLAI_DESKTOP: "1",
-    YOPLAI_GATEWAY_PORT: String(input.ports.gatewayPort),
-    YOPLAI_UI_PORT: String(input.ports.uiPort),
-    YOPLAI_APPS_PORT: String(input.ports.appsPort),
-    YOPLAI_GATEWAY_HOST: input.loopbackHost,
-    YOPLAI_UI_HOST: input.loopbackHost,
-    YOPLAI_SKIP_WEB: "1",
-    YOPLAI_WEB_DIST: path.join(input.resourcesPath, "web"),
-    YOPLAI_TEMPLATES_DIR: path.join(input.resourcesPath, "templates"),
+    MAGE_HOME: input.home,
+    MAGE_DESKTOP: "1",
+    MAGE_GATEWAY_PORT: String(input.ports.gatewayPort),
+    MAGE_UI_PORT: String(input.ports.uiPort),
+    MAGE_APPS_PORT: String(input.ports.appsPort),
+    MAGE_GATEWAY_HOST: input.loopbackHost,
+    MAGE_UI_HOST: input.loopbackHost,
+    MAGE_SKIP_WEB: "1",
+    MAGE_WEB_DIST: path.join(input.resourcesPath, "web"),
+    MAGE_TEMPLATES_DIR: path.join(input.resourcesPath, "templates"),
     ELECTRON_RUN_AS_NODE: "1",
   };
 }
 
-/** A leading `~` means the user home, as for YOPLAI_HOME in `packages/shared/src/config-path.ts`. */
+/** A leading `~` means the user home, as for MAGE_HOME in `packages/shared/src/config-path.ts`. */
 export function expandHomePath(rawPath: string, userHome = os.homedir()): string {
   return rawPath.startsWith("~") ? path.join(userHome, rawPath.slice(1)) : path.resolve(rawPath);
 }
 
-/** YOPLAI_HOME wins. Else the app support folder of the user. */
+/** MAGE_HOME wins. Else the app support folder of the user. */
 export function resolveHome(parentEnv: NodeJS.ProcessEnv, appSupportDir: string): string {
-  const override = parentEnv.YOPLAI_HOME?.trim();
-  return override ? expandHomePath(override) : path.join(appSupportDir, "Yoplai", "home");
+  const override = parentEnv.MAGE_HOME?.trim();
+  return override ? expandHomePath(override) : path.join(appSupportDir, "Mage", "home");
 }
 
 /**
@@ -60,13 +60,13 @@ export function resolveHome(parentEnv: NodeJS.ProcessEnv, appSupportDir: string)
  */
 export const SEED_CONFIG = {
   version: 3,
-  agents: "$YOPLAI_HOME/agents/*",
+  agents: "$MAGE_HOME/agents/*",
   gateway: { bind: "loopback" },
   ui: { bind: "loopback" },
   oauth: { encryptionKey: "$env:OAUTH_ENCRYPTION_KEY" },
 } as const;
 
-export const CONFIG_NAMES = ["yoplai.json", "aihub.json"];
+export const CONFIG_NAMES = ["mage.json", "aihub.json"];
 
 function migrateAgentDiscovery(file: string): void {
   const configPath = fs.realpathSync(file);
@@ -121,6 +121,6 @@ export function seedHome(home: string): boolean {
     return false;
   }
   seedOAuthKeyFile(home);
-  fs.writeFileSync(path.join(home, "yoplai.json"), `${JSON.stringify(SEED_CONFIG, null, 2)}\n`, { flag: "wx" });
+  fs.writeFileSync(path.join(home, "mage.json"), `${JSON.stringify(SEED_CONFIG, null, 2)}\n`, { flag: "wx" });
   return true;
 }

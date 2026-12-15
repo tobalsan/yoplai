@@ -1,5 +1,5 @@
 import { batch, createSignal } from "solid-js";
-import type { FeedItem } from "@yoplai/shared/types";
+import type { FeedItem } from "@mage/shared/types";
 import { API_BASE, apiFetch } from "../api/core";
 
 type Activity = {

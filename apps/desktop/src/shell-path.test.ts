@@ -6,14 +6,14 @@ import { fallbackPath, parseProbedPath, probeShell, probeShellPath } from "./she
 
 describe("parseProbedPath", () => {
   it("reads the PATH between the markers and ignores shell noise", () => {
-    const output = "Welcome!\n__YOPLAI_PATH_START__/a/bin:/b/bin__YOPLAI_PATH_END__\nbye";
+    const output = "Welcome!\n__MAGE_PATH_START__/a/bin:/b/bin__MAGE_PATH_END__\nbye";
     expect(parseProbedPath(output)).toBe("/a/bin:/b/bin");
   });
 
   it("returns undefined for missing or empty markers", () => {
     expect(parseProbedPath("no markers")).toBeUndefined();
-    expect(parseProbedPath("__YOPLAI_PATH_START__/a/bin")).toBeUndefined();
-    expect(parseProbedPath("__YOPLAI_PATH_START____YOPLAI_PATH_END__")).toBeUndefined();
+    expect(parseProbedPath("__MAGE_PATH_START__/a/bin")).toBeUndefined();
+    expect(parseProbedPath("__MAGE_PATH_START____MAGE_PATH_END__")).toBeUndefined();
   });
 });
 
@@ -48,7 +48,7 @@ describe("probeShellPath", () => {
   }
 
   it("returns the PATH of the shell", async () => {
-    const shell = fakeShell(`printf '__YOPLAI_PATH_START__/probe/bin:/usr/bin__YOPLAI_PATH_END__'`);
+    const shell = fakeShell(`printf '__MAGE_PATH_START__/probe/bin:/usr/bin__MAGE_PATH_END__'`);
     expect(await probeShellPath({ shell, parentEnv: { PATH: "/usr/bin" } })).toBe("/probe/bin:/usr/bin");
   });
 
@@ -58,7 +58,7 @@ describe("probeShellPath", () => {
   });
 
   it("falls back and kills the shell group after the time limit", async () => {
-    const marker = path.join(os.tmpdir(), `yoplai-probe-survivor-${process.pid}`);
+    const marker = path.join(os.tmpdir(), `mage-probe-survivor-${process.pid}`);
     const shell = fakeShell(`(/bin/sleep 2; /usr/bin/touch ${marker}) &\n/bin/sleep 30`);
     const started = Date.now();
 

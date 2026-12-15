@@ -1,4 +1,4 @@
-import { eligibleMainAgents, type MainAgentState } from "@yoplai/shared/main-agent";
+import { eligibleMainAgents, type MainAgentState } from "@mage/shared/main-agent";
 import { API_BASE, apiFetch } from "./core";
 import type { Agent } from "./types";
 

@@ -1,4 +1,4 @@
-import type { CliSubagentProfile } from "@yoplai/shared";
+import type { CliSubagentProfile } from "@mage/shared";
 import type { WorkflowConfig } from "../types.js";
 
 type AgentConfig = WorkflowConfig["agent"];

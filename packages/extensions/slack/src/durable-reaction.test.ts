@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, ExtensionContext } from "@yoplai/shared";
+import type { AgentConfig, ExtensionContext } from "@mage/shared";
 import { clearActiveBots, registerComponentBot } from "./bot-registry.js";
 import { createSlackBot } from "./bot.js";
 import { clearSlackContext, setSlackContext } from "./context.js";

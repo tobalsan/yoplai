@@ -9,7 +9,7 @@ import { writeTestV3Config } from "../test-utils/v3-config.js";
 
 it("closes setup and links on a live multi-user reload", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-mode-"));
-  const home = path.join(root, "yoplai");
+  const home = path.join(root, "mage");
   stubDesktopTestEnv(root, home);
   const closers: (() => void | Promise<void>)[] = [];
   try {

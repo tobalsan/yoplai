@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readEnv, type Extension, type GatewayConfig } from "@yoplai/shared";
+import { readEnv, type Extension, type GatewayConfig } from "@mage/shared";
 import {
   loadConfig,
   getAgent,
@@ -82,7 +82,7 @@ async function startLockedGateway(opts: GatewayCommandOptions, homeLock: HomeLoc
   }
 
   if (opts.dev) {
-    process.env.YOPLAI_DEV = "1";
+    process.env.MAGE_DEV = "1";
   }
 
   const innerApi = buildInnerApi(extensions);

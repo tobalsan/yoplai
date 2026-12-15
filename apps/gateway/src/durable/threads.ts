@@ -1,4 +1,4 @@
-import type { FeedItem } from "@yoplai/shared";
+import type { FeedItem } from "@mage/shared";
 import { isFeedMessage } from "./feed-projection.js";
 import { entryId } from "./feed.js";
 import type { ThreadRecord } from "./state.js";

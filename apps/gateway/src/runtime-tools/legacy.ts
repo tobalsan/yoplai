@@ -1,4 +1,4 @@
-import { createToolDeferralCatalog } from "@yoplai/shared/tool-deferral";
+import { createToolDeferralCatalog } from "@mage/shared/tool-deferral";
 import { getMcpAppView } from "../mcp-apps/capture.js";
 import { createPiExtensionTools, piReservedToolNames } from "../sdk/pi/adapter.js";
 import type { SdkRunParams } from "../sdk/types.js";

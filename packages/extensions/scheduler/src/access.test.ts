@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GatewayConfigSchema, type ExtensionContext } from "@yoplai/shared";
-import { getMultiUserRuntime, multiUserExtension, type RequestAuthContext } from "@yoplai/extension-multi-user";
+import { GatewayConfigSchema, type ExtensionContext } from "@mage/shared";
+import { getMultiUserRuntime, multiUserExtension, type RequestAuthContext } from "@mage/extension-multi-user";
 import { schedulerExtension } from "./index.js";
 import { clearSchedulerContext, getScheduler, getSchedulerContext, setSchedulerContext, stopScheduler } from "./service.js";
 

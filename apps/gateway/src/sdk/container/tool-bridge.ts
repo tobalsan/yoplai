@@ -1,4 +1,4 @@
-import { claimAgentToolName, type ContainerExtensionTool, type GatewayConfig, type McpAppView } from "@yoplai/shared";
+import { claimAgentToolName, type ContainerExtensionTool, type GatewayConfig, type McpAppView } from "@mage/shared";
 import { getExtensionSystemPromptContributions } from "../../extensions/prompts.js";
 import { getExtensionAgentTools } from "../../extensions/tools.js";
 import type { SdkRunParams } from "../types.js";
@@ -6,7 +6,7 @@ import { projectTools } from "../../chat-projects/tools.js";
 import { skillSaveTool } from "../../skills/tools.js";
 import { instructionTools } from "../../instructions/tools.js";
 import { generateImageTool } from "../../media/generate-tool.js";
-import { yoplaiFileView } from "../../mcp-apps/capture.js";
+import { mageFileView } from "../../mcp-apps/capture.js";
 
 export class ContainerToolBridge {
   extensionTools: NonNullable<import("./tokens.js").ContainerTokenContext["legacyExtensionTools"]> = [];
@@ -41,7 +41,7 @@ export class ContainerToolBridge {
     const usedToolNames = new Set(["read", "bash", "edit", "write", "tool_search", "codemode"]);
     const sendFileName = claimAgentToolName("send_file", usedToolNames);
     this.mcpViews.clear();
-    this.mcpViews.set(sendFileName, yoplaiFileView);
+    this.mcpViews.set(sendFileName, mageFileView);
     const launchTools = tools.map(({ extensionId, extensionDescription, name, description, namespace, parameters, outputSchema }) => ({
       extensionId, extensionDescription, name, description, namespace, parameters, outputSchema, canonicalName: name,
     }));

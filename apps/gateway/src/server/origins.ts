@@ -1,4 +1,4 @@
-import { readEnv, type GatewayConfig } from "@yoplai/shared";
+import { readEnv, type GatewayConfig } from "@mage/shared";
 import { loadConfig } from "../config/index.js";
 
 function toOrigin(value: string | undefined): string | undefined {

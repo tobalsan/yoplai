@@ -25,17 +25,17 @@ describe("core OAuth callback past the outer authentication gate (real socket)",
   let peerBase: string;
   let clearRuntime: (() => void) | undefined;
   let getStore: typeof import("../oauth/store.js").getOAuthConnectionStore;
-  const previous = { yoplai: process.env.YOPLAI_HOME, home: process.env.HOME, profile: process.env.USERPROFILE };
+  const previous = { mage: process.env.MAGE_HOME, home: process.env.HOME, profile: process.env.USERPROFILE };
   const issued = new Map<string, URL>();
   const peerSeen: Array<{ cookie?: string; authorization?: string }> = [];
   let exchanges = 0;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-core-oauth-"));
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-core-oauth-"));
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
-    const writeConfig = (redirectBaseUrl: string) => writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    const writeConfig = (redirectBaseUrl: string) => writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [{ id: "allowed-agent", name: "Allowed Agent" }, { id: "other-agent", name: "Other Agent" }],
       extraConfig: { oauth: { redirectBaseUrl, encryptionKey: "synthetic-encryption-key-for-tests", providers: { fixture: { clientId: "synthetic-client", clientSecret: "synthetic-secret" }, second: { clientId: "synthetic-client", clientSecret: "synthetic-secret" } } } },
       extensions: { multiUser: { enabled: true, emailAndPassword: { enabled: true }, sessionSecret: "x".repeat(32) } },
@@ -82,7 +82,7 @@ describe("core OAuth callback past the outer authentication gate (real socket)",
     peerBase = `http://127.0.0.1:${(peer.address() as AddressInfo).port}`;
 
     // Real registration of two synthetic providers. The second one proves that a state is bound to its own provider.
-    const { resetOAuthProviders } = await import("@yoplai/shared");
+    const { resetOAuthProviders } = await import("@mage/shared");
     resetOAuthProviders();
     const { registerExtensionOAuthProviders } = await import("../extensions/runtime.js");
     registerExtensionOAuthProviders([{ id: "synthetic-extension", oauthProviders: ["fixture", "second"].map((id) => ({ id, displayName: id, authorizeUrl: `${peerBase}/authorize`, tokenUrl: `${peerBase}/token`, defaultScopes: ["read"] })) }] as never);
@@ -134,10 +134,10 @@ describe("core OAuth callback past the outer authentication gate (real socket)",
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
     if (peer) await new Promise<void>((resolve) => peer.close(() => resolve()));
     clearRuntime?.();
-    const { resetOAuthProviders } = await import("@yoplai/shared");
+    const { resetOAuthProviders } = await import("@mage/shared");
     resetOAuthProviders();
     const restore = (name: string, value: string | undefined) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
-    restore("YOPLAI_HOME", previous.yoplai); restore("HOME", previous.home); restore("USERPROFILE", previous.profile);
+    restore("MAGE_HOME", previous.mage); restore("HOME", previous.home); restore("USERPROFILE", previous.profile);
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 

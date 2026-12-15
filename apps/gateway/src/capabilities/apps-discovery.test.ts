@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool } from "@mage/shared";
 import type { CapabilityEntry } from "./catalog.js";
 
 const setup = await vi.hoisted(async () => {

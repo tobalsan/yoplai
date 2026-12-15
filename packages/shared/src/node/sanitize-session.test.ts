@@ -18,7 +18,7 @@ afterEach(async () => {
 
 describe("sanitizeSessionFile", () => {
   it("redacts nested credentials and signed URL parameters in Pi JSONL", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const canary = "disposable-private-canary";
@@ -39,7 +39,7 @@ describe("sanitizeSessionFile", () => {
   });
 
   it("keeps system-message tool declarations verbatim while redacting other entries", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const canary = "disposable-tool-schema-canary";
@@ -98,7 +98,7 @@ describe("sanitizeSessionFile", () => {
   });
 
   it("keeps compaction tool declarations verbatim while redacting its other content", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const canary = "disposable-compaction-canary";
@@ -146,7 +146,7 @@ describe("sanitizeSessionFile", () => {
   });
 
   it("exempts only assistant text-block replay metadata, not credentials", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const canary = "disposable-secret-canary";
@@ -227,7 +227,7 @@ describe("sanitizeSessionFile", () => {
   });
 
   it("keeps raw Pi writes out of the durable session file", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const canary = "disposable-runtime-canary";
@@ -247,7 +247,7 @@ describe("sanitizeSessionFile", () => {
   });
 
   it("discard keeps the persisted session as it was before the run", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const original = `${JSON.stringify({ type: "message", text: "hello" })}\n`;
@@ -268,7 +268,7 @@ describe("sanitizeSessionFile", () => {
   });
 
   it("discard leaves no session file when none existed", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const runtime = await createRuntimeSessionFile(file);
@@ -281,7 +281,7 @@ describe("sanitizeSessionFile", () => {
   });
 
   it("uses a signed URL before persisting its redacted representation", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-sanitize-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-sanitize-"));
     tempDirs.push(dir);
     const file = path.join(dir, "session.jsonl");
     const canary = "disposable-signed-url-canary";

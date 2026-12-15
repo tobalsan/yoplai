@@ -1,4 +1,4 @@
-import { isNoReply, type ExtensionReplyReviewVerdict, type StreamEvent } from "@yoplai/shared";
+import { isNoReply, type ExtensionReplyReviewVerdict, type StreamEvent } from "@mage/shared";
 import type { HistoryEvent } from "../sdk/types.js";
 import type { LoadedReplyReviewer } from "../extensions/runtime.js";
 import { logWarn } from "../logging.js";

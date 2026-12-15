@@ -1,5 +1,5 @@
 import { For, Index, Show, createSignal, onCleanup } from "solid-js";
-import type { FeedPart, FeedToolCall } from "@yoplai/shared/types";
+import type { FeedPart, FeedToolCall } from "@mage/shared/types";
 import { registerNova } from "../../lib/nova";
 import { AssistantText } from "../chat/ChatBlocks";
 

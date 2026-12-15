@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool } from "@yoplai/shared";
+import { AgentConfigSchema, GatewayConfigSchema, type ExtensionAgentTool } from "@mage/shared";
 import { ExtensionRuntime } from "./runtime.js";
 import { readMcpAppRecord } from "../mcp-apps/capture.js";
 
@@ -14,7 +14,7 @@ const home = await vi.hoisted(async () => {
   const os = await import("node:os");
   const path = await import("node:path");
   const previousHome = process.env.HOME;
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-capture-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-capture-"));
   process.env.HOME = dir;
   return { dir, previousHome };
 });
@@ -52,17 +52,17 @@ function runtime(execute: ExtensionAgentTool["execute"] = async () => raw, serve
 }
 
 async function records(sessionId: string, owner = "owner") {
-  const dir = path.join(home.dir, ".yoplai", "sessions", "users", owner, "history", "mcp-apps", agent.id, sessionId);
+  const dir = path.join(home.dir, ".mage", "sessions", "users", owner, "history", "mcp-apps", agent.id, sessionId);
   const names = await fs.readdir(dir).catch(() => []);
   return Promise.all(names.filter(name => name.endsWith(".json")).map(async name => JSON.parse(await fs.readFile(path.join(dir, name), "utf8"))));
 }
 
 describe("MCP Apps runtime capture", () => {
   // ALG-614 runtime seam explicitly approved by Thinh in fa28457a-d6a4-4709-97cd-91ff575553b9.
-  it("ignores an external yoplai app without changing model results and warns once", async () => {
+  it("ignores an external mage app without changing model results and warns once", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const external = runtime(undefined, "yoplai");
+      const external = runtime(undefined, "mage");
       for (const toolCallId of ["reserved-one", "reserved-two"]) {
         expect(await external.executeTool(agent, "draw", {}, config, "reserved", "owner", undefined, undefined, { toolCallId })).toEqual({ found: true, result: raw });
         expect(await readMcpAppRecord({ agentId: agent.id, sessionId: "reserved", ownerUserId: "owner" }, toolCallId)).toBeUndefined();
@@ -116,7 +116,7 @@ describe("MCP Apps runtime capture", () => {
   });
 
   it("returns the original result when private record storage is unwritable", async () => {
-    const parent = path.join(home.dir, ".yoplai", "sessions", "users", "owner", "history", "mcp-apps", agent.id);
+    const parent = path.join(home.dir, ".mage", "sessions", "users", "owner", "history", "mcp-apps", agent.id);
     await fs.mkdir(parent, { recursive: true });
     await fs.writeFile(path.join(parent, "blocked"), "not a directory");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -155,7 +155,7 @@ describe("MCP Apps runtime capture", () => {
     await runtime().executeTool(agent, "draw", {}, config, "uncorrelated", "owner");
     expect((await records("uncorrelated")).length).toBe(0);
     await runtime().executeTool(agent, "draw", {}, config, "shared", "requester", undefined, undefined, { sessionOwnerId: null, toolCallId: "shared-call" });
-    const dir = path.join(home.dir, ".yoplai", "history", "mcp-apps", agent.id, "shared");
+    const dir = path.join(home.dir, ".mage", "history", "mcp-apps", agent.id, "shared");
     const names = await fs.readdir(dir);
     const saved = JSON.parse(await fs.readFile(path.join(dir, names[0]!), "utf8"));
     expect(saved).toMatchObject({ ownerUserId: null, toolCallId: "shared-call" });

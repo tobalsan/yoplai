@@ -286,20 +286,20 @@ describe("configuration transport", () => {
   it("strips caller identity and preserves remote permission errors", async () => {
     answer = () => Response.json({ error: "team_requires_admin" }, { status: 403, headers: { "set-cookie": "secret=one" } });
     const response = await app.request(`${prefix()}/api/admin/forks/writer/visibility`, {
-      method: "PATCH", headers: { origin, authorization: "Bearer page-token", cookie: "page=one", host: "evil.test", "x-yoplai-auth-context": "admin", "x-yoplai-user-id": "admin", "x-forwarded-host": "evil.test", forwarded: "for=evil.test", referer: `${origin}/agents`, "content-type": "application/json" }, body: "{}",
+      method: "PATCH", headers: { origin, authorization: "Bearer page-token", cookie: "page=one", host: "evil.test", "x-mage-auth-context": "admin", "x-mage-user-id": "admin", "x-forwarded-host": "evil.test", forwarded: "for=evil.test", referer: `${origin}/agents`, "content-type": "application/json" }, body: "{}",
     });
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "team_requires_admin" });
     expect(response.headers.has("set-cookie")).toBe(false);
     expect(records[0].headers.get("authorization")).toBe("Bearer fake-east-bearer");
-    for (const name of ["cookie", "origin", "host", "referer", "x-yoplai-auth-context", "x-yoplai-user-id", "x-forwarded-host", "forwarded"]) expect(records[0].headers.has(name)).toBe(false);
+    for (const name of ["cookie", "origin", "host", "referer", "x-mage-auth-context", "x-mage-user-id", "x-forwarded-host", "forwarded"]) expect(records[0].headers.has(name)).toBe(false);
   });
 
   it("returns the remote requester, not the local requester", async () => {
     answer = (url) => Response.json({ multiUser: true, user: { id: `${url.hostname}-owner`, role: "user", name: "Remote owner", email: "owner@test.invalid" }, extensions: { mcp: true } });
-    const response = await app.request(`${prefix()}/api/capabilities`, { headers: { "x-yoplai-auth-context": "local-superadmin" } });
+    const response = await app.request(`${prefix()}/api/capabilities`, { headers: { "x-mage-auth-context": "local-superadmin" } });
     expect((await response.json()).user).toEqual({ id: "east.test-owner", role: "user", name: "Remote owner", email: "owner@test.invalid" });
-    expect(records[0].headers.has("x-yoplai-auth-context")).toBe(false);
+    expect(records[0].headers.has("x-mage-auth-context")).toBe(false);
   });
 
   it("suffixes dashboard agent IDs, but keeps dashboard IDs", async () => {
@@ -549,7 +549,7 @@ describe("remote OAuth start", () => {
 
 describe("transport correction regressions", () => {
   it("F1 starts a remote provider without a local registration", async () => {
-    const { listOAuthProviders, resetOAuthProviders, registerOAuthProviders } = await import("@yoplai/shared");
+    const { listOAuthProviders, resetOAuthProviders, registerOAuthProviders } = await import("@mage/shared");
     const saved = listOAuthProviders();
     resetOAuthProviders();
     try {
@@ -712,7 +712,7 @@ describe("core start result boundary", () => {
   });
 
   it("uses the actual core start, callback, and scoped store", async () => {
-    const shared = await import("@yoplai/shared");
+    const shared = await import("@mage/shared");
     const fs = await import("node:fs/promises");
     const os = await import("node:os");
     const path = await import("node:path");

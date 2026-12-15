@@ -34,7 +34,7 @@ export async function readRestoreOutcome(home: string) {
 
 export function assertRestoreComplete(home: string) {
   if (existsSync(path.join(home, journalName))) {
-    throw new Error("A Durable restore was interrupted. Run yoplai durable restore again before starting the gateway.");
+    throw new Error("A Durable restore was interrupted. Run mage durable restore again before starting the gateway.");
   }
 }
 

@@ -1,4 +1,4 @@
-import { createChannelBotRegistry, type ChannelHistoryReader, type ChannelIngress, type ChannelVerifier, type ChannelPlaceVerifier, type ChannelParticipants, type ChannelOwnerResolver } from "@yoplai/shared";
+import { createChannelBotRegistry, type ChannelHistoryReader, type ChannelIngress, type ChannelVerifier, type ChannelPlaceVerifier, type ChannelParticipants, type ChannelOwnerResolver } from "@mage/shared";
 import type { MattermostBot } from "./bot.js";
 
 export const {

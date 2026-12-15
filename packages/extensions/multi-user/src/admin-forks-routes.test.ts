@@ -130,7 +130,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
-  homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-fork-routes-"));
+  homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-fork-routes-"));
   workspaceDir = path.join(homeDir, "agents", "scribe");
   fs.mkdirSync(workspaceDir, { recursive: true });
   fs.writeFileSync(

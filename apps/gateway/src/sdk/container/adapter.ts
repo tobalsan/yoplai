@@ -10,14 +10,14 @@ import type {
   ContainerInput,
   ContainerOutput,
   McpAppView,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import {
   ContainerRunnerProtocolEventSchema,
   HistoryEventSchema,
   classifyRunFailure,
   platformName,
   renderAgentContext,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { loadConfig } from "../../config/index.js";
 import { logError, logInfo, logWarn } from "../../logging.js";
 import { RunSettledError } from "../run-settled.js";
@@ -57,7 +57,7 @@ import {
   configuredModelSupportsImages,
   describeImage,
 } from "../../media/describe.js";
-import { formatImageDescriptionBlocks, isPiSdk } from "@yoplai/shared";
+import { formatImageDescriptionBlocks, isPiSdk } from "@mage/shared";
 import { ContainerFileOutputAdapter, isFileOutputRejectedError } from "./file-output.js";
 import { ContainerProtocolDecoder, getMeaningfulStderr } from "./protocol.js";
 

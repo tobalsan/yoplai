@@ -1,7 +1,7 @@
 import { isLiteralKey } from "../desktop/literal-key.js";
 
 type ApiKeyListerDeps = {
-  /** Key saved in Yoplai's own auth file. */
+  /** Key saved in Mage's own auth file. */
   readSaved: () => string | undefined;
   /** `OPENCODE_API_KEY` from the process environment. */
   readEnv: () => string | undefined | Promise<string | undefined>;

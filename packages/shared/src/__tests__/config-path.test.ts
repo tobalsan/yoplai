@@ -12,8 +12,8 @@ import {
 } from "../config-path.js";
 
 describe("config path helpers", () => {
-  const prevConfig = process.env.YOPLAI_CONFIG;
-  const prevHome = process.env.YOPLAI_HOME;
+  const prevConfig = process.env.MAGE_CONFIG;
+  const prevHome = process.env.MAGE_HOME;
   const prevLegacyConfig = process.env.AIHUB_CONFIG;
   const prevLegacyHome = process.env.AIHUB_HOME;
 
@@ -22,10 +22,10 @@ describe("config path helpers", () => {
   });
 
   afterEach(() => {
-    if (prevConfig === undefined) delete process.env.YOPLAI_CONFIG;
-    else process.env.YOPLAI_CONFIG = prevConfig;
-    if (prevHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHome;
+    if (prevConfig === undefined) delete process.env.MAGE_CONFIG;
+    else process.env.MAGE_CONFIG = prevConfig;
+    if (prevHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHome;
     if (prevLegacyConfig === undefined) delete process.env.AIHUB_CONFIG;
     else process.env.AIHUB_CONFIG = prevLegacyConfig;
     if (prevLegacyHome === undefined) delete process.env.AIHUB_HOME;
@@ -34,17 +34,17 @@ describe("config path helpers", () => {
   });
 
   it("returns the default home and config path", () => {
-    delete process.env.YOPLAI_HOME;
-    delete process.env.YOPLAI_CONFIG;
+    delete process.env.MAGE_HOME;
+    delete process.env.MAGE_CONFIG;
     delete process.env.AIHUB_HOME;
     delete process.env.AIHUB_CONFIG;
-    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-config-path-"));
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mage-config-path-"));
     vi.spyOn(os, "homedir").mockReturnValue(tmpHome);
 
     try {
-      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".yoplai"));
+      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".mage"));
       expect(getDefaultConfigPath()).toBe(
-        path.join(tmpHome, ".yoplai", "yoplai.json")
+        path.join(tmpHome, ".mage", "mage.json")
       );
     } finally {
       fs.rmSync(tmpHome, { recursive: true, force: true });
@@ -52,57 +52,57 @@ describe("config path helpers", () => {
   });
 
   it("prefers explicit config path", () => {
-    process.env.YOPLAI_CONFIG = "/tmp/from-env.json";
+    process.env.MAGE_CONFIG = "/tmp/from-env.json";
 
     expect(resolveConfigPath("/tmp/from-arg.json")).toBe(
       path.resolve("/tmp/from-arg.json")
     );
   });
 
-  it("uses YOPLAI_HOME for home and default config path", () => {
-    process.env.YOPLAI_HOME = "~/custom-home";
-    delete process.env.YOPLAI_CONFIG;
+  it("uses MAGE_HOME for home and default config path", () => {
+    process.env.MAGE_HOME = "~/custom-home";
+    delete process.env.MAGE_CONFIG;
 
     expect(resolveHomeDir()).toBe(path.join(os.homedir(), "custom-home"));
     expect(getDefaultConfigPath()).toBe(
-      path.join(os.homedir(), "custom-home", "yoplai.json")
+      path.join(os.homedir(), "custom-home", "mage.json")
     );
     expect(resolveConfigPath()).toBe(
-      path.join(os.homedir(), "custom-home", "yoplai.json")
+      path.join(os.homedir(), "custom-home", "mage.json")
     );
   });
 
-  it("falls back to YOPLAI_CONFIG directory with a deprecation warning", () => {
+  it("falls back to MAGE_CONFIG directory with a deprecation warning", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    process.env.YOPLAI_CONFIG = "~/custom/yoplai.json";
-    delete process.env.YOPLAI_HOME;
+    process.env.MAGE_CONFIG = "~/custom/mage.json";
+    delete process.env.MAGE_HOME;
 
     expect(resolveHomeDir()).toBe(path.join(os.homedir(), "custom"));
     expect(getDefaultConfigPath()).toBe(
-      path.join(os.homedir(), "custom", "yoplai.json")
+      path.join(os.homedir(), "custom", "mage.json")
     );
     expect(resolveConfigPath()).toBe(
-      path.join(os.homedir(), "custom", "yoplai.json")
+      path.join(os.homedir(), "custom", "mage.json")
     );
     expect(warn).toHaveBeenCalledWith(
-      "[config] YOPLAI_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+      "[config] MAGE_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
     );
   });
 
   it("falls back to AIHUB_HOME with a deprecation warning", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    delete process.env.YOPLAI_HOME;
-    delete process.env.YOPLAI_CONFIG;
+    delete process.env.MAGE_HOME;
+    delete process.env.MAGE_CONFIG;
     process.env.AIHUB_HOME = "~/legacy-home";
 
     expect(resolveHomeDir()).toBe(path.join(os.homedir(), "legacy-home"));
     expect(warn).toHaveBeenCalledWith(
-      "[config] AIHUB_HOME is deprecated; set YOPLAI_HOME instead."
+      "[config] AIHUB_HOME is deprecated; set MAGE_HOME instead."
     );
   });
 
-  it("prefers YOPLAI_HOME over AIHUB_HOME", () => {
-    process.env.YOPLAI_HOME = "~/new-home";
+  it("prefers MAGE_HOME over AIHUB_HOME", () => {
+    process.env.MAGE_HOME = "~/new-home";
     process.env.AIHUB_HOME = "~/legacy-home";
 
     expect(resolveHomeDir()).toBe(path.join(os.homedir(), "new-home"));
@@ -110,14 +110,14 @@ describe("config path helpers", () => {
 
   it("falls back to AIHUB_CONFIG directory with a deprecation warning", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    delete process.env.YOPLAI_HOME;
-    delete process.env.YOPLAI_CONFIG;
+    delete process.env.MAGE_HOME;
+    delete process.env.MAGE_CONFIG;
     delete process.env.AIHUB_HOME;
     process.env.AIHUB_CONFIG = "~/legacy/aihub.json";
 
     expect(resolveHomeDir()).toBe(path.join(os.homedir(), "legacy"));
     expect(warn).toHaveBeenCalledWith(
-      "[config] AIHUB_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+      "[config] AIHUB_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
     );
   });
 
@@ -125,11 +125,11 @@ describe("config path helpers", () => {
     let tmpHome: string;
 
     beforeEach(() => {
-      delete process.env.YOPLAI_HOME;
-      delete process.env.YOPLAI_CONFIG;
+      delete process.env.MAGE_HOME;
+      delete process.env.MAGE_CONFIG;
       delete process.env.AIHUB_HOME;
       delete process.env.AIHUB_CONFIG;
-      tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-config-path-"));
+      tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mage-config-path-"));
       vi.spyOn(os, "homedir").mockReturnValue(tmpHome);
     });
 
@@ -144,8 +144,8 @@ describe("config path helpers", () => {
       return dir;
     };
 
-    it("defaults to ~/.yoplai when neither home dir exists", () => {
-      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".yoplai"));
+    it("defaults to ~/.mage when neither home dir exists", () => {
+      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".mage"));
     });
 
     it("falls back to ~/.aihub when only it holds a config, with a warning", () => {
@@ -158,9 +158,9 @@ describe("config path helpers", () => {
       );
     });
 
-    it("keeps the legacy home when ~/.yoplai exists but holds no config", () => {
+    it("keeps the legacy home when ~/.mage exists but holds no config", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      fs.mkdirSync(path.join(tmpHome, ".yoplai"));
+      fs.mkdirSync(path.join(tmpHome, ".mage"));
       writeConfig(".aihub", "aihub.json");
 
       expect(resolveHomeDir()).toBe(path.join(tmpHome, ".aihub"));
@@ -172,46 +172,46 @@ describe("config path helpers", () => {
       );
     });
 
-    it("defaults to ~/.yoplai when both dirs exist but neither holds a config", () => {
+    it("defaults to ~/.mage when both dirs exist but neither holds a config", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      fs.mkdirSync(path.join(tmpHome, ".yoplai"));
+      fs.mkdirSync(path.join(tmpHome, ".mage"));
       fs.mkdirSync(path.join(tmpHome, ".aihub"));
 
-      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".yoplai"));
+      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".mage"));
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it("prefers ~/.yoplai when both home dirs hold a config", () => {
+    it("prefers ~/.mage when both home dirs hold a config", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      writeConfig(".yoplai", "yoplai.json");
+      writeConfig(".mage", "mage.json");
       writeConfig(".aihub", "aihub.json");
 
-      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".yoplai"));
+      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".mage"));
       expect(getDefaultConfigPath()).toBe(
-        path.join(tmpHome, ".yoplai", "yoplai.json")
+        path.join(tmpHome, ".mage", "mage.json")
       );
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it("prefers a legacy-named config in ~/.yoplai over ~/.aihub", () => {
-      writeConfig(".yoplai", "aihub.json");
+    it("prefers a legacy-named config in ~/.mage over ~/.aihub", () => {
+      writeConfig(".mage", "aihub.json");
       writeConfig(".aihub", "aihub.json");
 
-      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".yoplai"));
+      expect(resolveHomeDir()).toBe(path.join(tmpHome, ".mage"));
     });
 
-    it("prefers yoplai.json over aihub.json when both exist", () => {
-      const homeDir = path.join(tmpHome, ".yoplai");
+    it("prefers mage.json over aihub.json when both exist", () => {
+      const homeDir = path.join(tmpHome, ".mage");
       fs.mkdirSync(homeDir);
-      fs.writeFileSync(path.join(homeDir, "yoplai.json"), "{}");
+      fs.writeFileSync(path.join(homeDir, "mage.json"), "{}");
       fs.writeFileSync(path.join(homeDir, "aihub.json"), "{}");
 
-      expect(getDefaultConfigPath()).toBe(path.join(homeDir, "yoplai.json"));
+      expect(getDefaultConfigPath()).toBe(path.join(homeDir, "mage.json"));
     });
 
-    it("falls back to aihub.json when yoplai.json is absent, with a warning", () => {
+    it("falls back to aihub.json when mage.json is absent, with a warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const homeDir = path.join(tmpHome, ".yoplai");
+      const homeDir = path.join(tmpHome, ".mage");
       fs.mkdirSync(homeDir);
       fs.writeFileSync(path.join(homeDir, "aihub.json"), "{}");
 
@@ -221,15 +221,15 @@ describe("config path helpers", () => {
   });
 
   describe("expandHomePlaceholder", () => {
-    const homeDir = path.join(path.sep, "home", "user", ".yoplai");
+    const homeDir = path.join(path.sep, "home", "user", ".mage");
 
-    it("expands $YOPLAI_HOME in a config value without warning", () => {
+    it("expands $MAGE_HOME in a config value without warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      expect(expandHomePlaceholder("$YOPLAI_HOME/agents/*", homeDir)).toBe(
+      expect(expandHomePlaceholder("$MAGE_HOME/agents/*", homeDir)).toBe(
         `${homeDir}/agents/*`
       );
-      expect(expandHomePlaceholder("$YOPLAI_HOME", homeDir)).toBe(homeDir);
+      expect(expandHomePlaceholder("$MAGE_HOME", homeDir)).toBe(homeDir);
       expect(warn).not.toHaveBeenCalled();
     });
 
@@ -240,7 +240,7 @@ describe("config path helpers", () => {
         `${homeDir}/agents/*`
       );
       expect(warn).toHaveBeenCalledWith(
-        "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $YOPLAI_HOME."
+        "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $MAGE_HOME."
       );
 
       warn.mockClear();
@@ -253,39 +253,39 @@ describe("config path helpers", () => {
       expect(expandHomePlaceholder("$AIHUB_HOMEX/agents", homeDir)).toBe(
         "$AIHUB_HOMEX/agents"
       );
-      expect(expandHomePlaceholder("prefix/$YOPLAI_HOME/agents", homeDir)).toBe(
-        "prefix/$YOPLAI_HOME/agents"
+      expect(expandHomePlaceholder("prefix/$MAGE_HOME/agents", homeDir)).toBe(
+        "prefix/$MAGE_HOME/agents"
       );
     });
   });
 
   describe("readEnv", () => {
     afterEach(() => {
-      delete process.env.YOPLAI_FOO;
+      delete process.env.MAGE_FOO;
       delete process.env.AIHUB_FOO;
     });
 
-    it("reads YOPLAI_<X> when set", () => {
-      process.env.YOPLAI_FOO = "new-value";
+    it("reads MAGE_<X> when set", () => {
+      process.env.MAGE_FOO = "new-value";
       process.env.AIHUB_FOO = "old-value";
 
       expect(readEnv("FOO")).toBe("new-value");
-      expect(readEnv("YOPLAI_FOO")).toBe("new-value");
+      expect(readEnv("MAGE_FOO")).toBe("new-value");
     });
 
     it("falls back to AIHUB_<X> with a deprecation warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      delete process.env.YOPLAI_FOO;
+      delete process.env.MAGE_FOO;
       process.env.AIHUB_FOO = "old-value";
 
       expect(readEnv("FOO")).toBe("old-value");
       expect(warn).toHaveBeenCalledWith(
-        "[config] AIHUB_FOO is deprecated; set YOPLAI_FOO instead."
+        "[config] AIHUB_FOO is deprecated; set MAGE_FOO instead."
       );
     });
 
     it("returns undefined when neither is set", () => {
-      delete process.env.YOPLAI_FOO;
+      delete process.env.MAGE_FOO;
       delete process.env.AIHUB_FOO;
 
       expect(readEnv("FOO")).toBeUndefined();
@@ -295,8 +295,8 @@ describe("config path helpers", () => {
   describe("warn-once guards", () => {
     it("warns about deprecated AIHUB_HOME exactly once across repeated calls, without suppressing AIHUB_CONFIG's warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      delete process.env.YOPLAI_HOME;
-      delete process.env.YOPLAI_CONFIG;
+      delete process.env.MAGE_HOME;
+      delete process.env.MAGE_CONFIG;
       process.env.AIHUB_HOME = "~/legacy-home";
       delete process.env.AIHUB_CONFIG;
 
@@ -305,7 +305,7 @@ describe("config path helpers", () => {
       resolveHomeDir();
 
       const homeWarnings = warn.mock.calls.filter(
-        (call) => call[0] === "[config] AIHUB_HOME is deprecated; set YOPLAI_HOME instead."
+        (call) => call[0] === "[config] AIHUB_HOME is deprecated; set MAGE_HOME instead."
       );
       expect(homeWarnings).toHaveLength(1);
 
@@ -317,15 +317,15 @@ describe("config path helpers", () => {
       const configWarnings = warn.mock.calls.filter(
         (call) =>
           call[0] ===
-          "[config] AIHUB_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+          "[config] AIHUB_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
       );
       expect(configWarnings).toHaveLength(1);
     });
 
-    it("warns about deprecated YOPLAI_CONFIG exactly once across repeated calls, without suppressing AIHUB_HOME's warning", () => {
+    it("warns about deprecated MAGE_CONFIG exactly once across repeated calls, without suppressing AIHUB_HOME's warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      delete process.env.YOPLAI_HOME;
-      process.env.YOPLAI_CONFIG = "~/custom/yoplai.json";
+      delete process.env.MAGE_HOME;
+      process.env.MAGE_CONFIG = "~/custom/mage.json";
       delete process.env.AIHUB_HOME;
       delete process.env.AIHUB_CONFIG;
 
@@ -336,25 +336,25 @@ describe("config path helpers", () => {
       const configWarnings = warn.mock.calls.filter(
         (call) =>
           call[0] ===
-          "[config] YOPLAI_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+          "[config] MAGE_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
       );
       expect(configWarnings).toHaveLength(1);
 
       // A different rung (AIHUB_HOME) must still warn on its own.
-      delete process.env.YOPLAI_CONFIG;
+      delete process.env.MAGE_CONFIG;
       process.env.AIHUB_HOME = "~/legacy-home";
       resolveHomeDir();
 
       const homeWarnings = warn.mock.calls.filter(
-        (call) => call[0] === "[config] AIHUB_HOME is deprecated; set YOPLAI_HOME instead."
+        (call) => call[0] === "[config] AIHUB_HOME is deprecated; set MAGE_HOME instead."
       );
       expect(homeWarnings).toHaveLength(1);
     });
 
-    it("warns about deprecated AIHUB_CONFIG exactly once across repeated calls, without suppressing YOPLAI_CONFIG's warning", () => {
+    it("warns about deprecated AIHUB_CONFIG exactly once across repeated calls, without suppressing MAGE_CONFIG's warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      delete process.env.YOPLAI_HOME;
-      delete process.env.YOPLAI_CONFIG;
+      delete process.env.MAGE_HOME;
+      delete process.env.MAGE_CONFIG;
       delete process.env.AIHUB_HOME;
       process.env.AIHUB_CONFIG = "~/legacy/aihub.json";
 
@@ -365,27 +365,27 @@ describe("config path helpers", () => {
       const configWarnings = warn.mock.calls.filter(
         (call) =>
           call[0] ===
-          "[config] AIHUB_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+          "[config] AIHUB_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
       );
       expect(configWarnings).toHaveLength(1);
 
-      // A different rung (YOPLAI_CONFIG) must still warn on its own.
+      // A different rung (MAGE_CONFIG) must still warn on its own.
       delete process.env.AIHUB_CONFIG;
-      process.env.YOPLAI_CONFIG = "~/custom/yoplai.json";
+      process.env.MAGE_CONFIG = "~/custom/mage.json";
       resolveHomeDir();
 
       const currentConfigWarnings = warn.mock.calls.filter(
         (call) =>
           call[0] ===
-          "[config] YOPLAI_CONFIG is deprecated; set YOPLAI_HOME to the containing directory instead."
+          "[config] MAGE_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
       );
       expect(currentConfigWarnings).toHaveLength(1);
     });
 
     it("warns about the AIHUB_ prefix exactly once per suffix, without suppressing a different suffix's warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      delete process.env.YOPLAI_FOO;
-      delete process.env.YOPLAI_BAR;
+      delete process.env.MAGE_FOO;
+      delete process.env.MAGE_BAR;
       delete process.env.AIHUB_BAR;
       process.env.AIHUB_FOO = "old-value";
 
@@ -395,7 +395,7 @@ describe("config path helpers", () => {
         readEnv("FOO");
 
         const fooWarnings = warn.mock.calls.filter(
-          (call) => call[0] === "[config] AIHUB_FOO is deprecated; set YOPLAI_FOO instead."
+          (call) => call[0] === "[config] AIHUB_FOO is deprecated; set MAGE_FOO instead."
         );
         expect(fooWarnings).toHaveLength(1);
 
@@ -404,7 +404,7 @@ describe("config path helpers", () => {
         readEnv("BAR");
 
         const barWarnings = warn.mock.calls.filter(
-          (call) => call[0] === "[config] AIHUB_BAR is deprecated; set YOPLAI_BAR instead."
+          (call) => call[0] === "[config] AIHUB_BAR is deprecated; set MAGE_BAR instead."
         );
         expect(barWarnings).toHaveLength(1);
       } finally {
@@ -417,11 +417,11 @@ describe("config path helpers", () => {
       let tmpHome: string;
 
       beforeEach(() => {
-        delete process.env.YOPLAI_HOME;
-        delete process.env.YOPLAI_CONFIG;
+        delete process.env.MAGE_HOME;
+        delete process.env.MAGE_CONFIG;
         delete process.env.AIHUB_HOME;
         delete process.env.AIHUB_CONFIG;
-        tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "yoplai-config-path-warn-"));
+        tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mage-config-path-warn-"));
         vi.spyOn(os, "homedir").mockReturnValue(tmpHome);
       });
 
@@ -446,10 +446,10 @@ describe("config path helpers", () => {
         );
         expect(dirWarnings).toHaveLength(1);
 
-        // A different rung (legacy aihub.json filename inside ~/.yoplai) must
+        // A different rung (legacy aihub.json filename inside ~/.mage) must
         // still warn on its own, even though its message shares the "Using
         // legacy" prefix.
-        const homeDir = path.join(tmpHome, ".yoplai");
+        const homeDir = path.join(tmpHome, ".mage");
         fs.mkdirSync(homeDir, { recursive: true });
         fs.writeFileSync(path.join(homeDir, "aihub.json"), "{}");
         getDefaultConfigPath();
@@ -466,7 +466,7 @@ describe("config path helpers", () => {
 
       it("warns about the legacy aihub.json filename exactly once across repeated calls, without suppressing the legacy ~/.aihub home dir warning", () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-        const homeDir = path.join(tmpHome, ".yoplai");
+        const homeDir = path.join(tmpHome, ".mage");
         fs.mkdirSync(homeDir, { recursive: true });
         fs.writeFileSync(path.join(homeDir, "aihub.json"), "{}");
 

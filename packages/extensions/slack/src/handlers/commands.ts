@@ -2,8 +2,8 @@ import type {
   AgentConfig,
   SlackComponentChannelConfig,
   SlackComponentConfig,
-} from "@yoplai/shared";
-import { DEFAULT_MAIN_KEY, platformName } from "@yoplai/shared";
+} from "@mage/shared";
+import { DEFAULT_MAIN_KEY, platformName } from "@mage/shared";
 import { getSlackContext } from "../context.js";
 import { escapeMrkdwn } from "../utils/mrkdwn.js";
 import { buildSlackSessionKey } from "../utils/threads.js";

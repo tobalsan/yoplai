@@ -8,7 +8,7 @@ import { SkillError } from "./types.js";
 type TokenSummary = { id: string; createdAt: number; expiresAt: number };
 type TokenRow = TokenSummary & { hash: string; ownerId: string; revoked: boolean };
 const mutations = new Map<string, Promise<void>>();
-export const SKILL_IMPORT_TOKEN_PREFIX = "yoplai_skill_import_";
+export const SKILL_IMPORT_TOKEN_PREFIX = "mage_skill_import_";
 export class ImportTokenStore {
   private readonly file: string;
   private readonly now: () => number;

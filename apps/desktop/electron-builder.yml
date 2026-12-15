@@ -1,5 +1,5 @@
-appId: ai.yoplai.desktop
-productName: Yoplai
+appId: ai.mage.desktop
+productName: Mage
 electronLanguages: [en, fr]
 directories:
   output: release

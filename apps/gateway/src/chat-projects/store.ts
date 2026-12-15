@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getUserSessionsPath } from "@yoplai/extension-multi-user/isolation";
+import { getUserSessionsPath } from "@mage/extension-multi-user/isolation";
 import { isRawTextMimeType } from "../media/text-types.js";
 
 export const MAX_PROJECT_FILE_TEXT_CHARS = 250_000;

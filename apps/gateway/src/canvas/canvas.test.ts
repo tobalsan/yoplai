@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { JSDOM } from "jsdom";
-import type { AgentConfig, GatewayConfig } from "@yoplai/shared";
-import { resolveHomeDir } from "@yoplai/shared";
+import type { AgentConfig, GatewayConfig } from "@mage/shared";
+import { resolveHomeDir } from "@mage/shared";
 import { getAgentDataDir } from "../agents/container.js";
 import { createInternalTools } from "../server/internal-tools.js";
 import { canvasExtension } from "./index.js";
@@ -44,7 +44,7 @@ let workspace: string;
 let registry: DashboardRegistry;
 const config = {
   agents: [],
-  canvas: { enabled: true, baseUrl: "https://yoplai.test" },
+  canvas: { enabled: true, baseUrl: "https://mage.test" },
 } as unknown as GatewayConfig;
 
 function agent(): AgentConfig {
@@ -137,7 +137,7 @@ describe("dashboard registry and tool", () => {
         linksTo: [],
         updatedAt: expect.any(String),
         link: expect.stringMatching(
-          /^https:\/\/yoplai\.test\/d\/[A-Za-z0-9_-]{32}$/
+          /^https:\/\/mage\.test\/d\/[A-Za-z0-9_-]{32}$/
         ),
       },
     ]);
@@ -148,19 +148,19 @@ describe("dashboard registry and tool", () => {
   it("lists required parameters and unique valid links, excluding self-links", async () => {
     await fs.writeFile(
       path.join(workspace, "data", "dashboards", "client.html"),
-      `<head><meta content=' id, quarter, , ' name='yoplai:params'></head>
+      `<head><meta content=' id, quarter, , ' name='mage:params'></head>
        <script>
-         YOPLAI.link("qbr.html", { id: 1 });
-         YOPLAI.link( 'qbr.html');
-         YOPLAI.link("client.html");
-         YOPLAI.link("../other.html");
-         YOPLAI.link("invalid");
-         YOPLAI.link(".html");
+         MAGE.link("qbr.html", { id: 1 });
+         MAGE.link( 'qbr.html');
+         MAGE.link("client.html");
+         MAGE.link("../other.html");
+         MAGE.link("invalid");
+         MAGE.link(".html");
        </script>`
     );
     await fs.writeFile(
       path.join(workspace, "data", "dashboards", "empty.html"),
-      '<meta name="yoplai:params" content=" , ">'
+      '<meta name="mage:params" content=" , ">'
     );
     await registry.link("agent-1", "client.html");
     await registry.link("agent-1", "empty.html");
@@ -199,7 +199,7 @@ describe("dashboard registry and tool", () => {
     };
 
     expect(first.link).toMatch(
-      /^https:\/\/yoplai\.test\/d\/[A-Za-z0-9_-]{32}$/
+      /^https:\/\/mage\.test\/d\/[A-Za-z0-9_-]{32}$/
     );
     expect(second.link).toBe(first.link);
     expect(listed.dashboards).toEqual([
@@ -376,12 +376,12 @@ describe("dashboard registry and tool", () => {
     ]);
   });
 
-  it("flags YOPLAI.link targets that do not exist", async () => {
+  it("flags MAGE.link targets that do not exist", async () => {
     const dashboards = path.join(workspace, "data", "dashboards");
     await fs.writeFile(path.join(dashboards, "exists.html"), "ok");
     await fs.writeFile(
       path.join(dashboards, "links.html"),
-      `<script type="module">YOPLAI.link("exists.html"); YOPLAI.link("client.html", { id: 1 });</script>`
+      `<script type="module">MAGE.link("exists.html"); MAGE.link("client.html", { id: 1 });</script>`
     );
     await canvasExtension.start({ getDataDir: () => root } as never);
     const tool = (await canvasExtension.getAgentTools!(agent(), { config })).find((tool) => tool.name === "dashboard_create")!;
@@ -392,7 +392,7 @@ describe("dashboard registry and tool", () => {
       problems: string[];
     };
     expect(result.problems).toEqual([
-      'YOPLAI.link("client.html") points to a dashboard that does not exist; create data/dashboards/client.html or remove the link (the page throws when it renders the link).',
+      'MAGE.link("client.html") points to a dashboard that does not exist; create data/dashboards/client.html or remove the link (the page throws when it renders the link).',
     ]);
   });
 
@@ -451,7 +451,7 @@ describe("dashboard registry and tool", () => {
   });
 
   it("links sandboxed dashboards and queries data/ from the data directory", async () => {
-    vi.stubEnv("YOPLAI_HOME", path.join(root, "home"));
+    vi.stubEnv("MAGE_HOME", path.join(root, "home"));
     const sandboxed = { ...agent(), sandbox: { enabled: true } } as AgentConfig;
     const dataDir = getAgentDataDir(resolveHomeDir(), sandboxed.id);
     await fs.mkdir(path.join(dataDir, "dashboards"), { recursive: true });
@@ -491,7 +491,7 @@ describe("dashboard registry and tool", () => {
   it.each([false, true])(
     "deletes dashboard files, links, and versions idempotently (sandboxed: %s)",
     async (sandboxed) => {
-      vi.stubEnv("YOPLAI_HOME", path.join(root, "home"));
+      vi.stubEnv("MAGE_HOME", path.join(root, "home"));
       const configuredAgent = sandboxed
         ? ({ ...agent(), sandbox: { enabled: true } } as AgentConfig)
         : agent();
@@ -748,7 +748,7 @@ describe("internal dashboard rendering", () => {
     const entry = await registry.link("agent-1", "hello.html");
     const response = await app().request(
       "/dashboards/hello.html/html?token=test-agent-token&theme=dark&id=7",
-      { headers: { Cookie: "yoplai-theme=light" } }
+      { headers: { Cookie: "mage-theme=light" } }
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe(
@@ -765,16 +765,16 @@ describe("internal dashboard rendering", () => {
       runScripts: "dangerously",
     });
     const runtime = dom.window as unknown as {
-      YOPLAI: {
+      MAGE: {
         link(slug: string, params: Record<string, string | number>): string;
       };
     };
-    const link = runtime.YOPLAI.link("detail.html", { id: 7 });
+    const link = runtime.MAGE.link("detail.html", { id: 7 });
     expect(link).toBe(
       "/internal/dashboards/detail.html/html?token=test-agent-token&theme=dark&id=7"
     );
     expect(
-      runtime.YOPLAI.link("detail.html", { token: "wrong", theme: "light" })
+      runtime.MAGE.link("detail.html", { token: "wrong", theme: "light" })
     ).toBe(
       "/internal/dashboards/detail.html/html?token=test-agent-token&theme=dark"
     );
@@ -842,11 +842,11 @@ describe("dashboard viewer", () => {
   it("redirects unauthenticated viewers to login", async () => {
     const { app: routes, entry } = await app(null, false);
     const response = await routes.request(
-      `https://yoplai.test/${entry.id}?id=acme&quarter=2026-Q3`
+      `https://mage.test/${entry.id}?id=acme&quarter=2026-Q3`
     );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      `https://yoplai.test/login?returnTo=%2F${entry.id}%3Fid%3Dacme%26quarter%3D2026-Q3`
+      `https://mage.test/login?returnTo=%2F${entry.id}%3Fid%3Dacme%26quarter%3D2026-Q3`
     );
   });
 
@@ -869,10 +869,10 @@ describe("dashboard viewer", () => {
     const first = await routes.request(`/${entry.id}`);
     expect(first.status).toBe(200);
     expect(first.headers.get("content-security-policy")).toBe(
-      "sandbox allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline' https://yoplai.test/d-assets/; style-src 'unsafe-inline' https://yoplai.test/d-assets/; img-src data: blob:; font-src data: https://yoplai.test/d-assets/; connect-src https://yoplai.test/d/; frame-ancestors 'self'; form-action 'none'"
+      "sandbox allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline' https://mage.test/d-assets/; style-src 'unsafe-inline' https://mage.test/d-assets/; img-src data: blob:; font-src data: https://mage.test/d-assets/; connect-src https://mage.test/d/; frame-ancestors 'self'; form-action 'none'"
     );
     expect(first.headers.get("content-security-policy")).toContain(
-      "connect-src https://yoplai.test/d/; frame-ancestors 'self'; form-action 'none'"
+      "connect-src https://mage.test/d/; frame-ancestors 'self'; form-action 'none'"
     );
     await fs.writeFile(
       path.join(workspace, "data", "dashboards", "hello.html"),
@@ -903,7 +903,7 @@ describe("dashboard viewer", () => {
       "allow-popups-to-escape-sandbox",
     ]);
     expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("connect-src https://yoplai.test/d/; frame-ancestors 'self'; form-action 'none'");
+    expect(csp).toContain("connect-src https://mage.test/d/; frame-ancestors 'self'; form-action 'none'");
   });
 
   it("injects live query data, viewer bindings, params, and dashboard links before page scripts", async () => {
@@ -913,7 +913,7 @@ describe("dashboard viewer", () => {
       "create table items(id integer primary key, owner text, label text); insert into items values (1, 'viewer@example.com', 'first')"
     );
     db.close();
-    const dashboard = `<script type="application/sql" data-name="items" data-db="data/live.db">select label from items where owner = :viewer_email and id = :id</script><script type="application/sql" data-name="summary" data-db="data/live.db">select count(*) as count, :viewer_name as viewer_name, :today as today from items</script><script>window.seen=YOPLAI.data.items</script>`;
+    const dashboard = `<script type="application/sql" data-name="items" data-db="data/live.db">select label from items where owner = :viewer_email and id = :id</script><script type="application/sql" data-name="summary" data-db="data/live.db">select count(*) as count, :viewer_name as viewer_name, :today as today from items</script><script>window.seen=MAGE.data.items</script>`;
     await fs.writeFile(
       path.join(workspace, "data", "dashboards", "hello.html"),
       dashboard
@@ -929,7 +929,7 @@ describe("dashboard viewer", () => {
     );
 
     const first = await (await routes.request(`/${entry.id}?id=1`)).text();
-    expect(first.indexOf("window.YOPLAI")).toBeLessThan(
+    expect(first.indexOf("window.MAGE")).toBeLessThan(
       first.indexOf("window.seen")
     );
     expect(first).toContain('"label":"first"');
@@ -985,7 +985,7 @@ describe("dashboard viewer", () => {
 
 describe("dashboard kit assets", () => {
   it("serves the deployment theme mapping without caching", async () => {
-    vi.stubEnv("YOPLAI_HOME", root);
+    vi.stubEnv("MAGE_HOME", root);
     await fs.writeFile(
       path.join(root, "theme.css"),
       ":root { --bg-base: #010203; }"
@@ -1004,7 +1004,7 @@ describe("dashboard kit assets", () => {
   });
 
   it("serves an empty deployment theme when theme.css is absent", async () => {
-    vi.stubEnv("YOPLAI_HOME", root);
+    vi.stubEnv("MAGE_HOME", root);
     const response = await createDashboardAssetRoutes(() => config).request(
       "/theme.css"
     );
@@ -1049,7 +1049,7 @@ describe("dashboard kit assets", () => {
     const routes = createDashboardAssetRoutes(() => config);
     const dom = new JSDOM("<div id='markdown'></div>", {
       runScripts: "outside-only",
-      url: "https://yoplai.test",
+      url: "https://mage.test",
     });
     for (const asset of ["marked.js", "purify.js", "kit.js"]) {
       dom.window.eval(await (await routes.request(`/v1/${asset}`)).text());
@@ -1092,11 +1092,11 @@ describe("dashboard kit assets", () => {
     const routes = createDashboardAssetRoutes(() => config);
     const dom = new JSDOM(
       `<input id="pct" type="number" data-edit="t" data-key="1" data-field="pct" value="40"><input id="title" type="text" data-edit="t" data-key="1" data-field="title" value="Old">`,
-      { runScripts: "outside-only", url: "https://yoplai.test" }
+      { runScripts: "outside-only", url: "https://mage.test" }
     );
     const calls: Array<Record<string, unknown>> = [];
     const pending: Array<{ resolve(v: unknown): void; reject(e: Error): void }> = [];
-    (dom.window as unknown as { YOPLAI: unknown }).YOPLAI = {
+    (dom.window as unknown as { MAGE: unknown }).MAGE = {
       canEdit: true,
       edit: (request: Record<string, unknown>) => {
         calls.push(request);
@@ -1135,7 +1135,7 @@ describe("dashboard kit assets", () => {
     const routes = createDashboardAssetRoutes(() => config);
     const dom = new JSDOM("<main></main>", {
       runScripts: "outside-only",
-      url: "https://yoplai.test",
+      url: "https://mage.test",
     });
     dom.window.eval(await (await routes.request("/v2/kit.js")).text());
     const fail = (message: string) =>
@@ -1161,7 +1161,7 @@ describe("dashboard kit assets", () => {
     const routes = createDashboardAssetRoutes(() => config);
     const dom = new JSDOM("<main></main>", {
       runScripts: "outside-only",
-      url: "https://yoplai.test",
+      url: "https://mage.test",
     });
     dom.window.eval(await (await routes.request("/v2/kit.js")).text());
     // Seen in Chrome with the Jimo extension: its main-world script reads
@@ -1194,7 +1194,7 @@ describe("dashboard kit assets", () => {
     dom.window.dispatchEvent(
       new dom.window.ErrorEvent("error", {
         message: "boom",
-        filename: "https://yoplai.test/d/abc",
+        filename: "https://mage.test/d/abc",
         lineno: 3,
       })
     );
@@ -1208,7 +1208,7 @@ describe("dashboard kit assets", () => {
     const load = async () => {
       const dom = new JSDOM("<main></main>", {
         runScripts: "outside-only",
-        url: "https://yoplai.test",
+        url: "https://mage.test",
       });
       dom.window.eval(await (await routes.request("/v2/kit.js")).text());
       return dom;
@@ -1228,11 +1228,11 @@ describe("dashboard kit assets", () => {
     dom.window.dispatchEvent(
       new dom.window.ErrorEvent("error", {
         message: "Cannot load chrome-extension://abc/data.json",
-        filename: "https://yoplai.test/d/abc",
+        filename: "https://mage.test/d/abc",
         lineno: 7,
         error: Object.assign(new Error("x"), {
           stack:
-            "Error: x\n    at render (https://yoplai.test/d/abc:7:1)\n    at chrome-extension://abc/hook.js:1:1",
+            "Error: x\n    at render (https://mage.test/d/abc:7:1)\n    at chrome-extension://abc/hook.js:1:1",
         }),
       })
     );
@@ -1245,7 +1245,7 @@ describe("dashboard kit assets", () => {
     dom = await load();
     rejectWith(
       dom,
-      "Error: ext failed\n    at load (https://yoplai.test/d/abc:3:5)\n    at chrome-extension://abc/inject.js:1:10"
+      "Error: ext failed\n    at load (https://mage.test/d/abc:3:5)\n    at chrome-extension://abc/inject.js:1:10"
     );
     expect(banner(dom)).toBe("This dashboard hit an error: ext failed");
 
@@ -1258,7 +1258,7 @@ describe("dashboard kit assets", () => {
     dom = await load();
     rejectWith(
       dom,
-      "inject@moz-extension://1b2c3d/content.js:1:10\nrender@https://yoplai.test/d/abc:3:5"
+      "inject@moz-extension://1b2c3d/content.js:1:10\nrender@https://mage.test/d/abc:3:5"
     );
     expect(dom.window.document.querySelector(".dk-error-banner")).toBeNull();
   });
@@ -1267,7 +1267,7 @@ describe("dashboard kit assets", () => {
     const routes = createDashboardAssetRoutes(() => config);
     const dom = new JSDOM(
       "<div id='kpis'></div><div id='table'></div><div id='chart'></div><div id='callout'></div>",
-      { runScripts: "outside-only", url: "https://yoplai.test" }
+      { runScripts: "outside-only", url: "https://mage.test" }
     );
     dom.window.eval(await (await routes.request("/v2/kit.js")).text());
     const kit = (
@@ -1407,7 +1407,7 @@ describe("dashboard SQL", () => {
   });
 
   it("parses page edit declarations with their typed fields, guard and create flag", () => {
-    const html = `<script type="application/json" data-yoplai-edit="actions">${JSON.stringify({
+    const html = `<script type="application/json" data-mage-edit="actions">${JSON.stringify({
       db: "data/hr.db",
       table: "actions",
       key: "id",
@@ -1443,7 +1443,7 @@ describe("dashboard SQL", () => {
 
   it("rejects malformed edit declarations with a reason", () => {
     const edit = (name: string, body: unknown) =>
-      `<script type="application/json" data-yoplai-edit="${name}">${typeof body === "string" ? body : JSON.stringify(body)}</script>`;
+      `<script type="application/json" data-mage-edit="${name}">${typeof body === "string" ? body : JSON.stringify(body)}</script>`;
     const valid = { db: "data/x.db", table: "items", key: "id", fields: { done: { type: "bool" } } };
     expect(() => parseDashboardEdits(edit("items", "{nope"))).toThrow(/Edit items: invalid JSON/);
     expect(() => parseDashboardEdits(edit("items", { ...valid, table: "items; drop" }))).toThrow(/Edit items: table/);
@@ -1455,7 +1455,7 @@ describe("dashboard SQL", () => {
     expect(() => parseDashboardEdits(edit("items", { ...valid, fields: {} }))).toThrow(/Edit items: fields/);
     expect(() => parseDashboardEdits(edit("items", { ...valid, fields: { id: { type: "int" } } }))).toThrow(/Edit items: the key column id cannot be an editable field/);
     expect(() => parseDashboardEdits(edit("items", valid) + edit("items", valid))).toThrow("Duplicate edit declaration: items");
-    expect(() => parseDashboardEdits(edit("", valid))).toThrow("data-yoplai-edit needs a name");
+    expect(() => parseDashboardEdits(edit("", valid))).toThrow("data-mage-edit needs a name");
     expect(() => parseDashboardEdits(Array.from({ length: 21 }, (_, i) => edit(`e${i}`, valid)).join(""))).toThrow("edit declaration limit");
     expect(() => parseDashboardEdits(edit("items", { ...valid, guard: "x".repeat(DASHBOARD_SQL_BYTE_LIMIT) }))).toThrow("100KB");
   });
@@ -1570,7 +1570,7 @@ describe("dashboard SQL", () => {
     ).resolves.toEqual([{ ok: 1 }]);
   });
 
-  it("executes YOPLAI.link and safely serializes closing script text", () => {
+  it("executes MAGE.link and safely serializes closing script text", () => {
     const html = injectDashboardRuntime(
       '<html><head><link href="/d-assets/v1/kit.css" rel="stylesheet"></head><body><script>window.loaded=true</script></body></html>',
       {
@@ -1585,14 +1585,14 @@ describe("dashboard SQL", () => {
     );
     const dom = new JSDOM(html, {
       runScripts: "dangerously",
-      url: "https://yoplai.test/d/source",
+      url: "https://mage.test/d/source",
     });
     const window = dom.window as unknown as {
-      YOPLAI: { link(slug: string, params: Record<string, string>): string };
+      MAGE: { link(slug: string, params: Record<string, string>): string };
       pwned?: boolean;
       loaded?: boolean;
     };
-    expect(window.YOPLAI.link("detail.html", { id: "a&b" })).toBe(
+    expect(window.MAGE.link("detail.html", { id: "a&b" })).toBe(
       "/d/detail-id?id=a%26b"
     );
     expect(window.loaded).toBe(true);
@@ -1624,7 +1624,7 @@ describe("dashboard SQL", () => {
       );
       const dom = new JSDOM(html, {
         runScripts: "dangerously",
-        url: "https://yoplai.test/d/source",
+        url: "https://mage.test/d/source",
         beforeParse(window) {
           window.console.warn = warn;
           window.console.error = error;
@@ -1635,10 +1635,10 @@ describe("dashboard SQL", () => {
 
     it("renders an unshared link as a no-access href with a warning and keeps the page running", () => {
       const { dom, warn, error } = render(
-        `<script>window.href=YOPLAI.link("my-space.html",{id:1});window.after=true</script>`
+        `<script>window.href=MAGE.link("my-space.html",{id:1});window.after=true</script>`
       );
       const window = dom.window as unknown as { href?: string; after?: boolean };
-      expect(window.href).toBe("#yoplai-no-access");
+      expect(window.href).toBe("#mage-no-access");
       expect(window.after).toBe(true);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("my-space.html"));
       expect(error).not.toHaveBeenCalled();
@@ -1647,26 +1647,26 @@ describe("dashboard SQL", () => {
 
     it("lets a page hide links it cannot open with canLink, and still throws on unknown slugs", () => {
       const { dom } = render(
-        `<nav></nav><script>for (const slug of ["detail.html","my-space.html","typo.html"]) if (YOPLAI.canLink(slug)) { const a=document.createElement("a"); a.textContent=slug; document.querySelector("nav").append(a) }</script>`
+        `<nav></nav><script>for (const slug of ["detail.html","my-space.html","typo.html"]) if (MAGE.canLink(slug)) { const a=document.createElement("a"); a.textContent=slug; document.querySelector("nav").append(a) }</script>`
       );
       const window = dom.window as unknown as {
-        YOPLAI: { canLink(slug: string): boolean; link(slug: string): string };
+        MAGE: { canLink(slug: string): boolean; link(slug: string): string };
       };
-      expect(["detail.html", "my-space.html", "typo.html"].map((slug) => window.YOPLAI.canLink(slug))).toEqual([true, false, false]);
+      expect(["detail.html", "my-space.html", "typo.html"].map((slug) => window.MAGE.canLink(slug))).toEqual([true, false, false]);
       expect(dom.window.document.querySelector("nav")?.textContent).toBe("detail.html");
-      expect(() => window.YOPLAI.link("typo.html")).toThrow("Unknown dashboard: typo.html");
+      expect(() => window.MAGE.link("typo.html")).toThrow("Unknown dashboard: typo.html");
       dom.window.close();
     });
 
     it("disables no-access anchors, including ones added after load, without blanking their text", async () => {
       const { dom } = render(
-        `<table><tr><td><a id="cell">Phuong</a></td></tr></table><script>document.getElementById("cell").href=YOPLAI.link("my-space.html")</script>`
+        `<table><tr><td><a id="cell">Phuong</a></td></tr></table><script>document.getElementById("cell").href=MAGE.link("my-space.html")</script>`
       );
       const document = dom.window.document;
       const late = document.createElement("a");
       late.id = "late";
       late.textContent = "Personal space";
-      late.setAttribute("href", (dom.window as unknown as { YOPLAI: { link(slug: string): string } }).YOPLAI.link("my-space.html"));
+      late.setAttribute("href", (dom.window as unknown as { MAGE: { link(slug: string): string } }).MAGE.link("my-space.html"));
       document.body.append(late);
       const visible = document.createElement("a");
       visible.id = "visible";
@@ -1691,7 +1691,7 @@ describe("dashboard SQL", () => {
 
     it("re-enables an anchor whose href changes to a page the viewer can open", async () => {
       const { dom } = render(
-        `<a id="menu" title="Phuong's page">Personal space</a><script>document.getElementById("menu").href=YOPLAI.link("my-space.html")</script>`
+        `<a id="menu" title="Phuong's page">Personal space</a><script>document.getElementById("menu").href=MAGE.link("my-space.html")</script>`
       );
       const anchor = dom.window.document.getElementById("menu")!;
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1818,8 +1818,8 @@ describe("dashboard SQL", () => {
 
   describe("parseThemeCookie", () => {
     it("extracts a valid light/dark value from a Cookie header", () => {
-      expect(parseThemeCookie("yoplai-theme=light")).toBe("light");
-      expect(parseThemeCookie("foo=bar; yoplai-theme=dark; baz=qux")).toBe(
+      expect(parseThemeCookie("mage-theme=light")).toBe("light");
+      expect(parseThemeCookie("foo=bar; mage-theme=dark; baz=qux")).toBe(
         "dark"
       );
     });
@@ -1827,7 +1827,7 @@ describe("dashboard SQL", () => {
     it("returns null for missing or invalid cookies", () => {
       expect(parseThemeCookie(undefined)).toBeNull();
       expect(parseThemeCookie("foo=bar")).toBeNull();
-      expect(parseThemeCookie("yoplai-theme=purple")).toBeNull();
+      expect(parseThemeCookie("mage-theme=purple")).toBeNull();
     });
   });
 
@@ -1868,19 +1868,19 @@ describe("dashboard SQL", () => {
     for (let attempt = 0; attempt < 20 && captures.length === 0; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
       captures = (await fs.readdir(workspace)).filter((name) =>
-        name.startsWith(".yoplai-sql-")
+        name.startsWith(".mage-sql-")
       );
     }
     expect(captures).toHaveLength(1);
     expect(
       (await fs.readdir(dataRoot)).filter((name) =>
-        name.startsWith(".yoplai-sql-")
+        name.startsWith(".mage-sql-")
       )
     ).toEqual([]);
     await expect(query).rejects.toThrow("timed out");
     expect(
       (await fs.readdir(workspace)).filter((name) =>
-        name.startsWith(".yoplai-sql-")
+        name.startsWith(".mage-sql-")
       )
     ).toEqual([]);
   });

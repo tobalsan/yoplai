@@ -1,5 +1,5 @@
 // Host validation, approved in ALG-506 and ALG-507 comment c404cd21; this does not validate Linux.
-// pnpm --filter @yoplai/shared --filter @yoplai/agent-runner build
+// pnpm --filter @mage/shared --filter @mage/agent-runner build
 // node container/agent-runner/scripts/validate-codemode.mjs
 // The emitted runAgent interface + real SDK/bridge catches production worker and
 // wasm resolution and context isolation; it misses the image and browser display.
@@ -14,7 +14,7 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { abortActiveAgent, runAgent } from "../dist/runner.js";
 
-assert.equal(process.env.YOPLAI_HOME, undefined, "Run with YOPLAI_HOME unset");
+assert.equal(process.env.MAGE_HOME, undefined, "Run with MAGE_HOME unset");
 assert.ok(!process.env.NODE_OPTIONS?.includes("development"), "Use production package exports");
 const tempDir = await fs.mkdtemp(path.join(process.cwd(), ".compiled-codemode-"));
 const bridgeCalls = [];

@@ -9,8 +9,8 @@ describe("document attachment context", () => {
   let inbound: string;
 
   beforeEach(async () => {
-    home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-attachment-context-"));
-    vi.stubEnv("YOPLAI_HOME", home);
+    home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-attachment-context-"));
+    vi.stubEnv("MAGE_HOME", home);
     inbound = path.join(home, "media", "inbound");
     await fs.mkdir(inbound, { recursive: true });
   });

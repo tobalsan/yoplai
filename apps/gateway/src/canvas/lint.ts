@@ -136,14 +136,14 @@ export function lintDashboardHtml(html: string): string[] {
   }
   const names = new Set(
     [
-      ...code.matchAll(/YOPLAI\.data\.([A-Za-z_$][\w$]*)/g),
-      ...code.matchAll(/YOPLAI\.data\[\s*["']([^"']+)["']\s*\]/g),
+      ...code.matchAll(/MAGE\.data\.([A-Za-z_$][\w$]*)/g),
+      ...code.matchAll(/MAGE\.data\[\s*["']([^"']+)["']\s*\]/g),
     ].map((match) => match[1])
   );
   for (const name of names) {
     if (!declared.has(name)) {
       problems.push(
-        `YOPLAI.data.${name} is used but no <script type="application/sql" data-name="${name}"> query declares it.`
+        `MAGE.data.${name} is used but no <script type="application/sql" data-name="${name}"> query declares it.`
       );
     }
   }
@@ -180,7 +180,7 @@ function editProblems(html: string, srcs: string[]): string[] {
     controls++;
     if (!declared.has(name)) {
       problems.push(
-        `Line ${lineAt(markup, match.index) + 1}: data-edit="${name}" names no <script type="application/json" data-yoplai-edit="${name}"> declaration.`
+        `Line ${lineAt(markup, match.index) + 1}: data-edit="${name}" names no <script type="application/json" data-mage-edit="${name}"> declaration.`
       );
     }
   }

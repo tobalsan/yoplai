@@ -9,7 +9,7 @@ export async function resolveDashboardHttpActor(auth: unknown, agentId?: string)
   if (!loadConfig().extensions?.multiUser?.enabled) {
     return { userId: "local", eligible: true, hasAgentAccess: true, durableChat: await durableChat() };
   }
-  const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime, getEligibleAccount, hasAgentAccess } = await import("@mage/extension-multi-user");
   const runtime = getMultiUserRuntime();
   const userId = (auth as Auth | null)?.user?.id;
   const account = runtime && userId ? getEligibleAccount(runtime.db, userId, { approvalBypass: "superadmin" }) : undefined;
@@ -24,19 +24,19 @@ export async function resolveDashboardHttpActor(auth: unknown, agentId?: string)
 
 export async function listDashboardRecipients(): Promise<Array<{ id: string; name: string; email: string; image: string | null }>> {
   if (!loadConfig().extensions?.multiUser?.enabled) return [];
-  const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
   return getMultiUserRuntime()?.db.prepare("SELECT id, name, email, image FROM user WHERE COALESCE(banned, 0) = 0 AND (approved = 1 OR role = 'superadmin') ORDER BY name, email").all() as Array<{ id: string; name: string; email: string; image: string | null }> ?? [];
 }
 
 export async function dashboardOwnerName(userId: string): Promise<string> {
   if (userId === "local") return "You";
-  const { getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+  const { getMultiUserRuntime } = await import("@mage/extension-multi-user");
   const user = getMultiUserRuntime()?.db.prepare("SELECT name FROM user WHERE id = ?").get(userId) as { name?: string } | undefined;
   return user?.name || "Unknown user";
 }
 
 export async function authenticateDashboardRequest(request: Request): Promise<unknown | null> {
-  const { validateWebSocketRequest, getMultiUserRuntime } = await import("@yoplai/extension-multi-user");
+  const { validateWebSocketRequest, getMultiUserRuntime } = await import("@mage/extension-multi-user");
   const authenticated = await validateWebSocketRequest(request);
   if (authenticated || request.headers.has("Authorization")) return authenticated;
   // A valid pending cookie session is still authenticated. Dashboard policy

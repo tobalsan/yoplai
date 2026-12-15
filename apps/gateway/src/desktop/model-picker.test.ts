@@ -9,7 +9,7 @@ let home: string;
 beforeEach(async () => {
   vi.resetModules();
   root = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-picker-"));
-  home = path.join(root, "yoplai");
+  home = path.join(root, "mage");
   await fs.mkdir(home);
   stubDesktopTestEnv(root, home);
   const { configureRelay } = await import("../relay/state.js");
@@ -140,7 +140,7 @@ it("checks the chosen environment row using the environment key", async () => {
 });
 
 it.each(["desktop", "web"])("uses the pinned environment key over a stored key on the %s gateway", async (mode) => {
-  vi.stubEnv("YOPLAI_DESKTOP", mode === "desktop" ? "1" : undefined);
+  vi.stubEnv("MAGE_DESKTOP", mode === "desktop" ? "1" : undefined);
   vi.stubEnv("OPENAI_API_KEY", "fake-environment-key");
   await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "fake-owned-key" } }));
   const matches: boolean[] = [];
@@ -157,7 +157,7 @@ it.each(["desktop", "web"])("uses the pinned environment key over a stored key o
   expect(matches).toEqual([true]);
 });
 
-it("fails a pinned Yoplai key with an unset reference while an environment key exists", async () => {
+it("fails a pinned Mage key with an unset reference while an environment key exists", async () => {
   vi.stubEnv("OPENAI_API_KEY", "fake-environment-key");
   await fs.writeFile(path.join(home, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "$FIXTURE_UNSET" } }));
   const callProvider = vi.fn(async () => successfulCall());
@@ -166,12 +166,12 @@ it("fails a pinned Yoplai key with an unset reference while an environment key e
   const { runtime } = await createModelAuth({ home, primaryProvider: "openai", primaryModel: "gpt-4.1-mini", primarySource: "owned" });
   const model = runtime.getModel("openai", "gpt-4.1-mini")!;
   expect(await runtime.completeSimple(model, { messages: [] })).toMatchObject({
-    stopReason: "error", errorMessage: "Yoplai credential is not available. Sign in again or pick another source.",
+    stopReason: "error", errorMessage: "Mage credential is not available. Sign in again or pick another source.",
   });
   expect(callProvider).not.toHaveBeenCalled();
 });
 
-it("does not substitute the ambient Cloudflare key for an unresolved Yoplai key", async () => {
+it("does not substitute the ambient Cloudflare key for an unresolved Mage key", async () => {
   vi.stubEnv("CLOUDFLARE_API_KEY", "fake-environment-key");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "fixture-account");
   const provider = "cloudflare-workers-ai";
@@ -183,7 +183,7 @@ it("does not substitute the ambient Cloudflare key for an unresolved Yoplai key"
   const { runtime } = await createModelAuth({ home, primaryProvider: provider, primaryModel: id, primarySource: "owned" });
   const model = runtime.getModel(provider, id)!;
   expect(await runtime.completeSimple(model, { messages: [] })).toMatchObject({
-    stopReason: "error", errorMessage: "Yoplai credential is not available. Sign in again or pick another source.",
+    stopReason: "error", errorMessage: "Mage credential is not available. Sign in again or pick another source.",
   });
   expect(callProvider).not.toHaveBeenCalled();
 });
@@ -229,7 +229,7 @@ it("does not list previously enabled device credentials in a non-desktop gateway
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, JSON.stringify({ openai: { type: "api_key", key: "fake-device-key" } }));
   await fs.writeFile(path.join(home, "desktop-model-sources.json"), '{"pi":"enabled"}');
-  vi.stubEnv("YOPLAI_DESKTOP", undefined);
+  vi.stubEnv("MAGE_DESKTOP", undefined);
   const { createModelAccess } = await import("./model-access.js");
   const response = await createModelAccess(home).routes.request("/models");
   expect(await response.json()).toEqual({ models: [] });
@@ -327,7 +327,7 @@ it.each([
     method: "POST", body: JSON.stringify({ provider: "google", key: "fake-bad-key" }),
   });
   expect(response.status).toBe(422);
-  expect(await response.json()).toEqual({ error: "key_check_failed", message: "Yoplai cannot check this key because the model config adds custom headers." });
+  expect(await response.json()).toEqual({ error: "key_check_failed", message: "Mage cannot check this key because the model config adds custom headers." });
   expect(call).not.toHaveBeenCalled();
   expect(await (await routes.request("/")).json()).toMatchObject({ owned: [] });
 });

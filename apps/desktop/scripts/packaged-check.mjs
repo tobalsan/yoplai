@@ -20,7 +20,7 @@ async function checkRuntime(mode, resources) {
   if (mode === "ocr") {
     assert.deepEqual(await fs.readdir(process.env.TMPDIR), []);
     const { extractPdfBuffer } = await load("media/extract.js");
-    assert.match(await extractPdfBuffer(await fs.readFile(path.join(fixtures, "scanned.pdf"))), /YOPLAI SCANNED/);
+    assert.match(await extractPdfBuffer(await fs.readFile(path.join(fixtures, "scanned.pdf"))), /MAGE SCANNED/);
     console.log("PASS offline OCR");
     return;
   }
@@ -81,7 +81,7 @@ async function checkPackages(app, reference) {
     else if (req.url === `/${id}.tgz`) res.end(bundle);
     else res.writeHead(404).end();
   });
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-packaged-check-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "mage-packaged-check-"));
   const seed = path.join(root, "seed");
   const home = path.join(root, "home");
   const userHome = path.join(root, "user");
@@ -98,7 +98,7 @@ async function checkPackages(app, reference) {
       { ...manifest, url: `${source}/${id}.tgz`, size: bundle.length, sha256: createHash("sha256").update(bundle).digest("hex") },
     ] };
     seedHome(seed);
-    const configFile = path.join(seed, "yoplai.json");
+    const configFile = path.join(seed, "mage.json");
     const config = JSON.parse(await fs.readFile(configFile, "utf8"));
     config.extensionCatalog = { url: `${source}/catalog.json` };
     config.extensions = { [id]: { enabled: true } };
@@ -119,7 +119,7 @@ async function checkPackages(app, reference) {
       }
       const resourcesPath = path.join(path.resolve(appPath), "Contents", "Resources");
       const { children: [child] } = createPackagedLaunchPlan(ports, {
-        execPath: path.resolve(appPath, "Contents", "MacOS", "Yoplai"), resourcesPath, home,
+        execPath: path.resolve(appPath, "Contents", "MacOS", "Mage"), resourcesPath, home,
         shellPath: `${stubBin}${path.delimiter}${process.env.PATH}`, parentEnv: { HOME: userHome, TMPDIR: tmp },
       });
       return { ...child, resourcesPath };

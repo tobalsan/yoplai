@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentConfigSchema, ModelRoutingConfigSchema } from "@yoplai/shared";
+import { AgentConfigSchema, ModelRoutingConfigSchema } from "@mage/shared";
 import type { WorkRequestResult, CategoryResult } from "./classifier.js";
 
 // Thinh explicitly approved the router seam on ALG-597, 2 Nov 2026:

@@ -1,6 +1,6 @@
-const POPUP_NAME = "yoplai-oauth";
+const POPUP_NAME = "mage-oauth";
 const POPUP_FEATURES = "width=520,height=640";
-const OAUTH_MESSAGE_TYPES = ["yoplai-oauth", "aihub-oauth"];
+const OAUTH_MESSAGE_TYPES = ["mage-oauth", "aihub-oauth"];
 
 /** Opens the OAuth popup at `url`. Call synchronously from a click handler or browsers block it. */
 export function openOAuthPopup(url: string): Window | null {

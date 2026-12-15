@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import { A, useLocation, useNavigate, useParams } from "@solidjs/router";
-import { isPiSdk } from "@yoplai/shared/types";
+import { isPiSdk } from "@mage/shared/types";
 import { fetchSkills, fetchSkill, uploadSkill, fetchSkillRecipients, saveSkillShares, deleteSkill, skillPath, skillsPath, skillsCategory, SkillRequestError, type SkillRow, type SkillShare } from "../api/skills";
 import type { GatewayName } from "../api/gateway";
 import { missingGatewayText, useGatewayChoice } from "../lib/gateway-choice";

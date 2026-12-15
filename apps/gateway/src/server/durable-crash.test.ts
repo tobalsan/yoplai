@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { setTimeout } from "node:timers/promises";
-import type { FeedWindow, WsServerMessage } from "@yoplai/shared";
+import type { FeedWindow, WsServerMessage } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { crashFixture, enableDurable, json, post, send, signUp } from "../test-utils/durable-crash.js";

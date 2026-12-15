@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ClassifierApi, ClassifierModel, ClassifierResult } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { ModelRoutingConfig, ModelRoutingRow } from "@yoplai/shared";
+import type { ModelRoutingConfig, ModelRoutingRow } from "@mage/shared";
 import { CONFIG_DIR } from "../config/index.js";
 
 type Unavailable = {

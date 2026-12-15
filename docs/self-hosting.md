@@ -1,6 +1,6 @@
 # Self-hosting
 
-Start with foreground loopback setup in root [README](../README.md). Expose or daemonize Yoplai only after health, agent discovery, and one model response work locally.
+Start with foreground loopback setup in root [README](../README.md). Expose or daemonize Mage only after health, agent discovery, and one model response work locally.
 
 ## Build and run
 
@@ -8,29 +8,29 @@ Start with foreground loopback setup in root [README](../README.md). Expose or d
 pnpm install
 pnpm build
 pnpm build:web
-pnpm yoplai gateway
+pnpm mage gateway
 ```
 
 Default endpoints are UI `http://127.0.0.1:3000`, API/WS `http://127.0.0.1:4000`, and health `/health`.
 
 ## macOS background service
 
-Yoplai can install a launchd user agent that starts on login and restarts after crashes:
+Mage can install a launchd user agent that starts on login and restarts after crashes:
 
 ```bash
-pnpm yoplai gateway install
-pnpm yoplai gateway status
-pnpm yoplai gateway stop
-pnpm yoplai gateway start
-pnpm yoplai gateway uninstall
+pnpm mage gateway install
+pnpm mage gateway status
+pnpm mage gateway stop
+pnpm mage gateway start
+pnpm mage gateway uninstall
 ```
 
-- plist: `~/Library/LaunchAgents/com.yoplai.gateway.plist`
-- logs: `$YOPLAI_HOME/logs/gateway.out.log` and `gateway.err.log`
+- plist: `~/Library/LaunchAgents/com.mage.gateway.plist`
+- logs: `$MAGE_HOME/logs/gateway.out.log` and `gateway.err.log`
 - install is idempotent
 - Linux/systemd service management is not built in
 
-Service install captures current config directory. Export intended `YOPLAI_HOME` before installation.
+Service install captures current config directory. Export intended `MAGE_HOME` before installation.
 
 ## Network exposure
 
@@ -40,7 +40,7 @@ Service install captures current config directory. Export intended `YOPLAI_HOME`
 - `lan`: all interfaces; secure with firewall/reverse proxy/auth
 - `tailnet`: detected Tailscale address
 
-Do not expose unauthenticated single-user mode directly to public internet. Prefer Tailscale, authenticated reverse proxy, or Yoplai multi-user extension. See [configuration](configuration.md) and [multi-user extension](../packages/extensions/multi-user/README.md).
+Do not expose unauthenticated single-user mode directly to public internet. Prefer Tailscale, authenticated reverse proxy, or Mage multi-user extension. See [configuration](configuration.md) and [multi-user extension](../packages/extensions/multi-user/README.md).
 
 ### Tailscale Serve
 
@@ -52,11 +52,11 @@ For remote host:
 
 1. Install Node 24 LTS (22.19+ still supported), pnpm 11, Git, and optional Docker.
 2. Clone, install, build, and configure under dedicated OS user.
-3. Keep `$YOPLAI_HOME` outside repository.
+3. Keep `$MAGE_HOME` outside repository.
 4. Restrict permissions on `.env`, `auth.json`, OAuth data, and bot tokens.
 5. Verify foreground startup before creating service definition.
 6. Put public access behind TLS and authentication.
-7. Persist and back up `$YOPLAI_HOME` plus project roots.
+7. Persist and back up `$MAGE_HOME` plus project roots.
 
 ## Upgrades
 
@@ -75,7 +75,7 @@ Model context-window metadata (used by the web UI) is a build-time snapshot, not
 
 Back up:
 
-- `$YOPLAI_HOME/yoplai.json`, `.env`, agent workspaces, auth/OAuth stores
+- `$MAGE_HOME/mage.json`, `.env`, agent workspaces, auth/OAuth stores
 - canonical `history/` and session maps
 - scheduler outputs and board content roots
 - `auth.db` when multi-user mode is enabled
@@ -91,8 +91,8 @@ Docker is optional. Use it for untrusted tools, multi-tenant filesystem boundari
 ```bash
 curl -fsS http://127.0.0.1:4000/health
 curl -fsS http://127.0.0.1:4000/api/agents
-pnpm yoplai auth status
-pnpm yoplai gateway status # macOS service only
+pnpm mage auth status
+pnpm mage gateway status # macOS service only
 ```
 
-Gateway stderr and service logs are first troubleshooting source. Confirm configured ports, `YOPLAI_HOME`, agent folder/id match, credentials, and extension prerequisites.
+Gateway stderr and service logs are first troubleshooting source. Confirm configured ports, `MAGE_HOME`, agent folder/id match, credentials, and extension prerequisites.

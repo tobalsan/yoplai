@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { GatewayConfigSchema } from "@yoplai/shared";
+import { GatewayConfigSchema } from "@mage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MattermostRestClient } from "../client.js";
 import { clearMattermostContext, setMattermostContext } from "../context.js";

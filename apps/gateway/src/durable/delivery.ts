@@ -1,4 +1,4 @@
-import { channelWorkspace, type ChannelActor, type ChannelIngress, type ChannelRoute, type ChannelAddress, type ChannelPlaceKind } from "@yoplai/shared";
+import { channelWorkspace, type ChannelActor, type ChannelIngress, type ChannelRoute, type ChannelAddress, type ChannelPlaceKind } from "@mage/shared";
 import { getAgent, loadConfig } from "../config/index.js";
 import type { RoomStore } from "../rooms/store.js";
 import { durableAgentEligible, durableModeFor } from "../durable-mode/resolve.js";

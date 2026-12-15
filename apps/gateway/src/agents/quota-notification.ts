@@ -1,7 +1,7 @@
-import { readAgentChannelConfig as readMattermost } from "@yoplai/extension-mattermost";
-import { readAgentChannelConfig as readDiscord } from "@yoplai/extension-discord";
-import { readAgentChannelConfig as readSlack } from "@yoplai/extension-slack";
-import { notify, type AgentConfig, type RequiredModelConfig } from "@yoplai/shared";
+import { readAgentChannelConfig as readMattermost } from "@mage/extension-mattermost";
+import { readAgentChannelConfig as readDiscord } from "@mage/extension-discord";
+import { readAgentChannelConfig as readSlack } from "@mage/extension-slack";
+import { notify, type AgentConfig, type RequiredModelConfig } from "@mage/shared";
 import { loadConfig, resolveAgentEnv } from "../config/index.js";
 import { resolveSecretValue } from "../config/secrets.js";
 import { logError } from "../logging.js";

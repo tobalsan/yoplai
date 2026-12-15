@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { getSurfaceIdentityProvider, normalizeSurfaceScope, type SurfaceLinkIdentity, type SurfaceLinkService, type SurfaceLink, type SurfaceIdentity } from "@yoplai/shared";
+import { getSurfaceIdentityProvider, normalizeSurfaceScope, type SurfaceLinkIdentity, type SurfaceLinkService, type SurfaceLink, type SurfaceIdentity } from "@mage/shared";
 
 type TokenRow = {
   hash: string; surface: SurfaceLinkIdentity["surface"]; scope: string;

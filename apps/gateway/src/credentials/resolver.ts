@@ -1,4 +1,4 @@
-import type { CredentialScope } from "@yoplai/shared";
+import type { CredentialScope } from "@mage/shared";
 import type { CredentialKey } from "./store.js";
 
 export type ResolvedCredential<T> =

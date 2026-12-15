@@ -1,4 +1,4 @@
-import type { AgentRuntime, ChannelMessageInput, DmChannelInput, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { AgentRuntime, ChannelMessageInput, DmChannelInput, ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { startDurableTestGateway } from "../test-utils/durable-gateway.js";
 import { runtimeFixture } from "../test-utils/durable-runtime.js";

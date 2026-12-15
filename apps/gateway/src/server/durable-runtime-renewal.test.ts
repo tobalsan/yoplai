@@ -1,4 +1,4 @@
-import type { AgentRuntime, ExtensionContext, FeedWindow, JobTickInput } from "@yoplai/shared";
+import type { AgentRuntime, ExtensionContext, FeedWindow, JobTickInput } from "@mage/shared";
 import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
 import { sessionHistoryExtension } from "../session-history/index.js";

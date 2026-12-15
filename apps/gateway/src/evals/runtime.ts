@@ -6,7 +6,7 @@
  *   - load extensions
  *   - call runAgent() with an event collector
  *
- * Skipped (vs `yoplai gateway`):
+ * Skipped (vs `mage gateway`):
  *   - HTTP server / WebSocket
  *   - HTTP routes and long-running extension services (only Canvas is
  *     started: its start just opens the dashboard registry, and the
@@ -16,7 +16,7 @@
  *   - tailscale serve
  *
  * The carve-out works because `prepareStartupConfig(rawConfig, [])` already
- * accepts an empty extension list (this is what `yoplai send` does).
+ * accepts an empty extension list (this is what `mage send` does).
  */
 
 import path from "node:path";
@@ -31,7 +31,7 @@ import {
   createExtensionContext,
 } from "../extensions/context.js";
 import { runAgent } from "../agents/index.js";
-import type { StreamEvent } from "@yoplai/shared";
+import type { StreamEvent } from "@mage/shared";
 import { TrajectoryBuilder, type AtifTrajectory } from "./trajectory.js";
 import { getDashboardRegistry } from "../canvas/store.js";
 import { listDashboardSlugs, openDashboardFile } from "../canvas/dashboard-files.js";
@@ -159,8 +159,8 @@ class EventCollector {
  * verifier failures are the right place to differentiate.
  */
 export async function runEval(opts: RunEvalOptions): Promise<RunEvalOutcome> {
-  const actorUserId = `eval:${path.resolve(opts.configPath ?? process.env.YOPLAI_HOME ?? process.cwd())}`;
-  // 1. Load + resolve config (same path as `yoplai send`)
+  const actorUserId = `eval:${path.resolve(opts.configPath ?? process.env.MAGE_HOME ?? process.cwd())}`;
+  // 1. Load + resolve config (same path as `mage send`)
   const rawConfig = loadConfig(opts.configPath);
   const resolvedStartupConfig = await resolveStartupConfig(rawConfig);
   const extensions = await loadExtensions(resolvedStartupConfig);

@@ -7,7 +7,7 @@ import { Show, Suspense, type JSX } from "solid-js";
 import { MemoryRouter, Route, createMemoryHistory, useLocation } from "@solidjs/router";
 import { createFakeGateways, relayPrefix, type FakeAnswer } from "./remote-gateway.fixture";
 import { resetCapabilitiesForTests, setCapabilitiesForTests } from "./lib/capabilities";
-import { encodeSkillId as wire } from "@yoplai/shared/skill-id-wire";
+import { encodeSkillId as wire } from "@mage/shared/skill-id-wire";
 import { Skills } from "./pages/Skills";
 import { sectionSidebars } from "./components/SectionSidebars";
 import AdminSkills from "./pages/admin/Skills";

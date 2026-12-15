@@ -3,24 +3,24 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
-import { DEVICE_PROTOCOL_VERSION, type FullHistoryMessage, type GatewayConfig } from "@yoplai/shared";
+import { DEVICE_PROTOCOL_VERSION, type FullHistoryMessage, type GatewayConfig } from "@mage/shared";
 
 describe("createExtensionContext media helpers", () => {
   let tmpDir: string;
   let prevHomeDir: string | undefined;
 
   beforeEach(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-context-"));
-    prevHomeDir = process.env.YOPLAI_HOME;
-    process.env.YOPLAI_HOME = tmpDir;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-context-"));
+    prevHomeDir = process.env.MAGE_HOME;
+    process.env.MAGE_HOME = tmpDir;
     vi.resetModules();
   });
 
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
@@ -57,7 +57,7 @@ describe("createExtensionContext media helpers", () => {
     [{ host: "::1", port: 4080 }, undefined, "http://[::1]:4080"],
     [{}, undefined, "http://127.0.0.1:4000"],
   ])("mints team-only tokens with a host-reachable gateway URL (%j)", async (gateway, runningPort, expectedUrl) => {
-    vi.stubEnv("YOPLAI_GATEWAY_PORT", runningPort);
+    vi.stubEnv("MAGE_GATEWAY_PORT", runningPort);
     const { writeTestV3Config } = await import("../test-utils/v3-config.js");
     await writeTestV3Config(tmpDir, { agents: [{ id: "alpha" }], extraConfig: { gateway } });
     const { createExtensionContext } = await import("./context.js");
@@ -95,7 +95,7 @@ describe("createExtensionContext media helpers", () => {
   it("denies a queued webhook tool rotation when an ordinary admin loses approval", async () => {
     const { default: Database } = await import("better-sqlite3");
     const { default: lockfile } = await import("proper-lockfile");
-    const { setMultiUserRuntime } = await import("@yoplai/extension-multi-user/runtime-state");
+    const { setMultiUserRuntime } = await import("@mage/extension-multi-user/runtime-state");
     const { writeTestV3Config } = await import("../test-utils/v3-config.js");
     await writeTestV3Config(tmpDir, {
       agents: [{ id: "alpha", extraYaml: "webhooks:\n  incoming: { prompt: Sample, credentialMode: owner, ownerUserId: alice }" }],
@@ -690,9 +690,9 @@ describe("createExtensionContext delivery offers", () => {
   let previousHome: string | undefined;
 
   beforeEach(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-offers-"));
-    previousHome = process.env.YOPLAI_HOME;
-    process.env.YOPLAI_HOME = tmpDir;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-offers-"));
+    previousHome = process.env.MAGE_HOME;
+    process.env.MAGE_HOME = tmpDir;
     vi.resetModules();
     const { writeTestV3Config } = await import("../test-utils/v3-config.js");
     await writeTestV3Config(tmpDir, { agents: [{ id: "delivery-agent" }] });
@@ -700,8 +700,8 @@ describe("createExtensionContext delivery offers", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = previousHome;
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 

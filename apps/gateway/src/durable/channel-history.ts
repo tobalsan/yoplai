@@ -1,4 +1,4 @@
-import type { ChannelHistoryRequest, ChannelHistoryResult, ChannelMessageInput, ChannelMessage } from "@yoplai/shared";
+import type { ChannelHistoryRequest, ChannelHistoryResult, ChannelMessageInput, ChannelMessage } from "@mage/shared";
 import type { GatewayExtensionContext } from "../extensions/context.js";
 
 export async function readChannelHistory(

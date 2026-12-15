@@ -15,15 +15,15 @@ describe("gateway multi-user websocket auth", () => {
   let port: number;
 
   beforeAll(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-ws-auth-"));
-    prevHomeDir = process.env.YOPLAI_HOME;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-ws-auth-"));
+    prevHomeDir = process.env.MAGE_HOME;
     prevHome = process.env.HOME;
     prevUserProfile = process.env.USERPROFILE;
-    process.env.YOPLAI_HOME = path.join(tmpDir, ".yoplai");
+    process.env.MAGE_HOME = path.join(tmpDir, ".mage");
     process.env.HOME = tmpDir;
     process.env.USERPROFILE = tmpDir;
 
-    await writeTestV3Config(path.join(tmpDir, ".yoplai"), {
+    await writeTestV3Config(path.join(tmpDir, ".mage"), {
       agents: [{ id: "main", name: "Main" }],
       extensions: {
         multiUser: {
@@ -61,8 +61,8 @@ describe("gateway multi-user websocket auth", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
 
-    if (prevHomeDir === undefined) delete process.env.YOPLAI_HOME;
-    else process.env.YOPLAI_HOME = prevHomeDir;
+    if (prevHomeDir === undefined) delete process.env.MAGE_HOME;
+    else process.env.MAGE_HOME = prevHomeDir;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;

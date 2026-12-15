@@ -2,17 +2,17 @@
 
 Use this playbook to verify user-facing changes. Unit tests are still required,
 but the issue is not done until the changed behavior is proven against a real
-gateway, a real web UI, and an isolated `YOPLAI_HOME`.
+gateway, a real web UI, and an isolated `MAGE_HOME`.
 
 This document is a reusable recipe. Each worker should adapt the final scenario
 steps to the slice they implemented.
 
 ## Principles
 
-- Never validate against `~/.yoplai` or a real customer config, and never use
-  real OAuth credentials (e.g. a customer `YOPLAI_HOME`). E2E auth uses
+- Never validate against `~/.mage` or a real customer config, and never use
+  real OAuth credentials (e.g. a customer `MAGE_HOME`). E2E auth uses
   email/password with dummy accounts; no human OAuth step is needed.
-- Always use a temporary `YOPLAI_HOME` inside the working repo.
+- Always use a temporary `MAGE_HOME` inside the working repo.
 - Always launch the actual gateway/web stack, not only unit tests.
 - Capture evidence under `validation/`.
 - Keep the seeded config minimal. Add only the agents, teams, users, and auth state needed by the slice.
@@ -22,16 +22,16 @@ steps to the slice they implemented.
 From the repo root:
 
 ```bash
-mkdir -p .yoplai-e2e/agents validation
+mkdir -p .mage-e2e/agents validation
 ```
 
 Create two tiny agents. Keep them cheap and deterministic; the goal is to
 validate routing/access/UI, not model quality.
 
 ```bash
-mkdir -p .yoplai-e2e/agents/sales .yoplai-e2e/agents/support
+mkdir -p .mage-e2e/agents/sales .mage-e2e/agents/support
 
-cat > .yoplai-e2e/agents/sales/agent.yaml <<'EOF'
+cat > .mage-e2e/agents/sales/agent.yaml <<'EOF'
 id: sales
 name: Sales
 description: Handles sales handoffs.
@@ -41,7 +41,7 @@ model:
 system: You are the Sales test agent. Reply with "sales-ok".
 EOF
 
-cat > .yoplai-e2e/agents/support/agent.yaml <<'EOF'
+cat > .mage-e2e/agents/support/agent.yaml <<'EOF'
 id: support
 name: Support
 description: Handles support handoffs.
@@ -55,7 +55,7 @@ EOF
 Write the temporary config:
 
 ```bash
-cat > .yoplai-e2e/yoplai.json <<'EOF'
+cat > .mage-e2e/mage.json <<'EOF'
 {
   "version": 3,
   "agents": "agents/*",
@@ -101,7 +101,7 @@ Do not use `pnpm test -- <path>`.
 Start the dev gateway/web stack with the temporary home:
 
 ```bash
-YOPLAI_HOME=$(pwd)/.yoplai-e2e pnpm dev
+MAGE_HOME=$(pwd)/.mage-e2e pnpm dev
 ```
 
 `pnpm dev` auto-picks free ports if `4000` or `3000` are busy. Record the actual
@@ -111,9 +111,9 @@ second terminal/pane for browser, API, and SQLite checks.
 Use those ports for every command below:
 
 ```bash
-export YOPLAI_E2E_HOME="$(pwd)/.yoplai-e2e"
-export YOPLAI_E2E_API="http://127.0.0.1:<gateway-port>"
-export YOPLAI_E2E_UI="http://127.0.0.1:<ui-port>"
+export MAGE_E2E_HOME="$(pwd)/.mage-e2e"
+export MAGE_E2E_API="http://127.0.0.1:<gateway-port>"
+export MAGE_E2E_UI="http://127.0.0.1:<ui-port>"
 ```
 
 ## 4. Sign In Without OAuth
@@ -125,11 +125,11 @@ until an admin approves them.
 Create users with one cookie jar each (password `e2e-password-123`):
 
 ```bash
-mkdir -p .yoplai-e2e/cookies
+mkdir -p .mage-e2e/cookies
 for u in admin alice bob; do
-  curl -s -c ".yoplai-e2e/cookies/$u.txt" \
+  curl -s -c ".mage-e2e/cookies/$u.txt" \
     -H 'content-type: application/json' \
-    -X POST "$YOPLAI_E2E_API/api/auth/sign-up/email" \
+    -X POST "$MAGE_E2E_API/api/auth/sign-up/email" \
     -d "{\"email\":\"$u@e2e.test\",\"password\":\"e2e-password-123\",\"name\":\"$u\"}"
 done
 ```
@@ -138,11 +138,11 @@ Approve a user with the admin jar (`PATCH /api/admin/users/:id`, body
 `{"approved": true}`; add `"role": "admin"` to promote, superadmin only):
 
 ```bash
-ALICE_ID=$(curl -s -b .yoplai-e2e/cookies/alice.txt \
-  "$YOPLAI_E2E_API/api/auth/get-session" | jq -r .user.id)
-curl -s -b .yoplai-e2e/cookies/admin.txt \
+ALICE_ID=$(curl -s -b .mage-e2e/cookies/alice.txt \
+  "$MAGE_E2E_API/api/auth/get-session" | jq -r .user.id)
+curl -s -b .mage-e2e/cookies/admin.txt \
   -H 'content-type: application/json' \
-  -X PATCH "$YOPLAI_E2E_API/api/admin/users/$ALICE_ID" \
+  -X PATCH "$MAGE_E2E_API/api/admin/users/$ALICE_ID" \
   -d '{"approved":true}' | jq .user
 ```
 
@@ -151,16 +151,16 @@ Better Auth rejects `/api/auth/*` POSTs that carry a cookie but no `Origin`
 (`403 MISSING_OR_NULL_ORIGIN`), so always send an `Origin` header there:
 
 ```bash
-curl -s -b .yoplai-e2e/cookies/bob.txt -c .yoplai-e2e/cookies/bob.txt \
-  -H "Origin: $YOPLAI_E2E_API" -H 'content-type: application/json' \
-  -X POST "$YOPLAI_E2E_API/api/auth/sign-in/email" \
+curl -s -b .mage-e2e/cookies/bob.txt -c .mage-e2e/cookies/bob.txt \
+  -H "Origin: $MAGE_E2E_API" -H 'content-type: application/json' \
+  -X POST "$MAGE_E2E_API/api/auth/sign-in/email" \
   -d '{"email":"bob@e2e.test","password":"e2e-password-123"}'
 ```
 
 Gateway routes such as `/api/admin/*` do not need the `Origin` header.
 
 In the browser, prefer the login page form: open
-`$YOPLAI_E2E_UI/login` (optionally `?returnTo=/agents`), enter the email and
+`$MAGE_E2E_UI/login` (optionally `?returnTo=/agents`), enter the email and
 password, and submit. This exercises the real post-login redirect. "No account?
 Create one" switches the form to sign-up. As a shortcut, run this from a page on
 the UI origin:
@@ -199,8 +199,8 @@ Drive browser scenarios with `buu`. Save screenshots and DOM snapshots into
 
 Minimum browser checks:
 
-1. Open `${YOPLAI_E2E_UI}` and confirm the app is using the temp home data.
-2. Open `/agents` and confirm visible agents render from `.yoplai-e2e/agents`.
+1. Open `${MAGE_E2E_UI}` and confirm the app is using the temp home data.
+2. Open `/agents` and confirm visible agents render from `.mage-e2e/agents`.
 3. Open `/teams` and verify the slice-specific team UI behavior.
 4. If the slice changes auth/access, validate with at least two users:
    one allowed and one denied.
@@ -220,15 +220,15 @@ After the browser check, re-fetch server state.
 Useful probes:
 
 ```bash
-curl -s "$YOPLAI_E2E_API/api/capabilities" | jq .
-curl -s "$YOPLAI_E2E_API/api/agents" | jq .
+curl -s "$MAGE_E2E_API/api/capabilities" | jq .
+curl -s "$MAGE_E2E_API/api/agents" | jq .
 ```
 
 Inspect persisted files:
 
 ```bash
-find "$YOPLAI_E2E_HOME" -maxdepth 3 -type f | sort
-sqlite3 "$YOPLAI_E2E_HOME/auth.db" '.tables'
+find "$MAGE_E2E_HOME" -maxdepth 3 -type f | sort
+sqlite3 "$MAGE_E2E_HOME/auth.db" '.tables'
 ```
 
 For assignment/access slices, verify both sides:
@@ -275,7 +275,7 @@ issue handoff. Do not claim E2E coverage for a path that was not exercised.
 
 ## Team extension settings (ALG-724)
 
-Start the gateway and web UI with `pnpm dev` and the isolated `YOPLAI_HOME`
+Start the gateway and web UI with `pnpm dev` and the isolated `MAGE_HOME`
 above. Give a dummy member chat access to the test agent and sign in with
 `buu` as that member and as an agent manager. Use one settings-only extension
 with a seeded plain value and one extension with a plain Enable/Disable button.

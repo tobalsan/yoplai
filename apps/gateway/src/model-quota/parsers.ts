@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { classifyQuotaWindow, type QuotaParseResult, type QuotaWindow } from "@yoplai/shared";
+import { classifyQuotaWindow, type QuotaParseResult, type QuotaWindow } from "@mage/shared";
 
 export type UsageValidationIssue = { path: (string | number)[]; code: string };
 type UsageParseResult = QuotaParseResult & { issues?: UsageValidationIssue[] };

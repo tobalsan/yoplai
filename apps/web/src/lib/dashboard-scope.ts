@@ -1,4 +1,4 @@
-import { THIS_COMPUTER_GATEWAY } from "@yoplai/shared/types";
+import { THIS_COMPUTER_GATEWAY } from "@mage/shared/types";
 
 export type DashboardScope = { kind: "all" } | { kind: "local" } | { kind: "linked"; name: string };
 export type DashboardView = "owned" | "shared";

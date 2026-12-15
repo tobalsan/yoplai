@@ -86,8 +86,8 @@ function listen(server: http.Server): Promise<number> {
 
 beforeAll(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "dashboard-views-"));
-  previousHome = process.env.YOPLAI_HOME;
-  process.env.YOPLAI_HOME = home;
+  previousHome = process.env.MAGE_HOME;
+  process.env.MAGE_HOME = home;
   await writeTestV3Config(home, { agents: [{ id: "local" }] });
   vi.resetModules();
   state = await import("./state.js");
@@ -115,8 +115,8 @@ afterAll(async () => {
   state.getRemoteGatewayStore().remove("ams");
   state.getRemoteGatewayStore().remove("other");
   state.configureRelay("127.0.0.1", true);
-  if (previousHome === undefined) delete process.env.YOPLAI_HOME;
-  else process.env.YOPLAI_HOME = previousHome;
+  if (previousHome === undefined) delete process.env.MAGE_HOME;
+  else process.env.MAGE_HOME = previousHome;
   await fs.rm(home, { recursive: true, force: true });
 });
 
@@ -147,13 +147,13 @@ async function expectNoSecrets(response: Response, ...extra: string[]): Promise<
   return text;
 }
 
-/** Runs store code in a separate Node process, like `yoplai connect` and `yoplai disconnect` do. */
+/** Runs store code in a separate Node process, like `mage connect` and `mage disconnect` do. */
 function inAnotherProcess(code: string): void {
   const script = `import { createFileRemoteGatewayStore } from ${JSON.stringify(storeModule)};
 const store = createFileRemoteGatewayStore(${JSON.stringify(path.join(home, "remote-gateways.json"))});
 ${code}`;
   const result = spawnSync(process.execPath, ["--conditions=development", "--import", "tsx", "--input-type=module", "-e", script], {
-    cwd: gatewayDir, env: { ...process.env, YOPLAI_HOME: home }, encoding: "utf8", timeout: 20_000,
+    cwd: gatewayDir, env: { ...process.env, MAGE_HOME: home }, encoding: "utf8", timeout: 20_000,
   });
   expect(result.stderr).not.toContain("Error");
   expect(result.status).toBe(0);
@@ -777,11 +777,11 @@ describe("route ownership", () => {
 describe("prepare: the remote request", () => {
   it("sends the linked bearer only on this call and nothing that identifies the browser", async () => {
     const response = await prepare({ gateway: "ams", dashboardId: ID, query: "region=emea&__yoplai_pad=1&q=a+b", theme: "dark" }, {
-      cookie: "session=local-session; yoplai-theme=light",
+      cookie: "session=local-session; mage-theme=light",
       authorization: "Bearer local-browser-credential",
       referer: `${UI}/remote-dashboards/ams/${ID}`,
       "x-forwarded-for": "127.0.0.1",
-      "x-yoplai-user-id": "local-admin",
+      "x-mage-user-id": "local-admin",
     });
     expect(response.status).toBe(201);
     expect(calls).toHaveLength(1);
@@ -792,14 +792,14 @@ describe("prepare: the remote request", () => {
     expect(call.headers.accept).toBe("text/html");
     // The theme comes from the request body, not from a cookie.
     expect(call.headers[DASHBOARD_EMBED_HEADERS.theme.toLowerCase()]).toBe("dark");
-    for (const name of ["cookie", "origin", "referer", "x-forwarded-for", "x-yoplai-user-id", "forwarded", "proxy-authorization"]) expect(call.headers[name]).toBeUndefined();
+    for (const name of ["cookie", "origin", "referer", "x-forwarded-for", "x-mage-user-id", "forwarded", "proxy-authorization"]) expect(call.headers[name]).toBeUndefined();
     expect(JSON.stringify(call.headers)).not.toContain("local-browser-credential");
     await expectNoSecrets(response);
   });
 
   it("passes a checked theme, ignores the cookie, and accepts a leading question mark in the query", async () => {
-    await prepare({ gateway: "ams", dashboardId: ID, theme: "light", query: "?a=1" }, { cookie: "yoplai-theme=dark" });
-    await prepare({ gateway: "ams", dashboardId: ID }, { cookie: "yoplai-theme=dark" });
+    await prepare({ gateway: "ams", dashboardId: ID, theme: "light", query: "?a=1" }, { cookie: "mage-theme=dark" });
+    await prepare({ gateway: "ams", dashboardId: ID }, { cookie: "mage-theme=dark" });
     expect(calls[0].url).toBe(`/d/${ID}/embed?a=1`);
     expect(calls[0].headers[DASHBOARD_EMBED_HEADERS.theme.toLowerCase()]).toBe("light");
     expect(calls[1].url).toBe(`/d/${ID}/embed`);

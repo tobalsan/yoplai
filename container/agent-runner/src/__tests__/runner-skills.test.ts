@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ResourceLoader } from "@earendil-works/pi-coding-agent";
-import type { ContainerInput } from "@yoplai/shared";
+import type { ContainerInput } from "@mage/shared";
 import { runAgent } from "../runner.js";
 
 const loaded = vi.hoisted(() => ({ skills: [] as { name: string; filePath: string }[] }));
@@ -25,7 +25,7 @@ let home: string | undefined;
 afterEach(async () => { if (home) await fs.rm(home, { recursive: true, force: true }); home = undefined; });
 
 it("loads mounted managed skills and preserves workspace skill precedence in the runner", async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-runner-skills-"));
+  home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-runner-skills-"));
   const workspaceDir = path.join(home, "workspace");
   const managedSkillsDir = path.join(home, "managed");
   for (const [root, name, description] of [

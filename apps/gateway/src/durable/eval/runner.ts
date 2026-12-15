@@ -2,7 +2,7 @@ import { lazyStream, type Message, type SimpleStreamOptions, type Usage } from "
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CompactionEntry, type ConversationId, type Cursor, type EntryRecord } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { FeedItem, FeedWindow } from "@yoplai/shared";
+import type { FeedItem, FeedWindow } from "@mage/shared";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";

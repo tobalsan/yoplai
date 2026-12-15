@@ -5,7 +5,7 @@ import type {
   ExtensionAgentTool,
   GatewayConfig,
   TelegramComponentConfig,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { z } from "zod";
 import { getActiveBot, getComponentBot } from "./bot-registry.js";
 import { splitMessage } from "./utils/chunk.js";

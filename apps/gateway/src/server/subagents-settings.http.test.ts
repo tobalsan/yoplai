@@ -14,12 +14,12 @@ let origin: string;
 let server: ReturnType<typeof import("./index.js").startServer>;
 
 beforeAll(async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), "yoplai-subagent-settings-"));
-  vi.stubEnv("YOPLAI_HOME", home);
+  home = await fs.mkdtemp(path.join(os.tmpdir(), "mage-subagent-settings-"));
+  vi.stubEnv("MAGE_HOME", home);
   file = await writeTestV3Config(home, { extensions: { subagents: { maxActiveRuns: 2 } } });
   vi.resetModules();
   const { getExtensionRuntime } = await import("../extensions/registry.js");
-  const { subagentsExtension } = await import("@yoplai/extension-subagents");
+  const { subagentsExtension } = await import("@mage/extension-subagents");
   const runtime = getExtensionRuntime();
   runtime.load([subagentsExtension]);
   const { startServer } = await import("./index.js");

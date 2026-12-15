@@ -18,7 +18,7 @@ const log = new LogBuffer(50);
 let createPlan: ((ports: LaunchPorts) => LaunchPlan) | undefined;
 const devHome = app.isPackaged ? undefined : createDevHome(process.env, process.argv.slice(2), app.getPath("appData"));
 if (devHome) {
-  console.log(`[desktop] YOPLAI_HOME=${devHome.home} (${devHome.mode})`);
+  console.log(`[desktop] MAGE_HOME=${devHome.home} (${devHome.mode})`);
   fs.mkdirSync(devHome.userData, { recursive: true });
   app.setPath("userData", devHome.userData);
   app.setPath("sessionData", devHome.userData);
@@ -208,9 +208,9 @@ async function startAndLoad(mode: SplashMode): Promise<void> {
     if (!isCurrent()) return;
     const stack = await stackController.restart();
     if (await pageLoaded && isCurrent()) {
-      await win.webContents.executeJavaScript("window.yoplaiSplash.finish()").catch(() => undefined);
-      if (isCurrent() && process.env.YOPLAI_SPLASH_STATS === "1") {
-        const stats = await win.webContents.executeJavaScript("window.yoplaiSplash.stats()").catch(() => null);
+      await win.webContents.executeJavaScript("window.mageSplash.finish()").catch(() => undefined);
+      if (isCurrent() && process.env.MAGE_SPLASH_STATS === "1") {
+        const stats = await win.webContents.executeJavaScript("window.mageSplash.stats()").catch(() => null);
         if (isCurrent() && stats) console.log("[desktop] splash stats", JSON.stringify(stats));
       }
     }

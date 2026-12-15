@@ -1,4 +1,4 @@
-import type { FeedWindow, WsFeedMessage } from "@yoplai/shared/types";
+import type { FeedWindow, WsFeedMessage } from "@mage/shared/types";
 
 /** Refreshes a thread tail through HTTP when its owner subscription reports activity. */
 export function watchThreadFeed(

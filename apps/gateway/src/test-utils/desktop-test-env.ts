@@ -7,7 +7,7 @@ export function stubDesktopTestEnv(home: string, configHome: string) {
     }
   }
   vi.stubEnv("HOME", home);
-  vi.stubEnv("YOPLAI_HOME", configHome);
-  vi.stubEnv("YOPLAI_DESKTOP", "1");
-  vi.stubEnv("YOPLAI_DEV", "1");
+  vi.stubEnv("MAGE_HOME", configHome);
+  vi.stubEnv("MAGE_DESKTOP", "1");
+  vi.stubEnv("MAGE_DEV", "1");
 }

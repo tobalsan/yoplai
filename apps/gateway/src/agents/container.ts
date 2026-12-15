@@ -4,14 +4,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getAgentDataDir, readEnv, resolveHomeDir, sanitizePathSegment } from "@yoplai/shared";
+import { getAgentDataDir, readEnv, resolveHomeDir, sanitizePathSegment } from "@mage/shared";
 import type {
   AgentConfig,
   GlobalSandboxConfig,
   MountAllowlist,
   OnecliConfig,
   SandboxMount,
-} from "@yoplai/shared";
+} from "@mage/shared";
 import { resolveWorkspaceDir } from "../config/index.js";
 import { logWarn } from "../logging.js";
 
@@ -22,17 +22,17 @@ export type ContainerVolumeMount = {
   snapshot?: true;
 };
 
-const DEFAULT_IMAGE = "yoplai-agent:latest";
-const AGENT_IMAGE_HASH_LABEL = "yoplai.agent-runner.hash";
-const SCRIPT_HOME_LABEL = "yoplai.script.home";
-const AGENT_HOME_LABEL = "yoplai.agent.home";
+const DEFAULT_IMAGE = "mage-agent:latest";
+const AGENT_IMAGE_HASH_LABEL = "mage.agent-runner.hash";
+const SCRIPT_HOME_LABEL = "mage.script.home";
+const AGENT_HOME_LABEL = "mage.agent.home";
 const DEFAULT_MEMORY = "2g";
 const DEFAULT_CPUS = 1;
-const DEFAULT_NETWORK = "yoplai-agents";
+const DEFAULT_NETWORK = "mage-agents";
 const DEFAULT_GATEWAY_URL = "http://gateway:4000";
 const CONTAINER_ONECLI_CA_PATH =
   "/usr/local/share/ca-certificates/onecli-ca.pem";
-export const CONTAINER_GATEWAY_SOCKET_DIR = "/run/yoplai";
+export const CONTAINER_GATEWAY_SOCKET_DIR = "/run/mage";
 export const GATEWAY_SOCKET_NAME = "gateway.sock";
 export const CONTAINER_GATEWAY_SOCKET_PATH = `${CONTAINER_GATEWAY_SOCKET_DIR}/${GATEWAY_SOCKET_NAME}`;
 export const CONTAINER_DATA_DIR = "/workspace/data";
@@ -41,7 +41,7 @@ export const CONTAINER_PROJECT_FILES_DIR = "/project-files";
 export { getAgentDataDir };
 
 export function createContainerName(agentId: string): string {
-  return `yoplai-agent-${agentId}-${randomUUID()}`;
+  return `mage-agent-${agentId}-${randomUUID()}`;
 }
 
 export function getMountedOnecliCaPath(
@@ -283,7 +283,7 @@ export function buildVolumeMounts(
     addMount(mounts, modelsPath, "/sessions/models.json", true);
   }
 
-  // Refreshed model catalog (written by `yoplai models refresh`); without it
+  // Refreshed model catalog (written by `mage models refresh`); without it
   // the sandboxed runner only sees the Pi SDK's baked-in model list.
   const modelsStorePath = path.join(home, "models-store.json");
   if (ipcDir !== undefined && fs.existsSync(modelsStorePath)) {

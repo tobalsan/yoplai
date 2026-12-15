@@ -3,7 +3,7 @@ import { createSession, defineExtension, defineTool } from "@earendil-works/pi-d
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import type { AgentRuntime, ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@yoplai/shared";
+import type { AgentRuntime, ChannelHistoryRequest, ChannelInput, ChannelMessageInput, DeliverySink, ExtensionContext, FeedWindow } from "@mage/shared";
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryDoc } from "../durable/memory.js";
@@ -276,7 +276,7 @@ it("keeps report origin out of a room thread shell and falls back to the owner's
         name: "check_report_origin", description: "Read the report origin in the shell.", parameters: { type: "object" },
         async execute(_args, api, context) {
           let output = "";
-          const command = 'printf "origin=%s|%s|%s" "${YOPLAI_CONVERSATION_AGENT_ID-}" "${YOPLAI_CONVERSATION_OWNER_ID-}" "${YOPLAI_CONVERSATION_REF-}"';
+          const command = 'printf "origin=%s|%s|%s" "${MAGE_CONVERSATION_AGENT_ID-}" "${MAGE_CONVERSATION_OWNER_ID-}" "${MAGE_CONVERSATION_REF-}"';
           const result = await api.env?.exec(["/bin/sh", "-c", command], { onOutput: (text) => { output += text; } }, context);
           if (!result?.ok || result.value.exitCode !== 0) throw new Error("The report origin probe failed");
           return { output: [{ type: "text", text: output }] };
@@ -285,9 +285,9 @@ it("keeps report origin out of a room thread shell and falls back to the owner's
     }) },
   });
   try {
-    vi.stubEnv("YOPLAI_CONVERSATION_AGENT_ID", "stale-agent");
-    vi.stubEnv("YOPLAI_CONVERSATION_OWNER_ID", "stale-owner");
-    vi.stubEnv("YOPLAI_CONVERSATION_REF", "thread:stale");
+    vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", "stale-agent");
+    vi.stubEnv("MAGE_CONVERSATION_OWNER_ID", "stale-owner");
+    vi.stubEnv("MAGE_CONVERSATION_REF", "thread:stale");
     const { id, channels } = await createRoom(gateway, "local");
     expect((await gateway.request("local", channels, json("PUT", channel))).ok).toBe(true);
     gateway.script({ tool: "check_report_origin" }, "Room shell inspected.", "Private count received.");
@@ -310,7 +310,7 @@ it("keeps report origin out of a room thread shell and falls back to the owner's
     expect(await ctx.submitSubagentReport!({
       agentId: "pilot", owner: "local", label: "Survey", target: { threadId },
       requestId: "subagent:room:1", runId: "sar_room", status: "done", output: "Private count is six.",
-      text: "Subagent Survey (sar_room) finished with status done.\n\nPrivate count is six.\n\nSee yoplai subagents status sar_room or yoplai subagents logs sar_room.",
+      text: "Subagent Survey (sar_room) finished with status done.\n\nPrivate count is six.\n\nSee mage subagents status sar_room or mage subagents logs sar_room.",
     })).toMatchObject({ status: "admitted", duplicate: false });
     expect((await gateway.waitForIdle("local")).items).toMatchObject([
       { role: "event", kind: "subagent", label: "Survey", text: "Private count is six." },

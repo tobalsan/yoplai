@@ -1,4 +1,4 @@
-import { createChannelBotRegistry } from "@yoplai/shared";
+import { createChannelBotRegistry } from "@mage/shared";
 import type { TelegramBot } from "./bot.js";
 
 export const {

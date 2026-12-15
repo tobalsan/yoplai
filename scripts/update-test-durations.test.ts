@@ -2,7 +2,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { importReports, parseArgs } from "./update-test-durations.mjs";
 
-const ciRoot = "/home/runner/work/yoplai/yoplai";
+const ciRoot = "/home/runner/work/mage/mage";
 const table = { note: "kept", medianMs: 0, files: { "old.test.ts": 20 } };
 const report = (file: string, status = "passed") => ({
   report: "ci.json",
@@ -31,7 +31,7 @@ it("normalizes Windows separators to the slash keys of the sequencer", () => {
 });
 
 it("rejects a report file outside the root before changing the table", () => {
-  expect(() => importReports(table, [report(`${ciRoot}/apps/gateway/b.test.ts`)], "/Users/me/yoplai"))
-    .toThrow(/\/home\/runner\/work\/yoplai\/yoplai\/apps\/gateway\/b\.test\.ts \(ci\.json\) lies outside the checkout root .* --root/);
-  expect(() => importReports(table, [report("../outside/b.test.ts")], "/Users/me/yoplai")).toThrow(/lies outside/);
+  expect(() => importReports(table, [report(`${ciRoot}/apps/gateway/b.test.ts`)], "/Users/me/mage"))
+    .toThrow(/\/home\/runner\/work\/mage\/mage\/apps\/gateway\/b\.test\.ts \(ci\.json\) lies outside the checkout root .* --root/);
+  expect(() => importReports(table, [report("../outside/b.test.ts")], "/Users/me/mage")).toThrow(/lies outside/);
 });
