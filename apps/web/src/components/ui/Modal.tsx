@@ -27,7 +27,7 @@ export function Modal(props: ModalProps) {
       panelRef.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
       )
-    ).filter((element) => element.tabIndex >= 0);
+    ).filter((element) => element.tabIndex >= 0 && !element.closest("[inert]"));
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {

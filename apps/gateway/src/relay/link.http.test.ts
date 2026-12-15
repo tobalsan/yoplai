@@ -766,6 +766,20 @@ describe("browser link between two real gateways", () => {
     await admin("GET", management, 403);
     await admin("PUT", management, 403, { mode: "admin" });
 
+    const subagents = "/api/admin/subagents";
+    expect(await json(await owner("GET", subagents, 200))).toMatchObject({ available: true, builtinModels: true, profiles: [] });
+    await owner("PUT", subagents + "/builtin-models", 200, { enabled: false });
+    expect(await json(await owner("GET", subagents, 200))).toMatchObject({ builtinModels: false });
+    await owner("PUT", subagents + "/builtin-models", 200, { enabled: true });
+    const profiles = subagents + "/profiles";
+    await owner("POST", profiles, 200, { profile: { name: "linked-scout", cli: "codex" } });
+    await owner("PUT", profiles + "?name=linked-scout", 200, { profile: { name: "linked-review", cli: "codex" } });
+    await owner("DELETE", profiles + "?name=linked-review", 200);
+    expect(await json(await owner("GET", subagents, 200))).toMatchObject({ profiles: [] });
+    await owner("GET", subagents + "/models", 200);
+    await member("GET", subagents, 403);
+    await member("PUT", subagents + "/builtin-models", 403, { enabled: false });
+
     const currentMode = await json<{ mode: string }>(await owner("GET", management, 200));
     expect(await json(await owner("PUT", management, 200, { mode: "admin" }))).toMatchObject({ mode: "admin" });
     expect(await json(await owner("GET", management, 200))).toMatchObject({ mode: "admin" });

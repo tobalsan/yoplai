@@ -19,6 +19,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - The native `subagent` tool suggests credentialed gateway models and provides a filterable `models` action. Operators can hide model discovery with `extensions.subagents.builtinModels: false`.
 
+- Edit subagent profiles and built-in model suggestions in Settings. Changes apply to the next run. Multi-user superadmins use Agent management for the selected gateway.
+
 ### Fixed
 
 - Subagent prompts on CLI runtimes point agents to gateway models. Invalid targets include guidance for the next call.

@@ -21,6 +21,7 @@ export function SettingsFrame(props: RouteSectionProps) {
   const gateway = () => route()?.scope === "admin" && !capabilities.multiUser ? adminGatewayFromSearch(location.search) : undefined;
   const requester = useRequester(gateway);
   const scope = () => {
+    if (route()?.scope === "config" && route()?.page === "subagents") return { icon: "fa-desktop", text: "This computer" };
     if (!linked() || !route()?.page) return;
     if (route()?.scope === "config") return { icon: "fa-desktop", text: "This computer" };
     const name = gateway();

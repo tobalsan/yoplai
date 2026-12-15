@@ -26,9 +26,9 @@ const brands = new Map(Object.entries({
   google: "Google", "google-vertex": "Google", deepseek: "DeepSeek", xai: "xAI", zai: "Z.ai",
   opencode: "OpenCode", "opencode-go": "OpenCode Go", "github-copilot": "GitHub Copilot", "amazon-bedrock": "Amazon Bedrock",
 }));
-const family = (id: string) => brands.get(id) ?? id.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+export const providerBrand = (id: string) => brands.get(id) ?? id.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-const searchText = (model: Model) => normalize(`${family(model.provider)} ${model.provider} ${model.name} ${model.model}`);
+const searchText = (model: Model) => normalize(`${providerBrand(model.provider)} ${model.provider} ${model.name} ${model.model}`);
 const matchesSearch = (text: string, tokens: string[]) => tokens.every((token) => text.includes(token) || text.replaceAll(" ", "").includes(token));
 
 function tabFor(provider: string, source: ModelSource, credentialType: Model["credentialType"], runtime?: string): Tab | undefined {
@@ -43,7 +43,7 @@ function tabFor(provider: string, source: ModelSource, credentialType: Model["cr
 
 function displayName(model: Model) {
   const name = model.free ? model.name.replace(/\s+\(free\)$/i, "") : model.name;
-  const prefix = `${family(model.provider)}: `;
+  const prefix = `${providerBrand(model.provider)}: `;
   return name.startsWith(prefix) ? name.slice(prefix.length) : name;
 }
 
@@ -51,7 +51,7 @@ function accountType(model: Model) {
   if (model.runtime) return "Local CLI";
   if (model.credentialType === "api_key") return "API key";
   if (model.source === "owned") return "Subscription";
-  return `${model.provider === "anthropic" ? "Claude" : family(model.provider)} subscription`;
+  return `${model.provider === "anthropic" ? "Claude" : providerBrand(model.provider)} subscription`;
 }
 
 function ModelSummary(props: { name: string; detail?: string; tab?: string; icon?: string; model?: Model }) {
@@ -74,6 +74,9 @@ type AccessActions = {
 
 export function ModelPicker(props: {
   label?: string;
+  invalid?: boolean;
+  describedBy?: string;
+  preferBelow?: boolean;
   models: Model[];
   selected?: Model;
   unavailable?: { model: string; source?: ModelSource; runtime?: string };
@@ -136,7 +139,7 @@ export function ModelPicker(props: {
   const selectedDetail = () => {
     const model = props.selected;
     const current = selectedTab();
-    if (model && current) return `${current === "keys" ? family(model.provider) : label(current)} · ${accountType(model)}`;
+    if (model && current) return `${current === "keys" ? providerBrand(model.provider) : label(current)} · ${accountType(model)}`;
     const saved = unavailableTab();
     return saved ? `${saved === "owned" ? "Yoplai" : saved === "cli" ? labels.cli : label(saved)} · Unavailable` : "Source not set";
   };
@@ -212,12 +215,12 @@ export function ModelPicker(props: {
 
   // While the list loads, a saved model has no name or source yet: show the wait, not the raw id.
   const waiting = () => props.loading === true && !props.selected;
-  return <SearchPicker label={props.label ?? "Model"} searchLabel="Search models" placeholder="Select a model" disabled={props.disabled || waiting()}
+  return <SearchPicker label={props.label ?? "Model"} invalid={props.invalid} describedBy={props.describedBy} searchLabel="Search models" placeholder="Select a model" disabled={props.disabled || waiting()}
     selected={props.selected && modelKey(props.selected)}
     selectionLabel={waiting() ? "Loading models" : name() ? `${name()}, ${selectedDetail()}` : undefined}
     summary={waiting() ? <Loading class="model-picker-loading" label="Loading models" announce={false} />
       : name() ? <ModelSummary name={name()!} detail={selectedDetail()} tab={summaryTab()} icon={icon(summaryTab())} model={props.selected} /> : undefined}
-    onOpen={openTab} onSelect={props.onSelect} panel={{ minWidth: 380, class: "model-picker-panel", layout: renderPanel }}
+    onOpen={openTab} onSelect={props.onSelect} panel={{ minWidth: props.preferBelow ? 0 : 380, preferBelow: props.preferBelow, class: "model-picker-panel", layout: renderPanel }}
     groups={(query) => {
       const tokens = normalize(query).split(" ").filter(Boolean);
       const visible = tabModels().filter((entry) => matchesSearch(entry.text, tokens));
@@ -230,7 +233,7 @@ export function ModelPicker(props: {
         groups.set(provider, rows);
       }
       return [...groups].map(([provider, models]) => ({
-        id: provider, label: provider ? family(provider) : undefined,
+        id: provider, label: provider ? providerBrand(provider) : undefined,
         rows: models.map((model) => ({ id: modelKey(model), value: modelKey(model), content: <ModelSummary name={displayName(model)} detail={model.runtime ? accountType(model) : undefined} model={model} /> })),
       }));
     }} />;

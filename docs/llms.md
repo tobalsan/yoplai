@@ -799,6 +799,8 @@ Call `subagent` with `{ action: "models", provider?, query? }` for the full pick
 
 Single-user gateways load `subagents` by default. Multi-user gateways require `extensions.subagents`. Set `enabled: false` at the gateway or agent to disable the tool. Set gateway-level `extensions.subagents.builtinModels: false` to hide generated suggestions and disable the `models` action. Explicit provider and model starts remain available. `extensions.subagents.profiles` supports `runtime: "pi-sdk"` with `provider` and `model` alongside CLI profiles. Projects and the tracker orchestrator use CLI profiles. The HTTP API and CLI share the runtime store and can inspect Pi SDK runs. Pi SDK start and resume require the native tool.
 
+Core `/api/admin/subagents` serves single-user owners and multi-user superadmins, including linked gateways. Settings → Configuration → Subagents and Administration → Agent management share the editor. The settings route keeps unknown fields in the raw config, reloads atomically, and uses the gateway credential catalog and Local CLIs install probes for model options.
+
 Native actions scope runs to the calling owner and agent. HTTP routes and WebSocket events scope runtime runs to their owner. Service-owned native runs use their conversation scope. `extensions.subagents.maxActiveRuns` defaults to eight starting or running attempts per owner and agent, including attributed CLI runs.
 
 Durable Web chat joins native start and resume calls to the current run by `toolCallId`. Each attempt stores up to 20 readable progress updates from raw CLI or Pi SDK events and publishes changes through `subagent_changed`. The current attempt owns the run's conversation and identifies its async report in the feed.

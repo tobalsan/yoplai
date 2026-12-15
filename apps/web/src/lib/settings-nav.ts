@@ -24,6 +24,7 @@ const quota: SettingsItem = { page: "quota", label: "Quota", icon: "fa-gauge-hig
 export const configurationItems: SettingsItem[] = [
   { page: "local-clis", label: "Local CLIs", icon: "fa-terminal" },
   ...linkedItems,
+  { page: "subagents", label: "Subagents", icon: "fa-diagram-project" },
   quota,
 ];
 const configurationPages = new Set(configurationItems.map((item) => item.page));

@@ -18,12 +18,15 @@ export function SearchPicker(props: {
   summary?: JSX.Element;
   selectionLabel?: string;
   disabled?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
   groups: (query: string, expanded: string | undefined) => PickerGroup[];
   focusOnMount?: boolean;
   onQuery?: (query: string) => void;
   onOpen?: () => void;
   panel?: {
     minWidth: number;
+    preferBelow?: boolean;
     class: string;
     layout: (parts: { search: JSX.Element; results: JSX.Element; reset: () => void; close: () => void }) => JSX.Element;
   };
@@ -50,14 +53,15 @@ export function SearchPicker(props: {
     if (event?.target === list) return;
     const rect = trigger.getBoundingClientRect();
     const gap = 6;
-    const below = window.innerHeight - rect.bottom - 64 - gap;
+    const preferBelow = props.panel?.preferBelow;
+    const below = window.innerHeight - rect.bottom - (preferBelow ? 12 : 64) - gap;
     const above = rect.top - 48 - gap;
     const width = props.panel ? Math.min(Math.max(rect.width, props.panel.minWidth), window.innerWidth - 24) : rect.width;
     panel.style.setProperty("--picker-width", `${width}px`);
     panel.style.setProperty("--picker-left", `${props.panel ? Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) : rect.left}px`);
     const scrollTop = list.scrollTop;
     panel.style.removeProperty("--picker-space");
-    const up = panel.offsetHeight > below && above > below;
+    const up = !(preferBelow && below >= 180) && panel.offsetHeight > below && above > below;
     panel.dataset.side = up ? "above" : "below";
     panel.style.setProperty("--picker-edge", `${up ? window.innerHeight - rect.top + gap : rect.bottom + gap}px`);
     panel.style.setProperty("--picker-space", `${Math.max(80, up ? above : below)}px`);
@@ -168,6 +172,7 @@ export function SearchPicker(props: {
     <label id={`${id}-label`} for={`${id}-trigger`}>{props.label}</label>
     <button id={`${id}-trigger`} ref={trigger} type="button" class="search-picker-trigger"
       aria-label={`${props.label}: ${props.selectionLabel ?? props.placeholder}`} aria-haspopup={props.panel ? "dialog" : "listbox"} aria-expanded={open()}
+      aria-invalid={props.invalid || undefined} aria-describedby={props.describedBy}
       aria-controls={props.panel ? `${id}-panel` : `${id}-list`}
       disabled={props.disabled} onClick={() => open() ? close(true) : start()}
       onKeyDown={(event) => {

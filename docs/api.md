@@ -71,6 +71,15 @@ Multi-user and superadmin only (403 otherwise); a value in `yoplai.json` answers
 A level that lets more people in than the saved one answers 409 `warning_required` and saves
 nothing until the request carries `warningAccepted: true`.
 
+### Subagent settings
+
+- `GET /api/admin/subagents` returns `{ available, builtinModels, profiles, builtin, clis }`.
+- `GET /api/admin/subagents/models` returns the agent picker catalog with Device models limited to installed, allowed Pi CLI, Codex CLI and Claude Code runtimes.
+- `PUT /api/admin/subagents/builtin-models` takes `{ enabled }`.
+- `POST /api/admin/subagents/profiles` takes `{ profile }`. Edit with `PUT` or remove with `DELETE` at `/api/admin/subagents/profiles?name=<current name>`.
+
+Single-user owners and multi-user superadmins can use these routes on the selected gateway. Writes reload `yoplai.json` and return 409 `subagents_off` when the extension is off. Profile validation returns 400 `invalid_profile` with field errors. Edits preserve other keys on the stored profile.
+
 ### Agent listing
 
 `GET /api/agents` includes `runtimeName` for extension-runtime agents. It uses
