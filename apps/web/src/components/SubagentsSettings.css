@@ -200,7 +200,7 @@
 .subagents-profile-menu-trigger:hover,
 .subagents-profile-menu-trigger[aria-expanded="true"] { color: var(--text-primary); background: var(--bg-raised); }
 .subagents-profile-menu-trigger:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
-.subagents-profile-actions .action-menu button { min-height: 36px; }
+.subagents-profile-actions .action-menu button { height: auto; min-height: 36px; }
 
 .subagent-profile-dialog .search-picker { gap: 6px; }
 .subagent-profile-dialog .model-picker-panel { height: 316px; }
@@ -231,11 +231,11 @@
   .subagents-profile { align-items: start; }
   .subagents-profile-menu-trigger { position: relative; }
   .subagents-profile-menu-trigger::before { content: ""; position: absolute; inset: -4px; }
-  .subagent-profile-dialog .model-picker-rail { padding-block: 3px; }
-  .subagent-profile-dialog .model-picker-rail-group { padding-block: 2px; gap: 1px; }
-  .subagent-profile-dialog .model-picker-rail button { min-height: 30px; }
-  .subagent-profile-dialog .model-picker-header { padding-block: 2px 3px; }
-  .subagent-profile-dialog .model-picker-pane .search-picker-list { padding-block: 2px; }
+  .subagent-profile-dialog .model-picker-panel { height: 340px; }
+  .subagent-profile-dialog .model-picker-panel[data-side="below"] {
+    /* Let the phone picker reach the viewport edge while its lists scroll. */
+    max-height: calc(100dvh - var(--picker-edge));
+  }
   .ui-confirm-backdrop:has(.subagent-remove-dialog) { align-items: flex-end; padding: 10px; }
   .ui-confirm-dialog.subagent-remove-dialog { padding: 18px 16px 14px; }
 }
