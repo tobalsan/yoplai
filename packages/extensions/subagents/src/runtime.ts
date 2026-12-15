@@ -20,7 +20,7 @@ import type {
   SubagentRuntimeCli,
 } from "@yoplai/shared";
 
-const SUPPORTED_SUBAGENT_CLIS = ["claude", "codex", "pi"] as const;
+export const SUPPORTED_SUBAGENT_CLIS = ["claude", "codex", "pi", "opencode", "antigravity", "grok"] as const;
 
 type ReportBack = Pick<SubagentReportInput, "agentId" | "owner" | "target"> & {
   instruction?: string;
@@ -434,9 +434,10 @@ function commonCandidatePaths(execName: string): string[] {
 }
 
 async function resolveCliCommand(
-  execName: string,
+  cli: SubagentRuntimeCli,
   args: string[]
 ): Promise<{ command: string; args: string[] }> {
+  const execName = cli === "antigravity" ? "agy" : cli;
   if (
     (execName.includes("/") || execName.includes("\\")) &&
     (await isExecutableFile(execName))
@@ -447,6 +448,9 @@ async function resolveCliCommand(
   if (fromPath) return { command: fromPath, args };
   for (const candidate of commonCandidatePaths(execName)) {
     if (await isExecutableFile(candidate)) return { command: candidate, args };
+  }
+  if (cli === "opencode" || cli === "antigravity" || cli === "grok") {
+    throw new Error(`${cli} CLI not found (looked for \`${execName}\`)`);
   }
   throw new Error(`${execName} not found`);
 }
@@ -489,6 +493,26 @@ export function buildArgs(
       return options.sessionId
         ? [...args, "resume", options.sessionId, prompt]
         : [...args, prompt];
+    }
+    case "opencode": {
+      const args = ["run", "--format", "json", "--auto"];
+      if (options.model && options.model !== "default") args.push("-m", options.model);
+      if (options.sessionId) args.push("-s", options.sessionId);
+      return [...args, prompt];
+    }
+    case "grok": {
+      const args = ["-p", prompt, "--output-format", "stream-json", "--always-approve"];
+      if (options.model && options.model !== "default") args.push("-m", options.model);
+      if (options.reasoningEffort) args.push("--reasoning-effort", options.reasoningEffort);
+      if (options.sessionId) args.push("-r", options.sessionId);
+      return args;
+    }
+    case "antigravity": {
+      const args = ["-p", prompt, "--output-format", "stream-json", "--dangerously-skip-permissions"];
+      if (options.model && options.model !== "default") args.push("--model", options.model);
+      if (options.reasoningEffort) args.push("--effort", options.reasoningEffort);
+      if (options.sessionId) args.push("--conversation", options.sessionId);
+      return args;
     }
     case "pi": {
       if (!options.sessionFile) throw new Error("Missing Pi session file path");
@@ -556,6 +580,8 @@ function shouldHideParsedLog(parsed: Record<string, unknown>): boolean {
     type === "thread.started" ||
     type === "turn.started" ||
     type === "turn.completed" ||
+    type === "step_start" ||
+    type === "step_finish" ||
     type === "agent_start" ||
     type === "agent_settled" ||
     type === "turn_start" ||
@@ -610,12 +636,73 @@ function firstContentBlock(
   return content.map(getRecord).find((block) => block?.type === blockType);
 }
 
+function formatToolDetails(value: unknown): string {
+  if (typeof value === "string") return value;
+  return value == null ? "" : JSON.stringify(value, null, 2);
+}
+
+function normalizeAntigravityLog(parsed: Record<string, unknown>): SubagentLogEvent | null {
+  if (parsed.event === "result") {
+    const response = getRecord(parsed.result)?.response;
+    return { type: "result", text: typeof response === "string" ? response : "" };
+  }
+  const step = getRecord(parsed.step_update);
+  const info = getRecord(step?.tool_info);
+  if (parsed.event !== "step_update" || step?.step_type !== "tool" || !info) return null;
+  const name = typeof step.tool_name === "string" ? step.tool_name : "tool";
+  const id = typeof step.step_index === "number" ? String(step.step_index) : undefined;
+  const output = formatToolDetails(info.output);
+  return output
+    ? { type: "tool_output", text: output, tool: { name, id } }
+    : { type: "tool_call", text: formatToolDetails(info.parameters) || name, tool: { name, id } };
+}
+
+function normalizeOpenCodeTool(part: Record<string, unknown> | undefined): SubagentLogEvent | null {
+  const state = getRecord(part?.state);
+  const name = typeof part?.tool === "string" ? part.tool : undefined;
+  if (!state || !name) return null;
+  const id = typeof part?.callID === "string" ? part.callID : typeof part?.id === "string" ? part.id : undefined;
+  const output = formatToolDetails(state.output ?? state.error);
+  return state.status === "completed" || state.status === "error"
+    ? { type: "tool_output", text: output || name, tool: { name, id } }
+    : { type: "tool_call", text: formatToolDetails(state.input) || name, tool: { name, id } };
+}
+
+function normalizeGrokTool(parsed: Record<string, unknown>, call: Record<string, unknown>): SubagentLogEvent | null {
+  const entry = Object.entries(call).find(([key]) => key.endsWith("ToolCall"));
+  if (!entry) return null;
+  const [key, details] = entry;
+  const name = key.slice(0, -"ToolCall".length);
+  const id = typeof parsed.call_id === "string" ? parsed.call_id : undefined;
+  const tool = getRecord(details);
+  if (parsed.subtype === "started") {
+    return { type: "tool_call", text: formatToolDetails(tool?.args) || name, tool: { name, id } };
+  }
+  if (parsed.subtype === "completed") {
+    const result = getRecord(tool?.result);
+    const success = getRecord(result?.success);
+    const output = formatToolDetails(success?.stdout ?? tool?.result);
+    return { type: "tool_output", text: output || name, tool: { name, id } };
+  }
+  return null;
+}
+
 function normalizeParsedLog(
   parsed: Record<string, unknown>,
   raw: string
 ): SubagentLogEvent | null {
   if (shouldHideParsedLog(parsed)) return null;
   const type = typeof parsed.type === "string" ? parsed.type : "message";
+  if (typeof parsed.event === "string") return normalizeAntigravityLog(parsed);
+  if (type === "text") {
+    const part = getRecord(parsed.part);
+    if (part?.type === "text" && typeof part.text === "string") {
+      return { type: "assistant", text: part.text };
+    }
+  }
+  if (type === "tool_use") return normalizeOpenCodeTool(getRecord(parsed.part));
+  const grokTool = type === "tool_call" ? getRecord(parsed.tool_call) : undefined;
+  if (grokTool) return normalizeGrokTool(parsed, grokTool);
   if (type === "stderr") {
     const text = extractTextFromRawLine(raw);
     if (isNoisyStderr(text || raw)) return null;
@@ -1185,6 +1272,17 @@ async function beginAttempt(
   return { state, settled };
 }
 
+function cliSessionId(cli: SubagentRuntimeCli, event: Record<string, unknown>): unknown {
+  switch (cli) {
+    case "codex": return event.type === "thread.started" ? event.thread_id : undefined;
+    case "claude": return event.type === "system" ? event.session_id : undefined;
+    case "pi": return event.type === "session" ? event.id : undefined;
+    case "opencode": return event.sessionID;
+    case "grok": return event.type === "system" && event.subtype === "init" ? event.session_id : undefined;
+    case "antigravity": return event.event === "init" ? event.conversation_id : undefined;
+  }
+}
+
 async function spawnRunProcess(
   options: RuntimeOptions,
   config: StoredConfig,
@@ -1194,15 +1292,16 @@ async function spawnRunProcess(
 ) {
   const runId = config.id;
   const paths = runPaths(options.dataDir, runId);
-  if (!config.cli) throw new Error("CLI subagent runtime is missing its command.");
+  const cli = config.cli;
+  if (!cli) throw new Error("CLI subagent runtime is missing its command.");
   const existing = await readJson<StoredState>(paths.state);
-  const args = buildArgs(config.cli, prompt, {
+  const args = buildArgs(cli, prompt, {
     sessionId,
     sessionFile: existing?.piSessionFile ?? paths.piSession,
     model: config.model,
     reasoningEffort: config.reasoningEffort,
   });
-  const resolved = await resolveCliCommand(config.cli, args);
+  const resolved = await resolveCliCommand(cli, args);
   const { state, settled } = await beginAttempt(options, config, prompt, sessionId, captureAnswer);
   const startedAt = state.startedAt;
   const child = spawn(resolved.command, resolved.args, {
@@ -1297,17 +1396,11 @@ async function spawnRunProcess(
         return [];
       }
     });
-    const appended = appendAttemptOutput(chunk ?? "", lines, events);
+    // Finish an unterminated line before any later attempt appends to this log.
+    const appended = appendAttemptOutput(chunk ?? (lines[0] ? "\n" : ""), lines, events);
     sessionWrites = trackWork(Promise.all([sessionWrites, appended]).then(async () => {
       for (const event of events) {
-        const nextSessionId =
-          config.cli === "codex" && event.type === "thread.started"
-            ? event.thread_id
-            : config.cli === "claude" && event.type === "system"
-              ? event.session_id
-              : config.cli === "pi" && event.type === "session"
-                ? event.id
-                : undefined;
+        const nextSessionId = cliSessionId(cli, event);
         if (typeof nextSessionId === "string" && nextSessionId && nextSessionId !== lastSessionId) {
           await recordSessionId(nextSessionId);
         }

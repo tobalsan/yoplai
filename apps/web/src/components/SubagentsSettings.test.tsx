@@ -9,7 +9,10 @@ import { SubagentsSettings } from "./SubagentsSettings";
 const base = "/api/admin/subagents";
 const initial: SubagentsSettingsData = {
   available: true, builtinModels: true, profiles: [],
-  clis: { codex: "installed", claude: "not-installed", pi: "unknown" },
+  clis: {
+    codex: "installed", claude: "not-installed", pi: "unknown",
+    opencode: "unknown", antigravity: "unknown", grok: "unknown",
+  },
   builtin: [{ provider: "anthropic", fast: { model: "haiku", name: "Claude Haiku" } }],
 };
 let dispose: (() => void) | undefined;
@@ -150,6 +153,31 @@ it.each([
   fireEvent.click(dialog.getByRole("button", { name: "Add profile" }));
   await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
   expect(JSON.parse(String(write.mock.calls[0][1].body))).toEqual({ profile: expected });
+});
+
+it.each([
+  { cli: "opencode", tab: "OpenCode CLI", source: "opencode", model: "example/model" },
+  { cli: "grok", tab: "Grok", source: "cli", model: "example-grok" },
+  { cli: "antigravity", tab: "Antigravity", source: "cli", model: "example-agy" },
+] as const)("saves a $tab Device profile and warns when it becomes unavailable", async ({ cli, tab, source, model }) => {
+  const data: SubagentsSettingsData = { ...initial, profiles: [], clis: { ...initial.clis, [cli]: "installed" } };
+  const writes: unknown[] = [];
+  open(data, (_url, init) => {
+    const body = JSON.parse(String(init.body));
+    writes.push(body);
+    data.profiles = [body.profile];
+    data.clis[cli] = "not-installed";
+    return Response.json({ ok: true });
+  }, [{ provider: cli, runtime: cli, runtimeName: tab, model, name: "Example Model", source }]);
+  fireEvent.click(await findByRole(document.body, "button", { name: "Add profile" }));
+  const dialog = within(await findByRole(document.body, "dialog", { name: "Add profile" }));
+  fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "scout" } });
+  fireEvent.click(await dialog.findByRole("button", { name: "Model: Select a model" }));
+  fireEvent.click(within(dialog.getByRole("group", { name: "Device" })).getByRole("tab", { name: tab }));
+  fireEvent.click(dialog.getByRole("option", { name: /^Example Model/ }));
+  fireEvent.click(dialog.getByRole("button", { name: "Add profile" }));
+  await waitFor(() => expect(writes).toEqual([{ profile: { name: "scout", cli, model } }]));
+  expect(await findByText(document.body, `${tab} isn't installed on this computer. Runs with this profile fail.`)).toBeTruthy();
 });
 
 it("keeps the saved switch value when a pending profile refresh returns older settings", async () => {

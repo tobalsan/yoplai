@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { GatewayConfig } from "@yoplai/shared";
 import type { ProjectListItem } from "../projects/store.js";
 import type { SliceRecord } from "../projects/slices.js";
@@ -112,6 +112,22 @@ describe("OrchestratorRunPlanner", () => {
       source: "orchestrator",
     });
     expect(input.prompt).toContain("PRO-1-S01");
+  });
+
+  it("refuses a host-only CLI before preparing the project branch", async () => {
+    const projectConfig: GatewayConfig = {
+      ...config,
+      extensions: { subagents: { profiles: [{ name: "Scout", cli: "opencode" }] } },
+    };
+    const prepareBranch = vi.fn(async () => "PRO-1/integration");
+    const planner = new OrchestratorRunPlanner(projectConfig, orchestratorConfig, {
+      ensureProjectIntegrationBranch: prepareBranch,
+    });
+    const profile = planner.resolveProfile("Scout");
+    expect(profile).toBeDefined();
+    await expect(planner.buildWorkerSpawnInput({ project, slice }, profile!, "scout"))
+      .rejects.toThrow("Unsupported CLI: opencode. Supported CLIs: claude, codex, pi.");
+    expect(prepareBranch).not.toHaveBeenCalled();
   });
 
   it("selects the latest existing Worker workspace for review", async () => {

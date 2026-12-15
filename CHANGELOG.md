@@ -21,6 +21,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Edit subagent profiles and built-in model suggestions in Settings. Changes apply to the next run. Multi-user superadmins use Agent management for the selected gateway.
 
+- Host subagent profiles and the Device model picker support OpenCode, Antigravity and Grok, including session resume.
+
 ### Changed
 
 - Agent management permissions save when you select a level and ask for confirmation before widening local CLI access.

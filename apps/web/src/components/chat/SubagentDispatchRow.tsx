@@ -14,7 +14,14 @@ export const subagentStatuses = {
   interrupted: { icon: "fa-circle-stop", label: "Stopped", verb: "stopped" },
 };
 
-const cliNames = { pi: "Pi CLI", claude: "Claude", codex: "Codex" };
+const cliNames = {
+  pi: "Pi CLI",
+  claude: "Claude",
+  codex: "Codex",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+  grok: "Grok",
+};
 const pastTense: Record<string, string> = { Reading: "Read", Searching: "Searched", Fetching: "Fetched", Running: "Ran", Using: "Used" };
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 

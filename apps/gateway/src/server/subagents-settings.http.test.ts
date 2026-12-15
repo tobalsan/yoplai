@@ -147,7 +147,14 @@ it("offers gateway models and only installed, supported Device runtimes", async 
       expect.objectContaining({ provider: "anthropic" }),
       expect.objectContaining({ runtime: "pi-cli", model: "default" }),
     ]));
-    expect(models.flatMap(({ runtime }) => runtime ? [runtime] : []).sort()).toEqual(["codex", "pi-cli"]);
+    expect(models.flatMap(({ runtime }) => runtime ? [runtime] : []).sort())
+      .toEqual(["antigravity", "codex", "grok", "opencode", "pi-cli"]);
+    expect(await (await request("GET", settings)).json()).toMatchObject({
+      clis: {
+        antigravity: "installed", codex: "installed", grok: "installed",
+        opencode: "installed", pi: "installed", claude: "not-installed",
+      },
+    });
   } finally {
     runtime.load(extensions);
     vi.stubEnv("ANTHROPIC_API_KEY", undefined);

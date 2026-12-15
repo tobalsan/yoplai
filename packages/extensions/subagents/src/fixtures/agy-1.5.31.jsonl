@@ -1,0 +1,5 @@
+{"event":"init","conversation_id":"00000000-0000-4000-8000-000000000001"}
+{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Example delta"}}
+{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Example delta"}}
+{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Example delta"}}
+{"event":"result","result":{"conversation_id":"00000000-0000-4000-8000-000000000001","status":"SUCCESS","response":"The canopy is ready."}}

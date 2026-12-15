@@ -1,0 +1,6 @@
+{"type":"step_start","sessionID":"ses_example","part":{"type":"step-start"}}
+{"type":"tool_use","sessionID":"ses_example","part":{"type":"tool","id":"call-example","tool":"shell","state":{"status":"completed","input":{"command":"printf sample-marker"},"output":"sample-marker"}}}
+{"type":"step_finish","sessionID":"ses_example","part":{"type":"step-finish"}}
+{"type":"step_start","sessionID":"ses_example","part":{"type":"step-start"}}
+{"type":"text","sessionID":"ses_example","part":{"type":"text","text":"The marker is present."}}
+{"type":"step_finish","sessionID":"ses_example","part":{"type":"step-finish"}}

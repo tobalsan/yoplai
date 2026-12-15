@@ -16,8 +16,21 @@ import {
   ProjectsOrchestratorConfigSchema,
   ScheduleSchema,
   StreamEventSchema,
+  SubagentsExtensionConfigSchema,
   WebhookConfigSchema,
 } from "./types.js";
+
+describe("SubagentsExtensionConfigSchema", () => {
+  it.each(["opencode", "antigravity", "grok"])("accepts a %s profile", (cli) => {
+    const profile = { name: "Scout", cli, model: "example/model" };
+    expect(SubagentsExtensionConfigSchema.parse({ profiles: [profile] }).profiles).toEqual([profile]);
+  });
+
+  it("rejects an unknown CLI", () => {
+    const profile = { name: "Scout", cli: "gemini" };
+    expect(SubagentsExtensionConfigSchema.safeParse({ profiles: [profile] }).success).toBe(false);
+  });
+});
 
 describe("WebhookConfigSchema", () => {
   it("keeps existing webhooks on team credentials", () => {
