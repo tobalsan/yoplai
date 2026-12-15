@@ -136,8 +136,8 @@ export function lintDashboardHtml(html: string): string[] {
   }
   const names = new Set(
     [
-      ...code.matchAll(/MAGE\.data\.([A-Za-z_$][\w$]*)/g),
-      ...code.matchAll(/MAGE\.data\[\s*["']([^"']+)["']\s*\]/g),
+      ...code.matchAll(/(?:MAGE|YOPLAI)\.data\.([A-Za-z_$][\w$]*)/g),
+      ...code.matchAll(/(?:MAGE|YOPLAI)\.data\[\s*["']([^"']+)["']\s*\]/g),
     ].map((match) => match[1])
   );
   for (const name of names) {

@@ -16,6 +16,17 @@ const catalog = (sample: ReleaseCatalogRow) => Response.json({ source: "fixture"
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); document.body.replaceChildren(); vi.resetAllMocks(); });
 
+it("shows the required version sent by an older linked gateway", async () => {
+  request.mockResolvedValueOnce(Response.json({
+    source: "fixture", fetchedAt: null, stale: false,
+    entries: [{ ...available, state: "incompatible", minYoplai: "99.0.0" }],
+  }));
+  dispose = render(() => <ReleaseCatalog gateway="east" ready canWrite
+    icon={() => null} onChange={() => undefined} />, document.body);
+  const card = () => within(getByRole(document.body, "article", { name: "Sample" }));
+  await vi.waitFor(() => expect(card().getByText("Needs Mage 99.0.0")).toBeTruthy());
+});
+
 it("renders only inlined icon sources and leaves missing icons to the fallback", async () => {
   const iconDataUri = "data:image/svg+xml;base64,PHN2Zy8+";
   request.mockResolvedValueOnce(Response.json({ source: "fixture", fetchedAt: null, stale: false, entries: [

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSessionKey, postCompact, setSessionKey, startNewChat } from "./chat";
 
-describe("getSessionKey after the aihub -> mage rename", () => {
+describe("getSessionKey after the yoplai -> mage rename", () => {
   beforeEach(() => {
     localStorage.clear();
   });
@@ -13,7 +13,7 @@ describe("getSessionKey after the aihub -> mage rename", () => {
   });
 
   it("keeps a conversation that was stored under the legacy key", () => {
-    localStorage.setItem("aihub:sessionKey:lead", "feature-branch");
+    localStorage.setItem("yoplai:sessionKey:lead", "feature-branch");
 
     expect(getSessionKey("lead")).toBe("feature-branch");
     expect(localStorage.getItem("mage:sessionKey:lead")).toBe(
@@ -24,8 +24,8 @@ describe("getSessionKey after the aihub -> mage rename", () => {
   });
 
   it("migrates per-agent keys independently", () => {
-    localStorage.setItem("aihub:sessionKey:lead", "lead-session");
-    localStorage.setItem("aihub:sessionKey:reviewer", "reviewer-session");
+    localStorage.setItem("yoplai:sessionKey:lead", "lead-session");
+    localStorage.setItem("yoplai:sessionKey:reviewer", "reviewer-session");
 
     expect(getSessionKey("lead")).toBe("lead-session");
     expect(getSessionKey("reviewer")).toBe("reviewer-session");
@@ -34,7 +34,7 @@ describe("getSessionKey after the aihub -> mage rename", () => {
 
   it("prefers a session key already written under the new name", () => {
     setSessionKey("lead", "current-session");
-    localStorage.setItem("aihub:sessionKey:lead", "stale-session");
+    localStorage.setItem("yoplai:sessionKey:lead", "stale-session");
 
     expect(getSessionKey("lead")).toBe("current-session");
   });

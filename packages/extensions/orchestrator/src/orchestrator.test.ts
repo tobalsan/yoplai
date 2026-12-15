@@ -372,7 +372,7 @@ describe("orchestrator pure modules", () => {
     ).toBe(false);
   });
 
-  it("strips tracker API keys from hook environments", async () => {
+  it("strips tracker API keys and gives hooks both platform env names", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "aih-orch-hooks-"));
     const oldLinear = process.env.LINEAR_API_KEY;
     const oldPlane = process.env.PLANE_API_KEY;
@@ -386,11 +386,11 @@ describe("orchestrator pure modules", () => {
     try {
       await runHook({
         command:
-          "node -e \"console.log([process.env.LINEAR_API_KEY,process.env.PLANE_API_KEY,process.env.PLANE_OAUTH_TOKEN,process.env.PLANE_BOT_TOKEN,process.env.EXTRA_ENV].join('|'))\"",
+          "node -e \"console.log([process.env.LINEAR_API_KEY,process.env.PLANE_API_KEY,process.env.PLANE_OAUTH_TOKEN,process.env.PLANE_BOT_TOKEN,process.env.EXTRA_ENV,process.env.MAGE_RUN_ID,process.env.YOPLAI_RUN_ID].join('|'))\"",
         phase: "before_run",
         cwd: root,
         runId: "run-1",
-        env: { EXTRA_ENV: "visible" },
+        env: { EXTRA_ENV: "visible", MAGE_RUN_ID: "run-1", YOPLAI_RUN_ID: "stale" },
         store: {
           appendEvent: async (_runId: string, _type: string, text: string) => {
             events.push(text);
@@ -407,7 +407,7 @@ describe("orchestrator pure modules", () => {
       if (oldBot === undefined) delete process.env.PLANE_BOT_TOKEN;
       else process.env.PLANE_BOT_TOKEN = oldBot;
     }
-    expect(events.join("").trim()).toBe("||||visible");
+    expect(events.join("").trim()).toBe("||||visible|run-1|run-1");
   });
 
   it("strips tracker credentials from spawned worker env while preserving other vars", () => {

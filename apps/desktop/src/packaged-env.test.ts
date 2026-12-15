@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createPackagedLaunchPlan } from "./launch-plan.js";
-import { buildPackagedEnv, resolveHome, seedHome } from "./packaged-env.js";
+import { buildPackagedEnv, preparePackagedHome, resolveHome, seedHome } from "./packaged-env.js";
 
 const input = {
   parentEnv: {
@@ -103,6 +103,63 @@ describe("home", () => {
     expect(resolveHome({ MAGE_HOME: "~/custom" }, "/support")).toBe(path.join(os.homedir(), "custom"));
   });
 
+  function oldHomeAt(support: string): string {
+    const home = path.join(support, "Yoplai", "home");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, "yoplai.json"), '{"version":3,"agents":"agents/*"}');
+    fs.writeFileSync(path.join(home, "history.jsonl"), '{"content":"previous chat"}');
+    return home;
+  }
+
+  it.each([false, true])("moves a packaged home and preserves old absolute paths (empty target: %s)", (empty) => {
+    const support = tempDir();
+    const oldHome = oldHomeAt(support);
+    const home = path.join(support, "Mage", "home");
+    if (empty) fs.mkdirSync(home, { recursive: true });
+
+    expect(preparePackagedHome({}, support, () => {})).toBe(home);
+    expect(fs.readlinkSync(oldHome)).toBe(home);
+    expect(fs.readFileSync(path.join(home, "history.jsonl"), "utf8")).toBe('{"content":"previous chat"}');
+    expect(fs.readFileSync(path.join(oldHome, "yoplai.json"), "utf8")).toBe('{"version":3,"agents":"agents/*"}');
+    expect(fs.readdirSync(home).sort()).toEqual(["history.jsonl", "yoplai.json"]);
+    expect(preparePackagedHome({}, support, () => { throw new Error("already moved"); })).toBe(home);
+  });
+
+  it.each(["MAGE_HOME", "YOPLAI_HOME", "configured"] as const)("leaves both homes in place for %s", (choice) => {
+    const support = tempDir();
+    const oldHome = oldHomeAt(support);
+    const home = path.join(support, "Mage", "home");
+    const override = path.join(support, "explicit");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, "mage.json"), '{"version":3,"agents":"custom/*"}');
+    const env = choice === "configured" ? {} : { [choice]: override };
+
+    expect(preparePackagedHome(env, support, () => { throw new Error("unexpected move"); }))
+      .toBe(choice === "configured" ? home : override);
+    expect(fs.lstatSync(oldHome).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(home, "mage.json"), "utf8")).toBe('{"version":3,"agents":"custom/*"}');
+  });
+
+  it.each(["still running", "not empty"])("reports both paths and seeds nothing when migration is blocked (%s)", (reason) => {
+    const support = tempDir();
+    const oldHome = oldHomeAt(support);
+    const home = path.join(support, "Mage", "home");
+    if (reason === "not empty") {
+      fs.mkdirSync(home, { recursive: true });
+      fs.writeFileSync(path.join(home, "existing.txt"), "keep");
+    }
+    const checkStopped = () => { if (reason === "still running") throw new Error("Yoplai is still running"); };
+
+    expect(() => preparePackagedHome({}, support, checkStopped))
+      .toThrow(expect.objectContaining({ message: expect.stringContaining(oldHome) }));
+    expect(() => preparePackagedHome({}, support, checkStopped))
+      .toThrow(expect.objectContaining({ message: expect.stringContaining(home) }));
+    expect(() => preparePackagedHome({}, support, checkStopped)).toThrow(reason);
+    expect(fs.existsSync(path.join(home, "mage.json"))).toBe(false);
+    expect(fs.existsSync(path.join(home, ".env"))).toBe(false);
+    expect(fs.lstatSync(oldHome).isDirectory()).toBe(true);
+  });
+
   it("writes a version 3 config with no agents and loopback bind when the config is missing", () => {
     const home = path.join(tempDir(), "new", "home");
 
@@ -167,7 +224,7 @@ describe("home", () => {
     expect(fs.readFileSync(path.join(home, "mage.json"), "utf8")).toBe('{"version":3,"agents":["x"]}');
   });
 
-  it.each(["mage.json", "aihub.json"])("changes only the empty agents array in %s", (name) => {
+  it.each(["mage.json", "yoplai.json"])("changes only the empty agents array in %s", (name) => {
     const home = tempDir();
     const file = path.join(home, name);
     const config = { version: 3, agents: [], ui: { port: 3100 }, other: { value: true } };
@@ -196,7 +253,7 @@ describe("home", () => {
 
   it("keeps a legacy config file", () => {
     const home = tempDir();
-    fs.writeFileSync(path.join(home, "aihub.json"), '{"version":3}');
+    fs.writeFileSync(path.join(home, "yoplai.json"), '{"version":3}');
 
     expect(seedHome(home)).toBe(false);
 

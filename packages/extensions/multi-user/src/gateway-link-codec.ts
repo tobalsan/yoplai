@@ -84,6 +84,7 @@ export function isReservedPrefix(prefix: unknown): boolean {
  * work in another.
  */
 export function consentNonce(secret: string, requestId: string, sessionId: string, expiresAt: number): string {
+  // Keep consent nonces valid across rolling gateway upgrades.
   const key = createHash("sha256").update(`yoplai-gateway-link-consent:${secret}`).digest();
   return createHmac("sha256", key).update(`consent\n${requestId}\n${sessionId}\n${expiresAt}`).digest("base64url");
 }

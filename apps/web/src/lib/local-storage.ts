@@ -1,10 +1,10 @@
-// The project was renamed aihub -> mage. Persisted browser state still lives
-// under the legacy `aihub`-prefixed keys for anyone upgrading, so every read of
+// The project was renamed yoplai -> mage. Persisted browser state still lives
+// under the legacy `yoplai`-prefixed keys for anyone upgrading, so every read of
 // a renamed key goes through here: new key wins, otherwise the legacy value is
 // adopted once and rewritten under the new key.
 function legacyKey(key: string): string | null {
   if (!key.startsWith("mage")) return null;
-  return `aihub${key.slice("mage".length)}`;
+  return `yoplai${key.slice("mage".length)}`;
 }
 
 export function readMigratedLocal(key: string): string | null {

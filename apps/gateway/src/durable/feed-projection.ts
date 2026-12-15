@@ -420,6 +420,7 @@ export function projectRecords(
           pending.results.set(message.toolCallId, null);
           continue;
         }
+        // Existing feed rows use the original tool result kind.
         const wrapped = details?.kind === "yoplai.tool";
         const view = wrapped ? toolView(details.view) : undefined;
         const original = wrapped ? details.result : details;

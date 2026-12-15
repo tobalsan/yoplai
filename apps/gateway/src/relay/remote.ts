@@ -16,7 +16,8 @@ function withBearer(gateway: RemoteGateway, headers?: HeadersInit): Headers {
   result.delete("origin");
   result.delete("referer");
   for (const name of [...result.keys()]) {
-    if (name.startsWith("x-mage-") || name.startsWith("x-forwarded-") || name === "forwarded") result.delete(name);
+    // Strip both sets of local identity headers before contacting a linked gateway.
+    if (name.startsWith("x-mage-") || name.startsWith("x-yoplai-") || name.startsWith("x-forwarded-") || name === "forwarded") result.delete(name);
   }
   if (gateway.token) result.set("authorization", `Bearer ${gateway.token}`);
   return result;

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { readEnv } from "../../../packages/shared/src/config-path.ts";
 
 export function checkBuilderEnv(builderDir) {
   try {
@@ -13,7 +14,7 @@ export function checkBuilderEnv(builderDir) {
 }
 
 export function releaseOptions(sourceEnv) {
-  const fingerprint = sourceEnv.MAGE_MAC_IDENTITY?.trim().toUpperCase();
+  const fingerprint = readEnv("MAC_IDENTITY", sourceEnv)?.toUpperCase();
   const profile = sourceEnv.APPLE_KEYCHAIN_PROFILE?.trim();
   if (!fingerprint) throw new Error("Set MAGE_MAC_IDENTITY to the certificate fingerprint.");
   if (!/^[0-9A-F]{40}$/.test(fingerprint)) throw new Error("Use a 40-digit SHA-1 certificate fingerprint.");
@@ -55,7 +56,7 @@ export function stapleRelease(releaseDir, version, env) {
   const app = path.join(releaseDir, "mac-arm64", "Mage.app");
   const dmg = path.join(releaseDir, `Mage-${version}-arm64.dmg`);
   execFileSync("xcrun", ["stapler", "validate", app], { stdio: "inherit", env });
-  execFileSync("codesign", ["--verify", "--strict", "-R", developerIdRequirement(env.MAGE_SIGNING_TEAM), dmg], { env });
+  execFileSync("codesign", ["--verify", "--strict", "-R", developerIdRequirement(readEnv("SIGNING_TEAM", env)), dmg], { env });
   fs.rmSync(`${dmg}.blockmap`, { force: true });
   const result = JSON.parse(execFileSync("xcrun", ["notarytool", "submit", dmg,
     "--keychain-profile", env.APPLE_KEYCHAIN_PROFILE, "--wait", "--output-format", "json"], { encoding: "utf8", env }));

@@ -662,7 +662,7 @@ describe("buildContainerArgs", () => {
 
     it("defaults to the gateway process uid:gid", () => {
       vi.stubEnv("MAGE_CONTAINER_USER", "");
-      vi.stubEnv("AIHUB_CONTAINER_USER", "");
+      vi.stubEnv("YOPLAI_CONTAINER_USER", "");
       vi.spyOn(process as Required<NodeJS.Process>, "getuid").mockReturnValue(
         1234
       );

@@ -197,9 +197,9 @@ function readReportOptions(
   }
   if (!explicit && !useCallingConversation) return {};
 
-  const agentId = process.env.MAGE_CONVERSATION_AGENT_ID;
-  const owner = process.env.MAGE_CONVERSATION_OWNER_ID;
-  const origin = process.env.MAGE_CONVERSATION_REF;
+  const agentId = readEnv("CONVERSATION_AGENT_ID");
+  const owner = readEnv("CONVERSATION_OWNER_ID");
+  const origin = readEnv("CONVERSATION_REF");
   if (!agentId || !owner || !origin) {
     if (explicit) {
       command.error("error: subagent report-back requires Durable Main or a private thread");
@@ -247,7 +247,7 @@ export function registerSubagentCommands(program: Command): void {
     .action(async (opts, command: Command) => {
       const { reportBack } = readReportOptions(opts, command);
       const res = await createRuntimeSubagentHandlers().start({
-        agentId: process.env.MAGE_CONVERSATION_AGENT_ID,
+        agentId: readEnv("CONVERSATION_AGENT_ID"),
         cli: opts.cli,
         profile: opts.profile,
         cwd: opts.cwd,

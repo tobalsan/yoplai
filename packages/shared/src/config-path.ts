@@ -23,157 +23,103 @@ function trimValue(value: string | undefined): string | undefined {
   return next ? next : undefined;
 }
 
-const warnedEnvVars = new Set<string>();
+const warnings = new Set<string>();
 
-/**
- * Reads a MAGE_<suffix> env var, falling back to the deprecated
- * AIHUB_<suffix> form (warning once per suffix). `name` may be the bare
- * suffix ("HOME") or the full MAGE_ name ("MAGE_HOME").
- */
-export function readEnv(name: string): string | undefined {
-  const suffix = name.startsWith("MAGE_") ? name.slice("MAGE_".length) : name;
-
-  const value = trimValue(process.env[`MAGE_${suffix}`]);
-  if (value) return value;
-
-  const legacyValue = trimValue(process.env[`AIHUB_${suffix}`]);
-  if (legacyValue) {
-    if (!warnedEnvVars.has(suffix)) {
-      warnedEnvVars.add(suffix);
-      console.warn(
-        `[config] AIHUB_${suffix} is deprecated; set MAGE_${suffix} instead.`
-      );
-    }
-    return legacyValue;
-  }
-
-  return undefined;
+function warnOnce(key: string, message: string): void {
+  if (warnings.has(key)) return;
+  warnings.add(key);
+  console.warn(message);
 }
 
-const HOME_PLACEHOLDER = /^\$(MAGE|AIHUB)_HOME(?=\/|$)/;
-let warnedHomePlaceholder = false;
+/** Read a bare suffix or a full MAGE_ variable name, with the older name as a fallback. */
+export function readEnv(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const suffix = name.startsWith("MAGE_") ? name.slice("MAGE_".length) : name;
+  const value = trimValue(env[`MAGE_${suffix}`]);
+  if (value) return value;
 
-/**
- * Expands a leading `$MAGE_HOME` placeholder inside a config *value* (e.g.
- * `"$MAGE_HOME/agents/*"`), accepting the deprecated `$AIHUB_HOME` form
- * (warning once) so configs written before the rename keep resolving.
- * Values without the placeholder are returned unchanged.
- */
+  const legacyKey = `YOPLAI_${suffix}`;
+  const legacyValue = trimValue(env[legacyKey]);
+  if (legacyValue) {
+    warnOnce(legacyKey, `[config] ${legacyKey} is deprecated; set MAGE_${suffix} instead.`);
+  }
+  return legacyValue;
+}
+
+/** Expose the same settings to children and extensions that still read YOPLAI_ names. */
+export function withLegacyEnv<Value extends string | undefined>(env: Record<string, Value>): Record<string, Value> {
+  const mirrored = { ...env };
+  for (const [key, value] of Object.entries(env)) {
+    if (!key.startsWith("MAGE_")) continue;
+    const legacyKey = `YOPLAI_${key.slice("MAGE_".length)}`;
+    // A blank value leaves readEnv's fallback active. An explicit undefined clears both names.
+    if (value !== undefined && !value.trim() && trimValue(env[legacyKey])) continue;
+    mirrored[legacyKey] = value;
+  }
+  return mirrored;
+}
+
+const HOME_PLACEHOLDER = /^\$(MAGE|YOPLAI)_HOME(?=\/|$)/;
+
 export function expandHomePlaceholder(value: string, homeDir: string): string {
   const match = HOME_PLACEHOLDER.exec(value);
   if (!match) return value;
-
-  if (match[1] === "AIHUB" && !warnedHomePlaceholder) {
-    warnedHomePlaceholder = true;
-    console.warn(
-      "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $MAGE_HOME."
-    );
+  if (match[1] === "YOPLAI") {
+    warnOnce("$YOPLAI_HOME", "[config] $YOPLAI_HOME in config values is deprecated; rewrite it as $MAGE_HOME.");
   }
-
   return homeDir + value.slice(match[0].length);
 }
 
-const CONFIG_FILENAME = "mage.json";
-const LEGACY_CONFIG_FILENAME = "aihub.json";
+export const CONFIG_NAMES = ["mage.json", "yoplai.json"] as const;
 
-/** True when `dir` holds a config file under the current or the legacy name. */
-function hasConfigFile(dir: string): boolean {
-  return (
-    fs.existsSync(path.join(dir, CONFIG_FILENAME)) ||
-    fs.existsSync(path.join(dir, LEGACY_CONFIG_FILENAME))
-  );
+function isConfigFile(file: string): boolean {
+  return fs.statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
-let warnedLegacyHomeEnv = false;
-let warnedLegacyConfigEnv = false;
-let warnedLegacyConfigEnvPredecessor = false;
-let warnedLegacyDefaultHomeDir = false;
+export function hasConfigFile(dir: string): boolean {
+  return CONFIG_NAMES.some((name) => isConfigFile(path.join(dir, name)));
+}
 
-export function resolveHomeDir(): string {
-  const homeDir = trimValue(process.env.MAGE_HOME);
-  if (homeDir) return expandPath(homeDir);
-
-  const legacyHomeDir = trimValue(process.env.AIHUB_HOME);
-  if (legacyHomeDir) {
-    if (!warnedLegacyHomeEnv) {
-      warnedLegacyHomeEnv = true;
-      console.warn("[config] AIHUB_HOME is deprecated; set MAGE_HOME instead.");
-    }
-    return expandPath(legacyHomeDir);
-  }
-
-  const legacyConfigPath = trimValue(process.env.MAGE_CONFIG);
-  if (legacyConfigPath) {
-    if (!warnedLegacyConfigEnv) {
-      warnedLegacyConfigEnv = true;
-      console.warn(
-        "[config] MAGE_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
-      );
-    }
-    return path.dirname(expandPath(legacyConfigPath));
-  }
-
-  const legacyConfigPathPredecessor = trimValue(process.env.AIHUB_CONFIG);
-  if (legacyConfigPathPredecessor) {
-    if (!warnedLegacyConfigEnvPredecessor) {
-      warnedLegacyConfigEnvPredecessor = true;
-      console.warn(
-        "[config] AIHUB_CONFIG is deprecated; set MAGE_HOME to the containing directory instead."
-      );
-    }
-    return path.dirname(expandPath(legacyConfigPathPredecessor));
-  }
-
-  // Key on the config file, never on directory existence: an empty ~/.mage
-  // created by any stray write would otherwise silently sever a legacy install
-  // from its config, .env and auth.json.
-  const defaultHomeDir = path.join(os.homedir(), ".mage");
+export function resolveDefaultHomeDir(userHome: string): string {
+  // Check for a config so a stray empty directory cannot hide an existing install.
+  const defaultHomeDir = path.join(userHome, ".mage");
   if (hasConfigFile(defaultHomeDir)) return defaultHomeDir;
 
-  const legacyDefaultHomeDir = path.join(os.homedir(), ".aihub");
-  if (hasConfigFile(legacyDefaultHomeDir)) {
-    if (!warnedLegacyDefaultHomeDir) {
-      warnedLegacyDefaultHomeDir = true;
-      console.warn(
-        `[config] Using legacy ${legacyDefaultHomeDir}; migrate it to ${defaultHomeDir} or set MAGE_HOME.`
-      );
-    }
-    return legacyDefaultHomeDir;
+  const legacyHomeDir = path.join(userHome, ".yoplai");
+  if (hasConfigFile(legacyHomeDir)) {
+    warnOnce(".yoplai", `[config] Using legacy ${legacyHomeDir}; migrate it to ${defaultHomeDir} or set MAGE_HOME.`);
+    return legacyHomeDir;
   }
-
   return defaultHomeDir;
 }
 
-let warnedLegacyConfigFilename = false;
+export function resolveHomeDir(): string {
+  const homeDir = readEnv("HOME");
+  if (homeDir) return expandPath(homeDir);
+
+  const legacyConfigPath = trimValue(process.env.YOPLAI_CONFIG);
+  if (legacyConfigPath) {
+    warnOnce("YOPLAI_CONFIG", "[config] YOPLAI_CONFIG is deprecated; set MAGE_HOME to the containing directory instead.");
+    return path.dirname(expandPath(legacyConfigPath));
+  }
+  return resolveDefaultHomeDir(os.homedir());
+}
 
 export function getDefaultConfigPath(): string {
   const homeDir = resolveHomeDir();
-  const configPath = path.join(homeDir, CONFIG_FILENAME);
-  if (fs.existsSync(configPath)) return configPath;
+  const configPath = path.join(homeDir, CONFIG_NAMES[0]);
+  if (isConfigFile(configPath)) return configPath;
 
-  const legacyConfigPath = path.join(homeDir, LEGACY_CONFIG_FILENAME);
-  if (fs.existsSync(legacyConfigPath)) {
-    if (!warnedLegacyConfigFilename) {
-      warnedLegacyConfigFilename = true;
-      console.warn(
-        `[config] Using legacy ${legacyConfigPath}; rename it to ${configPath} to migrate.`
-      );
-    }
+  const legacyConfigPath = path.join(homeDir, CONFIG_NAMES[1]);
+  if (isConfigFile(legacyConfigPath)) {
+    warnOnce("yoplai.json", `[config] Using legacy ${legacyConfigPath}; rename it to ${configPath} to migrate.`);
     return legacyConfigPath;
   }
-
   return configPath;
 }
 
-/** Test-only: resets the once-per-process warning flags in this module. */
+/** Test-only: reset the once-per-process warning flags. */
 export function resetConfigPathWarningsForTests(): void {
-  warnedEnvVars.clear();
-  warnedHomePlaceholder = false;
-  warnedLegacyHomeEnv = false;
-  warnedLegacyConfigEnv = false;
-  warnedLegacyConfigEnvPredecessor = false;
-  warnedLegacyDefaultHomeDir = false;
-  warnedLegacyConfigFilename = false;
+  warnings.clear();
 }
 
 export function resolveConfigPath(configPath?: string): string {

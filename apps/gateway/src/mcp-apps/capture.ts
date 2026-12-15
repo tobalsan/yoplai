@@ -23,6 +23,7 @@ export type McpAppRecord = {
 type RecordScope = { agentId: string; sessionId: string; ownerUserId?: string | null };
 type CaptureIdentity = { agentId: string; sessionId: string; userId?: string; sessionOwnerId?: string | null };
 type CaptureContext = CaptureIdentity & { toolCallId?: string; signal?: AbortSignal };
+// These server and resource IDs are stored in chat history and shared with linked gateways.
 export const mageFileView: McpAppView = { server: "yoplai", tool: "send_file", resourceUri: "ui://yoplai/file-viewer" };
 export const mageDashboardView: McpAppView = { server: "yoplai", tool: "dashboard", resourceUri: "ui://yoplai/dashboard" };
 export const mageExtensionFrameView: McpAppView = { server: "yoplai", tool: "extension-frame", resourceUri: "ui://yoplai/extension-frame" };

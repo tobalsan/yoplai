@@ -28,6 +28,7 @@ const context = BACKGROUND_CONTEXT;
 /** The CLI session a Durable conversation is using: its runtime, first input and estimated size in tokens. */
 type CliSession = { runtime: string; since: EntryId; tokens: number };
 
+// Durable stores persist these identifiers across upgrades.
 export const RuntimeDoc = defineDoc<{ dispatched?: EntryId; dispatchedTask?: TaskId; session?: CliSession; sessionMeta: Record<string, JsonValue> }>({
   kind: "yoplai.runtime",
   version: 1,

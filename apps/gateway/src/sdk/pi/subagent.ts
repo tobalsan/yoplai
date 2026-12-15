@@ -90,7 +90,7 @@ export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, 
       spawnHook: (context) => {
         const env = { ...context.env, ...durableShellEnv(agent, loadConfig()) };
         for (const key of Object.keys(env)) {
-          if (key.startsWith("MAGE_CONVERSATION_")) delete env[key];
+          if (key.startsWith("MAGE_CONVERSATION_") || key.startsWith("YOPLAI_CONVERSATION_")) delete env[key];
         }
         return { ...context, env };
       },

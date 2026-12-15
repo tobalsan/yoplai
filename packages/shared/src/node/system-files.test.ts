@@ -103,7 +103,7 @@ describe("resolveSystemFiles", () => {
     expect(files[0].content).toBe("home");
   });
 
-  it("resolves the legacy $AIHUB_HOME placeholder with a deprecation warning", async () => {
+  it("resolves the legacy $YOPLAI_HOME placeholder with a deprecation warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubEnv("MAGE_HOME", "");
     dir = await tempDir();
@@ -116,13 +116,13 @@ describe("resolveSystemFiles", () => {
     await fs.writeFile(homeFile, "home");
     const files = await resolveSystemFiles({
       workspaceDir: dir,
-      systemFiles: ["$AIHUB_HOME/system-file-legacy-test.md"],
+      systemFiles: ["$YOPLAI_HOME/system-file-legacy-test.md"],
     });
     expect(files).toHaveLength(1);
     expect(files[0].absolutePath).toBe(homeFile);
     expect(files[0].content).toBe("home");
     expect(warn).toHaveBeenCalledWith(
-      "[config] $AIHUB_HOME in config values is deprecated; rewrite it as $MAGE_HOME."
+      "[config] $YOPLAI_HOME in config values is deprecated; rewrite it as $MAGE_HOME."
     );
   });
 });

@@ -7,7 +7,8 @@ import { errorPageUrl } from "./error-page.js";
 import { chromeUserAgent, decideNavigation, decideWindowOpen, isOAuthFrame, isPermissionAllowed } from "./links.js";
 import { LogBuffer } from "./log-buffer.js";
 import { createDevLaunchPlan, createPackagedLaunchPlan, type LaunchPlan, type LaunchPorts } from "./launch-plan.js";
-import { resolveHome, seedHome } from "./packaged-env.js";
+import { preparePackagedHome } from "./packaged-env.js";
+import { readEnv } from "@mage/shared/config-path";
 import { readSplashPreference, writeSplashPreference } from "./preferences.js";
 import { fallbackPath, probeShellPath } from "./shell-path.js";
 import { startStack } from "./stack.js";
@@ -47,8 +48,7 @@ const hasInstanceLock = !app.isPackaged || app.requestSingleInstanceLock();
 let packagedReady: Promise<void> | null = null;
 function preparePackagedPlan(): Promise<void> {
   packagedReady ??= (async () => {
-    const home = resolveHome(process.env, app.getPath("appData"));
-    seedHome(home);
+    const home = preparePackagedHome(process.env, app.getPath("appData"));
     const shellPath = await probeShellPath({ parentEnv: process.env }).catch(() => fallbackPath(process.env.PATH));
     createPlan = (ports) =>
       createPackagedLaunchPlan(ports, {
@@ -209,7 +209,7 @@ async function startAndLoad(mode: SplashMode): Promise<void> {
     const stack = await stackController.restart();
     if (await pageLoaded && isCurrent()) {
       await win.webContents.executeJavaScript("window.mageSplash.finish()").catch(() => undefined);
-      if (isCurrent() && process.env.MAGE_SPLASH_STATS === "1") {
+      if (isCurrent() && readEnv("SPLASH_STATS") === "1") {
         const stats = await win.webContents.executeJavaScript("window.mageSplash.stats()").catch(() => null);
         if (isCurrent() && stats) console.log("[desktop] splash stats", JSON.stringify(stats));
       }

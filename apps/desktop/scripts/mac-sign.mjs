@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { readEnv } from "../../../packages/shared/src/config-path.ts";
 import { developerIdRequirement } from "./mac-release.mjs";
 
 const MACH_O_MAGIC = new Set([
@@ -59,5 +60,5 @@ export default async function sign(options, packager) {
   };
   // Call the default signer before electron-builder submits the app.
   await packager.doSign({ ...options, ignore }, {}, { name: options.identity, hash: options.identity });
-  checkMachOSignatures(options.app, process.env.MAGE_SIGNING_TEAM);
+  checkMachOSignatures(options.app, readEnv("SIGNING_TEAM"));
 }

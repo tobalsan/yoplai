@@ -56,6 +56,7 @@ export type MainIdentityMap = {
   teamParents?: Record<string, TeamParent>;
 };
 
+// Durable stores persist these identifiers across upgrades.
 export const MainMap = defineDoc<MainIdentityMap>({
   kind: "yoplai.main",
   version: 1,

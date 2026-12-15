@@ -80,15 +80,18 @@ export async function listAgentDashboards(
       // A missing draft does not remove its durable registration.
     }
     const title = dashboardTitle(html, entry.slug);
-    let params: string[] = [];
+    let paramContent: string | undefined;
     for (const meta of html.matchAll(/<meta\b([^>]*)>/gi)) {
       const values = attributes(meta[1]);
-      if (values.get("name") !== "mage:params") continue;
-      params = (values.get("content") || "").split(",").map((value) => value.trim()).filter(Boolean);
-      break;
+      if (values.get("name") === "mage:params") {
+        paramContent = values.get("content") ?? "";
+        break;
+      }
+      if (values.get("name") === "yoplai:params") paramContent ??= values.get("content") ?? "";
     }
+    const params = (paramContent ?? "").split(",").map((value) => value.trim()).filter(Boolean);
     const linksTo = new Set<string>();
-    for (const match of html.matchAll(/MAGE\.link\(\s*["']([^"']+)["']/g)) {
+    for (const match of html.matchAll(/(?:MAGE|YOPLAI)\.link\(\s*["']([^"']+)["']/g)) {
       try {
         const target = normalizeDashboardSlug(match[1]);
         if (target !== entry.slug && visibleSlugs.has(target)) linksTo.add(target);

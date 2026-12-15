@@ -603,7 +603,7 @@ describe("refreshTailscaleServe", () => {
     vi.restoreAllMocks();
   });
 
-  it("clears the legacy /aihub serve path exactly once before enabling the new paths", async () => {
+  it("clears the legacy /yoplai serve path exactly once before enabling the new paths", async () => {
     const mod = await import("./index.js");
     execSync.mockClear();
 
@@ -611,7 +611,7 @@ describe("refreshTailscaleServe", () => {
 
     const firstRoundCalls = execSync.mock.calls.map((call) => String(call[0]));
     expect(
-      firstRoundCalls.some((cmd) => cmd.includes("--set-path=/aihub off"))
+      firstRoundCalls.some((cmd) => cmd.includes("--set-path=/yoplai off"))
     ).toBe(true);
     expect(
       firstRoundCalls.some((cmd) => cmd.includes("--set-path=/mage "))
@@ -623,7 +623,7 @@ describe("refreshTailscaleServe", () => {
       firstRoundCalls.some((cmd) => cmd.includes("--set-path=/ws "))
     ).toBe(true);
     const legacyCleanupCall = execSync.mock.calls.find((call) =>
-      String(call[0]).includes("--set-path=/aihub off")
+      String(call[0]).includes("--set-path=/yoplai off")
     );
     expect(legacyCleanupCall?.[1]).toMatchObject({
       stdio: ["ignore", "ignore", "pipe"],
@@ -634,7 +634,7 @@ describe("refreshTailscaleServe", () => {
 
     const secondRoundCalls = execSync.mock.calls.map((call) => String(call[0]));
     expect(
-      secondRoundCalls.some((cmd) => cmd.includes("--set-path=/aihub off"))
+      secondRoundCalls.some((cmd) => cmd.includes("--set-path=/yoplai off"))
     ).toBe(false);
   });
 
@@ -642,7 +642,7 @@ describe("refreshTailscaleServe", () => {
     const mod = await import("./index.js");
     execSync.mockClear();
     execSync.mockImplementation((cmd: string) => {
-      if (String(cmd).includes("--set-path=/aihub off")) {
+      if (String(cmd).includes("--set-path=/yoplai off")) {
         throw new Error("tailscale exited with code 1");
       }
       return "";

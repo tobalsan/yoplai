@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
-import { channelWorkspace, getAgentDataDir, resolveAgentConfigRoute, resolveBindHost, sanitizeAgentToolName } from "@mage/shared";
+import { channelWorkspace, getAgentDataDir, readEnv, resolveAgentConfigRoute, resolveBindHost, sanitizeAgentToolName } from "@mage/shared";
 import type {
   DeliverySink,
   ChannelAdmission,
@@ -296,7 +296,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
       const config = loadConfig();
       const bindHost = config.gateway?.host ?? resolveBindHost(config.gateway?.bind);
       const host = bindHost === "0.0.0.0" || bindHost === "::" ? "127.0.0.1" : bindHost;
-      const port = process.env.MAGE_GATEWAY_PORT ?? config.gateway?.port ?? 4000;
+      const port = readEnv("GATEWAY_PORT") ?? config.gateway?.port ?? 4000;
       const gatewayUrl = sandboxed
         ? resolveContainerGatewayUrl(config)
         : `http://${host.includes(":") ? `[${host}]` : host}:${port}`;

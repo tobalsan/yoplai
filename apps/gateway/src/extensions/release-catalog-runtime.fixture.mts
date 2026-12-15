@@ -709,6 +709,10 @@ switch (mode) {
     for (const id of ["canvas", "slack"]) await install(409, id);
     catalogEntries = [{ ...fixture.entry, id: "future", minMage: "999.0.0" }, ...fixture.catalog.extensions];
     await refresh();
+    const catalog = JSON.parse(await call("GET", collection, 200));
+    const future = catalog.entries.find((entry: { id: string }) => entry.id === "future");
+    assert.equal(future.minMage, "999.0.0");
+    assert.equal(future.minYoplai, "999.0.0");
     assert.match(await install(409, "future"), /needs Mage/);
     for (const id of ["manual", "invalid", "linked"]) {
       const folder = path.join(root, id);

@@ -66,6 +66,7 @@ export function viewKey(view: Pick<McpAppViewReference, "server" | "resourceUri"
   return view.server + "\n" + view.resourceUri + (key !== undefined ? "\n" + key : "");
 }
 
+// Dashboard IDs are read from stored history and linked gateway responses.
 const DASHBOARD_VIEW = { server: "yoplai", resourceUri: "ui://yoplai/dashboard" };
 
 /** The tab key of a dashboard. A remote one is qualified by its gateway, so it never meets a local one with the same ID. */

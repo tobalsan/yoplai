@@ -33,13 +33,13 @@ async function setupAgentEnv() {
 }
 
 describe("config loading", () => {
-  const prevConfig = process.env.MAGE_CONFIG;
+  const prevConfig = process.env.YOPLAI_CONFIG;
   const prevHome = process.env.MAGE_HOME;
 
   afterEach(() => {
     clearConfigCacheForTests();
-    if (prevConfig === undefined) delete process.env.MAGE_CONFIG;
-    else process.env.MAGE_CONFIG = prevConfig;
+    if (prevConfig === undefined) delete process.env.YOPLAI_CONFIG;
+    else process.env.YOPLAI_CONFIG = prevConfig;
     if (prevHome === undefined) delete process.env.MAGE_HOME;
     else process.env.MAGE_HOME = prevHome;
   });

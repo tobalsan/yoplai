@@ -3,12 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { resetConfigPathWarningsForTests } from "@mage/shared/config-path";
 import { createDevHome, seedDevHome } from "./dev-home.js";
 
 let root: string;
 let userHome: string;
 let appData: string;
 beforeEach(() => {
+  resetConfigPathWarningsForTests();
   root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-dev-home-"));
   userHome = path.join(root, "user");
   appData = path.join(root, "app-data");
@@ -30,6 +32,26 @@ it("uses the default home even when the legacy home exists", () => {
   expect(parseEnv(fs.readFileSync(path.join(selected.home, ".env"), "utf8")).OAUTH_ENCRYPTION_KEY).toMatch(/^[\w-]{43}$/);
 });
 
+it("uses the Yoplai source home in place and warns only when a legacy option is selected", () => {
+  const legacy = path.join(userHome, ".yoplai");
+  const current = path.join(userHome, ".mage");
+  fs.mkdirSync(legacy);
+  fs.mkdirSync(current);
+  fs.writeFileSync(path.join(legacy, "yoplai.json"), "{}");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(createDevHome({ HOME: userHome }, [], appData).home).toBe(legacy);
+    expect(createDevHome({ HOME: userHome }, [], appData).home).toBe(legacy);
+    fs.writeFileSync(path.join(current, "mage.json"), "{}");
+    expect(createDevHome({ HOME: userHome }, [], appData).home).toBe(current);
+    expect(createDevHome({ HOME: userHome, YOPLAI_HOME: "~/.yoplai" }, [], appData).home).toBe(legacy);
+    expect(createDevHome({ HOME: userHome, MAGE_HOME: "~/.mage", YOPLAI_HOME: "~/.yoplai" }, [], appData).home).toBe(current);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(fs.lstatSync(legacy).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(legacy, "yoplai.json"), "utf8")).toBe("{}");
+  } finally { warn.mockRestore(); }
+});
+
 it("expands a quoted tilde and isolates user data by home and mode", () => {
   const env = { HOME: userHome, MAGE_HOME: "~/state", MAGE_DESKTOP_DEV_PARENT: root };
   const persistent = createDevHome(env, [], appData);
@@ -48,7 +70,7 @@ it("expands a quoted tilde and isolates user data by home and mode", () => {
   expect(new Set([persistent.userData, fresh.userData, next.userData]).size).toBe(3);
 });
 
-it.each(["aihub.json", "mage.json"])("preserves an older home with %s", (name) => {
+it.each(["yoplai.json", "mage.json"])("preserves an older home with %s", (name) => {
   const env = { HOME: userHome, MAGE_HOME: "~/older" };
   const selected = createDevHome(env, [], appData);
   const oldFiles = {
@@ -69,7 +91,7 @@ it.each(["aihub.json", "mage.json"])("preserves an older home with %s", (name) =
   for (const [relative, contents] of Object.entries(oldFiles)) {
     expect(fs.readFileSync(path.join(selected.home, relative))).toEqual(Buffer.from(contents));
   }
-  if (name === "aihub.json") expect(fs.existsSync(path.join(selected.home, "mage.json"))).toBe(false);
+  if (name === "yoplai.json") expect(fs.existsSync(path.join(selected.home, "mage.json"))).toBe(false);
 });
 
 it("appends a key after the original bytes and does not append it twice", () => {

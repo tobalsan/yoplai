@@ -403,7 +403,7 @@ describe("agent management over HTTP", () => {
     const osHome = await fs.mkdtemp(path.join(home, "os-home-"));
     const previousHome = process.env.HOME;
     const standardConfig = path.join(home, "mage.json");
-    const legacyConfig = path.join(home, "aihub.json");
+    const legacyConfig = path.join(home, "yoplai.json");
     const configSource = path.join(await fs.mkdtemp(path.join(home, "config-source-")), "settings.json");
     const initial = await fs.readFile(standardConfig, "utf8");
     await fs.rename(standardConfig, configSource);

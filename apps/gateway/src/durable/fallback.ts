@@ -19,6 +19,7 @@ type Attempt = {
 };
 
 type ModelSelection = ModelRef & { source?: ModelSource; mode?: NonNullable<AgentConfig["auth"]>["mode"] };
+// Durable stores persist these identifiers across upgrades.
 const FallbackDoc = defineDoc<{ model?: ModelRef; primary?: ModelSelection; attempts: Record<string, Attempt>; cancelled?: boolean }>({
   kind: "yoplai.fallback",
   version: 1,

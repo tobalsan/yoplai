@@ -7,11 +7,12 @@ pnpm build
 pnpm mage --help
 ```
 
-For global command during development:
+To install the CLI from your checkout, put the pnpm global bin directory on your PATH:
 
 ```bash
-pnpm --filter @mage/gateway build
-pnpm link --global ./apps/gateway
+pnpm build
+pnpm add --global "link:$PWD/apps/gateway"
+mage --help
 ```
 
 ## Command families
@@ -75,7 +76,7 @@ MAGE_TOKEN=... \
 pnpm mage subagents list
 ```
 
-Local config commands use `--config` then `$MAGE_HOME/mage.json`. `MAGE_CONFIG` exists only as deprecated home-derivation fallback.
+Local config commands use `--config` then the [default config search](configuration.md#legacy-yoplai-names).
 
 ## Agent migration
 

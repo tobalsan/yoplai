@@ -5,6 +5,7 @@
     "outDir": "dist",
     "composite": true
   },
+  "references": [{ "path": "../../packages/shared" }],
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]
 }

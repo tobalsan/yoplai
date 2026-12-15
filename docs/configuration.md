@@ -502,9 +502,16 @@ Agent-to-agent callers can identify the sending agent and hop count. Root `agent
 
 Startup and reload ignore `extensions.board`, `extensions.projects`, and `extensions.threadit` in root config and agent YAML before resolving secrets. The gateway warns once per operation with the extension IDs and leaves the config files untouched. Top-level `taskboard` and `projects` are obsolete. See the [release notes](../CHANGELOG.md#unreleased) for retained data.
 
-Mage still accepts deprecated `AIHUB_HOME`, `MAGE_CONFIG`, `AIHUB_CONFIG`, other `AIHUB_*` aliases, `$AIHUB_HOME` placeholders, `~/.aihub`, and `aihub.json` with warnings. Migrate to `MAGE_HOME`, `MAGE_*`, `$MAGE_HOME`, `~/.mage`, and `mage.json`; compatibility is fallback, not preferred configuration.
-
 Use `pnpm mage agents migrate` for centralized v2 `agents[]` records. Do not hand-convert current v3 agent folders back into inline objects.
+
+### Legacy Yoplai names
+
+- Set `MAGE_HOME` and other `MAGE_*` environment variables for new installs. Each corresponding `YOPLAI_*` variable still works when the Mage variable is unset, with one warning per name.
+- Home selection checks `MAGE_HOME`, `YOPLAI_HOME`, then the directory of `YOPLAI_CONFIG`. Without an override, it uses `~/.mage` if it contains a config, then `~/.yoplai` if it contains one. A new install uses `~/.mage`.
+- In the selected home, `mage.json` takes precedence over `yoplai.json`. Use `$MAGE_HOME` in config values. Older values starting with `$YOPLAI_HOME` still expand with a warning.
+- The `yoplai` CLI alias still works. Run `mage gateway install` to migrate a service under `com.yoplai.gateway` to `com.mage.gateway`.
+- Curated skills can still use `.yoplai.json`. A `.mage.json` sidecar takes precedence.
+- Pinned `yoplai-agent` images still work. The default is `mage-agent:latest`. If your install cannot build images, run `docker tag yoplai-agent:latest mage-agent:latest` or set `sandbox.image` explicitly.
 
 ## OneCLI
 

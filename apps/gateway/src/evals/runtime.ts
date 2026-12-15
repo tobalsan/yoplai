@@ -31,7 +31,7 @@ import {
   createExtensionContext,
 } from "../extensions/context.js";
 import { runAgent } from "../agents/index.js";
-import type { StreamEvent } from "@mage/shared";
+import { readEnv, type StreamEvent } from "@mage/shared";
 import { TrajectoryBuilder, type AtifTrajectory } from "./trajectory.js";
 import { getDashboardRegistry } from "../canvas/store.js";
 import { listDashboardSlugs, openDashboardFile } from "../canvas/dashboard-files.js";
@@ -159,7 +159,7 @@ class EventCollector {
  * verifier failures are the right place to differentiate.
  */
 export async function runEval(opts: RunEvalOptions): Promise<RunEvalOutcome> {
-  const actorUserId = `eval:${path.resolve(opts.configPath ?? process.env.MAGE_HOME ?? process.cwd())}`;
+  const actorUserId = `eval:${path.resolve(opts.configPath ?? readEnv("HOME") ?? process.cwd())}`;
   // 1. Load + resolve config (same path as `mage send`)
   const rawConfig = loadConfig(opts.configPath);
   const resolvedStartupConfig = await resolveStartupConfig(rawConfig);

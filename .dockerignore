@@ -15,3 +15,8 @@ examples/harbor/jobs
 docs
 *.log
 .DS_Store
+
+# Local config and compatibility homes must stay out of build contexts.
+**/.mage
+**/.yoplai
+**/.mage-e2e

@@ -73,7 +73,7 @@ function resetTailscaleServe(): void {
 // Pre-rename tailscale serve path. `tailscale serve` writes into tailscaled's
 // persistent serve config, which lives outside this repo and survives
 // restarts/reboots, so upgrading the binary alone does not remove it.
-const LEGACY_SERVE_PATH = "/aihub";
+const LEGACY_SERVE_PATH = "/yoplai";
 let clearedLegacyServePath = false;
 
 function clearLegacyTailscaleServePath(): void {

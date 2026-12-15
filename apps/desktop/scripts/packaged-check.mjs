@@ -37,7 +37,10 @@ async function checkRuntime(mode, resources) {
 
   const { getBuiltInExtensionRegistrations } = await load("extensions/registry.js");
   const bundled = getBuiltInExtensionRegistrations();
-  assert.equal(bundled.length, 16);
+  assert.deepEqual(bundled.map(({ id }) => id).sort(), [
+    "discord", "heartbeat", "human-chat", "irc", "langfuse", "mattermost", "multiUser",
+    "orchestrator", "scheduler", "slack", "subagents", "telegram", "webhooks",
+  ]);
   for (const { id, load: loadExtension } of bundled) assert.equal((await loadExtension()).id, id);
   console.log(`PASS extensions: ${bundled.map(({ id }) => id).join(", ")}`);
 

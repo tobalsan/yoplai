@@ -33,6 +33,7 @@ export type DeliveryFixture = {
   afterSend?: (signal: AbortSignal) => Promise<void>;
 };
 
+// Durable stores persist these identifiers across upgrades.
 const DeliveryDoc = defineDoc<{ routes: Record<string, PendingRoute | PendingRoute[]>; effects: Record<string, Effect> }>({
   kind: "yoplai.channel-delivery",
   scope: "session",

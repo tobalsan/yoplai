@@ -19,8 +19,8 @@ export type ActiveTurnsFile = {
   turns: ActiveTurnEntry[];
 };
 
-export function activeTurnsPath(): string {
-  return path.join(CONFIG_DIR, "run", "active-turns.json");
+export function activeTurnsPath(homeDir = CONFIG_DIR): string {
+  return path.join(homeDir, "run", "active-turns.json");
 }
 
 let sessionTurns: ActiveTurnEntry[] = [];

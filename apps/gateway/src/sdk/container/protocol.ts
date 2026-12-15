@@ -23,7 +23,7 @@ function warnLegacyMarkersOnce(): void {
   if (warnedLegacyMarkers) return;
   warnedLegacyMarkers = true;
   console.warn(
-    "[container] Received legacy ---AIHUB_*--- protocol markers; this container image predates the mage rename. Rebuild the sandbox image to pick up the current agent-runner."
+    "[container] Received legacy ---YOPLAI_*--- protocol markers; this container image predates the mage rename. Rebuild the sandbox image to pick up the current agent-runner."
   );
 }
 

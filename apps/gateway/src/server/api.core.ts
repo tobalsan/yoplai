@@ -448,12 +448,23 @@ function extensionCatalogError(c: Context, error: unknown) {
   return c.json({ error: error instanceof Error ? error.message : "The extension operation failed." }, 409);
 }
 
+// Linked gateways can serve an older admin UI during an upgrade.
+function catalogRowToWire<T extends { minMage?: string }>(row: T) {
+  return row.minMage === undefined ? row : { ...row, minYoplai: row.minMage };
+}
+
 api.get(extensionCatalogPath, async (c) => {
-  try { return c.json(await withExtensionMutation(() => listReleaseCatalog(loadConfig()), true)); }
+  try {
+    const view = await withExtensionMutation(() => listReleaseCatalog(loadConfig()), true);
+    return c.json({ ...view, entries: view.entries.map(catalogRowToWire) });
+  }
   catch (error) { return extensionCatalogError(c, error); }
 });
 api.post(`${extensionCatalogPath}/refresh`, async (c) => {
-  try { return c.json(await withExtensionMutation(() => listReleaseCatalog(loadConfig(), true), true)); }
+  try {
+    const view = await withExtensionMutation(() => listReleaseCatalog(loadConfig(), true), true);
+    return c.json({ ...view, entries: view.entries.map(catalogRowToWire) });
+  }
   catch (error) { return extensionCatalogError(c, error); }
 });
 api.get(`${extensionCatalogPath}/:id/runtime`, async (c) => {
@@ -482,7 +493,7 @@ api.post(`${extensionCatalogPath}/:id/install`, async (c) => {
     const { entry, action, previousSha256 } = await installFromCatalog(loadConfig(), c.req.param("id"), actorUserId);
     recordSettingsChange({ ...actor, actorUserId, action, targetType: "extension", targetId: entry.id,
       changes: [{ field: "sha256", before: previousSha256, after: entry.sha256 }] });
-    return c.json(entry);
+    return c.json(catalogRowToWire(entry));
   } catch (error) { return extensionCatalogError(c, error); }
 });
 api.delete(`${extensionCatalogPath}/:id`, async (c) => {

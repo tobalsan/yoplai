@@ -310,5 +310,5 @@ ownership — enabling multi-user mode is a fresh start for auth-owned state.
   unauthenticated requests (still attaching context if a valid session or
   bearer is present).
 - API sub-apps receive the auth context via the `x-mage-auth-context`
-  header so `requireAdmin` and `getRequestAuthContext` work inside nested
+  header, with `x-yoplai-auth-context` supplied for legacy extension releases, so `requireAdmin` and `getRequestAuthContext` work inside nested
   routers.

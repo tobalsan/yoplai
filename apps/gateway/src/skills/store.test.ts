@@ -107,6 +107,17 @@ it("rejects oversized decoded base64 content with the documented size error", as
   expect(await fs.readdir(home)).toEqual([]);
 });
 
+it("restricts a curated skill using the Yoplai sidecar until a Mage sidecar exists", async () => {
+  const directory = path.join(home, "skill-library/default/greetings");
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, "SKILL.md"), input().files[0].content);
+  await fs.writeFile(path.join(directory, ".yoplai.json"), '{"agents":["legacy-agent"]}');
+  const store = new SkillStore(home);
+  expect(await store.defaults()).toMatchObject([{ name: "greetings", agents: ["legacy-agent"] }]);
+  await fs.writeFile(path.join(directory, ".mage.json"), '{"agents":["current-agent"]}');
+  expect(await store.defaults()).toMatchObject([{ name: "greetings", agents: ["current-agent"] }]);
+});
+
 it("skips a curated skill when its present agent-restriction sidecar is null", async () => {
   const directory = path.join(home, "skill-library/default/greetings");
   await fs.mkdir(directory, { recursive: true });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { AgentConfig, GatewayConfig } from "@mage/shared";
+import { withLegacyEnv, type AgentConfig, type GatewayConfig } from "@mage/shared";
 import {
   getScriptMounts,
   resolveScriptLaunch,
@@ -49,18 +49,19 @@ export async function runSandboxedScript(
     }
     const containerPath = launch.containerPath!;
     const shellScript = launch.command === "bash";
+    const scriptEnv = input.env && withLegacyEnv(input.env);
     const createArgs = buildContainerArgs(agent, sandbox, mounts, homeDir, undefined, config.onecli, undefined, {
       name,
       command: shellScript ? "bash" : containerPath,
       args: shellScript ? [containerPath] : [],
-      env: input.env,
+      env: scriptEnv,
       keepStdin: input.stdin !== undefined,
     });
     if (abort.signal.aborted) throw new ScriptExecutionError("script failed (exit signal)", "signal", "");
     deadline = setTimeout(() => abort.abort(new DOMException("Script deadline exceeded", "TimeoutError")), input.timeoutMs);
     const setup = { timeoutMs: input.timeoutMs };
     const options = { signal: abort.signal };
-    const createOptions = input.env === undefined ? options : { ...options, env: { ...process.env, ...input.env } };
+    const createOptions = scriptEnv ? { ...options, env: { ...process.env, ...scriptEnv } } : options;
 
     createAttempted = true;
     await runScriptProcess("docker", createArgs, setup, createOptions).catch((error: unknown) => {

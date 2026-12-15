@@ -21,7 +21,7 @@
         if (window.mageDesktopTheme.takeWaitFirstScreen?.() || firstDesktopScreen) document.documentElement.setAttribute('data-desktop-first-screen', '');
       }
       var t;
-      try { t = localStorage.getItem('mage-theme') ?? localStorage.getItem('aihub-theme'); } catch {}
+      try { t = localStorage.getItem('mage-theme') ?? localStorage.getItem('yoplai-theme'); } catch {}
       if (desktop) {
         var choice = t === 'light' || t === 'dark' ? t : 'system';
         var saved = window.mageDesktopTheme.load(choice);

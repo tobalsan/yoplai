@@ -22,8 +22,9 @@ describe("onOAuthReturn", () => {
     const dispose = onOAuthReturn(cb);
     window.dispatchEvent(new Event("focus"));
     post({ type: "mage-oauth" });
-    post({ type: "aihub-oauth" });
+    post({ type: "yoplai-oauth" });
     expect(cb).toHaveBeenCalledTimes(3);
+    post({ type: "aihub-oauth" });
     post({ type: "other" });
     post("mage-oauth");
     post(null);
@@ -40,7 +41,7 @@ describe("onOAuthReturn", () => {
     post({ type: "mage-oauth" });
     post({ type: "mage-oauth", extension: "google" });
     expect(cb).not.toHaveBeenCalled();
-    post({ type: "aihub-oauth", extension: "mcp" });
+    post({ type: "yoplai-oauth", extension: "mcp" });
     window.dispatchEvent(new Event("focus"));
     expect(cb).toHaveBeenCalledTimes(2);
     dispose();

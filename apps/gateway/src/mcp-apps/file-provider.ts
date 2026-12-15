@@ -12,6 +12,7 @@ function unavailable(): never {
   throw Object.assign(new Error("File unavailable"), { name: "McpAppsError", reason: "not_app_visible" });
 }
 
+// File URIs are stored in existing chat history.
 export function createFileAppProvider(record: McpAppRecord): NonNullable<Extension["mcpApps"]> {
   return {
     async readResource(context, _server, uri) {

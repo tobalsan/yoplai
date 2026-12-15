@@ -1037,7 +1037,8 @@
     toastTimer = global.setTimeout(() => (toast.hidden = true), 6000);
   }
   async function saveControl(control) {
-    const mage = global.MAGE || {};
+    // Linked gateways can serve an older bootstrap with only the YOPLAI global.
+    const mage = global.MAGE || global.YOPLAI || {};
     const previous = savedValues.has(control)
       ? savedValues.get(control)
       : control.type === "checkbox"
@@ -1095,13 +1096,13 @@
     // Without an edit token (expired session, read-only impersonation) the
     // controls stay visible but cannot be used.
     const lock = () => {
-      if ((global.MAGE || {}).canEdit) return;
+      if ((global.MAGE || global.YOPLAI || {}).canEdit) return;
       for (const control of document.querySelectorAll(EDITABLE))
         control.disabled = true;
     };
     const watch = () => {
       lock();
-      if (!(global.MAGE || {}).canEdit && global.MutationObserver)
+      if (!(global.MAGE || global.YOPLAI || {}).canEdit && global.MutationObserver)
         new global.MutationObserver(lock).observe(document.body, {
           childList: true,
           subtree: true,

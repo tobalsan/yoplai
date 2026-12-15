@@ -62,10 +62,10 @@ class InstalledAgent(BaseInstalledAgent):
         )
 
         agent_id = self._resolve_agent_id(context)
-        # Fall back to the pre-rename `aihub` binary in case the base image
+        # Fall back to the pre-rename `yoplai` binary in case the base image
         # was built before the mage rename and only has that CLI baked in.
         cmd = (
-            "BIN=$(command -v mage || command -v aihub) &&"
+            "BIN=$(command -v mage || command -v yoplai) &&"
             ' "$BIN" eval run'
             f" --agent {shlex.quote(agent_id)}"
             f" --instruction-file {self.INSTRUCTION_PATH}"
@@ -96,11 +96,11 @@ class InstalledAgent(BaseInstalledAgent):
     def _resolve_agent_id(self, context: AgentContext) -> str:
         # task.toml [metadata] can set mage_agent to target a different
         # agent from the default. Harbor passes metadata through on
-        # AgentContext.metadata. aihub_agent is accepted for task.toml files
+        # AgentContext.metadata. yoplai_agent is accepted for task.toml files
         # written before the mage rename.
         metadata = getattr(context, "metadata", None) or {}
         if isinstance(metadata, dict):
-            value = metadata.get("mage_agent") or metadata.get("aihub_agent")
+            value = metadata.get("mage_agent") or metadata.get("yoplai_agent")
             if isinstance(value, str) and value:
                 return value
         if self.DEFAULT_AGENT is None:

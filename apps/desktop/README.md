@@ -2,6 +2,12 @@
 
 On Apple Silicon, `pnpm --filter @mage/desktop dist` builds an ad-hoc-signed `Mage.app` and DMG in `apps/desktop/release`. It does not use a Developer ID certificate or the notary service.
 
+## Upgrade from Yoplai.app
+
+Quit Yoplai.app before launching Mage.app. On first launch, Mage moves `~/Library/Application Support/Yoplai/home` to `~/Library/Application Support/Mage/home` if the old home has a config and the Mage home is empty or absent. A symlink at the old location preserves absolute paths saved in agents and chats. A running Yoplai process or a non-empty Mage home without a config blocks the move and shows an error with both paths.
+
+`MAGE_HOME` and its deprecated alias `YOPLAI_HOME` bypass the move. Sign in again and select your theme in Mage.app.
+
 ## Set up a release Mac
 
 1. In Keychain Access, create a certificate signing request (CSR) with Certificate Assistant.
@@ -32,7 +38,7 @@ To run the check by hand, use `node apps/desktop/scripts/packaged-check.mjs <app
 
 ## Run the desktop app from source
 
-`pnpm desktop` uses `~/.mage` by default. To use a different home, set `MAGE_HOME` on the same line:
+`pnpm desktop` uses `~/.mage` by default and opens an existing `~/.yoplai` home in place if only that home has a config. To use a different home, set `MAGE_HOME` on the same line:
 
 ```sh
 MAGE_HOME='~/some/dir' pnpm desktop
@@ -44,4 +50,4 @@ Use `pnpm desktop --fresh` or `MAGE_DESKTOP_FRESH=1 pnpm desktop` for a new temp
 
 **CAUTION:** Do not run a second gateway on the same home. Both gateways can write to the same state files.
 
-In persistent mode, the desktop seed leaves existing config, agent, and session files alone. It creates a config if neither `mage.json` nor `aihub.json` exists, and adds `OAUTH_ENCRYPTION_KEY` to `.env` only if neither the shell nor the file defines it. It warns about missing agent discovery rules or an unusable `oauth.encryptionKey` without rewriting the config.
+In persistent mode, the desktop seed leaves existing config, agent, and session files alone. It creates a config if neither `mage.json` nor `yoplai.json` exists, and adds `OAUTH_ENCRYPTION_KEY` to `.env` only if neither the shell nor the file defines it. It warns about missing agent discovery rules or an unusable `oauth.encryptionKey` without rewriting the config.

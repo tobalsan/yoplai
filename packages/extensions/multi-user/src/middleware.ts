@@ -5,11 +5,8 @@ import { getImpersonation } from "./impersonation.js";
 import { isReservedPrefix } from "./gateway-link-codec.js";
 
 export const FORWARDED_AUTH_CONTEXT_HEADER = "x-mage-auth-context";
-// Deprecated: accepted for requests forwarded by older code, never sent.
-const LEGACY_FORWARDED_AUTH_CONTEXT_HEADER = "x-aihub-auth-context";
-
-let warnedLegacyAuthContextHeader = false;
-
+// API sub-apps can be installed from older external extension releases.
+const LEGACY_FORWARDED_AUTH_CONTEXT_HEADER = "x-yoplai-auth-context";
 export type RequestAuthContext = {
   user: {
     id: string;
@@ -204,32 +201,21 @@ export function getForwardedAuthContext(
   headers: Headers
 ): RequestAuthContext | null {
   const encoded = headers.get(FORWARDED_AUTH_CONTEXT_HEADER);
-  if (encoded) return decodeAuthContext(encoded);
-
-  const legacyEncoded = headers.get(LEGACY_FORWARDED_AUTH_CONTEXT_HEADER);
-  if (!legacyEncoded) return null;
-  if (!warnedLegacyAuthContextHeader) {
-    warnedLegacyAuthContextHeader = true;
-    console.warn(
-      `[multi-user] ${LEGACY_FORWARDED_AUTH_CONTEXT_HEADER} is deprecated; forward ${FORWARDED_AUTH_CONTEXT_HEADER} instead.`
-    );
-  }
-  return decodeAuthContext(legacyEncoded);
+  return encoded ? decodeAuthContext(encoded) : null;
 }
 
 export function forwardAuthContextToRequest(
   request: Request,
   authContext: RequestAuthContext | null
 ): Request {
+  // Reserve these headers for verified, in-process forwarding.
+  for (const name of [...request.headers.keys()]) {
+    if (/^x-[a-z]+-auth-context$/.test(name)) request.headers.delete(name);
+  }
   if (authContext) {
-    request.headers.set(
-      FORWARDED_AUTH_CONTEXT_HEADER,
-      encodeAuthContext(authContext)
-    );
-    request.headers.delete(LEGACY_FORWARDED_AUTH_CONTEXT_HEADER);
-  } else {
-    request.headers.delete(FORWARDED_AUTH_CONTEXT_HEADER);
-    request.headers.delete(LEGACY_FORWARDED_AUTH_CONTEXT_HEADER);
+    const encoded = encodeAuthContext(authContext);
+    request.headers.set(FORWARDED_AUTH_CONTEXT_HEADER, encoded);
+    request.headers.set(LEGACY_FORWARDED_AUTH_CONTEXT_HEADER, encoded);
   }
   return request;
 }

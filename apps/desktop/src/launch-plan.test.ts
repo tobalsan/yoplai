@@ -10,7 +10,7 @@ it.each(["persistent", "fresh"])("isolates config overrides and child environmen
   try {
     const env = {
       HOME: root, MAGE_HOME: "~/selected", MAGE_DESKTOP_DEV_PARENT: root,
-      MAGE_CONFIG: path.join(root, "not-mage.json"), AIHUB_CONFIG: path.join(root, "not-aihub.json"),
+      YOPLAI_HOME: path.join(root, "old"), YOPLAI_CONFIG: path.join(root, "not-yoplai.json"),
       OAUTH_ENCRYPTION_KEY: "sentinel", CUSTOM_KEY: "custom-sentinel",
     };
     const home = createDevHome(env, mode === "fresh" ? ["--fresh"] : [], root);
@@ -18,6 +18,8 @@ it.each(["persistent", "fresh"])("isolates config overrides and child environmen
     const gateway = plan.children.find((child) => child.name === "gateway")!;
     const web = plan.children.find((child) => child.name === "web")!;
     expect(gateway.env.MAGE_DESKTOP).toBe("1");
+    expect(gateway.env.YOPLAI_HOME).toBe(home.home);
+    expect(gateway.env.YOPLAI_DESKTOP).toBe("1");
     expect(gateway.env.MAGE_APPS_PORT).toBe("4002");
     expect(gateway.env.OAUTH_ENCRYPTION_KEY).toBe("sentinel");
     expect(gateway.env.CUSTOM_KEY).toBe("custom-sentinel");
@@ -27,8 +29,7 @@ it.each(["persistent", "fresh"])("isolates config overrides and child environmen
     for (const child of plan.children) {
       expect(child.env.HOME).toBe(mode === "persistent" ? root : path.dirname(home.home));
       expect(child.env.MAGE_HOME).toBe(home.home);
-      expect(child.env.MAGE_CONFIG).toBeUndefined();
-      expect(child.env.AIHUB_CONFIG).toBeUndefined();
+      expect(child.env.YOPLAI_CONFIG).toBeUndefined();
       expect(child.env.MAGE_UI_HOST).toBe("127.0.0.1");
       expect(child.env.MAGE_GATEWAY_HOST).toBe("127.0.0.1");
       expect(child.env.MAGE_UI_PORT).toBe("3001");

@@ -11,7 +11,7 @@ export function chromeUserAgent(userAgent: string, appName: string): string {
 }
 
 export function isOAuthFrame(frameName: string): boolean {
-  return frameName.startsWith(OAUTH_FRAME_PREFIX);
+  return frameName.startsWith(OAUTH_FRAME_PREFIX) || frameName.startsWith("yoplai-oauth");
 }
 
 /** True for URLs the system browser may open. */

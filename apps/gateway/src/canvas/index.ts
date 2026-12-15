@@ -80,7 +80,7 @@ async function dashboardDiagnostics(agent: AgentConfig, html: string) {
   );
   const missingLinks = [
     ...new Set(
-      [...html.matchAll(/MAGE\.link\(\s*["']([^"']+)["']/g)].map((m) => m[1])
+      [...html.matchAll(/(?:MAGE|YOPLAI)\.link\(\s*["']([^"']+)["']/g)].map((m) => m[1])
     ),
   ]
     .filter((slug) => !existing.has(slug))

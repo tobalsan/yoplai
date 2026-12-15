@@ -5,7 +5,7 @@ import { getGatewayListener, isLoopbackAddress, isRelayEnabled } from "../relay/
 import { loopbackForwarding, loopbackGatewayHosts, requestPeerAddress } from "../server/loopback-request.js";
 
 export function desktopEnabled(): boolean {
-  return process.env.MAGE_DESKTOP === "1";
+  return readEnv("DESKTOP") === "1";
 }
 
 function desktopRequestAllowed(headers: Headers, peer: string | undefined, multiUser: boolean, uiPort: () => number): boolean {

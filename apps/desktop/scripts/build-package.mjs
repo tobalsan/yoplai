@@ -30,7 +30,7 @@ function run(command, args, options = {}) {
 function cleanWebBuildEnv(emptyHome) {
   const env = { ...buildEnv, MAGE_HOME: emptyHome };
   for (const name of Object.keys(env)) {
-    if (name === "MAGE_DEV" || name === "WEB_DEV" || name === "MAGE_WEB_DEV" || name.startsWith("VITE_")) delete env[name];
+    if (["MAGE_DEV", "YOPLAI_DEV", "WEB_DEV", "MAGE_WEB_DEV", "YOPLAI_WEB_DEV"].includes(name) || name.startsWith("VITE_")) delete env[name];
   }
   return env;
 }

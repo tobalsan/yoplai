@@ -2,7 +2,7 @@
 
 Self-hosted gateway for running AI agents through a web UI, CLI, messaging channels, scheduled jobs, and tracker orchestration.
 
-![Dashboard](./mage.png)
+![Mage Agents view](./mage.png)
 
 Mage keeps configuration, conversations, and project data on your machine. Start with one agent locally, then add channels, automation, authentication, or container isolation as needed.
 

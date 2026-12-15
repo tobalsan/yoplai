@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { CONFIG_NAMES, hasConfigFile, readEnv, withLegacyEnv } from "@mage/shared/config-path";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -27,7 +29,7 @@ export function buildPackagedEnv(input: PackagedEnvInput): NodeJS.ProcessEnv {
     if (PASSED_NAMES.includes(name) || name.startsWith("LC_")) env[name] = value;
   }
   env.PATH = input.shellPath;
-  return {
+  return withLegacyEnv({
     ...env,
     MAGE_HOME: input.home,
     MAGE_DESKTOP: "1",
@@ -40,7 +42,7 @@ export function buildPackagedEnv(input: PackagedEnvInput): NodeJS.ProcessEnv {
     MAGE_WEB_DIST: path.join(input.resourcesPath, "web"),
     MAGE_TEMPLATES_DIR: path.join(input.resourcesPath, "templates"),
     ELECTRON_RUN_AS_NODE: "1",
-  };
+  });
 }
 
 /** A leading `~` means the user home, as for MAGE_HOME in `packages/shared/src/config-path.ts`. */
@@ -48,9 +50,9 @@ export function expandHomePath(rawPath: string, userHome = os.homedir()): string
   return rawPath.startsWith("~") ? path.join(userHome, rawPath.slice(1)) : path.resolve(rawPath);
 }
 
-/** MAGE_HOME wins. Else the app support folder of the user. */
+/** Use the explicit home if set, otherwise use the app support folder. */
 export function resolveHome(parentEnv: NodeJS.ProcessEnv, appSupportDir: string): string {
-  const override = parentEnv.MAGE_HOME?.trim();
+  const override = readEnv("HOME", parentEnv);
   return override ? expandHomePath(override) : path.join(appSupportDir, "Mage", "home");
 }
 
@@ -66,7 +68,47 @@ export const SEED_CONFIG = {
   oauth: { encryptionKey: "$env:OAUTH_ENCRYPTION_KEY" },
 } as const;
 
-export const CONFIG_NAMES = ["mage.json", "aihub.json"];
+function assertYoplaiStopped(): void {
+  // The old Electron binary also launched its gateway as a Node child with this process name.
+  const result = spawnSync("/usr/bin/pgrep", ["-x", "Yoplai"], { stdio: "ignore" });
+  if (result.status === 1) return;
+  if (result.status === 0) throw new Error("Yoplai is still running. Quit it and restart Mage.");
+  throw new Error(result.error?.message ?? "Could not check whether Yoplai is running.");
+}
+
+export function preparePackagedHome(
+  parentEnv: NodeJS.ProcessEnv,
+  appSupportDir: string,
+  ensureStopped = assertYoplaiStopped,
+): string {
+  const home = resolveHome(parentEnv, appSupportDir);
+  if (!readEnv("HOME", parentEnv) && !hasConfigFile(home)) {
+    const legacyHome = path.join(appSupportDir, "Yoplai", "home");
+    if (hasConfigFile(legacyHome)) {
+      try {
+        ensureStopped();
+        if (fs.existsSync(home)) {
+          if (fs.readdirSync(home).length > 0) throw new Error("The Mage home is not empty.");
+          fs.rmdirSync(home);
+        }
+        fs.mkdirSync(path.dirname(home), { recursive: true });
+        fs.renameSync(legacyHome, home);
+        try {
+          // Existing trash manifests and chats can contain absolute paths under the old home.
+          fs.symlinkSync(home, legacyHome, "dir");
+        } catch (error) {
+          fs.renameSync(home, legacyHome);
+          throw error;
+        }
+      } catch (error) {
+        throw new Error(`Could not move ${legacyHome} to ${home}. ${String(error)}`, { cause: error });
+      }
+      console.log(`[desktop] Moved ${legacyHome} to ${home}`);
+    }
+  }
+  seedHome(home);
+  return home;
+}
 
 function migrateAgentDiscovery(file: string): void {
   const configPath = fs.realpathSync(file);
@@ -115,7 +157,8 @@ export function seedOAuthKeyFile(home: string, shellKey?: string): Record<string
 /** Prepare the desktop config. Return true only for a new seed. */
 export function seedHome(home: string): boolean {
   fs.mkdirSync(home, { recursive: true });
-  const config = CONFIG_NAMES.map((name) => path.join(home, name)).find((file) => fs.existsSync(file));
+  const config = CONFIG_NAMES.map((name) => path.join(home, name))
+    .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
   if (config) {
     migrateAgentDiscovery(config);
     return false;

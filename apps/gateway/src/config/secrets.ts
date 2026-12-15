@@ -1,3 +1,5 @@
+import { readEnv } from "@mage/shared";
+
 const ENV_REF_PREFIX = "$env:";
 
 export function isEnvRef(value: unknown): value is string {
@@ -10,7 +12,10 @@ export function envRefName(ref: string): string {
 
 /** Resolve an `$env:NAME` ref; undefined when the variable is unset. */
 export function resolveEnvRefSync(ref: string, env: Record<string, string | undefined>): string | undefined {
-  return env[envRefName(ref)];
+  const name = envRefName(ref);
+  if (name.startsWith("MAGE_")) return readEnv(name, env);
+  if (name.startsWith("YOPLAI_")) return readEnv(name.slice("YOPLAI_".length), env);
+  return env[name];
 }
 
 export async function resolveSecretValue(
@@ -26,7 +31,7 @@ export async function resolveSecretValue(
 
   if (isEnvRef(value)) {
     const envName = envRefName(value);
-    const envValue = env[envName];
+    const envValue = resolveEnvRefSync(value, env);
     if (envValue === undefined) {
       throw new Error(`Env var "${envName}" not set`);
     }

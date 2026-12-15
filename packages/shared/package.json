@@ -5,6 +5,11 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./config-path": {
+      "development": "./src/config-path.ts",
+      "import": "./dist/config-path.js",
+      "types": "./dist/config-path.d.ts"
+    },
     ".": {
       "development": "./src/index.ts",
       "import": "./dist/index.js",

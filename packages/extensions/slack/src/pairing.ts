@@ -35,6 +35,7 @@ export class SlackPairingService {
   constructor(dataDir: string, readonly baseUrl: string) {
     fs.mkdirSync(dataDir, { recursive: true });
     this.db = new Database(path.join(dataDir, "slack-pairing.db"));
+    // Existing pairing databases use the original user ID column name.
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS slack_pairings (
         workspace_id TEXT NOT NULL, slack_user_id TEXT NOT NULL,

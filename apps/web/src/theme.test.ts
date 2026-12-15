@@ -6,7 +6,7 @@ window.matchMedia = vi.fn().mockReturnValue({
   matches: false,
   addEventListener: (_type: string, listener: typeof darkToLight) => { darkToLight = listener; },
 });
-localStorage.setItem("aihub-theme", "light");
+localStorage.setItem("yoplai-theme", "light");
 
 const { theme, themeChoice, setThemeChoice } = await import("./theme");
 
@@ -20,7 +20,7 @@ describe("Theme", () => {
   it("migrates the choice and resolves System after changes to the system or another tab", () => {
     expect(themeChoice()).toBe("light");
     expect(localStorage.getItem("mage-theme")).toBe("light");
-    expect(localStorage.getItem("aihub-theme")).toBeNull();
+    expect(localStorage.getItem("yoplai-theme")).toBeNull();
     expectResolvedTheme("light");
 
     setThemeChoice("system");

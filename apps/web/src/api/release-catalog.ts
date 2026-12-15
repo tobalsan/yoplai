@@ -5,11 +5,20 @@ import { refusalMessage } from "./oauth";
 
 const path = "/api/admin/extension-catalog";
 
+type WireCatalogRow = ReleaseCatalogRow & { minYoplai?: string };
+type WireCatalogView = Omit<ReleaseCatalogView, "entries"> & { entries: WireCatalogRow[] };
+
+function catalogRowFromWire({ minYoplai, ...row }: WireCatalogRow): ReleaseCatalogRow {
+  // A linked gateway can still return the older version field.
+  return row.minMage === undefined && minYoplai !== undefined ? { ...row, minMage: minYoplai } : row;
+}
+
 export async function fetchReleaseCatalog(gateway: GatewayName, refresh = false): Promise<ReleaseCatalogView | undefined> {
   const response = await apiFetch(gatewayApiPath(gateway, refresh ? `${path}/refresh` : path), { method: refresh ? "POST" : "GET" });
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(await refusalMessage(response, "Could not read the catalog."));
-  return response.json();
+  const view: WireCatalogView = await response.json();
+  return { ...view, entries: view.entries.map(catalogRowFromWire) };
 }
 
 export async function changeReleaseCatalog(gateway: GatewayName, id: string, remove: boolean): Promise<ReleaseCatalogRow | undefined> {
@@ -19,7 +28,7 @@ export async function changeReleaseCatalog(gateway: GatewayName, id: string, rem
     const body: { error?: unknown } | undefined = await response.json().catch(() => undefined);
     throw new Error(typeof body?.error === "string" && body.error.trim() ? body.error : "The extension operation failed.");
   }
-  if (!remove) return response.json();
+  if (!remove) return catalogRowFromWire(await response.json());
 }
 
 export const releaseCatalogChanged = "mage:release-catalog-changed";

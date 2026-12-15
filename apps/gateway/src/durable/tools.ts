@@ -300,6 +300,7 @@ export function createDurableTools(
         nestedViews.delete(api.taskId);
         let projected = !call.parent && (descriptor || nested?.size) ? {
           ...result,
+          // Durable stores persist these identifiers across upgrades.
           details: {
             kind: "yoplai.tool", result: result.details ?? null,
             ...(hidden ? { hidden } : {}),

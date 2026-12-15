@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
  * gives the renderer a way to select metadata, an agent, or a gateway.
  * The renderer loads once. A second load ends the instance.
  */
+// Linked gateways use these shell, embed and annotation channels across upgrades.
 export const SHELL_CHANNEL = "yoplai-shell";
 
 const SHELL_SCRIPT = `(function () {

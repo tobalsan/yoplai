@@ -6,15 +6,15 @@ async function importLayout() {
   return await import("./layout");
 }
 
-describe("layout persistence after the aihub -> mage rename", () => {
+describe("layout persistence after the yoplai -> mage rename", () => {
   afterEach(() => {
     localStorage.clear();
   });
 
   it("adopts legacy collapse and zen preferences", async () => {
-    localStorage.setItem("aihub:sidebar-collapsed", "true");
-    localStorage.setItem("aihub:right-panel-collapsed", "true");
-    localStorage.setItem("aihub:zen-mode", "true");
+    localStorage.setItem("yoplai:sidebar-collapsed", "true");
+    localStorage.setItem("yoplai:right-panel-collapsed", "true");
+    localStorage.setItem("yoplai:zen-mode", "true");
 
     const layout = await importLayout();
 
@@ -28,7 +28,7 @@ describe("layout persistence after the aihub -> mage rename", () => {
 
   it("keeps the value stored under the new key", async () => {
     localStorage.setItem("mage:zen-mode", "false");
-    localStorage.setItem("aihub:zen-mode", "true");
+    localStorage.setItem("yoplai:zen-mode", "true");
 
     const layout = await importLayout();
 

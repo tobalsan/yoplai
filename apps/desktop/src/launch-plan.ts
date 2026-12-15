@@ -1,4 +1,5 @@
 import path from "node:path";
+import { withLegacyEnv } from "@mage/shared/config-path";
 import { fileURLToPath } from "node:url";
 import type { DevHome } from "./dev-home.js";
 import { buildPackagedEnv } from "./packaged-env.js";
@@ -44,8 +45,7 @@ export function createDevLaunchPlan(
   oauthKeyName?: string,
 ): LaunchPlan {
   const env: NodeJS.ProcessEnv = { ...parentEnv, HOME: userHome, MAGE_HOME: home };
-  delete env.MAGE_CONFIG;
-  delete env.AIHUB_CONFIG;
+  delete env.YOPLAI_CONFIG;
   const webEnv = { ...env };
   delete webEnv.OAUTH_ENCRYPTION_KEY;
   if (oauthKeyName) delete webEnv[oauthKeyName];
@@ -81,7 +81,7 @@ export function createDevLaunchPlan(
           "gateway", "--dev", "--host", LOOPBACK_HOST, "--port", String(gatewayPort),
         ],
         cwd: REPO_ROOT,
-        env: {
+        env: withLegacyEnv({
           ...env,
           MAGE_SKIP_WEB: "1",
           MAGE_DESKTOP: "1",
@@ -93,7 +93,7 @@ export function createDevLaunchPlan(
           MAGE_GATEWAY_HOST: LOOPBACK_HOST,
           MAGE_APPS_PORT: String(appsPort),
           NODE_OPTIONS: gatewayNodeOptions,
-        },
+        }),
       },
     ],
   };

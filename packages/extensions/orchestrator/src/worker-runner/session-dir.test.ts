@@ -24,7 +24,7 @@ describe("resolveSessionDir", () => {
     const newDir = path.join(workspace, ".mage", "claude-sessions");
     await fs.mkdir(newDir, { recursive: true });
     await fs.writeFile(path.join(newDir, "new-session.jsonl"), "{}\n");
-    const legacyDir = path.join(workspace, ".aihub", "claude-sessions");
+    const legacyDir = path.join(workspace, ".yoplai", "claude-sessions");
     await fs.mkdir(legacyDir, { recursive: true });
     await fs.writeFile(path.join(legacyDir, "legacy-session.jsonl"), "{}\n");
 
@@ -36,7 +36,7 @@ describe("resolveSessionDir", () => {
   });
 
   it("migrates a legacy directory into the new location, and future resolutions stay on the new one", async () => {
-    const legacyDir = path.join(workspace, ".aihub", "claude-sessions");
+    const legacyDir = path.join(workspace, ".yoplai", "claude-sessions");
     await fs.mkdir(legacyDir, { recursive: true });
     await fs.writeFile(path.join(legacyDir, "pre-rename.jsonl"), '{"event":"resumed"}\n');
 

@@ -15,7 +15,7 @@ import { startUiListener } from "./ui-listener.js";
 import { logError } from "../logging.js";
 import { OpsMetrics } from "./ops-metrics.js";
 import { cors } from "hono/cors";
-import { readEnv, resolveBindHost, resolveHomeDir } from "@mage/shared";
+import { readEnv, resolveBindHost, resolveHomeDir, withLegacyEnv } from "@mage/shared";
 import type { GatewayBindMode, GatewayConfig } from "@mage/shared";
 import { api, dashboardSessionExists, modelAccess } from "./api.core.js";
 import { internalTools } from "./internal-tools.js";
@@ -43,7 +43,7 @@ import { relayLinkApi } from "../relay/link-routes.js";
 import { ownsLinkPath } from "@mage/shared/secret-paths";
 import { startDeviceLinks } from "../relay/device-links.js";
 import { configureRelay, setGatewayListener } from "../relay/state.js";
-import { SKILL_IMPORT_TOKEN_PREFIX } from "../skills/import-tokens.js";
+import { isSkillImportToken } from "../skills/import-tokens.js";
 import { getAgent, CONFIG_DIR } from "../config/index.js";
 import { createDashboardAssetRoutes, createDashboardRoutes } from "../canvas/routes.js";
 import { getDashboardRegistry } from "../canvas/store.js";
@@ -62,7 +62,7 @@ app.use("*", async (c, next) => {
 });
 app.use("/api/*", async (c, next) => {
   const bearer = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
-  if (bearer?.startsWith(SKILL_IMPORT_TOKEN_PREFIX) && !(c.req.method === "POST" && c.req.path === "/api/skills/import")) return c.json({ error: "unauthorized" }, 401);
+  if (bearer && isSkillImportToken(bearer) && !(c.req.method === "POST" && c.req.path === "/api/skills/import")) return c.json({ error: "unauthorized" }, 401);
   await next();
 });
 let activeExtensionRuntime: ExtensionRuntime | undefined;
@@ -459,7 +459,7 @@ function startLockedServer(
 
   console.log(`Starting gateway server on ${resolvedHost}:${resolvedPort}`);
   // Port 0 (tests) means "any free port". It is not a valid env port, and loadConfig refuses it.
-  if (resolvedPort !== 0) process.env.MAGE_GATEWAY_PORT = String(resolvedPort);
+  if (resolvedPort !== 0) Object.assign(process.env, withLegacyEnv({ MAGE_GATEWAY_PORT: String(resolvedPort) }));
 
   const opsMetrics = new OpsMetrics(CONFIG_DIR);
   const rooms = durableOptions?.channelContext?.roomStore ?? new RoomStore(CONFIG_DIR);

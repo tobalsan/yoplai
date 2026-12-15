@@ -2,10 +2,10 @@ import type { McpAppView, McpAppViewReference, StreamEvent, WsTurnExistsEvent } 
 import type { ActiveTurn } from "./agents";
 import type { DoneMeta, StreamCallbacks } from "./chat";
 
-// `debug` is user-authored, so the legacy `aihub:ws` namespace still enables it.
+// `debug` is user-authored, so the legacy `yoplai:ws` namespace still enables it.
 export const wsDebug = () => {
   const debug = globalThis.localStorage?.getItem("debug");
-  return !!debug && (debug.includes("mage:ws") || debug.includes("aihub:ws"));
+  return !!debug && (debug.includes("mage:ws") || debug.includes("yoplai:ws"));
 };
 
 export function getWsUrl(): string {

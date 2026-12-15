@@ -59,10 +59,10 @@ describe("cli config", () => {
     expect(() => resolveConfig()).toThrow(/Missing Mage API URL/);
   });
 
-  it("falls back to legacy aihub.json when mage.json is absent", async () => {
+  it("falls back to legacy yoplai.json when mage.json is absent", async () => {
     await fs.mkdir(process.env.MAGE_HOME!, { recursive: true });
     await fs.writeFile(
-      path.join(process.env.MAGE_HOME!, "aihub.json"),
+      path.join(process.env.MAGE_HOME!, "yoplai.json"),
       JSON.stringify({ apiUrl: "http://legacy-file-url", token: "legacy-file-token" })
     );
 

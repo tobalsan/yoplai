@@ -12,6 +12,7 @@ type Descriptor = {
 
 export type ToolImage = { type: "image"; data: string; mimeType: string };
 
+// Existing feed rows and linked gateways use this tool result kind.
 const IMAGES_KIND = "yoplai.tool-images";
 
 /**

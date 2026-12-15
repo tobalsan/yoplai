@@ -361,6 +361,7 @@ export async function createRelayedMcpView(
   readResource: (uri: string) => Promise<unknown>,
 ): Promise<Response | undefined> {
   const { server, tool, resourceUri, args, result } = object(data);
+  // Stored core views keep their server identity across upgrades.
   if (typeof server !== "string" || server === "yoplai" || typeof tool !== "string" || typeof resourceUri !== "string") return;
   const authorization = await ticketOrigin(config, c);
   if ("reason" in authorization) {

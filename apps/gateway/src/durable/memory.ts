@@ -26,6 +26,7 @@ export function emptyMemory(): Memory {
   return { topics: [], drift: [], plan: { goals: [], nextSteps: [], updatedAt: null }, through: null };
 }
 
+// Durable stores persist these identifiers across upgrades.
 export const MemoryDoc = defineDocFamily<Memory, null>({
   kind: "yoplai.memory",
   family: true,

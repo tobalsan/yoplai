@@ -44,6 +44,9 @@ it("streams a runtime agent's answer into Durable Main using its SDK and the gat
       MAGE_CONVERSATION_AGENT_ID: "pilot",
       MAGE_CONVERSATION_OWNER_ID: "local",
       MAGE_CONVERSATION_REF: "main",
+      YOPLAI_CONVERSATION_AGENT_ID: "pilot",
+      YOPLAI_CONVERSATION_OWNER_ID: "local",
+      YOPLAI_CONVERSATION_REF: "main",
     });
     const prompt = await params.host.systemPrompt();
     expect(prompt.text).toContain("Runtime: Echo fixture");
@@ -1015,6 +1018,9 @@ it("answers a room mention through the runtime using the agent workspace", async
       MAGE_CONVERSATION_AGENT_ID: undefined,
       MAGE_CONVERSATION_OWNER_ID: undefined,
       MAGE_CONVERSATION_REF: undefined,
+      YOPLAI_CONVERSATION_AGENT_ID: undefined,
+      YOPLAI_CONVERSATION_OWNER_ID: undefined,
+      YOPLAI_CONVERSATION_REF: undefined,
     });
   } finally {
     await gateway.close();
@@ -1291,6 +1297,9 @@ it("uses the configured maintenance model to keep memory and seeds a private thr
       MAGE_CONVERSATION_AGENT_ID: "pilot",
       MAGE_CONVERSATION_OWNER_ID: "local",
       MAGE_CONVERSATION_REF: sessionId,
+      YOPLAI_CONVERSATION_AGENT_ID: "pilot",
+      YOPLAI_CONVERSATION_OWNER_ID: "local",
+      YOPLAI_CONVERSATION_REF: sessionId,
     });
     expect(run.mock.calls[1][0].message).toMatch(/^Agent memory\n[\s\S]*Lantern inspection[\s\S]*\[from Local user via web\]\nOpen thread$/);
     expect(run.mock.calls[2][0].message).toBe("[from Local user via web]\nContinue thread");
@@ -1658,6 +1667,9 @@ it("clears inherited report-back env for legacy CLI runtime turns", async () => 
     MAGE_CONVERSATION_AGENT_ID: undefined,
     MAGE_CONVERSATION_OWNER_ID: undefined,
     MAGE_CONVERSATION_REF: undefined,
+    YOPLAI_CONVERSATION_AGENT_ID: undefined,
+    YOPLAI_CONVERSATION_OWNER_ID: undefined,
+    YOPLAI_CONVERSATION_REF: undefined,
   };
   const run = vi.fn<AgentRuntime["run"]>().mockResolvedValue({ text: "The inventory is ready." });
   const gateway = await startDurableTestGateway({

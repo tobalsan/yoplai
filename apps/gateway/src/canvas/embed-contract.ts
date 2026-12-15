@@ -11,6 +11,7 @@ export const DASHBOARD_EMBED_POLICY_VERSION = 1;
 /** Asset version that the embed page expects from `/d-assets`. */
 export const DASHBOARD_EMBED_ASSET_VERSION = "v3";
 
+// These header and query names are shared with linked gateways across upgrades.
 export const DASHBOARD_EMBED_HEADERS = {
   version: "X-Yoplai-Dashboard-Embed",
   assets: "X-Yoplai-Dashboard-Embed-Assets",

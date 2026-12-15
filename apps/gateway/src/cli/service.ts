@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { readEnv } from "@mage/shared";
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -16,7 +17,7 @@ const LABEL = "com.mage.gateway";
 // Pre-rename launchd label. It names an existing job and an existing plist
 // FILE on disk, so it must stay readable or installs made before the rename
 // become uncontrollable orphans.
-const LEGACY_LABEL = "com.aihub.gateway";
+const LEGACY_LABEL = "com.yoplai.gateway";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function assertDarwin(): void {
@@ -79,13 +80,13 @@ function resolveCliEntry(): string {
   if (fs.existsSync(candidate)) return candidate;
   // Fallback to globally-linked mage
   try {
-    const out = execSync("command -v mage", { encoding: "utf-8" }).trim();
+    const out = execSync("command -v mage || command -v yoplai", { encoding: "utf-8" }).trim();
     if (out) return out;
   } catch {
     // ignore
   }
   throw new Error(
-    `Cannot resolve mage CLI entry; expected ${candidate} or 'mage' on PATH.`
+    `Cannot resolve mage CLI entry; expected ${candidate} or a 'mage' or 'yoplai' binary on PATH.`
   );
 }
 
@@ -96,10 +97,24 @@ function escapeXml(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function buildPlist(): string {
+function installedServiceHome(label: string): string | undefined {
+  const plist = plistPathFor(label);
+  if (!fs.existsSync(plist)) return undefined;
+  const name = label === LEGACY_LABEL ? "YOPLAI_HOME" : "MAGE_HOME";
+  try {
+    const home = execFileSync("/usr/bin/plutil", [
+      "-extract", `EnvironmentVariables.${name}`, "raw", "-o", "-", plist,
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return path.isAbsolute(home) ? home : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function buildPlist(homeDir: string): string {
   const node = process.execPath;
   const entry = resolveCliEntry();
-  const logsDir = path.join(CONFIG_DIR, "logs");
+  const logsDir = path.join(homeDir, "logs");
   fs.mkdirSync(logsDir, { recursive: true });
   const stdout = path.join(logsDir, "gateway.out.log");
   const stderr = path.join(logsDir, "gateway.err.log");
@@ -124,11 +139,11 @@ function buildPlist(): string {
 ${argXml}
   </array>
   <key>WorkingDirectory</key>
-  <string>${escapeXml(CONFIG_DIR)}</string>
+  <string>${escapeXml(homeDir)}</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>MAGE_HOME</key>
-    <string>${escapeXml(CONFIG_DIR)}</string>
+    <string>${escapeXml(homeDir)}</string>
     <key>HOME</key>
     <string>${escapeXml(homePath)}</string>
     <key>PATH</key>
@@ -185,9 +200,14 @@ function installService(): void {
   const plistPath = plistPathFor(LABEL);
   const legacyPlistPath = plistPathFor(LEGACY_LABEL);
   const migrating = installExists(LEGACY_LABEL);
+  // An installed service can use a different home than the shell running this command.
+  const inheritedHome = !readEnv("HOME") && !process.env.YOPLAI_CONFIG?.trim()
+    ? installedServiceHome(fs.existsSync(plistPath) ? LABEL : LEGACY_LABEL)
+    : undefined;
+  const homeDir = inheritedHome ?? CONFIG_DIR;
 
   fs.mkdirSync(path.dirname(plistPath), { recursive: true });
-  const plist = buildPlist();
+  const plist = buildPlist(homeDir);
   fs.writeFileSync(plistPath, plist, { mode: 0o644 });
 
   // Only one job may own the gateway port, so any legacy job goes down before
@@ -222,7 +242,7 @@ function installService(): void {
     fs.rmSync(legacyPlistPath, { force: true });
   }
 
-  const logsDir = path.join(CONFIG_DIR, "logs");
+  const logsDir = path.join(homeDir, "logs");
   if (migrating) {
     console.log(`Migrated:  ${LEGACY_LABEL} -> ${LABEL}`);
   }
@@ -259,10 +279,10 @@ function pidAlive(pid: number): boolean {
  * Work the running gateway reports as active. A missing or unparseable state
  * file, or a dead gateway PID, means nothing is running.
  */
-function readActiveTurns(): ActiveTurnEntry[] {
+function readActiveTurns(homeDir?: string): ActiveTurnEntry[] {
   let state: ActiveTurnsFile;
   try {
-    state = JSON.parse(fs.readFileSync(activeTurnsPath(), "utf-8"));
+    state = JSON.parse(fs.readFileSync(activeTurnsPath(homeDir), "utf-8"));
   } catch {
     return [];
   }
@@ -283,8 +303,8 @@ function formatAge(startedAt: string): string {
 }
 
 /** Prints what is running and returns true when the gateway is idle. */
-function checkIdle(): boolean {
-  const turns = readActiveTurns();
+function checkIdle(homeDir?: string): boolean {
+  const turns = readActiveTurns(homeDir);
   if (turns.length === 0) {
     console.log("Gateway is idle.");
     return true;
@@ -303,12 +323,12 @@ function checkIdle(): boolean {
 }
 
 function restartService(force: boolean): void {
-  if (!force && !checkIdle()) {
+  assertDarwin();
+  const label = resolveActiveLabel();
+  if (!force && !checkIdle(installedServiceHome(label))) {
     console.error("Restart refused. Wait for the work to finish, or use --force.");
     process.exit(1);
   }
-  assertDarwin();
-  const label = resolveActiveLabel();
   const plistPath = plistPathFor(label);
   if (!fs.existsSync(plistPath)) {
     logError("Service not installed", "Run 'mage gateway install' first.");
@@ -386,7 +406,7 @@ function statusService(): void {
   const { gateway, ui, uiEnabled } = readPorts();
   const plistPath = plistPathFor(label);
   const plistExists = fs.existsSync(plistPath);
-  const logsDir = path.join(CONFIG_DIR, "logs");
+  const logsDir = path.join(installedServiceHome(label) ?? CONFIG_DIR, "logs");
 
   let statusLine: string;
   if (!plistExists && !info.loaded) {

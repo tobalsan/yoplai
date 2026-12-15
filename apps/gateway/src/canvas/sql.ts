@@ -101,8 +101,9 @@ export function parseDashboardEdits(html: string): DashboardEdit[] {
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
   )) {
     const attrs = attributes(match[1]);
-    if (!attrs.has("data-mage-edit")) continue;
-    const name = attrs.get("data-mage-edit")!.trim();
+    const edit = attrs.get("data-mage-edit") ?? attrs.get("data-yoplai-edit");
+    if (edit === undefined) continue;
+    const name = edit.trim();
     if (!/^[A-Za-z_][\w-]*$/.test(name)) {
       throw new Error(
         "data-mage-edit needs a name made of letters, digits, _ or -"
