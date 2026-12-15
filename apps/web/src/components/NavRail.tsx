@@ -6,6 +6,8 @@ import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
 import { dashboardHref, scopeForGateway } from "../lib/dashboard-scope";
 import { useSectionGateways } from "../lib/section-gateway";
 import { skillsPath } from "../api/skills";
+import { useLocalProfile } from "../api/local-profile";
+import { UserAvatar } from "./UserAvatar";
 import { useDurableMode } from "../api/durable-mode";
 import { hasUnreadAgent } from "../lib/agent-activity";
 import { anyScheduleAlert } from "../lib/schedule-alerts";
@@ -35,6 +37,8 @@ export function NavRail(props: {
   const gateways = useSectionGateways();
   const activeLocation = () => props.pendingLocation?.() ?? location;
   const durable = useDurableMode();
+  const profile = useLocalProfile();
+  const noProfile = () => !profile()?.name && !profile()?.email;
   const unread = () => {
     if (!props.showUnread || !durable() || props.peekedSection === "chats") return false;
     return hasUnreadAgent(mainChatReadingAgentId(location.pathname, location.search));
@@ -155,9 +159,11 @@ export function NavRail(props: {
         <Show when={capabilities.multiUser} fallback={
           <SidebarAccountMenu
             hideArchive={durable()}
-            avatar={<span class="sidebar-account-avatar" aria-hidden="true"><i class="fa-solid fa-user" /></span>}
-            name="Local"
-            detail="Single-user mode"
+            avatar={<UserAvatar image={profile()?.photoUrl} fallbackImage={profile()?.gravatarUrl} iconFallback class="sidebar-account-avatar" />}
+            name={profile()?.name ?? "Local user"}
+            detail={noProfile() ? "Add your name and email" : profile()?.email}
+            identityHref="/settings/general"
+            inviteProfile={noProfile()}
           />
         }>
           <Suspense><SidebarAccountPanel hideArchive={durable()} /></Suspense>

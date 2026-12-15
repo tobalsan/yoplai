@@ -16,7 +16,7 @@ function replyTime(timestamp: number) {
 /** The face of a person or agent named in a thread, from what the room already knows about them. */
 function Face(props: { kind: "user" | "agent"; id?: string; name: string; size: number; agents: RoomAgentProfile[]; people: RoomPerson[] }) {
   const agent = () => props.kind === "agent" ? props.agents.find((item) => item.id === props.id) ?? props.agents.find((item) => item.name === props.name) : undefined;
-  return <Show when={agent()} fallback={<RoomPersonAvatar name={props.name} size={props.size}
+  return <Show when={agent()} fallback={<RoomPersonAvatar name={props.name} local={props.id === "local"} size={props.size}
     image={props.people.find((person) => person.id === props.id || person.name === props.name)?.image} />}>
     {(known) => <RoomAgentAvatar agent={known()} size={props.size} />}
   </Show>;

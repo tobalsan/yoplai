@@ -15,6 +15,7 @@ See the [desktop guide](apps/desktop/README.md) to run Yoplai in a desktop windo
 - Open **Memory** in Durable chat. On phones, the progress ring opens Memory. Use the circle beside an open loop to mark it done.
 - Multiple configurable agents and native subagent delegation on hosts and in sandboxes
 - Desktop setup and **Agents → New agent** show full-screen progress while Yoplai creates an agent.
+- On single-user gateways, set what your agents call you in **Settings → General**. Add an email for Gravatar or upload a profile photo.
 - Opt-in [session model routing](docs/model-routing.md) for Pi chat, with durable model locks, subscription quota selection, shadow rollout and off-mode rollback.
 - Optional Discord, Slack, Telegram, Mattermost, IRC, and webhook entry points
 - Slack credential refusals offer [one personal connection link](docs/slack-credential-connect.md) for pairing plus Google OAuth, extension tokens, or extension-owned OAuth, with a confirmation in the original thread.

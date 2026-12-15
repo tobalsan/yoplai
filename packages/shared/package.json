@@ -20,6 +20,11 @@
       "import": "./dist/types.js",
       "types": "./dist/types.d.ts"
     },
+    "./local-profile": {
+      "development": "./src/local-profile.ts",
+      "import": "./dist/local-profile.js",
+      "types": "./dist/local-profile.d.ts"
+    },
     "./tool-labels": {
       "development": "./src/tool-labels.ts",
       "import": "./dist/tool-labels.js",

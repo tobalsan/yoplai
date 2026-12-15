@@ -34,6 +34,8 @@ export function SidebarAccountMenu(props: {
   avatar: JSX.Element;
   name: string;
   detail?: string | null;
+  identityHref?: string;
+  inviteProfile?: boolean;
   /** Archive moves into the app when Durable is on, so the menu leaves it out. */
   hideArchive?: boolean;
   logout?: JSX.Element;
@@ -94,6 +96,14 @@ export function SidebarAccountMenu(props: {
     radios[next]?.focus();
   }
 
+  const identity = () => <>
+    {props.avatar}
+    <div class="sidebar-account-body">
+      <div class="sidebar-account-name">{props.name}</div>
+      <div class="sidebar-account-detail" classList={{ "sidebar-account-invite": !!props.inviteProfile }}>{props.detail}</div>
+    </div>
+  </>;
+
   return (
     <div class="sidebar-account-menu">
       <button
@@ -152,13 +162,12 @@ export function SidebarAccountMenu(props: {
             </div>
           </div>
           <hr class="account-menu-separator" />
-          <div class="account-menu-identity">
-            {props.avatar}
-            <div class="sidebar-account-body">
-              <div class="sidebar-account-name">{props.name}</div>
-              <div class="sidebar-account-detail">{props.detail}</div>
-            </div>
-          </div>
+          <Show when={props.identityHref} fallback={<div class="account-menu-identity">{identity()}</div>}>
+            {(href) => <A href={href()} class="account-menu-identity account-menu-identity-link" role="menuitem">
+              {identity()}
+              <i class="fa-solid fa-chevron-right account-menu-identity-chevron" aria-hidden="true" />
+            </A>}
+          </Show>
           {props.logout}
         </div>
       </Show>

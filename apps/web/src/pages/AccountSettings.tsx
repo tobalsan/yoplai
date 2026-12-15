@@ -7,6 +7,8 @@ import { canUseFullView, detailLevel, setDetailLevel } from "../lib/detail-level
 import { showToast } from "../lib/toast";
 import { Button } from "../components/ui/Button";
 import { ArchivedRooms } from "../components/ArchivedRooms";
+import { capabilities, capabilitiesReady } from "../lib/capabilities";
+import { LocalProfileSettings } from "./LocalProfileSettings";
 import "./AccountPage.css";
 
 const detailOptions = [{ level: "simple", label: "Simple" }, { level: "full", label: "Full" }] as const;
@@ -150,6 +152,7 @@ export function AccountSettings() {
         <h1>General</h1>
       </header>
       <div class="account-settings-list">
+        <Show when={capabilitiesReady() && !capabilities.multiUser}><LocalProfileSettings /></Show>
         <Switch>
           <Match when={mode.loading}><p role="status">Loading settings…</p></Match>
           <Match when={mode.error}>

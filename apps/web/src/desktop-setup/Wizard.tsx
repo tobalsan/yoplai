@@ -6,6 +6,8 @@ import { Loading } from "../components/ui/Loading";
 import { AgentMark, Wordmark } from "./Marks";
 import { ModelAccess } from "./ModelAccess";
 import { FirstAgent, clearAgentDraft, readAgentDraft } from "./FirstAgent";
+import { saveLocalProfile } from "../api/local-profile";
+import { ProfileStep } from "./ProfileStep";
 import { useSetup } from "./SetupGate";
 import { localReturn } from "./repair";
 import type { DesktopSetupState } from "@yoplai/shared/types";
@@ -13,7 +15,8 @@ import { errorText, readModels, type Model } from "./api";
 import styles from "./wizard.css?inline";
 
 const checkpoint = "yoplai:desktop-setup-step";
-const steps = ["welcome", "choice", "model", "agent"] as const;
+const steps = ["welcome", "profile", "choice", "model", "agent"] as const;
+type Step = (typeof steps)[number];
 
 export default function Wizard() {
   const navigate = useNavigate();
@@ -26,13 +29,14 @@ export default function Wizard() {
   const savedStep = restart ? "welcome" : repairStep === "model" || repairStep === "agent"
     ? repairStep : sessionStorage.getItem(checkpoint);
   const [resetting, setResetting] = createSignal(restart);
-  const [index, setIndex] = createSignal(Math.max(0, steps.findIndex((step) => step === savedStep)));
-  createEffect(() => sessionStorage.setItem(checkpoint, steps[index()]));
+  const [step, setStep] = createSignal<Step>(steps.find((step) => step === savedStep) ?? "welcome");
+  const index = () => steps.indexOf(step());
+  createEffect(() => sessionStorage.setItem(checkpoint, step()));
   const resume = savedStep === "choice" && !!readPendingSetupLink();
   const [remote, setRemote] = createSignal(resume);
   const [link, setLink] = createSignal(resume);
   const [models, setModels] = createSignal<Model[]>();
-  const [loaded, { refetch }] = createResource(() => index() === 3 && models() === undefined, async () => {
+  const [loaded, { refetch }] = createResource(() => step() === "agent" && models() === undefined, async () => {
     try { return await readModels(); }
     catch (cause) { setError(errorText(cause)); return []; }
   });
@@ -72,7 +76,7 @@ export default function Wizard() {
     setError("");
     try {
       await setup.save({ wizardExited: true, exitedAt: new Date().toISOString(), ...update, ...(skip ? {
-        skipped: [...new Set([...(setup.state()?.skipped ?? []), steps[index()]])],
+        skipped: [...new Set([...(setup.state()?.skipped ?? []), step()])],
       } : {}) });
       clearAgentDraft();
       sessionStorage.removeItem(checkpoint);
@@ -89,10 +93,25 @@ export default function Wizard() {
   const back = () => {
     setError("");
     if (link()) void closeLink();
-    else setIndex(index() - 1);
+    else setStep(steps[index() - 1] ?? "welcome");
+  };
+
+  const finishProfile = async (save: () => Promise<unknown>) => {
+    if (busy()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await save();
+      setStep("choice");
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
   };
 
   const skip = async () => {
+    if (step() === "profile") {
+      await finishProfile(() => setup.save({ skipped: [...new Set([...(setup.state()?.skipped ?? []), "profile"])] }));
+      return;
+    }
     if (link() && !await closeLink()) return;
     await exit("/agents", true).catch(() => undefined);
   };
@@ -127,37 +146,40 @@ export default function Wizard() {
     </div>}>
     <div class="setup-content" classList={{ "setup-content-more": moreContent() }}>
     <div class="setup-viewport" ref={viewport} onScroll={checkScroll}>
-    <div ref={stage} class={`setup-stage setup-${link() ? "link" : steps[index()]}`}>
+    <div ref={stage} class={`setup-stage setup-${link() ? "link" : step()}`}>
       <Switch>
-        <Match when={index() === 0}>
+        <Match when={step() === "welcome"}>
           <AgentMark />
           <h1>All your agents. One app.</h1>
           <p class="setup-subtitle">Local agents and remote agents, in one place.</p>
-          <button class="setup-primary" onClick={() => setIndex(1)}>Get started</button>
+          <button class="setup-primary" onClick={() => setStep("profile")}>Get started</button>
         </Match>
-        <Match when={index() === 1 && !link()}>
+        <Match when={step() === "profile"}>
+          <ProfileStep busy={busy()} onSave={(name, email) => void finishProfile(() => saveLocalProfile({ name, email }))} />
+        </Match>
+        <Match when={step() === "choice" && !link()}>
           <AgentMark side />
           <h1>Where do your agents run?</h1>
           <div class="setup-choices" role="group" aria-label="Agent location">
             <button aria-label="Run agents on this Mac" aria-pressed={!remote()} onClick={() => setRemote(false)}><strong>Run agents on this Mac</strong><span>Agents work on this computer.</span></button>
             <button aria-label="Connect to a Yoplai server" aria-pressed={remote()} onClick={() => setRemote(true)}><strong>Connect to a Yoplai server</strong><span>Use agents that run on a server.</span></button>
           </div>
-          <button class="setup-primary" onClick={() => remote() ? setLink(true) : setIndex(2)}>Continue</button>
+          <button class="setup-primary" onClick={() => remote() ? setLink(true) : setStep("model")}>Continue</button>
         </Match>
-        <Match when={index() === 1 && link()}>
+        <Match when={step() === "choice" && link()}>
           <h1>Connect to a Yoplai server</h1>
           <GatewayLinkPanel registerLeave={(leave) => { leaveLink = leave; }} onLinked={() => exit("/agents")} />
         </Match>
-        <Match when={index() === 2}>
+        <Match when={step() === "model"}>
           <AgentMark />
           <h1>Choose a model provider</h1>
           <p class="setup-subtitle">Turn on one source or more</p>
           <ModelAccess onContinue={(list) => {
             if (returnPath && repairStep === "model") void exit(returnPath).catch(() => undefined);
-            else { setModels(list); setIndex(3); }
+            else { setModels(list); setStep("agent"); }
           }} />
         </Match>
-        <Match when={index() === 3}>
+        <Match when={step() === "agent"}>
           <h1>Create your first agent.</h1>
           <Show when={readAgentDraft() || models() !== undefined || agentModels().length} fallback={<Show when={loaded.loading} fallback={
             <button class="setup-outline" onClick={() => { setError(""); void refetch(); }}>Reload models</button>

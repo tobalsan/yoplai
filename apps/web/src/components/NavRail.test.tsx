@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, getByRole, queryByRole, within } from "@testing-library/dom";
+import { fireEvent, findByRole, getByRole, queryByRole, within } from "@testing-library/dom";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { createSignal, Show, type Accessor } from "solid-js";
 import { render } from "solid-js/web";
@@ -18,6 +18,7 @@ vi.stubGlobal("WebSocket", OfflineSocket);
 const { LeftNavShell } = await import("./LeftNavShell");
 const { ChatView } = await import("./ChatView");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } = await import("../lib/capabilities");
+const { resetLocalProfileForTests } = await import("../api/local-profile");
 const { setSidebarCollapsedPersistent, sidebarCollapsed, toggleSidebarCollapsed } = await import("../lib/layout");
 const { startAgentActivity } = await import("../lib/agent-activity");
 const { refreshScheduleAlerts } = await import("../lib/schedule-alerts");
@@ -43,6 +44,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   resetCapabilitiesForTests();
+  resetLocalProfileForTests();
   setSidebarCollapsedPersistent(false);
   localStorage.removeItem("yoplai-theme");
 });
@@ -59,7 +61,7 @@ it("opens local settings from the rail and changes theme without closing the men
     const settings = menu.getByRole("menuitem", { name: "Settings" });
     expect(document.activeElement).toBe(settings);
     expect(settings.getAttribute("href")).toBe("/settings");
-    expect(popup.lastElementChild?.textContent).toBe("LocalSingle-user mode");
+    expect(menu.getByRole("menuitem", { name: "Local user Add your name and email" }).getAttribute("href")).toBe("/settings/general");
 
     const theme = within(menu.getByRole("radiogroup", { name: "Theme" }));
     const light = theme.getByRole("radio", { name: "Light" });
@@ -265,11 +267,11 @@ describe("gear", () => {
     try {
       gear().click();
       const menu = getByRole(document.body, "menu");
-      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual(["Settings", "Archive"]);
+      expect(within(menu).getAllByRole("menuitem")).toHaveLength(3);
       expect(within(menu).getByRole("menuitem", { name: "Settings" }).getAttribute("href")).toBe("/settings");
       expect(within(menu).getByRole("menuitem", { name: "Archive" }).getAttribute("href")).toBe("/archive");
       expect(within(menu).getByRole("radiogroup", { name: "Theme" })).toBeTruthy();
-      expect(menu.lastElementChild?.textContent).toBe("LocalSingle-user mode");
+      expect(within(menu).getByRole("menuitem", { name: "Local user Add your name and email" })).toBeTruthy();
       for (const gone of ["Pairings", "Link gateway", "Linked devices"]) expect(within(menu).queryByRole("menuitem", { name: gone })).toBeNull();
     } finally {
       dispose();
@@ -823,4 +825,28 @@ describe("collapsed rail hover peek", () => {
       dispose();
     }
   });
+});
+
+it.each([
+  { name: "Alex Moreau", email: "alex@example.com", label: "Alex Moreau alex@example.com" },
+  { name: null, email: "alex@example.com", label: "Local user alex@example.com" },
+  { name: "Alex Moreau", email: null, label: "Alex Moreau" },
+])("links the local identity row to General ($label)", async ({ name, email, label }) => {
+  setCapabilitiesForTests({ multiUser: false });
+  const history = createMemoryHistory();
+  history.set({ value: "/agents", replace: true });
+  const dispose = mountShell((path) => path === "/api/me/profile"
+    ? { name, email, photoUrl: null, gravatarUrl: null }
+    : { items: [] }, history);
+  try {
+    const rail = within(getByRole(document.body, "navigation", { name: "Primary" }));
+    fireEvent.click(rail.getByRole("button", { name: "Settings" }));
+    const item = await findByRole(document.body, "menuitem", { name: label });
+    expect(item.getAttribute("href")).toBe("/settings/general");
+    fireEvent.click(item);
+    await vi.waitFor(() => expect(history.get()).toBe("/settings/general"));
+    expect(queryByRole(document.body, "menu")).toBeNull();
+  } finally {
+    dispose();
+  }
 });

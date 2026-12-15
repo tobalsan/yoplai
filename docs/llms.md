@@ -41,6 +41,8 @@ yoplai/
 
 ### `apps/gateway`
 
+The single-user profile lives in the optional root `localUser` config and `$YOPLAI_HOME/local-user/`. `src/local-user/` owns profile writes and photo serving through `/api/me/profile` and `/api/me/profile/photo`. Desktop setup, General settings and the account menu share the web client’s profile state.
+
 Core TypeScript/Node.js process. Main ownership:
 
 - `src/cli/`: `yoplai` command tree and gateway service management

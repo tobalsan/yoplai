@@ -291,6 +291,7 @@ Core `yoplai.json` fields:
 | `maintenance`                        | Model for gateway-owned background LLM tasks                        |
 | `modelRouting`                       | Session routing classifier/table; `mode` defaults `off`; see [routing guide](model-routing.md) |
 | `modelQuota`                         | Host subscription polling and the nav-rail usage rings; `enabled` defaults `true`, applies on reload; see [quota ownership](model-routing.md#poller-ownership-per-host) |
+| `localUser` | Optional single-user profile with `name` and `email` strings. |
 | `branding`                           | Optional organization name/logo/icon                                |
 | `notifications.channels`             | Named Discord/Slack/Mattermost delivery targets                     |
 | `dream`                              | Global nightly-consolidation prompt/timeout/window                  |
@@ -393,6 +394,10 @@ Quota polling and the usage rings are on by default. Root `modelQuota: { "enable
 The example merges Pom's per-agent definitions into one global definition per category and deduplicates examples across agents. Review these definitions before rollout: a CRM record list or a simple Excel export remains `single_tool_call`, while an authored report, analytical spreadsheet, or deck is `office_deliverable`. Gordon's base picks map to `anthropic`/`openai-codex`; the pinned offline Pi catalog lacks `gpt-6.1-terra`, so the example uses `gpt-5.6-terra`. `edit_agent_dashboard` copies the office picks with `prefer_claude`; `lead_contact_lookup` copies the single-tool picks with `either`.
 
 Source pool guidance with conditions is flattened into one preference: support and web research prefer ChatGPT; writing, office work, summaries, SaaS workflows, hard reasoning, orchestration, and dashboards prefer Claude; the remaining categories use either pool. In particular, summary input length, workflow risk, high-stakes exceptions, and orchestration worker placement are guidance for operator review rather than executable conditions in this table.
+
+### Local profile
+
+On a single-user gateway, desktop setup and **Settings → General** write the optional root `localUser` object. Server owners can set it directly in `yoplai.json`, for example `"localUser": { "name": "Alex Moreau", "email": "alex@example.com" }`. Both fields are optional. Uploaded photos live in `$YOPLAI_HOME/local-user/`. The browser looks up the email’s Gravatar if no photo is uploaded.
 
 ### Notification channels
 
