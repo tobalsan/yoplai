@@ -15,6 +15,7 @@
   align-items: stretch;
   min-width: 0;
   overflow-x: auto;
+  scrollbar-width: none;
   /* Keeps a focused thread clear of the sticky Main label when focus scrolls it into view. */
   scroll-padding-inline-start: 64px; /* Main label + divider is 59px */
 }
