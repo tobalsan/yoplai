@@ -1,0 +1,184 @@
+.agent-management-permissions {
+  max-width: 680px;
+  line-height: 1.5;
+}
+
+.account-settings-row.permission-row {
+  align-items: flex-start;
+}
+
+.permission-row p {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+}
+
+.permission-row p.permission-level {
+  margin-top: 8px;
+  color: var(--text-primary);
+}
+
+.permission-row p.permission-lock,
+.permission-row p.permission-error {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.permission-row p.permission-lock {
+  margin-top: 8px;
+}
+
+.permission-lock i,
+.permission-error i {
+  margin-top: 3px;
+}
+
+.permission-lock i {
+  font-size: 11px;
+}
+
+.permission-lock code {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.permission-row:has(> .permission-error) {
+  row-gap: 10px;
+}
+
+.permission-row p.permission-error {
+  flex: 1 0 100%;
+  max-width: none;
+  margin: 8px 0 0;
+  color: var(--danger);
+}
+
+.permission-row > .permission-options {
+  margin-top: 2px;
+}
+
+.permission-options button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.permission-options[aria-disabled="true"] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.permission-options button:disabled {
+  cursor: inherit;
+}
+
+.permission-options button:disabled:not([aria-checked="true"]):hover {
+  color: var(--text-secondary);
+}
+
+.permission-options[aria-busy="true"],
+.permission-options[aria-busy="true"] button {
+  cursor: progress;
+}
+
+.permission-options button:has(.fa-spin) {
+  /* Use the existing horizontal padding for the icon and gap. */
+  padding-inline: 5.5px;
+}
+
+.permission-options .fa-spin {
+  width: 11px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ui-confirm-backdrop:has(> .cli-access-dialog) {
+  padding: 20px;
+  background: rgb(0 0 0 / 42%);
+}
+
+.ui-confirm-dialog.cli-access-dialog {
+  box-sizing: border-box;
+  width: min(480px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 22px 24px 18px;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.cli-access-dialog.ui-confirm-dialog h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: normal;
+}
+
+.cli-access-risks {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cli-access-risks li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.cli-access-risks i {
+  margin-top: 4px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.cli-access-dialog .ui-confirm-actions {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-default);
+}
+
+.cli-access-dialog .ui-confirm-actions .ui-button {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+@media (max-width: 768px) {
+  .permission-row p.permission-level,
+  .permission-row p.permission-lock {
+    font-size: 15px;
+  }
+
+  .permission-options {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .permission-options button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .permission-options button:has(.fa-spin) {
+    padding-inline: 0;
+    gap: 3px;
+  }
+
+  .ui-confirm-backdrop:has(> .cli-access-dialog) {
+    align-items: flex-end;
+    padding: 10px;
+  }
+
+  .ui-confirm-dialog.cli-access-dialog {
+    padding: 18px 16px 14px;
+  }
+}

@@ -21,6 +21,10 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Edit subagent profiles and built-in model suggestions in Settings. Changes apply to the next run. Multi-user superadmins use Agent management for the selected gateway.
 
+### Changed
+
+- Agent management permissions save when you select a level and ask for confirmation before widening local CLI access.
+
 ### Fixed
 
 - Durable agents can use models added by `yoplai models refresh` after a gateway restart.

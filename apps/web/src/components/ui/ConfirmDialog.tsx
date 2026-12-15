@@ -4,6 +4,7 @@ import { createSignal, createEffect, onCleanup, Show, createUniqueId, type JSX }
 type ConfirmDialogProps = {
   title: string;
   description?: string;
+  descriptionId?: string;
   cancelLabel?: string;
   confirmLabel: string;
   danger?: boolean;
@@ -107,7 +108,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
         tabIndex={-1}
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={props.description ? descId : undefined}
+        aria-describedby={props.descriptionId ?? (props.description ? descId : undefined)}
       >
         <h3 id={titleId}>{props.title}</h3>
         <Show when={props.description}><p id={descId}>{props.description}</p></Show>
