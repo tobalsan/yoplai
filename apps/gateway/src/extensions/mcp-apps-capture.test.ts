@@ -59,10 +59,10 @@ async function records(sessionId: string, owner = "owner") {
 
 describe("MCP Apps runtime capture", () => {
   // ALG-614 runtime seam explicitly approved by Thinh in fa28457a-d6a4-4709-97cd-91ff575553b9.
-  it("ignores an external mage app without changing model results and warns once", async () => {
+  it("ignores an external app using the reserved server name without changing model results and warns once", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const external = runtime(undefined, "mage");
+      const external = runtime(undefined, "yoplai");
       for (const toolCallId of ["reserved-one", "reserved-two"]) {
         expect(await external.executeTool(agent, "draw", {}, config, "reserved", "owner", undefined, undefined, { toolCallId })).toEqual({ found: true, result: raw });
         expect(await readMcpAppRecord({ agentId: agent.id, sessionId: "reserved", ownerUserId: "owner" }, toolCallId)).toBeUndefined();

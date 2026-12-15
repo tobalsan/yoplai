@@ -77,10 +77,10 @@ it("keeps a linked dashboard active beside saved frames through the real reload 
   history.replaceState({}, "", "/chat/sage?session=saved-session&dashboard=garden");
   sessionStorage.setItem("mage.chat-panel-tabs.v1:sage:saved-session", JSON.stringify({
     tabs: [
-      { key: "mage\nui://yoplai/dashboard\nweather", frame: { id: "weather", title: "Weather" } },
-      { key: "mage\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } },
+      { key: "yoplai\nui://yoplai/dashboard\nweather", frame: { id: "weather", title: "Weather" } },
+      { key: "yoplai\nui://yoplai/dashboard\ngarden", frame: { id: "garden", title: "Garden" } },
     ],
-    active: "mage\nui://yoplai/dashboard\nweather",
+    active: "yoplai\nui://yoplai/dashboard\nweather",
   }));
   try {
     dispose = render(() => <Router><Route path="/chat/:agentId" component={() => <Suspense><ToolbarOnlyShell><ChatView /></ToolbarOnlyShell></Suspense>} /></Router>, root);

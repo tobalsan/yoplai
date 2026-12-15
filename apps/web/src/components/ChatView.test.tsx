@@ -6366,8 +6366,8 @@ describe("ChatView abort handling", () => {
     ] });
     loadMcpAppDataMock.mockResolvedValue({ args: {}, result: { content: [], structuredContent: { id: "garden", title: "Garden overview" } } });
     sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({
-      tabs: [{ key: "mage\nui://yoplai/file-viewer\nnotes.md" }, { key: "mage\nui://yoplai/dashboard\ngarden" }],
-      active: "mage\nui://yoplai/file-viewer\nnotes.md",
+      tabs: [{ key: "yoplai\nui://yoplai/file-viewer\nnotes.md" }, { key: "yoplai\nui://yoplai/dashboard\ngarden" }],
+      active: "yoplai\nui://yoplai/file-viewer\nnotes.md",
     }));
   }
 
@@ -6391,7 +6391,7 @@ describe("ChatView abort handling", () => {
     try {
       await waitFor(() => expect(queryAllByRole(view.container, "tab")).toHaveLength(2));
       queryByRole(view.container, "button", { name: "Close notes.md" })!.click();
-      sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "mage\nui://yoplai/file-viewer\nnotes.md" }] }));
+      sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/file-viewer\nnotes.md" }] }));
       const reconnect = subscribeToRealtimeMock.mock.calls.map(([options]) => options).find((options) => options.onReconnect)!.onReconnect;
       const before = fetchFullHistoryMock.mock.calls.length;
       reconnect();
@@ -6424,7 +6424,7 @@ describe("ChatView abort handling", () => {
     const measure = measureChatSpace();
     seedPanelHistory();
     fetchCapabilitiesMock.mockReturnValue(new Promise(() => {}));
-    sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "mage\nui://yoplai/dashboard\ngarden" }] }));
+    sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:session-main", JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\ngarden" }] }));
     const view = renderView();
     try {
       await waitFor(() => expect(queryByRole(view.container, "tabpanel", { name: "Garden overview" })).not.toBeNull());
@@ -6436,7 +6436,7 @@ describe("ChatView abort handling", () => {
     const measure = measureChatSpace();
     enableAppViews();
     seedPanelHistory();
-    const savedOther = JSON.stringify({ tabs: [{ key: "mage\nui://yoplai/dashboard\nweather", frame: { id: "weather", title: "Weather" } }] });
+    const savedOther = JSON.stringify({ tabs: [{ key: "yoplai\nui://yoplai/dashboard\nweather", frame: { id: "weather", title: "Weather" } }] });
     sessionStorage.setItem("mage.chat-panel-tabs.v1:agent-1:other-session", savedOther);
     const view = renderView();
     try {
@@ -6550,7 +6550,7 @@ describe("ChatView abort handling", () => {
       resolveAgent!({ id: "pom@east", name: "Pom (east)", gateway: "east", model: { provider: "openai", model: "gpt-5" }, queueMode: "queue" });
       await waitFor(() => expect(queryAllByRole(view.container, "tab")).toHaveLength(2));
       const tabs = queryAllByRole(view.container, "tab");
-      expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["mage\nui://yoplai/dashboard\neast\ngarden", "mage\nui://yoplai/dashboard\neast\nweather"]);
+      expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["yoplai\nui://yoplai/dashboard\neast\ngarden", "yoplai\nui://yoplai/dashboard\neast\nweather"]);
       expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false"]);
     } finally { view.dispose(); measure.mockRestore(); }
   });
@@ -6624,7 +6624,7 @@ describe("ChatView abort handling", () => {
       ]) });
       await waitFor(() => expect(queryAllByRole(view.container, "tab")).toHaveLength(2));
       const tabs = queryAllByRole(view.container, "tab");
-      expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["mage\nui://yoplai/dashboard\neast\ngarden", "mage\nui://yoplai/dashboard\neast\nweather"]);
+      expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["yoplai\nui://yoplai/dashboard\neast\ngarden", "yoplai\nui://yoplai/dashboard\neast\nweather"]);
       expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "true"]);
     } finally { view.dispose(); measure.mockRestore(); }
   });
@@ -6718,7 +6718,7 @@ describe("ChatView abort handling", () => {
       run.histories[1](run.persisted(["garden", "weather"]));
       await waitFor(() => expect(queryAllByRole(run.view.container, "tab")).toHaveLength(2));
       const tabs = queryAllByRole(run.view.container, "tab");
-      expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["mage\nui://yoplai/dashboard\neast\ngarden", "mage\nui://yoplai/dashboard\neast\nweather"]);
+      expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["yoplai\nui://yoplai/dashboard\neast\ngarden", "yoplai\nui://yoplai/dashboard\neast\nweather"]);
       expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "true"]);
     } finally { run.end(); }
   });
@@ -6806,7 +6806,7 @@ describe("ChatView abort handling", () => {
       } else {
         await waitFor(() => expect(queryAllByRole(run.view.container, "tab")).toHaveLength(2));
         const tabs = queryAllByRole(run.view.container, "tab");
-        expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["mage\nui://yoplai/dashboard\neast\ngarden", "mage\nui://yoplai/dashboard\neast\nweather"]);
+        expect(tabs.map((tab) => decodeURIComponent(tab.id).split("-tab-")[1])).toEqual(["yoplai\nui://yoplai/dashboard\neast\ngarden", "yoplai\nui://yoplai/dashboard\neast\nweather"]);
         expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "true"]);
       }
     } finally { run.end(); }

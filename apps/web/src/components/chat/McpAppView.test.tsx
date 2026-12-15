@@ -451,11 +451,11 @@ describe("MCP App view host", () => {
     initialize(frame);
     expect(post.mock.calls[1][0].result.hostCapabilities.message).toEqual({ text: {} });
   });
-  it.each(["inline", "panel"] as const)("omits conversation capabilities for a mage file view in %s mode", async (mode) => {
+  it.each(["inline", "panel"] as const)("omits conversation capabilities for a Mage file view in %s mode", async (mode) => {
     loadView.mockResolvedValueOnce({ ...view, server: "yoplai" });
     mount(undefined, undefined, undefined, undefined, { mode, onUserMessage: vi.fn().mockResolvedValue(undefined) });
     await settle();
-    const frame = getByTitle(container, "mage MCP App") as HTMLIFrameElement;
+    const frame = getByTitle(container, "Mage MCP App") as HTMLIFrameElement;
     const post = vi.spyOn(frame.contentWindow!, "postMessage");
     initialize(frame);
     const capabilities = post.mock.calls[1][0].result.hostCapabilities;
@@ -468,7 +468,7 @@ describe("MCP App view host", () => {
     const onUserMessage = vi.fn().mockResolvedValue(undefined);
     mount(undefined, undefined, undefined, undefined, { mode, onUserMessage });
     await settle();
-    const frame = getByTitle(container, "mage MCP App") as HTMLIFrameElement;
+    const frame = getByTitle(container, "Mage MCP App") as HTMLIFrameElement;
     initialize(frame);
     const post = vi.spyOn(frame.contentWindow!, "postMessage");
     send(frame, { jsonrpc: "2.0", id: "message", method: "ui/message", params: { role: "user", content: [{ type: "text", text: "Post this" }] } });
@@ -533,7 +533,7 @@ describe("MCP App view host", () => {
     expect(frame.isConnected).toBe(false);
     expect(changeMode.mock.calls).toEqual([[target]]);
   });
-  it("delivers a replacement file's URI and metadata to the same mage viewer", async () => {
+  it("delivers a replacement file's URI and metadata to the same Mage viewer", async () => {
     loadView.mockResolvedValueOnce({
       ...view, server: "yoplai", toolName: "send_file", args: { path: "report.html" },
       result: { content: [{ type: "text", text: "File sent to user" }], structuredContent: { uri: "yoplai-file://first", fileId: "first", filename: "report.html", mimeType: "text/html", size: 120 } },
@@ -543,16 +543,16 @@ describe("MCP App view host", () => {
       result: { content: [{ type: "text", text: "File sent to user" }], structuredContent: { uri: "yoplai-file://second", fileId: "second", filename: "report.html", mimeType: "text/html", size: 180, title: "Revised report" } },
     });
     const [callId, setCallId] = createSignal("file-first");
-    mount(callId, () => "File sent to user", undefined, undefined, { viewKey: () => "mage\nui://yoplai/file-viewer\nreport.html" });
+    mount(callId, () => "File sent to user", undefined, undefined, { viewKey: () => "yoplai\nui://yoplai/file-viewer\nreport.html" });
     await settle();
-    const frame = getByTitle(container, "mage MCP App") as HTMLIFrameElement;
+    const frame = getByTitle(container, "Mage MCP App") as HTMLIFrameElement;
     const post = vi.spyOn(frame.contentWindow!, "postMessage");
     initialize(frame);
     expect(post.mock.calls.at(-1)).toEqual([{ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: "File sent to user" }], structuredContent: { uri: "yoplai-file://first", fileId: "first", filename: "report.html", mimeType: "text/html", size: 120 } } }, origin]);
     post.mockClear();
     setCallId("file-second");
     await settle();
-    expect(getByTitle(container, "mage MCP App")).toBe(frame);
+    expect(getByTitle(container, "Mage MCP App")).toBe(frame);
     expect(post.mock.calls).toEqual([
       [{ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { path: "report.html", title: "Revised report" } } }, origin],
       [{ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: "File sent to user" }], structuredContent: { uri: "yoplai-file://second", fileId: "second", filename: "report.html", mimeType: "text/html", size: 180, title: "Revised report" } } }, origin],

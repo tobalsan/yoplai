@@ -278,7 +278,7 @@ describe("dashboard tool row", () => {
       getByRole(container, "button", { name: "Dashboard updated. Click to see it" })
     );
     expect((link as HTMLButtonElement).disabled).toBe(false);
-    views.open("mage\nui://yoplai/dashboard\ngarden");
+    views.open("yoplai\nui://yoplai/dashboard\ngarden");
     await waitFor(() =>
       expect(
         (getByRole(container, "button", { name: "Dashboard updated. Displayed in side panel" }) as HTMLButtonElement).disabled
@@ -288,15 +288,15 @@ describe("dashboard tool row", () => {
       getByRole(container, "button", { name: "Dashboard · shown in the side panel" })
     ).toBeTruthy();
     setCalls((current) => [...current, { ...first, id: "meadow", result: { ...result, toolCallId: "meadow", view: { ...reference, key: "meadow", title: "Meadow map" } } }]);
-    views.open("mage\nui://yoplai/dashboard\nmeadow");
+    views.open("yoplai\nui://yoplai/dashboard\nmeadow");
     const inactive = getByRole(container, "button", { name: "Dashboard updated. Show in side panel" }) as HTMLButtonElement;
     expect(inactive.disabled).toBe(false);
     expect(getByRole(container, "button", { name: "Dashboard · open in a side panel tab" })).toBeTruthy();
     inactive.click();
-    expect(views.activeKey()).toBe("mage\nui://yoplai/dashboard\ngarden");
+    expect(views.activeKey()).toBe("yoplai\nui://yoplai/dashboard\ngarden");
     expect(views.tabs()).toHaveLength(2);
     getByRole(container, "button", { name: "Meadow map · open in a side panel tab" }).click();
-    expect(views.activeKey()).toBe("mage\nui://yoplai/dashboard\nmeadow");
+    expect(views.activeKey()).toBe("yoplai\nui://yoplai/dashboard\nmeadow");
     views.close();
     await waitFor(() =>
       expect(
