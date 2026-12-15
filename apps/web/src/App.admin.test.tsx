@@ -186,7 +186,7 @@ it("switches Administration between administrable gateways without moving Accoun
   });
   expect(accountAndConfiguration).toEqual([
     "/settings/general", "/settings/teams", "/settings/pairings", "/settings/linked-gateways",
-    "/settings/local-clis", "/settings/extensions", "/settings/mcp-servers", "/settings/skills", "/settings/quota",
+    "/settings/local-clis", "/settings/extensions", "/settings/mcp-servers", "/settings/skills", "/settings/subagents", "/settings/quota",
   ]);
   trigger().click();
   expect(sidebar().getAllByRole("option").map((option) => option.textContent)).toEqual(["HarborSuperadmin", "LookoutAdmin", "QuaySingle-user"]);
@@ -677,7 +677,7 @@ async function settingsGroups(role: string | undefined) {
 it("shows a single-user computer with no link only Account and Configuration", async () => {
   expect(await settingsGroups(undefined)).toEqual({
     Account: ["General"],
-    Configuration: ["Local CLIs", "Extensions", "MCP servers", "Skills", "Quota"],
+    Configuration: ["Local CLIs", "Extensions", "MCP servers", "Skills", "Subagents", "Quota"],
   });
 });
 
@@ -708,4 +708,29 @@ it("shows the whole settings list as the page on a phone, and a back link on eac
   await findByRole(document.body, "heading", { name: "User access", level: 1 });
   const back = getByRole(document.body, "link", { name: "Settings" });
   expect(back.getAttribute("href")).toBe("/settings");
+});
+
+it.each([undefined, "superadmin", "admin", "user"])("opens Subagents settings for the correct gateway role (%s)", async (role) => {
+  const { loadCapabilities, requests } = openAdmin("/settings/subagents", role, {
+    additionalResponse: (path) => path === "/api/admin/subagents" ? Response.json({ available: false }) : undefined,
+  });
+  loadCapabilities();
+  await waitFor(() => expect(location.pathname).toBe(role ? "/settings/admin/agent-management" : "/settings/subagents"));
+  const sidebar = within(await findByRole(document.body, "navigation", { name: "Settings" }));
+  if (!role) {
+    const links = sidebar.getAllByRole("link").map((link) => link.textContent?.trim());
+    const index = links.indexOf("Subagents");
+    expect(links.slice(index - 1, index + 2)).toEqual(["Skills", "Subagents", "Quota"]);
+    expect(sidebar.getByRole("link", { name: "Subagents", current: "page" })).toBeTruthy();
+    await findByText(document.body, /Subagents are off on this computer/);
+  } else {
+    expect(sidebar.queryByRole("link", { name: "Subagents" })).toBeNull();
+    if (role === "superadmin") {
+      await findByText(document.body, /Subagents are off on the gateway's server/);
+      expect(getByRole(document.body, "heading", { name: "Subagents", level: 2 })).toBeTruthy();
+    } else {
+      await findByText(document.body, "You do not have access to this page.");
+      expect(requests).not.toContain("/api/admin/subagents");
+    }
+  }
 });

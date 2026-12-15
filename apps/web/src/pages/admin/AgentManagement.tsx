@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createResource, createSignal } from "solid-js";
 import { fetchCliRuntimes, fetchManagementMode, saveCliRuntimes, saveManagementMode, WarningRequired, type ManagementMode, type ManagementModeSetting } from "../../api/agent-management";
+import { SubagentsSettings } from "../../components/SubagentsSettings";
 import { Button } from "../../components/ui/Button";
 import type { GatewayName } from "../../api/gateway";
 import { AdminGatewayVisit, useAdminGateway } from "./AdminGatewayVisit";
@@ -148,6 +149,7 @@ export default function AgentManagement() {
 function ManagementSettings(props: { gateway: GatewayName }) {
   const [setting, { mutate, refetch }] = createResource(() => fetchManagementMode(props.gateway));
   const [cli, { mutate: mutateCli, refetch: refetchCli }] = createResource(() => fetchCliRuntimes(props.gateway));
+  const place = () => props.gateway ?? "the gateway's server";
   return <>
     <Show when={setting.loading}><p role="status">Loading agent management…</p></Show>
     <Show when={setting.error}><p role="alert">Could not load agent management. <Button onClick={() => void refetch()}>Retry</Button></p></Show>
@@ -158,6 +160,16 @@ function ManagementSettings(props: { gateway: GatewayName }) {
     <Show when={cli.state === "ready" ? cli() : undefined}>
       {(current) => <div class="cli-runtimes-section"><CliRuntimesForm setting={current()} gateway={props.gateway} onSaved={mutateCli} /></div>}
     </Show>
-    <style>{`.cli-runtimes-section { margin-top: 32px; }`}</style>
+    <section class="agent-management-subagents" aria-labelledby="admin-subagents-heading">
+      <h2 class="agent-management-section-heading" id="admin-subagents-heading">Subagents</h2>
+      <p>Models agents on {place()} can hand work to.</p>
+      <SubagentsSettings gateway={props.gateway} place={place()} embedded cliMode={cli.error ? undefined : cli.latest?.mode} />
+    </section>
+    <style>{`
+      .cli-runtimes-section { margin-top: 32px; }
+      .agent-management-subagents { max-width: 680px; margin-top: 44px; }
+      .agent-management-section-heading { margin: 0 0 12px; color: var(--text-primary); font-size: 18px; font-weight: 700; line-height: 1.5; }
+      .agent-management-subagents > p { margin: -8px 0 22px; color: var(--text-secondary); font-size: 14px; }
+    `}</style>
   </>;
 }

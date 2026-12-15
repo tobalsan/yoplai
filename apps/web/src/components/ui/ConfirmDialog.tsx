@@ -12,6 +12,7 @@ type ConfirmDialogProps = {
   error?: string;
   dismissible?: boolean;
   children?: JSX.Element;
+  class?: string;
 };
 
 export function ConfirmDialog(props: ConfirmDialogProps) {
@@ -43,9 +44,9 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
 
     if (event.key === "Tab") {
       const focusable = getFocusableElements();
-      if (focusable.length === 0) return;
-      if (focusable.length === 1) {
+      if (!focusable.length || document.activeElement === dialogRef) {
         event.preventDefault();
+        (focusable[event.shiftKey ? focusable.length - 1 : 0] ?? dialogRef)?.focus();
         return;
       }
 
@@ -82,6 +83,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
   const handleConfirm = async () => {
     if (confirming()) return;
     setConfirming(true);
+    dialogRef?.focus();
     try {
       await props.onConfirm();
     } finally {
@@ -100,8 +102,9 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     >
       <div
         ref={dialogRef}
-        class="ui-confirm-dialog"
+        class={`ui-confirm-dialog ${props.class ?? ""}`}
         role="alertdialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={props.description ? descId : undefined}

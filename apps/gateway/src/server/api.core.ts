@@ -143,6 +143,7 @@ import { writeModelQuotaSettings } from "../model-quota/settings.js";
 import { fiveHourState, pace } from "../model-quota/policy.js";
 import { AVATAR_MIME_TYPES } from "./agent-avatar.js";
 import { getLinkCallbackPort, isRelayEnabled } from "../relay/state.js";
+import { createSubagentsSettingsRoutes } from "./subagents-settings.js";
 
 const api = new Hono();
 // Browser form posts need the same origin check as our other configuration writes.
@@ -939,7 +940,10 @@ export async function dashboardSessionExists(userId: string, agentId: string, se
 
 api.route("/", createMcpAppRoutes({ getConfig: loadConfig, getRuntime: getExtensionRuntime, getUserId: getRequestUserId, resolveHistoryFile: resolveExistingSessionHistoryFile }));
 
-/** Machine paths and login state: single-user always, multi-user only for a superadmin while CLI runtimes are on. */
+api.route("/", createSubagentsSettingsRoutes({
+  isSuperadmin: isSuperadminRequest, checkWriteOrigin: checkManagementWriteOrigin, showsLocalClis, listModels: modelAccess.listModels,
+}));
+
 const modelQuotaBody = z.object({ enabled: z.boolean().optional(), display: z.enum(["used", "left"]).optional() })
   .strict()
   .refine((body) => body.enabled !== undefined || body.display !== undefined);
@@ -970,6 +974,7 @@ async function showsLocalClis(c: Context) {
   return readCliRuntimesMode().mode !== "off" && await isSuperadminRequest(c);
 }
 
+/** Machine paths and login state: single-user always, multi-user only for a superadmin while CLI runtimes are on. */
 api.get("/runtimes/status", async (c) => {
   c.header("Cache-Control", "no-store");
   if (!(await showsLocalClis(c))) return c.json({ error: "Not found" }, 404);

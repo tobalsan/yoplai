@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import type { FeedWindow } from "@yoplai/shared/types";
 import type { ChatProjectFile } from "../../api/chat-projects";
 import type { DashboardShare } from "../../api/dashboards";
@@ -15,6 +15,7 @@ import { createBorrowableRoomAgents, type createRoomDirectory, type RoomAgentPro
 import { createScrollReveal } from "../../lib/scroll-reveal";
 import { AssistantText } from "../chat/ChatBlocks";
 import { formatFeedDay } from "../chat/FeedTranscript";
+import { ActionMenu as Menu, createMenuDismiss } from "../ui/ActionMenu";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { RoomAgentAvatar, RoomPersonAvatar } from "./RoomAgentAvatar";
 import { RoomFilePreview } from "./RoomFilePreview";
@@ -23,52 +24,6 @@ import "./RoomPanel.css";
 
 type TextSection = "instructions" | "notes";
 type RoomFileData = { items: ChatProjectFile[] };
-
-/** Closes an open popup on Escape or a press outside it. */
-function createDismiss(open: () => boolean, root: () => HTMLElement | undefined, close: (restoreFocus: boolean) => void) {
-  createEffect(() => {
-    if (!open()) return;
-    const press = (event: PointerEvent) => { if (!root()?.contains(event.target as Node)) close(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); close(true); } };
-    document.addEventListener("pointerdown", press);
-    document.addEventListener("keydown", key, true);
-    onCleanup(() => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key, true); });
-  });
-}
-
-type MenuItem = { label: string; icon?: string; danger?: boolean; checked?: boolean; onSelect: () => void };
-
-export function Menu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean }) {
-  const [open, setOpen] = createSignal(false);
-  let root!: HTMLSpanElement;
-  let trigger!: HTMLButtonElement;
-  let list!: HTMLDivElement;
-  const close = (restoreFocus: boolean) => { setOpen(false); if (restoreFocus) trigger.focus(); };
-  createDismiss(open, () => root, close);
-  const entries = () => [...list.querySelectorAll<HTMLElement>("[role=menuitem]")];
-  function navigate(event: KeyboardEvent) {
-    const items = entries();
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (step) { event.preventDefault(); items[(at + step + items.length) % items.length]?.focus(); }
-    else if (event.key === "Tab") setOpen(false);
-  }
-  return <span class="room-panel-menu-wrap" ref={root}>
-    <button ref={trigger} type="button" class={props.class} aria-label={props.label} aria-haspopup="menu" aria-expanded={open()}
-      disabled={props.disabled}
-      onClick={() => { setOpen(!open()); if (open()) queueMicrotask(() => entries()[0]?.focus()); }}>{props.trigger}</button>
-    <Show when={open()}>
-      <div class="room-panel-menu" role="menu" aria-label={props.label} ref={list} onKeyDown={navigate}>
-        <For each={props.items}>{(item) => <button type="button" role="menuitem" classList={{ "room-panel-danger-item": item.danger }}
-          onClick={() => { setOpen(false); trigger.focus(); item.onSelect(); }}>
-          <Show when={item.icon}><i class={item.icon} aria-hidden="true" /></Show>
-          <span>{item.label}</span>
-          <Show when={item.checked}><i class="fa-solid fa-check room-panel-menu-check" aria-hidden="true" /></Show>
-        </button>}</For>
-      </div>
-    </Show>
-  </span>;
-}
 
 function Group(props: { title: string; count?: number; lead?: string; action?: JSX.Element; children: JSX.Element }) {
   const id = createUniqueId();
@@ -242,7 +197,7 @@ export function AddAgent(props: { options: RoomAgentProfile[]; loading: boolean;
   let root!: HTMLSpanElement;
   let trigger!: HTMLButtonElement;
   const close = (restoreFocus: boolean) => { setOpen(false); setQuery(""); if (restoreFocus) trigger.focus(); };
-  createDismiss(open, () => root, close);
+  createMenuDismiss(open, () => root, close);
   const matches = () => {
     const text = query().trim().toLowerCase();
     return props.options.filter((agent) => !text || roomAgentLabel(agent).toLowerCase().includes(text) || (agent.role ?? "").toLowerCase().includes(text));

@@ -211,3 +211,40 @@ it("says so and offers Retry when the CLI setting cannot be loaded", async () =>
   fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
   await cliForm();
 });
+
+it("updates the Subagents Device choices when local CLI access changes on the page", async () => {
+  setCapabilitiesForTests({ multiUser: true, user: { id: "mira", name: "Mira", role: "superadmin" } });
+  history.replaceState(null, "", "/admin/agent-management");
+  let mode = "superadmin";
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const path = new URL(input, location.origin).pathname;
+    if (path === cliPath && init?.method === "PUT") mode = JSON.parse(String(init.body)).level;
+    if (path === "/api/admin/subagents") return Response.json({
+      available: true, builtinModels: true, profiles: [], builtin: [], clis: { codex: "installed" },
+    });
+    if (path === "/api/admin/subagents/models") return Response.json({ models: [
+      { provider: "anthropic", source: "environment", model: "haiku", name: "Claude Haiku" },
+      ...(mode === "off" ? [] : [{ provider: "codex", source: "codex", runtime: "codex", model: "default", name: "Codex Default" }]),
+    ] });
+    return Response.json({ mode: path === cliPath ? mode : "off", source: "ui", locked: false });
+  });
+  dispose = render(() => <Router><Route path="/admin/agent-management" component={AgentManagement} /></Router>, document.body);
+  const scope = within(document.body);
+  const openPicker = async () => {
+    fireEvent.click(await scope.findByRole("button", { name: "Add profile" }));
+    const dialog = within(await scope.findByRole("dialog", { name: "Add profile" }));
+    fireEvent.click(await dialog.findByRole("button", { name: "Model: Select a model" }));
+    return dialog;
+  };
+  let dialog = await openPicker();
+  expect(dialog.getByRole("tab", { name: "Codex CLI" })).toBeTruthy();
+  fireEvent.keyDown(dialog.getByRole("combobox"), { key: "Escape" });
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+  const form = await cliForm();
+  fireEvent.click(form.getByRole("radio", { name: "Off" }));
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(form.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true));
+  dialog = await openPicker();
+  expect(dialog.queryByRole("tab", { name: "Codex CLI" })).toBeNull();
+});

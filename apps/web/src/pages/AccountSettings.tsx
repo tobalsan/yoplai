@@ -1,3 +1,4 @@
+import "./AccountSettingsSwitch.css";
 import { For, Match, Show, Switch, createResource, createSignal, onMount } from "solid-js";
 import { getDurableMode, saveDurableMode } from "../api/durable-mode";
 import { fetchModelQuota, saveModelQuotaSettings, type ModelQuotaSettings, type QuotaDisplay } from "../api/model-quota";
@@ -241,29 +242,9 @@ const styles = `
     color: var(--text-primary); box-shadow: 0 1px 2px var(--shadow-md);
   }
   .account-detail-options button:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
-  .account-settings-switch {
-    display: grid; place-items: center; flex: 0 0 48px; height: 44px;
-    padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
-  }
-  .account-settings-switch span {
-    display: flex; align-items: center; width: 36px; height: 22px; padding: 3px;
-    border-radius: 999px; background: color-mix(in srgb, var(--text-secondary) 48%, var(--bg-base));
-  }
-  .account-settings-switch span::before {
-    content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--text-primary);
-    transition: transform 150ms ease-out;
-  }
-  .account-settings-switch[aria-checked="true"] span { background: var(--tone-live); }
-  .account-settings-switch[aria-checked="true"] span::before { background: var(--bg-base); transform: translateX(14px); }
-  .account-settings-switch:hover:not(:disabled) { background: var(--bg-raised); }
-  .account-settings-switch:focus-visible { outline: 2px solid var(--tone-live); outline-offset: 2px; }
-  .account-settings-switch:disabled { cursor: progress; opacity: .65; }
   @media (max-width: 768px) {
     .account-settings-row { gap: 12px; }
     .account-settings-row strong, .account-settings-row p { font-size: 16px; }
     .account-detail-options button { min-height: 44px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .account-settings-switch span::before { transition: none; }
   }
 `;

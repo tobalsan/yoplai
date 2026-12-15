@@ -25,7 +25,8 @@ export function ConfigurationRoute(props: { page: string; component: Component }
   const location = useLocation();
   const params = useParams();
   const administration = () => capabilities.multiUser || adminGatewayFromSearch(location.search) !== undefined;
-  const target = () => `/settings/admin/${props.page === "local-clis" ? "server-clis" : props.page}${params.tab ? `/${params.tab}` : ""}${location.search}`;
+  const adminPage = () => props.page === "subagents" ? "agent-management" : props.page === "local-clis" ? "server-clis" : props.page;
+  const target = () => `/settings/admin/${adminPage()}${params.tab ? `/${params.tab}` : ""}${location.search}`;
   return <Show when={!administration()} fallback={<Navigate href={target()} />}>
     <Dynamic component={props.component} />
   </Show>;

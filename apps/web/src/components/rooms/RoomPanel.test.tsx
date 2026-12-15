@@ -4,7 +4,8 @@ import { fireEvent, within } from "@testing-library/dom";
 import { render } from "solid-js/web";
 import type { RoomDetail } from "../../api/rooms";
 import type { createRoomDirectory } from "../../lib/room-agents";
-import { AddAgent, FileDropZone, Menu, RoomPanel } from "./RoomPanel";
+import { ActionMenu as Menu } from "../ui/ActionMenu";
+import { AddAgent, FileDropZone, RoomPanel } from "./RoomPanel";
 
 let root: HTMLElement;
 let dispose: (() => void) | undefined;

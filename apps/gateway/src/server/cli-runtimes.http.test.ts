@@ -157,6 +157,28 @@ describe("CLI runtimes on a multi-user gateway", () => {
     });
   });
 
+  it("limits Subagents settings to superadmins and cannot enable the extension through a write", async () => {
+    const settings = "/api/admin/subagents";
+    const config = path.join(home, "yoplai.json");
+    const before = await fs.readFile(config, "utf8");
+    expect(await (await get(settings, superadmin)).json()).toMatchObject({ available: false, profiles: [] });
+    const mutation = { profile: { name: "scout", cli: "codex" } };
+    for (const [method, suffix, body] of [
+      ["GET", "", undefined], ["GET", "/models", undefined],
+      ["PUT", "/builtin-models", { enabled: false }], ["POST", "/profiles", mutation],
+      ["PUT", "/profiles?name=scout", mutation], ["DELETE", "/profiles?name=scout", undefined],
+    ] as const) {
+      for (const account of [admin, member]) {
+        expect((await write(method, settings + suffix, account, body)).status).toBe(403);
+      }
+      if (method === "GET") continue;
+      const response = await write(method, settings + suffix, superadmin, body);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "subagents_off" });
+    }
+    expect(await fs.readFile(config, "utf8")).toBe(before);
+  });
+
   describe("access per level", () => {
     const setLevel = async (level: string) => expect((await put(superadmin, { level, warningAccepted: true })).status).toBe(200);
     const send = (account: Account, text: string) => write("POST", `/api/agents/${cliAgent}/messages`, account, { message: text, sessionId: `s-${account.id}` });

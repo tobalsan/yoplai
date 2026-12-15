@@ -16,8 +16,12 @@ const thinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh"] as c
 export const listPiSubagentModels: NonNullable<ExtensionContext["listPiSubagentModels"]> = async ({ agentId }) => {
   const agent = getAgent(agentId);
   if (!agent) throw new Error(`Unknown agent: ${agentId}`);
+  return credentialedPiSubagentModels(durableExtensionEnv(agent, loadConfig()));
+};
+
+export async function credentialedPiSubagentModels(env?: Record<string, string>) {
   const { runtime } = await createModelAuth();
-  const groups = await credentialedModels(runtime, { env: durableExtensionEnv(agent, loadConfig()) });
+  const groups = await credentialedModels(runtime, { env });
   const catalogs = new Map<string, Map<string, Model<Api>>>();
   for (const { provider, models } of groups) {
     const catalog = catalogs.get(provider) ?? new Map<string, Model<Api>>();
@@ -40,7 +44,7 @@ export const listPiSubagentModels: NonNullable<ExtensionContext["listPiSubagentM
       };
     });
   }).flat();
-};
+}
 
 export const preparePiSubagent: PreparePiSubagent = async ({ agentId, provider, model: modelId, reasoningEffort, signal, workspace, parentTools }) => {
   const agent = getAgent(agentId);

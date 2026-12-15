@@ -1,0 +1,48 @@
+import { For, Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
+import "./ActionMenu.css";
+
+/** Closes an open popup on Escape or a press outside it. */
+export function createMenuDismiss(open: () => boolean, root: () => HTMLElement | undefined, close: (restoreFocus: boolean) => void) {
+  createEffect(() => {
+    if (!open()) return;
+    const press = (event: PointerEvent) => { if (!root()?.contains(event.target as Node)) close(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); close(true); } };
+    document.addEventListener("pointerdown", press);
+    document.addEventListener("keydown", key, true);
+    onCleanup(() => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key, true); });
+  });
+}
+
+type MenuItem = { label: string; icon?: string; danger?: boolean; checked?: boolean; onSelect: () => void };
+
+export function ActionMenu(props: { label: string; class: string; trigger: JSX.Element; items: MenuItem[]; disabled?: boolean }) {
+  const [open, setOpen] = createSignal(false);
+  let root!: HTMLSpanElement;
+  let trigger!: HTMLButtonElement;
+  let list!: HTMLDivElement;
+  const close = (restoreFocus: boolean) => { setOpen(false); if (restoreFocus) trigger.focus(); };
+  createMenuDismiss(open, () => root, close);
+  const entries = () => [...list.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  function navigate(event: KeyboardEvent) {
+    const items = entries();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (step) { event.preventDefault(); items[(at + step + items.length) % items.length]?.focus(); }
+    else if (event.key === "Tab") setOpen(false);
+  }
+  return <span class="action-menu-wrap" ref={root}>
+    <button ref={trigger} type="button" class={props.class} aria-label={props.label} aria-haspopup="menu" aria-expanded={open()}
+      disabled={props.disabled}
+      onClick={() => { setOpen(!open()); if (open()) queueMicrotask(() => entries()[0]?.focus()); }}>{props.trigger}</button>
+    <Show when={open()}>
+      <div class="action-menu" role="menu" aria-label={props.label} ref={list} onKeyDown={navigate}>
+        <For each={props.items}>{(item) => <button type="button" role="menuitem" classList={{ "action-menu-danger-item": item.danger }}
+          onClick={() => { setOpen(false); trigger.focus(); item.onSelect(); }}>
+          <Show when={item.icon}><i class={item.icon} aria-hidden="true" /></Show>
+          <span>{item.label}</span>
+          <Show when={item.checked}><i class="fa-solid fa-check action-menu-check" aria-hidden="true" /></Show>
+        </button>}</For>
+      </div>
+    </Show>
+  </span>;
+}
