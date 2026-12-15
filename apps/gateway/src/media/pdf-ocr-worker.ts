@@ -1,4 +1,3 @@
-import { readEnv } from "@mage/shared";
 import { createRequire } from "node:module";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -131,7 +130,7 @@ export async function ocrPdfPages(input: Input): Promise<Array<{ number: number;
 }
 
 if (process.send && process.env.MAGE_PDF_OCR_WORKER === "1") {
-  if (readEnv("PDF_OCR_OFFLINE") === "1") {
+  if (process.env.MAGE_PDF_OCR_OFFLINE === "1") {
     globalThis.fetch = async () => { throw new Error("OCR must not download runtime assets"); };
   }
   const usage = () => {

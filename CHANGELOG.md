@@ -41,6 +41,7 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Scanned PDF extraction works from a fresh source checkout before workspace packages are built.
 - Honor the configured platform name across the web app, gateway pages, and agent prompts.
 - Hide the horizontal scrollbar under crowded thread tabs while keeping them scrollable.
 - Durable agents can use models added by `yoplai models refresh` after a gateway restart.
