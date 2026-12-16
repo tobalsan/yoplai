@@ -927,12 +927,18 @@ export type SlackExtensionDmConfig = z.infer<
 >;
 export type SlackComponentDmConfig = SlackExtensionDmConfig;
 
+const SlackGroupDmOptionsSchema = z.strictObject({
+  allow: z.array(z.string()).optional(),
+  requireMention: z.boolean().optional(),
+});
+
 export const SlackExtensionConfigSchema = z.object({
   enabled: z.boolean().optional(),
   token: SecretRefSchema,
   appToken: SecretRefSchema,
   channels: z.record(z.string(), SlackExtensionChannelConfigSchema).optional(),
   dm: SlackExtensionDmConfigSchema.optional(),
+  groupDm: z.union([z.literal(false), SlackGroupDmOptionsSchema.extend({ agent: z.string().optional() })]).optional(),
   historyLimit: z.number().int().min(0).optional(),
   clearHistoryAfterReply: z.boolean().optional(),
   mentionPatterns: z.array(z.string()).optional(),
@@ -952,6 +958,7 @@ export const SlackAgentConfigSchema = z.object({
     .record(z.string(), SlackExtensionChannelConfigSchema.omit({ agent: true }))
     .optional(),
   dm: SlackExtensionDmConfigSchema.optional(),
+  groupDm: z.union([z.literal(false), SlackGroupDmOptionsSchema]).optional(),
   historyLimit: z.number().int().min(0).optional(),
   clearHistoryAfterReply: z.boolean().optional(),
   mentionPatterns: z.array(z.string()).optional(),

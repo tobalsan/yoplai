@@ -4,6 +4,7 @@ import { WebClient } from "@slack/web-api";
 import type {
   AgentConfig,
   ChannelIngress,
+  ChannelPlaceKind,
   ChannelHistoryReader,
   ChannelVerifier,
   ChannelPlaceVerifier,
@@ -299,6 +300,24 @@ function mentionsSlackBot(
     data.isAppMention ||
     (botUserId && new RegExp(`<@${botUserId}>`).test(data.text ?? ""))
   );
+}
+
+function resolveGroupDmTarget(
+  channel: string,
+  agent: AgentConfig,
+  config: SlackComponentConfig
+): SlackMessageTarget | null {
+  const policy = config.groupDm;
+  if (policy === false || (policy?.allow && !policy.allow.includes(channel))) return null;
+
+  const channelConfig = { agent: agent.id, requireMention: policy?.requireMention ?? true };
+  return {
+    agent,
+    config: { ...config, channels: { [channel]: channelConfig } },
+    channelConfig,
+    isMainSession: false,
+    logPrefix: `[slack:${agent.id}]`,
+  };
 }
 
 function withoutSlackMentionRequirement(
@@ -1644,18 +1663,35 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
   });
   const matchesIngress = (ingress: ChannelIngress) => !stopped && ingress.surface === "slack"
     && ingress.botKey === w.botKey && ingress.team === getCachedSlackWorkspace(client);
-  const channelTarget = (channel: string, agentId: string) => {
-    const target = resolveMessageTarget({ channel, channel_type: "channel", ts: "", text: "" });
+  const placeMessage = (channel: string, kind?: ChannelPlaceKind): MessageData => ({
+    channel, channel_type: kind === "group" ? "mpim" : "channel", ts: "", text: "",
+  });
+  const channelTarget = (channel: string, agentId: string, kind?: ChannelPlaceKind) => {
+    const target = resolveMessageTarget(placeMessage(channel, kind));
     return target?.agent.id === agentId ? target : undefined;
   };
+  const placeKinds = new Map<string, Promise<"group" | "channel">>();
   const classifyPlace = async (channel: string, type?: string) => {
-    if (type === "mpim") return "group" as const;
-    // Slack private channels and MPIMs can both have G-prefixed IDs.
-    if (!type && channel.startsWith("G")) {
-      const result = await clientForDm().conversations.info({ channel });
-      if (result.channel?.id === channel && result.channel.is_mpim) return "group" as const;
+    if (type === "mpim") return "group";
+    if (type || channel.startsWith("D")) return "channel";
+
+    let kind = placeKinds.get(channel);
+    if (!kind) {
+      kind = clientForDm().conversations.info({ channel }).then(
+        (result) => result.channel?.id === channel && result.channel.is_mpim ? "group" : "channel",
+        (error: unknown) => {
+          console.debug(`${w.logPrefix} Could not classify Slack conversation ${channel}:`, error instanceof Error ? error.message : String(error));
+          return "channel";
+        }
+      );
+      placeKinds.set(channel, kind);
     }
-    return "channel" as const;
+    return kind;
+  };
+  const classifyMessage = async (data: MessageData) => {
+    if (!data.channel_type && await classifyPlace(data.channel) === "group") {
+      data.channel_type = "mpim";
+    }
   };
   const sharedRoute = (agentId: string, team: string, channel: string, user: string, thread?: string) => {
     const ingress = { surface: "slack", team, botKey: w.botKey, channel, ...(thread && { thread }) } as const;
@@ -1682,7 +1718,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
       const pairing = getSlackPairingService();
       return !multiUser || (pairing !== undefined && pairing.resolve(actor.team, actor.id) === undefined);
     }
-    const target = channelTarget(ingress.channel, agentId);
+    const target = channelTarget(ingress.channel, agentId, kind);
     if (!target || (!command && target.channelConfig?.users?.length && !matchesUserAllowlist(actor.id, target.channelConfig.users))) return false;
     const { channel } = await clientForDm().conversations.info({ channel: ingress.channel });
     if (channel?.id !== ingress.channel || channel.is_im || channel.is_archived || channel.is_ext_shared ||
@@ -1788,6 +1824,8 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     if (stopped) return;
     const data = toMessageData(message);
     if (!data) return;
+    await classifyMessage(data);
+    if (stopped) return;
     const target = resolveMessageTarget(data);
     if (!target || await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
     const threadUnlock =
@@ -1857,6 +1895,8 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     if (stopped) return;
     const data = toMessageData(event, true);
     if (!data) return;
+    await classifyMessage(data);
+    if (stopped) return;
     const target = resolveMessageTarget(data);
     if (!target || await submitPlaceMessage(data, target, body, eventClient as unknown as SlackWebClient)) return;
     const threadUnlock =
@@ -1940,9 +1980,10 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
       const ctx = getSlackContext();
       if (durableCommand && ctx.submitChannelCommand && team && command.team_id === team) {
         const { channel_id: channel, user_id: user } = command;
-        const served = !channel.startsWith("D") && resolveMessageTarget({ channel, channel_type: "channel", ts: "", text: "" });
+        const kind = await classifyPlace(channel);
+        const served = !channel.startsWith("D") && resolveMessageTarget(placeMessage(channel, kind));
         const input = target?.isDm ? await dmRoute(target.agent.id, team, channel, user)
-          : served ? { ...sharedRoute(served.agent.id, team, channel, user), kind: await classifyPlace(channel) }
+          : served ? { ...sharedRoute(served.agent.id, team, channel, user), kind }
             : undefined;
         const reply = input && durableChannelCommandReply(await ctx.submitChannelCommand({ ...input, command: durableCommand }));
         if (reply) {
@@ -1983,7 +2024,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
     },
     verifyPlace,
     async participants({ agentId, ingress }) {
-      if (!matchesIngress(ingress) || !botUserId || !channelTarget(ingress.channel, agentId)) return [];
+      if (!matchesIngress(ingress) || !botUserId || !channelTarget(ingress.channel, agentId, "group")) return [];
       const { channel } = await clientForDm().conversations.info({ channel: ingress.channel });
       if (channel?.id !== ingress.channel || !channel.is_mpim || channel.is_ext_shared || channel.is_archived) return [];
       const members = await slackChannelMembers(clientForDm(), ingress.channel);
@@ -1998,7 +2039,7 @@ function wireSlackBot(w: SlackBotWiring): SlackBot {
       }));
     },
     async readChannelHistory(request) {
-      const target = channelTarget(request.ingress.channel, request.agentId);
+      const target = channelTarget(request.ingress.channel, request.agentId, request.kind);
       if (!target || !matchesIngress(request.ingress)) return { messages: [], more: false };
       return readChannelHistory(clientForDm(), request, botUserId, botId, target.channelConfig?.users);
     },
@@ -2089,6 +2130,8 @@ export function createSlackBot(
 
   const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
   const fallbackAgent = agents[0];
+  const groupDmAgentId = componentConfig.groupDm === false ? undefined : componentConfig.groupDm?.agent;
+  const groupDmAgent = groupDmAgentId === undefined ? fallbackAgent : agentsById.get(groupDmAgentId);
   const routedAgentIds = new Set<string>();
 
   for (const route of Object.values(componentConfig.channels ?? {})) {
@@ -2099,6 +2142,9 @@ export function createSlackBot(
   }
   if (!componentConfig.channels && fallbackAgent) {
     routedAgentIds.add(fallbackAgent.id);
+  }
+  if (componentConfig.groupDm !== false && groupDmAgent) {
+    routedAgentIds.add(groupDmAgent.id);
   }
   if (!agents.some((agent) => routedAgentIds.has(agent.id))) {
     return null;
@@ -2128,6 +2174,10 @@ export function createSlackBot(
       return isDmUserAllowed(componentConfig.dm, data.user)
         ? target
         : (asProactiveReplyTarget(data, target) ?? target);
+    }
+
+    if (data.channel_type === "mpim") {
+      return groupDmAgent ? resolveGroupDmTarget(data.channel, groupDmAgent, componentConfig) : null;
     }
 
     const route = componentConfig.channels?.[data.channel];
@@ -2228,6 +2278,10 @@ export function createSlackAgentBot(agent: AgentConfig): SlackBot | null {
       return isDmUserAllowed(agentSlackConfig.dm, data.user)
         ? target
         : asProactiveReplyTarget(data, target);
+    }
+
+    if (data.channel_type === "mpim") {
+      return resolveGroupDmTarget(data.channel, agent, slackConfig);
     }
 
     const channels = agentSlackConfig.channels;

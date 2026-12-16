@@ -418,6 +418,69 @@ describe("slack agent tools", () => {
     });
   });
 
+  it("send_message opens the group and posts to Slack's returned channel", async () => {
+    const open = vi.fn().mockResolvedValue({ channel: { id: "G234" } });
+    const postMessage = vi.fn().mockResolvedValue({ ts: "1.2" });
+    registerMockBot("alpha", { conversations: { open } as never, chat: { postMessage } as never });
+
+    const result = await tool("slack.send_message").execute(
+      { users: ["U123", "U456"], text: "hello", threadTs: "1.0" },
+      { agent: agent("alpha"), config: config() }
+    );
+
+    expect(open).toHaveBeenCalledWith({ users: "U123,U456" });
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      channel: "G234", text: "hello", thread_ts: "1.0",
+    }));
+    expect(result).toEqual({ ok: true, channel: "G234", ts: "1.2" });
+    expect(await tool("slack.send_message").execute(
+      { users: ["U456", "U123"], text: "follow-up" },
+      { agent: agent("alpha"), config: config() }
+    )).toMatchObject({ ok: true, channel: "G234" });
+    expect(open).toHaveBeenLastCalledWith({ users: "U456,U123" });
+    expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ channel: "G234", text: "follow-up" }));
+  });
+
+  it("send_message with one user uses the direct-message path", async () => {
+    const open = vi.fn();
+    const postMessage = vi.fn().mockResolvedValue({ channel: "D234", ts: "1.2" });
+    registerMockBot("alpha", { conversations: { open } as never, chat: { postMessage } as never });
+
+    expect(await tool("slack.send_message").execute(
+      { users: ["U123"], text: "hello" }, { agent: agent("alpha"), config: config() }
+    )).toEqual({ ok: true, channel: "U123", ts: "1.2" });
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ channel: "U123" }));
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { channel: "C123", users: ["U123"] },
+    {},
+    { users: [] },
+    { users: ["U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9"] },
+  ])("send_message rejects invalid recipients %j before contacting Slack", async (recipients) => {
+    const open = vi.fn();
+    const postMessage = vi.fn();
+    registerMockBot("alpha", { conversations: { open } as never, chat: { postMessage } as never });
+
+    expect(await tool("slack.send_message").execute(
+      { ...recipients, text: "hello" }, { agent: agent("alpha"), config: config() }
+    )).toMatchObject({ ok: false });
+    expect(open).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it("send_message surfaces Slack's group-open error before posting", async () => {
+    const open = vi.fn().mockRejectedValue(new Error("An API error occurred: missing_scope"));
+    const postMessage = vi.fn();
+    registerMockBot("alpha", { conversations: { open } as never, chat: { postMessage } as never });
+
+    expect(await tool("slack.send_message").execute(
+      { users: ["U123", "U456"], text: "hello" }, { agent: agent("alpha"), config: config() }
+    )).toEqual({ ok: false, error: "An API error occurred: missing_scope" });
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   it("send_message does not create a thread binding", async () => {
     const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-tools-"));
     const postMessage = vi.fn().mockResolvedValue({ ts: "1.2" });

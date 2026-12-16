@@ -9,7 +9,7 @@ import { SlackPairingService, setSlackPairingService } from "./pairing.js";
 import { afterEach, expect, it, vi } from "vitest";
 import type { AgentConfig, ExtensionContext } from "@mage/shared";
 import { getMessageHandler, type MockSlackApp } from "./test-fakes.js";
-import { createSlackBot } from "./bot.js";
+import { createSlackAgentBot, createSlackBot } from "./bot.js";
 import { clearSlackContext, setSlackContext } from "./context.js";
 
 const { apps } = vi.hoisted(() => ({ apps: [] as MockSlackApp[] }));
@@ -228,22 +228,77 @@ it("uses the Slack event workspace for bound admission when startup identity loo
   }
 });
 
+it("classifies untyped mentions once per place and applies private channel routes", async () => {
+  const submit = vi.fn().mockResolvedValue({ status: "ignored" });
+  setSlackContext({
+    getConfig: () => ({ agents: [orchard] }), subscribe: () => () => {},
+    logger: { error: vi.fn() }, submitChannelInput: submit,
+  } as unknown as ExtensionContext);
+  const lookups: string[] = [];
+  const peer = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const id = new URLSearchParams(Buffer.concat(chunks).toString()).get("channel") ?? "";
+    lookups.push(id);
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify(id === "G-unavailable"
+      ? { ok: false, error: "missing_scope" }
+      : { ok: true, channel: { id, is_mpim: id === "G-group" } }));
+  }).listen(0, "127.0.0.1");
+  await once(peer, "listening");
+  const bot = createSlackAgentBot({
+    ...orchard, extensions: { slack: {
+      token: "test-bot", appToken: "test-app", channels: { "G-listed": {}, "G-unavailable": {} },
+    } },
+  })!;
+  const app = apps[0];
+  app.client.slackApiUrl = "http://127.0.0.1:" + (peer.address() as AddressInfo).port + "/";
+  app.client.auth.test.mockResolvedValue({ team_id: team, user_id: "Ubot", bot_id: "Bbot" });
+  await bot.start();
+  try {
+    const mention = app.event.mock.calls.find(([name]) => name === "app_mention")?.[1];
+    let sequence = 0;
+    for (const [channel, kind] of [
+      ["G-group", "group"], ["G-group", "group"], ["G-unlisted", undefined],
+      ["G-listed", "channel"], ["G-unavailable", "channel"],
+    ] as const) {
+      submit.mockClear();
+      await mention({
+        event: { channel, ts: `1795910401.00000${++sequence}`, user: "U-iris", username: "Iris", text: "<@Ubot> hello" },
+        client: app.client, body: { team_id: team, event_id: `Ev-${sequence}` },
+      });
+      if (kind) expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind, mentioned: true }));
+      else expect(submit).not.toHaveBeenCalled();
+    }
+    expect(lookups).toEqual(["G-group", "G-unlisted", "G-listed", "G-unavailable"]);
+  } finally {
+    await bot.stop();
+    peer.close();
+  }
+});
+
 it("routes a group mention by message timestamp and sends text and native stops to the group", async () => {
   const group = "G-orchard";
+  const support = { ...orchard, id: "support", name: "Support" };
   const submit = vi.fn().mockResolvedValue({ status: "admitted", duplicate: false });
   const command = vi.fn().mockResolvedValue({ status: "stopped" });
   const run = vi.fn();
   setSlackContext({
-    getConfig: () => ({ agents: [orchard] }), runAgent: run, subscribe: () => () => {}, logger: { error: vi.fn() },
+    getConfig: () => ({ agents: [orchard, support] }), runAgent: run, subscribe: () => () => {}, logger: { error: vi.fn() },
     submitChannelInput: submit, submitChannelCommand: command,
   } as unknown as ExtensionContext);
-  const peer = createServer((_request, response) => {
+  const peer = createServer((request, response) => {
     response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({ ok: true, channel: { id: group, is_mpim: true } }));
+    const data = request.url === "/conversations.history"
+      ? { messages: [{ ts: "1795910400.000000", user: "U-reid", text: "The pears are ready" }] }
+      : request.url === "/conversations.members"
+        ? { members: ["Ubot", "U-iris", "U-reid"] }
+        : { channel: { id: group, is_mpim: true } };
+    response.end(JSON.stringify({ ok: true, ...data }));
   }).listen(0, "127.0.0.1");
   await once(peer, "listening");
-  const bot = createSlackBot([orchard], { token: "test-bot", appToken: "test-app", channels: {
-    [group]: { agent: orchard.id, users: ["U-iris"] },
+  const bot = createSlackBot([orchard, support], { token: "test-bot", appToken: "test-app", groupDm: { allow: [group] }, channels: {
+    [group]: { agent: support.id, users: ["U-iris"] },
   } })!;
   const app = apps[0];
   app.client.slackApiUrl = "http://127.0.0.1:" + (peer.address() as AddressInfo).port + "/";
@@ -275,11 +330,24 @@ it("routes a group mention by message timestamp and sends text and native stops 
     const respond = vi.fn();
     await native({ command: { team_id: team, channel_id: group, user_id: "U-reid" }, ack: vi.fn(), respond });
     expect(command).toHaveBeenLastCalledWith(expect.objectContaining({
-      kind: "group", command: "stop", route: { sink: "slack", destination: { channel: group }, ingress: {
+      agentId: "orchard", kind: "group", command: "stop", route: { sink: "slack", destination: { channel: group }, ingress: {
         surface: "slack", team, botKey: "component", channel: group,
       } },
     }));
     expect(respond).toHaveBeenCalledWith({ text: "Stopped.", response_type: "ephemeral" });
+    const ingress = { surface: "slack", team, botKey: "component", channel: group } as const;
+    const target = { agentId: orchard.id, ingress };
+    expect(await bot.verifyPlace({
+      ...target, kind: "group", actor: { surface: "slack", team, id: "U-reid", name: "Reid" },
+    })).toBe(true);
+    expect(await bot.participants(target)).toEqual([{ id: "U-iris" }, { id: "U-reid" }]);
+    expect(await bot.readChannelHistory({
+      ...target, kind: "group",
+      notBefore: 1795910399000, before: { id: base.ts, timestamp: 1795910401000 }, limit: 10,
+    })).toEqual({
+      messages: [{ id: "1795910400.000000", timestamp: 1795910400000, author: "U-reid", text: "The pears are ready" }],
+      more: false,
+    });
     expect(run).not.toHaveBeenCalled();
   } finally {
     await bot.stop();

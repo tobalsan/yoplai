@@ -67,17 +67,21 @@ message still get processed. Unsupported formats receive a threaded error.
 
 ## Routing
 
-- **Channels** — keys under `channels` are Slack channel IDs (`C...`), with
+- **Channels** — keys under `channels` are Slack channel IDs (`C...` or older private-channel IDs beginning with `G`), with
   optional `requireMention`, `threadUnlock`, `threadPolicy` (`always` |
   `never` | `follow`), and a `users` allowlist. In the component bot each
   channel also takes an `agent` to route to; in a per-agent bot the agent is
   implied.
+- **Group DMs** use `groupDm` in the same Slack block for both bot types.
+  The component bot routes them to `groupDm.agent` or to the first agent by
+  default. Subscribe to [`message.mpim`](https://docs.slack.dev/reference/events/message.mpim/)
+  with `mpim:history` for replies without a mention.
 - **Thread unlock** — `threadUnlock` (default `false`). With `requireMention`
   on and `threadUnlock: true`, one mention in a thread lets the bot answer later
   messages in that thread without a mention (in-memory; resets on gateway
   restart). With the default, every message needs a mention, threads included.
   Set `threadUnlock` at the top level of the Slack config to default it for
-  every channel; a per-channel value overrides it. Does not apply to DMs.
+  channels and group DMs. A per-channel value overrides it for that channel.
 - **Direct messages** — the component bot routes DMs via `dm.agent`; a per-agent
   bot just needs `dm.enabled`. Restrict senders with `dm.allowFrom`.
 - **Mentions / reactions** — `app_mention`, `reaction_added`, and
@@ -90,9 +94,8 @@ message still get processed. Unsupported formats receive a threaded error.
 
 ### Reply rules (defaults)
 
-`requireMention` exists **per channel only**; there is no top-level setting (a
-top-level key is silently dropped). `threadUnlock` can also be set at the top
-level as the default for all channels.
+Set `requireMention` on a channel route or in `groupDm`. Set `threadUnlock` at
+the top level to default it for channels and group DMs.
 
 | Situation | Bot replies to |
 | --- | --- |
@@ -104,7 +107,14 @@ level as the default for all channels.
 | Component bot, `channels: {}` | Nothing |
 | Per-agent bot, `channels` omitted or `{}` | Any channel; mentions only |
 | Thread created with `slack.create_thread` (e.g. scheduled job thread) | Every message, no mention; binding is stored on disk and survives restart |
+| Group DM, `groupDm` omitted or `{}` | Mentions in any group DM the bot is in |
+| `groupDm: false` | Nothing |
+| `groupDm: { allow: ["G0123456789"] }` | Mentions in listed group DMs |
+| `groupDm: { allow: [] }` | Nothing |
+| `groupDm: { requireMention: false }` | Every message in allowed group DMs (combine with `allow` to restrict IDs) |
 | DM (`dm` enabled) | Every message; no mention |
+
+Durable shared conversations still require a bot mention or an unlocked thread.
 
 Gateway restart clears unlocked threads only; session-bound threads persist.
 
@@ -222,7 +232,7 @@ This is the path used by scheduled jobs.
 | Tool | Purpose |
 | --- | --- |
 | `slack.create_thread` | Post a thread parent to a channel ID (`C...`) or user ID (`U...`, delivered as a DM), bind it to the active agent session, and return the resolved channel + parent timestamp for follow-up replies. |
-| `slack.send_message` | Post to a channel ID (`C...`) or user ID (`U...`, delivered as a DM). DM sends leave a one-time visibility note for the main session when that user replies. Supports an optional `threadTs` to reply in a thread. Markdown is converted to Slack mrkdwn and long messages are chunked. |
+| `slack.send_message` | Send to a conversation or user ID via `channel`, or supply 1–8 Slack user IDs via `users`. Several users open or reuse one group DM. The result includes its channel ID and message timestamp. Pass `threadTs` for a thread reply. One-to-one DMs leave a one-time visibility note when the user replies. Markdown is converted to Slack mrkdwn and long messages are chunked. |
 | `slack.add_reaction` | Add an emoji by `name` (for example `white_check_mark`). Omit both `channel` and `timestamp` to react to the current inbound message, or supply both for an explicit message. Ambiguous and non-message runs require an explicit target. Posts no text; final agent replies are still delivered normally. |
 | `slack.list_channels` | List channel IDs + names (filterable by name substring) so agents can resolve/remember IDs. Backed by the `conversations.list` Web API. |
 | `slack.join_channel` | Join a public channel by ID (`C...`) so the bot can read history and receive messages without a manual invite. Private channels still need an invite. Backed by the `conversations.join` Web API. |
@@ -335,6 +345,9 @@ The bot token needs scopes matching the features you use:
 | Feature | Scopes |
 | --- | --- |
 | `slack.create_thread`, `slack.send_message` | `chat:write` (and `chat:write.public` to post to channels the bot has not joined) |
+| `slack.send_message` to several users | `mpim:write` for [`conversations.open`](https://docs.slack.dev/reference/methods/conversations.open/) |
+| Group DM detection on mentions | `mpim:read` for [`conversations.info`](https://docs.slack.dev/reference/methods/conversations.info/) |
+| Group DM message events | `mpim:history` for `message.mpim` |
 | File delivery from `send_file` | `files:write` |
 | `slack.add_reaction`, built-in thinking reaction | `reactions:write` |
 | `slack.list_channels` | `channels:read` (public), `groups:read` (private) |
@@ -349,7 +362,7 @@ The bot token needs scopes matching the features you use:
 
 `conversations.list` only returns private channels the bot is a member of.
 Missing scopes surface as a `missing_scope` error in the tool result.
-After adding Canvas, Lists, file delivery, `channels:join`, or leave scopes, reinstall the Slack app so the bot token receives them.
+Reinstall the Slack app after adding scopes so the bot token receives them.
 
 History and thread retrieval also require the bot to be a member of private channels and
 DMs; scopes alone do not grant access. Both tools accept
