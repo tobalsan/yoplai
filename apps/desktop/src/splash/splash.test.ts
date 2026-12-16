@@ -10,7 +10,11 @@ function openSplash(mode: "splash" | "wait", reducedMotion = false) {
   let frameId = 0;
   let changeMotion = (_matches: boolean) => {};
   const fade = Promise.withResolvers<void>();
-  const animate = vi.fn(() => ({ finished: fade.promise }));
+  const appear = Promise.withResolvers<void>();
+  const animate = vi.fn((_frames, options: KeyframeAnimationOptions) => ({
+    finished: options.delay ? appear.promise : fade.promise,
+    cancel() {},
+  }));
   const getAnimations = vi.fn(() => [{ finished: fade.promise }]);
   const dom = new JSDOM(html, {
     url: `file:///splash.html?mode=${mode}`,
@@ -30,14 +34,10 @@ function openSplash(mode: "splash" | "wait", reducedMotion = false) {
       };
       window.cancelAnimationFrame = (id: number) => queue.delete(id);
       window.HTMLElement.prototype.getAnimations = getAnimations;
-      window.Path2D = class {
-        moveTo() {}
-        lineTo() {}
-        closePath() {}
-        arc() {}
+      window.ResizeObserver = class {
+        observe() {}
       };
-      window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
-      window.HTMLElement.prototype.animate = animate;
+      window.Element.prototype.animate = animate;
     },
   });
   return {
@@ -55,60 +55,118 @@ function openSplash(mode: "splash" | "wait", reducedMotion = false) {
     changeMotion,
     animate,
     getAnimations,
+    finishAppear: appear.resolve,
     finishFade: fade.resolve,
     close: () => dom.window.close(),
   };
 }
 
-it("waits for the animation and the 200 ms fade when the stack is ready first", async () => {
+it("finishes after the 3.35 s intro, 150 ms hold and 1 s iris on a fast start", async () => {
   const splash = openSplash("splash");
   try {
     const finished = vi.fn();
-    const result = splash.finish().then(finished);
-    splash.frame(0);
-    splash.frame(7400);
+    const result = splash.finish();
+    void result.then(finished);
+    expect(splash.finish()).toBe(result);
+    for (const now of [0, 3350, 3500, 4499]) {
+      splash.frame(now);
+      await Promise.resolve();
+      expect(finished).not.toHaveBeenCalled();
+    }
+    splash.frame(4500);
     await Promise.resolve();
-    expect(splash.animate).not.toHaveBeenCalled();
     expect(finished).not.toHaveBeenCalled();
-    splash.frame(7454);
+    splash.frame(4508);
     await Promise.resolve();
-    expect(splash.animate).toHaveBeenCalledWith([{ opacity: 1 }, { opacity: 0 }], expect.objectContaining({ duration: 200 }));
-    expect(finished).not.toHaveBeenCalled();
-    splash.finishFade();
-    await result;
-    expect(finished).toHaveBeenCalledTimes(1);
+    expect(finished).toHaveBeenCalledOnce();
   } finally {
     splash.close();
   }
 });
 
-it("shows the loading mark if the animation ends first", () => {
+it("keeps waiting on a slow start, then plays a full iris exit", async () => {
   const splash = openSplash("splash");
   try {
-    expect(queryByRole(splash.page, "status", { name: "Loading" })).toBeNull();
     splash.frame(0);
-    splash.frame(7454);
-    expect(getByRole(splash.page, "status", { name: "Loading" })).toBeTruthy();
-    expect(getByRole(splash.page, "img", { name: "MAGE." })).toBeTruthy();
+    splash.frame(3350);
+    splash.frame(5200);
+    expect(splash.queued()).toBe(1);
+
+    const finished = vi.fn();
+    void splash.finish().then(finished);
+    splash.frame(5300);
+    splash.frame(6299);
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+    splash.frame(6300);
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+    splash.frame(6308);
+    await Promise.resolve();
+    expect(finished).toHaveBeenCalledOnce();
   } finally {
     splash.close();
   }
 });
 
-it("shows the splash without motion but keeps the 200 ms fade", async () => {
+it("fades in the still logo, then finishes after the reduced-motion fade out", async () => {
   const splash = openSplash("splash", true);
   try {
     expect(splash.queued()).toBe(0);
-    expect(getByRole(splash.page, "status", { name: "Loading" })).toBeTruthy();
-    expect(getByRole(splash.page, "img", { name: "MAGE." })).toBeTruthy();
+    expect(getByRole(splash.page, "img", { name: "Mage" })).toBeTruthy();
+    expect(splash.animate).toHaveBeenCalledWith(
+      [{ opacity: 0 }, { opacity: 1 }],
+      expect.objectContaining({ delay: 100, duration: 240 }),
+    );
+
     const finished = vi.fn();
-    const result = splash.finish().then(finished);
+    const result = splash.finish();
+    void result.then(finished);
+    expect(splash.animate).toHaveBeenCalledTimes(1);
+
+    splash.finishAppear();
+    await vi.waitFor(() => {
+      expect(splash.animate).toHaveBeenLastCalledWith(
+        [{ opacity: 1 }, { opacity: 0 }],
+        expect.objectContaining({ duration: 200 }),
+      );
+    });
+    expect(finished).not.toHaveBeenCalled();
+
+    splash.finishFade();
+    await result;
+    expect(finished).toHaveBeenCalledOnce();
+  } finally {
+    splash.close();
+  }
+});
+
+it("stops and resumes motion live, then uses the reduced-motion exit if enabled while closing", async () => {
+  const splash = openSplash("splash");
+  try {
+    splash.frame(0);
+    splash.frame(4000);
+    splash.changeMotion(true);
+    expect(splash.queued()).toBe(0);
+    splash.changeMotion(false);
+    expect(splash.queued()).toBe(1);
+
+    const finished = vi.fn();
+    const result = splash.finish();
+    void result.then(finished);
+    splash.frame(4100);
+    splash.frame(4400);
+    splash.changeMotion(true);
+    expect(splash.queued()).toBe(0);
+    expect(splash.animate).toHaveBeenCalledWith(
+      [{ opacity: 1 }, { opacity: 0 }],
+      expect.objectContaining({ duration: 200 }),
+    );
     await Promise.resolve();
-    expect(splash.animate).toHaveBeenCalledWith([{ opacity: 1 }, { opacity: 0 }], expect.objectContaining({ duration: 200 }));
     expect(finished).not.toHaveBeenCalled();
     splash.finishFade();
     await result;
-    expect(finished).toHaveBeenCalledTimes(1);
+    expect(finished).toHaveBeenCalledOnce();
   } finally {
     splash.close();
   }
