@@ -228,17 +228,36 @@ it("returns to the last Skills gateway from the rail and lets the URL reset it",
   } finally { dispose(); }
 });
 
-it.each([false, true])("has no brand button, in the browser or the desktop window (desktop=%s)", (desktop) => {
+it.each([false, true])("shows the configured logo above Chats and links it home (desktop=%s)", async (desktop) => {
   if (desktop) document.documentElement.setAttribute("data-mage-desktop", "");
-  setCapabilitiesForTests({ branding: { name: "Acme", logo: "/logo.png" } });
-  const dispose = mountShell();
+  setCapabilitiesForTests({ branding: { name: "Acme", logo: "/api/branding/logo" } });
+  const history = createMemoryHistory();
+  history.set({ value: "/skills" });
+  const dispose = mountShell(undefined, history);
   try {
-    expect(railButtons()).not.toContain("Acme");
-    expect(railButtons()).not.toContain("Mage");
-    expect(document.querySelector(".nav-rail img")).toBeNull();
+    expect(railButtons().slice(0, 2)).toEqual(["Acme home", "Chats"]);
+    const brand = within(getByRole(document.body, "navigation", { name: "Primary" })).getByRole("link", { name: "Acme home" });
+    expect(brand.querySelector("img")?.getAttribute("src")).toBe("/api/branding/logo");
+    expect(brand.getAttribute("aria-current")).toBeNull();
+    brand.click();
+    await vi.waitFor(() => expect(history.get()).toBe("/"));
   } finally {
     dispose();
     document.documentElement.removeAttribute("data-mage-desktop");
+  }
+});
+
+it.each([
+  ["no branding", undefined],
+  ["a name but no logo", { name: "Acme" }],
+])("has no brand button with %s", (_label, branding) => {
+  setCapabilitiesForTests(branding ? { branding } : {});
+  const dispose = mountShell();
+  try {
+    expect(railButtons()[0]).toBe("Chats");
+    expect(document.querySelector(".nav-rail img")).toBeNull();
+  } finally {
+    dispose();
   }
 });
 

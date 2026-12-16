@@ -323,7 +323,7 @@ environment resolution.
 }
 ```
 
-Paths are relative to `$MAGE_HOME`. The icon should be a square PNG of at least 512px. Mage uses it for the browser favicon, the Safari and iOS app icon, and the web app manifest.
+Paths are relative to `$MAGE_HOME`. The logo appears on the sign-in page and at the top of the sidebar rail, where it links to the home page; without a logo the rail shows no brand mark. The icon should be a square PNG of at least 512px. Mage uses it for the browser favicon, the Safari and iOS app icon, and the web app manifest.
 
 ### Maintenance model
 

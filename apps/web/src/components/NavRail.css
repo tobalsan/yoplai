@@ -44,6 +44,17 @@
   transform: scale(.94);
 }
 
+/* Only shown when the config sets branding.logo. */
+.nav-rail-brand {
+  margin-bottom: 8px;
+}
+
+.nav-rail-brand > img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
 .nav-rail-footer {
   margin-top: auto;
   display: flex;

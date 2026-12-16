@@ -25,6 +25,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 - Host subagent profiles and the Device model picker support OpenCode, Antigravity and Grok, including session resume.
 
+- The sidebar rail shows the `branding.logo` from `mage.json` above Chats again, as a link to the home page. Without a configured logo the rail is unchanged.
+
 ### Changed
 
 - **⚠ BREAKING** Yoplai is now Mage. Use `mage`, `pnpm mage` or `pnpm mage:dev`, the `@mage/*` workspace packages, `~/.mage/mage.json` and the `$MAGE_HOME` config placeholder. The service label is `com.mage.gateway` and Tailscale Serve uses `/mage`, clearing the old `/yoplai` route. New sandbox defaults are `mage-agent:latest`, the `mage-agents` network, `mage-agent-…` container names, and `mage.*` labels. The runner emits `---MAGE_OUTPUT_START---`, `---MAGE_OUTPUT_END---` and `---MAGE_EVENT---`.

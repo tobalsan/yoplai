@@ -1,6 +1,6 @@
 import { useLocation, type Location } from "@solidjs/router";
 import { For, Show, Suspense, createEffect, createSignal, createUniqueId, lazy, onCleanup, type Accessor } from "solid-js";
-import { capabilities, isExtensionEnabled } from "../lib/capabilities";
+import { capabilities, configuredPlatformName, isExtensionEnabled } from "../lib/capabilities";
 import { mainChatReadingAgentId, stripBase, withBase } from "../lib/path";
 import { sectionForPath, sectionHome, type SectionId } from "../lib/sections";
 import { dashboardHref, scopeForGateway } from "../lib/dashboard-scope";
@@ -130,6 +130,13 @@ export function NavRail(props: {
       onFocusOut={hideTip}
       onClick={hideTip}
     >
+      <Show when={capabilities.branding?.logo}>{(logo) => (
+        <a link href={withBase("/")} class="nav-rail-button nav-rail-brand"
+          aria-label={`${configuredPlatformName()} home`}
+          data-rail-tip={configuredPlatformName()}>
+          <img src={logo()} alt="" />
+        </a>
+      )}</Show>
       <a link href={onChat() ? withBase(path()) + activeLocation().search : withBase(sectionHome("chats"))} class="nav-rail-button"
         aria-current={section() === "chats" ? "page" : undefined}
         aria-label={unread() ? "Chats, New messages" : "Chats"}
