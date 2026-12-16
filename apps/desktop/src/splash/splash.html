@@ -8,9 +8,47 @@
 <link rel="stylesheet" href="splash.css">
 </head>
 <body>
-<div id="visuals">
-  <canvas id="c" role="img" aria-label="MAGE."></canvas>
-  <div id="loading" role="status" aria-label="Loading" hidden></div>
+<div id="c">
+  <svg role="img" aria-label="Mage">
+    <defs>
+      <!-- Everything below the hole line is hidden: the invisible manhole. -->
+      <clipPath id="hole"><rect x="-5000" y="-5000" width="10000" height="5818"/></clipPath>
+      <!-- the eyes only exist inside the M (group space), so they never show under it -->
+      <clipPath id="inM"><rect x="-5000" y="-5000" width="10000" height="5818"/></clipPath>
+      <mask id="cut" maskUnits="userSpaceOnUse" x="-5000" y="-5000" width="10000" height="10000">
+        <rect x="-5000" y="-5000" width="10000" height="10000" fill="#fff"/>
+        <circle id="headCut" cx="511.5" cy="646.5" r="135" fill="#000"/>
+        <rect id="neck" x="437" y="646.5" width="149" height="700" fill="#000"/>
+        <path id="flare" fill="#000"/>
+      </mask>
+      <!-- Exit: a cartoon iris closing on the agent's face -->
+      <clipPath id="irisClip"><circle id="iris" cx="511.5" cy="646.5" r="5000"/></clipPath>
+      <mask id="cutStatic" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+        <rect width="1024" height="1024" fill="#fff"/>
+        <circle cx="511.5" cy="646.5" r="135"/>
+        <rect x="437" y="646.5" width="149" height="300"/>
+        <path d="M382 818A55 55 0 0 0 437 763L441 763L441 822L382 822ZM641 818A55 55 0 0 1 586 763L582 763L582 822L641 822Z"/>
+      </mask>
+    </defs>
+    <g clip-path="url(#irisClip)">
+      <g class="anim" clip-path="url(#hole)">
+        <g id="mGroup">
+          <path id="mPath" class="ink" mask="url(#cut)"/>
+          <g clip-path="url(#inM)"><g id="eyes" class="ink">
+            <g id="eyesInner">
+              <rect id="eyeL" x="439" y="603.5" width="44" height="81" rx="22"/>
+              <rect id="eyeR" x="540" y="603.5" width="44" height="81" rx="22"/>
+            </g>
+          </g></g>
+        </g>
+      </g>
+      <g class="static-mark ink">
+        <path id="mStatic" mask="url(#cutStatic)"/>
+        <rect x="439" y="603.5" width="44" height="81" rx="22"/>
+        <rect x="540" y="603.5" width="44" height="81" rx="22"/>
+      </g>
+    </g>
+  </svg>
 </div>
 <div id="wait-loader" role="status" aria-label="Loading" hidden>
   <div class="track"><div class="rig">
@@ -116,405 +154,405 @@ if (new URLSearchParams(location.search).get('mode') === 'wait') {
     stats: () => ({ frames: 0, medianMs: 0, p95Ms: 0, longFrames: 0 }),
   };
 } else {
-const R = 35;
-const BIG = 57;
-const DOT = 3.5;
-const BRUSH = 126;
-const ROLL = 75;
-const BLOT_TIME = 0.11;
-const BLOT_END = 82;
-const RUN_BASE = 0.08, RUN_SPEED = 1700;
-const HOP_BASE = 0.10, HOP_SPEED = 2200;
-const CENTER = { x: 582.5, y: 119 };
-const PERIOD = { x: 1130, y: 203 };
+/* ---------- Geometry (logo units: the 1024 icon canvas, mark is 205..818) ---------- */
+const CX = 511.5, BASE = 818, H = 613;          // M centre x, bottom edge (= hole line), height
+const HEAD_Y = 646.5, HIDE = 360;                 // head centre, start offset (fully under the hole)
 
-const clamp01 = x => Math.max(0, Math.min(1, x));
-const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
-const easeIO = x => { x = clamp01(x); return x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x); };
-const easeOut = x => { x = clamp01(x); return 1 - (1 - x) ** 3; };
-const easeInBack = x => { x = clamp01(x); return 2.7 * x * x * x - 1.7 * x * x; };
-const norm = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
-const springStep = (tau, w, z) => {
-  if (tau <= 0) return 0;
-  const wd = w * Math.sqrt(1 - z * z);
-  return 1 - Math.exp(-z * w * tau) * (Math.cos(wd * tau) + (z * w / wd) * Math.sin(wd * tau));
-};
-const ring = tau => (tau <= 0 ? 0 : Math.exp(-9 * tau) * Math.sin(30 * tau) / 0.652);
-
-function arc(cx, cy, r, a0, a1) {
-  const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * r / 2));
-  const out = [];
-  for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
-  return out;
-}
-function rounded(pts) {
-  const out = [[pts[0][0], pts[0][1]]];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [px, py] = pts[i - 1], [cx, cy, r] = pts[i], [nx, ny] = pts[i + 1];
-    if (!r) { out.push([cx, cy]); continue; }
-    const a = norm(px - cx, py - cy), b = norm(nx - cx, ny - cy);
-    const half = Math.acos(a.x * b.x + a.y * b.y) / 2;
-    const tan = r / Math.tan(half), dist = r / Math.sin(half);
-    const bis = norm(a.x + b.x, a.y + b.y);
-    const ox = cx + bis.x * dist, oy = cy + bis.y * dist;
-    const a0 = Math.atan2(cy + a.y * tan - oy, cx + a.x * tan - ox);
-    let da = Math.atan2(cy + b.y * tan - oy, cx + b.x * tan - ox) - a0;
-    while (da > Math.PI) da -= 2 * Math.PI;
-    while (da < -Math.PI) da += 2 * Math.PI;
-    out.push(...arc(ox, oy, r, a0, a0 + da));
+function roundPoly(pts) {
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const [px, py] = pts[(i - 1 + n) % n], [cx, cy, r] = pts[i], [nx, ny] = pts[(i + 1) % n];
+    let ax = px - cx, ay = py - cy, bx = nx - cx, by = ny - cy;
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by); ax /= la; ay /= la; bx /= lb; by /= lb;
+    const t = r / Math.tan(Math.acos(Math.max(-1, Math.min(1, ax * bx + ay * by))) / 2);
+    const sweep = (-ax) * by - (-ay) * bx > 0 ? 1 : 0;
+    out.push(`${i ? 'L' : 'M'}${cx + ax * t} ${cy + ay * t}A${r} ${r} 0 0 ${sweep} ${cx + bx * t} ${cy + by * t}`);
   }
-  const last = pts[pts.length - 1];
-  out.push([last[0], last[1]]);
-  return out;
+  return out.join('') + 'Z';
 }
-function resample(pts) {
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  const L = cum[cum.length - 1], n = Math.max(1, Math.round(L / 2)), out = [];
-  let j = 0;
-  for (let k = 0; k <= n; k++) {
-    const s = L * k / n;
-    while (j < pts.length - 2 && cum[j + 1] < s) j++;
-    const f = (s - cum[j]) / ((cum[j + 1] - cum[j]) || 1);
-    out.push([pts[j][0] + (pts[j + 1][0] - pts[j][0]) * f, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * f]);
-  }
-  return { pts: out, L, ds: L / n };
-}
-function poly(...rings) {
-  const p = new Path2D();
-  for (const ring of rings) { p.moveTo(ring[0][0], ring[0][1]); for (let i = 1; i < ring.length; i++) p.lineTo(ring[i][0], ring[i][1]); p.closePath(); }
-  return p;
-}
+// The M without the face: same outline as the logo, head area filled in.
+const M_PATH = roundPoly([[205,205,55],[381,205,48],[511.5,422.5,33.5],[642,205,48],[818,205,55],[818,818,55],[205,818,55]]);
+document.getElementById('mPath').setAttribute('d', M_PATH);
+document.getElementById('mStatic').setAttribute('d', M_PATH);
 
-const glyphs = {
-  Y: poly([[0, 0], [79, 0], [118, 69], [157, 0], [236, 0], [153, 135], [153, 238], [83, 238], [83, 135]]),
-  O: (() => { const p = new Path2D(); p.arc(320.5, 119, 123, 0, 2 * Math.PI); p.moveTo(371.5, 119); p.arc(320.5, 119, 51, 0, 2 * Math.PI); return p; })(),
-  P: (() => {
-    const p = new Path2D();
-    p.moveTo(451, 0); p.lineTo(548, 0); p.arc(548, 83.5, 83.5, -Math.PI / 2, Math.PI / 2); p.lineTo(521, 167); p.lineTo(521, 238); p.lineTo(451, 238); p.closePath();
-    p.moveTo(521, 67); p.lineTo(545, 67); p.arc(545, 85.5, 18.5, -Math.PI / 2, Math.PI / 2); p.lineTo(521, 104); p.closePath();
-    return p;
-  })(),
-  L: poly([[640, 0], [710, 0], [710, 169], [767, 169], [767, 238], [640, 238]]),
-  A: poly([[852, 0], [926, 0], [1005, 238], [934, 238], [922, 198], [856, 198], [844, 238], [773, 238]], [[889, 87], [907, 143], [871, 143]]),
-  I: poly([[1008, 0], [1078, 0], [1078, 238], [1008, 238]]),
-};
-const parts = {
-  yLeft: poly([[0, 0], [79, 0], [118, 69], [83, 135]]),
-  pStem: poly([[451, 0], [521, 0], [521, 238], [451, 238]]),
-  aLeft: poly([[852, 0], [893, 0], [893, 87], [889, 87], [871, 143], [844, 238], [773, 238]]),
-  aLegs: poly([[852, 0], [926, 0], [1005, 238], [934, 238], [907, 143], [889, 87], [871, 143], [844, 238], [773, 238]]),
-};
-
-function makeRun(glyph, raw, regions, opt = {}) {
-  const { pts, L, ds } = resample(raw);
-  const n = pts.length - 1;
-  const run = {
-    glyph, pts, L, ds, pre: opt.pre ?? ROLL, post: opt.post ?? ROLL, startDot: !!opt.startDot, brush: opt.brush ?? BRUSH, hold: opt.hold ?? 0, clean: !!opt.clean,
-    d0: norm(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]),
-    d1: norm(pts[n][0] - pts[n - 1][0], pts[n][1] - pts[n - 1][1]),
-  };
-  const sWhere = test => { const i = pts.findIndex(test); return (i < 0 ? n : i) * ds; };
-  run.regions = regions.map(r => ({
-    path: r.path,
-    s0: r.from ? sWhere(r.from) + (r.fromPad || 0) : -run.pre,
-    s1: r.to ? sWhere(r.to) + (r.toPad || 0) : L + run.post,
-  }));
-  return run;
-}
-function runPoint(run, s) {
-  const p = run.pts, n = p.length - 1;
-  if (s <= 0) return { x: p[0][0] + run.d0.x * s, y: p[0][1] + run.d0.y * s };
-  if (s >= run.L) return { x: p[n][0] + run.d1.x * (s - run.L), y: p[n][1] + run.d1.y * (s - run.L) };
-  const f = s / run.ds, i = Math.min(n - 1, Math.floor(f)), k = f - i;
-  return { x: p[i][0] + (p[i + 1][0] - p[i][0]) * k, y: p[i][1] + (p[i + 1][1] - p[i][1]) * k };
-}
-
-const HALF = Math.PI / 2;
-const runs = [
-  makeRun('Y', [[28.1, -19.1], [82.5, 72]], [{ path: parts.yLeft }], { pre: 0, hold: 0.08, clean: true }),
-  makeRun('Y', rounded([[207.9, -19.1], [118, 133, 45], [118, 203]]), [{ path: glyphs.Y }], { pre: 0, hold: 0.04, clean: true }),
-  makeRun('O', arc(320.5, 119, 87, Math.PI / 3, Math.PI / 3 + 2 * Math.PI), [{ path: glyphs.O }], { pre: 0, post: 4, startDot: true }),
-  makeRun('P', [...rounded([[486, 203], [486, 35, 32], [547, 35]]), ...arc(547, 85.5, 50.5, -HALF, HALF), [505, 136]], [
-    { path: parts.pStem, to: p => p[0] >= 546 },
-    { path: glyphs.P, from: p => p[1] <= 68 },
-  ]),
-  makeRun('L', rounded([[675, 35], [675, 203, 32], [732, 203]]), [{ path: glyphs.L }]),
-  makeRun('A', rounded([[819, 203], [889, -23, 24.4], [959, 203]]), [
-    { path: parts.aLeft, to: p => p[0] >= 889, toPad: 8 },
-    { path: parts.aLegs, from: p => p[0] >= 889, fromPad: -8 },
-  ], { brush: 97 }),
-  makeRun('A', [[866, 170], [912, 170]], [{ path: glyphs.A }]),
-  makeRun('I', [[1043, 35], [1043, 203]], [{ path: glyphs.I }]),
+/* ---------- Motion: springs chasing a hand-written script, simulated at 1 kHz ---------- */
+// e = how far the M is out of the hole (0 hidden, 1 fully out). x/r = sway and tilt around the base.
+const SCRIPT = [
+  [0.30, { e: 0.20, ew: 30, ez: 0.50 }],            // pops its shoulders out
+  [0.58, { x: -16, r: -5 }],                        // looks left
+  [0.78, { x: 14, r: 4.5 }],                        // looks right
+  [0.98, { x: 0, r: 0, e: 0.05, ew: 34, ez: 0.75 }],// ducks back down
+  [1.16, { e: 0.60, ew: 26, ez: 0.48 }],            // bursts half out
+  [1.38, { e: 0.48, ew: 30, ez: 0.6, r: -2 }],      // slips a little
+  [1.52, { e: 1.30, ew: 24, ez: 0.62, r: 0 }],      // jumps clear
+  [1.70, { e: 1.00, ew: 24, ez: 0.36 }],            // lands, bobs in place
 ];
+const HEAD_AT = 2.30, BLINK_AT = 2.95, END = 3.35;
 
-const T = { dot: 0.15, grow: 0.40, eyes: 0.85 };
-T.lookL = T.eyes + 0.22; T.lookR = T.lookL + 0.26; T.lookC = T.lookR + 0.26;
-T.blink = T.lookC - 0.02; T.crouch = T.lookC + 0.12; T.leap = T.crouch + 0.17;
-
-const segs = [];
-const impacts = [];
-function addHop(t0, a, b, h, dur, ra, rb, hit) {
-  const t1 = t0 + dur;
-  segs.push({
-    t0, t1, at: t => {
-      const k = (t - t0) / dur, u = hit.soft ? 1 - Math.pow(1 - k, 2.2) : k;
-      return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u - h * 4 * u * (1 - u), r: ra + (rb - ra) * smooth(k), mode: 'air', to: b, from: a };
-    },
-  });
-  impacts.push({ t: t1, anchor: 0, flat: true, wide: 0.85, dir: hit.anchor === 1 ? { x: 0, y: 1 } : norm(b.x - a.x, b.y - a.y + 4 * h), ...hit });
-  return t1;
-}
-{
-  const startOf = run => ({ x: run.pts[0][0], y: run.pts[0][1] });
-  const endOf = run => ({ x: run.pts[run.pts.length - 1][0], y: run.pts[run.pts.length - 1][1] });
-  const landing = run => (run.clean ? { power: 0.12, anchor: -1, dir: run.d0, flat: false, wide: 0.3 } : { power: 0.2 });
-  let t = addHop(T.leap, CENTER, startOf(runs[0]), 70, 0.44, BIG, R, { soft: true, ...landing(runs[0]) });
-  runs.forEach((run, i) => {
-    run.t0 = t; run.ts = t + run.hold; run.t1 = run.ts + RUN_BASE + run.L / RUN_SPEED;
-    segs.push({ t0: run.t0, t1: run.t1, at: tt => { const s = run.L * easeIO((tt - run.ts) / (run.t1 - run.ts)); return { ...runPoint(run, s), r: R, mode: 'paint', run, s }; } });
-    t = run.t1;
-    const next = runs[i + 1];
-    if (next) {
-      const a = endOf(run), b = startOf(next), d = Math.hypot(b.x - a.x, b.y - a.y);
-      t = addHop(t, a, b, 24 + 0.2 * d, HOP_BASE + d / HOP_SPEED, R, R, landing(next));
-    } else {
-      t = addHop(t, endOf(run), PERIOD, 120, 0.36, R, R, { power: 0.34, anchor: 1 });
-    }
-  });
-  for (const name of Object.keys(glyphs)) {
-    const last = runs.filter(r => r.glyph === name).pop();
-    last.completes = true;
+function simulate() {
+  const h = 1 / 1000, N = Math.ceil(END / h) + 1;
+  const out = { e: new Float32Array(N), ve: new Float32Array(N), x: new Float32Array(N), r: new Float32Array(N),
+                sq: new Float32Array(N), hy: new Float32Array(N), vh: new Float32Array(N) };
+  let e = 0, ve = 0, x = 0, vx = 0, r = 0, vr = 0, hy = HIDE, vh = 0, sq = 0, vsq = 0, prevVe = 0, accS = 0;
+  let tg = { e: 0, ew: 30, ez: 0.5, x: 0, r: 0 }, k = 0;
+  for (let i = 0; i < N; i++) {
+    const t = i * h;
+    while (k < SCRIPT.length && t >= SCRIPT[k][0]) Object.assign(tg, SCRIPT[k++][1]);
+    ve += (tg.ew * tg.ew * (tg.e - e) - 2 * tg.ez * tg.ew * ve) * h; e += ve * h;
+    vx += (18 * 18 * (tg.x - x) - 2 * 0.55 * 18 * vx) * h; x += vx * h;
+    vr += (18 * 18 * (tg.r - r) - 2 * 0.5 * 18 * vr) * h; r += vr * h;
+    if (t >= HEAD_AT) { vh += (32 * 32 * (0 - hy) - 2 * 0.47 * 32 * vh) * h; hy += vh * h; }
+    // squash from acceleration (push-off and landing), springy so it wobbles once
+    const acc = (ve - prevVe) / h; prevVe = ve; accS += (acc - accS) * (1 - Math.exp(-h / 0.012));
+    let target = Math.max(-0.15, -Math.max(0, accS) * 0.0016);
+    if (t >= HEAD_AT && t < HEAD_AT + 0.6) target += Math.max(-0.05, -Math.max(0, -vh) * 0.00002);
+    vsq += (60 * 60 * (target - sq) - 2 * 0.42 * 60 * vsq) * h; sq += vsq * h;
+    out.e[i] = e; out.ve[i] = ve; out.x[i] = x; out.r[i] = r; out.sq[i] = sq; out.hy[i] = hy; out.vh[i] = vh;
   }
-  T.land = t; T.wink = t + 0.55; T.winkEnd = T.wink + 0.47;
-  T.eyesOut = T.winkEnd + 0.25; T.end = T.eyesOut + 0.30;
-  impacts.push({ t: T.wink, power: 0.07, dir: { x: 0, y: 1 }, anchor: 1, flat: true, wide: 0.85 });
+  return out;
+}
+const TL = simulate();
+const at = (arr, t) => { const f = Math.max(0, Math.min(arr.length - 1, t * 1000)), i = Math.floor(f), k = f - i;
+  return i >= arr.length - 1 ? arr[arr.length - 1] : arr[i] + (arr[i + 1] - arr[i]) * k; };
+const smooth = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+
+/* ---------- Render ---------- */
+const stage = document.getElementById('c');
+const svg = stage.querySelector('svg');
+const mGroup = document.getElementById('mGroup'), headCut = document.getElementById('headCut'), neck = document.getElementById('neck');
+const iris = document.getElementById('iris'), eyeR = document.getElementById('eyeR');
+const flare = document.getElementById('flare'), eyes = document.getElementById('eyes'), eyesInner = document.getElementById('eyesInner');
+
+// Logo height = 30 % of the shorter side, 120..240 px, centred. Only runs on resize, never per frame.
+function fit(w = svg.clientWidth, hgt = svg.clientHeight) {
+  const px = Math.max(120, Math.min(240, Math.min(w, hgt) * 0.3));   // logo size on screen
+  const k = px / H, vw = w / k, vh = hgt / k;
+  svg.setAttribute('viewBox', `${CX - vw / 2} ${CX - vh / 2} ${vw} ${vh}`);
+}
+fit();
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(([entry]) => fit(entry.contentRect.width, entry.contentRect.height)).observe(svg);
+} else {
+  window.addEventListener('resize', () => fit());
 }
 
-function agentAt(t) {
-  if (t < T.dot) return { ...CENTER, r: 0, mode: 'intro' };
-  if (t < T.grow) return { ...CENTER, r: DOT * easeOut((t - T.dot) / 0.1), mode: 'intro' };
-  if (t < T.leap) return { ...CENTER, r: DOT + (BIG - DOT) * springStep(t - T.grow, 15, 0.45), mode: 'intro' };
-  for (const s of segs) if (t < s.t1) return s.at(t);
-  return { ...PERIOD, r: R, mode: 'rest' };
+function render(t, pose = null) {
+  const e = at(TL.e, t), ve = at(TL.ve, t), sq = at(TL.sq, t);
+  const stretch = 1 + Math.min(0.14, Math.abs(ve) * 0.032);
+  const sy = stretch * (1 + sq), sx = 1 / Math.pow(sy, 0.7);
+  mGroup.setAttribute('transform',
+    `translate(${at(TL.x, t)} ${(1 - e) * H}) translate(${CX} ${BASE}) rotate(${at(TL.r, t)}) scale(${sx} ${sy}) translate(${-CX} ${-BASE})`);
+
+  // the face: a paper-coloured cut-out sliding up through the bottom of the M
+  const hy = at(TL.hy, t), vh = at(TL.vh, t);
+  const hs = 1 + Math.min(0.12, Math.max(0, -vh) * 0.00012);   // stretches as it shoots up
+  const ht = `translate(0 ${hy}) translate(${CX} ${HEAD_Y}) scale(${1 / Math.sqrt(hs)} ${hs}) translate(${-CX} ${-HEAD_Y})`;
+  headCut.setAttribute('transform', ht);
+  neck.setAttribute('transform', `translate(0 ${hy})`);   // neck only slides, so it always meets the corners
+  eyes.setAttribute('transform', ht);
+  // the M's inner leg corners round off as the neck pushes through
+  const rf = 55 * smooth((HIDE - hy) / (HIDE - 120));
+  flare.setAttribute('d', rf < 0.5 ? '' :
+    // each piece overlaps the neck by 4 units so no hairline seam shows between them
+    `M${437 - rf} ${BASE}A${rf} ${rf} 0 0 0 437 ${BASE - rf}L441 ${BASE - rf}L441 ${BASE + 4}L${437 - rf} ${BASE + 4}Z` +
+    `M${586 + rf} ${BASE}A${rf} ${rf} 0 0 1 586 ${BASE - rf}L582 ${BASE - rf}L582 ${BASE + 4}L${586 + rf} ${BASE + 4}Z`);
+  // eyes: one blink once everything has landed; afterwards the idle/exit pose drives them
+  const p = pose || { g: 0, open: blinkOpen(t - BLINK_AT), wink: 1, iris: 5000 };
+  const g = p.g, turn = 1 - 0.1 * Math.abs(g);          // looking aside: eyes slide and squeeze a little
+  eyesInner.setAttribute('transform', `translate(${CX + 36 * g} 644) scale(${turn} ${p.open}) translate(${-CX} -644)`);
+  eyeR.setAttribute('transform', `translate(0 644) scale(1 ${p.wink}) translate(0 -644)`);
+  iris.setAttribute('r', p.iris);
+}
+function blinkOpen(u, len = 0.16) { const b = u / len; return b > 0 && b < 1 ? 1 - 0.9 * Math.sin(Math.PI * b) : 1; }
+
+/* ---------- Waiting: look around and blink until the app is ready ---------- */
+const IDLE_LOOP = 4.4;
+const GAZE = [[0.45, -1], [1.25, 1], [2.05, 0]];       // seconds into the loop -> gaze target
+const BLINKS = [2.5, 3.4, 3.62];                       // a single, then a double blink
+const springStep = (u, w, z) => {
+  if (u <= 0) return 0;
+  const wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * u) * (Math.cos(wd * u) + (z * w / wd) * Math.sin(wd * u));
+};
+function idleGaze(u) {
+  const loop = Math.floor(u / IDLE_LOOP), k = u - loop * IDLE_LOOP, dir = loop % 2 ? -1 : 1;  // alternate which side first
+  let g = 0, prev = 0;
+  for (const [tk, target] of GAZE) { g += (target - prev) * dir * springStep(k - tk, 22, 0.62); prev = target; }
+  return g;
+}
+// every idle blink start time (absolute, from END) before `until`
+function idleBlinks(until) {
+  const out = [];
+  for (let loop = 0; loop * IDLE_LOOP < until; loop++) for (const b of BLINKS) { const t = loop * IDLE_LOOP + b; if (t < until) out.push(t); }
+  return out;
+}
+/* ---------- Exit: iris closes on the face, holds a beat (wink), then shuts ---------- */
+const IRIS = { from: 560, hold: 182, shrink: 0.5, beat: 0.3, close: 0.2 };
+IRIS.len = IRIS.shrink + IRIS.beat + IRIS.close;
+const WINK_AT = IRIS.shrink + 0.04;
+const easeIO3 = x => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+function irisAt(e) {
+  if (e < IRIS.shrink) return IRIS.from + (IRIS.hold - IRIS.from) * easeIO3(e / IRIS.shrink);
+  if (e < IRIS.shrink + IRIS.beat) return IRIS.hold;
+  const k = Math.min(1, (e - IRIS.shrink - IRIS.beat) / IRIS.close);
+  return IRIS.hold * (1 - k * k * k);
 }
 
-function squashAt(t) {
-  const down = { x: 0, y: 1 };
-  if (t < T.crouch) {
-    const tau = t - T.grow;
-    return { q: tau > 0 ? 0.2 * Math.exp(-5 * tau) * Math.sin(12 * tau) : 0, dir: down, anchor: 0, flat: 0, wide: 0.85 };
+/* ---------- Sound: synthesised, scheduled from the same timeline ---------- */
+let ac = null, out = null, master = null;
+function audio() {
+  if (!ac) {
+    ac = new AudioContext({ latencyHint: 'interactive' });
+    out = ac.createDynamicsCompressor(); out.threshold.value = -18; out.ratio.value = 4; out.connect(ac.destination);
+    // a context that stops (device lost, system sleep) would freeze the picture: go back to the frame clock
+    const ctx = ac;
+    ctx.addEventListener('statechange', () => { if (ctx === ac && ctx.state !== 'running' && audioT0 !== null) dropAudio(); });
   }
-  if (t < T.leap + 0.07) {
-    const q = t < T.leap ? 0.22 * smooth((t - T.crouch) / (T.leap - T.crouch)) : 0.22 * (1 - smooth((t - T.leap) / 0.07));
-    return { q, dir: down, anchor: 1, flat: clamp01(q * 3.4), wide: 0.85 };
+  return ac;
+}
+function stopSound() { if (master) { master.disconnect(); master = null; } }
+// Silences everything scheduled and releases the device. audio() makes a new context if motion starts again.
+function closeAudio() {
+  stopSound(); audioT0 = null;
+  if (!ac) return;
+  const ctx = ac; ac = out = null;
+  try { ctx.close().catch(() => {}); } catch {}
+}
+// The time the listener is hearing right now, on the audio clock (includes device latency, e.g. Bluetooth).
+function heardTime() {
+  const ts = ac.getOutputTimestamp ? ac.getOutputTimestamp() : null;
+  if (ts && ts.contextTime > 0) return ts.contextTime + (performance.now() - ts.performanceTime) / 1000;
+  return ac.currentTime - (ac.outputLatency || ac.baseLatency || 0);
+}
+function env(g, t0, peak, a, d) {
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(peak, t0 + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + a + d);
+}
+// Rubbery slide-whistle squeak that follows the M: pitch = height, loudness = speed.
+function slide(t0, land) {
+  const from = 0.25, TAIL = 0.32, to = Math.round((land + TAIL - from) * 100) / 100 + from;
+  const step = 0.01, n = Math.round((to - from) / step);
+  const f = new Float32Array(n), g = new Float32Array(n);
+  let gs = 0, atLand = 0;
+  for (let i = 0; i < n; i++) {
+    const t = from + i * step, e = Math.max(0, Math.min(1.3, at(TL.e, t)));
+    const sway = Math.abs(at(TL.r, t + 0.005) - at(TL.r, t - 0.005)) / 0.01;   // deg/s: the peeking left and right squeaks too
+    const v = Math.abs(at(TL.ve, t)) + sway * 0.035;
+    f[i] = 210 * Math.pow(2, e * 1.45);
+    gs += (Math.min(1, v / 5) - gs) * 0.45;
+    const after = t - land;
+    if (after <= 0) { atLand = gs; g[i] = 0.0001 + 0.16 * Math.pow(gs, 1.3); continue; }
+    // after touchdown it overlaps the thump and dies away: exponential release, a touch of pitch sag
+    const release = Math.exp(-after / 0.085);
+    f[i] *= 1 - 0.12 * (1 - release);
+    g[i] = 0.0001 + 0.16 * Math.pow(atLand, 1.3) * release;
   }
-  let hit = null;
-  for (const e of impacts) if (e.t <= t) hit = e;
-  if (!hit) return { q: 0, dir: down, anchor: 0, flat: 0, wide: 0.85 };
-  const q = hit.power * ring(t - hit.t);
-  return { q, dir: hit.dir, anchor: hit.anchor, flat: hit.flat ? Math.min(0.85, Math.max(0, q * 3.2)) : 0, wide: hit.wide };
+  const o = ac.createOscillator(), o2 = ac.createOscillator(), lp = ac.createBiquadFilter(), gn = ac.createGain(), g2 = ac.createGain();
+  o.type = 'sine'; o2.type = 'triangle'; g2.gain.value = 0.25;
+  const vib = ac.createOscillator(), vg = ac.createGain(); vib.frequency.value = 9; vg.gain.value = 6;
+  vib.connect(vg); vg.connect(o.frequency); vg.connect(o2.frequency);
+  lp.type = 'lowpass'; lp.frequency.value = 1800;
+  o.frequency.setValueCurveAtTime(f, t0 + from, to - from);
+  const f2 = f.map(x => x * 2); o2.frequency.setValueCurveAtTime(f2, t0 + from, to - from);
+  gn.gain.setValueAtTime(0.0001, t0); gn.gain.setValueCurveAtTime(g, t0 + from, to - from);
+  o.connect(gn); o2.connect(g2).connect(gn); gn.connect(lp).connect(master);
+  for (const x of [o, o2, vib]) { x.start(t0); x.stop(t0 + to + 0.05); }
 }
-
-const bump = x => (x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x));
-function eyesAt(t) {
-  let scale = springStep(t - T.eyes, 24, 0.42);
-  if (t > T.eyesOut) scale *= 1 - easeInBack((t - T.eyesOut) / 0.22);
-  const open = 1 - 0.92 * bump((t - T.blink) / 0.13);
-  let wink = 0;
-  if (t > T.wink && t < T.winkEnd) wink = Math.min(smooth((t - T.wink) / 0.07), 1 - smooth((t - T.winkEnd + 0.10) / 0.10));
-  return { scale: Math.max(0, scale), open, wink };
-}
-
-const sim = {};
-function simReset() { Object.assign(sim, { t: 0, x: CENTER.x, y: CENTER.y, vx: 0, vy: 0, gx: 0, gy: 0, hx: 0, hy: 0, tx: 0, ty: 0, air: 0 }); }
-simReset();
-function gazeTarget(t, a, vx, vy) {
-  if (a.mode === 'intro') {
-    if (t < T.lookL) return [0, 0];
-    if (t < T.lookR) return [-0.85, 0.05];
-    if (t < T.lookC) return [0.85, -0.05];
-    if (t < T.crouch) return [0, 0];
-    const d = norm(runs[0].pts[0][0] - CENTER.x, runs[0].pts[0][1] - CENTER.y);
-    return [d.x * 0.85, d.y * 0.85];
+// Soft rubber "thup" when the M lands.
+function thump(t0) {
+  const END_AT = t0 + 1.0;
+  // body: drops from 150 to ~68 Hz and rings out; a slow wobble echoes the squash-and-bob
+  const wob = ac.createOscillator(), wg = ac.createGain();
+  wob.frequency.value = 7; wg.gain.setValueAtTime(9, t0); wg.gain.setTargetAtTime(0, t0 + 0.05, 0.12);
+  wob.connect(wg);
+  for (const [f0, f1, vol, tau] of [[150, 68, 0.55, 0.16], [300, 136, 0.12, 0.08]]) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.setValueAtTime(f0, t0); o.frequency.setTargetAtTime(f1, t0, 0.035);
+    wg.connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+    g.gain.setTargetAtTime(0, t0 + 0.03, tau);
+    o.connect(g).connect(master); o.start(t0); o.stop(END_AT);
   }
-  if (a.mode === 'air') { const d = norm(a.to.x - a.from.x, a.to.y - a.from.y); return [d.x * 0.8, d.y * 0.8]; }
-  if (a.mode === 'paint') {
-    if (Math.hypot(vx, vy) < 60) return [sim.tx, sim.ty];
-    const d = norm(vx, vy); return [d.x * 0.8, d.y * 0.8];
-  }
-  return [0, 0];
+  wob.start(t0); wob.stop(END_AT);
+  // contact: a short soft scuff, low-passed, with its own little tail
+  const len = 0.18, n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ac.sampleRate * 0.03));
+  const lp = ac.createBiquadFilter(), ng = ac.createGain();
+  lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, t0); lp.frequency.setTargetAtTime(250, t0, 0.04); ng.gain.value = 0.3;
+  n.buffer = buf; n.connect(lp).connect(ng).connect(master); n.start(t0);
 }
-function simTo(t) {
-  t = Math.min(t, T.end);
-  if (t < sim.t) simReset();
-  const h = 1 / 480, kv = 1 - Math.exp(-h / 0.03), ka = 1 - Math.exp(-h / 0.035), kg = 1 - Math.exp(-h / 0.028);
-  while (sim.t + h <= t) {
-    sim.t += h;
-    const a = agentAt(sim.t);
-    const rvx = (a.x - sim.x) / h, rvy = (a.y - sim.y) / h;
-    sim.x = a.x; sim.y = a.y;
-    sim.vx += (rvx - sim.vx) * kv; sim.vy += (rvy - sim.vy) * kv;
-    sim.air += ((a.mode === 'air' ? 1 : 0) - sim.air) * ka;
-    [sim.tx, sim.ty] = gazeTarget(sim.t, a, rvx, rvy);
-    sim.hx += (sim.tx - sim.hx) * kg; sim.hy += (sim.ty - sim.hy) * kg;
-    sim.gx += (sim.hx - sim.gx) * kg; sim.gy += (sim.hy - sim.gy) * kg;
-  }
+// The face: a cork pop with a two-note wooden chime, the moment it shows.
+function pop(t0) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(260, t0); o.frequency.exponentialRampToValueAtTime(1150, t0 + 0.05);
+  env(g, t0, 0.5, 0.004, 0.09); o.connect(g).connect(master); o.start(t0); o.stop(t0 + 0.12);
 }
-
-const params = new URLSearchParams(location.search);
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d', { alpha: false });
-const light = matchMedia('(prefers-color-scheme: light)');
-let paper, ink;
-function setColors() {
-  paper = light.matches ? '#fff' : '#000';
-  ink = light.matches ? '#000' : '#fff';
-}
-setColors();
-let vw = 0, vh = 0, dpr = 1, scale = 1;
-function resize() {
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
-  vw = window.innerWidth; vh = window.innerHeight;
-  canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
-  scale = Math.min(vw * 0.73 / 1165, vh * 0.6 / 246);
-}
-
-function strokeRange(run, a, b) {
-  if (b - a < 0.01) return;
-  ctx.beginPath();
-  let p = runPoint(run, a); ctx.moveTo(p.x, p.y);
-  const i0 = Math.max(0, Math.ceil(a / run.ds + 1e-6)), i1 = Math.min(run.pts.length - 1, Math.floor(b / run.ds - 1e-6));
-  for (let i = i0; i <= i1; i++) ctx.lineTo(run.pts[i][0], run.pts[i][1]);
-  p = runPoint(run, b); ctx.lineTo(p.x, p.y);
-  ctx.stroke();
-}
-function drawInk(t) {
-  ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
-  const done = new Set();
-  for (const run of runs) if (run.completes && t >= run.t1 + 0.08) done.add(run.glyph);
-  ctx.fillStyle = ink; ctx.strokeStyle = ink;
-  for (const g of done) ctx.fill(glyphs[g], 'evenodd');
-  for (const run of runs) {
-    if (t < run.t0 || done.has(run.glyph)) continue;
-    const head = t < run.t1 ? run.L * easeIO((t - run.ts) / (run.t1 - run.ts)) : run.L + run.post * smooth((t - run.t1) / 0.07);
-    const blotting = t < run.t0 + BLOT_TIME;
-    ctx.lineWidth = run.brush;
-    for (const region of run.regions) {
-      const b = Math.min(region.s1, head);
-      if (b <= region.s0 && !run.startDot) continue;
-      ctx.save();
-      ctx.clip(region.path, 'evenodd');
-      if (region.s0 < 0 && blotting) {
-        const u = clamp01((t - run.t0) / BLOT_TIME), radius = R + (BLOT_END - R) * (1 - (1 - u) * (1 - u));
-        ctx.save();
-        ctx.beginPath(); ctx.arc(run.pts[0][0], run.pts[0][1], radius, 0, 2 * Math.PI); ctx.clip();
-        strokeRange(run, region.s0, Math.min(b, 3));
-        ctx.restore();
-        strokeRange(run, 0, b);
-      } else {
-        strokeRange(run, region.s0, b);
-      }
-      if (run.startDot) { ctx.beginPath(); ctx.arc(run.pts[0][0], run.pts[0][1], R + 1, 0, 2 * Math.PI); ctx.fill(); }
-      ctx.restore();
-    }
+function chime(t0, freq, vol) {
+  for (const [m, v, d] of [[1, 1, 0.55], [3.98, 0.18, 0.12], [2.76, 0.08, 0.2]]) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = freq * m; env(g, t0, vol * v, 0.003, d);
+    o.connect(g).connect(master); o.start(t0); o.stop(t0 + d + 0.05);
   }
 }
-
-function bodyPath(r, flat) {
-  const k = 0.5523 * r, kb = (0.5523 + 0.38 * flat) * r;
-  ctx.beginPath();
-  ctx.moveTo(0, -r);
-  ctx.bezierCurveTo(k, -r, r, -k, r, 0);
-  ctx.bezierCurveTo(r, kb, kb, r, 0, r);
-  ctx.bezierCurveTo(-kb, r, -r, kb, -r, 0);
-  ctx.bezierCurveTo(-r, -k, -k, -r, 0, -r);
-  ctx.closePath();
+// The blink: one light wooden tick as the eyes shut.
+function tick(t0, vol = 1) {
+  const o = ac.createOscillator(), g = ac.createGain(), bp = ac.createBiquadFilter();
+  o.type = 'triangle'; o.frequency.setValueAtTime(1900, t0); o.frequency.exponentialRampToValueAtTime(1500, t0 + 0.04);
+  bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 2;
+  env(g, t0, 0.16 * vol, 0.002, 0.05); o.connect(bp).connect(g).connect(master); o.start(t0); o.stop(t0 + 0.08);
 }
-function drawAgent(t) {
-  const a = agentAt(t);
-  if (a.r <= 0) return;
-  const r = a.r, sq = squashAt(t);
-  ctx.save();
-  ctx.translate(a.x, a.y);
-
-  ctx.save();
-  const sig = Math.min(0.38, Math.hypot(sim.vx, sim.vy) / r * 0.0055);
-  if (sig > 0.002) {
-    const th = Math.atan2(sim.vy, sim.vx);
-    ctx.rotate(th); ctx.scale(1 + sig * (0.5 + 0.5 * sim.air), 1 / (1 + sig * sim.air)); ctx.rotate(-th);
-  }
-  ctx.rotate(Math.atan2(-sq.dir.x, sq.dir.y));
-  if (sq.anchor) ctx.translate(0, sq.anchor * sq.q * r);
-  ctx.scale(1 + sq.wide * sq.q, 1 - sq.q);
-  bodyPath(r, sq.flat);
-  ctx.fillStyle = ink; ctx.fill();
-  ctx.restore();
-
-  const e = eyesAt(t);
-  if (e.scale > 0.01) {
-    const gx = sim.gx, gy = sim.gy;
-    const shift = sq.anchor * sq.q * r * 0.7;
-    const ox = gx * 0.34 * r + sq.dir.x * shift, oy = -0.03 * r + gy * 0.30 * r + sq.dir.y * shift;
-    const ew = 0.184 * r * e.scale * (1 - 0.22 * Math.abs(gx)), eh = 0.316 * r * e.scale;
-    const lw = 0.1 * r * e.scale;
-    ctx.fillStyle = paper; ctx.strokeStyle = paper; ctx.lineCap = 'round'; ctx.lineWidth = lw;
-    for (const side of [-1, 1]) {
-      const ex = ox + side * 0.29 * r * (1 - 0.15 * Math.abs(gx));
-      const w = side === 1 ? e.wink : 0;
-      if (w > 0.5) {
-        const bend = (w - 0.5) / 0.5 * eh * 0.55;
-        ctx.beginPath(); ctx.moveTo(ex - ew * 1.15, oy + bend * 0.5); ctx.quadraticCurveTo(ex, oy - bend * 1.5, ex + ew * 1.15, oy + bend * 0.5); ctx.stroke();
-      } else {
-        const hh = Math.max(lw / 2, eh * e.open * (1 - w / 0.5));
-        ctx.beginPath(); ctx.ellipse(ex, oy, ew, hh, 0, 0, 2 * Math.PI); ctx.fill();
-      }
-    }
-  }
-  ctx.restore();
+function firstCross(arr, from, level, dir) {
+  for (let i = Math.round(from * 1000) + 1; i < arr.length; i++)
+    if (dir < 0 ? arr[i - 1] > level && arr[i] <= level : arr[i - 1] < level && arr[i] >= level) return i / 1000;
+  return null;
 }
-function draw(t) {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = paper; ctx.fillRect(0, 0, vw, vh);
-  ctx.translate(vw / 2, vh / 2); ctx.scale(scale, scale); ctx.translate(-CENTER.x, -CENTER.y);
-  drawInk(t);
-  drawAgent(t);
+const LAND = firstCross(TL.e, 1.55, 1.0, -1);                 // first touchdown after the jump
+const FACE = firstCross(TL.hy, HEAD_AT, 135 + (BASE - HEAD_Y), -1); // face crosses the M's bottom edge
+const BLINK_SHUT = BLINK_AT + 0.06;
+// Schedules every sound on the audio clock; returns the audio time that equals t = 0.
+function scheduleSound(from) {
+  const ctx = audio();
+  stopSound(); master = ctx.createGain(); master.gain.value = 0.9; master.connect(out);
+  const t0 = ctx.currentTime + 0.05 - from;
+  if (from < 0.25) slide(t0, LAND);
+  if (LAND > from) thump(t0 + LAND);
+  if (FACE > from) { pop(t0 + FACE); chime(t0 + FACE + 0.01, 784, 0.30); chime(t0 + FACE + 0.09, 1175, 0.24); }
+  if (BLINK_SHUT > from) tick(t0 + BLINK_SHUT);
+  return t0;
 }
 
-
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const freeze = params.has('t') ? Number(params.get('t')) : NaN;
-const frozen = Number.isFinite(freeze);
-const visuals = document.getElementById('visuals');
-const loading = document.getElementById('loading');
+/* ---------- Playback: intro -> wait (until ready) -> exit ---------- */
+// The picture follows the audio clock when sound runs, else the frame clock (no AudioContext, or it never starts).
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+const LOOKAHEAD = 0.15;
+const AUDIO_GRACE = 0.25;   // audio that starts later than this would make the picture jump, so it stays off
+const AUDIO_STALL = 150;    // ms of frames without the audio clock moving before the frame clock takes over
+const WATCHDOG_MARGIN = 0.5; // s of wall clock allowed beyond the timeline before finish() resolves anyway
 const gaps = [];
-const { promise: ended, resolve: end } = Promise.withResolvers();
-let finishPromise;
-let startAt, last;
-let clock = reducedMotion ? T.end : frozen ? clamp01(freeze / T.end) * T.end : 0;
+let reduced = false, ready = false, done = false, runId = 0, raf = 0, last;
+let from = 0, startAt, audioT0 = null, lastT = 0, exitStart = Infinity, ticked = new Set();
+let resolveFinish, finishPromise, reducedTimers = [], reducedMin = false, watchdog = 0, heard = null;
 
-function drawFrame() {
-  simTo(clock);
-  draw(clock);
+function clock(now) {
+  if (audioT0 !== null) {
+    const h = heardTime();
+    if (!heard || h !== heard.h) heard = { h, now };
+    // a 'running' context whose clock stopped moving: carry on from this exact pose on the frame clock
+    else if (now - heard.now > AUDIO_STALL) { dropAudio(); startAt = now; return from; }
+    return Math.max(from, h - audioT0);
+  }
+  startAt ??= now;
+  return from + (now - startAt) / 1000;
 }
-function complete() {
-  if (!finishPromise) loading.hidden = false;
-  end();
+// Leaves the audio clock without a jump: the frame clock continues from the last pose shown.
+function dropAudio() {
+  closeAudio(); from = lastT; startAt = undefined;
+}
+function poseAt(T) {
+  if (T < END) return null;
+  const u = T - END, ex = exitStart - END;           // idle time, and idle time at which the exit starts
+  const g = u < ex ? idleGaze(u) : idleGaze(ex) * (1 - smooth((u - ex) / 0.3));
+  let open = 1;
+  for (const b of idleBlinks(Math.min(u, ex + LOOKAHEAD))) open *= blinkOpen(u - b);
+  const e = T - exitStart;
+  return { g, open, wink: e > 0 ? blinkOpen(e - WINK_AT, 0.26) : 1, iris: e > 0 ? irisAt(e) : 5000 };
+}
+function scheduleTick(atT, vol) {
+  if (audioT0 === null || !master) return;
+  tick(audioT0 + atT, vol);
 }
 function frame(now) {
-  startAt ??= now;
+  raf = 0;
   if (last !== undefined) gaps.push(now - last);
   last = now;
-  clock = Math.min((now - startAt) / 1000, T.end);
-  drawFrame();
-  if (clock < T.end) requestAnimationFrame(frame);
-  else complete();
+  const T = lastT = clock(now);
+  if (ready && exitStart === Infinity) beginExit(T);
+  // light ticks for the waiting blinks, scheduled just ahead on the audio clock
+  if (T >= END - LOOKAHEAD) for (const b of idleBlinks(Math.min(T - END + LOOKAHEAD, exitStart - END + LOOKAHEAD))) {
+    if (!ticked.has(b)) { ticked.add(b); if (END + b + 0.06 > T) scheduleTick(END + b + 0.06, 0.7); }
+  }
+  render(Math.min(T, END), poseAt(T));
+  if (T >= exitStart + IRIS.len) return complete();
+  raf = requestAnimationFrame(frame);
+}
+function beginExit(T) {
+  exitStart = Math.max(END + 0.15, T);
+  scheduleTick(exitStart + WINK_AT + 0.08, 0.8);          // the wink gets its tick too
+}
+function startAudio(id) {
+  let ctx;
+  try { ctx = audio(); } catch { return; }
+  const go = () => {
+    if (id !== runId || ctx !== ac || ctx.state !== 'running') return;
+    const T = startAt === undefined ? from : from + (performance.now() - startAt) / 1000;
+    if (T > from + AUDIO_GRACE) return closeAudio();
+    heard = null;
+    try { audioT0 = scheduleSound(T); } catch { closeAudio(); }
+  };
+  if (ctx.state === 'running') go();
+  else ctx.resume().then(go, () => {});
+}
+function startMotion(begin) {
+  const id = ++runId;
+  reduced = false;
+  for (const timer of reducedTimers) clearTimeout(timer);
+  stage.classList.remove('reduced', 'leaving');
+  from = lastT = begin; startAt = undefined; last = undefined; audioT0 = null;
+  exitStart = Infinity; ticked = new Set();
+  render(Math.min(begin, END), poseAt(begin));
+  stage.classList.add('live');
+  raf = requestAnimationFrame(frame);
+  startAudio(id);
+}
+// Reduced motion: the logo fades in, holds still, fades out when the app is ready. No sound.
+function startReduced() {
+  runId++;
+  reduced = true;
+  cancelAnimationFrame(raf); raf = 0;
+  clearTimeout(watchdog);
+  closeAudio();
+  iris.setAttribute('r', 5000);
+  for (const timer of reducedTimers) clearTimeout(timer);
+  stage.classList.remove('reduced', 'leaving'); void stage.offsetWidth; stage.classList.add('reduced', 'live');
+  reducedMin = false;
+  reducedTimers = [setTimeout(() => { reducedMin = true; if (ready) leaveReduced(); }, 500)];
+}
+function leaveReduced() {
+  if (!reducedMin || stage.classList.contains('leaving')) return;
+  stage.classList.add('leaving');
+  reducedTimers.push(setTimeout(complete, 220));
+}
+function complete() {
+  if (done) return;
+  done = true;
+  cancelAnimationFrame(raf); raf = 0;
+  clearTimeout(watchdog);
+  motion.removeEventListener('change', updateMotion);
+  closeAudio();
+  resolveFinish();
+}
+// Frames can stop (hidden or occluded window), but main.ts waits on finish(): on the wall clock, give the
+// rest of the intro plus the exit and a margin, then show the shut iris and resolve anyway.
+function armWatchdog() {
+  const left = Math.max(0, END + 0.15 - lastT) + IRIS.len + WATCHDOG_MARGIN;
+  watchdog = setTimeout(() => { if (!reduced) { iris.setAttribute('r', 0); complete(); } }, left * 1000);
+}
+function updateMotion() {
+  if (done) return;
+  if (motion.matches) { if (!reduced) startReduced(); }
+  // back to full motion: skip the intro (the logo is already showing) and go to the waiting loop
+  else if (reduced && !ready) startMotion(END);
 }
 
 window.mageSplash = {
   finish() {
-    return finishPromise ??= ended.then(async () => {
-      await visuals.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).finished;
+    return finishPromise ??= new Promise(resolve => {
+      resolveFinish = resolve;
+      ready = true;
+      if (reduced) leaveReduced();
+      else armWatchdog();
     });
   },
   stats() {
@@ -530,13 +568,9 @@ window.mageSplash = {
   },
 };
 
-resize();
-drawFrame();
-light.addEventListener('change', () => { setColors(); drawFrame(); });
-window.addEventListener('resize', () => { resize(); drawFrame(); });
-if (reducedMotion || clock === T.end) complete();
-else if (frozen) end();
-else requestAnimationFrame(frame);
+motion.addEventListener('change', updateMotion);
+if (motion.matches) startReduced();
+else startMotion(0);
 }
 </script>
 </body>
