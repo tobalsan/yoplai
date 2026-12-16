@@ -33,8 +33,6 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Changed
 
-- Mage desktop starts with the animated Mage mark, a waiting loop and an iris exit.
-
 - The Mage desktop app has a new app and Dock icon.
 
 - Slack bots with a channel map now answer mentions in group DMs by default. Existing group DM entries under `channels` are ignored for message routing. Use `groupDm: false` to disable group DMs.

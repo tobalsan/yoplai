@@ -1,12 +1,12 @@
 :root {
   --paper: #000;
-  --mark: #f2681c;
+  --loading: #ccc;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
     --paper: #fff;
-    --mark: #e85f14;
+    --loading: #333;
   }
 }
 
@@ -18,21 +18,29 @@ body {
   background: var(--paper);
 }
 
-#c {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+canvas {
+  width: 100vw;
+  height: 100vh;
 }
 
-#c[hidden],
-.static-mark,
-#c.reduced .anim {
-  display: none;
+#loading {
+  position: fixed;
+  bottom: 8%;
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--loading);
+  animation: pulse 1.2s ease-in-out infinite alternate;
 }
 
-#c.reduced .static-mark {
-  display: inline;
+@media (prefers-reduced-motion: reduce) {
+  #loading { animation: none; }
+}
+
+@keyframes pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
 }
 
 #drag-strip {
