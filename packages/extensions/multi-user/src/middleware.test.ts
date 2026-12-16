@@ -125,7 +125,12 @@ describe("multi-user middleware", () => {
     expect((await app.request(`/api/slack/other/${"a".repeat(43)}`)).status).toBe(401);
   });
 
-  it.each(["/api/branding/icon", "/api/manifest.webmanifest"])("allows unauthenticated GET of %s", async (route) => {
+  it.each([
+    "/api/branding/icon",
+    "/api/branding/apple-touch-icon",
+    "/api/branding/default/icon-192.png",
+    "/api/manifest.webmanifest",
+  ])("allows unauthenticated GET of %s", async (route) => {
     setRuntime({ auth: { api: { getSession: vi.fn(async () => null) } } });
     const { createAuthMiddleware } = await import("./middleware.js");
     const app = new Hono();

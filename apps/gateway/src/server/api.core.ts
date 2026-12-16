@@ -19,6 +19,7 @@ import { cliRuntimeAllowed, cliRuntimesBody, isCliRuntimeAgent, readCliRuntimesM
 import { agentManagementRequest } from "../agent-management/request.js";
 import { desktopSetupAllowed } from "../desktop/guard.js";
 import { createMcpAppRoutes, appsAvailable } from "../mcp-apps/views.js";
+import { DEFAULT_BRAND_ICONS, defaultBrandIconPath, isDefaultBrandIcon, type DefaultBrandIcon } from "./default-brand-icons.js";
 import { createReadStream, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -774,14 +775,7 @@ function brandingMimeType(file: string): string {
   return BRANDING_MIME_TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 }
 
-async function serveBrandingFile(c: Context, configured: string | undefined) {
-  if (!configured) return c.json({ error: "Not found" }, 404);
-  const homeDir = resolveHomeDir();
-  const filePath = path.resolve(homeDir, configured);
-  const relative = path.relative(homeDir, filePath);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    return c.json({ error: "Invalid path" }, 400);
-  }
+async function sendBrandingFile(c: Context, filePath: string) {
   try {
     const stat = await fs.stat(filePath);
     if (!stat.isFile()) return c.json({ error: "Not found" }, 404);
@@ -794,9 +788,38 @@ async function serveBrandingFile(c: Context, configured: string | undefined) {
   }
 }
 
+function serveDefaultBrandIcon(c: Context, name: DefaultBrandIcon) {
+  const filePath = defaultBrandIconPath(name);
+  return filePath ? sendBrandingFile(c, filePath) : c.json({ error: "Not found" }, 404);
+}
+
+async function serveBrandingFile(c: Context, configured: string | undefined) {
+  if (!configured) return c.json({ error: "Not found" }, 404);
+  const homeDir = resolveHomeDir();
+  const filePath = path.resolve(homeDir, configured);
+  const relative = path.relative(homeDir, filePath);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    return c.json({ error: "Invalid path" }, 400);
+  }
+  return sendBrandingFile(c, filePath);
+}
+
+/** The configured icon, or Mage's own icon for this use when none is configured. */
+function serveBrandingIcon(c: Context, fallback: DefaultBrandIcon) {
+  const configured = loadConfig().branding?.icon;
+  return configured ? serveBrandingFile(c, configured) : serveDefaultBrandIcon(c, fallback);
+}
+
 api.get("/branding/logo", (c) => serveBrandingFile(c, loadConfig().branding?.logo));
 
-api.get("/branding/icon", (c) => serveBrandingFile(c, loadConfig().branding?.icon));
+api.get("/branding/icon", (c) => serveBrandingIcon(c, DEFAULT_BRAND_ICONS.favicon));
+
+api.get("/branding/apple-touch-icon", (c) => serveBrandingIcon(c, DEFAULT_BRAND_ICONS.appleTouch));
+
+api.get("/branding/default/:name", (c) => {
+  const name = c.req.param("name");
+  return isDefaultBrandIcon(name) ? serveDefaultBrandIcon(c, name) : c.json({ error: "Not found" }, 404);
+});
 
 api.get("/manifest.webmanifest", (c) => {
   const branding = loadConfig().branding;
@@ -821,7 +844,10 @@ api.get("/manifest.webmanifest", (c) => {
               purpose: "any",
             },
           ]
-        : [],
+        : [
+            { src: `/api/branding/default/${DEFAULT_BRAND_ICONS.manifest192}`, sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: `/api/branding/default/${DEFAULT_BRAND_ICONS.manifest512}`, sizes: "512x512", type: "image/png", purpose: "any" },
+          ],
     })
   );
 });

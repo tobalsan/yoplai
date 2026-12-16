@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Mage shows its own icon as the browser favicon, iOS home screen icon and web app manifest icon when `branding.icon` is not set. A configured icon still replaces all three.
+
 - Configure Slack group DMs with `groupDm` and use `slack.send_message` with several user IDs to open or reuse a group DM.
 
 - Set a local name, email and photo on single-user gateways from desktop setup or Settings → General. Agents and new room messages use the saved name.
@@ -30,6 +32,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - The sidebar rail shows the `branding.logo` from `mage.json` above Chats again, as a link to the home page. Without a configured logo the rail is unchanged.
 
 ### Changed
+
+- The Mage desktop app has a new app and Dock icon.
 
 - Slack bots with a channel map now answer mentions in group DMs by default. Existing group DM entries under `channels` are ignored for message routing. Use `groupDm: false` to disable group DMs.
 

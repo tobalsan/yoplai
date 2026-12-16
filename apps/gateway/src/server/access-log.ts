@@ -65,7 +65,7 @@ function isPollingOrHealthPath(path: string): boolean {
       path !== "/api/skills/recipients" &&
       /^\/api\/skills(?:\/[^/]+)?$/.test(path)) ||
     /^\/d-assets\//.test(path) ||
-    /^\/api\/(?:theme\.css|branding\/(?:logo|icon)|manifest\.webmanifest)$/.test(
+    /^\/api\/(?:theme\.css|branding\/(?:logo|icon|apple-touch-icon|default\/[^/]+)|manifest\.webmanifest)$/.test(
       path
     )
   );

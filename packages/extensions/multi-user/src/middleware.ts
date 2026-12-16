@@ -256,6 +256,8 @@ function shouldSkipAuth(path: string, method: string, rawPath: string | undefine
   if (path === "/api/capabilities") return true;
   if (path === "/api/branding/logo") return true;
   if (path === "/api/branding/icon") return true;
+  if (path === "/api/branding/apple-touch-icon") return true;
+  if (/^\/api\/branding\/default\/[^/]+$/.test(path)) return true;
   if (path === "/api/manifest.webmanifest") return true;
   if (path === "/api/theme.css") return true;
   return false;

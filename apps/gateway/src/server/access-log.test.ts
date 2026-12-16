@@ -12,6 +12,8 @@ const quietPaths = [
   "/api/theme.css",
   "/api/branding/logo",
   "/api/branding/icon",
+  "/api/branding/apple-touch-icon",
+  "/api/branding/default/icon-192.png",
   "/api/manifest.webmanifest",
 ];
 
@@ -363,6 +365,7 @@ describe("accessLogger", () => {
     "/api/theme.css/extra",
     "/api/branding/logo/extra",
     "/api/branding/icon-extra",
+    "/api/branding/default/icon-192.png/extra",
     "/api/manifest.webmanifest/extra",
     "/api/agents/alpha",
     "/api/agents/alpha/extensions",
