@@ -2,7 +2,7 @@ import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import type { McpAppFile } from "@mage/shared/types";
 import { DEFAULT_PLATFORM_NAME } from "@mage/shared/branding";
 import { Button } from "../ui/Button";
-import { Viewer } from "../viewer/Viewer";
+import { Viewer, type ViewerItem } from "../viewer/Viewer";
 import { classifyFile, formatFileSize, getFileIcon } from "../../lib/attachments";
 import { version } from "../../../package.json";
 import { loadMcpAppView, loadMcpAppData, openMcpAppFile, relayMcpAppRequest, logMcpAppEvent, type McpAppViewData } from "../../api/mcp-apps";
@@ -43,7 +43,14 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
     const kind = current ? classifyFile(current) : undefined;
     return current && (kind === "image" || kind === "pdf") ? { file: current, kind } : undefined;
   };
-  const [viewerPage, setViewerPage] = createSignal<number>();
+  // What the viewer shows, fixed when it opens. Deriving it from the live file would hand the keyed
+  // <Show> a new object on every transcript update, so the viewer would close and reopen while a run streams.
+  const [viewerItem, setViewerItem] = createSignal<{ item: ViewerItem; page: number }>();
+  const openViewer = (page: number) => {
+    const shown = viewable();
+    if (!shown) return;
+    setViewerItem({ item: { url: `/api/media/download/${shown.file.fileId}`, name: fileName() ?? shown.file.filename, kind: shown.kind }, page });
+  };
   const [ready, setReady] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
   const [openStatus, setOpenStatus] = createSignal("");
@@ -264,7 +271,7 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
         reportShown(toolCallId);
         update(latestCallId, true);
       } else if (initialized && notification && message.method === "yoplai/open-viewer") {
-        if (data.server === "yoplai" && viewable()) setViewerPage(typeof params?.page === "number" && Number.isInteger(params.page) && params.page > 0 ? params.page : 1);
+        if (data.server === "yoplai") openViewer(typeof params?.page === "number" && Number.isInteger(params.page) && params.page > 0 ? params.page : 1);
       } else if (initialized && notification && message.method === "ui/notifications/size-changed") {
         if (displayMode === "inline" && frame && typeof params?.height === "number" && Number.isFinite(params.height)) frame.style.height = Math.max(40, Math.min(800, params.height)) + "px";
       } else if (initialized && notification && message.method === "notifications/message") {
@@ -399,14 +406,14 @@ export function McpAppView(props: { agentId: string; sessionId: string; viewKey:
         <Show when={openStatus()}><span role="status">{openStatus()}</span></Show>
       </Show>
       <Show when={!!props.onDisplayMode && (props.mode === "panel" || (ready() && allowedModes().includes("fullscreen")))}><Button variant="ghost" icon={props.mode === "panel" ? "fa-solid fa-down-left-and-up-right-to-center" : "fa-solid fa-up-right-and-down-left-from-center"} aria-label={props.mode === "panel" ? "Collapse" : "Expand"} title={props.mode === "panel" ? "Collapse" : "Expand"} onClick={() => {
-        if (props.mode !== "panel" && viewable()) setViewerPage(1);
+        if (props.mode !== "panel" && viewable()) openViewer(1);
         else switchCurrent?.(props.mode === "panel" ? "inline" : "fullscreen");
       }}>{null}</Button></Show>
     </header></Show>
     <Show when={failed()}><p role="status">View unavailable</p><pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>{props.text}</pre></Show>
     <Show when={!ready() && !failed()}><p role="status">Loading view…</p></Show>
-    <Show when={viewerPage() !== undefined ? viewable() : undefined} keyed>{(shown) =>
-      <Viewer items={[{ url: `/api/media/download/${shown.file.fileId}`, name: fileName() ?? shown.file.filename, kind: shown.kind }]} page={viewerPage()} onClose={() => setViewerPage(undefined)} />}</Show>
+    <Show when={viewerItem()} keyed>{(shown) =>
+      <Viewer items={[shown.item]} page={shown.page} onClose={() => setViewerItem(undefined)} />}</Show>
     <div ref={frameContainer} style={{ flex: props.mode === "panel" ? "1" : undefined, "min-height": "0" }} />
   </section>;
 }

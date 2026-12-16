@@ -47,6 +47,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- An image or PDF opened in the full-screen viewer from a file card in chat no longer closes and reopens over and over while the agent is still working, and stays on the file you opened.
+
 - Restore instruction and shared system file edits for authorized users in Durable web chat while refusing scheduled, extension-triggered, and agent turns.
 
 - Scanned PDF extraction works from a fresh source checkout before workspace packages are built.

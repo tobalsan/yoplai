@@ -1275,6 +1275,26 @@ describe("MCP App view host", () => {
       expect(viewer()).toBeNull();
       expect(post.mock.calls[0][0]).toMatchObject({ method: "ui/notifications/host-context-changed", params: { displayMode: "fullscreen" } });
     });
+    it("keeps the open viewer, and the file it opened on, while the transcript updates", async () => {
+      const [file, setFile] = createSignal({ fileId: "file-9", filename: "shot.png", mimeType: "image/png", size: 4096 });
+      mage();
+      mount(undefined, undefined, undefined, undefined, { fileOf: () => ({ ...file() }) });
+      await settle();
+      const frame = getByTitle(container, "shot.png file view") as HTMLIFrameElement;
+      initialize(frame);
+      open(frame);
+      const dialog = viewer()!;
+      const image = dialog.querySelector(".viewer-image");
+      setFile({ ...file() });
+      await settle();
+      expect(viewer()).toBe(dialog);
+      expect(dialog.querySelector(".viewer-image")).toBe(image);
+      setFile({ fileId: "file-10", filename: "other.png", mimeType: "image/png", size: 2048 });
+      await settle();
+      expect(viewer()).toBe(dialog);
+      expect(dialog.getAttribute("aria-label")).toBe("shot.png");
+      expect(dialog.querySelector(".viewer-image")!.getAttribute("src")).toBe("/api/media/download/file-9");
+    });
     it("does nothing when the header is clicked", async () => {
       await shown("shot.png", "image/png");
       container.querySelector<HTMLElement>(".mcp-app-view-header")!.click();
