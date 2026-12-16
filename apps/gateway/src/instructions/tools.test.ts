@@ -4,6 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayConfigSchema, type GatewayConfig } from "@mage/shared";
+import { mainPrincipal } from "../durable/principal.js";
 import { executeAgentUpdateInstructions, executeSharedUpdateSystemFile } from "./tools.js";
 
 let home: string;
@@ -58,7 +59,7 @@ describe("shared_update_system_file", () => {
     await fs.mkdir(path.join(home, "shared"));
     await fs.writeFile(path.join(home, "shared", "company.md"), "Acme.\n");
     await expect(executeSharedUpdateSystemFile({ file: "company.md", expected: "Acme.\n", content: "Changed.\n" }, {
-      agentId: "assistant", source, userId: "casey", config,
+      agentId: "assistant", source, sender: source === "web" ? { kind: "web" } : undefined, userId: "casey", config,
     })).rejects.toThrow(error);
     expect(await fs.readFile(path.join(home, "shared", "company.md"), "utf8")).toBe("Acme.\n");
   });
@@ -67,7 +68,7 @@ describe("shared_update_system_file", () => {
     fixture.db?.prepare("UPDATE user SET role = 'superadmin' WHERE id = 'casey'").run();
     await fs.mkdir(path.join(home, "shared"));
     await fs.writeFile(path.join(home, "shared", "company.md"), "Acme.\n");
-    const context = { agentId: "assistant", source: "web", userId: "casey", config };
+    const context = { agentId: "assistant", source: "web", sender: { kind: "web" }, userId: "casey", config };
     await expect(executeSharedUpdateSystemFile({ file: "company.md", expected: "Old.\n", content: "Changed.\n" }, context)).rejects.toThrow("file changed; re-read and retry");
     expect(await fs.readFile(path.join(home, "shared", "company.md"), "utf8")).toBe("Acme.\n");
     const result = await executeSharedUpdateSystemFile({ file: "company.md", expected: "Acme.\n", content: "Changed.\n" }, context);
@@ -103,7 +104,7 @@ describe("shared_update_system_file", () => {
     config.agents.push({ ...config.agents[0], id: "reader", name: "Reader", system_files: ["../../shared/company.md"] });
     config.agents.push({ ...config.agents[0], id: "other", name: "Other", system_files: ["missing.md"] });
     const result = await executeSharedUpdateSystemFile({ file: "company.md", expected: "Acme.\n", content: "Acme France.\n" }, {
-      agentId: "assistant", source: "web", config,
+      agentId: "assistant", source: "web", sender: { kind: "web" }, config,
     });
     expect(await fs.readFile(path.join(home, "shared", "company.md"), "utf8")).toBe("Acme France.\n");
     expect(result.file).toBe("company.md");
@@ -164,7 +165,7 @@ describe("agent_update_instructions", () => {
     fixture.multiUser = true;
     fixture.db?.prepare("UPDATE user SET role = ? WHERE id = 'casey'").run(role);
     await executeAgentUpdateInstructions({ expected: "Answer in English.\n", content: "Answer in French.\n" }, {
-      agentId: "assistant", source: "web", userId: "casey", config,
+      agentId: "assistant", source: "web", sender: { kind: "web" }, userId: "casey", config,
     });
     expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in French.\n");
   });
@@ -187,7 +188,7 @@ describe("agent_update_instructions", () => {
   it.each([undefined, "missing", "casey"])("refuses multi-user requester %s without admin privileges", async (userId) => {
     fixture.multiUser = true;
     await expect(executeAgentUpdateInstructions({ expected: "Answer in English.\n", content: "Changed.\n" }, {
-      agentId: "assistant", source: "web", userId, config,
+      agentId: "assistant", source: "web", sender: { kind: "web" }, userId, config,
     })).rejects.toThrow(userId === "casey" ? "Only admins can change agent instructions; ask an admin." : "use the web app or ask an admin");
     expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in English.\n");
   });
@@ -200,10 +201,19 @@ describe("agent_update_instructions", () => {
   it("replaces the calling agent's instructions for a single-user human chat and returns a unified diff", async () => {
     const result = await executeAgentUpdateInstructions({
       expected: "Answer in English.\n", content: "Answer in French.\n",
-    }, { agentId: "assistant", source: "web", config });
+    }, { ...mainPrincipal("assistant", "local", config), agentId: "assistant", config });
     expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in French.\n");
     expect(result.file).toBe("AGENTS.md");
     expect(result.diff).toContain("--- AGENTS.md\n+++ AGENTS.md\n@@ -1,1 +1,1 @@\n-Answer in English.\n+Answer in French.\n");
+  });
+  it.each(["web", "durable Main"])("refuses scheduled instructions on %s", async (origin) => {
+    const identity = origin === "web"
+      ? { source: "web", sender: { kind: "scheduler" } }
+      : mainPrincipal("assistant", "local", config, true);
+    await expect(executeAgentUpdateInstructions({ expected: "Answer in English.\n", content: "Changed.\n" }, {
+      ...identity, agentId: "assistant", config,
+    })).rejects.toThrow("Instruction changes require a human chat requester.");
+    expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in English.\n");
   });
   it("refuses stale expected text without replacing the current instructions", async () => {
     await expect(executeAgentUpdateInstructions({ expected: "Outdated instructions.\n", content: "Answer in French.\n" }, {
@@ -215,6 +225,16 @@ describe("agent_update_instructions", () => {
     await expect(executeAgentUpdateInstructions({ expected: "Answer in English.\n", content: "Changed.\n" }, {
       agentId: "assistant", source, actorKind: "local", config,
     })).rejects.toThrow("human chat requester");
+    expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in English.\n");
+  });
+  it("refuses a web admin when the run includes non-human input", async () => {
+    fixture.multiUser = true;
+    fixture.db?.prepare("UPDATE user SET role = 'admin' WHERE id = 'casey'").run();
+    const context = {
+      agentId: "assistant", source: "web", sender: { kind: "web" }, userId: "casey", nonHumanInput: true, config,
+    };
+    await expect(executeAgentUpdateInstructions({ expected: "Answer in English.\n", content: "Changed.\n" }, context))
+      .rejects.toThrow("Instruction changes require a human chat requester.");
     expect(await fs.readFile(path.join(workspace, "AGENTS.md"), "utf8")).toBe("Answer in English.\n");
   });
 });

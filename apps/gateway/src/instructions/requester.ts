@@ -4,12 +4,16 @@ export type InstructionRequester = {
   source?: string;
   sender?: { kind: string };
   userId?: string;
+  nonHumanInput?: boolean;
 };
 
 const CHAT_SOURCES = new Set(["web", "slack", "discord", "telegram", "mattermost", "irc"]);
 
 export async function requireInstructionRequester(context: InstructionRequester, shared = false): Promise<void> {
-  if (!context.source || !CHAT_SOURCES.has(context.source) || context.sender) {
+  if (
+    context.nonHumanInput || !context.source || !CHAT_SOURCES.has(context.source)
+    || (context.sender && context.sender.kind !== "web")
+  ) {
     throw new Error("Instruction changes require a human chat requester.");
   }
   const actor = await resolveSkillActor(context.userId);

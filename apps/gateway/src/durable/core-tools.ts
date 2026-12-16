@@ -29,7 +29,7 @@ export async function executeDurableCoreTool(
   name: string,
   args: unknown,
   config: GatewayConfig,
-  principal: ReturnType<typeof mainPrincipal>,
+  principal: ReturnType<typeof mainPrincipal> & { nonHumanInput?: boolean },
   agentId: string,
   toolCallId: string,
   signal?: AbortSignal,

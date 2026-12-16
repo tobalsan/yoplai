@@ -6,14 +6,11 @@ import { z } from "zod";
 import { resolveHomeDir, type ContainerExtensionTool, type GatewayConfig } from "@mage/shared";
 import { resolveSystemFilePath } from "@mage/shared/node/system-files";
 import { resolveWorkspaceDir } from "../config/index.js";
-import { requireInstructionRequester } from "./requester.js";
+import { requireInstructionRequester, type InstructionRequester } from "./requester.js";
 
-export type InstructionsContext = {
+export type InstructionsContext = InstructionRequester & {
   config: GatewayConfig;
   agentId: string;
-  source?: string;
-  sender?: { kind: string };
-  userId?: string;
   actorKind?: "user" | "service" | "local" | "eval";
   background?: boolean;
 };

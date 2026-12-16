@@ -123,7 +123,7 @@ export function createDurableTools(
     sandboxFileAccess?: () => ReturnType<ContainerExecutionEnv["fileAccess"]> | undefined;
     inheritedBackground?: boolean;
   }) {
-    const { agent, config, principal, legacyHistoryEnabled, roomProject } = await authority(id);
+    const { agent, config, principal, legacyHistoryEnabled, roomProject, shared } = await authority(id);
     const { kind, canonicalName, extensionId } = tool;
     if (kind === "room") {
       if (!roomProject) return { isError: true, error: "Tool is no longer available." };
@@ -135,7 +135,12 @@ export function createDurableTools(
       if (canonicalName === "legacy_history" && !legacyHistoryEnabled) {
         return { isError: true, error: "Tool is no longer available." };
       }
-      return executeDurableCoreTool(canonicalName, args, config, principal, agent.id, callId, signal);
+      const instructionEdit = canonicalName === "agent_update_instructions" || canonicalName === "shared_update_system_file";
+      if (instructionEdit && shared && config.extensions?.multiUser?.enabled !== true) {
+        throw new Error("Instruction changes require a human chat requester.");
+      }
+      const nonHumanInput = instructionEdit ? await runHasNonHumanInput?.(id) : undefined;
+      return executeDurableCoreTool(canonicalName, args, config, { ...principal, nonHumanInput }, agent.id, callId, signal);
     }
     if (!runtime.isEnabled(extensionId, config) || agent.extensions?.[extensionId]?.enabled === false) {
       return { isError: true, error: "Tool is no longer available." };
