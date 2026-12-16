@@ -23,10 +23,12 @@ import { SLACK_MAX, splitMessage } from "./utils/chunk.js";
 import type { SlackWebClient } from "./types.js";
 
 const sendMessageSchema = z.object({
-  channel: z.string().min(1),
   text: z.string().min(1),
   threadTs: z.string().min(1).optional(),
-});
+}).and(z.union([
+  z.object({ channel: z.string().min(1), users: z.never().optional() }),
+  z.object({ channel: z.never().optional(), users: z.array(z.string().regex(/^[UW][A-Z0-9]+$/)).min(1).max(8) }),
+]));
 
 const addReactionSchema = z.object({
   name: z.string().transform((name) => name.replace(/^:+|:+$/g, "")).pipe(z.string().min(1)),
@@ -668,7 +670,7 @@ export function slackAgentTools(branding?: GatewayConfig["branding"]): Extension
     {
       name: "slack.send_message",
       description:
-        "Proactively send a Slack message to a channel or user. Use only when the user, your instructions, or a scheduled job explicitly tell you to post somewhere. Never use it to answer an incoming Slack message: your final text answer is delivered there automatically. Provide `channel` as a channel ID (e.g. C0123456789) or a user ID (e.g. U0123456789) for a direct message. Use slack.list_channels / slack.list_users to look up IDs.",
+        "Proactively send a Slack message to a channel, one user, or a group of users. Use only when the user, your instructions, or a scheduled job explicitly tell you to post somewhere. Never use it to answer an incoming Slack message: your final text answer is delivered there automatically. Provide `channel` as a channel ID (e.g. C0123456789) or a user ID (e.g. U0123456789) for a direct message. Alternatively, provide `users` with 1 to 8 Slack user IDs. With multiple users, the tool opens or reuses their group DM and returns its channel ID and message timestamp. Use slack.list_channels / slack.list_users to look up IDs.",
       parameters: {
         type: "object",
         properties: {
@@ -676,6 +678,13 @@ export function slackAgentTools(branding?: GatewayConfig["branding"]): Extension
             type: "string",
             description:
               "Channel ID (C...) or user ID (U...). User IDs are delivered as a direct message.",
+          },
+          users: {
+            type: "array",
+            items: { type: "string", pattern: "^[UW][A-Z0-9]+$" },
+            minItems: 1,
+            maxItems: 8,
+            description: "Slack user IDs. Supply this in place of channel. Multiple users receive one group DM.",
           },
           text: {
             type: "string",
@@ -687,13 +696,24 @@ export function slackAgentTools(branding?: GatewayConfig["branding"]): Extension
               "Optional parent message timestamp to reply in a thread.",
           },
         },
-        required: ["channel", "text"],
+        required: ["text"],
+        oneOf: [{ required: ["channel"] }, { required: ["users"] }],
         additionalProperties: false,
       },
       async execute(args, { agent, config, env }) {
         try {
           const input = sendMessageSchema.parse(args);
-          const result = await sendSlackMessage(agent, config, env, input);
+          const client = resolveSlackClient(agent, config, env);
+          if (!client) throw new Error("No Slack token is configured for this agent.");
+          let channel = input.channel ?? input.users?.[0];
+          if (input.users && input.users.length > 1) {
+            const conversation = await client.conversations.open({ users: input.users.join(",") });
+            const groupChannel = conversation.channel?.id;
+            if (!groupChannel) throw new Error("Slack did not return a group DM ID.");
+            channel = groupChannel;
+          }
+          if (!channel) throw new Error("Provide either channel or users.");
+          const result = await sendSlackMessage(agent, config, env, { ...input, channel }, client);
           return { ok: true, ...result };
         } catch (error) {
           return toolError(error);

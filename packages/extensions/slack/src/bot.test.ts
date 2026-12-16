@@ -234,6 +234,34 @@ describe("createSlackBot", () => {
     await fs.rm(dataDir, { recursive: true, force: true });
   });
 
+  it.each([
+    { name: "default", groupDm: undefined, expected: "main" },
+    { name: "selected", groupDm: { agent: "support" }, expected: "support" },
+    { name: "unknown agent", groupDm: { agent: "missing" }, expected: undefined },
+    { name: "disabled", groupDm: false as const, expected: undefined },
+  ])("routes component group DMs with $name policy", async ({ groupDm, expected }) => {
+    const { createSlackBot } = await import("./bot.js");
+    const support = { ...agent, id: "support", name: "Support" };
+    const bot = createSlackBot([agent, support], {
+      ...config, channels: { G234: { agent: "support", users: ["U456"] } }, groupDm,
+    })!;
+    await bot.start();
+    try {
+      const app = apps[0];
+      await getMessageHandler(app)({
+        message: { ts: "1.1", text: "<@Ubot> hello", user: "U123", channel: "G234", channel_type: "mpim" },
+        client: app.client,
+      });
+      if (expected) {
+        expect(mockRunAgent).toHaveBeenCalledWith(expect.objectContaining({ agentId: expected }));
+      } else {
+        expect(mockRunAgent).not.toHaveBeenCalled();
+      }
+    } finally {
+      await bot.stop();
+    }
+  });
+
   it("creates a Bolt Socket Mode app and registers handlers", async () => {
     const { createSlackBot } = await import("./bot.js");
     const bot = createSlackBot([agent], config);
@@ -3365,6 +3393,42 @@ describe("createSlackAgentBot", () => {
         source: "slack",
       })
     );
+  });
+
+  it.each([
+    { name: "default", groupDm: undefined, replies: [true, false] },
+    { name: "disabled", groupDm: false as const, replies: [false, false] },
+    { name: "listed", groupDm: { allow: ["G234"] }, replies: [true, false] },
+    { name: "unlisted", groupDm: { allow: ["G456"] }, replies: [false, false] },
+    { name: "empty allowlist", groupDm: { allow: [] }, replies: [false, false] },
+    { name: "no mention required", groupDm: { requireMention: false }, replies: [true, true] },
+    { name: "no mention required when listed", groupDm: { allow: ["G234"], requireMention: false }, replies: [true, true] },
+  ])("routes group DM messages with $name policy", async ({ groupDm, replies }) => {
+    const { createSlackAgentBot } = await import("./bot.js");
+    const bot = createSlackAgentBot({
+      ...agent,
+      extensions: { slack: {
+        token: "xoxb-test", appToken: "xapp-test", channels: { C1: {} }, groupDm,
+      } },
+    })!;
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "mage-slack-group-"));
+    mockEnsureSession.mockResolvedValue({ sessionId: "session", updatedAt: 1 });
+    await bot.start();
+    try {
+      const app = apps[0];
+      const handle = getMessageHandler(app);
+      for (const [index, text] of ["<@Ubot> hello", "hello"].entries()) {
+        mockRunAgent.mockClear();
+        await handle({
+          message: { ts: `1.${index + 1}`, text, user: "U123", channel: "G234", channel_type: "mpim" },
+          client: app.client,
+        });
+        expect(mockRunAgent).toHaveBeenCalledTimes(replies[index] ? 1 : 0);
+      }
+    } finally {
+      await bot.stop();
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("creates a bot with channels config for per-agent filtering", async () => {

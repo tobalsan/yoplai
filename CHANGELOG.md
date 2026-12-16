@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Configure Slack group DMs with `groupDm` and use `slack.send_message` with several user IDs to open or reuse a group DM.
+
 - Set a local name, email and photo on single-user gateways from desktop setup or Settings → General. Agents and new room messages use the saved name.
 
 - Host agents can delegate with the native `subagent` tool using CLI profiles or gateway Pi SDK models. Sync calls return answers and async calls report into Durable Main and private threads. Single-user gateways load the extension by default. Multi-user gateways opt in and scope runtime runs and events by owner. Set `extensions.subagents.maxActiveRuns` to change the default of eight active runs per agent and owner.
@@ -28,6 +30,8 @@ Breaking changes are marked **⚠ BREAKING**.
 - The sidebar rail shows the `branding.logo` from `mage.json` above Chats again, as a link to the home page. Without a configured logo the rail is unchanged.
 
 ### Changed
+
+- Slack bots with a channel map now answer mentions in group DMs by default. Existing group DM entries under `channels` are ignored for message routing. Use `groupDm: false` to disable group DMs.
 
 - **⚠ BREAKING** Yoplai is now Mage. Use `mage`, `pnpm mage` or `pnpm mage:dev`, the `@mage/*` workspace packages, `~/.mage/mage.json` and the `$MAGE_HOME` config placeholder. The service label is `com.mage.gateway` and Tailscale Serve uses `/mage`, clearing the old `/yoplai` route. New sandbox defaults are `mage-agent:latest`, the `mage-agents` network, `mage-agent-…` container names, and `mage.*` labels. The runner emits `---MAGE_OUTPUT_START---`, `---MAGE_OUTPUT_END---` and `---MAGE_EVENT---`.
   - Environment variables follow `YOPLAI_X → MAGE_X`. Mage wins when both are set. Reads fall back to Yoplai with one warning per name. Gateway extensions and child processes that read the older names get matching values.

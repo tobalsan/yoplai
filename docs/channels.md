@@ -246,8 +246,8 @@ The web feed, thread list, search, and room routes omit shared conversations.
   the history floor and imports no history. Later mentions read up to 50
   missed root posts or replies in the current thread. History stays in the
   model input and reflects platform edits and deletions at read time. A
-  history error or timeout leaves the turn free to run. Slack uses its
-  channel routes for group DMs. Mattermost uses a configured channel route
+  history error or timeout leaves the turn free to run. Slack uses `groupDm` for group DMs,
+  with mentions allowed by default in every group DM the bot is in. Mattermost uses a configured channel route
   or its DM route and sender allowlist. A group served only by the Mattermost
   DM route is ignored when the agent is ineligible for Durable.
 - **Threads** answer in the original thread and leave a digest in their

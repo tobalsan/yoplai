@@ -14,6 +14,8 @@ import {
   HistoryEventSchema,
   MultiUserConfigSchema,
   ScheduleSchema,
+  SlackAgentConfigSchema,
+  SlackExtensionConfigSchema,
   StreamEventSchema,
   SubagentsExtensionConfigSchema,
   WebhookConfigSchema,
@@ -659,4 +661,31 @@ it("accepts queue modes without filling in an omitted mode", () => {
   }
   expect(AgentConfigSchema.parse(agent).queueMode).toBeUndefined();
   expect(AgentConfigSchema.safeParse({ ...agent, queueMode: "replace" }).success).toBe(false);
+});
+
+describe("Slack group DM config", () => {
+  const tokens = { token: "xoxb-test", appToken: "xapp-test" };
+
+  for (const [bot, schema] of [
+    ["agent", SlackAgentConfigSchema],
+    ["component", SlackExtensionConfigSchema],
+  ] as const) {
+    it(`${bot} preserves supported group DM policies`, () => {
+      for (const groupDm of [undefined, false, {}, { allow: ["G123"], requireMention: false }]) {
+        expect(schema.parse({ ...tokens, groupDm }).groupDm).toEqual(groupDm);
+      }
+    });
+
+    it(`${bot} rejects invalid group DM policies`, () => {
+      for (const groupDm of [true, "disabled", [], { unknown: true }]) {
+        expect(schema.safeParse({ ...tokens, groupDm }).success).toBe(false);
+      }
+    });
+  }
+
+  it("only lets the component choose a group DM agent", () => {
+    const groupDm = { agent: "support" };
+    expect(SlackExtensionConfigSchema.parse({ ...tokens, groupDm }).groupDm).toEqual(groupDm);
+    expect(SlackAgentConfigSchema.safeParse({ ...tokens, groupDm }).success).toBe(false);
+  });
 });

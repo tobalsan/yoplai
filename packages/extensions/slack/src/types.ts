@@ -202,6 +202,7 @@ export type SlackWebClient = {
     };
   };
   conversations: {
+    open(params: { users: string }): Promise<{ channel?: { id?: string } }>;
     join(params: { channel: string }): Promise<{
       channel?: { id?: string; name?: string };
     }>;
