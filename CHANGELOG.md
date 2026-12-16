@@ -43,6 +43,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Restore instruction and shared system file edits for authorized users in Durable web chat while refusing scheduled, extension-triggered, and agent turns.
+
 - Scanned PDF extraction works from a fresh source checkout before workspace packages are built.
 - Honor the configured platform name across the web app, gateway pages, and agent prompts.
 - Hide the horizontal scrollbar under crowded thread tabs while keeping them scrollable.

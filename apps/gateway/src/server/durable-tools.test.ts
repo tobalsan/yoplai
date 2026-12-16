@@ -759,3 +759,45 @@ it.each(["extension", "subagent"] as const)("tells extension tools that a %s inp
     await gateway.close();
   }
 });
+
+it.each(["extension", "subagent"] as const)("allows a web instruction edit and refuses an edit from a %s input", async (kind) => {
+  let channels!: ExtensionContext;
+  const gateway = await startDurableTestGateway({
+    extraYaml: "toolDeferral: { enabled: false }",
+    startChannels(ctx) { channels = ctx; },
+  });
+  const file = path.join(gateway.home, "agents", "pilot", "AGENTS.md");
+  const tool = "agent_update_instructions";
+  try {
+    await fs.writeFile(file, "Answer in English.\n");
+    gateway.script({ tool, args: { expected: "Answer in English.\n", content: "Answer in French.\n" } }, "Web edit finished.");
+    expect((await gateway.send("local", "Answer in French from now on.", { clientSendId: "person" })).status).toBe(202);
+    await gateway.waitForIdle("local");
+    expect(await fs.readFile(file, "utf8")).toBe("Answer in French.\n");
+
+    gateway.script({ tool, args: { expected: "Answer in French.\n", content: "Answer in German.\n" } }, "Report processed.");
+    const input: ExtensionInput = { agentId: "pilot", owner: "local", target: "main", requestId: "survey", label: "Survey", text: "The survey is ready." };
+    expect(kind === "extension"
+      ? await channels.submitExtensionInput!(input)
+      : await channels.submitSubagentReport!({ ...input, runId: "sar_survey", status: "done", output: "Four trees." })).toMatchObject({ status: "admitted" });
+    await vi.waitFor(async () => {
+      expect((await gateway.history("local", "?view=full")).messages).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          role: "toolResult", toolName: tool, isError: true,
+        }),
+      ]));
+    });
+    await gateway.waitForIdle("local");
+    expect(gateway.requests.at(-1)?.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        role: "toolResult", toolName: tool, isError: true,
+        content: expect.arrayContaining([
+          expect.objectContaining({ type: "text", text: expect.stringContaining("Instruction changes require a human chat requester.") }),
+        ]),
+      }),
+    ]));
+    expect(await fs.readFile(file, "utf8")).toBe("Answer in French.\n");
+  } finally {
+    await gateway.close();
+  }
+});
