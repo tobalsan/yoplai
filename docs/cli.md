@@ -99,8 +99,13 @@ unpinned and ungrouped, with its chats, threads, and memory.
 
 ## Runtime subagent report-back
 
-From Durable Main or a private thread, add `--report-back` to
-`mage subagents start` to wake that conversation when the run ends.
-`--report-to <main|thread:id>` enables reporting and selects a destination
-for the same owner and agent. `--report-instruction <text>` adds an instruction
-for the receiving agent. See the [Subagents README](../packages/extensions/subagents/README.md#cli-examples).
+From Durable Main, a private thread, a room root, or a web room thread, add
+`--report-back` to `mage subagents start` to wake that conversation when the run
+ends. `--report-to <target>` also enables reporting. Targets are `main`,
+`thread:<id>`, `room:<roomId>`, and `room:<roomId>/thread:<threadId>`.
+For rooms, the target must exactly match the calling conversation and the CLI
+must authenticate as its owner. `--report-instruction <text>` gives the parent
+a private instruction.
+
+Resume from a room shell to use its current membership. Resume from a terminal
+without report options to keep the stored target and membership. See the [Subagents README](../packages/extensions/subagents/README.md#cli-examples).

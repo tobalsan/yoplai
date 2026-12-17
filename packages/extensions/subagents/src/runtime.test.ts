@@ -301,6 +301,7 @@ exec sleep 4
         label: "Survey",
         requestId: `subagent:${run.id}:${run.startedAt}`,
         attempt: run.startedAt,
+        finishedAt: (await getSubagentRun(runtimeOptions(), run.id))?.finishedAt,
         runId: run.id,
         status: "done",
         instruction: "Summarize the findings.",

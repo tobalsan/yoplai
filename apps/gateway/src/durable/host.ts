@@ -216,6 +216,7 @@ export class DurableHost {
   private readonly mainWaiters = new Map<string, Set<(id: ConversationId) => void>>();
   private readonly admissions = new Map<ConversationId, Promise<void>>();
   private readonly conversationMutations = new Map<ConversationId, Promise<void>>();
+  private readonly roomReportAdmissions = new Map<string, Promise<void>>();
   private readonly listeners = new Map<string, Set<(event: WsServerMessage) => void>>();
   private readonly feedListeners = new Map<ConversationId, Set<(revokedCloseKey?: string) => void>>();
   private threadSweepTimer?: ReturnType<typeof setInterval>;
@@ -273,6 +274,7 @@ export class DurableHost {
     if (roomStore) this.rooms = new RoomConversations(harness, roomStore, agent.id, {
       active: () => durableAgentEligible(getAgent(agent.id)),
       name: () => (getAgent(agent.id) ?? agent).name,
+      fallbackReport: (input, reason) => this.fallbackRoomReport(input, reason),
       reviewWindowOpen: review.reviewWindowOpen,
       waitForReviewWindow: review.waitForReviewWindow,
       handoffMaxChars: () => {
@@ -286,8 +288,9 @@ export class DurableHost {
         await this.registerProviderSession(id);
       },
       mutate: (id, action) => this.mutateConversation(id, action),
-      configure: async ({ id }) => {
-        const { change, primary, fallback } = await this.configureFor(id);
+      configure: async ({ id }, useStoredInstructions) => {
+        const stored = useStoredInstructions ? (await this.harness.snapshot(AgentDoc, id, context))?.instructions ?? null : undefined;
+        const { change, primary, fallback } = await this.configureFor(id, stored);
         return async (tx) => {
           await configure(tx, id, change);
           await setModelPolicy(tx, id, primary, fallback);
@@ -585,8 +588,30 @@ export class DurableHost {
   }
 
   submitSubagentReport(input: SubagentReportInput): Promise<SubagentReportResult> {
+    if (input.target !== "main" && "roomId" in input.target) {
+      const { rooms } = this;
+      if (!rooms) return Promise.resolve({ status: "not_durable" });
+      const report = { ...input, target: input.target };
+      return inLane(this.roomReportAdmissions, input.requestId, async () => {
+        const main = await this.mainFor(input.owner);
+        if (main && await main.commit((tx) => tx.submissionByRequest(main.id, "web:" + input.requestId + ":main"), context)) {
+          return { status: "admitted", duplicate: true };
+        }
+        return rooms.submitReport(report);
+      });
+    }
     const { label, runId, attempt, status, error, instruction, output } = input;
     return this.submitTargetedWebInput({ ...input, label: "Subagent " + label }, { label, runId, attempt, status, error, instruction, output });
+  }
+
+  private async fallbackRoomReport(input: SubagentReportInput & { target: import("@mage/shared").RoomReportTarget }, reason: string): Promise<SubagentReportResult> {
+    if (!await this.mayReadFeed(input.owner, input.owner)) {
+      this.channels?.logger.warn(`[subagents] no Durable destination for report ${input.requestId}`);
+      return { status: "not_durable" };
+    }
+    const { roomId, threadId } = input.target;
+    return this.submitSubagentReport({ ...input, target: "main", requestId: input.requestId + ":main",
+      text: `Room ${roomId}${threadId === undefined ? "" : " thread " + threadId} (${reason}):\n${input.text}` });
   }
 
   submitExtensionInput(input: ExtensionInput): Promise<ExtensionInputResult> {
@@ -601,6 +626,7 @@ export class DurableHost {
     let message = text;
     let clientSendId = requestId;
     if (target !== "main") {
+      if ("roomId" in target) return { status: "not_durable" };
       const { threadId } = target;
       try {
         const { duplicate } = await this.acceptWebInput(sender, { message, clientSendId, threadId, subagent, extension: true });
@@ -1087,6 +1113,8 @@ export class DurableHost {
 
   private async reportConversationRef(conversationId: ConversationId) {
     if (this.mainIds.has(conversationId)) return "main";
+    const room = this.rooms?.reportRef(conversationId);
+    if (room) return room;
     const threadId = this.threadIds.get(conversationId);
     if (threadId === undefined) return;
     const thread = (await this.harness.snapshot(ThreadMap, context))?.threads[threadId];

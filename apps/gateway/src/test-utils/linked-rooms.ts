@@ -146,7 +146,7 @@ export async function deviceKey(hub: Gateway, user: "alice" | "bob") {
   return { origin, key };
 }
 
-type LinkFixtureOptions = Pick<NonNullable<Parameters<typeof startDurableTestGateway>[0]>, "afterRoomCommit" | "fixture">
+type LinkFixtureOptions = Pick<NonNullable<Parameters<typeof startDurableTestGateway>[0]>, "afterRoomCommit" | "fixture" | "startChannels">
   & { switchable?: boolean; lends?: boolean; linkName?: string; irisYaml?: string; irisFiles?: Record<string, Buffer> };
 
 export async function linkedGateways(

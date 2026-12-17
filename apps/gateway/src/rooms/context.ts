@@ -6,7 +6,7 @@ function authorName(row: RoomMessage) {
 }
 
 function visibleTo(rows: RoomMessage[], agentId: string) {
-  return rows.filter((row) => row.authorKind !== "agent" || row.agentId !== agentId);
+  return rows.filter((row) => row.agentId !== agentId || (row.authorKind !== "agent" && row.authorKind !== "subagent"));
 }
 
 export function roomInput(rows: RoomMessage[], agentId: string, history?: ReadonlyMap<number, string>) {
@@ -36,7 +36,8 @@ export function roomHandoffTranscript(rows: RoomMessage[], agentId: string, keep
  * arrives in the message itself) and every answer of this agent, whatever its seq, as `roomInput` drops those from the message.
  */
 export function roomRenewalTranscript(rows: RoomMessage[], agentId: string, firstSeq: number): TranscriptEntry[] {
-  return toTranscript(rows.filter((row) => row.seq < firstSeq || (row.authorKind === "agent" && row.agentId === agentId)));
+  return toTranscript(rows.filter((row) => (row.seq < firstSeq && (row.authorKind !== "subagent" || row.agentId !== agentId)) ||
+    (row.authorKind === "agent" && row.agentId === agentId)));
 }
 
 function toTranscript(rows: RoomMessage[]): TranscriptEntry[] {

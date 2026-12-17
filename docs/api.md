@@ -286,6 +286,19 @@ The relay checks the browser origin before it forwards a write. It requires
 JSON for the runtime PUT and rejects bodies on the other writes. The linked
 gateway checks the linked user's role.
 
+## Subagent report targets
+
+`POST /api/subagents` and `POST /api/subagents/:runId/resume` accept
+`reportBack` with `agentId`, `owner`, `target`, and an optional `instruction`.
+Supported targets are `main`, `thread:<id>`, `room:<roomId>`, and
+`room:<roomId>/thread:<threadId>`.
+
+The authenticated user must match `owner`. For room targets, the agent needs
+a current local membership in a room owned by that user, and the thread must
+belong to the room. A resume with no `reportBack` retains the stored target
+and membership. The parent receives the report privately on its own gateway.
+The room feed receives a completion event and the parent’s follow-up.
+
 ## Extension route groups
 
 - scheduler: `/api/schedules/*`

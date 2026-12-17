@@ -1176,7 +1176,8 @@ export async function resumeSubagentRun(
     withReservation(path.resolve(paths.config), async () => {
       const config = await readJson<StoredConfig>(paths.config);
       if (!config) throw new Error(`Subagent not found: ${runId}`);
-      if (input.owner !== undefined && config.reportBack && config.reportBack.owner !== input.owner) {
+      if (input.owner !== undefined && config.reportBack && config.reportBack.owner !== input.owner &&
+          (config.reportBack.target === "main" || !("roomId" in config.reportBack.target))) {
         throw new SubagentReportOwnerError("Only the report owner can resume this subagent.");
       }
       const run = await toRun(options.dataDir, runId, scope);
@@ -1592,6 +1593,7 @@ async function finishRunLocked(
         requestId: `subagent:${claimed.key}`,
         runId,
         attempt: attemptStartedAt,
+        finishedAt,
         status: patch.status,
         ...(patch.lastError && { error: patch.lastError }),
         ...(instruction && { instruction }),

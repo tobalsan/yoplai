@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { readEnv, resolveBindHost, SubagentRuntimeCliSchema } from "@mage/shared";
+import { readEnv, parseSubagentReportTarget, resolveBindHost, SubagentRuntimeCliSchema } from "@mage/shared";
 import { logError } from "../logging.js";
 
 // Agent shells spawn `mage subagents` for every call, so the token cache and
@@ -202,13 +202,16 @@ function readReportOptions(
   const origin = readEnv("CONVERSATION_REF");
   if (!agentId || !owner || !origin) {
     if (explicit) {
-      command.error("error: subagent report-back requires Durable Main or a private thread");
+      command.error("error: subagent report-back requires Durable Main, a private thread, a room, or a room thread");
     }
     return {};
   }
   const target = opts.reportTo ?? origin;
-  if (!/^(?:main|thread:\S+)$/.test(target)) {
-    command.error("error: --report-to must be main or thread:<id>");
+  if (!parseSubagentReportTarget(target)) {
+    command.error("error: --report-to must be main, thread:<id>, room:<id>, or room:<id>/thread:<id>");
+  }
+  if ((origin.startsWith("room:") || target.startsWith("room:")) && origin !== target) {
+    command.error("error: --report-to must match the calling room conversation");
   }
   return {
     reportBack: { agentId, owner, target, instruction: opts.reportInstruction },
@@ -241,7 +244,7 @@ export function registerSubagentCommands(program: Command): void {
     .option("--model <model>", "Harness model")
     .option("--reasoning-effort <effort>", "Harness reasoning effort")
     .option("--report-back", "Wake this Durable conversation when the run finishes")
-    .option("--report-to <main|thread:id>", "Send the report to Main or a private thread you own (implies --report-back)")
+    .option("--report-to <target>", "Select main, thread:<id>, room:<id>, or room:<id>/thread:<id> (implies --report-back)")
     .option("--report-instruction <text>", "Instruction for the agent receiving the report")
     .option("--json", "Print raw JSON")
     .action(async (opts, command: Command) => {
@@ -304,7 +307,7 @@ export function registerSubagentCommands(program: Command): void {
     .argument("<runId>", "Run ID")
     .requiredOption("--prompt <text>", "Prompt")
     .option("--report-back", "Wake this Durable conversation when the run finishes")
-    .option("--report-to <main|thread:id>", "Send the report to Main or a private thread you own (implies --report-back)")
+    .option("--report-to <target>", "Select main, thread:<id>, room:<id>, or room:<id>/thread:<id> (implies --report-back)")
     .option("--report-instruction <text>", "Instruction for the agent receiving the report")
     .option("--json", "Print raw JSON")
     .action(async (runId, opts, command: Command) => {

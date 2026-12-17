@@ -38,7 +38,8 @@ async function reportGateway(options?: Parameters<typeof startDurableTestGateway
       return options?.startChannels?.(context, home);
     },
   });
-  return { gateway, report: (input: SubagentReportInput) => channels.submitSubagentReport!(input) };
+  return { gateway, report: (input: SubagentReportInput) => channels.submitSubagentReport!(input),
+    roomTarget: (roomId: string, threadId?: string) => channels.resolveRoomReportTarget!("pilot", "local", { roomId, ...(threadId !== undefined && { threadId }) }) };
 }
 
 function surveyReport(input: Pick<SubagentReportInput, "owner" | "target" | "requestId" | "output">): SubagentReportInput {
@@ -459,3 +460,104 @@ it("routes CLI subagent reports from Main to the resuming thread and back to Mai
     await gateway.close();
   }
 }, 45_000); // Includes three cold CLI process startups on CI.
+
+it("keeps a replay in Main after its archived room becomes available again", async () => {
+  const { gateway, report, roomTarget } = await reportGateway();
+  const request = (path: string, init?: RequestInit) => gateway.request("local", path, init);
+  try {
+    const created = await request("/api/rooms", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Meadow survey", agentIds: ["pilot"] }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const room = "/api/rooms/" + id;
+    const input = surveyReport({ owner: "local", target: roomTarget(id), requestId: "subagent:meadow:1", output: "Four trees." });
+    expect((await request(room + "/archive", { method: "PUT" })).status).toBe(200);
+    gateway.script("Survey saved to Main.");
+    expect(await report(input)).toEqual({ status: "admitted", duplicate: false });
+    expect((await gateway.waitForIdle("local")).items).toContainEqual(expect.objectContaining({ text: "Survey saved to Main." }));
+    expect(JSON.stringify(gateway.requests[0]?.messages)).toContain("room is archived");
+    expect((await request(room + "/archive", { method: "DELETE" })).status).toBe(200);
+    expect(await report(input)).toEqual({ status: "admitted", duplicate: true });
+    expect((await (await request(room + "/feed")).json()).items).toEqual([]);
+    expect(gateway.callCount()).toBe(1);
+  } finally { await gateway.close(); }
+}, 15_000);
+
+it("falls back to Main when the parent loses room membership after report admission", async () => {
+  const { gateway, report, roomTarget } = await reportGateway();
+  const request = (path: string, init?: RequestInit) => gateway.request("local", path, init);
+  const started = latch();
+  const finish = latch();
+  try {
+    const created = await request("/api/rooms", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Meadow survey", agentIds: ["pilot"] }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const room = "/api/rooms/" + id;
+    const input = surveyReport({ owner: "local", target: roomTarget(id), requestId: "subagent:meadow:1", output: "Four trees." });
+    gateway.script(async () => {
+      started.release();
+      await finish.promise;
+      return "Room answer from the previous membership.";
+    }, "Survey saved privately.");
+    expect(await report(input)).toEqual({ status: "admitted", duplicate: false });
+    await started.promise;
+    expect((await request(room + "/agents/pilot", { method: "DELETE" })).status).toBe(200);
+    finish.release();
+    await vi.waitFor(async () => {
+      expect((await (await request(feedPath)).json()).items).toContainEqual(expect.objectContaining({ text: "Survey saved privately." }));
+    }, { timeout: 5000 });
+    expect(JSON.stringify(gateway.requests.at(-1)?.messages)).toContain("agent membership changed");
+    expect((await (await request(room + "/feed")).json()).items).toEqual([]);
+  } finally {
+    finish.release();
+    await gateway.close();
+  }
+}, 15_000);
+
+it("answers both distinct worker reports received during a busy room turn", async () => {
+  const { gateway, report, roomTarget } = await reportGateway();
+  const post = (body: object): RequestInit => ({
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const started = latch();
+  const finish = latch();
+  try {
+    const created = await gateway.request("local", "/api/rooms", post({ name: "Meadow survey", agentIds: ["pilot"] }));
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const room = "/api/rooms/" + id;
+    const target = roomTarget(id);
+    gateway.script(async () => {
+      started.release();
+      await finish.promise;
+      return "The survey is underway.";
+    }, "Both tallies arrived.");
+    expect((await gateway.request("local", room + "/messages", post({ clientSendId: "survey", message: "@pilot Begin the survey." }))).status).toBe(200);
+    await started.promise;
+    const northern = surveyReport({ owner: "local", target, requestId: "subagent:north:1", output: "Four elms." });
+    const southern = surveyReport({ owner: "local", target, requestId: "subagent:south:1", output: "Six oaks." });
+    expect(await Promise.all([
+      report({ ...northern, label: "North tally", status: "interrupted" }),
+      report({ ...southern, label: "South tally" }),
+    ])).toEqual([{ status: "admitted", duplicate: false }, { status: "admitted", duplicate: false }]);
+    finish.release();
+    await vi.waitFor(async () => {
+      const feed = await (await gateway.request("local", room + "/feed")).json();
+      expect(feed.items).toContainEqual(expect.objectContaining({ role: "assistant", text: "Both tallies arrived." }));
+      expect(feed.items.filter((item: { kind?: string }) => item.kind === "subagent-completion")).toHaveLength(2);
+      expect(feed.items).toContainEqual(expect.objectContaining({ kind: "subagent-completion", label: "North tally", status: "interrupted" }));
+      expect(JSON.stringify(feed)).not.toMatch(/Four elms|Six oaks/);
+    }, { timeout: 5000 });
+    const inputs = JSON.stringify(gateway.requests.at(-1)?.messages);
+    expect(inputs).toContain("Four elms.");
+    expect(inputs).toContain("Six oaks.");
+  } finally {
+    finish.release();
+    await gateway.close();
+  }
+}, 15_000);

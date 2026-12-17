@@ -729,3 +729,15 @@ it.each([false, true])("only shows the stored interrupt label outside rooms (roo
     expect(label.getAttribute("title")).toBe("Stopped the agent's current turn. It starts again from this message.");
   }
 });
+
+it("shows a room completion with a status and duration and no disclosure control", async () => {
+  const chat = mount(async () => { throw new Error("no stored detail"); }, "simple", true);
+  chat.frame([{
+    id: "r_2", role: "event", kind: "subagent-completion", timestamp: 1000,
+    label: "North tally", status: "error", durationMs: 12000, text: "Subagent North tally failed in 12 s.",
+  }]);
+  await waitFor(() => expect(getByRole(root, "img", { name: /failed/i })).toBeTruthy());
+  expect(root.textContent).toContain("Subagent North tally failed");
+  expect(root.textContent).toContain("0m 12s");
+  expect(queryByRole(root, "button", { name: /north tally|copy run id/i })).toBeNull();
+});

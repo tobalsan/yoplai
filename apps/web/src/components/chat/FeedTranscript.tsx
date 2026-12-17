@@ -12,7 +12,7 @@ import type { AppViewCall, AppViews } from "./appViews";
 import type { createFeedWindow } from "./feed-window";
 import { subagentGist } from "./subagent-gist";
 import { SubagentDispatchRow, subagentDispatchArgs, subagentStatuses } from "./SubagentDispatchRow";
-import type { ChatSubagents } from "./chat-subagents";
+import { subagentElapsed, type ChatSubagents } from "./chat-subagents";
 import type { SubagentRun } from "@mage/shared/types";
 
 type Assistant = Extract<FeedItem, { role: "assistant" }>;
@@ -531,6 +531,18 @@ function FeedEventRow(props: {
   agentId: string; item: FeedEvent; onReopenThread?: (id: string) => void; reopenable?: (id: string) => boolean; busy?: boolean;
 }) {
   if (props.item.kind === "subagent") return <SubagentReportRow item={props.item} />;
+  if (props.item.kind === "subagent-completion") {
+    const { label, status, durationMs, timestamp } = props.item;
+    const appearance = subagentStatuses[status];
+    return <div class="feed-subagent" data-status={status}>
+      <div class="feed-subagent-completion">
+        <i class={`feed-subagent-status fa-solid ${appearance.icon}`} role="img" aria-label={appearance.label} />
+        <span class="feed-subagent-summary">Subagent <b>{label}</b> {appearance.verb}</span>
+        <span class="feed-subagent-gist">{subagentElapsed(0, durationMs)}</span>
+        <FeedTime timestamp={timestamp} />
+      </div>
+    </div>;
+  }
   const thread = () => props.item.kind === "thread-closed" ? props.item : undefined;
   const run = () => props.item.kind === "background" ? props.item : undefined;
   const outcome = () => props.item.text.trim();

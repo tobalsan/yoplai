@@ -472,11 +472,11 @@ describe("subagents extension profile resolution", () => {
       const resume = `/subagents/${id}/resume`;
       const prompt = "Review the next draft.";
       const next = { agentId: "scout", owner: "reader", target: "thread:revision" };
-      const invalid = { ...next, target: "room:revision" };
+      const invalid = { ...next, target: "room:revision/thread:" };
       const invalidStart = await post("/subagents", "reader", { ...start, reportBack: invalid });
       const invalidResume = await post(resume, "reader", { prompt, reportBack: invalid });
       const error = {
-        error: 'reportBack requires a Durable Main or private thread origin with agentId, owner, and target ("main" or "thread:<id>"), and an optional text instruction.',
+        error: 'reportBack requires agentId, owner, and target (main, thread:<id>, room:<id>, or room:<id>/thread:<id>), and an optional text instruction.',
       };
       expect(invalidStart.status).toBe(400);
       expect(invalidResume.status).toBe(400);
