@@ -10,8 +10,8 @@ it.each([
   ["log.txt", "text"],
   ["paper.pdf", "pdf"], ["Paper.PDF", "pdf"],
   ["report.docx", "docx"], ["SHEET.XLSX", "xlsx"],
-  ["report.doc", "other"], ["sheet.xls", "other"], ["report.docm", "other"], ["sheet.xlsm", "other"], ["slides.pptx", "other"], ["data.csv", "other"],
-  ["logo.svg", "other"], ["page.html", "other"], ["Makefile", "other"], ["archive.tar.gz", "other"],
+  ["report.doc", "other"], ["sheet.xls", "other"], ["report.docm", "other"], ["sheet.xlsm", "other"], ["slides.pptx", "other"], ["data.csv", "csv"],
+  ["logo.svg", "other"], ["page.html", "html"], ["page.HTM", "html"], ["Makefile", "other"], ["archive.tar.gz", "other"],
 ] as const)("%s is %s", (name, kind) => {
   expect(roomFileKind(file(name))).toBe(kind);
 });
@@ -21,7 +21,7 @@ it.each([
   ["text/markdown", "markdown"], ["text/plain", "text"], ["text/plain; charset=utf-8", "text"], ["application/pdf", "pdf"],
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
   ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
-  ["image/svg+xml", "other"], ["text/html", "other"], ["text/csv", "other"], ["application/octet-stream", "other"], ["", "other"],
+  ["image/svg+xml", "other"], ["text/html", "html"], ["text/csv", "csv"], ["application/octet-stream", "other"], ["", "other"],
 ] as const)("a file with no extension and type %s is %s", (mimeType, kind) => {
   expect(roomFileKind(file("download", mimeType))).toBe(kind);
 });

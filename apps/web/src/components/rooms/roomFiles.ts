@@ -5,6 +5,7 @@ import { formatFeedDay } from "../chat/FeedTranscript";
 export const fileIcons: Record<string, string> = {
   pdf: "fa-file-pdf", xlsx: "fa-file-excel", xls: "fa-file-excel", csv: "fa-file-excel", md: "fa-file-lines", txt: "fa-file-lines",
   docx: "fa-file-word", doc: "fa-file-word",
+  html: "fa-file-code", htm: "fa-file-code",
   png: "fa-file-image", jpg: "fa-file-image", jpeg: "fa-file-image", gif: "fa-file-image", webp: "fa-file-image", svg: "fa-file-image",
   mp4: "fa-file-video", mov: "fa-file-video", webm: "fa-file-video", m4v: "fa-file-video",
 };
@@ -27,14 +28,15 @@ export function fileMeta(file: ChatProjectFile) {
   return [fileTypeLabel(file), formatFileSize(file.size), file.createdAt ? formatFeedDay(file.createdAt) : ""].filter(Boolean).join(" · ");
 }
 
-export type RoomFileKind = "image" | "markdown" | "text" | "pdf" | "docx" | "xlsx" | "other";
+export type RoomFileKind = "image" | "markdown" | "text" | "pdf" | "docx" | "xlsx" | "html" | "csv" | "other";
 
 /** Types the client puts on the preview blob, whatever the server says: only these are ever rendered. */
 const imageTypes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
-const extensionKinds: Record<string, RoomFileKind> = { ...Object.fromEntries(Object.keys(imageTypes).map((ext) => [ext, "image"])), md: "markdown", txt: "text", pdf: "pdf", docx: "docx", xlsx: "xlsx" };
+const extensionKinds: Record<string, RoomFileKind> = { ...Object.fromEntries(Object.keys(imageTypes).map((ext) => [ext, "image"])), md: "markdown", txt: "text", pdf: "pdf", docx: "docx", xlsx: "xlsx", html: "html", htm: "html", csv: "csv" };
 const typeKinds: Record<string, RoomFileKind> = {
   ...Object.fromEntries(Object.values(imageTypes).map((type) => [type, "image"])),
   "text/markdown": "markdown", "text/plain": "text", "application/pdf": "pdf",
+  "text/html": "html", "text/csv": "csv",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 };

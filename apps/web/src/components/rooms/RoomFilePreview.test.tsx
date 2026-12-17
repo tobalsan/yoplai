@@ -247,6 +247,7 @@ it("caps a single-sheet workbook at row 500 and column AX", async () => {
 it.each([
   ["photo.png", 10 * 1024 * 1024], ["paper.pdf", 10 * 1024 * 1024], ["notes.md", 1024 * 1024], ["log.txt", 1024 * 1024],
   ["plan.docx", 5 * 1024 * 1024], ["stock.xlsx", 5 * 1024 * 1024],
+  ["page.html", 5 * 1024 * 1024], ["data.csv", 5 * 1024 * 1024],
 ])("says %s is too large to preview above %i bytes, without fetching it", (name, cap) => {
   open(file(name, { size: cap + 1 }));
   expect(dialog().textContent).toContain("Too large to preview");
@@ -268,8 +269,8 @@ it("says it is loading until the bytes arrive", async () => {
   expect(dialog().textContent).not.toContain("Loading preview…");
 });
 
-it("offers Download when the file can no longer be fetched", async () => {
-  open(file("photo.png"), JSON.stringify({ error: "not found" }), { status: 404 });
+it.each(["photo.png", "page.html", "data.csv"])("offers Download when %s can no longer be fetched", async (name) => {
+  open(file(name), JSON.stringify({ error: "not found" }), { status: 404 });
   expect(await findByText(dialog(), "Could not load the preview.")).toBeTruthy();
   expect(queryByRole(dialog(), "img")).toBeNull();
   expect(getByRole(dialog(), "link", { name: "Download" }).getAttribute("href")).toBe(href);
@@ -290,7 +291,7 @@ it.each([
   expect(getByRole(dialog(), "link", { name: "Download" }).getAttribute("href")).toBe(href);
 });
 
-it.each([["notes.md", "# Plan"], ["quarterly-plan.docx", fixture("quarterly-plan.docx")]] as const)(
+it.each([["notes.md", "# Plan"], ["quarterly-plan.docx", fixture("quarterly-plan.docx")], ["page.html", "<p>Demo</p>"]] as const)(
   "takes focus back from the %s frame so Escape still reaches the dialog", async (name, bytes) => {
   open(file(name), bytes);
   const frame = await findByTitle(dialog(), "Preview of " + name) as HTMLIFrameElement;
@@ -304,6 +305,7 @@ it.each([["notes.md", "# Plan"], ["quarterly-plan.docx", fixture("quarterly-plan
 
 it.each([
   ["photo.png", "bytes"], ["quarterly-plan.docx", fixture("quarterly-plan.docx")], ["stock.xlsx", fixture("stock.xlsx")],
+  ["page.html", "<p>Demo</p>"], ["data.csv", "A,B"],
 ] as const)("cancels %s when its preview closes while loading", async (name, bytes) => {
   let release!: (response: Response) => void;
   fetched.mockReturnValue(new Promise<Response>((resolve) => { release = resolve; }));
@@ -316,4 +318,82 @@ it.each([
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(created).toHaveLength(0);
   expect(queryByRole(document.body, "dialog")).toBeNull();
+});
+
+it.each([
+  ["\n<!DOCTYPE html>", "<html><head>"],
+  ["", "<head>"],
+])("keeps HTML in a sandboxed frame with the policy before the page content (%j)", async (doctype, opening) => {
+  const script = "document.body.dataset.ready = 'yes';";
+  const style = "p { color: green; }";
+  open(file("page.html"), doctype + opening + "<script>" + script + "</script><style>" + style + "</style></head><body><p>Demo</p></body>");
+  const frame = await findByTitle(dialog(), "Preview of page.html") as HTMLIFrameElement;
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(frame.hasAttribute("src")).toBe(false);
+  const html = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+  expect(html.doctype?.name).toBe(doctype ? "html" : undefined);
+  if (doctype) expect(frame.srcdoc.startsWith(doctype)).toBe(true);
+  expect(html.head.firstElementChild?.getAttribute("http-equiv")).toBe("Content-Security-Policy");
+  expect(html.head.firstElementChild?.getAttribute("content")).toBe(
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:",
+  );
+  expect(html.head.querySelector("script")?.textContent).toBe(script);
+  expect(html.head.querySelector("style")?.textContent).toBe(style);
+  expect(document.querySelector("script")).toBeNull();
+});
+
+it("puts Source in the Tab cycle and toggles between verbatim text and the HTML frame", async () => {
+  const source = '<!doctype html>\n<p onclick="alert(1)">Demo</p>';
+  open(file("page.html"), source);
+  await findByTitle(dialog(), "Preview of page.html");
+  const toggle = getByRole(dialog(), "button", { name: "Source" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.keyDown(toggle, { key: "Tab" });
+  expect(document.activeElement).toBe(getByRole(dialog(), "link", { name: "Download" }));
+  fireEvent.click(toggle);
+  const text = dialog().querySelector("pre");
+  expect(text?.textContent).toBe(source);
+  expect(text?.children).toHaveLength(0);
+  expect(dialog().querySelector("iframe")).toBeNull();
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(toggle);
+  expect(dialog().querySelector("iframe")).toBeTruthy();
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+});
+
+it.each([
+  ["\uFEFFName,Address,Notes\nAda,\"12 First St, Paris\",<b>x</b>\nBob"],
+  ["\uFEFFName;Address;Notes\nAda;12 First St, Paris;<b>x</b>\nBob"],
+])("shows CSV as a rectangular sheet with plain cell text", async (source) => {
+  open(file("data.csv"), source);
+  await findByText(dialog(), "12 First St, Paris");
+  const table = getByRole(dialog(), "table", { name: "data.csv" });
+  const rows = getAllByRole(table, "row");
+  expect(getAllByRole(rows[1]!, "cell").map((cell) => cell.textContent)).toEqual(["Name", "Address", "Notes"]);
+  expect(getAllByRole(rows[2]!, "cell").map((cell) => cell.textContent)).toEqual(["Ada", "12 First St, Paris", "<b>x</b>"]);
+  expect(getAllByRole(rows[3]!, "cell").map((cell) => cell.textContent)).toEqual(["Bob", "", ""]);
+  expect(table.querySelector("b")).toBeNull();
+  expect(queryByRole(dialog(), "tablist")).toBeNull();
+});
+
+it("shows the empty sheet message for an empty CSV", async () => {
+  open(file("empty.csv"), "");
+  await findByText(dialog(), "This sheet is empty.");
+  expect(queryByRole(dialog(), "table")).toBeNull();
+});
+
+it("caps the CSV grid at row 500 and column AX even when the first row is short", async () => {
+  const wideRow = ["Wide", ...Array<string>(49).fill("Shown"), "Hidden column"].join(",");
+  const rows = ["First,Value", wideRow, ...Array<string>(497).fill("Next"), "Last visible", "Hidden row"];
+  open(file("large.csv"), rows.join("\n"));
+  const note = await findByText(dialog(), "Showing first 500 rows and 50 columns — download for full file");
+  expect(note).toBeTruthy();
+  const table = getByRole(dialog(), "table", { name: "large.csv" }) as HTMLTableElement;
+  expect(table.tBodies[0]?.rows).toHaveLength(500);
+  expect(getAllByRole(table, "columnheader")).toHaveLength(50);
+  expect(getByRole(table, "columnheader", { name: "AX" })).toBeTruthy();
+  expect(table.tBodies[0]?.rows[499]?.textContent).toBe("500Last visible");
+  expect(table.textContent).not.toContain("Hidden");
 });
