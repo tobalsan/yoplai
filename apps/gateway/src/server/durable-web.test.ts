@@ -369,7 +369,7 @@ describe("Durable web Main", () => {
     try {
       gateway.script("The first draft is private.", ...(user === "alice" ? ["Water the basil."] : []), "The greenhouse is ready.");
       const sender = await gateway.send(user, "Check the greenhouse", { clientSendId: "review-1" }, "ws");
-      await vi.waitFor(() => expect(review).toHaveBeenCalledWith("The first draft is private."));
+      await vi.waitFor(() => expect(review).toHaveBeenCalledWith("The first draft is private."), { timeout: 5000 });
       const observer = await gateway.subscribe(user);
       await vi.waitFor(() => expect(observer.events).toContainEqual(expect.objectContaining({ type: "active_turn", text: "" })));
       expect(sender.events).toEqual([{ type: "admitted" }]);

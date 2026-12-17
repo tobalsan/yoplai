@@ -1015,12 +1015,12 @@ it("answers a room mention through the runtime using the agent workspace", async
       message: expect.stringContaining("[from Local user via web]\n@pilot What should we plant?"),
     });
     expect(run.mock.calls[0][0].env).toStrictEqual({
-      MAGE_CONVERSATION_AGENT_ID: undefined,
-      MAGE_CONVERSATION_OWNER_ID: undefined,
-      MAGE_CONVERSATION_REF: undefined,
-      YOPLAI_CONVERSATION_AGENT_ID: undefined,
-      YOPLAI_CONVERSATION_OWNER_ID: undefined,
-      YOPLAI_CONVERSATION_REF: undefined,
+      MAGE_CONVERSATION_AGENT_ID: "pilot",
+      MAGE_CONVERSATION_OWNER_ID: "local",
+      MAGE_CONVERSATION_REF: "room:" + id,
+      YOPLAI_CONVERSATION_AGENT_ID: "pilot",
+      YOPLAI_CONVERSATION_OWNER_ID: "local",
+      YOPLAI_CONVERSATION_REF: "room:" + id,
     });
   } finally {
     await gateway.close();
