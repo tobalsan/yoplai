@@ -63,6 +63,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Fixed
 
+- Keep pinned agents visible while scrolling the sidebar on desktop and phone, with a clear gap beneath the divider and a fallback for tall shelves.
+
 - Administration remembers the last linked gateway when reopened without a gateway in the URL.
 
 - An image or PDF opened in the full-screen viewer from a file card in chat no longer closes and reopens over and over while the agent is still working, and stays on the file you opened.

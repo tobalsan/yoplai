@@ -307,6 +307,28 @@ export function DurableAgentList(props: {
   });
   const groupFor = createMemo(() => new Map(groups().flatMap((group) => group.agentIds.map((id) => [id, group] as const))));
   const shownPins = createMemo(() => orderedPins().filter((id) => agentsById().has(id) || roomPins().has(id)));
+  function syncShelfInset() {
+    const shelf = pinShelf;
+    if (!shelf?.isConnected) {
+      list.style.removeProperty("scroll-padding-top");
+      return 0;
+    }
+    const height = shelf.offsetHeight;
+    const tooTall = height > list.clientHeight / 2;
+    shelf.classList.toggle("durable-pinned-shelf-scrolls", tooTall);
+    const inset = tooTall ? 0 : height;
+    list.style.scrollPaddingTop = `${inset}px`;
+    return inset;
+  }
+
+  createEffect(on(() => shownPins().length > 0, () => {
+    syncShelfInset();
+    if (!pinShelf?.isConnected || typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(syncShelfInset);
+    resize.observe(pinShelf, { box: "border-box" });
+    resize.observe(list);
+    onCleanup(() => resize.disconnect());
+  }));
   const ungrouped = () => displayedIds().filter((id) => !pinned().has(id) && !groupFor().has(id));
   const visibleMembers = (group: SidebarGroup) => group.agentIds.filter((id) => agentsById().has(id));
   const shownMembers = (group: SidebarGroup) => visibleMembers(group).filter((id) => !pinned().has(id));
@@ -443,9 +465,11 @@ export function DurableAgentList(props: {
   }
 
   function reveal(row: HTMLElement) {
+    const shelfInset = syncShelfInset();
+    if (shelfInset && pinShelf?.contains(row)) return;
     const top = row.offsetTop;
     const bottom = top + row.offsetHeight;
-    if (top < list.scrollTop) list.scrollTop = top;
+    if (top < list.scrollTop + shelfInset) list.scrollTop = Math.max(0, top - shelfInset);
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   }
 
@@ -670,19 +694,21 @@ export function DurableAgentList(props: {
     if (pinZone?.isConnected && hit(pinZone.getBoundingClientRect())) {
       next = { kind: "pin" };
     } else if (hit(box)) {
-      const groupTarget = !roomTile && Array.from(list.querySelectorAll<HTMLElement>("[data-group-drop]"))
+      const overShelf = pinShelf?.isConnected && hit(pinShelf.getBoundingClientRect());
+      const groupTarget = !overShelf && !roomTile && Array.from(list.querySelectorAll<HTMLElement>("[data-group-drop]"))
         .find((element) => hit(element.getBoundingClientRect()));
       if (groupTarget) {
         next = { kind: "group", groupId: groupTarget.dataset.groupDrop! };
       } else {
         const peers = new Set(section(id));
         const direct = rows().find((row) => row.dataset.agentId !== id &&
+          (!overShelf || pinShelf?.contains(row)) &&
           (!roomTile || pinned().has(row.dataset.agentId!)) && hit(row.getBoundingClientRect()));
         if (direct && (pinned().has(direct.dataset.agentId!) || !peers.has(direct.dataset.agentId!))) {
           const rect = direct.getBoundingClientRect();
           next = rowTarget(direct, pinned().has(direct.dataset.agentId!)
             ? x > rect.left + rect.width / 2 : y > rect.top + rect.height / 2);
-        } else if (!pinned().has(id) && pinShelf?.isConnected && hit(pinShelf.getBoundingClientRect())) {
+        } else if (!pinned().has(id) && overShelf) {
           next = { kind: "pin" };
         } else if (!pinned().has(id)) {
           const siblings = rows().filter((row) => peers.has(row.dataset.agentId!));
@@ -716,11 +742,15 @@ export function DurableAgentList(props: {
     if (!press || !drag) return;
     const box = list.getBoundingClientRect();
     const edge = 44;
-    const above = box.top + edge - press.pointerY;
+    const shelf = pinShelf?.isConnected ? pinShelf.getBoundingClientRect() : undefined;
+    const top = Math.max(box.top, shelf?.bottom ?? box.top);
+    const overShelf = shelf && press.pointerX >= shelf.left && press.pointerX <= shelf.right &&
+      press.pointerY >= Math.max(box.top, shelf.top) && press.pointerY < shelf.bottom;
+    const above = top + edge - press.pointerY;
     const below = press.pointerY - (box.bottom - edge);
     const speed = above > 0 ? -Math.min(1, above / edge) : Math.min(1, Math.max(0, below / edge));
     const before = list.scrollTop;
-    if (speed) list.scrollTop += speed * 12;
+    if (speed && !overShelf) list.scrollTop += speed * 12;
     if (list.scrollTop !== before) positionDrag();
     drag.frame = requestAnimationFrame(autoScroll);
   }

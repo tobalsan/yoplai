@@ -187,20 +187,29 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 .durable-agent-drop-line {
   position: absolute;
-  z-index: 2;
+  z-index: 4;
   background: var(--live);
   border-radius: 2px;
   pointer-events: none;
 }
 
 .durable-pinned-shelf {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg-surface);
+  /* Draw the divider above the gap so both are inside the sticky hit area. */
+  background-image: linear-gradient(var(--border-default), var(--border-default));
+  background-position: left bottom 8px;
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding-bottom: 8px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid var(--border-default);
+  padding-bottom: 17px;
 }
+
+.durable-pinned-shelf-scrolls { position: static; }
 
 :is(.durable-agent-list .durable-agent-row.durable-pinned-tile > .durable-agent-link, .session-row.durable-pinned-card) {
   display: flex;
