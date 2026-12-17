@@ -5,7 +5,7 @@ import { ErrorBoundary } from "solid-js";
 import { render } from "solid-js/web";
 import { Route, Router } from "@solidjs/router";
 
-Object.assign(window, { matchMedia: () => ({ matches: false }) });
+Object.assign(window, { matchMedia: () => Object.assign(new EventTarget(), { matches: false }) });
 const { LeftNavShell } = await import("./LeftNavShell");
 const { setSidebarCollapsedPersistent } = await import("../lib/layout");
 const { TurnNotifier } = await import("./TurnNotifier");

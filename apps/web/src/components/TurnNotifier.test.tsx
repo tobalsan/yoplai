@@ -4,7 +4,7 @@ import { render } from "solid-js/web";
 import { createSignal } from "solid-js";
 import { Router, Route } from "@solidjs/router";
 
-window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+window.matchMedia = vi.fn().mockReturnValue(Object.assign(new EventTarget(), { matches: false }));
 const { AgentSidebar } = await import("./AgentSidebar");
 const { TurnNotifier } = await import("./TurnNotifier");
 const { setCapabilitiesForTests, resetCapabilitiesForTests } =

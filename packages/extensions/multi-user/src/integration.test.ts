@@ -439,6 +439,7 @@ describe("multi-user integration", () => {
       expect(capabilitiesResponse.status).toBe(200);
       await expect(capabilitiesResponse.json()).resolves.toEqual({
         version: 2,
+        ribbonAvatars: true,
         apps: { available: false },
         extensions: {},
         agents: ["main"],
@@ -508,6 +509,7 @@ describe("multi-user integration", () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({
         version: 2,
+        ribbonAvatars: true,
         apps: { available: false },
         extensions: { canvas: true, deviceTools: true, sessionHistory: true, webhooks: true, subagents: true },
         agents: ["main"],
