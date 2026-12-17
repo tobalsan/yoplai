@@ -9,84 +9,60 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ## [Unreleased]
 
-### Added
+## v0.31.0 — Mage, subagents and richer Rooms
 
-- Room members can attach files to messages in rooms and threads. The files appear in the conversation and in Room files, and mentioned agents can open them.
+_Released 2026-12-17._
 
-- Preview HTML mockups in rooms with a Source toggle and open CSV exports as spreadsheet tables.
-
-- Async subagents can report privately to their parent in a room or room thread. The room shows a completion card and the parent’s follow-up. Upgrade linked gateways together to support the new room row.
-
-- Room agents can attach supported files up to 25 MB by path, including across linked gateways.
-
-- Mage shows its own icon as the browser favicon, iOS home screen icon and web app manifest icon when `branding.icon` is not set. A configured icon still replaces all three.
-
-- Configure Slack group DMs with `groupDm` and use `slack.send_message` with several user IDs to open or reuse a group DM.
-
-- Set a local name, email and photo on single-user gateways from desktop setup or Settings → General. Agents and new room messages use the saved name.
-
-- Host agents can delegate with the native `subagent` tool using CLI profiles or gateway Pi SDK models. Sync calls return answers and async calls report into Durable Main and private threads. Single-user gateways load the extension by default. Multi-user gateways opt in and scope runtime runs and events by owner. Set `extensions.subagents.maxActiveRuns` to change the default of eight active runs per agent and owner.
-
-- Sandboxed agents can delegate to Pi SDK subagents in their own container. Pi SDK starts and resumes can opt into the caller’s extension tools with `inheritTools: true`.
-
-- Durable Web chat shows live subagent progress and elapsed time in Main and private threads, including linked gateways. Open logs, stop a run, or jump from background activity to its dispatch and report.
-
-- The native `subagent` tool suggests credentialed gateway models and provides a filterable `models` action. Operators can hide model discovery with `extensions.subagents.builtinModels: false`.
-
-- Edit subagent profiles and built-in model suggestions in Settings. Changes apply to the next run. Multi-user superadmins use Agent management for the selected gateway.
-
-- Host subagent profiles and the Device model picker support OpenCode, Antigravity and Grok, including session resume.
-
-- The sidebar rail shows the `branding.logo` from `mage.json` above Chats again, as a link to the home page. Without a configured logo the rail is unchanged.
-
-### Changed
-
-- Mage uses animated ribbon avatars for agents without a custom image or emoji. Agents move at slightly different times and speeds. Choose a shape, mood, and color in the avatar editor.
-
-- Mage desktop starts with the animated Mage mark, a waiting loop and an iris exit.
-
-- The Mage desktop app has a new app and Dock icon.
-
-- Slack bots with a channel map now answer mentions in group DMs by default. Existing group DM entries under `channels` are ignored for message routing. Use `groupDm: false` to disable group DMs.
-
-- **⚠ BREAKING** Yoplai is now Mage. Use `mage`, `pnpm mage` or `pnpm mage:dev`, the `@mage/*` workspace packages, `~/.mage/mage.json` and the `$MAGE_HOME` config placeholder. The service label is `com.mage.gateway` and Tailscale Serve uses `/mage`, clearing the old `/yoplai` route. New sandbox defaults are `mage-agent:latest`, the `mage-agents` network, `mage-agent-…` container names, and `mage.*` labels. The runner emits `---MAGE_OUTPUT_START---`, `---MAGE_OUTPUT_END---` and `---MAGE_EVENT---`.
-  - Environment variables follow `YOPLAI_X → MAGE_X`. Mage wins when both are set. Reads fall back to Yoplai with one warning per name. Gateway extensions and child processes that read the older names get matching values.
-  - Gateway and operator settings: `MAGE_HOME`, `MAGE_API_URL`, `MAGE_URL`, `MAGE_TOKEN`, `MAGE_GATEWAY_HOST`, `MAGE_GATEWAY_PORT`, `MAGE_UI_HOST`, `MAGE_UI_PORT`, `MAGE_HMR_HOST`, `MAGE_APPS_PORT`, `MAGE_WEB_DIST`, `MAGE_TEMPLATES_DIR`, `MAGE_CONTAINER_USER`, `MAGE_SESSION_SECRET`, `MAGE_SKIP_WEB`, `MAGE_DEV`, `MAGE_WEB_DEV`, `MAGE_WORKSPACE_ROOT`, `MAGE_EXTENSION_CHECK_TIMEOUT_MS`, `MAGE_DEVICE_LINK_CHECK_MS`, `MAGE_DEVICE_LINK_RECONNECT_MIN_MS`, `MAGE_DEVICE_LINK_RECONNECT_MAX_MS`, `MAGE_RELAY_LIST_TIMEOUT_MS`, `MAGE_FLIP_HOLD_MS`, `MAGE_FLIP_DRAIN_MS`, `MAGE_PDF_OCR_OFFLINE`, `MAGE_PDF_OCR_WORKER`, `MAGE_EVAL_ARGS` and `MAGE_EVAL_PAID`.
-  - Worker, scheduler and agent environment: `MAGE_AGENT_ID`, `MAGE_AGENT_TOKEN`, `MAGE_GATEWAY_URL`, `MAGE_DASHBOARD_URL_PREFIX`, `MAGE_TOOL_URL`, `MAGE_TOOL_TOKEN`, `MAGE_TOOL_SOCKET`, `MAGE_SESSION_ID`, `MAGE_RUN_ID`, `MAGE_PROJECT_ID`, `MAGE_ISSUE_ID`, `MAGE_ISSUE_IDENTIFIER`, `MAGE_WORKSPACE`, `MAGE_WORKER_PROMPT`, `MAGE_WORKER_MODEL`, `MAGE_EXIT_CODE`, `MAGE_CONVERSATION_AGENT_ID`, `MAGE_CONVERSATION_OWNER_ID` and `MAGE_CONVERSATION_REF`.
-  - Desktop and dev tooling: `MAGE_DESKTOP`, `MAGE_DESKTOP_FRESH`, `MAGE_DESKTOP_DEV_PARENT`, `MAGE_SPLASH_STATS`, `MAGE_MAC_IDENTITY`, `MAGE_SIGNING_TEAM`, `MAGE_E2E_HOME`, `MAGE_E2E_API` and `MAGE_E2E_UI`. Vite now uses `VITE_MAGE_DEV` and `VITE_MAGE_UI_PORT`.
-  - Existing installs can use `~/.yoplai`, `yoplai.json`, `$YOPLAI_HOME`, the `yoplai` binary alias, and `YOPLAI_CONFIG` to select the containing directory if neither home override is set. Run `mage gateway install` to migrate an existing `com.yoplai.gateway` service. The orchestrator uses `mage-claude-rpc-shim` and reads project runs already saved under `.yoplai/`.
-  - Source installs build the new default sandbox image on demand. Pinned old images keep working through the decoder's `---YOPLAI_*---` fallback. For packaged installs, run `docker tag yoplai-agent:latest mage-agent:latest` or set `sandbox.image` to the old image.
-  - Dashboards now use `MAGE`, `data-mage-edit`, and `mage:params`. Existing dashboard syntax, curated `.yoplai.json` skill files, `minYoplai` extension catalogs, MCP OAuth popups, and migrated browser theme and chat state still work.
-  - `Mage.app` (`ai.mage.desktop`) uses `~/Library/Application Support/Mage/home`. With no override, it moves the old packaged home on first launch after Yoplai.app quits and keeps a symlink for saved absolute paths. Sign in again and select your theme in Mage.app.
-
-- Agent management permissions save when you select a level and ask for confirmation before widening local CLI access.
-
-### Fixed
-
-- Keep pinned agents visible while scrolling the sidebar on desktop and phone, with a clear gap beneath the divider and a fallback for tall shelves.
-
-- Administration remembers the last linked gateway when reopened without a gateway in the URL.
-
-- An image or PDF opened in the full-screen viewer from a file card in chat no longer closes and reopens over and over while the agent is still working, and stays on the file you opened.
-
-- Restore instruction and shared system file edits for authorized users in Durable web chat while refusing scheduled, extension-triggered, and agent turns.
-
-- Scanned PDF extraction works from a fresh source checkout before workspace packages are built.
-- Honor the configured platform name across the web app, gateway pages, and agent prompts.
-- Hide the horizontal scrollbar under crowded thread tabs while keeping them scrollable.
-- Durable agents can use models added by `yoplai models refresh` after a gateway restart.
-- Subagent prompts on CLI runtimes point agents to gateway models. Invalid targets include guidance for the next call.
-- Adding an OpenCode Go API key no longer fails its check with a valid key. Model readiness checks, instruction drafting and image description with OpenCode Go models work again too.
-- The Grok usage ring shows again when Grok CLI signs in through Cursor. The gateway reads the plan limit with `grok usage --json` and uses the billing endpoint only as a fallback for an xAI login.
-- Image description now uses keys saved in Model access or `models.json`, not only API keys set as environment variables.
+Yoplai is now Mage, with a new icon and desktop startup animation. Agents can hand work to subagents and show their progress in chat. Share files directly in Rooms, preview HTML and CSV without downloading, and let room agents follow up when delegated work finishes.
 
 ### Removed
 
-- **⚠ BREAKING** Removed the AIHub compatibility layer. Migrate `AIHUB_*` (including `AIHUB_HOME`, `AIHUB_CONFIG`, and `AIHUB_EXIT_CODE`), `$AIHUB_HOME`, `~/.aihub`, `aihub.json`, and `VITE_AIHUB_*` to Mage names. The `aihub` and `aihub-claude-rpc-shim` commands, `com.aihub.gateway` service detection, and `/aihub` Tailscale cleanup are gone. Rebuild images that emit `---AIHUB_*---` markers. The gateway also drops `x-aihub-auth-context`, `aihub-oauth`, AIHub-prefixed browser keys including `aihub-theme`, the `aihub:ws` debug flag, and project-local `.aihub/` directories including `.aihub/codex`. Worker env no longer exports AIHub aliases.
+- **⚠ BREAKING** AIHub compatibility is gone. Move an old `~/.aihub/aihub.json` and its data to `~/.mage/mage.json` and the surrounding Mage home. Replace `AIHUB_*`, `$AIHUB_HOME`, and `VITE_AIHUB_*` with Mage names; use `MAGE_HOME` (the directory), not `AIHUB_CONFIG` (the file). Update `aihub` scripts to call `mage`, retire the old `com.aihub.gateway` service and `/aihub` Tailscale route manually, and rebuild sandbox images that emit `---AIHUB_*---` markers. Old AIHub headers, OAuth popup names, browser keys, and project-local `.aihub/` paths are no longer read. The orchestrator binaries `yoplai-claude-rpc-shim` and `aihub-claude-rpc-shim` are gone; scripts must call `mage-claude-rpc-shim` instead.
+- **⚠ BREAKING** Board, Projects, and Threadit are gone. Remove their obsolete gateway and agent config blocks (`extensions.board`, `extensions.projects`, `extensions.threadit`) and top-level `taskboard` and `projects`; Mage ignores them without rewriting your files. Update integrations that used the Projects, Areas, Activity, Taskboard, Board or spawn-options API routes. The old `yoplai projects`, `yoplai slices`, and singular `yoplai subagent` commands are gone; standalone profiles still work with `mage subagents`. Bookmarks show a removal notice, old project folders, worktrees, and Threadit data stay on disk, and you can still unlink old Threadit accounts in Pairings.
 
-- **⚠ BREAKING** Removed the Board, Projects, and Threadit core extensions. Removed `yoplai projects`, `yoplai slices`, singular `yoplai subagent`, and `/api/projects`, `/api/areas`, `/api/activity`, `/api/taskboard`, `/api/board`, and `/api/config/spawn-options`. Old bookmarks show a removal notice.
-- Obsolete config keys are `extensions.board`, `extensions.projects`, `extensions.threadit`, their agent-level equivalents (including `extensions.threadit` in `agent.yaml`), and top-level `taskboard` and `projects`. The gateway ignores old extension blocks before resolving secrets and leaves config files untouched.
-- Project folders and worktrees, `projects.json`, `SCRATCHPAD.md`, and Threadit delivery markers stay on disk and can be removed by hand. Old Threadit accounts can still be unlinked in Pairings.
+### Added
+
+- Host agents can use the native `subagent` tool with CLI profiles or gateway Pi SDK models. Wait for a result or get a background report in Durable Main or a private thread. The extension is on by default for single-user gateways; multi-user gateways opt in through `extensions.subagents`. Set `extensions.subagents.maxActiveRuns` to change the default of eight active runs per agent and owner.
+- Sandboxed agents can delegate to Pi SDK subagents without leaving their container. Pi SDK starts and resumes can borrow the caller's extension tools with `inheritTools: true`.
+- Watch live subagent progress and elapsed time in Durable Main and private threads, including on linked gateways. Open logs, stop a run, or jump from its background activity to the dispatch or report.
+- The `subagent` tool suggests gateway models with configured credentials, and its `models` action lets agents filter them. CLI agents see suggestions in their prompts, and an invalid target gets guidance on what to try next. Set `extensions.subagents.builtinModels: false` to hide suggestions and disable discovery.
+- Edit subagent profiles and built-in model suggestions in Settings → Configuration → Subagents. Multi-user superadmins use Agent management for the selected gateway. Changes apply to the next run.
+- Host subagent profiles can use OpenCode, Antigravity, and Grok from the existing Device model picker, including resuming sessions.
+- Set your name, email, and photo on a single-user gateway in desktop setup or Settings → General. Agents and new room messages use the saved name.
+- Open or reuse a Slack group DM by passing multiple user IDs to `slack.send_message`. Add the `mpim:write` scope and reinstall the Slack app to enable outbound group DMs.
+- Attach files to room or room-thread messages with the file picker or drag-and-drop. Files appear on the message and in Room files, and mentioned agents can open them.
+- Room agents can attach supported files up to 25 MB by path with `room_file_attach`, including across linked gateways.
+- Preview HTML mockups in rooms with a Source toggle, and view CSV exports as spreadsheet tables.
+- Background subagents can report privately to their parent in a room or room thread. The room shows a completion card and the parent's follow-up. Upgrade linked gateways together for room reports and file attachments by path.
+- Mage supplies a favicon, iOS home screen icon, and web app icon by default. A configured `branding.icon` still overrides them.
+
+### Changed
+
+- **⚠ BREAKING** Yoplai is now Mage. Update commands and scripts to `mage`, `pnpm mage` or `pnpm mage:dev`, package references to `@mage/*`, and supported gateway environment variables and config placeholders to their Mage names. Replace `YOPLAI_CONFIG=/srv/bot/yoplai.json` with `MAGE_HOME=/srv/bot` (the containing directory), not `MAGE_CONFIG`. Frontend builds that use `VITE_YOPLAI_DEV` or `VITE_YOPLAI_UI_PORT` must switch to `VITE_MAGE_DEV` or `VITE_MAGE_UI_PORT`, respectively. New installs use `~/.mage/mage.json`; existing Yoplai homes, config files, and supported gateway environment aliases still work, with Mage names taking precedence. The `yoplai` alias is retained only for the gateway CLI. See [legacy name compatibility](docs/configuration.md#legacy-yoplai-names).
+  - Run `mage gateway install` to migrate `com.yoplai.gateway` to `com.mage.gateway`, and update Tailscale links from `/yoplai` to `/mage`.
+  - Update sandbox automation to use the `mage-agent:latest` image, `mage-agents` network, `mage-agent-…` container names, `mage.*` labels, and `---MAGE_*---` output markers. Source installs build the new default image on demand. Pinned old Yoplai images still work; for packaged installs that cannot build images, run `docker tag yoplai-agent:latest mage-agent:latest` or set `sandbox.image` to the old image.
+  - Quit Yoplai.app before launching Mage.app. With no home override, Mage moves the old packaged home to `~/Library/Application Support/Mage/home` and leaves a link for saved paths. Sign in again and select your theme in Mage.app.
+  - Use `MAGE`, `data-mage-edit`, and `mage:params` in new dashboards. Existing Yoplai dashboard syntax, curated skill files, and extension catalog entries still work.
+- **⚠ BREAKING** Slack group DMs no longer use the `channels` map. By default, bot mentions in any group DM can reach the component bot's first agent, even in conversations the map previously excluded. Replace old group DM routes with one policy, such as `"groupDm": {"agent": "support", "allow": ["G123"]}`. Both fields are optional for a component bot; omit `agent` for an agent bot. Per-DM routes to different agents have no equivalent. Set `"groupDm": false` to disable group DM delivery. See the [Slack setup guide](packages/extensions/slack/README.md) for scopes and events.
+- Agent management permissions save on selection and ask for confirmation before widening access to the gateway's CLI runtimes.
+- Mage desktop has a new app and Dock icon.
+- Mage desktop starts with an animated logo and sound, then opens the app through an iris transition. Reduced motion uses a still logo and a fade.
+- Agents without a custom image or emoji use animated ribbon avatars. Choose a shape, mood, and color in the avatar editor.
+
+### Fixed
+
+- Pinned agents stay visible while the sidebar scrolls on desktop and phones. A tall pinned section scrolls with the sidebar so the rest of the list stays reachable.
+- Administration remembers the last linked gateway when reopened without a gateway in the URL.
+- The sidebar rail shows the configured `branding.logo` above Chats as a link home. With no logo configured, the rail is unchanged.
+- The configured platform name appears across the web app, gateway pages, and agent prompts.
+- Full-screen image and PDF previews opened from chat stay on the selected file instead of reopening while an agent streams a reply.
+- Authorized users can edit instructions and shared system files from Durable web chat again. Scheduled, extension-triggered, and agent turns cannot use those edits.
+- Scanned PDFs can be read from a fresh source checkout before workspace packages are built.
+- Crowded thread tabs stay at their usual height and still scroll sideways.
+- After a gateway restart, Durable Main can use models added by `mage models refresh`.
+- Valid OpenCode Go keys pass the key check again. Model readiness checks, instruction drafting, and image descriptions also work with OpenCode Go models.
+- Image descriptions use keys saved in Model access or `models.json`, not just API keys set in the environment.
+- The Grok usage ring works when Grok CLI signs in through Cursor. Mage reads usage from the CLI and falls back to the billing endpoint only for an xAI login.
 
 ## v0.30.0 — Durable sessions, Rooms, Adaptive Sidebar and CLI runtimes
 
