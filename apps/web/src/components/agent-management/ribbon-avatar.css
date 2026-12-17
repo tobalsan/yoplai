@@ -45,7 +45,7 @@
   font-size: 13px;
 }
 .ribbon-tiles img { width: min(100%, 88px); height: 64px; object-fit: contain; }
-.ribbon-option input:hover + span { background-color: var(--bg-raised); }
+.ribbon-tiles input:hover + span { background-color: var(--bg-raised); }
 .ribbon-tiles input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .ribbon-option input:focus-visible + span { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 .ribbon-swatches { display: flex; flex-wrap: wrap; }
@@ -54,7 +54,17 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--ribbon-light) 50%, var(--ribbon-dark) 50%);
+  --edge: 0.6px;
+}
+@media (min-resolution: 2dppx) {
+  .ribbon-swatches .ribbon-option > span { --edge: 0.3px; }
+}
+.ribbon-swatches .ribbon-option > span::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: linear-gradient(135deg, var(--ribbon-light) calc(50% - var(--edge)), var(--ribbon-dark) calc(50% + var(--edge)));
+  mask-image: radial-gradient(circle closest-side, black calc(100% - var(--edge)), transparent calc(100% + var(--edge)));
 }
 .ribbon-swatches input:checked + span { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 .ribbon-swatches input:focus-visible + span { outline: 2px dashed var(--text-primary); outline-offset: 4px; }
