@@ -11,6 +11,8 @@ Breaking changes are marked **⚠ BREAKING**.
 
 ### Added
 
+- Preview HTML mockups in rooms with a Source toggle and open CSV exports as spreadsheet tables.
+
 - Room agents can attach supported files up to 25 MB by path, including across linked gateways.
 
 - Mage shows its own icon as the browser favicon, iOS home screen icon and web app manifest icon when `branding.icon` is not set. A configured icon still replaces all three.

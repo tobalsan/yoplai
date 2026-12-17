@@ -11,16 +11,18 @@ import { Viewer } from "../viewer/Viewer";
 import { formatFeedDay } from "../chat/FeedTranscript";
 import "./RoomFilePreview.css";
 import { fileIcons, fileExtension, fileTypeLabel, roomFileBlobType, roomFileKind, type RoomFileKind } from "./roomFiles";
-import { readRoomSpreadsheet, RoomSpreadsheetPreview } from "./RoomSpreadsheetPreview";
+import { csvRows } from "./parseCsv";
+import { cappedRoomSheet, readRoomSpreadsheet, ROOM_SHEET_COLUMN_LIMIT, RoomSpreadsheetPreview } from "./RoomSpreadsheetPreview";
 
 const MB = 1024 * 1024;
 /** Largest file fetched for a preview, per kind (uploads go up to 25 MB). */
 export const PREVIEW_LIMITS: Record<Exclude<RoomFileKind, "other">, number> = {
-  image: 10 * MB, pdf: 10 * MB, markdown: MB, text: MB, docx: 5 * MB, xlsx: 5 * MB,
+  image: 10 * MB, pdf: 10 * MB, markdown: MB, text: MB, docx: 5 * MB, xlsx: 5 * MB, html: 5 * MB, csv: 5 * MB,
 };
 
 type Loaded = { kind: "image" | "pdf"; url: string } | { kind: "markdown" | "docx"; html: string } | { kind: "text"; text: string }
-  | { kind: "xlsx"; sheets: Awaited<ReturnType<typeof readRoomSpreadsheet>> };
+  | { kind: "html"; html: string; text: string }
+  | { kind: "xlsx" | "csv"; sheets: Awaited<ReturnType<typeof readRoomSpreadsheet>> };
 
 /** Reads the document colours off the page: the sandboxed frame cannot inherit custom properties. */
 function previewDocument(body: string, kind: "markdown" | "docx") {
@@ -46,9 +48,21 @@ table { border-collapse: collapse; } th, td { border: 1px solid ${line}; padding
 </style></head><body>${body}</body></html>`;
 }
 
+function htmlPreviewDocument(source: string): string {
+  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
+  // Keep the doctype first, followed by the policy before any source elements.
+  const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(source)?.[0] ?? "";
+  return doctype + policy + source.slice(doctype.length);
+}
+
 async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFileKind, "other">, signal: AbortSignal): Promise<Loaded> {
   const response = await apiFetch(roomFileHref(room, file.id), { signal });
   if (!response.ok) throw new Error("Room file request failed (" + response.status + ")");
+  if (kind === "html") {
+    const text = await response.text();
+    signal.throwIfAborted();
+    return { kind, html: htmlPreviewDocument(text), text };
+  }
   if (kind === "text") return { kind, text: await response.text() };
   if (kind === "markdown") return { kind, html: previewDocument(renderMarkdown(await response.text(), { filesAsText: true }), kind) };
   if (kind === "docx") {
@@ -60,6 +74,12 @@ async function load(room: RoomRef, file: ChatProjectFile, kind: Exclude<RoomFile
     signal.throwIfAborted();
     const body = DOMPurify.sanitize(value, { USE_PROFILES: { html: true }, FORBID_ATTR: ["href"] });
     return { kind, html: previewDocument(body, kind) };
+  }
+  if (kind === "csv") {
+    const text = await response.text();
+    signal.throwIfAborted();
+    // Keep one extra column so the sheet can report truncation.
+    return { kind, sheets: [cappedRoomSheet(file.name, csvRows(text, ROOM_SHEET_COLUMN_LIMIT + 1))] };
   }
   if (kind === "xlsx") return { kind, sheets: await readRoomSpreadsheet(response, signal) };
   const blob = new Blob([await response.blob()], { type: roomFileBlobType(file, kind) });
@@ -83,7 +103,7 @@ function Pane(props: { file: ChatProjectFile; note?: string }) {
 }
 
 /** The modal chrome around a preview body: focus, Tab and Esc handling, and Download. */
-function PreviewDialog(props: { name: string; href: string; onClose: () => void; children: JSX.Element }) {
+function PreviewDialog(props: { name: string; href: string; onClose: () => void; toolbar?: JSX.Element; children: JSX.Element }) {
   let dialog!: HTMLElement;
   let closeButton!: HTMLButtonElement;
   onMount(() => {
@@ -126,6 +146,7 @@ function PreviewDialog(props: { name: string; href: string; onClose: () => void;
       <section ref={dialog} class="room-file-dialog" role="dialog" aria-modal="true" aria-label={props.name}>
         <header class="room-file-toolbar">
           <span class="room-file-name" title={props.name}>{props.name}</span>
+          {props.toolbar}
           <a class="file-download" href={props.href} download={props.name}>Download</a>
           <Button ref={closeButton} onClick={props.onClose}>Close</Button>
         </header>
@@ -142,6 +163,11 @@ export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; o
   const abort = new AbortController();
   const fetchable = kind !== "other" && !tooLarge;
   const [content, setContent] = createSignal<Loaded | "failed" | undefined>();
+  const [showSource, setShowSource] = createSignal(false);
+  const htmlLoaded = () => {
+    const state = content();
+    return typeof state === "object" && state.kind === "html";
+  };
   if (fetchable) {
     load(props.room, props.file, kind, abort.signal).then(setContent, () => { if (!abort.signal.aborted) setContent("failed"); });
   }
@@ -159,14 +185,22 @@ export function RoomFilePreview(props: { room: RoomRef; file: ChatProjectFile; o
       case "image": case "pdf": return null;
       case "text": return <pre class="room-file-text">{state.text}</pre>;
       case "markdown": case "docx": return <iframe class="room-file-frame" sandbox="" title={"Preview of " + props.file.name} srcdoc={state.html} />;
-      case "xlsx": return <RoomSpreadsheetPreview sheets={state.sheets} />;
+      case "html": return showSource() ? <pre class="room-file-text">{state.text}</pre>
+        : <iframe class="room-file-frame" sandbox="allow-scripts" title={"Preview of " + props.file.name} srcdoc={state.html} />;
+      case "xlsx": case "csv": return <RoomSpreadsheetPreview sheets={state.sheets} />;
     }
   };
   const viewable = () => {
     const state = content();
     return typeof state === "object" && (state.kind === "image" || state.kind === "pdf") ? state : undefined;
   };
-  return <Show when={viewable()} fallback={<PreviewDialog name={props.file.name} href={href()} onClose={props.onClose}>{body()}</PreviewDialog>}>
+  return <Show when={viewable()} fallback={
+    <PreviewDialog name={props.file.name} href={href()} onClose={props.onClose} toolbar={
+      <Show when={htmlLoaded()}>
+        <Button variant={showSource() ? "primary" : "secondary"} aria-pressed={showSource()} onClick={() => setShowSource((shown) => !shown)}>Source</Button>
+      </Show>
+    }>{body()}</PreviewDialog>
+  }>
     {(loaded) => <Viewer items={[{ url: loaded().url, name: props.file.name, kind: loaded().kind, downloadUrl: href() }]} onClose={props.onClose} />}
   </Show>;
 }
