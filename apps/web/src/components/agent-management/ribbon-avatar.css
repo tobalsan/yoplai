@@ -54,7 +54,6 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 1px solid rgb(0 0 0 / 15%);
   background: linear-gradient(135deg, var(--ribbon-light) 50%, var(--ribbon-dark) 50%);
 }
 .ribbon-swatches input:checked + span { outline: 2px solid var(--text-primary); outline-offset: 2px; }
