@@ -187,13 +187,17 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
 
 .durable-agent-drop-line {
   position: absolute;
-  z-index: 2;
+  z-index: 4;
   background: var(--live);
   border-radius: 2px;
   pointer-events: none;
 }
 
 .durable-pinned-shelf {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg-surface);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
@@ -201,6 +205,8 @@ button.durable-group-heading:focus-visible { outline: 2px solid var(--text-secon
   margin-bottom: 8px;
   border-bottom: 1px solid var(--border-default);
 }
+
+.durable-pinned-shelf-scrolls { position: static; }
 
 :is(.durable-agent-list .durable-agent-row.durable-pinned-tile > .durable-agent-link, .session-row.durable-pinned-card) {
   display: flex;

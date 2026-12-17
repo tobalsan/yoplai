@@ -109,12 +109,12 @@ async function openSidebarMenu(container: HTMLElement, label = "Session menu") {
 
 function layOutAgentRows(links: HTMLElement[]) {
   const rows = links.map((link) => link.parentElement!);
-  const list = rows[0].parentElement!;
+  const list = rows[0].closest<HTMLElement>('[role="list"]')!;
   list.getBoundingClientRect = () => new DOMRect(0, 0, 240, 240);
   Object.defineProperty(list, "clientHeight", { value: 240 });
   for (const row of rows) {
     Object.defineProperties(row, {
-      offsetTop: { get: () => Array.from(list.children).indexOf(row) * 58 },
+      offsetTop: { configurable: true, get: () => Array.from(list.children).indexOf(row) * 58 },
       offsetHeight: { value: 48 },
     });
     row.getBoundingClientRect = () => new DOMRect(0, row.offsetTop - list.scrollTop, 240, 48);
@@ -129,6 +129,16 @@ function agentPointer(target: HTMLElement, type: string, clientY: number) {
     pointerType: "mouse",
     isPrimary: true,
   }));
+}
+
+function watchSidebarResize() {
+  let resize: (() => void) | undefined;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  return () => resize?.();
 }
 
 type TestLayout = { agentIds: string[]; pinned?: string[]; groups?: { id: string; name: string; agentIds: string[] }[] };
@@ -264,6 +274,119 @@ describe("AgentSidebar", () => {
       expect(remove.mock.calls).toEqual([["alpha"], ["birch"]]);
     } finally {
       close();
+    }
+  });
+
+  it("pins a dragged agent over a group heading hidden by the scrolled shelf", async () => {
+    const { close, link, sidebar, layoutWrites } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"],
+      pinned: ["alpha"],
+      groups: [{ id: "team", name: "Team", agentIds: ["cedar"] }],
+    });
+    try {
+      const list = sidebar().getByRole("list");
+      list.getBoundingClientRect = () => new DOMRect(0, 0, 240, 240);
+      list.scrollTop = 90;
+      sidebar().getByRole("region", { name: "Pinned" }).getBoundingClientRect = () => new DOMRect(0, 0, 240, 80);
+      sidebar().getByRole("button", { name: /Team/ }).getBoundingClientRect = () => new DOMRect(0, 50, 240, 28);
+      const birch = link("Birch");
+      birch.parentElement!.getBoundingClientRect = () => new DOMRect(0, 110, 240, 48);
+      agentPointer(birch, "pointerdown", 130);
+      agentPointer(birch, "pointermove", 65);
+      agentPointer(birch, "pointerup", 65);
+      await vi.waitFor(() => expect(layoutWrites[0]).toMatchObject({
+        pinned: ["alpha", "birch"],
+        groups: [{ id: "team", agentIds: ["cedar"] }],
+      }));
+    } finally {
+      close();
+    }
+  });
+
+  it("scrolls upward just below the shelf and holds still over it", async () => {
+    const { close, link, sidebar } = await mountDurableOrder(undefined, {
+      agentIds: ["alpha", "birch", "cedar"],
+      pinned: ["alpha"],
+    });
+    try {
+      const list = sidebar().getByRole("list");
+      list.getBoundingClientRect = () => new DOMRect(0, 0, 240, 240);
+      list.scrollTop = 90;
+      sidebar().getByRole("region", { name: "Pinned" }).getBoundingClientRect = () => new DOMRect(0, 0, 240, 80);
+      const birch = link("Birch");
+      birch.parentElement!.getBoundingClientRect = () => new DOMRect(0, 145, 240, 48);
+      vi.useFakeTimers();
+      agentPointer(birch, "pointerdown", 165);
+      agentPointer(birch, "pointermove", 20);
+      vi.advanceTimersByTime(32);
+      expect(list.scrollTop).toBe(90);
+
+      agentPointer(birch, "pointermove", 90);
+      vi.advanceTimersByTime(32);
+      expect(list.scrollTop).toBeLessThan(90);
+      fireEvent.keyDown(birch, { key: "Escape" });
+    } finally {
+      close();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reserves scroll padding only while the shelf fits within half the list", async () => {
+    const resize = watchSidebarResize();
+    try {
+      const { close, sidebar } = await mountDurableOrder(undefined, {
+        agentIds: ["alpha", "birch", "cedar"],
+        pinned: ["alpha"],
+      });
+      try {
+        const list = sidebar().getByRole("list");
+        const shelf = sidebar().getByRole("region", { name: "Pinned" });
+        let height = 80;
+        Object.defineProperty(shelf, "offsetHeight", { get: () => height });
+        shelf.style.marginBottom = "8px";
+        resize();
+        expect(list.style.scrollPaddingTop).toBe("88px");
+
+        height = 121;
+        resize();
+        expect(list.style.scrollPaddingTop).toBe("0px");
+
+        height = 120;
+        resize();
+        expect(list.style.scrollPaddingTop).toBe("128px");
+      } finally {
+        close();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reveals a keyboard-reordered agent below the scrolled shelf", async () => {
+    const resize = watchSidebarResize();
+    try {
+      const { close, link, sidebar } = await mountDurableOrder(undefined, {
+        agentIds: ["alpha", "birch", "cedar"],
+        pinned: ["alpha"],
+      });
+      try {
+        const list = sidebar().getByRole("list");
+        const shelf = sidebar().getByRole("region", { name: "Pinned" });
+        Object.defineProperty(shelf, "offsetHeight", { value: 80 });
+        shelf.style.marginBottom = "8px";
+        resize();
+
+        list.scrollTop = 100;
+        const cedar = link("Cedar");
+        Object.defineProperty(cedar.parentElement!, "offsetTop", { value: 140 });
+        fireEvent.keyDown(cedar, { key: "ArrowUp", altKey: true });
+        await vi.waitFor(() => expect(sidebar().getByRole("status").textContent).toBe("Cedar moved to position 1 of 2."));
+        expect(list.scrollTop).toBe(52);
+      } finally {
+        close();
+      }
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
