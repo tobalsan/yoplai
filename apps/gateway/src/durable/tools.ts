@@ -175,6 +175,7 @@ export function createDurableTools(
         ...(inheritedBackground ? { background: true } : { deviceTurnToken: deviceTurnToken(id) }),
         ...(extensionId === "subagents" && {
           reportConversationRef: await reportConversationRef?.(id),
+          reportConversationOwner: ownerOf(id),
           subagent: { sandboxed, environment, parentTools: (mode: "sync" | "async") => inheritedTools(id, mode === "async", environment, signal) },
         }),
         ...(await runHasNonHumanInput?.(id) ? { nonHumanInput: true } : {}) },

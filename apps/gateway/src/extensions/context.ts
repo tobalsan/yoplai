@@ -1,3 +1,4 @@
+import { resolveRoomReportTarget } from "../durable/rooms.js";
 import { readAgentOwner } from "../agent-management/files.js";
 import fs from "node:fs/promises";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -114,6 +115,7 @@ export function bindExtensionContext(context: ExtensionContext, extension: Pick<
       return writeConfig(agentId, targetId, patch);
     }),
     manageAgentWebhooks: extensionId === "webhooks" ? manageWebhooks : undefined,
+    resolveRoomReportTarget: extensionId === "subagents" ? context.resolveRoomReportTarget : undefined,
     preparePiSubagent: extensionId === "subagents" ? context.preparePiSubagent : undefined,
     listPiSubagentModels: extensionId === "subagents" ? context.listPiSubagentModels : undefined,
     updateAgentEnv: writeEnv && (async (agentId, patch) => {
@@ -180,6 +182,7 @@ export function createExtensionContext(_resolvedConfig: GatewayConfig): GatewayE
 
   return {
     roomStore,
+    resolveRoomReportTarget: (agentId, owner, scope) => resolveRoomReportTarget(roomStore, agentId, owner, scope),
     isChannelBound: (address) => !!roomStore.channelBinding(address),
     connectChannelInput(submit) { submitChannelInput = submit; },
     async submitChannelInput(input) {

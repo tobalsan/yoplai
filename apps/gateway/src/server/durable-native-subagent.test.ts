@@ -38,7 +38,7 @@ type GatewayOptions = NonNullable<Parameters<typeof startDurableTestGateway>[0]>
 async function startGateway({ multiUser = false, maxActiveRuns, noProfiles = false, extraYaml = "", fixtureExtensions = [], ...options }: {
   maxActiveRuns?: number;
   noProfiles?: boolean;
-} & Pick<GatewayOptions, "multiUser" | "extraYaml" | "enableDurableMode" | "customModel" | "startChannels" | "fixtureExtensions"> = {}) {
+} & Pick<GatewayOptions, "multiUser" | "extraYaml" | "enableDurableMode" | "customModel" | "startChannels" | "fixtureExtensions" | "additionalAgents"> = {}) {
   return startDurableTestGateway({
     ...options,
     multiUser,
@@ -98,7 +98,7 @@ echo 'diagnostic noise' >&2
     await gateway.waitForIdle("local");
     const prompt = gateway.prompt(0);
     for (const action of ["start", "status", "logs", "resume", "stop", "list"]) expect(prompt).toContain(action);
-    expect(prompt).toContain("Durable Main and private threads");
+    expect(prompt).toContain("Durable Main, private thread, room, or room thread");
     expect(prompt).toContain("Counter (codex · CLI default)");
     expect(prompt).toContain("Researcher (pi-sdk · orchard/small)");
     expect(prompt).not.toContain("mage subagents");
@@ -639,10 +639,6 @@ it("shares service-owned runs across a room's threads and keeps them out of othe
     const orchard = await room("Orchard");
     const meadow = await room("Meadow");
     const args = { action: "start", label: "Pear survey", prompt: "Count pears.", profile: "Counter" };
-    gateway.script({ tool: "subagent", args: { ...args, mode: "async" } }, "Async refused.");
-    await say(orchard, "async-refused", "Async refused.");
-    expect(lastResult()).toEqual([{ type: "text", text: expect.stringContaining("async mode is only available") }]);
-
     gateway.script({ tool: "subagent", args }, "Survey counted.");
     await say(orchard, "room-start", "Survey counted.");
     expect(lastResult()).toEqual([{ type: "text", text: expect.stringContaining('"output":"Three pear trees."') }]);
@@ -835,7 +831,7 @@ it.each(["durable", "legacy"] as const)("runs Pi subagent workspace tools in the
       });
       try {
         expect(await (await invoke({ ...args, mode: "async" })).json()).toEqual({
-          isError: true, error: 'async mode is only available in Web Durable Main and private threads; call again with mode "sync"',
+          isError: true, error: 'async mode is only available in Web Durable Main, private threads, and rooms or room threads; call again with mode "sync"',
         });
         expect(await (await gateway.request("local", "/api/subagents")).json()).toEqual({ items: [] });
         expect(launchLegacyExec).not.toHaveBeenCalled();
@@ -938,7 +934,7 @@ it("refuses a sandboxed script token on the legacy route and leaves no run", asy
       const args = { action: "start", profile: "Researcher", label: "Script", prompt: "Count seedlings." };
       for (const [mode, error] of [
         ["sync", "Sandbox container is unavailable."],
-        ["async", 'async mode is only available in Web Durable Main and private threads; call again with mode "sync"'],
+        ["async", 'async mode is only available in Web Durable Main, private threads, and rooms or room threads; call again with mode "sync"'],
       ]) {
         const response = await gateway.request("local", "/internal/tools", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
@@ -1335,5 +1331,75 @@ it("leaves a stored CLI run and its logs untouched when a sandboxed agent tries 
     }
     expect(await Promise.all([request(route), request(route + "/logs")])).toEqual(before);
     expect((await request("/api/subagents") as { items: unknown[] }).items).toHaveLength(1);
+  } finally { await gateway.close(); }
+}, 15_000);
+
+it.each(["room", "room thread"] as const)("wakes the parent in its originating %s after a native async worker completes", async (destination) => {
+  const multiUser = destination === "room thread";
+  const gateway = await startGateway({
+    multiUser, enableDurableMode: !multiUser,
+    additionalAgents: [{ id: "watcher", model: { provider: "faux", model: "fixture" } }],
+  });
+  const post = (body: object): RequestInit => ({
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const request = (path: string, init?: RequestInit) => gateway.request(multiUser ? "alice" : "local", path, init);
+  try {
+    await installCodex(gateway, '#!/bin/sh\necho \'{"type":"item.completed","item":{"type":"agent_message","text":"Private orchard tally: seven."}}\'\n');
+    const created = await request("/api/rooms", post({ name: "Orchard tally", agentIds: ["pilot", "watcher"] }));
+    expect(created.status).toBe(201);
+    const room = "/api/rooms/" + (await created.json()).id;
+    let scope = room;
+    if (destination === "room thread") {
+      const thread = await request(room + "/threads", post({}));
+      expect(thread.status).toBe(201);
+      scope += "/threads/" + (await thread.json()).id;
+    }
+    gateway.script({ tool: "subagent", args: {
+      action: "start", mode: "async", profile: "Counter", label: "Orchard tally", prompt: "Count seedlings.",
+    } }, "Tally started.", "Seven seedlings confirmed.");
+    expect((await request(scope + "/messages", post({ clientSendId: "orchard", message: "@pilot count the seedlings." }))).status).toBe(200);
+    await vi.waitFor(async () => {
+      const feed = await (await request(scope + "/feed")).json();
+      expect(feed.items.slice(-2)).toMatchObject([
+        { role: "event", kind: "subagent-completion", label: "Orchard tally", status: "done" },
+        { role: "assistant", text: "Seven seedlings confirmed." },
+      ]);
+      expect(JSON.stringify(feed)).not.toContain("Private orchard tally: seven.");
+    }, { timeout: 5000 });
+    if (destination === "room thread") expect((await (await request(room + "/feed")).json()).items).toEqual([]);
+    expect(JSON.stringify(gateway.requests.at(-1)?.messages)).toContain("Private orchard tally: seven.");
+    expect(gateway.callCount()).toBe(3);
+  } finally { await gateway.close(); }
+}, 15_000);
+
+it("rejects HTTP room report targets outside the authenticated user's local membership", async () => {
+  const gateway = await startGateway({ multiUser: true });
+  const post = (body: object): RequestInit => ({
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  async function createRoom(agentIds: string[]) {
+    const response = await gateway.request("alice", "/api/rooms", post({ name: "Meadow survey", agentIds }));
+    expect(response.status).toBe(201);
+    return (await response.json()).id as string;
+  }
+  try {
+    const empty = await createRoom([]);
+    const joined = await createRoom(["pilot"]);
+    const thread = await gateway.request("alice", "/api/rooms/" + empty + "/threads", post({}));
+    expect(thread.status).toBe(201);
+    for (const [user, target, reason] of [
+      ["alice", "room:" + empty, "local agent membership"],
+      ["alice", "room:" + joined + "/thread:" + (await thread.json()).id, "thread does not belong"],
+      ["bob", "room:" + joined, "room owned by the report owner"],
+    ] as const) {
+      const response = await gateway.request(user, "/api/subagents", post({
+        cli: "codex", label: "Survey", cwd: gateway.home, prompt: "Count seedlings.", agentId: "pilot",
+        reportBack: { agentId: "pilot", owner: gateway.accountId(user), target },
+      }));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: expect.stringContaining(reason) });
+      expect(await (await gateway.request(user, "/api/subagents")).json()).toEqual({ items: [] });
+    }
   } finally { await gateway.close(); }
 }, 15_000);

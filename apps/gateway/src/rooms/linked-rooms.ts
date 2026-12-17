@@ -29,11 +29,14 @@ type HostedRoom = z.infer<typeof hostedRoom>;
 const threadUnavailable = () => new Error("Linked room thread is unavailable");
 
 const ref = z.object({ conversationId: seq, answerId: seq, toolCalls: seq.optional() });
+const completion = z.object({
+  label: z.string(), status: z.enum(["done", "error", "interrupted"]), durationMs: z.number().int().nonnegative(),
+});
 const rowSchema = z.object({
   roomId, id: z.string(), producerId: z.string(), seq: seq.positive(), authorId: z.string(),
   authorName: z.string(), audience: z.string(), text: z.string(), timestamp: z.number(),
   surface: z.enum(["slack", "mattermost", "discord"]).nullish(),
-  authorKind: z.enum(["user", "agent", "digest"]).optional(), agentId: z.string().nullish(),
+  authorKind: z.enum(["user", "agent", "digest", "subagent"]).optional(), completion: completion.optional(), agentId: z.string().nullish(),
   ref: ref.nullish(), mentions: z.array(z.string()).optional(),
   mentionStates: z.array(z.object({
     agentId: z.string(), state: z.enum(["received", "working", "ended", "replied"]), replyId: z.string().optional(),
@@ -69,7 +72,8 @@ const frames = z.discriminatedUnion("op", [
     op: z.literal("room_append"), ...binding, ...threadScope, producerId: z.string().max(512), text: z.string(),
     author: z.object({ id: z.string().max(512), name: z.string().max(512) }),
     metadata: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("agent"), agentId: rawAgent, ref, replyTo: z.array(z.string()).optional() }),
+      z.object({ kind: z.literal("agent"), agentId: rawAgent, ref, replyTo: z.array(z.string()).optional(), report: z.literal(true).optional() }),
+      z.object({ kind: z.literal("subagent"), agentId: rawAgent, completion }),
       z.object({ kind: z.literal("digest") }),
     ]),
   }),
@@ -573,9 +577,13 @@ export class LinkedRooms {
     const { roomId, agentId, generation } = membership;
     const { metadata, threadId } = frame;
     this.hostThread(roomId, threadId);
-    const author = metadata.kind === "agent" ? { id: agentId, name: this.agentName(membership) ?? agentId } : frame.author;
+    if (metadata.kind === "subagent" || (metadata.kind === "agent" && metadata.report)) {
+      if (this.store.isArchived(roomId)) throw new Error("Linked room is archived");
+      if (threadId !== undefined && this.store.threadClosed(roomId, threadId)) throw new Error("Linked room thread is closed");
+    }
+    const author = metadata.kind === "digest" ? frame.author : { id: agentId, name: this.agentName(membership) ?? agentId };
     const { row } = this.store.append(roomId, `${peer.key}:${generation}:${frame.producerId}`, author, frame.text,
-      metadata.kind === "agent" ? { ...metadata, agentId } : metadata, threadId);
+      metadata.kind === "digest" ? metadata : { ...metadata, agentId }, threadId);
     const projected = this.store.events(roomId, row.seq - 1, row.seq, threadId)[0]!;
     return fitRoomRow(projected, (value) => fitsRoomFrame({ kind: "result", value }));
   }

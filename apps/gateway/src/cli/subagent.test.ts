@@ -66,14 +66,14 @@ describe("runtime subagents CLI handlers", () => {
         message: "error: --report-instruction requires --report-back or --report-to",
       });
       await expect(resume("--report-to", "thread:")).rejects.toMatchObject({
-        message: "error: --report-to must be main or thread:<id>",
+        message: "error: --report-to must be main, thread:<id>, room:<id>, or room:<id>/thread:<id>",
       });
       vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", undefined);
       vi.stubEnv("MAGE_CONVERSATION_OWNER_ID", undefined);
       vi.stubEnv("MAGE_CONVERSATION_REF", undefined);
       await resume();
       await expect(resume("--report-back")).rejects.toMatchObject({
-        message: "error: subagent report-back requires Durable Main or a private thread",
+        message: "error: subagent report-back requires Durable Main, a private thread, a room, or a room thread",
       });
       const requests = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
       expect(fetch.mock.calls.map(([url]) => url)).toEqual(Array(4).fill("http://localhost:4000/api/subagents/sar_1/resume"));
@@ -90,7 +90,7 @@ describe("runtime subagents CLI handlers", () => {
       await expect(program.parseAsync(["subagents", "resume", "--help"], { from: "user" })).rejects.toMatchObject({ exitCode: 0 });
       expect(help.replace(/\s+/g, " ")).toContain("reports to the conversation it was called from");
       expect(help).toContain("--report-back");
-      expect(help).toContain("--report-to <main|thread:id>");
+      expect(help).toContain("--report-to <target>");
       expect(help).toContain("--report-instruction <text>");
     } finally {
       vi.unstubAllGlobals();
@@ -124,7 +124,7 @@ describe("runtime subagents CLI handlers", () => {
       });
       vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", undefined);
       await expect(start("--report-to", "thread:draft")).rejects.toMatchObject({
-        exitCode: 1, message: expect.stringContaining("Durable Main or a private thread"),
+        exitCode: 1, message: expect.stringContaining("Durable Main, a private thread, a room, or a room thread"),
       });
       expect(fetch).toHaveBeenCalledTimes(2);
     } finally {
@@ -324,4 +324,32 @@ describe("runtime subagents profiles CLI", () => {
 
     expect(emptyLines).toEqual(["No profiles configured"]);
   });
+});
+
+it("reports back only to the exact calling room conversation", async () => {
+  vi.stubEnv("MAGE_API_URL", "http://localhost:4000");
+  vi.stubEnv("MAGE_CONVERSATION_AGENT_ID", "scout");
+  vi.stubEnv("MAGE_CONVERSATION_OWNER_ID", "reader");
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ id: "run-1" }, { status: 201 }));
+  vi.stubGlobal("fetch", fetch);
+  stubConsoleLog();
+  const start = async (origin: string, ...flags: string[]) => {
+    vi.stubEnv("MAGE_CONVERSATION_REF", origin);
+    const program = new Command().exitOverride().configureOutput({ writeErr: () => {} });
+    registerSubagentCommands(program);
+    await program.parseAsync(["subagents", "start", "--cli", "codex", "--cwd", ".", "--label", "Survey", "--prompt", "Inspect.", ...flags], { from: "user" });
+  };
+  try {
+    await start("room:orchard", "--report-back");
+    await start("room:orchard/thread:tally", "--report-to", "room:orchard/thread:tally");
+    for (const [origin, destination] of [
+      ["room:orchard", "room:market"], ["room:orchard", "room:orchard/thread:tally"],
+      ["room:orchard/thread:tally", "room:orchard/thread:packing"], ["room:orchard/thread:tally", "room:orchard"],
+      ["main", "room:orchard"], ["thread:notes", "room:orchard"],
+      ["room:orchard", "main"], ["room:orchard", "thread:notes"],
+    ]) await expect(start(origin, "--report-to", destination)).rejects.toThrow("must match the calling room conversation");
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).reportBack.target)).toEqual([
+      "room:orchard", "room:orchard/thread:tally",
+    ]);
+  } finally { vi.unstubAllGlobals(); }
 });

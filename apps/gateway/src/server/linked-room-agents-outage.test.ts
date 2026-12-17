@@ -1,6 +1,6 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { TranscriptContext } from "@earendil-works/pi-ai-durable";
-import type { FeedWindow } from "@mage/shared";
+import type { ExtensionContext, FeedWindow } from "@mage/shared";
 import { expect, it, vi } from "vitest";
 import { json, latch, linkedGateways, offered, threadRoom } from "../test-utils/linked-rooms.js";
 
@@ -453,3 +453,67 @@ it("opens the same agent for local rooms after its home restarts offline", async
     await hub.close();
   }
 }, 30_000);
+
+it.each(["reconnected", "archived"] as const)("keeps a private worker report on its agent gateway when the host room is %s", async (hostState) => {
+  let channels!: ExtensionContext;
+  const { hub, desktop, transport } = await linkedGateways({
+    switchable: true, startChannels(context) { channels = context; },
+  });
+  const began = latch();
+  try {
+    const { room, thread, path, present, feed, post, answered } = await threadRoom(desktop);
+    hub.script("Ready to read the tally.", () => {
+      began.resolve();
+      return "The north orchard tally is complete.";
+    }, "Tally saved in Main.");
+    await post("tally", "@iris prepare the tally.");
+    await answered("Ready to read the tally.");
+    const roomId = room.split("/").at(-1)!;
+    const owner = hub.accountId("alice");
+    const target = channels.resolveRoomReportTarget!("iris", owner, { roomId, threadId: thread });
+    const report = {
+      agentId: "iris", owner, target, requestId: "subagent:sar_private_tally:attempt",
+      runId: "sar_private_tally", label: "North tally", status: "error" as const,
+      output: "Private tally output.", error: "Private tally error.", instruction: "Private tally instruction.",
+      text: "Private tally output. Private tally error. Private tally instruction.",
+      attempt: "2026-01-02T03:04:05.000Z", finishedAt: "2026-01-02T03:04:17.000Z",
+    };
+
+    transport!.setOnline(false);
+    await present(0);
+    expect(await channels.submitSubagentReport!(report)).toEqual({ status: "admitted", duplicate: false });
+    await began.promise;
+    expect(JSON.stringify(hub.requests.at(-1)?.messages)).toContain(report.text);
+    expect(await channels.submitSubagentReport!(report)).toEqual({ status: "admitted", duplicate: true });
+    if (hostState === "archived") expect((await desktop.request(room + "/archive", { method: "PUT" })).status).toBe(200);
+    transport!.setOnline(true);
+    if (hostState === "archived") {
+      await vi.waitFor(async () => {
+        const main = await (await hub.request("alice", "/api/agents/iris/feed")).json() as FeedWindow;
+        expect(main.items).toContainEqual(expect.objectContaining({ text: "Tally saved in Main." }));
+      }, { timeout: 8000 });
+      expect(JSON.stringify(hub.requests.at(-1)?.messages)).toContain("room is archived");
+      expect((await feed()).items).toHaveLength(2);
+      return;
+    }
+    await present(1);
+    await answered("The north orchard tally is complete.");
+    const { items } = await feed();
+    expect(items.slice(2)).toMatchObject([
+      { role: "event", kind: "subagent-completion", label: "North tally", status: "error", durationMs: 12000 },
+      { role: "assistant", text: "The north orchard tally is complete." },
+    ]);
+    const answer = items.at(-1)!;
+    const detail = await desktop.request(path + "/feed/messages/" + answer.id);
+    expect(detail.status).toBe(200);
+    const publicContent = JSON.stringify([items, await detail.json()]);
+    for (const secret of [report.output, report.error, report.instruction, report.runId]) {
+      expect(publicContent).not.toContain(secret);
+    }
+    expect(hub.callCount()).toBe(2);
+  } finally {
+    transport?.close();
+    await desktop.close();
+    await hub.close();
+  }
+}, 35_000);

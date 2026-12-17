@@ -1,4 +1,4 @@
-import type { ChannelSurface, FeedItem, RoomMention } from "@mage/shared";
+import type { ChannelSurface, FeedItem, RoomMention, SubagentCompletion } from "@mage/shared";
 
 export type RoomMessage = {
   roomId: string;
@@ -11,7 +11,8 @@ export type RoomMessage = {
   text: string;
   timestamp: number;
   surface?: ChannelSurface | null;
-  authorKind?: "user" | "agent" | "digest";
+  authorKind?: "user" | "agent" | "digest" | "subagent";
+  completion?: SubagentCompletion;
   agentId?: string | null;
   ref?: { conversationId: number; answerId: number; toolCalls?: number } | null;
   mentions?: string[];
@@ -21,6 +22,9 @@ export type RoomMessage = {
 
 export function projectRoomMessage(row: RoomMessage): FeedItem {
   const { id, text, timestamp } = row;
+  if (row.authorKind === "subagent" && row.completion) {
+    return { id, role: "event", kind: "subagent-completion", text, timestamp, ...row.completion };
+  }
   if (row.authorKind === "agent") {
     return { id, role: "assistant", text, timestamp, sender: row.authorName, toolCallCount: row.ref?.toolCalls ?? 0,
       ...(row.replyTo?.length && { replyTo: row.replyTo }) };

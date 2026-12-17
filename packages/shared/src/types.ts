@@ -1580,11 +1580,14 @@ export type WebhookInput = BackgroundInputScope & {
   text: string;
 };
 
+export type RoomReportScope = { roomId: string; threadId?: string };
+export type RoomReportTarget = RoomReportScope & { membership: { generation: number; mirror?: string } };
+
 export type ExtensionInput = {
   agentId: string;
   owner: string;
   label: string;
-  target: "main" | { threadId: string };
+  target: "main" | { threadId: string } | RoomReportTarget;
   requestId: string;
   text: string;
 };
@@ -1595,9 +1598,12 @@ export type ExtensionInputResult =
 
 export type SubagentReportStatus = Extract<SubagentRunStatus, "done" | "error" | "interrupted">;
 
+export type SubagentCompletion = { label: string; status: SubagentReportStatus; durationMs: number };
+
 export type SubagentReportInput = ExtensionInput & {
   runId: string;
   attempt?: string;
+  finishedAt?: string;
   status: SubagentReportStatus;
   error?: string;
   instruction?: string;
@@ -1948,6 +1954,7 @@ export interface ExtensionContext {
   /** Admit a webhook into its owner's Durable child when eligible. */
   submitWebhookInput?(input: WebhookInput): Promise<WebhookAdmission>;
   /** Admit a finished subagent's result into its owner's Durable conversation. */
+  resolveRoomReportTarget?(agentId: string, owner: string, scope: RoomReportScope): RoomReportTarget;
   submitSubagentReport?(input: SubagentReportInput): Promise<SubagentReportResult>;
   /** Admit an extension message into its owner's Durable Main or private thread. */
   submitExtensionInput?(input: ExtensionInput): Promise<ExtensionInputResult>;
@@ -2063,6 +2070,7 @@ export type ExtensionRunInfo = {
   deviceTurnToken?: string;
   /** Trusted Durable Main or private-thread report destination. */
   reportConversationRef?: string;
+  reportConversationOwner?: string;
   sessionId?: string;
 };
 
@@ -2816,6 +2824,7 @@ export type FeedItem = FeedMessage & (
   // Use `closeKey` to match repeated closes. Older gateways can omit it.
   | { role: "event"; kind: "thread-closed"; title: string; closeKey?: string; threadId?: string; surface?: "web" | ChannelSurface; group?: boolean }
   | { role: "event"; kind: "background"; name: string; surface: "job" | "webhook"; status: "done" | "unanswered" | "aborted"; run: string }
+  | ({ role: "event"; kind: "subagent-completion" } & SubagentCompletion)
   | { role: "event"; kind: "subagent"; label: string; run: string; attempt?: string; status: SubagentReportStatus; error?: string; instruction?: string }
 );
 

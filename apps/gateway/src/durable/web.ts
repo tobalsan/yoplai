@@ -151,8 +151,9 @@ export class DurableWeb {
     channels.connectSubagentReport(async (input) => {
       const release = await ingressFence.enter(input.owner);
       try {
-        const agent = await this.backgroundAgent(input.agentId, input.owner);
-        return agent ? await (await this.host(agent)).submitSubagentReport(input) : { status: "not_durable" };
+        const room = input.target !== "main" && "roomId" in input.target;
+        const agent = room ? getAgent(input.agentId) : await this.backgroundAgent(input.agentId, input.owner);
+        return agent && (!room || durableAgentEligible(agent)) ? await (await this.host(agent)).submitSubagentReport(input) : { status: "not_durable" };
       } finally {
         release();
       }

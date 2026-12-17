@@ -2366,6 +2366,16 @@
           cursor: pointer;
         }
 
+        .feed-subagent-completion {
+          display: flex;
+          align-items: baseline;
+          gap: 10px;
+          min-height: 32px;
+          padding-block: 6px;
+        }
+
+        .feed-subagent-completion .feed-subagent-gist { flex: none; }
+
         .feed-subagent-toggle:hover { background: var(--tool-bg); }
         .feed-subagent-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 

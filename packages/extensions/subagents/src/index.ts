@@ -12,7 +12,7 @@ import type {
   SubagentReportInput,
   SubagentRuntimeProfile,
 } from "@mage/shared";
-import { isPiSdk, SubagentsExtensionConfigSchema, SubagentRunStatusSchema } from "@mage/shared";
+import { parseSubagentReportTarget, isPiSdk, SubagentsExtensionConfigSchema, SubagentRunStatusSchema } from "@mage/shared";
 import { runtimeProfiles } from "./profiles.js";
 import {
   deleteSubagentRun,
@@ -105,7 +105,7 @@ function readOptionalString(value: unknown): string | undefined {
 const reportBackSchema = z.object({
   agentId: z.string().trim().min(1),
   owner: z.string().trim().min(1),
-  target: z.string().regex(/^(?:main|thread:\S+)$/),
+  target: z.string(),
   instruction: z.string().optional(),
 });
 
@@ -121,14 +121,17 @@ function httpRun(c: Context, agentId?: string) {
 function readReportBack(value: unknown, authenticatedUser: string) {
   if (value === undefined) return undefined;
   const parsed = reportBackSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new Error('reportBack requires a Durable Main or private thread origin with agentId, owner, and target ("main" or "thread:<id>"), and an optional text instruction.');
+  const destination = parsed.success && parseSubagentReportTarget(parsed.data.target);
+  if (!parsed.success || !destination) {
+    throw new Error('reportBack requires agentId, owner, and target (main, thread:<id>, room:<id>, or room:<id>/thread:<id>), and an optional text instruction.');
   }
-  const { agentId, owner, target, instruction } = parsed.data;
+  const { agentId, owner, instruction } = parsed.data;
   if (owner !== authenticatedUser) {
     throw new SubagentReportOwnerError("Report owner must match the authenticated user.");
   }
-  return { agentId, owner, target: target === "main" ? "main" as const : { threadId: target.slice(7) }, instruction };
+  const target = destination !== "main" && "roomId" in destination
+    ? requireRoomReportTarget(agentId, owner, destination) : destination;
+  return { agentId, owner, target, instruction };
 }
 
 function readParent(value: unknown): ReturnType<typeof parseSubagentParent> {
@@ -447,17 +450,21 @@ const requestSchema = z.union([
   z.object({ action: z.literal("list"), status: SubagentRunStatusSchema.optional() }).strict(),
 ]);
 
+function requireRoomReportTarget(agentId: string, owner: string, scope: import("@mage/shared").RoomReportScope) {
+  const resolve = getContext().resolveRoomReportTarget;
+  if (!resolve) throw new Error("Room report-back is unavailable on this gateway.");
+  return resolve(agentId, owner, scope);
+}
+
 function reportDestination(context: ExtensionAgentToolContext, instruction?: string) {
-  const ref = context.run?.reportConversationRef;
-  const main = ref === "main";
-  const threadId = ref?.match(/^thread:(\S+)$/)?.[1];
-  if ((!main && !threadId) || context.run?.background || context.actorKind === "service") {
-    throw new Error('async mode is only available in Web Durable Main and private threads; call again with mode "sync"');
+  const destination = parseSubagentReportTarget(context.run?.reportConversationRef ?? "");
+  const room = destination && destination !== "main" && "roomId" in destination;
+  if (!destination || context.run?.background || (context.actorKind === "service" && !room)) {
+    throw new Error('async mode is only available in Web Durable Main, private threads, and rooms or room threads; call again with mode "sync"');
   }
-  return {
-    agentId: context.agent.id, owner: context.userId ?? "local",
-    target: threadId ? { threadId } : "main" as const, instruction,
-  };
+  const agentId = context.agent.id;
+  const owner = room ? context.run?.reportConversationOwner ?? "local" : context.userId ?? "local";
+  return { agentId, owner, target: room ? requireRoomReportTarget(agentId, owner, destination) : destination, instruction };
 }
 
 const subagentTool: ExtensionAgentTool = {
@@ -641,7 +648,7 @@ const subagentsExtension: Extension = {
       "- Use `status`, `logs`, `resume` or `stop` with the run ID. Use `list` to see your runs.",
       "- Sync is the default and returns the answer. You can start several sync calls in parallel.",
       ...(!isPiSdk(agent.sdk) ? ["- CLI runtimes can time out tool calls. Keep sync work short and use async when the conversation supports report-back."] : []),
-      "- Async reports back only in Durable Main and private threads.",
+      "- Async reports back to the Durable Main, private thread, room, or room thread that started the run.",
       "- Pi SDK subagents have workspace tools by default. Set `inheritTools: true` only when the subagent needs connectors or user accounts (Drive, Slack, Notion, MCP). Inherited tools use your current conversation's access.",
       ...(agent.sandbox?.enabled ? ["- For sync runs longer than 5 minutes, pass `timeout` in seconds when the tool offers it."] : []),
       ...profileLines(config, agent.sandbox?.enabled),
