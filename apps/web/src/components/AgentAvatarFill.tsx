@@ -14,7 +14,7 @@ export function AgentAvatarFill(props: {
   const [failed, setFailed] = createSignal<string>();
   const ribbon = () => decodeRibbonAvatar(props.avatar);
   const image = () => props.avatar && /^(\/|https?:\/\/|data:image\/)/i.test(props.avatar) ? props.avatar : undefined;
-  const fallback = () => ribbonAvatarUrl(ribbon() ?? defaultRibbonAvatar(props.agentId), { state: props.state });
+  const fallback = () => ribbonAvatarUrl(ribbon() ?? defaultRibbonAvatar(props.agentId), { state: props.state, agentId: props.agentId });
   return <Show
     when={props.avatar && !image() && !ribbon() && !props.avatar.startsWith("ribbon:v1:")}
     fallback={<img src={image() && failed() !== image() ? image() : fallback()} alt={props.label ?? ""}

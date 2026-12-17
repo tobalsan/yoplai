@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { decodeRibbonAvatar, encodeRibbonAvatar, ribbonColors, ribbonMoods, ribbonShapes } from "@mage/shared/ribbon-avatar";
-import { defaultRibbonAvatar, drawRibbonAvatar, surpriseRibbonAvatar } from "./ribbon-avatar";
+import { defaultRibbonAvatar, drawRibbonAvatar, ribbonAvatarUrl, surpriseRibbonAvatar } from "./ribbon-avatar";
 
 describe("ribbon avatars", () => {
   it("draws and decodes each of the 144 choices", () => {
@@ -22,6 +22,16 @@ describe("ribbon avatars", () => {
     const choices = ids.map((id) => encodeRibbonAvatar(defaultRibbonAvatar(id)));
     expect(choices).toEqual(ids.map((id) => encodeRibbonAvatar(defaultRibbonAvatar(id))));
     expect(new Set(choices).size).toBe(ids.length);
+  });
+
+  it("staggers identical avatars by agent and keeps still images shared", () => {
+    const choice = defaultRibbonAvatar("iris");
+    const image = (agentId: string, still = false) => ribbonAvatarUrl(choice, { agentId, still });
+    expect(image("iris")).toBe(image("iris"));
+    const timing = (id: string) => decodeURIComponent(image(id)).match(/animation:listen [^}]+/)?.[0];
+    expect(timing("iris")).toBeDefined();
+    expect(timing("iris")).not.toBe(timing("pom"));
+    expect(image("iris", true)).toBe(image("pom", true));
   });
 
   it("rejects malformed or unknown choices", () => {

@@ -40,7 +40,7 @@ describe("AgentAvatarFill", () => {
 
   it("renders a saved choice instead of the default for a linked agent", () => {
     const root = mount("ribbon:v1:round:happy:coral", "iris@ridge");
-    expect(avatarImage(root)?.getAttribute("src")).toBe(ribbonAvatarUrl({ shape: "round", mood: "happy", color: "coral" }));
+    expect(avatarImage(root)?.getAttribute("src")).toBe(ribbonAvatarUrl({ shape: "round", mood: "happy", color: "coral" }, { agentId: "iris@ridge" }));
   });
 
   it("falls back to the default image when the avatar image fails to load", () => {

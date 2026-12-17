@@ -21,10 +21,14 @@ export type RibbonState = "idle" | "working" | "asleep";
 
 const variants = ribbonShapes.flatMap((shape) => ribbonMoods.flatMap((mood) => ribbonColors.map((color) => ({ shape, mood, color }))));
 
-export function defaultRibbonAvatar(agentId: string): RibbonAvatar {
+function agentHash(agentId: string) {
   let hash = 0x811c9dc5;
   for (const byte of new TextEncoder().encode(agentId)) hash = Math.imul(hash ^ byte, 0x01000193);
-  return variants[(hash >>> 0) % variants.length];
+  return hash >>> 0;
+}
+
+export function defaultRibbonAvatar(agentId: string): RibbonAvatar {
+  return variants[agentHash(agentId) % variants.length];
 }
 
 export function surpriseRibbonAvatar(current: RibbonAvatar): RibbonAvatar {
@@ -89,12 +93,21 @@ motionPreference?.addEventListener("change", updateMotion);
 import.meta.hot?.dispose(() => motionPreference?.removeEventListener("change", updateMotion));
 
 const imageCache = new Map<string, string>();
-export function ribbonAvatarUrl(choice: RibbonAvatar, options: Parameters<typeof drawRibbonAvatar>[1] = {}): string {
+export function ribbonAvatarUrl(choice: RibbonAvatar, options: Parameters<typeof drawRibbonAvatar>[1] & { agentId?: string } = {}): string {
   const still = options.still || reduceMotion();
-  const key = `${encodeRibbonAvatar(choice)}:${options.state ?? "idle"}:${still}:${!!options.tile}`;
+  const timing = !still && options.agentId ? agentHash(options.agentId) % 1300 : 0;
+  const key = `${timing}:${encodeRibbonAvatar(choice)}:${options.state ?? "idle"}:${still}:${!!options.tile}`;
   let url = imageCache.get(key);
   if (!url) {
-    url = `data:image/svg+xml,${encodeURIComponent(drawRibbonAvatar(choice, { ...options, still }))}`;
+    let svg = drawRibbonAvatar(choice, { ...options, still });
+    if (timing) {
+      // Shift the whole animation together so the eyes, folds and shadow stay aligned.
+      const pace = 1 + ((timing % 13) - 6) / 100;
+      svg = svg.replace(/(animation:[\w-]+ )([\d.]+)s ([\w-]+)(?: (-?[\d.]+)s)? infinite/g,
+        (_, name, duration, easing, delay = 0) =>
+          `${name}${Math.round(duration * pace * 1000)}ms ${easing} ${delay * 1000 - timing * 10}ms infinite`);
+    }
+    url = `data:image/svg+xml,${encodeURIComponent(svg)}`;
     imageCache.set(key, url);
   }
   return url;

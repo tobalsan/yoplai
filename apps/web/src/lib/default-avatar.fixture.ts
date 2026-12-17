@@ -1,6 +1,6 @@
 import { defaultRibbonAvatar, ribbonAvatarUrl } from "./ribbon-avatar";
 
-export const defaultAvatarUrl = (agentId: string) => ribbonAvatarUrl(defaultRibbonAvatar(agentId));
+export const defaultAvatarUrl = (agentId: string) => ribbonAvatarUrl(defaultRibbonAvatar(agentId), { agentId });
 
 export function defaultAvatarSources(root: HTMLElement): string[] {
   return Array.from(root.querySelectorAll("img"), (image) => image.getAttribute("src") ?? "")
